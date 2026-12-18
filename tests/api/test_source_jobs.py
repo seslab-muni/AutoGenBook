@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
@@ -17,10 +19,16 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.application.source_jobs import (
+    UNEXPECTED_ERROR,
+    UNSTORABLE_RESULT_ERROR,
+    INTERRUPTED_ERROR,
     LeaseLost,
+    PermanentSourceJobError,
+    SourceJobError,
     SourceJobContext,
     SourceJobRegistry,
     SourceJobRunner,
@@ -159,6 +167,10 @@ async def _set(session_factory, job_id: uuid.UUID, **values: Any) -> None:
         await session.commit()
 
 
+def _ago(seconds: float) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(seconds=seconds)
+
+
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
@@ -199,7 +211,8 @@ async def test_adding_a_source_enqueues_every_applying_kind(
     assert job["status"] == "queued"
     assert job["attempts"] == 0
     assert job["error"] is None
-    assert "updatedAt" in job
+    assert job["maxAttempts"] == 3
+    assert {"id", "availableAt", "updatedAt"} <= job.keys()
     assert txt["jobs"] == []
     assert await _jobs(session_factory, txt["id"]) == []
 
@@ -224,7 +237,8 @@ async def test_enqueue_is_idempotent_while_a_job_is_active(
     again = await authed_client.post(
         f"/api/v1/projects/{project_id}/sources/{source['id']}/jobs", json={"kind": "probe"}
     )
-    assert again.status_code == 202, again.text
+    assert again.status_code == 200, again.text
+    assert again.json()["id"] == str(first.id)
     assert again.json()["status"] == "queued"
 
     claimed = await _claim(session_factory)
@@ -232,7 +246,7 @@ async def test_enqueue_is_idempotent_while_a_job_is_active(
     while_running = await authed_client.post(
         f"/api/v1/projects/{project_id}/sources/{source['id']}/jobs", json={"kind": "probe"}
     )
-    assert while_running.status_code == 202
+    assert while_running.status_code == 200
     assert while_running.json()["status"] == "running"
     assert [job.id for job in await _jobs(session_factory, source["id"])] == [first.id]
 
@@ -258,13 +272,18 @@ async def test_reenqueue_after_a_terminal_job_creates_a_new_one(
         f"/api/v1/projects/{project_id}/sources/{source['id']}/jobs", json={"kind": "probe"}
     )
     assert response.status_code == 202
-    assert response.json() | {"updatedAt": None} == {
+    body = response.json()
+    assert body | {"id": None, "availableAt": None, "updatedAt": None} == {
+        "id": None,
         "kind": "probe",
         "status": "queued",
         "attempts": 0,
+        "maxAttempts": 3,
         "error": None,
+        "availableAt": None,
         "updatedAt": None,
     }
+    assert body["id"] != str(job.id)
     rows = await _jobs(session_factory, source["id"])
     assert [row.status for row in rows] == ["failed", "queued"]
     latest = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()
@@ -311,8 +330,8 @@ async def test_latest_job_per_kind_is_the_newest(authed_client: AsyncClient, ses
     project_id = await _project(authed_client)
     source = await _attach(authed_client, project_id)
     old = await _only_job(session_factory, source["id"])
-    await _set(session_factory, old.id, status="succeeded")
-    newer = await _with_queue(
+    await _set(session_factory, old.id, status="succeeded", created_at=_ago(60))
+    newer, created = await _with_queue(
         session_factory,
         lambda queue: queue.enqueue(
             project_id=uuid.UUID(project_id),
@@ -324,6 +343,7 @@ async def test_latest_job_per_kind_is_the_newest(authed_client: AsyncClient, ses
     latest = await _with_queue(
         session_factory, lambda queue: queue.latest_for_sources([uuid.UUID(source["id"])])
     )
+    assert created
     assert [job.id for job in latest[uuid.UUID(source["id"])]] == [newer.id]
 
 
@@ -359,7 +379,7 @@ async def test_claim_only_takes_known_kinds_and_due_jobs(
     assert await _claim(session_factory, kinds=()) is None
     await _set(session_factory, job.id, available_at=datetime.now(timezone.utc) + timedelta(hours=1))
     assert await _claim(session_factory) is None
-    await _set(session_factory, job.id, available_at=datetime.now(timezone.utc))
+    await _set(session_factory, job.id, available_at=_ago(1))
     assert await _claim(session_factory) is not None
 
 
@@ -402,7 +422,7 @@ async def test_failed_attempt_backs_off_then_fails_at_the_cap(
     assert await _claim(session_factory) is None  # still backing off
 
     for attempt in (2, 3):
-        await _set(session_factory, job.id, available_at=datetime.now(timezone.utc))
+        await _set(session_factory, job.id, available_at=_ago(1))
         claimed = await _claim(session_factory)
         assert claimed is not None and claimed.attempts == attempt
         status = await _with_queue(
@@ -563,11 +583,7 @@ async def test_runner_retries_a_failing_handler_up_to_the_cap(
     runner = _runner(session_factory, file_storage, registry, source_job_backoff_base_s=0)
     assert await runner.run_next(asyncio.Event()) is True
     row = await _only_job(session_factory, source["id"])
-    assert (row.status, row.attempts, row.error) == (
-        "queued",
-        1,
-        "RuntimeError: resolver unreachable",
-    )
+    assert (row.status, row.attempts, row.error) == ("queued", 1, UNEXPECTED_ERROR)
     assert await runner.run_next(asyncio.Event()) is True
     assert await runner.run_next(asyncio.Event()) is True
     row = await _only_job(session_factory, source["id"])
@@ -588,7 +604,7 @@ async def test_runner_fails_an_attempt_whose_result_cannot_be_stored(
     await _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
     row = await _only_job(session_factory, source["id"])
     assert (row.status, row.attempts) == ("queued", 1)
-    assert row.error.startswith("the result could not be stored")
+    assert row.error == UNSTORABLE_RESULT_ERROR
 
 
 async def test_runner_times_out_a_hanging_handler(
@@ -704,6 +720,206 @@ async def test_runner_without_kinds_never_touches_the_queue(
     assert await runner.run_next(asyncio.Event()) is False
 
 
+async def test_handler_that_ends_cancelled_fails_the_attempt(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+
+    async def behaviour(ctx: SourceJobContext) -> None:
+        raise asyncio.CancelledError()  # e.g. an inner cancel scope that leaked
+
+    probe.behaviour = behaviour
+    runner = _runner(session_factory, file_storage, registry)
+    assert await runner.run_next(asyncio.Event()) is True
+    row = await _only_job(session_factory, source["id"])
+    assert (row.status, row.attempts, row.error) == ("queued", 1, INTERRUPTED_ERROR)
+
+
+async def test_source_job_error_message_is_stored_and_retried(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+
+    async def behaviour(ctx: SourceJobContext) -> None:
+        try:
+            raise ConnectionError("GET https://api.example.org/?key=secret failed")
+        except ConnectionError as exc:
+            raise SourceJobError("the catalogue did not answer") from exc
+
+    probe.behaviour = behaviour
+    await _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
+    row = await _only_job(session_factory, source["id"])
+    assert (row.status, row.attempts, row.error) == ("queued", 1, "the catalogue did not answer")
+
+
+async def test_permanent_source_job_error_fails_without_retries(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+
+    async def behaviour(ctx: SourceJobContext) -> None:
+        raise PermanentSourceJobError("the file cannot be read")
+
+    probe.behaviour = behaviour
+    await _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
+    row = await _only_job(session_factory, source["id"])
+    assert (row.status, row.attempts, row.max_attempts) == ("failed", 1, 3)
+    assert row.error == "the file cannot be read"
+    assert row.finished_at is not None
+
+
+async def test_unexpected_exception_text_is_not_stored(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe, caplog
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+
+    async def behaviour(ctx: SourceJobContext) -> None:
+        raise ValueError("https://api.example.org/?key=secret returned 500")
+
+    probe.behaviour = behaviour
+    await _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
+    row = await _only_job(session_factory, source["id"])
+    assert row.error == UNEXPECTED_ERROR
+    assert "key=secret" in caplog.text  # logged in full, server side only
+    body = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()
+    assert "secret" not in str(body)
+
+
+async def test_run_sync_runs_blocking_work_off_the_event_loop(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+
+    async def behaviour(ctx: SourceJobContext) -> dict[str, Any]:
+        thread = await ctx.run_sync(lambda base: base + threading.get_ident(), 0)
+        return {"other_thread": thread != threading.get_ident()}
+
+    probe.behaviour = behaviour
+    await _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
+    assert (await _only_job(session_factory, source["id"])).result == {"other_thread": True}
+
+
+async def test_runner_warns_when_a_handler_blocks_the_event_loop(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe, caplog
+) -> None:
+    project_id = await _project(authed_client)
+    await _attach(authed_client, project_id)
+
+    async def behaviour(ctx: SourceJobContext) -> None:
+        await asyncio.sleep(0.01)  # let the heartbeat loop start its first sleep
+        time.sleep(1.3)  # noqa: ASYNC251 - the blocking call under test
+        await asyncio.sleep(0.2)
+
+    probe.behaviour = behaviour
+    runner = _runner(session_factory, file_storage, registry, source_job_stale_s=0.2)
+    await runner.run_next(asyncio.Event())
+    assert "the event loop was blocked" in caplog.text
+
+
+async def test_database_error_on_completion_is_left_to_the_stale_sweep(
+    authed_client: AsyncClient, session_factory, file_storage, registry, monkeypatch
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+
+    async def broken_complete(self, job_id, worker_id, result):
+        raise OperationalError("UPDATE source_jobs", {}, Exception("connection lost"))
+
+    monkeypatch.setattr(SqlAlchemySourceJobQueue, "complete", broken_complete)
+    with pytest.raises(OperationalError):
+        await _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
+    row = await _only_job(session_factory, source["id"])
+    assert (row.status, row.attempts, row.error) == ("running", 1, None)
+
+
+async def test_cancelling_the_runner_cancels_the_handler(
+    authed_client: AsyncClient, session_factory, file_storage, registry, probe
+) -> None:
+    project_id = await _project(authed_client)
+    await _attach(authed_client, project_id)
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def behaviour(ctx: SourceJobContext) -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    probe.behaviour = behaviour
+    task = asyncio.create_task(
+        _runner(session_factory, file_storage, registry).run_next(asyncio.Event())
+    )
+    await asyncio.wait_for(started.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert cancelled.is_set()
+
+
+# --------------------------------------------------------------------------
+# Housekeeping: unknown kinds, pruning
+# --------------------------------------------------------------------------
+
+
+async def test_old_jobs_of_unregistered_kinds_are_cancelled(
+    authed_client: AsyncClient, session_factory
+) -> None:
+    project_id = await _project(authed_client)
+    old = await _only_job(session_factory, (await _attach(authed_client, project_id, "a.pdf"))["id"])
+    recent = await _only_job(
+        session_factory, (await _attach(authed_client, project_id, "b.pdf"))["id"]
+    )
+    await _set(session_factory, old.id, created_at=_ago(2 * 86400))
+
+    kept = await _with_queue(session_factory, lambda q: q.cancel_unknown_kinds(["probe"], 86400))
+    assert kept == 0
+    cancelled = await _with_queue(session_factory, lambda q: q.cancel_unknown_kinds([], 86400))
+    assert cancelled == 1
+    old_row = await _only_job(session_factory, old.source_id)
+    assert (old_row.status, old_row.error) == ("cancelled", "no handler is registered for this kind")
+    assert (await _only_job(session_factory, recent.source_id)).status == "queued"
+
+
+async def test_prune_keeps_the_latest_job_per_kind_and_drops_superseded_ones(
+    authed_client: AsyncClient, session_factory
+) -> None:
+    project_id = await _project(authed_client)
+    live = await _attach(authed_client, project_id, "live.pdf")
+    gone = await _attach(authed_client, project_id, "gone.pdf")
+    first = await _only_job(session_factory, live["id"])
+    await _set(
+        session_factory, first.id, status="failed", created_at=_ago(90 * 86400), finished_at=_ago(90 * 86400)
+    )
+    second, _ = await _with_queue(
+        session_factory,
+        lambda q: q.enqueue(
+            project_id=uuid.UUID(project_id),
+            source_id=uuid.UUID(live["id"]),
+            kind="probe",
+            max_attempts=3,
+        ),
+    )
+    await _set(
+        session_factory, second.id, status="succeeded", created_at=_ago(60 * 86400), finished_at=_ago(60 * 86400)
+    )
+    gone_job = await _only_job(session_factory, gone["id"])
+    assert (await authed_client.delete(f"/api/v1/projects/{project_id}/sources/{gone['id']}")).status_code == 204
+    await _set(session_factory, gone_job.id, finished_at=_ago(60 * 86400))
+
+    pruned = await _with_queue(session_factory, lambda q: q.prune_finished(30 * 86400))
+    assert pruned == 2
+    assert [row.id for row in await _jobs(session_factory, live["id"])] == [second.id]
+    assert await _jobs(session_factory, gone["id"]) == []
+
+
 # --------------------------------------------------------------------------
 # Postgres-only concurrency
 # --------------------------------------------------------------------------
@@ -738,7 +954,7 @@ async def test_concurrent_enqueues_of_one_kind_yield_one_active_job(
     existing = await _only_job(session_factory, source["id"])
     await _set(session_factory, existing.id, status="succeeded")
 
-    async def enqueue() -> SourceJob:
+    async def enqueue() -> tuple[SourceJob, bool]:
         return await _with_queue(
             session_factory,
             lambda q: q.enqueue(
@@ -749,7 +965,8 @@ async def test_concurrent_enqueues_of_one_kind_yield_one_active_job(
             ),
         )
 
-    jobs = await asyncio.gather(*(enqueue() for _ in range(5)))
-    assert len({job.id for job in jobs}) == 1
+    results = await asyncio.gather(*(enqueue() for _ in range(5)))
+    assert len({job.id for job, _created in results}) == 1
+    assert [created for _job, created in results].count(True) == 1
     statuses = [row.status for row in await _jobs(session_factory, source["id"])]
     assert sorted(statuses) == ["queued", "succeeded"]

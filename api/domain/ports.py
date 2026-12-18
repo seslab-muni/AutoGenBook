@@ -134,7 +134,9 @@ class SourceJobRepository(Protocol):
         max_attempts: int,
         payload: dict[str, Any] | None = None,
         commit: bool = True,
-    ) -> SourceJob: ...
+    ) -> tuple[SourceJob, bool]:
+        """The job, and whether it was queued now (False: an active one existed)."""
+        ...
 
     async def cancel_for_source(self, source_id: uuid.UUID) -> int: ...
 

@@ -11,6 +11,9 @@ while `attempts < max_attempts` (the cap issue #179 asks for on runs).
 Every transition after the claim is a compare-and-set on `status = 'running'
 AND locked_by = <worker>`, so a worker whose lease was taken away (stale
 sweep, source deleted) cannot overwrite the row: its call returns False/None.
+
+All lease and schedule timestamps come from the database clock, so clock skew
+between worker pods can never make a live lease look stale.
 """
 
 from __future__ import annotations
@@ -18,12 +21,14 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select, update
+import sqlalchemy as sa
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from api.domain.models import SOURCE_JOB_ACTIVE_STATUSES, SourceJob, SourceJobStatus
 from api.infrastructure.db.models import ProjectRecord, SourceJobRecord, SourceRecord
@@ -35,16 +40,15 @@ MAX_ERROR_CHARS = 2000
 
 _ACTIVE = tuple(status.value for status in SOURCE_JOB_ACTIVE_STATUSES)
 _ACTIVE_PREDICATE = SourceJobRecord.status.in_(_ACTIVE)
+_FINISHED = tuple(
+    status.value for status in SourceJobStatus if status not in SOURCE_JOB_ACTIVE_STATUSES
+)
 _TABLE = SourceJobRecord.__table__
 
 
 def backoff_delay_s(attempts: int, base_s: float) -> float:
     """Delay before retrying a job that has used `attempts` attempts."""
     return min(base_s * 2 ** max(attempts - 1, 0), MAX_BACKOFF_S)
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -104,6 +108,16 @@ class SqlAlchemySourceJobQueue:
         dialect = getattr(self._session.bind, "dialect", None)
         return dialect is None or dialect.name == "postgresql"
 
+    def _db_now(self, offset_s: float = 0.0) -> sa.ColumnElement[datetime]:
+        """The database's current time, shifted by `offset_s` seconds."""
+        if self._is_postgres:
+            if not offset_s:
+                return func.now()
+            return func.now() + sa.cast(f"{offset_s:f} seconds", postgresql.INTERVAL)
+        # SQLite: the same text format SQLAlchemy stores datetimes in, so
+        # comparisons with stored values stay lexicographically correct.
+        return func.strftime("%Y-%m-%d %H:%M:%f", "now", f"{offset_s:+f} seconds")
+
     async def commit(self) -> None:
         await self._session.commit()
 
@@ -120,13 +134,14 @@ class SqlAlchemySourceJobQueue:
         max_attempts: int,
         payload: Mapping[str, Any] | None = None,
         commit: bool = True,
-    ) -> SourceJob:
+    ) -> tuple[SourceJob, bool]:
         """Queue a `kind` job for the source, or return the one already queued
-        or running (one active job per source and kind)."""
+        or running (one active job per source and kind). The flag is True when
+        a new job was queued."""
         insert = postgresql.insert if self._is_postgres else sqlite.insert
         for _ in range(3):
-            now = _now()
-            await self._session.execute(
+            now = self._db_now()
+            outcome = await self._session.execute(
                 insert(SourceJobRecord)
                 .values(
                     id=uuid.uuid4(),
@@ -145,7 +160,9 @@ class SqlAlchemySourceJobQueue:
                     index_elements=["source_id", "kind"],
                     index_where=_ACTIVE_PREDICATE,
                 )
+                .returning(SourceJobRecord.id)
             )
+            inserted = outcome.scalar_one_or_none() is not None
             row = (
                 await self._session.execute(
                     select(_TABLE).where(
@@ -160,13 +177,13 @@ class SqlAlchemySourceJobQueue:
             if row is not None:
                 if commit:
                     await self._session.commit()
-                return _to_domain(row)
+                return _to_domain(row), inserted
         raise RuntimeError(f"could not enqueue a {kind!r} job for source {source_id}")
 
     async def cancel_for_source(self, source_id: uuid.UUID) -> int:
         """Cancel the source's queued and running jobs. A running job's worker
         loses its lease at its next heartbeat and abandons the handler."""
-        now = _now()
+        now = self._db_now()
         result = await self._session.execute(
             update(SourceJobRecord)
             .where(SourceJobRecord.source_id == source_id, _ACTIVE_PREDICATE)
@@ -211,12 +228,11 @@ class SqlAlchemySourceJobQueue:
         worker has handlers for) on a live source, counting an attempt."""
         if not kinds:
             return None
-        now = _now()
         candidate = (
             select(SourceJobRecord.id)
             .where(
                 SourceJobRecord.status == SourceJobStatus.queued.value,
-                SourceJobRecord.available_at <= now,
+                SourceJobRecord.available_at <= self._db_now(),
                 SourceJobRecord.kind.in_(list(kinds)),
                 SourceJobRecord.source_id.in_(_live_source_ids()),
             )
@@ -229,6 +245,7 @@ class SqlAlchemySourceJobQueue:
         if job_id is None:
             await self._session.commit()
             return None
+        now = self._db_now()
         row = (
             await self._session.execute(
                 update(SourceJobRecord)
@@ -260,7 +277,7 @@ class SqlAlchemySourceJobQueue:
 
     async def heartbeat(self, job_id: uuid.UUID, worker_id: str) -> bool:
         """Renew the lease; False when it is no longer this worker's."""
-        now = _now()
+        now = self._db_now()
         result = await self._session.execute(
             update(SourceJobRecord)
             .where(*self._leased(job_id, worker_id))
@@ -272,7 +289,7 @@ class SqlAlchemySourceJobQueue:
     async def complete(
         self, job_id: uuid.UUID, worker_id: str, result: Mapping[str, Any] | None
     ) -> bool:
-        now = _now()
+        now = self._db_now()
         outcome = await self._session.execute(
             update(SourceJobRecord)
             .where(*self._leased(job_id, worker_id))
@@ -288,11 +305,17 @@ class SqlAlchemySourceJobQueue:
         return (outcome.rowcount or 0) > 0
 
     async def fail(
-        self, job_id: uuid.UUID, worker_id: str, error: str, *, backoff_base_s: float
+        self,
+        job_id: uuid.UUID,
+        worker_id: str,
+        error: str,
+        *,
+        backoff_base_s: float,
+        permanent: bool = False,
     ) -> SourceJobStatus | None:
         """Record a failed attempt: back to `queued` after a backoff while
-        attempts remain, else `failed`. Returns the new status, or None when the
-        lease was already lost."""
+        attempts remain (and the failure is not `permanent`), else `failed`.
+        Returns the new status, or None when the lease was already lost."""
         row = (
             await self._session.execute(
                 select(SourceJobRecord.attempts, SourceJobRecord.max_attempts).where(
@@ -303,7 +326,11 @@ class SqlAlchemySourceJobQueue:
         if row is None:
             await self._session.commit()
             return None
-        status = self._after_lost_attempt(row.attempts, row.max_attempts)
+        status = (
+            SourceJobStatus.failed
+            if permanent
+            else self._after_lost_attempt(row.attempts, row.max_attempts)
+        )
         values = self._transition_values(status, row.attempts, _truncate(error), backoff_base_s)
         outcome = await self._session.execute(
             update(SourceJobRecord).where(*self._leased(job_id, worker_id)).values(**values)
@@ -314,7 +341,7 @@ class SqlAlchemySourceJobQueue:
     async def release(self, job_id: uuid.UUID, worker_id: str) -> bool:
         """Hand an interrupted job back (worker shutting down) without using up
         the attempt its claim counted; it is due again immediately."""
-        now = _now()
+        now = self._db_now()
         outcome = await self._session.execute(
             update(SourceJobRecord)
             .where(*self._leased(job_id, worker_id), SourceJobRecord.attempts > 0)
@@ -331,20 +358,23 @@ class SqlAlchemySourceJobQueue:
         await self._session.commit()
         return (outcome.rowcount or 0) > 0
 
+    # ------------------------------------------------------------------
+    # Housekeeping (one replica at a time, under the sweep's advisory lock)
+    # ------------------------------------------------------------------
+
     async def recover_stale(self, older_than_s: float, *, backoff_base_s: float) -> StaleRecovery:
-        """Housekeeping: cancel active jobs of deleted sources/projects, then
-        requeue `running` jobs whose heartbeat is older than `older_than_s` (a
-        lost worker counts as a used attempt) or fail them at the cap."""
-        now = _now()
+        """Cancel active jobs of deleted sources/projects, then requeue
+        `running` jobs whose heartbeat is older than `older_than_s` (a lost
+        worker counts as a used attempt) or fail them at the cap."""
+        now = self._db_now()
         await self._session.execute(
             update(SourceJobRecord)
             .where(_ACTIVE_PREDICATE, SourceJobRecord.source_id.not_in(_live_source_ids()))
             .values(status=SourceJobStatus.cancelled.value, finished_at=now, updated_at=now)
         )
-        cutoff = now - timedelta(seconds=older_than_s)
         stale = (
             SourceJobRecord.status == SourceJobStatus.running.value,
-            SourceJobRecord.heartbeat_at < cutoff,
+            SourceJobRecord.heartbeat_at < self._db_now(-older_than_s),
         )
         candidates = select(
             SourceJobRecord.id, SourceJobRecord.attempts, SourceJobRecord.max_attempts
@@ -354,7 +384,10 @@ class SqlAlchemySourceJobQueue:
         requeued = failed = 0
         for row in (await self._session.execute(candidates)).all():
             status = self._after_lost_attempt(row.attempts, row.max_attempts)
-            error = f"the worker running this job was lost ({row.attempts} of {row.max_attempts} attempts)"
+            error = (
+                "the worker running this job was lost "
+                f"({row.attempts} of {row.max_attempts} attempts)"
+            )
             values = self._transition_values(status, row.attempts, error, backoff_base_s)
             outcome = await self._session.execute(
                 update(SourceJobRecord).where(SourceJobRecord.id == row.id, *stale).values(**values)
@@ -368,22 +401,64 @@ class SqlAlchemySourceJobQueue:
         await self._session.commit()
         return StaleRecovery(requeued=requeued, failed=failed)
 
+    async def cancel_unknown_kinds(self, known_kinds: Sequence[str], older_than_s: float) -> int:
+        """Cancel jobs queued longer than `older_than_s` whose kind has no
+        handler (a kind that was removed or renamed) - nothing would ever
+        claim them."""
+        now = self._db_now()
+        result = await self._session.execute(
+            update(SourceJobRecord)
+            .where(
+                SourceJobRecord.status == SourceJobStatus.queued.value,
+                SourceJobRecord.kind.not_in(list(known_kinds)),
+                SourceJobRecord.created_at < self._db_now(-older_than_s),
+            )
+            .values(
+                status=SourceJobStatus.cancelled.value,
+                error="no handler is registered for this kind",
+                finished_at=now,
+                updated_at=now,
+            )
+        )
+        await self._session.commit()
+        return result.rowcount or 0
+
+    async def prune_finished(self, older_than_s: float) -> int:
+        """Delete finished jobs older than `older_than_s` that nobody shows any
+        more: superseded by a newer job of the same source and kind, or of a
+        deleted source/project. The latest job per kind of a live source is
+        kept, whatever its age."""
+        newer = aliased(SourceJobRecord)
+        superseded = exists().where(
+            newer.source_id == SourceJobRecord.source_id,
+            newer.kind == SourceJobRecord.kind,
+            newer.created_at > SourceJobRecord.created_at,
+        )
+        result = await self._session.execute(
+            delete(SourceJobRecord).where(
+                SourceJobRecord.status.in_(_FINISHED),
+                SourceJobRecord.finished_at < self._db_now(-older_than_s),
+                or_(superseded, SourceJobRecord.source_id.not_in(_live_source_ids())),
+            )
+        )
+        await self._session.commit()
+        return result.rowcount or 0
+
     @staticmethod
     def _after_lost_attempt(attempts: int, max_attempts: int) -> SourceJobStatus:
         return SourceJobStatus.queued if attempts < max_attempts else SourceJobStatus.failed
 
-    @staticmethod
     def _transition_values(
-        status: SourceJobStatus, attempts: int, error: str, backoff_base_s: float
+        self, status: SourceJobStatus, attempts: int, error: str, backoff_base_s: float
     ) -> dict[str, Any]:
-        now = _now()
+        now = self._db_now()
         values: dict[str, Any] = dict(status=status.value, error=error, updated_at=now)
         if status is SourceJobStatus.queued:
             values.update(
                 locked_by=None,
                 heartbeat_at=None,
                 started_at=None,
-                available_at=now + timedelta(seconds=backoff_delay_s(attempts, backoff_base_s)),
+                available_at=self._db_now(backoff_delay_s(attempts, backoff_base_s)),
             )
         else:
             values.update(finished_at=now)

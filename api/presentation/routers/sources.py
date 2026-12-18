@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
@@ -121,15 +121,26 @@ async def remove_source(
 
 
 @router.post(
-    "/{source_id}/jobs", response_model=SourceJob, status_code=status.HTTP_202_ACCEPTED
+    "/{source_id}/jobs",
+    response_model=SourceJob,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": SourceJob,
+            "description": "A job of this kind was already queued or running; it is returned.",
+        }
+    },
 )
 async def enqueue_source_job(
     project_id: uuid.UUID,
     source_id: uuid.UUID,
     body: SourceJobCreate,
+    response: Response,
     service: SourceService = Depends(get_source_service),
 ) -> SourceJob:
-    """Queue the source's `kind` job again (e.g. after it failed). If one is
-    already queued or running, that job is returned instead."""
-    job = await service.enqueue_job(project_id, source_id, body.kind)
+    """Queue the source's `kind` job again (e.g. after it failed): 202. If one
+    is already queued or running, that job is returned instead: 200."""
+    job, created = await service.enqueue_job(project_id, source_id, body.kind)
+    if not created:
+        response.status_code = status.HTTP_200_OK
     return source_job_to_schema(job)

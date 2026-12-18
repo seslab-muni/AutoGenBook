@@ -17,18 +17,26 @@ rolling deploy an older worker never claims a kind it cannot run).
 
 Handler contract
 ----------------
-* `run(ctx)` returns a JSON-serialisable dict (stored as the job's `result`)
-  or None. Raising fails the attempt: it is retried with exponential backoff
-  until `SOURCE_JOB_MAX_ATTEMPTS` claims were used, then the job is `failed`
-  with the exception text as its `error`.
+* `run(ctx)` returns a JSON-serialisable mapping (stored as the job's
+  `result`) or None.
+* Raising fails the attempt; it is retried with exponential backoff until
+  `SOURCE_JOB_MAX_ATTEMPTS` claims were used, then the job is `failed`. The
+  job's `error` is shown to users, so it is never the raw exception text
+  (which can carry URLs, query strings, paths): raise `SourceJobError(message)`
+  with a message fit for users, or `PermanentSourceJobError(message)` to fail
+  at once without retries (e.g. an unreadable file). Any other exception is
+  logged in full and stored as a generic message.
+* Handlers share the worker's event loop with the run slots' heartbeats, so a
+  handler must never block it: run CPU-bound or blocking I/O work through
+  `await ctx.run_sync(fn, *args)` (a worker thread). The runner logs a warning
+  when the loop was blocked.
 * A heartbeat runs in the background while the handler runs; a handler doing
   long work may also call `await ctx.heartbeat()`, which raises `LeaseLost`
   once the job is no longer this worker's (the source was deleted, or the
-  sweep recovered the job). The runner then cancels the handler.
-* The handler task is cancelled on lease loss, timeout
-  (`SOURCE_JOB_TIMEOUT_S`) and worker shutdown, so long blocking work belongs
-  in a thread that checks back, or a subprocess - not a blocking call on the
-  event loop.
+  sweep recovered the job).
+* The handler task is cancelled on lease loss, timeout (`SOURCE_JOB_TIMEOUT_S`)
+  and worker shutdown. Cancelling does not stop a thread started by
+  `run_sync`, so split long thread work into steps.
 * Attempts can repeat (a worker may die after the handler's side effects), so
   a handler must be idempotent.
 """
@@ -37,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import tempfile
 import uuid
@@ -44,7 +53,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mappin
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -57,10 +66,32 @@ from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
 
 logger = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
+# Stored (and shown to users) for failures whose own text is not.
+UNEXPECTED_ERROR = "the job failed unexpectedly"
+INTERRUPTED_ERROR = "the job was interrupted"
+UNSTORABLE_RESULT_ERROR = "the job produced a result that could not be stored"
+# The heartbeat loop warns when its sleep overran by more than this.
+_LOOP_LAG_WARNING_S = 1.0
+
 
 class LeaseLost(Exception):
     """The job is no longer leased to this worker: it was cancelled (its
     source was deleted) or recovered by the stale sweep."""
+
+
+class SourceJobError(Exception):
+    """Fails the attempt with `message` as the job's user-facing `error`; the
+    job is retried while attempts remain."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class PermanentSourceJobError(SourceJobError):
+    """Fails the job at once, without retries (retrying cannot help)."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +113,11 @@ class SourceJobContext:
         """Renew the job's lease; raises `LeaseLost` when it is gone."""
         if not await self._renew_lease():
             raise LeaseLost(f"source job {self.job.id} is no longer leased to this worker")
+
+    async def run_sync(self, fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+        """Run blocking `fn(*args, **kwargs)` in a worker thread, keeping the
+        event loop (and the run slots' heartbeats) responsive."""
+        return await asyncio.to_thread(fn, *args, **kwargs)
 
     @contextlib.asynccontextmanager
     async def download(self) -> AsyncIterator[Path]:
@@ -204,6 +240,10 @@ class SourceJobRunner:
                 timeout=self._settings.source_job_timeout_s,
                 return_when=asyncio.FIRST_COMPLETED,
             )
+        except asyncio.CancelledError:
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
+            raise
         finally:
             for watcher in watchers:
                 watcher.cancel()
@@ -222,14 +262,30 @@ class SourceJobRunner:
                 await self._fail(job, f"timed out after {timeout:g} s")
             return
 
+        if work.cancelled():
+            # The handler ended cancelled on its own (a cancel scope of its
+            # own leaked); `work.exception()` would raise CancelledError here.
+            logger.warning("source job %s (%s): the handler was cancelled", job.id, job.kind)
+            await self._fail(job, INTERRUPTED_ERROR)
+            return
         error = work.exception()
         if error is None:
             await self._complete(job, work.result())
         elif isinstance(error, LeaseLost):
             logger.info("source job %s: lease lost, handler stopped", job.id)
+        elif isinstance(error, SourceJobError):
+            permanent = isinstance(error, PermanentSourceJobError)
+            logger.warning(
+                "source job %s (%s) failed%s: %s",
+                job.id, job.kind, " permanently" if permanent else "", error.message,
+            )
+            await self._fail(job, error.message, permanent=permanent)
         else:
-            logger.warning("source job %s (%s) failed: %r", job.id, job.kind, error)
-            await self._fail(job, f"{type(error).__name__}: {error}")
+            logger.error(
+                "source job %s (%s) raised", job.id, job.kind,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+            await self._fail(job, UNEXPECTED_ERROR)
 
     async def _load(self, job: SourceJob) -> tuple[Source, File] | None:
         async with self._session_factory() as session:
@@ -240,8 +296,17 @@ class SourceJobRunner:
         return (source, file) if file is not None else None
 
     async def _heartbeat_loop(self, job: SourceJob, lease_lost: asyncio.Event) -> None:
+        loop = asyncio.get_running_loop()
         while True:
+            slept_from = loop.time()
             await asyncio.sleep(self._heartbeat_interval_s)
+            lag = loop.time() - slept_from - self._heartbeat_interval_s
+            if lag > _LOOP_LAG_WARNING_S:
+                logger.warning(
+                    "source job %s (%s): the event loop was blocked for %.1f s "
+                    "(handlers must run blocking work through ctx.run_sync)",
+                    job.id, job.kind, lag,
+                )
             try:
                 renewed = await self._renew_lease(job)
             except Exception:  # noqa: BLE001 - a DB hiccup; the next beat retries
@@ -255,25 +320,33 @@ class SourceJobRunner:
         async with self._session_factory() as session:
             return await SqlAlchemySourceJobQueue(session).heartbeat(job.id, self._worker_id)
 
-    async def _complete(self, job: SourceJob, result: Mapping[str, Any] | None) -> None:
-        try:
-            async with self._session_factory() as session:
-                stored = await SqlAlchemySourceJobQueue(session).complete(
-                    job.id, self._worker_id, result
-                )
-        except Exception as exc:  # noqa: BLE001 - e.g. a result that is not JSON
-            logger.exception("source job %s: storing the result failed", job.id)
-            await self._fail(job, f"the result could not be stored: {type(exc).__name__}: {exc}")
+    async def _complete(self, job: SourceJob, result: Any) -> None:
+        # Only an unstorable result fails the attempt here; a database error
+        # propagates, and the stale sweep recovers the job.
+        if result is not None and not isinstance(result, Mapping):
+            logger.error("source job %s: result is a %s, not a mapping", job.id, type(result))
+            await self._fail(job, UNSTORABLE_RESULT_ERROR)
             return
+        try:
+            json.dumps(result, allow_nan=False)
+        except (TypeError, ValueError):
+            logger.exception("source job %s: the result is not JSON", job.id)
+            await self._fail(job, UNSTORABLE_RESULT_ERROR)
+            return
+        async with self._session_factory() as session:
+            stored = await SqlAlchemySourceJobQueue(session).complete(
+                job.id, self._worker_id, result
+            )
         logger.info("source job %s (%s) succeeded (stored=%s)", job.id, job.kind, stored)
 
-    async def _fail(self, job: SourceJob, error: str) -> None:
+    async def _fail(self, job: SourceJob, error: str, *, permanent: bool = False) -> None:
         async with self._session_factory() as session:
             status = await SqlAlchemySourceJobQueue(session).fail(
                 job.id,
                 self._worker_id,
                 error,
                 backoff_base_s=self._settings.source_job_backoff_base_s,
+                permanent=permanent,
             )
         logger.info("source job %s: attempt failed, now %s", job.id, status)
 

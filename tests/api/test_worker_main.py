@@ -18,7 +18,10 @@ import pytest
 import api.worker.__main__ as worker_main
 from api.core.settings import Settings
 from api.domain.models import Run, RunKind, RunOptions, RunStatus
+from api.application.source_jobs import SourceJobRegistry
 from api.infrastructure.queue.source_jobs import StaleRecovery
+
+_REGISTRY = SourceJobRegistry()
 
 
 def _settings(**overrides) -> Settings:
@@ -180,9 +183,20 @@ class _FakeSourceJobQueue:
     def __init__(self) -> None:
         self.recover_calls: list[tuple[float, float]] = []
 
+        self.unknown_calls: list[tuple[tuple[str, ...], float]] = []
+        self.prune_calls: list[float] = []
+
     async def recover_stale(self, older_than_s: float, *, backoff_base_s: float) -> StaleRecovery:
         self.recover_calls.append((older_than_s, backoff_base_s))
         return StaleRecovery()
+
+    async def cancel_unknown_kinds(self, known_kinds, older_than_s: float) -> int:
+        self.unknown_calls.append((tuple(known_kinds), older_than_s))
+        return 0
+
+    async def prune_finished(self, older_than_s: float) -> int:
+        self.prune_calls.append(older_than_s)
+        return 0
 
 
 def _patch_source_job_queue(monkeypatch: pytest.MonkeyPatch) -> _FakeSourceJobQueue:
@@ -337,6 +351,99 @@ async def test_worker_slot_claims_repeatedly_until_stop_event(
 
 
 # --------------------------------------------------------------------------
+# _source_job_slot: a stray CancelledError must not end the loop (or main())
+# --------------------------------------------------------------------------
+
+
+class _ScriptedRunner:
+    def __init__(self, outcomes: list) -> None:
+        self.outcomes = outcomes
+        self.calls = 0
+
+    async def run_next(self, stop_event: asyncio.Event) -> bool:
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        if outcome == "stop":
+            stop_event.set()
+            return False
+        return outcome
+
+
+async def test_source_job_slot_survives_a_stray_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = _ScriptedRunner([asyncio.CancelledError(), RuntimeError("db"), True, "stop"])
+    monkeypatch.setattr(worker_main, "SourceJobRunner", lambda *args, **kwargs: runner)
+
+    await worker_main._source_job_slot(
+        0, _fake_session_factory, None, _settings(), _REGISTRY, asyncio.Event()
+    )
+
+    assert runner.calls == 4
+
+
+async def test_source_job_slot_reraises_cancellation_while_stopping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop_event = asyncio.Event()
+
+    class _CancelledWhileStopping:
+        async def run_next(self, stop: asyncio.Event) -> bool:
+            stop.set()
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(
+        worker_main, "SourceJobRunner", lambda *args, **kwargs: _CancelledWhileStopping()
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await worker_main._source_job_slot(
+            0, _fake_session_factory, None, _settings(), _REGISTRY, stop_event
+        )
+
+
+async def test_source_job_slot_can_still_be_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = asyncio.Event()
+
+    class _Blocking:
+        async def run_next(self, stop: asyncio.Event) -> bool:
+            started.set()
+            await asyncio.Event().wait()
+            return True
+
+    monkeypatch.setattr(worker_main, "SourceJobRunner", lambda *args, **kwargs: _Blocking())
+    task = asyncio.create_task(
+        worker_main._source_job_slot(
+            0, _fake_session_factory, None, _settings(), _REGISTRY, asyncio.Event()
+        )
+    )
+    await asyncio.wait_for(started.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)
+
+
+async def test_worker_slot_survives_a_stray_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop_event = asyncio.Event()
+    calls = 0
+
+    async def _fake_claim_and_execute(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise asyncio.CancelledError()
+        stop_event.set()
+        return True
+
+    monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
+    await worker_main._worker_slot(0, _fake_session_factory, None, _settings(), stop_event)
+    assert calls == 2
+
+
+# --------------------------------------------------------------------------
 # _housekeeping_loop
 # --------------------------------------------------------------------------
 
@@ -347,7 +454,7 @@ async def test_housekeeping_loop_sweeps_every_cycle_until_stopped(
     stop_event = asyncio.Event()
     cycles = 0
 
-    async def _fake_sweeps(engine, session_factory, settings):
+    async def _fake_sweeps(engine, session_factory, settings, registry):
         nonlocal cycles
         cycles += 1
         if cycles == 2:
@@ -356,7 +463,7 @@ async def test_housekeeping_loop_sweeps_every_cycle_until_stopped(
     monkeypatch.setattr(worker_main, "_run_housekeeping_sweeps", _fake_sweeps)
 
     await worker_main._housekeeping_loop(
-        _fake_engine(), _fake_session_factory, _settings(), stop_event
+        _fake_engine(), _fake_session_factory, _settings(), _REGISTRY, stop_event
     )
 
     assert cycles == 2
@@ -368,7 +475,7 @@ async def test_housekeeping_loop_survives_a_failing_cycle(
     stop_event = asyncio.Event()
     cycles = 0
 
-    async def _flaky_sweeps(engine, session_factory, settings):
+    async def _flaky_sweeps(engine, session_factory, settings, registry):
         nonlocal cycles
         cycles += 1
         if cycles == 1:
@@ -378,7 +485,7 @@ async def test_housekeeping_loop_survives_a_failing_cycle(
     monkeypatch.setattr(worker_main, "_run_housekeeping_sweeps", _flaky_sweeps)
 
     await worker_main._housekeeping_loop(
-        _fake_engine(), _fake_session_factory, _settings(), stop_event
+        _fake_engine(), _fake_session_factory, _settings(), _REGISTRY, stop_event
     )
 
     assert cycles == 2
@@ -405,11 +512,13 @@ async def test_housekeeping_sweeps_requeue_stale_runs_and_sweep_work_dirs(
     monkeypatch.setattr(worker_main, "sweep_orphaned_work_dirs", _fake_orphan_sweep)
 
     await worker_main._run_housekeeping_sweeps(
-        _fake_engine(), _fake_session_factory, _settings(runs_dir="/app/runs")
+        _fake_engine(), _fake_session_factory, _settings(runs_dir="/app/runs"), _REGISTRY
     )
 
     assert fake_queue.requeue_calls == [300]
     assert fake_jobs.recover_calls == [(120.0, 30.0)]
+    assert fake_jobs.unknown_calls == [((), 24 * 3600)]
+    assert fake_jobs.prune_calls == [30 * 86400]
     assert sweep_calls == [30]
     assert orphan_calls == ["/app/runs"]
 
@@ -435,7 +544,7 @@ async def test_housekeeping_sweeps_survive_requeue_stale_exception(
     # sweep is deliberately kept on a separate transaction from the others
     # (issue #134 review: sharing one transaction meant a failure here would
     # abort it, silently failing every sweep after it too, not just this one).
-    await worker_main._run_housekeeping_sweeps(_fake_engine(), _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(_fake_engine(), _fake_session_factory, _settings(), _REGISTRY)
 
     assert len(fake_jobs.recover_calls) == 1
     assert sweep_calls == [1, 1]
@@ -464,7 +573,7 @@ async def test_housekeeping_sweeps_skip_when_advisory_lock_not_acquired(
 
     engine = _fake_engine("postgresql", lock_acquired=False)
 
-    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     assert fake_queue.requeue_calls == []
@@ -496,7 +605,7 @@ async def test_housekeeping_sweeps_run_and_unlock_when_lock_acquired(
 
     engine = _fake_engine("postgresql", lock_acquired=True)
 
-    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     assert fake_queue.requeue_calls == [300]
@@ -532,7 +641,7 @@ async def test_housekeeping_sweeps_still_unlock_when_a_sweep_raises(
 
     engine = _fake_engine("postgresql", lock_acquired=True)
 
-    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     # Both the requeue and the stale-dir sweep blew up, but the orphan sweep
@@ -558,7 +667,7 @@ async def test_housekeeping_sweeps_skip_the_lock_entirely_on_sqlite(
 
     engine = _fake_engine("sqlite")
 
-    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     assert fake_queue.requeue_calls == [300]

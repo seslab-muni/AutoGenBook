@@ -105,14 +105,16 @@ class SourceService:
         # The source and its upload-time jobs commit together.
         source = await self._sources.add(source, commit=False)
         for handler in self._registry.applicable(source, file):
-            source.jobs.append(await self._enqueue(source, handler.kind, commit=False))
+            job, _created = await self._enqueue(source, handler.kind, commit=False)
+            source.jobs.append(job)
         await self._jobs.commit()
         return source, file
 
     async def enqueue_job(
         self, project_id: uuid.UUID, source_id: uuid.UUID, kind: str
-    ) -> SourceJob:
-        """Queue `kind` for the source again, or return its active job."""
+    ) -> tuple[SourceJob, bool]:
+        """Queue `kind` for the source again, or return its active job; the
+        flag says whether a new job was queued."""
         source, file = await self.get(project_id, source_id)
         handler = self._registry.get(kind)
         if handler is None:
@@ -121,7 +123,9 @@ class SourceService:
             raise ValidationFailed(f"source job kind '{kind}' does not apply to '{file.filename}'")
         return await self._enqueue(source, kind, commit=True)
 
-    async def _enqueue(self, source: Source, kind: str, *, commit: bool) -> SourceJob:
+    async def _enqueue(
+        self, source: Source, kind: str, *, commit: bool
+    ) -> tuple[SourceJob, bool]:
         return await self._jobs.enqueue(
             project_id=source.project_id,
             source_id=source.id,

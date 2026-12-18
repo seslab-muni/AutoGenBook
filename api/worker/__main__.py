@@ -93,7 +93,9 @@ def _dialect_name(bind) -> str:
     return dialect.name if dialect is not None else "postgresql"
 
 
-async def _run_housekeeping_sweeps(engine: AsyncEngine, session_factory, settings) -> None:
+async def _run_housekeeping_sweeps(
+    engine: AsyncEngine, session_factory, settings, registry: SourceJobRegistry
+) -> None:
     """Requeue stale runs, recover stale source jobs and sweep stale/orphaned
     work directories - issue #134 phase 3: with `replicas: 5`
     (`WORKER_CONCURRENCY=1` each), every pod used to run this every cycle,
@@ -147,18 +149,28 @@ async def _run_housekeeping_sweeps(engine: AsyncEngine, session_factory, setting
 
             try:
                 async with session_factory() as session:
-                    recovered = await SqlAlchemySourceJobQueue(session).recover_stale(
+                    queue = SqlAlchemySourceJobQueue(session)
+                    recovered = await queue.recover_stale(
                         settings.source_job_stale_s,
                         backoff_base_s=settings.source_job_backoff_base_s,
                     )
-                if recovered.requeued or recovered.failed:
+                    unknown = await queue.cancel_unknown_kinds(
+                        registry.kinds, settings.source_job_unknown_kind_cancel_h * 3600
+                    )
+                    pruned = await queue.prune_finished(
+                        settings.source_job_retention_days * 86400
+                    )
+                if recovered.requeued or recovered.failed or unknown or pruned:
                     logger.info(
-                        "stale source jobs: %s requeued, %s failed at the attempt cap",
+                        "source jobs: %s stale requeued, %s failed at the attempt cap, "
+                        "%s of unknown kinds cancelled, %s old pruned",
                         recovered.requeued,
                         recovered.failed,
+                        unknown,
+                        pruned,
                     )
             except Exception:  # noqa: BLE001
-                logger.exception("housekeeping: error while recovering stale source jobs")
+                logger.exception("housekeeping: error while sweeping source jobs")
 
             try:
                 async with session_factory() as session:
@@ -201,6 +213,15 @@ async def _wait_or_stop(stop_event: asyncio.Event, timeout_s: float) -> None:
         pass
 
 
+def _cancellation_is_real(stop_event: asyncio.Event) -> bool:
+    """For an `except asyncio.CancelledError` in a loop: True when the loop
+    itself is being stopped or cancelled (re-raise), False for a stray
+    CancelledError leaked out of the work it ran (log it and keep the loop -
+    and with it `main()`'s `gather` and every other slot - alive)."""
+    task = asyncio.current_task()
+    return stop_event.is_set() or (task is not None and task.cancelling() > 0)
+
+
 async def _worker_slot(
     slot: int, session_factory, storage, settings, stop_event: asyncio.Event
 ) -> None:
@@ -208,6 +229,11 @@ async def _worker_slot(
     while not stop_event.is_set():
         try:
             claimed = await _claim_and_execute(session_factory, storage, settings, worker_id, stop_event)
+        except asyncio.CancelledError:
+            if _cancellation_is_real(stop_event):
+                raise
+            logger.exception("worker slot %s: stray cancellation", slot)
+            claimed = False
         except Exception:  # noqa: BLE001 - a claim/DB hiccup shouldn't kill the slot
             logger.exception("worker slot %s: error while polling/claiming", slot)
             claimed = False
@@ -232,6 +258,11 @@ async def _source_job_slot(
     while not stop_event.is_set():
         try:
             claimed = await runner.run_next(stop_event)
+        except asyncio.CancelledError:
+            if _cancellation_is_real(stop_event):
+                raise
+            logger.exception("source job slot %s: stray cancellation", slot)
+            claimed = False
         except Exception:  # noqa: BLE001 - a claim/DB hiccup shouldn't kill the loop
             logger.exception("source job slot %s: error while polling/running", slot)
             claimed = False
@@ -240,7 +271,11 @@ async def _source_job_slot(
 
 
 async def _housekeeping_loop(
-    engine: AsyncEngine, session_factory, settings, stop_event: asyncio.Event
+    engine: AsyncEngine,
+    session_factory,
+    settings,
+    registry: SourceJobRegistry,
+    stop_event: asyncio.Event,
 ) -> None:
     """One per replica, every poll interval, whether or not its slots are busy
     (a replica whose only slot runs a six-hour book still recovers a lost
@@ -248,7 +283,11 @@ async def _housekeeping_loop(
     replica at a time actually sweep."""
     while not stop_event.is_set():
         try:
-            await _run_housekeeping_sweeps(engine, session_factory, settings)
+            await _run_housekeeping_sweeps(engine, session_factory, settings, registry)
+        except asyncio.CancelledError:
+            if _cancellation_is_real(stop_event):
+                raise
+            logger.exception("housekeeping: stray cancellation")
         except Exception:  # noqa: BLE001 - a lock/DB hiccup shouldn't kill the loop
             logger.exception("housekeeping: error while running the sweeps")
         await _wait_or_stop(stop_event, settings.worker_poll_interval_s)
@@ -288,7 +327,7 @@ async def main() -> None:
         _source_job_slot(slot, session_factory, storage, settings, registry, stop_event)
         for slot in range(source_job_concurrency)
     ]
-    tasks.append(_housekeeping_loop(engine, session_factory, settings, stop_event))
+    tasks.append(_housekeeping_loop(engine, session_factory, settings, registry, stop_event))
     await asyncio.gather(*tasks)
     logger.info("worker stopped")
 

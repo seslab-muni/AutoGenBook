@@ -100,6 +100,13 @@ class Settings(BaseSettings):
     )
     # Wall-clock limit of one attempt; beyond it the attempt counts as failed.
     source_job_timeout_s: float = Field(default=1800.0, gt=0, alias="SOURCE_JOB_TIMEOUT_S")
+    # Housekeeping: a job queued this long whose kind no handler is registered
+    # for (removed or renamed) is cancelled; finished jobs older than the
+    # retention that nobody shows (superseded, or of a deleted source) are deleted.
+    source_job_unknown_kind_cancel_h: float = Field(
+        default=24.0, gt=0, alias="SOURCE_JOB_UNKNOWN_KIND_CANCEL_H"
+    )
+    source_job_retention_days: float = Field(default=30.0, gt=0, alias="SOURCE_JOB_RETENTION_DAYS")
     rewrite_author_line: bool = Field(default=True, alias="REWRITE_AUTHOR_LINE")
 
     cli_entrypoint: str = Field(default="main.py", alias="CLI_ENTRYPOINT")
