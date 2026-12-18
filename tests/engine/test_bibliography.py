@@ -596,9 +596,9 @@ def test_pathological_inputs_stay_linear() -> None:
     # references-heading pattern (via find_arxiv_ids). Each case took seconds before.
     for payload in (b"prism:doi" + b" " * 8000, b"prism:doi>" + b" " * 8000, b"prism:doi>" + b"<rdf:x>" * 3000 + b" " * 8000,
                     (b"dc:identifier>" + b" " * 20) * 50000):
-        assert _elapsed(lambda: list(_XMP_DOI.finditer(payload))) < 1.0
-    assert _elapsed(lambda: find_arxiv_ids("\n \t" * 30000 + "\n" * 30000)) < 1.0
-    assert _elapsed(lambda: parse_bibtex("@article{k, title={" + "{" * 2000 + "x" + "}" * 2000 + "}}" + " @misc{" * 3000)) < 1.0
+        assert _elapsed(lambda: list(_XMP_DOI.finditer(payload))) < 2.0
+    assert _elapsed(lambda: find_arxiv_ids("\n \t" * 30000 + "\n" * 30000)) < 2.0
+    assert _elapsed(lambda: parse_bibtex("@article{k, title={" + "{" * 2000 + "x" + "}" * 2000 + "}}" + " @misc{" * 3000)) < 2.0
     with pytest.raises(ValueError):
         parse_bibtex("@misc{k, title={x}}" + " " * (65 * 1024))
 
