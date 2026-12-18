@@ -1,7 +1,7 @@
 """runs.attempts: count worker claims so a crash-looping run fails
 
-Revision ID: 0026_run_attempts
-Revises: 0025_revision_jobs
+Revision ID: 0027_run_attempts
+Revises: 0026_outline_version
 Create Date: 2026-12-19 00:00:00.000000
 
 Issue #179: `requeue_stale` handed a run whose worker died (e.g. OOM-killed)
@@ -21,8 +21,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0026_run_attempts'
-down_revision: Union[str, None] = '0025_revision_jobs'
+revision: str = '0027_run_attempts'
+down_revision: Union[str, None] = '0026_outline_version'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
