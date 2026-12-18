@@ -7,6 +7,7 @@ import { sha256Hex } from '@/lib/content-hash';
 import { claimNextQueued, driveFakeRun, scheduleFakeRunStep } from './fakeRun';
 import { applyHunksTo, fakeRevise } from './fakeRevise';
 import { db, mockRevisionConfig, stripProjectId, type ProjectRow } from './db';
+import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
 import { notFound, problemResponse } from './problem';
 import type {
@@ -702,6 +703,7 @@ function attachSource(
     doi: body.doi ?? null,
     url: body.url ?? null,
     description: body.description ?? null,
+    kbSourceId: fakeKbSourceId(id, file.filename),
     jobs: [],
   };
   db.sources.set(id, source);

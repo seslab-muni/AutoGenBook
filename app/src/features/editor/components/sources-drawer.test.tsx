@@ -16,12 +16,13 @@ function source(id: string, name: string, chunksCount: number | null = 12): Sour
     chunksCount,
     status: 'ready',
     uploadDate: '2026-01-01T00:00:00Z',
+    kbSourceId: `${id}_1a2b3c4d`,
   } as Source;
 }
 
 const CITATIONS = [
-  { id: 'a', sourceDoc: 'Gottesman.pdf', relevanceScore: 0.9 },
-  { id: 'b', sourceDoc: 'Gottesman.pdf', relevanceScore: 0.8 },
+  { id: 'kb_s1_1a2b3c4d_page_1_1', sourceDoc: 'Gottesman.pdf', relevanceScore: 0.9 },
+  { id: 'kb_s1_1a2b3c4d_page_4_2', sourceDoc: 'Gottesman.pdf', relevanceScore: 0.8 },
 ];
 
 function renderDrawer(overrides: Partial<React.ComponentProps<typeof SourcesDrawer>> = {}) {

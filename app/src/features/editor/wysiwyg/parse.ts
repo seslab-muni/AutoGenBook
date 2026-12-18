@@ -16,7 +16,8 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
-import { calloutOf, findCitations } from '@/features/editor/lib/remark-plugins';
+import { findCitations } from '@/features/editor/lib/citation-keys';
+import { calloutOf } from '@/features/editor/lib/remark-plugins';
 import { alignValueToSource } from '@/features/editor/lib/source-map';
 
 import type { InlineMap, InlineToken } from './inline-map';

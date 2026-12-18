@@ -4,11 +4,11 @@ exports[`MarkdownView > matches a structural snapshot (headings, table rows, cal
 {
   "calloutLabel": "Theorem 3.2 (Quorum Intersection Bound):",
   "citationLabels": [
-    "Castro & Liskov, 1999",
-    "Castro & Liskov, 1999",
-    "Lamport et al., 1982",
-    "Lamport et al., 1982",
-    "Castro & Liskov, 1999",
+    "Castro_Liskov_PBFT_TOCS.pdf, p. 8",
+    "Castro_Liskov_PBFT_TOCS.pdf, p. 8",
+    "Lamport_1982_ByzantineGenerals.pdf, p. 4",
+    "Lamport_1982_ByzantineGenerals.pdf, p. 4",
+    "Castro_Liskov_PBFT_TOCS.pdf, p. 8",
   ],
   "displayMathCount": 1,
   "headings": [

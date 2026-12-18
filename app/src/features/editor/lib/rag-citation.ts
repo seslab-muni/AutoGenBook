@@ -1,40 +1,20 @@
+import type { components } from '@/api/schema.gen';
+import { parseKbKey } from '@/features/editor/lib/citation-keys';
+
+/** One citation key a section's text cites (`OutlineNode.ragCitations`), as the last run recorded it. */
+export type RagCitation = components['schemas']['RagCitation'];
+
 /**
- * The shape one entry of `OutlineNode.ragCitations` is expected to have. The API types the
- * field itself only as `Record<string, unknown>[]` — freeform JSON persisted from LLM output,
- * with no backing Pydantic model — so this is narrowed here, at the one place the app reads it,
- * rather than trusted structurally throughout the editor UI.
+ * How many recorded citations point at each source, keyed by `Source.kbSourceId` (read from the
+ * citation's key, so two sources with the same file name are told apart).
  */
-export interface RagCitation {
-  id: string;
-  sourceDoc: string;
-  authorYear?: string | undefined;
-  sectionSnippet?: string | undefined;
-  relevanceScore: number;
-  pageNumber?: number | null;
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
-function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' ? value : undefined;
-}
-
-function parseRagCitation(entry: Record<string, unknown>, index: number): RagCitation {
-  return {
-    id: asString(entry.id) ?? String(index),
-    sourceDoc: asString(entry.sourceDoc) ?? 'Unknown source',
-    authorYear: asString(entry.authorYear),
-    sectionSnippet: asString(entry.sectionSnippet),
-    relevanceScore: asNumber(entry.relevanceScore) ?? 0,
-    pageNumber: asNumber(entry.pageNumber) ?? null,
-  };
-}
-
-/** Narrows a node's raw `ragCitations` into the shape the editor UI expects, defaulting fields that are missing or the wrong type rather than throwing. */
-export function parseRagCitations(
-  entries: readonly Record<string, unknown>[] | undefined,
-): RagCitation[] {
-  return (entries ?? []).map(parseRagCitation);
+export function countBySource(
+  citations: Iterable<RagCitation>,
+  counts: Map<string, number> = new Map(),
+): Map<string, number> {
+  for (const citation of citations) {
+    const sourceId = parseKbKey(citation.id)?.sourceId;
+    if (sourceId) counts.set(sourceId, (counts.get(sourceId) ?? 0) + 1);
+  }
+  return counts;
 }

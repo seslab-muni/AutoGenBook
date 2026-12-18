@@ -12,7 +12,6 @@ const CITATIONS: RagCitation[] = [
     pageNumber: 8,
     sectionSnippet: 'The system can tolerate up to f faulty nodes...',
     relevanceScore: 0.99,
-    authorYear: 'Castro & Liskov, 1999',
   },
   {
     id: 'lamport_1982',
@@ -20,7 +19,6 @@ const CITATIONS: RagCitation[] = [
     pageNumber: 4,
     sectionSnippet: 'A set of generals of the Byzantine army...',
     relevanceScore: 0.9,
-    authorYear: 'Lamport et al., 1982',
   },
 ];
 
@@ -46,10 +44,10 @@ describe('MarkdownView', () => {
     expect(screen.getByText(/Theorem 3\.2 \(Quorum Intersection Bound\)/)).toBeInTheDocument();
     expect(screen.getByText(/Any two quorums of size at least/)).toBeInTheDocument();
 
-    // Citation chips: one per occurrence, clickable, labeled from the matching RAGCitation.
+    // Citation chips: one per occurrence, clickable, labelled with the recorded file name and page.
     expect(screen.getAllByTestId('citation-chip-castro_liskov_1999').length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('citation-chip-lamport_1982').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Castro & Liskov, 1999').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Castro_Liskov_PBFT_TOCS.pdf, p. 8').length).toBeGreaterThan(0);
 
     // Fenced code block.
     expect(screen.getByText(/def quorum_size/)).toBeInTheDocument();
@@ -72,6 +70,24 @@ describe('MarkdownView', () => {
     );
     screen.getByTestId('citation-chip-lamport_1982').click();
     expect(onCitationClick).toHaveBeenCalledWith('lamport_1982');
+  });
+
+  it('renders engine markers as chips named by their source and page, and leaves other brackets alone', () => {
+    const sid = 'b7c1_report_pdf_1a2b3c4d';
+    render(
+      <MarkdownView
+        markdown={`Claim [kb_${sid}_page_3_1] [kb_${sid}_page_7]. As [1] says [sic], see [x](https://e.x).`}
+        sourceNames={new Map([[sid, 'report.pdf']])}
+        onCitationClick={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId(`citation-chip-kb_${sid}_page_3_1`)).toHaveTextContent(
+      'report.pdf, p. 3',
+    );
+    expect(screen.getByTestId(`citation-chip-kb_${sid}_page_7`)).toBeEnabled();
+    expect(document.querySelectorAll('[data-testid^="citation-chip-"]')).toHaveLength(2);
+    expect(screen.getByText(/As \[1\] says \[sic\], see/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'x' })).toBeInTheDocument();
   });
 
   it('sanitizes raw HTML, dropping a script tag while keeping the surrounding text', () => {

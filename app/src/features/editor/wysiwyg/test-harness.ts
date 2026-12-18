@@ -16,6 +16,7 @@ export function makeProps(
     onFlush: vi.fn(),
     readOnly: false,
     citations: [],
+    sourceNames: new Map(),
     highlights: [],
     focusedId: null,
     onHighlightClick: vi.fn(),

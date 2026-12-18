@@ -4,6 +4,7 @@ import type { EditorView } from 'prosemirror-view';
 
 import { InlineMarkdown, MarkdownView } from '@/features/editor/components/markdown-view';
 import type { TextRange } from '@/features/editor/lib/anchors';
+import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EditorSelection } from '@/stores/editor-selection-store';
 
@@ -28,6 +29,8 @@ export interface MarkdownEditorProps {
   onFlush: () => void;
   readOnly?: boolean;
   citations?: readonly RagCitation[];
+  /** `Source.kbSourceId` -> file name, for the citation chips' labels. */
+  sourceNames?: SourceNames;
   onCitationClick?: ((key: string) => void) | undefined;
   highlights?: readonly HighlightInput[];
   focusedAnchorId?: string | null;
@@ -54,10 +57,12 @@ const NO_HIGHLIGHTS: readonly HighlightInput[] = [];
 function AtomPortals({
   host,
   citations,
+  sourceNames,
   onCitationClick,
 }: {
   host: AtomHost;
   citations: readonly RagCitation[];
+  sourceNames: SourceNames;
   onCitationClick: ((key: string) => void) | undefined;
 }) {
   useSyncExternalStore(host.subscribe, host.getSnapshot);
@@ -73,6 +78,7 @@ function AtomPortals({
               <MarkdownView
                 markdown={record.source}
                 citations={citations}
+                sourceNames={sourceNames}
                 {...(onCitationClick ? { onCitationClick } : {})}
               />
             ),
@@ -132,6 +138,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     onFlush: p.onFlush,
     readOnly: p.readOnly ?? false,
     citations: p.citations ?? NO_CITATIONS,
+    sourceNames: p.sourceNames ?? NO_SOURCE_NAMES,
     onCitationClick: p.onCitationClick,
     highlights: p.highlights ?? NO_HIGHLIGHTS,
     focusedId: p.focusedAnchorId ?? null,
@@ -182,6 +189,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       <AtomPortals
         host={host}
         citations={props.citations ?? NO_CITATIONS}
+        sourceNames={props.sourceNames ?? NO_SOURCE_NAMES}
         onCitationClick={props.onCitationClick}
       />
     </>

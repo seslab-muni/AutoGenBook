@@ -1,44 +1,42 @@
 import { BookMarked } from 'lucide-react';
 
+import {
+  CHIP_CLASS,
+  CHIP_RESOLVED,
+  CHIP_UNRESOLVED,
+} from '@/features/editor/lib/citation-chip-classes';
+import { describeCitation, type SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { cn } from '@/lib/utils';
 
 interface CitationChipProps {
   citeKey: string;
   citation: RagCitation | undefined;
+  sourceNames: SourceNames;
   onClick: ((citeKey: string) => void) | undefined;
 }
 
 /**
- * Inline chip rendered for every `[@key]`/`\cite{key}` token
- * (`remarkCitations`). When a matching `RAGCitation` is found by id/citeKey
- * it shows `authorYear` (falling back to the source filename) and is
- * clickable, handing the key to `onClick` so `MarkdownView`'s caller can jump
- * to the sources drawer's Citations list; otherwise it renders a muted
- * "unresolved" chip so a stale/typo'd key is still visible rather than
- * silently swallowed.
+ * Inline chip rendered for every citation marker (`remarkCitations`), labelled by
+ * `describeCitation` (file name and page). A resolved chip hands its key to `onClick` (the sources
+ * drawer's Citations list); an unresolved one stays a muted chip so a stale or mistyped key is
+ * still visible rather than silently swallowed.
  */
-export function CitationChip({ citeKey, citation, onClick }: CitationChipProps) {
-  const label = citation?.authorYear ?? citation?.sourceDoc ?? citeKey;
+export function CitationChip({ citeKey, citation, sourceNames, onClick }: CitationChipProps) {
+  const { label, title, resolved } = describeCitation(citeKey, citation, sourceNames);
+  const clickable = resolved && onClick;
 
   return (
     <button
       type="button"
       data-testid={`citation-chip-${citeKey}`}
-      disabled={!onClick}
-      onClick={onClick ? () => onClick(citeKey) : undefined}
-      title={
-        citation?.sectionSnippet ?? `Citation "${citeKey}" not found in this section's sources`
-      }
-      className={cn(
-        'not-prose mx-0.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 align-baseline text-[11px] font-medium whitespace-nowrap',
-        citation
-          ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20'
-          : 'cursor-default border-dashed border-muted-foreground/40 text-muted-foreground',
-      )}
+      disabled={!clickable}
+      onClick={clickable ? () => onClick(citeKey) : undefined}
+      title={title}
+      className={cn(CHIP_CLASS, resolved ? CHIP_RESOLVED : CHIP_UNRESOLVED)}
     >
-      <BookMarked className="size-3" />
-      {label}
+      <BookMarked className="size-3 shrink-0" />
+      <span className="truncate">{label}</span>
     </button>
   );
 }
