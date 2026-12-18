@@ -26,7 +26,7 @@ from engine.util.pdfium import PDFIUM_LOCK
 DPI = 200
 MAX_OBJECTS_PER_PAGE = 50_000
 _BAND = 0.06  # header/footer band as a share of the page height
-_CAPTION_GAP = 36.0  # points between a region and its caption line
+_CAPTION_GAP = 48.0  # points between a region and its caption line
 _CONTEXT_CHARS = 400
 
 
@@ -308,31 +308,45 @@ def _figure_regions(
             if share > 0.15 and _is_ruled_table(region):
                 continue  # a ruled table: text extraction keeps it as a table
         candidates.append(region)
+    paragraphs = {i: _caption_paragraph(lines, i, caption) for i, caption in captions.items()}
+    # A page's captions sit on one side of their figures; try both sides and
+    # the nearest-caption rule, and keep whichever captions the most figures.
+    assignments = [_assign_captions(candidates, paragraphs, side) for side in ("nearest", "below", "above")]
+    chosen = max(assignments, key=lambda a: sum(1 for v in a.values() if v is not None))
     out: list[tuple[Region, Caption | None, Box | None]] = []
-    taken: set[int] = set()
-    for region in candidates:
-        best: tuple[float, int] | None = None
-        for i, caption in captions.items():
-            if i in taken:
-                continue
-            line = lines[i]
-            if line.box.horizontal_overlap(region.box) < 0.3 * min(line.box.width, region.box.width):
-                continue
-            below = line.box.top - region.box.bottom
-            above = region.box.top - line.box.bottom
-            gap = below if below >= -2.0 else above + 6.0  # prefer a caption below
-            if -2.0 <= gap <= _CAPTION_GAP and (best is None or gap < best[0]):
-                best = (gap, i)
-        if best is None:
+    for n, region in enumerate(candidates):
+        index = chosen.get(n)
+        if index is None:
             out.append((region, None, None))
             continue
-        index = best[1]
-        caption = captions[index]
+        caption, caption_box = paragraphs[index]
         if caption.is_table and region.n_images == 0:
             continue  # a vector table: kept as a table by text extraction
-        taken.add(index)
-        caption, caption_box = _caption_paragraph(lines, index, caption)
         out.append((region, caption, caption_box))
+    return out
+
+
+def _assign_captions(regions: list[Region], paragraphs: dict[int, tuple[Caption, Box]], side: str) -> dict[int, int | None]:
+    """Region index -> caption line index, each caption used once. `side`:
+    "below", "above", or "nearest" (either side, below preferred on a tie)."""
+    taken: set[int] = set()
+    out: dict[int, int | None] = {}
+    for n, region in enumerate(regions):
+        best: tuple[float, int] | None = None
+        for i, (_caption, cbox) in paragraphs.items():
+            if i in taken or cbox.horizontal_overlap(region.box) < 0.3 * min(cbox.width, region.box.width):
+                continue
+            below = cbox.top - region.box.bottom
+            if -12.0 <= below < 0 and cbox.top > region.box.top + region.box.height / 2:
+                below = 0.0  # the caption overlaps the drawing's last labels
+            above = region.box.top - cbox.bottom
+            options = {"below": [below], "above": [above], "nearest": [below, above + 2.0]}[side]
+            gap = min((g for g in options if g >= -2.0), default=None)
+            if gap is not None and gap <= _CAPTION_GAP and (best is None or gap < best[0]):
+                best = (gap, i)
+        out[n] = best[1] if best else None
+        if best:
+            taken.add(best[1])
     return out
 
 
