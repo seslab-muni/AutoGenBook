@@ -707,10 +707,10 @@ paths:
       tags:
       - sources
       summary: Enqueue Source Job
-      description: 'Queue the source''s `kind` job again (e.g. after it failed). If
-        one is
+      description: 'Queue the source''s `kind` job again (e.g. after it failed): 202.
+        If one
 
-        already queued or running, that job is returned instead.'
+        is already queued or running, that job is returned instead: 200.'
       operationId: sources-enqueue_source_job
       security:
       - cookieAuth: []
@@ -738,6 +738,12 @@ paths:
       responses:
         '202':
           description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceJob'
+        '200':
+          description: A job of this kind was already queued or running; it is returned.
           content:
             application/json:
               schema:
@@ -4340,6 +4346,10 @@ components:
       title: SourceCreate
     SourceJob:
       properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
         kind:
           type: string
           title: Kind
@@ -4348,26 +4358,38 @@ components:
         attempts:
           type: integer
           title: Attempts
+        maxAttempts:
+          type: integer
+          title: Maxattempts
         error:
           anyOf:
           - type: string
           - type: 'null'
           title: Error
+        availableAt:
+          type: string
+          format: date-time
+          title: Availableat
         updatedAt:
           type: string
           format: date-time
           title: Updatedat
       type: object
       required:
+      - id
       - kind
       - status
       - attempts
+      - maxAttempts
+      - availableAt
       - updatedAt
       title: SourceJob
-      description: 'The latest upload-time job of one kind on a source. `error` is
-        the last
+      description: 'An upload-time job of one kind on a source. `error` is the last
+        failed
 
-        failed attempt''s message; it stays set while a retry is queued.'
+        attempt''s message; it stays set while a retry is queued, which becomes due
+
+        at `availableAt`.'
     SourceJobCreate:
       properties:
         kind:

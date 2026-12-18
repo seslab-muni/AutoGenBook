@@ -279,8 +279,8 @@ export interface paths {
         put?: never;
         /**
          * Enqueue Source Job
-         * @description Queue the source's `kind` job again (e.g. after it failed). If one is
-         *     already queued or running, that job is returned instead.
+         * @description Queue the source's `kind` job again (e.g. after it failed): 202. If one
+         *     is already queued or running, that job is returned instead: 200.
          */
         post: operations["sources-enqueue_source_job"];
         delete?: never;
@@ -2050,17 +2050,30 @@ export interface components {
         };
         /**
          * SourceJob
-         * @description The latest upload-time job of one kind on a source. `error` is the last
-         *     failed attempt's message; it stays set while a retry is queued.
+         * @description An upload-time job of one kind on a source. `error` is the last failed
+         *     attempt's message; it stays set while a retry is queued, which becomes due
+         *     at `availableAt`.
          */
         SourceJob: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Kind */
             kind: string;
             status: components["schemas"]["SourceJobStatus"];
             /** Attempts */
             attempts: number;
+            /** Maxattempts */
+            maxAttempts: number;
             /** Error */
             error?: string | null;
+            /**
+             * Availableat
+             * Format: date-time
+             */
+            availableAt: string;
             /**
              * Updatedat
              * Format: date-time
@@ -2946,6 +2959,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A job of this kind was already queued or running; it is returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceJob"];
+                };
+            };
             /** @description Successful Response */
             202: {
                 headers: {
