@@ -28,5 +28,6 @@ info.txt
 /out_smoke/
 /out_smoke_*/
 
-# Benchmark runs (scripts/bench_engines.py, scripts/bench_retrieval.py)
+# Benchmark runs (scripts/bench_engines.py, scripts/bench_retrieval.py, scripts/probe_models.py)
 /output/bench/
+/output/probe/
