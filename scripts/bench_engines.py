@@ -24,11 +24,18 @@ Usage (from the repo root; see docs/ENGINE_REWRITE.md appendix A):
     # smoke-test the whole harness without any key: new engine against the fake LLM
     python scripts/bench_engines.py --engine new --input input/bench/en_book --fake-llm --judge
 
+    # model sweep: one new-engine run per model (model@reasoning-effort), each judged
+    # blind against the first, plus a per-section language-error audit
+    python scripts/bench_engines.py --input input/bench/en_book --concurrency 2 --judge \
+        --models gpt-oss-120b@low,glm-5.3,qwen3.8-flash-next@none \
+        --judge-model kimi-k3.1-pro,glm-5.3 --language-audit English --reuse
+
 LLM settings come from the usual environment (`AUTOGENBOOK_LLM_BASE_URL`,
 `AUTOGENBOOK_LLM_API_KEY`/`OPENROUTER_API_KEY`, `AUTOGENBOOK_LLM_MODEL`,
 `AUTOGENBOOK_LLM_MINI_MODEL`); both engines see the same values. The judge
 model is `--judge-model`, else `AUTOGENBOOK_JUDGE_MODEL`, else the mini model;
-pick a model from a different family than the one that wrote the texts.
+pick a model from a different family than the one that wrote the texts (a comma
+list lets a model sweep skip the judge for pairs it took part in).
 `AUTOGENBOOK_LLM_REASONING_EFFORT` is forwarded to the new engine only (the
 API's allow-list does not carry it and the old engine has no such setting);
 the report notes say so.
@@ -73,6 +80,7 @@ LINES_PER_PAGE = 40
 CHARS_PER_LINE = 90
 PAGE_TOLERANCE = 0.25
 SLIDE_LINES = 10  # presentations: max non-empty lines per slide (old engine's limit)
+RUN_RECORD = "bench_run.json"  # a finished run's RunRecord, in its work dir (for --reuse)
 
 _CITE_TOKEN_RE = re.compile(r"\[([A-Za-z0-9_.:-]+)\]")
 _LATEX_CITE_RE = re.compile(r"\\cite[pt]?\*?(?:\[[^\]]*\])?\{([^}]*)\}")
@@ -150,6 +158,9 @@ def run_one(
     output_format: str | None,
     timeout_s: float,
     extra_args: list[str],
+    model: str | None = None,
+    effort: str | None = None,
+    label: str | None = None,
 ) -> RunRecord:
     from api.domain.models import RunOptions
     from api.infrastructure.cli import book_command, subprocess_runner
@@ -158,7 +169,7 @@ def run_one(
     options = RunOptions(
         outline=bench.get("outline", "generate"),
         output_format=output_format or bench.get("output_format", "markdown"),
-        llm_model=os.environ.get("AUTOGENBOOK_LLM_MODEL") or None,
+        llm_model=model or os.environ.get("AUTOGENBOOK_LLM_MODEL") or None,
     )
     settings = _SettingsStub(ENTRYPOINTS[engine], work_dir.parent / "_extract_cache")
     argv, env, cwd = book_command.build_command(
@@ -177,6 +188,8 @@ def run_one(
         for key, value in os.environ.items():
             if key.startswith(("AUTOGENBOOK_EMBED", "AUTOGENBOOK_RERANK", "AUTOGENBOOK_DENSE", "AUTOGENBOOK_LLM_REASONING_EFFORT")):
                 env[key] = value
+        if effort is not None:  # a model sweep's per-model effort; "" = the model's default
+            env["AUTOGENBOOK_LLM_REASONING_EFFORT"] = effort
     argv += extra_args
     stage_counts: dict[str, int] = {}
 
@@ -188,9 +201,9 @@ def run_one(
     exit_code = subprocess_runner.run(argv, env, cwd, work_dir, on_event, timeout_s=timeout_s)
     wall = time.perf_counter() - t0
     out_dir = work_dir / "out"
-    return RunRecord(
+    record = RunRecord(
         engine=engine,
-        label=f"{engine}" + (f"@c{concurrency}" if concurrency else ""),
+        label=label or (f"{engine}" + (f"@c{concurrency}" if concurrency else "")),
         work_dir=str(work_dir),
         exit_code=exit_code,
         wall_s=round(wall, 2),
@@ -199,6 +212,30 @@ def run_one(
         usage=collect_usage(out_dir),
         quality=quality_metrics(out_dir),
     )
+    (work_dir / RUN_RECORD).write_text(json.dumps(record.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
+    return record
+
+
+def reuse_run(work_dir: Path) -> RunRecord | None:
+    """The record a finished run left in its work dir (`--reuse`), metrics recomputed."""
+    path = work_dir / RUN_RECORD
+    if not path.exists():
+        return None
+    record = RunRecord(**json.loads(path.read_text(encoding="utf-8")))
+    record.usage = collect_usage(work_dir / "out")
+    record.quality = quality_metrics(work_dir / "out")
+    return record
+
+
+def parse_models(value: str) -> list[tuple[str, str | None]]:
+    """`--models gpt-oss-120b@low,glm-5.3,qwen3.8-flash-next@none` -> [(model, effort)];
+    no `@` = the effort from the environment, `@default` = none sent."""
+    out: list[tuple[str, str | None]] = []
+    for item in value.split(","):
+        model, _, effort = item.strip().partition("@")
+        if model:
+            out.append((model, None if not effort else ("" if effort == "default" else effort)))
+    return out
 
 
 # -------------------------------------------------------------------- usage
@@ -210,6 +247,7 @@ def collect_usage(out_dir: Path) -> dict[str, Any]:
     cost = 0.0
     cost_known = False
     errors = rate_limited = 0
+    structured = repairs = retries = 0
     path = out_dir / "llm_usage.jsonl"
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -220,6 +258,14 @@ def collect_usage(out_dir: Path) -> dict[str, Any]:
             if rec.get("event") == "usage":  # fake_cli placeholder line
                 continue
             requests += 1
+            # New engine ledger only: JSON repair calls and transport retries.
+            label = str(rec.get("label") or "")
+            first_attempt = int(rec.get("attempt") or 1) == 1
+            if label.endswith(".repair"):
+                repairs += first_attempt
+            elif first_attempt and rec.get("kind") in {"chat", "chat_stream"} and rec.get("response_format") in {"json_schema", "json_object", "text"}:
+                structured += 1
+            retries += not first_attempt
             usage = rec.get("usage") or {}
             p = int(usage.get("prompt_tokens") or 0)
             c = int(usage.get("completion_tokens") or 0)
@@ -252,6 +298,9 @@ def collect_usage(out_dir: Path) -> dict[str, Any]:
         "cost_usd": round(cost, 6) if cost_known else meta_cost,
         "errors": errors,
         "rate_limited": rate_limited,
+        "retries": retries,
+        "json_repairs": repairs,
+        "json_repair_rate": round(repairs / structured, 3) if structured else None,
         "run_meta_tokens": meta_tokens,
     }
 
@@ -425,17 +474,15 @@ def quality_metrics(out_dir: Path) -> dict[str, Any]:
 
 
 # -------------------------------------------------------------------- judge
+CRITERIA = ("grounding", "coherence", "pedagogy", "adherence", "language")
 JUDGE_SCHEMA = {
     "type": "object",
     "properties": {
         "winner": {"enum": ["A", "B", "tie"]},
-        "grounding": {"enum": ["A", "B", "tie"]},
-        "coherence": {"enum": ["A", "B", "tie"]},
-        "pedagogy": {"enum": ["A", "B", "tie"]},
-        "adherence": {"enum": ["A", "B", "tie"]},
+        **{crit: {"enum": ["A", "B", "tie"]} for crit in CRITERIA},
         "reason": {"type": "string"},
     },
-    "required": ["winner", "grounding", "coherence", "pedagogy", "adherence", "reason"],
+    "required": ["winner", *CRITERIA, "reason"],
 }
 
 def resolve_judge_model(flag: str | None, env: Any) -> str:
@@ -446,12 +493,23 @@ def resolve_judge_model(flag: str | None, env: Any) -> str:
     return "openai/gpt-5-mini"
 
 
+def pick_judge(candidates: str, contestants: set[str]) -> str:
+    """The first model of a comma list that wrote neither text (a judge prefers its own prose)."""
+    models = [m.strip() for m in candidates.split(",") if m.strip()]
+    for model in models:
+        if model not in contestants:
+            return model
+    return models[0]
+
+
 JUDGE_PROMPT = """You compare two versions of the same book section written by two different systems.
-Judge them blind on four criteria and pick an overall winner:
+Judge them blind on five criteria and pick an overall winner:
 - grounding: claims are supported by the cited sources, citations look real and specific;
 - coherence: the section fits between its neighbours (titles below) without repeating them;
 - pedagogy: clear explanations, good examples, appropriate for the target readers;
-- adherence: covers what the section summary asks for, at the requested length.
+- adherence: covers what the section summary asks for, at the requested length;
+- language: grammar, spelling, word choice and natural, idiomatic phrasing in the book's language
+  (no calques from English, no awkward or invented words, consistent terminology).
 Book: {book_title}. Target readers: {readers}.
 Section title: {title}
 Section summary: {summary}
@@ -464,6 +522,42 @@ Previous section: {prev_title}. Next section: {next_title}.
 {b}
 
 Answer with JSON only. Schema name: JudgeVerdict
+```json
+{schema}
+```"""
+
+LANGUAGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "errors": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "quote": {"type": "string"},
+                    "type": {"enum": ["grammar", "spelling", "word_choice", "unnatural", "calque", "wrong_language"]},
+                    "fix": {"type": "string"},
+                },
+                "required": ["quote", "type", "fix"],
+            },
+        },
+        "naturalness": {"type": "integer", "minimum": 1, "maximum": 5},
+    },
+    "required": ["errors", "naturalness"],
+}
+
+LANGUAGE_PROMPT = """You are a meticulous native-speaker copy editor of {language} university textbooks.
+List every language error in the text below: grammar (agreement, case, aspect), spelling and
+punctuation, wrong word choice, unnatural or awkward phrasing, calques from English, and passages
+in the wrong language (English left in a {language} text; quoted source titles and established
+technical terms do not count). Quote each error verbatim (at most 12 words) and give the fix.
+Do not report style preferences, content or factual issues. Then rate overall naturalness
+1 (machine-like) to 5 (reads like a careful native author). Citation markers like [kb_x] are not errors.
+
+=== Text ===
+{text}
+
+Answer with JSON only. Schema name: LanguageAudit
 ```json
 {schema}
 ```"""
@@ -516,12 +610,39 @@ def wilson(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
     return (round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3))
 
 
-def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int = 7) -> dict[str, Any]:
+def _judge_client() -> Any:
     import openai
 
     base_url = os.environ.get("AUTOGENBOOK_LLM_BASE_URL") or os.environ.get("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1"
     api_key = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("AUTOGENBOOK_LLM_API_KEY") or "local"
-    client = openai.OpenAI(base_url=base_url, api_key=api_key)
+    return openai.OpenAI(base_url=base_url, api_key=api_key, timeout=900.0)
+
+
+def _ask_json(client: Any, model: str, prompt: str) -> dict[str, Any]:
+    """One judge call; a transient failure or unparsable reply is retried twice, then `{}`."""
+    for attempt in range(3):
+        try:
+            resp = client.chat.completions.create(
+                model=model, messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"},
+            )
+        except Exception as exc:  # noqa: BLE001 - the bench keeps going; the verdict counts as a tie
+            print(f"[bench] judge call failed ({type(exc).__name__}: {str(exc)[:120]})", file=sys.stderr, flush=True)
+            time.sleep(10 * (attempt + 1))
+            continue
+        text = resp.choices[0].message.content or ""
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        try:
+            return json.loads(match.group(0)) if match else {}
+        except ValueError:
+            continue
+    return {}
+
+
+def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int = 7) -> dict[str, Any]:
+    """Blind pairwise judgement, both orders per section pair. `old` is the
+    baseline (in a model sweep: the first model), `new` the candidate."""
+    client = _judge_client()
     graph = json.loads((Path(new.work_dir) / "out" / "structure_graph.json").read_text(encoding="utf-8"))
     book = (graph.get("nodes") or {}).get("book") or {}
     readers = (graph.get("graph") or {}).get("target_readers") or "-"
@@ -538,16 +659,7 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
                 summary=new_s["summary"][:1500], prev_title=new_s["prev"], next_title=new_s["next"],
                 a=a["text"][:12000], b=b["text"][:12000], schema=json.dumps(JUDGE_SCHEMA),
             )
-            resp = client.chat.completions.create(
-                model=model, messages=[{"role": "user", "content": prompt}],
-                response_format={"type": "json_object"},
-            )
-            text = resp.choices[0].message.content or "{}"
-            match = re.search(r"\{.*\}", text, re.DOTALL)
-            try:
-                verdict = json.loads(match.group(0)) if match else {}
-            except ValueError:
-                verdict = {}
+            verdict = _ask_json(client, model, prompt)
 
             def who(value: Any) -> str:
                 if value == "tie" or value not in {"A", "B"}:
@@ -558,13 +670,15 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
             wins += overall == "new"
             losses += overall == "old"
             ties += overall == "tie"
-            for crit in ("grounding", "coherence", "pedagogy", "adherence"):
+            for crit in CRITERIA:
                 bucket = criteria.setdefault(crit, {"new": 0, "old": 0, "tie": 0})
                 bucket[who(verdict.get(crit))] += 1
     n = wins + losses + ties
     rate = (wins + 0.5 * ties) / n if n else None
     return {
         "judge_model": model,
+        "old_label": old.label,
+        "new_label": new.label,
         "pairs": len(pairs),
         "judgements": n,
         "new_wins": wins,
@@ -576,22 +690,61 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
     }
 
 
+def language_audit(run: RunRecord, *, samples: int, model: str, language: str, seed: int = 7) -> dict[str, Any]:
+    """Language errors per 1,000 words and mean naturalness (1-5) over a
+    sample of sections, one judge call per section."""
+    client = _judge_client()
+    sections = _section_samples(run)
+    random.Random(seed).shuffle(sections)
+    errors: dict[str, int] = {}
+    words = 0
+    naturalness: list[int] = []
+    examples: list[str] = []
+    for s in sections[:samples]:
+        text = s["text"][:12000]
+        audit = _ask_json(client, model, LANGUAGE_PROMPT.format(language=language, text=text, schema=json.dumps(LANGUAGE_SCHEMA)))
+        if not audit:
+            continue
+        words += len(_WORD_RE.findall(text))
+        for err in audit.get("errors") or []:
+            kind = str((err or {}).get("type") or "other")
+            errors[kind] = errors.get(kind, 0) + 1
+            if len(examples) < 6:
+                examples.append(f"{kind}: {str(err.get('quote'))[:80]} -> {str(err.get('fix'))[:80]}")
+        if isinstance(audit.get("naturalness"), (int, float)):
+            naturalness.append(int(audit["naturalness"]))
+    total = sum(errors.values())
+    return {
+        "judge_model": model,
+        "label": run.label,
+        "sections": len(naturalness),
+        "words": words,
+        "errors": total,
+        "errors_per_1000_words": round(1000 * total / words, 2) if words else None,
+        "by_type": errors,
+        "naturalness_mean": round(sum(naturalness) / len(naturalness), 2) if naturalness else None,
+        "examples": examples,
+    }
+
+
 # ------------------------------------------------------------------- report
-def render_report(runs: list[RunRecord], judgement: dict[str, Any] | None, notes: list[str]) -> str:
+def render_report(runs: list[RunRecord], judgements: list[dict[str, Any]], notes: list[str],
+                  audits: list[dict[str, Any]] | None = None) -> str:
     lines = [f"# Engine benchmark ({datetime.now(timezone.utc).isoformat(timespec='seconds')})", ""]
     lines += [f"- {n}" for n in notes] + [""]
     lines += [
-        "| run | exit | wall s | requests | prompt tok | completion tok | cost USD | errors | 429 | sections | sec/min |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| run | exit | wall s | requests | prompt tok | completion tok | cost USD | errors | 429 | retries | JSON repairs | sections | sec/min |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in runs:
         u, q = r.usage, r.quality
         present = q.get("sections_present") or 0
         per_min = round(present / (r.wall_s / 60), 2) if r.wall_s and present else 0
+        repairs = f"{u.get('json_repairs')} ({u.get('json_repair_rate')})" if u.get("json_repair_rate") is not None else "-"
         lines.append(
             f"| {r.label} | {r.exit_code} | {r.wall_s} | {u.get('requests')} | {u.get('prompt_tokens')} | "
             f"{u.get('completion_tokens')} | {u.get('cost_usd')} | {u.get('errors')} | {u.get('rate_limited')} | "
-            f"{present}/{q.get('leaves')} | {per_min} |"
+            f"{u.get('retries', '-')} | {repairs} | {present}/{q.get('leaves')} | {per_min} |"
         )
     lines += [
         "",
@@ -607,20 +760,29 @@ def render_report(runs: list[RunRecord], judgement: dict[str, Any] | None, notes
         )
     lines += ["", "¹ Books and papers: share of sections within ±25 % of `n_pages` x 40 typeset lines. "
               "Presentations: share of slides with at most 10 non-empty lines (the old engine's slide limit)."]
-    if judgement:
+    for j in judgements:
+        new, old = j.get("new_label", "new"), j.get("old_label", "old")
         lines += [
             "",
-            f"## Blind pairwise judge ({judgement['judge_model']}, both orders)",
+            f"## Blind pairwise judge: {new} vs {old} ({j['judge_model']}, both orders)",
             "",
-            f"- pairs: {judgement['pairs']}, judgements: {judgement['judgements']}",
-            f"- new wins {judgement['new_wins']}, old wins {judgement['old_wins']}, ties {judgement['ties']}",
-            f"- new win rate: {judgement['new_win_rate']} (95 % CI {judgement['new_win_rate_ci95']})",
+            f"- pairs: {j['pairs']}, judgements: {j['judgements']}",
+            f"- {new} wins {j['new_wins']}, {old} wins {j['old_wins']}, ties {j['ties']}",
+            f"- {new} win rate: {j['new_win_rate']} (95 % CI {j['new_win_rate_ci95']})",
             "",
-            "| criterion | new | old | tie |",
+            f"| criterion | {new} | {old} | tie |",
             "|---|---:|---:|---:|",
         ]
-        for crit, b in judgement["criteria"].items():
+        for crit, b in j["criteria"].items():
             lines.append(f"| {crit} | {b['new']} | {b['old']} | {b['tie']} |")
+    if audits:
+        lines += ["", "## Language audit (one judge call per sampled section)", "",
+                  "| run | judge | sections | words | errors | per 1,000 words | naturalness 1-5 | by type |",
+                  "|---|---|---:|---:|---:|---:|---:|---|"]
+        for a in audits:
+            by_type = ", ".join(f"{k} {v}" for k, v in sorted(a["by_type"].items(), key=lambda kv: -kv[1]))
+            lines.append(f"| {a['label']} | {a['judge_model']} | {a['sections']} | {a['words']} | {a['errors']} | "
+                         f"{a['errors_per_1000_words']} | {a['naturalness_mean']} | {by_type or '-'} |")
     return "\n".join(lines) + "\n"
 
 
@@ -666,10 +828,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=["markdown", "latex", "pdf"], default=None)
     parser.add_argument("--judge", action="store_true", help="blind pairwise judge (needs an old and a new run)")
     parser.add_argument("--judge-samples", type=int, default=12)
-    parser.add_argument("--judge-model", default=None, help="judge model id (env AUTOGENBOOK_JUDGE_MODEL; default: the mini model)")
+    parser.add_argument("--judge-model", default=None, help="judge model id or a comma list, of which each judgement uses the first that wrote neither text "
+                             "(env AUTOGENBOOK_JUDGE_MODEL; default: the mini model)")
     parser.add_argument("--fake-llm", action="store_true", help="serve tests/engine/fake_llm.py for the new engine")
     parser.add_argument("--timeout", type=float, default=6 * 3600)
     parser.add_argument("--old-run", default=None, help="reuse an existing old-engine work dir instead of running it")
+    parser.add_argument("--models", default=None,
+                        help="new engine model sweep, e.g. gpt-oss-120b@low,glm-5.3,qwen3.8-flash-next@none (model@reasoning "
+                             "effort; @default sends none); with --judge every model is judged against the first")
+    parser.add_argument("--reuse", action="store_true", help="--models: keep a model's finished run from an earlier invocation")
+    parser.add_argument("--language-audit", default=None, metavar="LANGUAGE",
+                        help="count language errors per section with the judge model, e.g. Czech")
     parser.add_argument("extra", nargs="*", help="extra argv appended to every run (after --)")
     args = parser.parse_args(argv)
 
@@ -684,12 +853,25 @@ def main(argv: list[str] | None = None) -> int:
     with fake_llm_server(args.fake_llm) as fake:
         if fake is not None:
             notes.append("**Fake-LLM smoke numbers** (tests/engine/fake_llm.py): timings, tokens and quality are not real.")
-        model = os.environ.get("AUTOGENBOOK_LLM_MODEL") or "openai/gpt-5-mini (default)"
+        model = args.models or os.environ.get("AUTOGENBOOK_LLM_MODEL") or "openai/gpt-5-mini (default)"
         notes.append(f"model: `{model}`; base URL: `{os.environ.get('AUTOGENBOOK_LLM_BASE_URL') or 'OpenRouter (default)'}`")
         effort = (os.environ.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip()
         if effort:
             notes.append(f"reasoning effort: `{effort}` (sent by the new engine only; the old engine runs the model's default)")
-        for engine in engines:
+        if args.models:
+            for model_id, model_effort in parse_models(args.models):
+                label = model_id + (f"@{model_effort or 'default'}" if model_effort is not None else "")
+                work_dir = out_root / label.replace("/", "_")
+                record = reuse_run(work_dir) if args.reuse else None
+                if record is None:
+                    record = run_one(
+                        "new", template, work_dir,
+                        concurrency=levels[0], context_mode=args.context_mode, output_format=args.format,
+                        timeout_s=args.timeout, extra_args=list(args.extra), model=model_id, effort=model_effort, label=label,
+                    )
+                record.label = label
+                runs.append(record)
+        for engine in ([] if args.models else engines):
             if engine == "old" and args.old_run:
                 old_dir = Path(args.old_run)
                 runs.append(RunRecord("old", "old (reused)", str(old_dir), 0, 0.0,
@@ -706,26 +888,44 @@ def main(argv: list[str] | None = None) -> int:
                 if fake is not None:
                     record.fake_llm_requests = len(fake.calls) - before
                 runs.append(record)
-        judgement = None
+        judgements: list[dict[str, Any]] = []
+        judges = resolve_judge_model(args.judge_model, os.environ)
+        model_of = lambda r: r.label.split("@")[0]  # noqa: E731
         if args.judge:
-            old_runs = [r for r in runs if r.engine in {"old", "fake"}]
-            new_runs = [r for r in runs if r.engine == "new"]
-            if not old_runs and args.fake_llm and new_runs:
-                # Smoke mode: judge the new run against itself so the judge path is exercised.
-                old_runs = new_runs[:1]
-                notes.append("judge ran new-vs-new (smoke): no old run available")
-            if old_runs and new_runs:
-                judge_model = resolve_judge_model(args.judge_model, os.environ)
-                judgement = judge(old_runs[0], new_runs[-1], samples=args.judge_samples, model=judge_model)
+            finished = [r for r in runs if r.exit_code == 0]
+            if args.models:
+                # Every model against the first (the baseline), by a judge that wrote neither.
+                if finished and finished[0] is runs[0]:
+                    for cand in finished[1:]:
+                        judge_model = pick_judge(judges, {model_of(runs[0]), model_of(cand)})
+                        judgements.append(judge(runs[0], cand, samples=args.judge_samples, model=judge_model))
+                else:
+                    notes.append("judge skipped: the baseline (first model) run failed")
             else:
-                notes.append("judge skipped: needs one old and one new run")
+                old_runs = [r for r in runs if r.engine in {"old", "fake"}]
+                new_runs = [r for r in runs if r.engine == "new"]
+                if not old_runs and args.fake_llm and new_runs:
+                    # Smoke mode: judge the new run against itself so the judge path is exercised.
+                    old_runs = new_runs[:1]
+                    notes.append("judge ran new-vs-new (smoke): no old run available")
+                if old_runs and new_runs:
+                    judge_model = pick_judge(judges, set())
+                    judgements.append(judge(old_runs[0], new_runs[-1], samples=args.judge_samples, model=judge_model))
+                else:
+                    notes.append("judge skipped: needs one old and one new run")
+        audits: list[dict[str, Any]] = []
+        if args.language_audit:
+            for r in runs:
+                if r.exit_code == 0:
+                    audits.append(language_audit(r, samples=args.judge_samples, language=args.language_audit,
+                                                 model=pick_judge(judges, {model_of(r)})))
 
     if args.sweep:
         notes.append("concurrency sweep: sections/min and error/429 counts per level are in the first table")
-    report = render_report(runs, judgement, notes)
+    report = render_report(runs, judgements, notes, audits)
     (out_root / "report.md").write_text(report, encoding="utf-8")
     (out_root / "report.json").write_text(
-        json.dumps({"runs": [r.__dict__ for r in runs], "judge": judgement, "notes": notes}, ensure_ascii=False, indent=2),
+        json.dumps({"runs": [r.__dict__ for r in runs], "judgements": judgements, "language_audit": audits, "notes": notes}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     print(report)

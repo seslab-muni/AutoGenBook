@@ -31,6 +31,11 @@ _DEFAULT_TIMEOUT_S = 10.0
 # without restarting the API.
 _DEFAULT_CACHE_TTL_S = 300.0
 
+# LiteLLM `model_info.mode` values of models that cannot serve chat completions.
+_NON_CHAT_MODES = frozenset(
+    {"embedding", "rerank", "audio_transcription", "audio_speech", "image_generation", "moderation", "evaluation"}
+)
+
 
 class ModelCatalogError(Exception):
     """Raised by `UrllibModelCatalog.list_models` on any network/HTTP/parse failure -
@@ -46,14 +51,13 @@ class UrllibModelCatalog:
         self._timeout_s = timeout_s
 
     async def list_models(self) -> list[LlmModelInfo]:
-        base_url = resolved_llm_base_url(self._settings)
+        base_url = resolved_llm_base_url(self._settings).rstrip("/")
         api_key = resolved_llm_api_key(self._settings)
-        url = base_url.rstrip("/") + "/models"
-        # A blocking `urlopen` call, kept off the event loop the same way every other
+        # Blocking `urlopen` calls, kept off the event loop the same way every other
         # synchronous I/O in this codebase is (e.g. `GenerationService`'s filesystem writes).
-        return await run_in_threadpool(self._fetch_sync, url, api_key)
+        return await run_in_threadpool(self._fetch_sync, base_url, api_key)
 
-    def _fetch_sync(self, url: str, api_key: str | None) -> list[LlmModelInfo]:
+    def _get_json(self, url: str, api_key: str | None) -> object:
         headers = {"Accept": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -66,22 +70,47 @@ class UrllibModelCatalog:
             # 5xx from the endpoint is caught here too, not just connection-level failures.
             raise ModelCatalogError(f"could not reach {url}: {exc}") from exc
         try:
-            payload = json.loads(raw)
+            return json.loads(raw)
         except (ValueError, UnicodeDecodeError) as exc:
             raise ModelCatalogError(f"invalid JSON from {url}: {exc}") from exc
+
+    def _fetch_sync(self, base_url: str, api_key: str | None) -> list[LlmModelInfo]:
+        url = base_url + "/models"
+        payload = self._get_json(url, api_key)
         entries = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(entries, list):
             raise ModelCatalogError(f"unexpected response shape from {url}: no 'data' array")
+        hidden = self._non_chat_ids(base_url, api_key)
         models: list[LlmModelInfo] = []
         for entry in entries:
             if not isinstance(entry, dict):
                 continue
             model_id = entry.get("id")
-            if not isinstance(model_id, str) or not model_id.strip():
+            if not isinstance(model_id, str) or not model_id.strip() or model_id in hidden:
                 continue
             name = entry.get("name")
             models.append(LlmModelInfo(id=model_id, name=name if isinstance(name, str) else None))
         return models
+
+    def _non_chat_ids(self, base_url: str, api_key: str | None) -> set[str]:
+        """Ids a LiteLLM gateway (e-INFRA's) declares as embedding, rerank, transcription, ...
+        models: `/models` lists them alongside the chat models, but none can write a book. Any
+        other endpoint (OpenRouter, LM Studio) has no `/model/info`; nothing is hidden then."""
+        try:
+            payload = self._get_json(base_url + "/model/info", api_key)
+        except ModelCatalogError:
+            return set()
+        entries = payload.get("data") if isinstance(payload, dict) else None
+        hidden: set[str] = set()
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            info = entry.get("model_info")
+            mode = info.get("mode") if isinstance(info, dict) else None
+            name = entry.get("model_name")
+            if isinstance(name, str) and isinstance(mode, str) and mode in _NON_CHAT_MODES:
+                hidden.add(name)
+        return hidden
 
 
 class CachingModelCatalog:

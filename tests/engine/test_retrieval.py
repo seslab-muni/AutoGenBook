@@ -225,7 +225,13 @@ def test_vector_cache(tmp_path: Path) -> None:
     cache.store("m", texts, np.eye(2, dtype=np.float32))
     assert np.allclose(cache.load("m", texts), np.eye(2))
     assert cache.load("other-model", texts) is None and cache.load("m", ["a"]) is None
+    # A document prefix is part of the key: the same texts embedded with another prefix are other vectors.
+    assert cache.load("m", texts, "passage: ") is None
+    cache.store("m", texts, np.zeros((2, 2), dtype=np.float32), "passage: ")
+    assert np.allclose(cache.load("m", texts), np.eye(2)) and np.allclose(cache.load("m", texts, "passage: "), 0)
     assert prefixes_for("qwen3-embedding-4b")[0].startswith("Instruct:") and prefixes_for("multilingual-e5-small") == ("query: ", "passage: ")
+    assert prefixes_for("embeddinggemma-2") == ("task: search result | query: ", "title: none | text: ")
+    assert prefixes_for("nemotron-3-5-embed-8b") == ("query: ", "passage: ")
 
 
 def test_scope_resolution_and_filters() -> None:
