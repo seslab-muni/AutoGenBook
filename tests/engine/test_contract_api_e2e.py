@@ -15,6 +15,7 @@ from pathlib import Path
 
 from api.application.graph_import import _extract_citations, _load_section_review
 from api.domain.models import ArtifactKind
+from engine.assemble.citations import CitationIndex
 from api.infrastructure.cli import subprocess_runner
 from api.infrastructure.cli.artifacts import collect_artifact_paths
 from fake_llm import FakeLLM
@@ -65,7 +66,7 @@ async def test_artifacts_are_classified_and_citations_imported(tmp_path: Path) -
     assert not any(rel.startswith(".kb_cache") for rels in kinds.values() for rel in rels)  # engine state is not uploaded
     if ArtifactKind.tex in kinds:
         assert len(kinds[ArtifactKind.tex]) == 1
-    kb_index = json.loads((out / "kb_sources.json").read_text(encoding="utf-8"))
+    kb_index = CitationIndex.from_kb_sources(json.loads((out / "kb_sources.json").read_text(encoding="utf-8")))
     cited = 0
     for rel in kinds[ArtifactKind.section]:
         cited += len(_extract_citations((out / rel).read_text(encoding="utf-8"), kb_index))
