@@ -86,3 +86,32 @@ def test_style_registry() -> None:
         with pytest.raises(UnknownStyle):
             get_style(bad)
     assert csl_locale("cs") == "cs-CZ" and csl_locale("en-GB") == "en-GB" and csl_locale("xx") == "en-US"
+
+
+def _item_for(key: str):
+    # Stand-in for the assembly's marker -> source lookup: `kb_<id>_page_<n>_<j>`.
+    import re
+
+    match = re.match(r"^kb_(?P<sid>.+_[0-9a-f]{8})_page_(?P<page>\d+)_\d+$", key)
+    if not match:
+        return None
+    item = next((i for i in ITEMS if i["id"] == match.group("sid")), None)
+    return (CiteItem(item["id"], match.group("page")), item) if item else None
+
+
+@requires_pinned_pandoc
+def test_render_document_merges_pages_and_keeps_document_order() -> None:
+    from engine.assemble.citations import CitationIndex
+    from engine.assemble.citeproc import render_document
+
+    sections = [
+        ("1.1", "Logic [kb_src_vargo_1234abcd_page_3_1] [kb_src_vargo_1234abcd_page_7_2]. Book [kb_src_spohrer_book_5678abcd_page_12_1]."),
+        ("1.2", "Again [kb_src_vargo_1234abcd_page_3_1], unknown [kb_nothing_page_1_1]. Code `[kb_src_vargo_1234abcd_page_3_1]`."),
+    ]
+    doc = render_document(sections, CitationIndex(), _item_for, get_style("ieee"), "en")
+    assert doc.sections[0][1] == "Logic \\[1, pp. 3, 7\\]. Book \\[2, p. 12\\]."
+    assert doc.sections[1][1].startswith("Again \\[1, p. 3\\], unknown \\[3\\].")
+    assert doc.sections[1][1].endswith("`[kb_src_vargo_1234abcd_page_3_1]`.")
+    assert doc.clusters["kb_src_vargo_1234abcd_page_3_1|kb_src_vargo_1234abcd_page_7_2"].text == "[1, pp. 3, 7]"
+    assert doc.unresolved == {"kb_nothing_page_1_1": ["1.2"]}
+    assert [b.label for b in doc.bibliography] == ["[1]", "[2]", "[3]"]

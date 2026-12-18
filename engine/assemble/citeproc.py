@@ -21,9 +21,12 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 from engine.assemble.styles import CitationStyle
+
+if TYPE_CHECKING:
+    from engine.assemble.citations import CitationIndex
 
 # Book language -> CSL locale. A value that already names a region is kept.
 _LOCALES = {
@@ -208,3 +211,96 @@ class _Writer:
         if kind in ("RawInline", "Math"):
             return c[1], c[1]
         return "", ""
+
+
+# --- whole documents -----------------------------------------------------------------------------
+
+ItemLookup = Callable[[str], "tuple[CiteItem, dict[str, Any]] | None"]
+
+
+@dataclass
+class DocumentCitations:
+    """A document's sections with every citation marker replaced by its
+    rendered cluster. `clusters` maps a cluster signature (its marker keys,
+    `|`-joined, as written) to the rendering: the web preview looks clusters
+    up by signature, so it needs no citeproc of its own."""
+
+    sections: list[tuple[str, str]] = field(default_factory=list)
+    clusters: dict[str, Rendered] = field(default_factory=dict)
+    bibliography: list[BibliographyEntry] = field(default_factory=list)
+    unresolved: dict[str, list[str]] = field(default_factory=dict)  # marker key -> section keys citing it
+    warnings: list[str] = field(default_factory=list)
+
+
+def cluster_signature(keys: Sequence[str]) -> str:
+    return "|".join(keys)
+
+
+def _merge_locators(locators: Sequence[str]) -> str:
+    parts: list[str] = []
+    for locator in locators:
+        for part in (p.strip() for p in locator.split(",")):
+            if part and part not in parts:
+                parts.append(part)
+    parts.sort(key=lambda p: (0, int(p)) if p.isdigit() else (1, 0))
+    return ", ".join(parts)
+
+
+def render_document(
+    sections: Sequence[tuple[str, str]],
+    index: "CitationIndex",
+    item_for: ItemLookup,
+    style: CitationStyle,
+    language: str,
+    *,
+    unresolved_item: Callable[[str], dict[str, Any]] | None = None,
+    pandoc: str = "pandoc",
+) -> DocumentCitations:
+    """Render the citation markers of `sections` ((key, Markdown) in document
+    order) in one citeproc pass. `item_for(marker_key)` names the source a
+    marker cites: its `CiteItem` (source id + page locator) and CSL item.
+    Markers of one source in one cluster merge into one citation with the
+    pages joined; a marker nobody can resolve is cited through
+    `unresolved_item(key)` (default: an item titled with the key) so it stays
+    visible in the text and is reported in `unresolved`."""
+    from engine.assemble.citations import find_citations, merge_adjacent
+
+    out = DocumentCitations()
+    items: dict[str, dict[str, Any]] = {}
+    clusters: list[list[CiteItem]] = []
+    placed: list[tuple[int, int, int, int]] = []  # (section index, start, end, cluster index)
+    signatures: list[str] = []
+    for s_index, (section_key, text) in enumerate(sections):
+        for match in merge_adjacent(text, find_citations(text, index)):
+            by_source: dict[str, list[str]] = {}
+            for key in match.keys:
+                found = item_for(key)
+                if found is None:
+                    out.unresolved.setdefault(key, [])
+                    if section_key not in out.unresolved[key]:
+                        out.unresolved[key].append(section_key)
+                    item = (unresolved_item or _unresolved_item)(key)
+                    found = (CiteItem(str(item["id"])), item)
+                cite, item = found
+                items.setdefault(cite.id, item)
+                by_source.setdefault(cite.id, [])
+                if cite.locator:
+                    by_source[cite.id].append(cite.locator)
+            clusters.append([CiteItem(sid, _merge_locators(locs)) for sid, locs in by_source.items()])
+            placed.append((s_index, match.start, match.end, len(clusters) - 1))
+            signatures.append(cluster_signature(match.keys))
+    result = render_citations(clusters, list(items.values()), style, language, pandoc=pandoc)
+    out.bibliography = result.bibliography
+    out.warnings = result.warnings
+    for signature, rendered in zip(signatures, result.citations):
+        out.clusters.setdefault(signature, rendered)
+    texts = [text for _key, text in sections]
+    for s_index, start, end, c_index in reversed(placed):
+        text = texts[s_index]
+        texts[s_index] = text[:start] + result.citations[c_index].markdown + text[end:]
+    out.sections = [(key, texts[i]) for i, (key, _text) in enumerate(sections)]
+    return out
+
+
+def _unresolved_item(key: str) -> dict[str, Any]:
+    return {"id": f"unresolved:{key}", "type": "document", "title": key}
