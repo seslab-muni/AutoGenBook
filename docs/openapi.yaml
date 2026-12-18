@@ -707,6 +707,9 @@ paths:
       tags:
       - outline
       summary: List Outline Nodes
+      description: '`ETag` is the outline''s structural version: send it back as
+
+        `If-Match` on `PUT` to replace only the outline you loaded.'
       operationId: outline-list_outline_nodes
       security:
       - cookieAuth: []
@@ -774,6 +777,14 @@ paths:
           type: string
           format: uuid
           title: Project Id
+      - name: if-match
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: If-Match
       requestBody:
         required: true
         content:
@@ -824,6 +835,76 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OutlineNode'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/outline/parse:
+    post:
+      tags:
+      - outline
+      summary: Parse Outline
+      description: 'Preview pasted text or an uploaded file as an outline draft diffed
+
+        against the current outline (issue #185). Writes nothing.'
+      operationId: outline-parse_outline
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutlineParseRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutlineDraft'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/outline/fit-budget:
+    post:
+      tags:
+      - outline
+      summary: Fit Outline Budget
+      description: 'Rescale every page budget to the project''s `totalPagesBudget`
+
+        (issue #185). Returns the whole outline.'
+      operationId: outline-fit_outline_budget
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_OutlineNode_'
         '422':
           description: Validation Error
           content:
@@ -2421,6 +2502,85 @@ components:
       - review_ready
       - compiled
       title: NodeStatus
+    OutlineDraft:
+      properties:
+        nodes:
+          items:
+            $ref: '#/components/schemas/OutlineDraftNode'
+          type: array
+          title: Nodes
+        warnings:
+          items:
+            type: string
+            enum:
+            - depth_clamped
+            - truncated
+            - empty
+          type: array
+          title: Warnings
+      type: object
+      required:
+      - nodes
+      - warnings
+      title: OutlineDraft
+    OutlineDraftNode:
+      properties:
+        id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Id
+        title:
+          type: string
+          title: Title
+        summary:
+          type: string
+          title: Summary
+        targetPages:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Targetpages
+        state:
+          type: string
+          enum:
+          - added
+          - matched
+          - removed
+          title: State
+        renamedFrom:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Renamedfrom
+        moved:
+          type: boolean
+          title: Moved
+          default: false
+        children:
+          items:
+            $ref: '#/components/schemas/OutlineDraftNode'
+          type: array
+          title: Children
+      type: object
+      required:
+      - title
+      - summary
+      - state
+      title: OutlineDraftNode
+      description: 'One node of a draft diffed against the current outline: `added`
+        (no
+
+        counterpart), `matched` (continues node `id`; `renamedFrom` when the
+
+        title changed, `moved` when the parent did) or `removed` (a current node
+
+        nothing matched, at its old place - leave it out of the `PUT` to delete
+
+        it, keep it to keep it). `targetPages` is null when the input stated no
+
+        budget; `PUT /outline` fills those.'
     OutlineNode:
       properties:
         id:
@@ -2585,6 +2745,12 @@ components:
         py`''s module docstring for the full read/write story.'
     OutlineNodeCreate:
       properties:
+        id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Id
         parentId:
           anyOf:
           - type: string
@@ -2886,8 +3052,34 @@ components:
         and `actualWords` are server-derived - sending any of them (or any other
 
         unknown key) is rejected with 422.'
+    OutlineParseRequest:
+      properties:
+        text:
+          anyOf:
+          - type: string
+            maxLength: 200000
+          - type: 'null'
+          title: Text
+        fileId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Fileid
+      additionalProperties: false
+      type: object
+      title: OutlineParseRequest
+      description: 'Exactly one of `text` (pasted) or `fileId` (an uploaded file:
+
+        .txt/.md/.docx/.pdf/.pptx/.json).'
     OutlineTreeReplaceNode:
       properties:
+        id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Id
         title:
           type: string
           minLength: 1
@@ -2899,6 +3091,8 @@ components:
         targetPages:
           anyOf:
           - type: number
+            maximum: 2000.0
+            exclusiveMinimum: 0.0
           - type: 'null'
           title: Targetpages
         subPrompt:
@@ -2926,10 +3120,15 @@ components:
       required:
       - title
       title: OutlineTreeReplaceNode
-      description: 'One node of a full outline replacement, nested, without ids (ids
-        are
+      description: 'One node of a full outline replacement, nested (issue #185). With
 
-        assigned on write).'
+        `id` (a live or soft-deleted node of this project) the node is kept -
+
+        content, comments, locks and every field left out here stay as they
+
+        are; without one it is new. Omitting `targetPages` (or sending null) on
+
+        a new node fills it from the project''s page budget.'
     OutputFormat:
       type: string
       enum:

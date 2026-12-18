@@ -292,17 +292,38 @@ Outline nodes, mounted under `/api/v1/projects/{projectId}/outline`. The **flat*
 
 Query: `format` (`flat` default | `tree`), `limit` (default 1000, max 5000 — a whole outline is read/edited as one unit, unlike files/projects there's no natural page size), `offset` (default 0). Returns `Page<OutlineNode>` or `Page<OutlineNodeTree>`.
 
-Status codes: `200`; `404` if the project doesn't exist.
+Status codes: `200`; `404` if the project doesn't exist. The response carries `ETag: "<outlineVersion>"`: the outline's structural version, bumped by every insert, delete, move and replace (not by renames or other field edits). Send it back as `If-Match` on `PUT` (issue #185).
 
 #### `PUT /api/v1/projects/{projectId}/outline`
 
-Full-tree replace: body is `OutlineTreeReplaceNode[]` (nested, no ids — ids are minted on write), replacing every existing node. Enforces `project.maxOutlineLevels`. Returns the new flat `Page<OutlineNode>` (`limit=offset=` sized to the result, not paginated).
+Makes the body (`OutlineTreeReplaceNode[]`, nested, pre-order) the whole outline in one transaction (issue #185):
 
-Status codes: `200`; `404`; `422` if the tree would exceed `maxOutlineLevels`.
+- A node with `id` of a node of this project - live, or soft-deleted (how a client undoes a delete) - is **kept**: written in place (revived if deleted) with its position and the fields the entry sends (`title`, `summary`, `targetPages`, `subPrompt`, `mathLevel`, `equationDensityLevel`); its content, comments, locks, source scope and review state stay. A field the entry leaves out keeps its value.
+- A node without `id` is new.
+- Every live node not in the body is soft-deleted, with its comments stranded until it is revived.
+- Page budgets the body does not state (a new node without `targetPages`, or `targetPages: null`) are filled from `totalPagesBudget` by `engine.outline.distribute`: what the stated budgets leave is shared by leaf count, a parent whose children all have a budget gets their sum. Stated budgets are never changed.
+
+Enforces `project.maxOutlineLevels` and at most 2,000 nodes. Optional `If-Match: <ETag from GET>` makes the write conditional on the structure (renames and other field edits do not change the version, so a stale body can still overwrite a concurrent rename of a node it names). Returns the new flat `Page<OutlineNode>` (`limit=offset=` sized to the result, not paginated) and the new `ETag`.
+
+Status codes: `200`; `404`; `409` if a run is active, or if a kept content-locked node would get children; `412` (`code: outline_changed`) if `If-Match` does not name the current version; `422` if the tree would exceed `maxOutlineLevels` or 2,000 nodes, or an `id` is unknown to this project or appears twice.
+
+#### `POST /api/v1/projects/{projectId}/outline/parse`
+
+Previews an import without writing anything (issue #185). Body: exactly one of `text` (pasted text, up to 200,000 characters) or `fileId` (an uploaded `File`: `.txt`, `.md`, `.markdown`, `.docx`, `.pdf`, `.pptx` or `.json`, up to `OUTLINE_IMPORT_MAX_MB`, default 20; parsed by `python -m engine.outline` in a child process limited to `OUTLINE_IMPORT_MEMORY_MB` (default 1536) and `OUTLINE_IMPORT_TIMEOUT_S` (default 60)). The engine (`engine/outline/parse.py`) reads headings, numbered/keyword/bulleted/indented lists, schedule tables (DOCX), font-size headings and indentation (PDF), slide titles (PPTX) or `book_structure.json`/nested `children` (JSON); prose under an item becomes its `summary`, `(12 pages)`-style hints its `targetPages`, reading lists are skipped. The result is diffed against the current outline (`engine/outline/merge.py`).
+
+Returns `OutlineDraft`: `nodes: OutlineDraftNode[]` (`id` (null for a new node), `title`, `summary`, `targetPages` (null = unstated), `state` (`added|matched|removed`), `renamedFrom`, `moved`, `children`) - a `removed` node is a current node nothing matched, placed where it was - and `warnings` (`depth_clamped`: levels below `maxOutlineLevels` folded into their parent's summary; `truncated`: cut at 1,000 nodes; `empty`). Commit a draft with `PUT /outline`, sending `id` for `matched` nodes and leaving `removed` ones out (or in, to keep them).
+
+Status codes: `200`; `404` if the project or file doesn't exist; `413` (`outline_file_too_large`); `415` (`unsupported_outline_file`); `422` if both or neither input is sent, or the file cannot be read in time and memory (`unreadable_outline_file`).
+
+#### `POST /api/v1/projects/{projectId}/outline/fit-budget`
+
+Rescales every node's `targetPages` (and `wordBudget`) so the top level adds up to `totalPagesBudget` and each node's children to the node, keeping proportions (`engine.outline.fit`), in tenths of a page. The explicit "fit to budget" action: nothing rescales budgets on its own, so an outline created node by node (one page each) stays as it is until this is called. Not a structural write (allowed during a run, no `ETag` change). Returns the whole flat outline like `PUT`.
+
+Status codes: `200`; `404`.
 
 #### `POST /api/v1/projects/{projectId}/outline`
 
-Creates one node. Body: `parentId` (nullable), `title`, `orderIndex` (nullable — appended after existing siblings when omitted), `summary`, `targetPages`, `subPrompt`, `mathLevel` (default `rigorous`), `equationDensityLevel` (defaults to the project's `equationFrequencyLevel`).
+Creates one node. Body: `id` (optional, a client-minted UUID for an optimistic row; `409` if any node, live or deleted, has it), `parentId` (nullable), `title`, `orderIndex` (nullable — appended after existing siblings when omitted), `summary`, `targetPages`, `subPrompt`, `mathLevel` (default `rigorous`), `equationDensityLevel` (defaults to the project's `equationFrequencyLevel`).
 
 Status codes: `201`; `404` if the project or `parentId` doesn't exist; `409` if `parentId` is a content-locked node (issue #113 — a lock only means something on a leaf; unlock it first); `422` if the new depth would exceed `maxOutlineLevels`.
 
@@ -338,7 +359,7 @@ Soft-deletes the node and its entire subtree.
 
 Status codes: `204`; `404`.
 
-Source (all seven): `api/application/outline.py:OutlineService`, `api/domain/outline.py`, `api/presentation/routers/outline.py`
+Source: `api/application/outline.py:OutlineService`, `api/application/outline_import.py`, `api/domain/outline.py`, `api/presentation/routers/outline.py`, `engine/outline/`
 
 Every `OutlineNode` (flat, tree, single, create/update/replace responses, and the outline embedded in `Project`) also carries two derived badge counts (issue #182), computed from `node_comments` with one grouped query per request: `openCommentCount` (root `comment` threads whose status is `open` or `orphaned`, i.e. not resolved) and `pendingSuggestionCount` (`suggestion` rows that are `running` or `pending`). Soft-deleted rows are never counted. Reviewer issues (`kind=review`) are in neither count.
 

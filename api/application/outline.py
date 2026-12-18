@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from typing import Any, Sequence
@@ -8,6 +9,7 @@ from typing import Any, Sequence
 from api.application.reanchor import reanchor_node_cards
 from api.application.revision_apply import content_hash
 from api.core.errors import Conflict, NotFound, ValidationFailed
+from engine.outline import DraftNode, distribute, fit
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceScope
 from api.domain.outline import (
     OutlineTree,
@@ -24,6 +26,19 @@ from api.domain.ports import (
     RunRepository,
     SourceRepository,
 )
+
+
+# Largest outline `replace` accepts (the import draft is capped lower, at
+# `engine.outline.MAX_NODES`); bounds the work one request can cause.
+MAX_OUTLINE_NODES = 2000
+
+
+def _preorder(nodes: list[DraftNode]) -> list[DraftNode]:
+    out: list[DraftNode] = []
+    for node in nodes:
+        out.append(node)
+        out.extend(_preorder(node.children))
+    return out
 
 
 def _word_count(markdown: str) -> int:
@@ -188,6 +203,10 @@ class OutlineService:
                 return node
         raise NotFound(f"outline node {node_id} does not exist")
 
+    async def project(self, project_id: uuid.UUID) -> Project:
+        """The project, or 404 - its `outline_version` is the outline's ETag."""
+        return await self._get_project(project_id)
+
     async def list(
         self, project_id: uuid.UUID, *, format: str = "flat"
     ) -> tuple[list[OutlineNode] | list[OutlineTree], int]:
@@ -215,6 +234,7 @@ class OutlineService:
         *,
         parent_id: uuid.UUID | None,
         title: str,
+        node_id: uuid.UUID | None = None,
         order_index: int | None = None,
         summary: str = "",
         target_pages: float | None = None,
@@ -226,6 +246,8 @@ class OutlineService:
         await self._reject_if_run_active(project_id)
         flat = await self._outline_repository.list(project_id)
         by_id = {n.id: n for n in flat}
+        if node_id is not None and await self._outline_repository.id_in_use(node_id):
+            raise Conflict(f"outline node id {node_id} is already in use")
 
         if parent_id is not None:
             parent = by_id.get(parent_id)
@@ -275,7 +297,7 @@ class OutlineService:
 
         now = datetime.now(timezone.utc)
         node = OutlineNode(
-            id=uuid.uuid4(),
+            id=node_id or uuid.uuid4(),
             project_id=project_id,
             parent_id=parent_id,
             order_index=order_index,
@@ -365,6 +387,9 @@ class OutlineService:
 
         if touches_position:
             await self._reject_if_run_active(project_id)
+            # The project row first, like every structural writer; the move is
+            # then one transaction (no outline version in between sees it half done).
+            await self._outline_repository.bump_version(project_id)
 
         if parent_changed:
             if new_parent_id is not None:
@@ -414,7 +439,9 @@ class OutlineService:
                 raise
             await self._outline_repository.commit()
         else:
-            await self._outline_repository.update(updated, fields=tuple(changes.keys()))
+            await self._outline_repository.update(
+                updated, fields=tuple(changes.keys()), commit=not touches_position
+            )
 
         if touches_position:
             if parent_changed:
@@ -423,7 +450,7 @@ class OutlineService:
                 ]
                 if old_siblings:
                     await self._outline_repository.reorder(
-                        project_id, old_parent_id, old_siblings
+                        project_id, old_parent_id, old_siblings, commit=False
                     )
             new_siblings = [
                 n.id for n in flat if n.parent_id == new_parent_id and n.id != node_id
@@ -455,15 +482,59 @@ class OutlineService:
         await self._outline_repository.delete_subtree(project_id, node_id)
 
     async def replace(
-        self, project_id: uuid.UUID, tree: list[dict[str, Any]]
-    ) -> list[OutlineNode]:
+        self,
+        project_id: uuid.UUID,
+        tree: list[dict[str, Any]],
+        *,
+        expected_version: int | None = None,
+    ) -> tuple[list[OutlineNode], int]:
+        """Make `tree` the whole outline (issue #185); returns it with the
+        new outline version (the `ETag` the write produced). An entry with an `id`
+        of this project's node - live, or soft-deleted (an undo) - keeps
+        that node: its content, comments, locks and scope, plus every field
+        the entry leaves out; an entry without one is a new node; every live
+        node not in the tree is soft-deleted. Entries carry only the fields
+        the client set (`model_dump(exclude_unset=True)`).
+
+        Page budgets the tree does not state (a new node without
+        `targetPages`, or an explicit null) are filled from the project's
+        budget by `engine.outline.distribute`: what the stated budgets leave
+        is shared by leaf count, so a pasted outline gets a book-sized budget
+        instead of one page per node. `expected_version` is the `If-Match`
+        precondition (412 when the outline changed since)."""
         project = await self._get_project(project_id)
         await self._reject_if_run_active(project_id)
+
+        requested: list[uuid.UUID] = []
+        size = 0
+        stack = list(tree)
+        while stack:  # iterative: the body's depth is validated only below
+            entry = stack.pop()
+            size += 1
+            if size > MAX_OUTLINE_NODES:
+                raise ValidationFailed(f"an outline has at most {MAX_OUTLINE_NODES} nodes")
+            if entry.get("id") is not None:
+                requested.append(entry["id"])
+            stack.extend(entry.get("children") or [])
+        duplicates = sorted(str(i) for i, n in Counter(requested).items() if n > 1)
+        if duplicates:
+            raise ValidationFailed(f"outline node ids appear more than once: {', '.join(duplicates)}")
+        known = {
+            node.id: node
+            for node in await self._outline_repository.get_many_including_deleted(project_id, requested)
+        }
+        unknown = [str(i) for i in requested if i not in known]
+        if unknown:
+            raise ValidationFailed(f"outline node ids not in project {project_id}: {', '.join(unknown)}")
+
         now = datetime.now(timezone.utc)
         flat_nodes: list[OutlineNode] = []
+        kept_fields: dict[uuid.UUID, tuple[str, ...]] = {}
+        drafts: list[DraftNode] = []
+        unstated: list[bool] = []  # parallel to `flat_nodes`: budget to fill
 
         def walk(
-            entries: list[dict[str, Any]], parent_id: uuid.UUID | None, depth: int
+            entries: list[dict[str, Any]], parent_id: uuid.UUID | None, depth: int, siblings: list[DraftNode]
         ) -> None:
             if entries and depth > project.max_outline_levels:
                 raise ValidationFailed(
@@ -471,41 +542,121 @@ class OutlineService:
                     f"{project.max_outline_levels}"
                 )
             for index, entry in enumerate(entries):
-                target_pages = entry.get("target_pages")
-                if target_pages is None:
-                    target_pages = 1
-                equation_density = entry.get("equation_density_level")
-                if equation_density is None:
-                    equation_density = project.equation_frequency_level
-                node = OutlineNode(
-                    id=uuid.uuid4(),
-                    project_id=project_id,
-                    parent_id=parent_id,
-                    order_index=index,
-                    title=entry["title"],
-                    summary=entry.get("summary") or "",
-                    status=NodeStatus.NOT_STARTED,
-                    target_pages=target_pages,
-                    word_budget=word_budget_for(target_pages),
-                    actual_words=0,
-                    equation_density_level=equation_density,
-                    math_level=entry.get("math_level") or MathLevel.RIGOROUS,
-                    sub_prompt=entry.get("sub_prompt"),
-                    content_markdown="",
-                    content_latex="",
-                    rag_citations=[],
-                    reviewer_score=None,
-                    reviewer_notes=None,
-                    structure_locked=True,
-                    created_at=now,
-                    updated_at=now,
-                )
+                children = entry.get("children") or []
+                base = known.get(entry.get("id")) if entry.get("id") is not None else None
+                pages = entry.get("target_pages") if "target_pages" in entry else (base.target_pages if base else None)
+                if base is not None:
+                    if base.content_locked and children:
+                        self._reject_if_content_locked_parent(base)
+                    changes = {
+                        key: entry[key]
+                        for key in ("title", "summary", "sub_prompt", "math_level", "equation_density_level")
+                        if key in entry
+                    }
+                    if changes.get("summary") is None:
+                        changes.pop("summary", None)
+                    if "math_level" in changes and changes["math_level"] is None:
+                        changes.pop("math_level")
+                    if "equation_density_level" in changes and changes["equation_density_level"] is None:
+                        changes["equation_density_level"] = project.equation_frequency_level
+                    node = dataclass_replace(
+                        base,
+                        **changes,
+                        parent_id=parent_id,
+                        order_index=index,
+                        deleted_at=None,
+                        updated_at=now,
+                    )
+                    # Only what this entry sends is written: a kept node's other
+                    # fields keep whatever a concurrent edit put there.
+                    written = ("parent_id", "order_index", *changes)
+                    if "target_pages" in entry:
+                        written += ("target_pages", "word_budget")
+                    kept_fields[node.id] = written
+                else:
+                    equation_density = entry.get("equation_density_level")
+                    node = OutlineNode(
+                        id=uuid.uuid4(),
+                        project_id=project_id,
+                        parent_id=parent_id,
+                        order_index=index,
+                        title=entry["title"],
+                        summary=entry.get("summary") or "",
+                        status=NodeStatus.NOT_STARTED,
+                        target_pages=1,
+                        word_budget=word_budget_for(1),
+                        actual_words=0,
+                        equation_density_level=(
+                            equation_density if equation_density is not None else project.equation_frequency_level
+                        ),
+                        math_level=entry.get("math_level") or MathLevel.RIGOROUS,
+                        sub_prompt=entry.get("sub_prompt"),
+                        content_markdown="",
+                        content_latex="",
+                        rag_citations=[],
+                        reviewer_score=None,
+                        reviewer_notes=None,
+                        structure_locked=True,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                draft = DraftNode(title=node.title, n_pages=pages)
+                siblings.append(draft)
                 flat_nodes.append(node)
-                walk(entry.get("children") or [], node.id, depth + 1)
+                drafts.append(draft)
+                unstated.append(pages is None)
+                walk(children, node.id, depth + 1, draft.children)
 
-        walk(tree, None, 1)
-        saved = await self._outline_repository.replace_all(project_id, flat_nodes)
-        return assign_positions(await self._with_counts(project_id, saved))
+        forest: list[DraftNode] = []
+        walk(tree, None, 1, forest)
+        filled = _preorder(distribute(forest, float(project.total_pages_budget)))
+        for index, node in enumerate(flat_nodes):
+            pages = filled[index].n_pages if unstated[index] else drafts[index].n_pages
+            pages = float(pages if pages is not None else 1)
+            if pages != node.target_pages or unstated[index]:
+                flat_nodes[index] = dataclass_replace(node, target_pages=pages, word_budget=word_budget_for(pages))
+                if node.id in kept_fields and "target_pages" not in kept_fields[node.id]:
+                    kept_fields[node.id] += ("target_pages", "word_budget")
+        saved, version = await self._outline_repository.replace_all(
+            project_id, flat_nodes, expected_version=expected_version, kept_fields=kept_fields
+        )
+        return assign_positions(await self._with_counts(project_id, saved)), version
+
+    async def fit_budget(self, project_id: uuid.UUID) -> list[OutlineNode]:
+        """Rescale every node's page budget so the top level adds up to the
+        project's `totalPagesBudget` and each node's children to the node,
+        keeping proportions (`engine.outline.fit`). The explicit "fit to
+        budget" action; nothing rescales budgets on its own. Not a
+        structural write, so allowed while a run is active (the run already
+        read its budgets)."""
+        project = await self._get_project(project_id)
+        flat = assign_positions(await self._outline_repository.list(project_id))
+        tree = build_tree(flat)
+        order: list[OutlineNode] = []
+
+        def to_draft(entries: list[OutlineTree]) -> list[DraftNode]:
+            drafts: list[DraftNode] = []
+            for entry in entries:
+                order.append(entry.node)
+                drafts.append(
+                    DraftNode(title=entry.node.title, n_pages=entry.node.target_pages, children=to_draft(entry.children))
+                )
+            return drafts
+
+        fitted = _preorder(fit(to_draft(tree), float(project.total_pages_budget)))
+        now = datetime.now(timezone.utc)
+        for node, draft in zip(order, fitted):
+            pages = float(draft.n_pages or 1)
+            if pages != node.target_pages:
+                await self._outline_repository.update(
+                    dataclass_replace(node, target_pages=pages, word_budget=word_budget_for(pages), updated_at=now),
+                    fields=("target_pages", "word_budget"),
+                    commit=False,
+                )
+        await self._outline_repository.commit()
+        return assign_positions(
+            await self._with_counts(project_id, await self._outline_repository.list(project_id))
+        )
 
     async def duplicate_from(
         self,
@@ -558,7 +709,8 @@ class OutlineService:
                     updated_at=now,
                 )
             )
-        return await self._outline_repository.replace_all(target_project_id, copies)
+        saved, _version = await self._outline_repository.replace_all(target_project_id, copies)
+        return saved
 
     async def unlock_all(self, project_id: uuid.UUID) -> list[OutlineNode]:
         """Clear `content_locked` on every node of the project in one

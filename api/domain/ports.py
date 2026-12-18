@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, BinaryIO, Protocol
 
 from datetime import datetime
@@ -143,15 +143,32 @@ class OutlineRepository(Protocol):
 
     async def delete_subtree(self, project_id: uuid.UUID, root_id: uuid.UUID) -> None: ...
 
-    async def replace_all(
-        self, project_id: uuid.UUID, nodes: Sequence[OutlineNode]
+    # Increments `projects.outline_version` (412 if `expected` is stale);
+    # every structural writer calls it first. Does not commit.
+    async def bump_version(self, project_id: uuid.UUID, expected: int | None = None) -> int: ...
+
+    async def id_in_use(self, node_id: uuid.UUID) -> bool: ...
+
+    async def get_many_including_deleted(
+        self, project_id: uuid.UUID, node_ids: Sequence[uuid.UUID]
     ) -> list[OutlineNode]: ...
+
+    async def replace_all(
+        self,
+        project_id: uuid.UUID,
+        nodes: Sequence[OutlineNode],
+        *,
+        expected_version: int | None = None,
+        kept_fields: Mapping[uuid.UUID, Sequence[str]] | None = None,
+    ) -> tuple[list[OutlineNode], int]: ...
 
     async def reorder(
         self,
         project_id: uuid.UUID,
         parent_id: uuid.UUID | None,
         ordered_ids: Sequence[uuid.UUID],
+        *,
+        commit: bool = True,
     ) -> None: ...
 
     async def count(self, project_id: uuid.UUID) -> int: ...

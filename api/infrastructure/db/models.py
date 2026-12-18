@@ -117,6 +117,11 @@ class ProjectRecord(Base):
     # migration `0017_projects_llm_model` backfilled every pre-existing row the same way.
     llm_model: Mapped[str] = mapped_column(sa.Text, nullable=False)
     last_run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    # Issue #185: bumped by every structural outline write (insert, delete,
+    # move, replace) in `SqlAlchemyOutlineRepository`; the outline's ETag.
+    outline_version: Mapped[int] = mapped_column(
+        sa.Integer, nullable=False, default=0, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

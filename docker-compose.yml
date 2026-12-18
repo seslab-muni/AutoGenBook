@@ -50,6 +50,7 @@ x-app-env: &app-env
   S3_BUCKET: ${S3_BUCKET:-autogenbook}
   RUNS_DIR: /app/runs
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+  OUTLINE_IMPORT_MAX_MB: ${OUTLINE_IMPORT_MAX_MB:-20}
   KB_EXTRACT_CACHE_DIR: /app/kb_cache
   # Per-user LLM keys (api/core/secrets.py): the API reads the encryption key to store/report
   # keys, the worker to decrypt them into the CLI subprocess's env. Empty/unset disables the feature.

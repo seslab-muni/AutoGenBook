@@ -3,7 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import ConfigDict, Field, field_validator
+from typing import Literal
+
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from api.domain.models import MathLevel, NodeStatus, SourceScope
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
@@ -80,6 +82,8 @@ class OutlineNodeTree(OutlineNode):
 class OutlineNodeCreate(BaseSchema):
     model_config = ConfigDict(extra="forbid")
 
+    # Issue #185: a client may mint the id (an optimistic row); 409 if taken.
+    id: uuid.UUID | None = None
     parent_id: uuid.UUID | None = None
     title: NonBlankStr
     order_index: int | None = None
@@ -136,14 +140,18 @@ class OutlineNodeUpdate(BaseSchema):
 
 
 class OutlineTreeReplaceNode(BaseSchema):
-    """One node of a full outline replacement, nested, without ids (ids are
-    assigned on write)."""
+    """One node of a full outline replacement, nested (issue #185). With
+    `id` (a live or soft-deleted node of this project) the node is kept -
+    content, comments, locks and every field left out here stay as they
+    are; without one it is new. Omitting `targetPages` (or sending null) on
+    a new node fills it from the project's page budget."""
 
     model_config = ConfigDict(extra="forbid")
 
+    id: uuid.UUID | None = None
     title: NonBlankStr
     summary: str = ""
-    target_pages: float | None = None
+    target_pages: float | None = Field(default=None, gt=0, le=2000)
     sub_prompt: str | None = None
     math_level: MathLevel = MathLevel.RIGOROUS
     equation_density_level: int | None = Field(default=None, ge=1, le=5)
@@ -151,3 +159,44 @@ class OutlineTreeReplaceNode(BaseSchema):
 
 
 OutlineTreeReplace = list[OutlineTreeReplaceNode]
+
+
+class OutlineParseRequest(BaseSchema):
+    """Exactly one of `text` (pasted) or `fileId` (an uploaded file:
+    .txt/.md/.docx/.pdf/.pptx/.json)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str | None = Field(default=None, max_length=200_000)
+    file_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "OutlineParseRequest":
+        if (self.text is None) == (self.file_id is None):
+            raise ValueError("send exactly one of text or fileId")
+        return self
+
+
+class OutlineDraftNode(BaseSchema):
+    """One node of a draft diffed against the current outline: `added` (no
+    counterpart), `matched` (continues node `id`; `renamedFrom` when the
+    title changed, `moved` when the parent did) or `removed` (a current node
+    nothing matched, at its old place - leave it out of the `PUT` to delete
+    it, keep it to keep it). `targetPages` is null when the input stated no
+    budget; `PUT /outline` fills those."""
+
+    id: uuid.UUID | None = None
+    title: str
+    summary: str
+    target_pages: float | None = None
+    state: Literal["added", "matched", "removed"]
+    renamed_from: str | None = None
+    moved: bool = False
+    children: list["OutlineDraftNode"] = Field(default_factory=list)
+
+
+class OutlineDraft(BaseSchema):
+    nodes: list[OutlineDraftNode]
+    # `depth_clamped`: levels below `maxOutlineLevels` were folded into their
+    # parent's summary; `truncated`: cut at the node limit; `empty`: nothing found.
+    warnings: list[Literal["depth_clamped", "truncated", "empty"]]
