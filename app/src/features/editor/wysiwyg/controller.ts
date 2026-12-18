@@ -56,6 +56,8 @@ export interface ControllerProps {
   /** An edit was refused because it cannot be written as Markdown that reads back as itself. */
   onRefused: () => void;
   requestLink: (current: string | null) => Promise<string | null> | string | null;
+  /** The document level of the section's heading 1 (`formatting.ts`). */
+  firstHeadingLevel: number;
   placeholder: string;
   ariaLabel: string;
   /** Keys typed into the read-only first paint before the editor was there, in order: replayed once. */
@@ -233,6 +235,7 @@ export class EditorController {
             if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
           },
           requestLink: (current) => this.props.requestLink(current),
+          firstHeadingLevel: () => this.props.firstHeadingLevel,
         },
         props.placeholder,
       ),

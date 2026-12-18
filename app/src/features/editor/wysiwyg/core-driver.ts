@@ -18,9 +18,14 @@ export interface Driver {
   plugins: Plugin[];
 }
 
-export function makeDriver(text: string): Driver {
+export function makeDriver(text: string, { firstHeadingLevel = 1 } = {}): Driver {
   const plugins = buildPlugins(
-    { onFlush() {}, onEditInSource() {}, requestLink: () => 'https://x.example' },
+    {
+      onFlush() {},
+      onEditInSource() {},
+      requestLink: () => 'https://x.example',
+      firstHeadingLevel: () => firstHeadingLevel,
+    },
     'placeholder',
   );
   // (Every edit is its own undo step.)
@@ -78,7 +83,7 @@ export function typeText(driver: Driver, text: string): Applied[] {
 export function pressKey(
   driver: Driver,
   key: string,
-  modifiers: { shift?: boolean; ctrl?: boolean } = {},
+  modifiers: { shift?: boolean; ctrl?: boolean; alt?: boolean; keyCode?: number } = {},
 ): { handled: boolean; result: Applied | null } {
   const { core, plugins } = driver;
   let result: Applied | null = null;
@@ -99,8 +104,8 @@ export function pressKey(
     shiftKey: !!modifiers.shift,
     ctrlKey: !!modifiers.ctrl,
     metaKey: false,
-    altKey: false,
-    keyCode: 0,
+    altKey: !!modifiers.alt,
+    keyCode: modifiers.keyCode ?? 0,
   } as KeyboardEvent;
   let handled = false;
   for (const plugin of plugins) {
