@@ -279,7 +279,7 @@ def _is_ruled_table(region: Region) -> bool:
     if not strokes or region.n_images:
         return False
     thin = sum(1 for g in strokes if g.box.height < 2.0 or g.box.width < 2.0)
-    return thin / len(strokes) > 0.9
+    return thin / len(strokes) > 0.8
 
 
 def _figure_regions(
@@ -305,7 +305,7 @@ def _figure_regions(
             share = _text_share(region, lines)
             if share > 0.33 and region.n_paths < 60:
                 continue  # boxed text (callouts, frames around paragraphs)
-            if share > 0.15 and _is_ruled_table(region):
+            if share > 0.12 and _is_ruled_table(region):
                 continue  # a ruled table: text extraction keeps it as a table
         candidates.append(region)
     paragraphs = {i: _caption_paragraph(lines, i, caption) for i, caption in captions.items()}

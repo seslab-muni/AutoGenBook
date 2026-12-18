@@ -36,7 +36,7 @@ def dhash(image: "Image", size: int = 8) -> str:
     from PIL import Image as PILImage
 
     small = image.convert("L").resize((size + 1, size), PILImage.Resampling.LANCZOS)
-    pixels = list(small.getdata())
+    pixels = small.tobytes()
     bits = 0
     for row in range(size):
         for col in range(size):
@@ -56,7 +56,7 @@ def ink_ratio(image: "Image") -> float:
     from PIL import Image as PILImage
 
     small = image.convert("L").resize((64, 64), PILImage.Resampling.BILINEAR)
-    values = list(small.getdata())
+    values = small.tobytes()
     histogram = small.histogram()
     background = max(range(256), key=lambda v: histogram[v])
     return sum(1 for v in values if abs(v - background) > 24) / len(values)
@@ -106,8 +106,10 @@ def open_image(data: bytes) -> "Image":
     decompression bombs and truncated files."""
     from PIL import Image as PILImage
 
-    PILImage.MAX_IMAGE_PIXELS = MAX_SOURCE_PIXELS
     with PILImage.open(io.BytesIO(data)) as probe:
+        width, height = probe.size
+        if width * height > MAX_SOURCE_PIXELS:
+            raise ValueError(f"image of {width}x{height} pixels exceeds the {MAX_SOURCE_PIXELS:,} pixel limit")
         probe.verify()
     image = PILImage.open(io.BytesIO(data))
     image.seek(0)

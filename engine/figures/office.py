@@ -83,8 +83,11 @@ def mine_pptx(path: Path, *, on_picture: Callable[[OfficePicture], None], warn: 
         count = number
         shapes = _walk_shapes(slide.shapes)
         title_shape = slide.shapes.title
+        title_id = title_shape.shape_id if title_shape is not None else None
         title = (title_shape.text or "").strip() if title_shape is not None else ""
-        texts = [t for s in shapes if s is not title_shape and (t := _shape_text(s))]
+        texts = [(s, t) for s in shapes if s.shape_id != title_id and (t := _shape_text(s))]
+        context = _clip(" ".join(p for p in [title, *(t for _s, t in texts)] if p))
+        pictures: list[OfficePicture] = []
         for shape in shapes:
             image_part = getattr(shape, "image", None) if _is_picture(shape) else None
             if image_part is None:
@@ -100,13 +103,36 @@ def mine_pptx(path: Path, *, on_picture: Callable[[OfficePicture], None], warn: 
                 continue
             box = _shape_box(shape)
             area = (box[2] - box[0]) * (box[3] - box[1]) if box else 0.0
-            caption = next((c for t in texts if (c := parse_caption(t)) is not None and not c.is_table), None)
-            context = " ".join(p for p in [title, *texts] if p)
-            on_picture(OfficePicture(
-                number=number, image=image, bbox=box, area_share=area / (slide_w * slide_h) if area else 1.0,
-                caption=caption, context=_clip(context),
+            pictures.append(OfficePicture(
+                number=number, image=image, bbox=box, area_share=area / (slide_w * slide_h) if area else 1.0, context=context,
             ))
+        _caption_pictures(pictures, [(_shape_box(s), c) for s, t in texts if (c := parse_caption(t)) is not None and not c.is_table])
+        for picture in pictures:
+            on_picture(picture)
     return count
+
+
+def _caption_pictures(pictures: list[OfficePicture], captions: list[tuple[list[float] | None, Caption]]) -> None:
+    """Each caption text box goes to the picture it sits closest to (above or
+    below, overlapping horizontally); a picture gets at most one."""
+    pairs: list[tuple[float, float, int, int]] = []
+    for p, picture in enumerate(pictures):
+        if picture.bbox is None:
+            continue
+        x0, top, x1, bottom = picture.bbox
+        for c, (cbox, _caption) in enumerate(captions):
+            if cbox is None or min(x1, cbox[2]) - max(x0, cbox[0]) <= 0:
+                continue
+            gap = max(cbox[1] - bottom, top - cbox[3], 0.0)
+            pairs.append((gap, -picture.area_share, p, c))
+    used_pictures: set[int] = set()
+    used_captions: set[int] = set()
+    for _gap, _area, p, c in sorted(pairs):
+        if p in used_pictures or c in used_captions:
+            continue
+        pictures[p].caption = captions[c][1]
+        used_pictures.add(p)
+        used_captions.add(c)
 
 
 def _is_picture(shape: Any) -> bool:

@@ -13,7 +13,7 @@ _FIGURE_WORDS = (
 _TABLE_WORDS = r"tab(?:le|ulka|elle|\.)?"
 _NUMBER = r"[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?"
 CAPTION_RE = re.compile(
-    rf"^\s*(?P<word>{_FIGURE_WORDS}|{_TABLE_WORDS})\.?\s*(?P<number>{_NUMBER})\s*(?:[:.\-–—|]\s*|\s+(?=[A-ZÀ-Ž(\"“]))(?P<rest>.*)$",
+    rf"^\s*(?P<word>{_FIGURE_WORDS}|{_TABLE_WORDS})(?P<dot>\.)?\s*(?P<number>{_NUMBER})\s*(?:[:.\-–—|]\s*|\s+(?=(?-i:[A-ZÀ-Ž(\"“])))(?P<rest>.*)$",
     re.IGNORECASE,
 )
 _TABLE_RE = re.compile(rf"^{_TABLE_WORDS}$", re.IGNORECASE)
@@ -31,8 +31,8 @@ def parse_caption(line: str) -> Caption | None:
     match = CAPTION_RE.match(line.strip())
     if match is None:
         return None
-    word = match.group("word")
-    label = f"{word.rstrip('.')}{'.' if word.endswith('.') else ''} {match.group('number')}".strip()
+    word = match.group("word") + (match.group("dot") or "")
+    label = f"{word} {match.group('number')}"
     rest = match.group("rest").strip()
     return Caption(label=re.sub(r"\s+", " ", label), text=rest, is_table=bool(_TABLE_RE.match(word.rstrip("."))))
 
@@ -44,4 +44,4 @@ def mentions(text: str, label: str) -> bool:
     if match is None:
         return False
     number = re.escape(match.group(1))
-    return re.search(rf"\b(?:{_FIGURE_WORDS})\.?\s*{number}(?![\d.]\d)", text, re.IGNORECASE) is not None
+    return re.search(rf"\b(?:{_FIGURE_WORDS})\.?\s*{number}(?!\.?\d)", text, re.IGNORECASE) is not None

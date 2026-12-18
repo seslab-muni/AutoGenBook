@@ -9,7 +9,13 @@ left is judged here against the whole document:
   `REPEAT_MIN` or more pages/slides - logos, watermarks, slide decorations;
 - duplicate: the same picture twice otherwise - the better one is kept;
 - small: no caption and a small share of the page - icons, author photos,
-  publisher marks.
+  publisher marks;
+- decorative: no caption on the first page of a longer document - covers,
+  title-slide art, publisher and journal marks.
+
+A captioned figure is never "repeated" (a logo has no caption) and is a
+duplicate only of a figure with the same label (charts in one house style
+look alike to a 64-bit hash).
 
 Excluded figures are kept (with the reason) so a user can bring one back.
 """
@@ -20,7 +26,7 @@ from dataclasses import dataclass
 
 from engine.figures.raster import hamming
 
-REPEAT_DISTANCE = 6
+REPEAT_DISTANCE = 3
 REPEAT_MIN = 3
 MIN_INK = 0.01
 SMALL_SHARE = 0.03
@@ -32,6 +38,7 @@ class Judged:
 
     locator: int  # page/slide number, or the ordinal for sources without pages
     phash: str
+    label: str
     ink: float
     has_caption: bool
     area_share: float  # share of the page/slide; 1.0 for a picture that is the whole source
@@ -39,8 +46,9 @@ class Judged:
     reason: str = ""
 
 
-def judge(items: list[Judged]) -> None:
-    """Set `reason` on every item that should be excluded."""
+def judge(items: list[Judged], *, pages: int = 0) -> None:
+    """Set `reason` on every item that should be excluded. `pages`: the page
+    or slide count of a paged source (0: DOCX ordinals or a lone image)."""
     for item in items:
         if item.ink < MIN_INK:
             item.reason = "blank"
@@ -48,7 +56,10 @@ def judge(items: list[Judged]) -> None:
     clusters: list[list[int]] = []
     for i in live:
         for cluster in clusters:
-            if hamming(items[cluster[0]].phash, items[i].phash) <= REPEAT_DISTANCE:
+            first = items[cluster[0]]
+            if first.label != items[i].label:
+                continue
+            if hamming(first.phash, items[i].phash) <= REPEAT_DISTANCE:
                 cluster.append(i)
                 break
         else:
@@ -56,7 +67,7 @@ def judge(items: list[Judged]) -> None:
     for cluster in clusters:
         if len(cluster) < 2:
             continue
-        if len({items[i].locator for i in cluster}) >= REPEAT_MIN:
+        if not items[cluster[0]].has_caption and len({items[i].locator for i in cluster}) >= REPEAT_MIN:
             for i in cluster:
                 items[i].reason = "repeated"
             continue
@@ -65,5 +76,9 @@ def judge(items: list[Judged]) -> None:
             if i != best:
                 items[i].reason = "duplicate"
     for item in items:
-        if not item.reason and not item.has_caption and item.area_share < SMALL_SHARE:
+        if item.reason or item.has_caption:
+            continue
+        if item.area_share < SMALL_SHARE:
             item.reason = "small"
+        elif pages > 2 and item.locator == 1:
+            item.reason = "decorative"

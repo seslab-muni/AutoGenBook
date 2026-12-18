@@ -475,6 +475,41 @@ most recent; `work_dir` must be server-derived, the index is a pickle).
 `content_markdown`; a section file that is not valid UTF-8 gets null offsets. `engine.revise`
 instead indexes the string it is given, unchanged, and keeps its CRLF line endings.
 
+### 4.10 Figures (issue #187)
+
+`engine/figures/` mines pictures, charts and diagrams from sources:
+`python -m engine.figures <file> --out <dir> [--root <kb dir>]` writes `<dir>/figures.json` and one
+image per figure and prints a one-line JSON summary. PyMuPDF is not used (AGPL).
+
+- **PDF** (`pdf.py`, pypdfium2): every image, path and shading object's bounds (Form XObjects
+  walked with their matrices) go on a coarse occupancy grid; connected groups are regions. Before
+  that, a render-free pass drops page furniture (objects at the same place on >= 25% of the pages),
+  shapes bleeding off the page, text-bearing background panels, glyphs drawn as paths and header/
+  footer bars. Short labels touching a region join it (running-text lines never do); parts of one
+  drawing separated only by white space are merged. Regions that are small, boxed text, ruled
+  tables or invisible (clipped away: nothing but text shows when rendered) are dropped. A caption
+  ("Figure 3.2:", "Obr. 3", "Abb. 2", ...) above or below is attached, the side chosen per page
+  so that the most regions get one. Each region is rendered at up to 200 dpi (long side <= 2000
+  px; PNG for line art, JPEG for photographs). One page is open at a time and only the region is
+  rendered (#178): peak memory is flat in the page count (~100 MB for 30 and for 300 pages).
+- **PPTX/DOCX** (`office.py`): embedded raster pictures (cropped as shown), captions from the
+  nearest caption-like text box (PPTX) or the following caption paragraph (DOCX). Vector content
+  needs LibreOffice (phase 6 of #187).
+- **Image files** (png, jpg, webp, gif, tif, bmp) are one figure each, re-encoded (metadata
+  dropped, 60 MP limit); a file name made of words becomes the caption.
+- **Junk filter** (`filters.py`, whole document): blank, repeated (same 64-bit dHash on >= 3
+  pages: logos), duplicate, small (uncaptioned, < 3% of the page), decorative (uncaptioned on the
+  first page: covers). Excluded figures stay in the manifest with their reason. At most 200 per
+  source.
+- **Ids** follow chunk ids: `fig_<source_id>_<page_N|slide_N|figure_N|image>_<j>`. A figure's
+  credit cites `kb_<source_id>_<page_N|slide_N|chunk>_<j>`: a real chunk at the locator, or the
+  reserved index 0. Results are cached by content hash under `AUTOGENBOOK_KB_EXTRACT_CACHE_DIR`
+  and rebound to the current relative path on a hit.
+
+Measured on 32 PDFs of the PA194 sources (hand count of every mined figure): 204 kept, 11
+of them not figures (covers and logos on inner pages, page-wide text boxes); every captioned
+figure whose caption the text layer has (93 of 94) was found.
+
 ## 5. Testing strategy
 
 - **Unit tests** (`tests/engine/`, pytest, no network): spec parsing, graph keys and DFS order,

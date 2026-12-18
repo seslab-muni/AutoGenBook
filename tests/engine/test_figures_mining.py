@@ -1,0 +1,240 @@
+"""Figure mining (`engine.figures`): captions, region grouping, junk filters,
+and end-to-end mining of generated PDF/PPTX/DOCX/image sources."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import figure_fixtures as fx
+from engine.figures.captions import mentions, parse_caption
+from engine.figures.filters import Judged, judge
+from engine.figures.layout import Box, Graphic, TextLine, find_regions, paragraph_lines
+from engine.figures.mine import MANIFEST, MineOptions, SourceFigures, mine_source
+from engine.figures.types import FigureRecord, make_credit_key, make_figure_id
+from engine.retrieval.ids import source_id_from_path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+# ----------------------------------------------------------------- captions
+@pytest.mark.parametrize(
+    ("line", "label", "text", "table"),
+    [
+        ("Figure 3.2: Service blueprint of a bank", "Figure 3.2", "Service blueprint of a bank", False),
+        ("Fig. 4 The value chain", "Fig. 4", "The value chain", False),
+        ("Obr. 3 – Schéma služby", "Obr. 3", "Schéma služby", False),
+        ("Obrázek 12: Graf zaměstnanosti", "Obrázek 12", "Graf zaměstnanosti", False),
+        ("Abbildung 2.1. Wertschöpfung", "Abbildung 2.1", "Wertschöpfung", False),
+        ("Table 2: Summary statistics", "Table 2", "Summary statistics", True),
+        ("Exhibit 5: Revenue by region", "Exhibit 5", "Revenue by region", False),
+    ],
+)
+def test_parse_caption(line: str, label: str, text: str, table: bool) -> None:
+    caption = parse_caption(line)
+    assert caption is not None
+    assert (caption.label, caption.text, caption.is_table) == (label, text, table)
+
+
+@pytest.mark.parametrize("line", ["Figure 1 shows the simulated relationship", "Figures are drawn to scale.", "Figurative speech", "In Figure 2: no"])
+def test_parse_caption_rejects_prose(line: str) -> None:
+    assert parse_caption(line) is None
+
+
+def test_mentions() -> None:
+    assert mentions("As Figure 3 shows, demand rises.", "Figure 3")
+    assert mentions("(see Fig. 3)", "Figure 3")
+    assert mentions("jak ukazuje obr. 3.2", "Obr. 3.2")
+    assert not mentions("As Figure 31 shows", "Figure 3")
+    assert not mentions("Figure 3.2 is elsewhere", "Figure 3")
+
+
+# ------------------------------------------------------------------- layout
+def test_find_regions_groups_near_objects_and_keeps_distant_ones_apart() -> None:
+    near = [Graphic(Box(100, 100, 150, 140), "path"), Graphic(Box(154, 100, 200, 140), "path")]
+    far = [Graphic(Box(100, 400, 180, 460), "image")]
+    regions = sorted(find_regions(near + far, 595, 842), key=lambda r: r.box.top)
+    assert len(regions) == 2
+    assert regions[0].box == Box(100, 100, 200, 140) and regions[0].n_paths == 2
+    assert regions[1].n_images == 1 and regions[1].origin == "raster"
+
+
+def test_find_regions_handles_boxes_on_the_page_edge() -> None:
+    regions = find_regions([Graphic(Box(590, 838, 595, 842), "path")], 595, 842)
+    assert len(regions) == 1
+
+
+def test_paragraph_lines_marks_running_text_only() -> None:
+    lines = [TextLine(Box(72, 100 + 12 * i, 500, 110 + 12 * i), "running text") for i in range(4)]
+    lines.append(TextLine(Box(300, 400, 340, 408), "label"))
+    assert paragraph_lines(lines) == {0, 1, 2, 3}
+
+
+# ------------------------------------------------------------------ filters
+def _judged(locator: int, phash: str = "0f0f0f0f0f0f0f0f", **kw: object) -> Judged:
+    values = {"label": "", "ink": 0.2, "has_caption": False, "area_share": 0.2, "confidence": 0.5}
+    values.update(kw)
+    return Judged(locator=locator, phash=phash, **values)
+
+
+def test_judge_marks_repeated_duplicate_blank_small_decorative() -> None:
+    items = [
+        _judged(2, "ffff000000000000"), _judged(3, "ffff000000000001"), _judged(4, "ffff000000000000"),  # a logo
+        _judged(5, "00000000ffffffff", has_caption=True, label="Figure 1"),
+        _judged(6, "00000000ffffffff"),  # the same picture again, uncaptioned
+        _judged(7, "1234123412341234", ink=0.001),
+        _judged(8, "abcdabcdabcdabcd", area_share=0.01),
+        _judged(1, "5555aaaa5555aaaa"),  # the cover
+    ]
+    judge(items, pages=10)
+    assert [i.reason for i in items] == ["repeated", "repeated", "repeated", "", "", "blank", "small", "decorative"]
+
+
+def test_judge_never_calls_captioned_lookalikes_repeated() -> None:
+    """Charts in one house style hash alike; their captions tell them apart."""
+    items = [_judged(n, "ffff000000000000", has_caption=True, label=f"Figure {n}") for n in (2, 3, 4)]
+    judge(items, pages=10)
+    assert [i.reason for i in items] == ["", "", ""]
+
+
+def test_judge_duplicate_keeps_the_captioned_one() -> None:
+    items = [_judged(2, "ffff000000000000"), _judged(5, "ffff000000000000", has_caption=True, label="")]
+    judge(items, pages=10)
+    assert [i.reason for i in items] == ["duplicate", ""]
+
+
+# --------------------------------------------------------------------- ids
+def test_ids_follow_chunk_ids() -> None:
+    assert make_figure_id("report_pdf_ab12cd34", "page", 12, 1) == "fig_report_pdf_ab12cd34_page_12_1"
+    assert make_figure_id("pic_png_ab12cd34", "image", None, 1) == "fig_pic_png_ab12cd34_image_1"
+    assert make_credit_key("report_pdf_ab12cd34", "page", 12) == "kb_report_pdf_ab12cd34_page_12_0"
+    assert make_credit_key("notes_docx_ab12cd34", "figure", 2) == "kb_notes_docx_ab12cd34_chunk_0"
+
+
+def test_record_round_trip_ignores_unknown_keys() -> None:
+    record = FigureRecord(
+        id="fig_x_page_1_1", source_id="x", rel_path="a.pdf", locator="page", number=1, index=1, asset="page_1_1.png",
+        width=10, height=10, sha256="0" * 64, phash="0" * 16, origin="vector",
+    )
+    data = record.to_json() | {"future_field": 1}
+    assert FigureRecord.from_json(data) == record
+    assert record.loc == "page 1"
+
+
+# ------------------------------------------------------------ end to end
+@pytest.fixture(scope="module")
+def kb(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("kb")
+    fx.make_pdf(root / "report.pdf")
+    fx.make_pptx(root / "deck.pptx")
+    fx.make_docx(root / "notes.docx")
+    fx.make_image(root / "service-blueprint.png")
+    return root
+
+
+def _mine(kb: Path, name: str, out: Path, **options: object) -> SourceFigures:
+    return mine_source(kb / name, kb, out, MineOptions(**options))
+
+
+def test_pdf_vector_chart_and_raster_photo_with_captions(kb: Path, tmp_path: Path) -> None:
+    result = _mine(kb, "report.pdf", tmp_path)
+    kept = result.kept
+    sid = source_id_from_path(kb / "report.pdf", kb)
+    assert [f.id for f in kept] == [f"fig_{sid}_page_2_1", f"fig_{sid}_page_3_1"]
+    chart, photo = kept
+    assert (chart.origin, chart.label, chart.caption) == ("vector", "Figure 1", "Growth of service employment, 1950-2020.")
+    assert "As Figure 1 shows" in chart.context
+    assert chart.asset.endswith(".png") and chart.width > 800
+    assert (photo.origin, photo.label) == ("raster", "Figure 2")
+    assert photo.asset.endswith(".jpg")  # a photograph is stored as JPEG
+    assert not any(f.number == 4 for f in result.figures)  # a frame around text is no figure
+    assert all(f.number != 1 for f in kept)  # the logo on every page is page furniture
+    manifest = json.loads((tmp_path / MANIFEST).read_text(encoding="utf-8"))
+    assert manifest["source_id"] == sid and len(manifest["figures"]) == len(result.figures)
+    for record in result.figures:
+        assert (tmp_path / record.asset).is_file()
+
+
+def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path) -> None:
+    result = _mine(kb, "deck.pptx", tmp_path)
+    by_reason = {(f.number, f.exclude_reason) for f in result.figures}
+    assert {(1, "repeated"), (2, "repeated"), (3, "repeated")} <= by_reason
+    [photo] = result.kept
+    assert (photo.locator, photo.number, photo.label) == ("slide", 2, "Figure 3")
+    assert photo.context.startswith("Slide 2: service design")
+    assert photo.context.count("Slide 2") == 1
+
+
+def test_docx_picture_with_following_caption(kb: Path, tmp_path: Path) -> None:
+    [figure] = _mine(kb, "notes.docx", tmp_path).figures
+    assert (figure.locator, figure.number, figure.label, figure.caption) == ("figure", 1, "Figure 4", "A service blueprint drawn on a whiteboard.")
+    assert "Figure 4 shows one" in figure.context and not figure.excluded
+
+
+def test_image_source_is_one_figure_named_after_the_file(kb: Path, tmp_path: Path) -> None:
+    [figure] = _mine(kb, "service-blueprint.png", tmp_path).figures
+    assert figure.id.endswith("_image_1") and figure.origin == "upload" and figure.caption == "Service blueprint"
+    assert figure.loc == ""
+
+
+def test_image_source_rejects_decompression_bombs(tmp_path: Path) -> None:
+    from PIL import Image
+
+    path = tmp_path / "huge.png"
+    Image.new("1", (9000, 9000)).save(path)
+    with pytest.raises(ValueError, match="pixel limit"):
+        mine_source(path, tmp_path, tmp_path / "out")
+
+
+def test_cache_is_reused_and_rebound_to_the_new_path(kb: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    first = _mine(kb, "report.pdf", tmp_path / "a", cache_dir=cache)
+    assert not first.from_cache
+    other_root = tmp_path / "other"
+    (other_root / "sub").mkdir(parents=True)
+    (other_root / "sub" / "renamed.pdf").write_bytes((kb / "report.pdf").read_bytes())
+    second = mine_source(other_root / "sub" / "renamed.pdf", other_root, tmp_path / "b", MineOptions(cache_dir=cache))
+    assert second.from_cache
+    sid = source_id_from_path(other_root / "sub" / "renamed.pdf", other_root)
+    assert [f.id for f in second.figures] == [f.id.replace(first.source_id, sid) for f in first.figures]
+    assert all((tmp_path / "b" / f.asset).is_file() for f in second.figures)
+    assert SourceFigures.load(tmp_path / "b").source_id == sid
+
+
+def test_limit_keeps_the_most_likely(kb: Path, tmp_path: Path) -> None:
+    result = _mine(kb, "report.pdf", tmp_path, max_figures=1)
+    assert [f.label for f in result.figures] == ["Figure 1"] or [f.label for f in result.figures] == ["Figure 2"]
+    assert result.warnings and len(list(tmp_path.glob("page_*"))) == 1
+
+
+def test_cli_prints_a_summary(kb: Path, tmp_path: Path) -> None:
+    proc = subprocess.run(
+        [sys.executable, "-m", "engine.figures", str(kb / "report.pdf"), "--out", str(tmp_path), "--root", str(kb)],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=120, check=True,
+        env={**os.environ, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
+    )
+    summary = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert summary["kept"] == 2 and summary["source_id"] == source_id_from_path(kb / "report.pdf", kb)
+
+
+def test_large_pdf_stays_within_bounded_memory(kb: Path, tmp_path: Path) -> None:
+    """A 150-page document with a figure on every page is mined page by page
+    (issue #178): peak memory must stay flat, whatever the page count."""
+    big = fx.make_long_pdf(tmp_path / "big.pdf", 150)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "engine.figures", str(big), "--out", str(tmp_path / "out"), "--max-figures", "400"],
+        cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
+    )
+    _pid, status, usage = os.wait4(proc.pid, 0)
+    proc.returncode = os.waitstatus_to_exitcode(status)
+    out = proc.stdout.read().decode() if proc.stdout else ""
+    assert proc.returncode == 0, proc.stderr.read().decode() if proc.stderr else ""
+    summary = json.loads(out.strip().splitlines()[-1])
+    assert summary["kept"] == 150
+    peak_mb = usage.ru_maxrss / 1024  # kilobytes on Linux
+    assert peak_mb < 500, f"peak RSS {peak_mb:.0f} MB"

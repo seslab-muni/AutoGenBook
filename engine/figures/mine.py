@@ -176,19 +176,21 @@ def _mine(path: Path, sha: str, source_id: str, rel_path: str, out_dir: Path, op
             context=candidate.context, confidence=candidate.confidence,
         ))
         judged.append(Judged(
-            locator=candidate.number or 0, phash=encoded.phash, ink=ink, has_caption=caption is not None,
+            locator=candidate.number or 0, phash=encoded.phash, label=caption.label if caption else "",
+            ink=ink, has_caption=caption is not None,
             area_share=candidate.area_share, confidence=candidate.confidence,
         ))
 
     ext = path.suffix.lower()
     warn: Callable[[str], None] = result.warnings.append
+    pages = 0
     if ext in PDF_EXTS:
-        _mine_pdf(path, options, keep)
+        pages = _mine_pdf(path, options, keep)
     elif ext in OFFICE_EXTS:
-        _mine_office(path, options, keep, warn)
+        pages = _mine_office(path, options, keep, warn)
     elif ext in IMAGE_EXTS:
         _mine_image(path, keep)
-    judge(judged)
+    judge(judged, pages=pages if ext != ".docx" else 0)
     for record, verdict in zip(result.figures, judged):
         if verdict.reason:
             record.excluded, record.exclude_reason = True, verdict.reason
@@ -196,7 +198,7 @@ def _mine(path: Path, sha: str, source_id: str, rel_path: str, out_dir: Path, op
     return result
 
 
-def _mine_pdf(path: Path, options: MineOptions, keep: Callable[[_Candidate], None]) -> None:
+def _mine_pdf(path: Path, options: MineOptions, keep: Callable[[_Candidate], None]) -> int:
     from engine.figures.pdf import PdfMineOptions, mine_pdf
 
     def on_figure(figure: Any) -> None:
@@ -207,10 +209,10 @@ def _mine_pdf(path: Path, options: MineOptions, keep: Callable[[_Candidate], Non
             context=figure.context, confidence=figure.confidence,
         ))
 
-    mine_pdf(path, PdfMineOptions(dpi=options.dpi), on_figure=on_figure)
+    return mine_pdf(path, PdfMineOptions(dpi=options.dpi), on_figure=on_figure)
 
 
-def _mine_office(path: Path, options: MineOptions, keep: Callable[[_Candidate], None], warn: Callable[[str], None]) -> None:
+def _mine_office(path: Path, options: MineOptions, keep: Callable[[_Candidate], None], warn: Callable[[str], None]) -> int:
     from engine.figures.office import OfficePicture, mine_docx, mine_pptx
 
     is_pptx = path.suffix.lower() == ".pptx"
@@ -222,7 +224,7 @@ def _mine_office(path: Path, options: MineOptions, keep: Callable[[_Candidate], 
             confidence=0.8 if picture.caption is not None else 0.55,
         ))
 
-    (mine_pptx if is_pptx else mine_docx)(path, on_picture=on_picture, warn=warn)
+    return (mine_pptx if is_pptx else mine_docx)(path, on_picture=on_picture, warn=warn)
 
 
 def _mine_image(path: Path, keep: Callable[[_Candidate], None]) -> None:
