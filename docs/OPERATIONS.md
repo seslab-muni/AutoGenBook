@@ -96,6 +96,17 @@ Runs are single-process and synchronous; scale by running multiple independent C
 - Preserve `.kb_cache` inside `--out-dir` to avoid rebuilding KBs. (`rag_kb.py:KnowledgeBase.build_from_directory`)
 - In the Docker stack, also preserve the separate `kb_extract_cache` volume (`/app/kb_cache`) — the content-hash-keyed cache of extracted document text, shared across every project/run rather than scoped to one `--out-dir`. (`docker-compose.yml`, `rag_kb.py:KnowledgeBase.build_from_directory`)
 
+## Outbound hosts of the bibliographic resolver
+
+`engine/bibliography/http.py` is the resolver's only way out, and it only talks HTTPS to a fixed allow-list:
+`doi.org` (DOI content negotiation) and the registration agencies it redirects to (`api.crossref.org`,
+`data.crosscite.org` for DataCite, `data.medra.org`, `japanlinkcenter.org`), `api.crossref.org` (title search),
+`openlibrary.org` (ISBN), `export.arxiv.org` (arXiv API) and `api.openalex.org` (title search;
+`AUTOGENBOOK_BIB_OPENALEX=0` skips it). Redirects to any other host are refused, identifiers are validated before they become part of a URL,
+timeouts are 3 s connect / 8 s read, and each host gets at most one request per second (arXiv: one per 3 s) per
+process. An egress policy for the worker can allow exactly these hosts; `AUTOGENBOOK_BIB_LOOKUP=0` turns all of
+them off (see `docs/CONFIGURATION.md`, "Bibliographic records").
+
 ## Security hardening checklist
 
 - Keep API keys in environment variables, not in files. (`openrouter_llm.py:OpenRouterLLM.__init__`, `mcp_gateway.py:MCPGatewayClient.__init__`)

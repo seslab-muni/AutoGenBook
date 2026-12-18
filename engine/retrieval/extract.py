@@ -107,9 +107,9 @@ class Extractor:
         if ext == ".pdf":
             doc.blocks = self._pdf(path, doc.warnings)
         elif ext == ".docx":
-            doc.blocks = _docx(path)
+            doc.blocks = docx_blocks(path)
         elif ext == ".pptx":
-            doc.blocks = _pptx(path)
+            doc.blocks = pptx_blocks(path)
         elif ext == ".md":
             doc.blocks = parse_markdown(path.read_text(encoding="utf-8", errors="replace"))
         elif ext == ".txt":
@@ -135,7 +135,7 @@ class Extractor:
                     page = pdf[index]
                     _width, height = page.get_size()
                     textpage = page.get_textpage()
-                    lines = _pdf_lines(textpage, pdfium_c, height)
+                    lines = textpage_lines(textpage, pdfium_c, height)
                     for line in lines:
                         line.page = index
                     pages.append(lines)
@@ -162,7 +162,7 @@ class Extractor:
                     width, height = page.get_size()
                     page_sizes.append((width, height))
                     textpage = page.get_textpage()
-                    lines = _pdf_lines(textpage, pdfium_c, height)
+                    lines = textpage_lines(textpage, pdfium_c, height)
                     if not lines and self.options.ocr:
                         ocr_pages.append(index)
                     if _looks_like_table_page(page, pdfium_c):
@@ -197,7 +197,7 @@ class PdfLine:
         return max(0.1, self.bottom - self.top)
 
 
-def _pdf_lines(textpage: Any, pdfium_c: Any, page_height: float) -> list[PdfLine]:
+def textpage_lines(textpage: Any, pdfium_c: Any, page_height: float) -> list[PdfLine]:
     rects: list[tuple[float, float, float, float, str, float]] = []
     for i in range(textpage.count_rects()):
         left, bottom, right, top = textpage.get_rect(i)
@@ -442,7 +442,7 @@ def _ocr(image: Any, lang: str, warnings: list[str]) -> str:
 
 
 # ------------------------------------------------------------- DOCX / PPTX
-def _docx(path: Path) -> list[Block]:
+def docx_blocks(path: Path) -> list[Block]:
     from docx import Document
     from docx.table import Table
     from docx.text.paragraph import Paragraph
@@ -473,7 +473,7 @@ def _docx(path: Path) -> list[Block]:
     return _merge_lists(blocks)
 
 
-def _pptx(path: Path) -> list[Block]:
+def pptx_blocks(path: Path) -> list[Block]:
     from pptx import Presentation
 
     presentation = Presentation(str(path))

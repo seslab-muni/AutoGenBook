@@ -1,0 +1,159 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 2496870,
+  "items": [
+   {
+    "DOI": "10.4135/9781529799880.n1",
+    "title": [
+     "Introduction: Approaches to the Economics of Digital Technology"
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Digital Media Economics"
+    ]
+   },
+   {
+    "DOI": "10.1016/b978-1-84334-403-2.50007-8",
+    "title": [
+     "Digital library economics: international perspectives"
+    ],
+    "author": [
+     {
+      "given": "Warwick",
+      "family": "Cathro",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2009
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Digital Library Economics"
+    ]
+   },
+   {
+    "DOI": "10.1016/b978-1-84334-403-2.50004-2",
+    "title": [
+     "Digital library economics: aspects and prospects"
+    ],
+    "author": [
+     {
+      "given": "Derek",
+      "family": "Law",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2009
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Digital Library Economics"
+    ]
+   },
+   {
+    "DOI": "10.1016/b978-1-84334-403-2.50003-0",
+    "title": [
+     "A history of digital library economics"
+    ],
+    "author": [
+     {
+      "given": "Reg",
+      "family": "Carr",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2009
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Digital Library Economics"
+    ]
+   },
+   {
+    "DOI": "10.4337/9781845428204.00016",
+    "title": [
+     "Some economics of digital content"
+    ],
+    "author": [
+     {
+      "given": "Wilfred",
+      "family": "Dolfsma",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2005,
+       11,
+       25
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "The Economics of the Digital Society"
+    ]
+   }
+  ],
+  "items-per-page": 5,
+  "query": {
+   "start-index": 0,
+   "search-terms": null
+  }
+ }
+}

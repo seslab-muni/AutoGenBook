@@ -1,0 +1,183 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 3633612,
+  "items": [
+   {
+    "DOI": "10.5070/bp32215356",
+    "title": [
+     "Dilemmas in a General Theory of Fieldwork"
+    ],
+    "author": [
+     {
+      "given": "Pietro",
+      "family": "Calogero",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2009,
+       11,
+       15
+      ]
+     ]
+    },
+    "type": "journal-article",
+    "container-title": [
+     "Berkeley Planning Journal"
+    ]
+   },
+   {
+    "DOI": "10.4324/9781351179522-6",
+    "title": [
+     "Dilemmas in a General Theory of Planning"
+    ],
+    "author": [
+     {
+      "given": "Horst W. J.",
+      "family": "Rittel",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Melvin M.",
+      "family": "Webber",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2018,
+       2,
+       6
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Classic Readings in Urban Planning"
+    ]
+   },
+   {
+    "DOI": "10.1515/9783038210665.20",
+    "title": [
+     "Dilemmas in einer allgemeinen Theorie der Planung / Dilemmas in a General Theory of Planning"
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2013,
+       12,
+       31
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Thinking Design"
+    ]
+   },
+   {
+    "DOI": "10.4324/9781003063148-9",
+    "title": [
+     "Loyalty Dilemmas in Advocacy Planning"
+    ],
+    "author": [
+     {
+      "given": "Tore",
+      "family": "Sager",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2020,
+       7,
+       22
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Democratic Planning and Social Choice Dilemmas"
+    ]
+   },
+   {
+    "DOI": "10.1177/14730952261479175",
+    "title": [
+     "The dilemmas of valuation"
+    ],
+    "author": [
+     {
+      "given": "Jeroen",
+      "family": "Klink",
+      "sequence": "first",
+      "affiliation": [
+       {
+        "name": "Centro de Engenharia, Modelagem e Ciências Sociais Aplicadas (CECS), Universidade Federal do ABC"
+       }
+      ],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2026,
+       8,
+       21
+      ]
+     ]
+    },
+    "type": "journal-article",
+    "container-title": [
+     "Planning Theory"
+    ]
+   }
+  ],
+  "items-per-page": 5,
+  "query": {
+   "start-index": 0,
+   "search-terms": null
+  }
+ }
+}

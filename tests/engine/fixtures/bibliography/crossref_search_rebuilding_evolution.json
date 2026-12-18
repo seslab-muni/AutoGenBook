@@ -1,0 +1,279 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 11754635,
+  "items": [
+   {
+    "DOI": "10.24251/hicss.2017.201",
+    "title": [
+     "Rebuilding Evolution: A Service Science Perspective"
+    ],
+    "author": [
+     {
+      "given": "Jim",
+      "family": "Spohrer",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "given": "Md Abul Kalam",
+      "family": "Siddike",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "given": "Youji",
+      "family": "Kohda",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2017
+      ]
+     ]
+    },
+    "type": "proceedings-article",
+    "container-title": [
+     "Proceedings of the Annual Hawaii International Conference on System Sciences",
+     "Proceedings of the 50th Hawaii International Conference on System Sciences (2017)"
+    ]
+   },
+   {
+    "DOI": "10.1007/978-3-030-85186-6_26",
+    "title": [
+     "Rebuilding Natural Capital: A Case Study"
+    ],
+    "author": [
+     {
+      "given": "Carl F",
+      "family": "Jordan",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2021,
+       11,
+       27
+      ]
+     ]
+    },
+    "type": "book-chapter",
+    "container-title": [
+     "Evolution from a Thermodynamic Perspective"
+    ]
+   },
+   {
+    "DOI": "10.1145/3748825.3748868",
+    "title": [
+     "Rebuilding Trust in C2C E-commerce after Service Failure from Service Recovery Perspective: An Empirical Investigation"
+    ],
+    "author": [
+     {
+      "ORCID": "https://orcid.org/0009-0009-6809-0608",
+      "authenticated-orcid": false,
+      "given": "Jingyi",
+      "family": "Zhang",
+      "sequence": "first",
+      "affiliation": [
+       {
+        "name": "School of Economic and Management, Tianjin University of Technology and Education, Tianjin, China"
+       }
+      ],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0009-0009-5119-876X",
+      "authenticated-orcid": false,
+      "given": "Ruiqi",
+      "family": "Yue",
+      "sequence": "additional",
+      "affiliation": [
+       {
+        "name": "School of Economic and Management, Tianjin University of Technology and Education, Tianjin, China"
+       }
+      ],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0002-0543-0048",
+      "authenticated-orcid": false,
+      "given": "Jing",
+      "family": "Li",
+      "sequence": "additional",
+      "affiliation": [
+       {
+        "name": "School of Economic and Management, Tianjin University of Technology and Education, Tianjin, China"
+       }
+      ],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0009-0007-3834-502X",
+      "authenticated-orcid": false,
+      "given": "Baoquan",
+      "family": "Yu",
+      "sequence": "additional",
+      "affiliation": [
+       {
+        "name": "China Post Express &amp; Logistics Co., Ltd., Beijing, China"
+       }
+      ],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2025,
+       5,
+       23
+      ]
+     ]
+    },
+    "type": "proceedings-article",
+    "container-title": [
+     "Proceedings of the 2025 2nd International Conference on Digital Society and Artificial Intelligence"
+    ]
+   },
+   {
+    "DOI": "10.1108/josm-01-2013-0019",
+    "title": [
+     "Service‐dominant networks"
+    ],
+    "subtitle": [
+     "An evolution from the service‐dominant logic perspective"
+    ],
+    "author": [
+     {
+      "given": "Helge",
+      "family": "Löbler",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2013,
+       8,
+       2
+      ]
+     ]
+    },
+    "type": "journal-article",
+    "container-title": [
+     "Journal of Service Management"
+    ]
+   },
+   {
+    "DOI": "10.21275/sr251223003023",
+    "title": [
+     "Rebuilding Trust and Enforcement Capacity in ICC Prosecutions: An African Perspective on International Criminal Justice"
+    ],
+    "author": [
+     {
+      "given": "NDONYI",
+      "family": "N Casey",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "given": "Wilson",
+      "family": "TAMFUH",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2025,
+       12,
+       2
+      ]
+     ]
+    },
+    "type": "journal-article",
+    "container-title": [
+     "International Journal of Science and Research (IJSR)"
+    ]
+   }
+  ],
+  "items-per-page": 5,
+  "query": {
+   "start-index": 0,
+   "search-terms": null
+  }
+ }
+}

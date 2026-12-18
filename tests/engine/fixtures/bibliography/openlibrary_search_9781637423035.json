@@ -1,0 +1,19 @@
+{
+ "numFound": 1,
+ "start": 0,
+ "numFoundExact": true,
+ "num_found": 1,
+ "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+ "q": "",
+ "offset": null,
+ "docs": [
+  {
+   "author_name": [
+    "Jim Spohrer",
+    "Paul P. Maglio",
+    "Stephen L. Vargo",
+    "Markus Warg"
+   ]
+  }
+ ]
+}

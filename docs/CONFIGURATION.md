@@ -76,6 +76,22 @@ Every node under `childs` accepts, besides `title` / `summary` / `n_pages`:
 | `AUTOGENBOOK_KB_OCR_LANG` | No | OCR language (default `eng`). | `rag_kb.py:KnowledgeBase.build_from_directory` |
 | `AUTOGENBOOK_KB_HEADING_CHUNKS` | No | Chunk Markdown by headings if true. | `rag_kb.py:KnowledgeBase.build_from_directory` |
 
+### Bibliographic records (resolver)
+
+New engine only (`engine/bibliography/`). The resolver turns a source file into one CSL-JSON record with a status
+(`verified` from a DOI/arXiv/ISBN lookup, `suggested` from a title search or the LLM, `missing`). Run it on one file
+with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>] [--no-bib-lookup] [--no-llm]`
+(prints the result JSON; exit 0 with a record, 3 when `missing`). The LLM step uses the mini model
+(`AUTOGENBOOK_LLM_MINI_MODEL`) of the configured LLM endpoint.
+
+| Variable | Required | Default / Behavior | Source |
+| --- | --- | --- | --- |
+| `AUTOGENBOOK_BIB_LOOKUP` | No | `0` disables every outbound lookup (doi.org, Crossref, Open Library, arXiv, OpenAlex); the resolver then only reads the file and, when configured, asks the LLM. Same as `--no-bib-lookup`. Default on. | `engine/config.py:bib_settings_from_env` |
+| `AUTOGENBOOK_BIB_CONTACT` | No | E-mail appended to the lookup User-Agent as `mailto:` (Crossref's polite pool). Empty by default: no address is sent. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/http.py:BibHttp` |
+| `AUTOGENBOOK_BIB_OPENALEX` | No | `0` skips the OpenAlex title search (run after Crossref and the LLM step; it finds works Crossref does not index, e.g. NeurIPS papers and repository copies). Default on. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/resolve.py:Resolver` |
+| `AUTOGENBOOK_OPENALEX_API_KEY` | No | Free OpenAlex API key (own daily budget). Without it OpenAlex shares a small keyless daily budget per IP address and answers 429 once it is spent; the resolver then records a lookup error and goes on. Never written to the cache. | `engine/bibliography/providers.py:openalex_search` |
+| `AUTOGENBOOK_BIB_CACHE_DIR` | No | On-disk cache of lookup answers (`http/`, 90 days; definite misses 7 days; transient failures never) and whole-file results keyed by content hash (`files/`). Default `~/.cache/autogenbook/bibliography` when `HOME` is set, else no cache. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/resolve.py:Resolver.resolve_file` |
+
 ### MCP retrieval cache
 
 | Variable | Required | Default / Behavior | Source |

@@ -1,0 +1,56 @@
+{
+ "type": {
+  "key": "/type/edition"
+ },
+ "authors": [
+  {
+   "key": "/authors/OL8445492A"
+  },
+  {
+   "key": "/authors/OL7147741A"
+  },
+  {
+   "key": "/authors/OL8112682A"
+  },
+  {
+   "key": "/authors/OL10242332A"
+  }
+ ],
+ "isbn_13": [
+  "9781637423035"
+ ],
+ "languages": [
+  {
+   "key": "/languages/eng"
+  }
+ ],
+ "publish_date": "2022",
+ "publishers": [
+  "Business Expert Press"
+ ],
+ "source_records": [
+  "bwb:9781637423035"
+ ],
+ "subjects": [
+  "Business"
+ ],
+ "title": "Service in the AI Era",
+ "subtitle": "Science, Logic, and Architecture Perspectives",
+ "full_title": "Service in the AI Era Science, Logic, and Architecture Perspectives",
+ "works": [
+  {
+   "key": "/works/OL27954078W"
+  }
+ ],
+ "key": "/books/OL38206202M",
+ "latest_revision": 1,
+ "revision": 1,
+ "created": {
+  "type": "/type/datetime",
+  "value": "2022-05-27T14:33:22.880032"
+ },
+ "last_modified": {
+  "type": "/type/datetime",
+  "value": "2022-05-27T14:33:22.880032"
+ }
+}
