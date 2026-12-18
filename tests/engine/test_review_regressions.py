@@ -77,7 +77,8 @@ def test_web_references_survive_a_kb_rebuild_on_resume(tmp_path: Path) -> None:
     assert set(web_keys) <= set(after["cite_keys"])
     [doc] = [p for p in (work / "out").glob("*.md")]
     text = doc.read_text(encoding="utf-8")
-    assert "<https://example.org/edvac>" in text and "Unresolved reference" not in text
+    # The web reference keeps its record: its DOI (citeproc styles prefer it) or its URL.
+    assert ("example.org/edvac" in text or "10.1109/85.238389" in text) and "Unresolved reference" not in text
     assert web_keys[0] in citing[0].read_text(encoding="utf-8")  # not stripped as unknown
 
 

@@ -229,6 +229,7 @@ class DocumentCitations:
     clusters: dict[str, Rendered] = field(default_factory=dict)
     bibliography: list[BibliographyEntry] = field(default_factory=list)
     unresolved: dict[str, list[str]] = field(default_factory=dict)  # marker key -> section keys citing it
+    items: list[dict[str, Any]] = field(default_factory=list)  # the CSL items cited
     warnings: list[str] = field(default_factory=list)
 
 
@@ -289,7 +290,8 @@ def render_document(
             clusters.append([CiteItem(sid, _merge_locators(locs)) for sid, locs in by_source.items()])
             placed.append((s_index, match.start, match.end, len(clusters) - 1))
             signatures.append(cluster_signature(match.keys))
-    result = render_citations(clusters, list(items.values()), style, language, pandoc=pandoc)
+    out.items = list(items.values())
+    result = render_citations(clusters, out.items, style, language, pandoc=pandoc)
     out.bibliography = result.bibliography
     out.warnings = result.warnings
     for signature, rendered in zip(signatures, result.citations):

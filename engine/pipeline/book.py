@@ -46,6 +46,7 @@ from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, describe_offers, figures_for_pages
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
+from engine.assemble.styles import get_style
 from engine.llm.retry import status_of
 from engine.pipeline.assembly import AssemblyStyle, assemble_outputs
 from engine.pipeline.context import RunContext
@@ -307,9 +308,11 @@ class BookRun:
 
     async def assemble(self):  # noqa: ANN201 - AssemblyOutcome
         assert self.graph is not None
-        # One reference per source document; the page each citation points at
-        # stays in the text (`[2, p. 3]`) and the entry lists every cited page.
-        style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language))
+        # Citations are rendered in the chosen CSL style; without pandoc,
+        # numbered per source (the page stays in the text, `[2, p. 3]`).
+        style_id = self.cfg.citation_style if self.cfg.citation_style != "footnote" else ""
+        style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language),
+                              citation_style=get_style(style_id, self.language))
         return await assemble_outputs(
             self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
             style=style,

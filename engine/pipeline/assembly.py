@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
-from engine.assemble.audit import AuditReport, audit_sections
+from engine.assemble.audit import AuditReport, Finding, audit_sections
 from engine.assemble.bibtex import write_bib
 from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, resolve_numeric
 from engine.assemble.figures import FIGURES_DIR, FigureRenderer
@@ -47,6 +51,10 @@ class AssemblyStyle:
     toc: bool = True
     check_numeric_claims: bool = False
     pandoc_args: list[str] = field(default_factory=list)  # e.g. --natbib for pandoc-syntax citations
+    # A CSL citation style: citations and the reference list are rendered by
+    # citeproc (`engine/assemble/citeproc.py`) instead of md_resolve/md_bibliography,
+    # which stay the fallback when pandoc is not installed.
+    citation_style: CitationStyle | None = None
 
 
 @dataclass
@@ -169,6 +177,12 @@ async def assemble_outputs(
             doc.sections, index=index, out_dir=cfg.out_dir, mode=cfg.audit_mode, missing=doc.missing,
             check_numeric_claims=style.check_numeric_claims, figures=run_figures,
         )
+        if doc.citations is not None:
+            severity = "error" if cfg.audit_mode == "strict" else "warning"
+            report.findings += [
+                Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
+                for name in sorted(items.without_record.values())
+            ]
         report.dump(cfg.out_dir / "audit_report.json")
         outcome.audit = report
         counts = report.counts_by_severity
