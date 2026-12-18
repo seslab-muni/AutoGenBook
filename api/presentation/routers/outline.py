@@ -87,7 +87,7 @@ def _etag(version: int) -> str:
     return f'"{version}"'
 
 
-_IF_MATCH_RE = re.compile(r'^\s*(?:W/)?"?(\d+)"?\s*$')
+_IF_MATCH_RE = re.compile(r'^\s*(?:W/)?(?:"(\d{1,9})"|(\d{1,9}))\s*$')
 
 
 def _expected_version(if_match: str | None) -> int | None:
@@ -98,7 +98,7 @@ def _expected_version(if_match: str | None) -> int | None:
     match = _IF_MATCH_RE.match(if_match)
     if match is None:
         raise PreconditionFailed("If-Match must be an outline ETag", code="outline_changed")
-    return int(match.group(1))
+    return int(match.group(1) or match.group(2))
 
 
 def draft_to_schema(node: MergedNode) -> OutlineDraftNode:
@@ -145,8 +145,8 @@ async def replace_outline(
     service: OutlineService = Depends(get_outline_service),
 ) -> Page[OutlineNode]:
     tree = [entry.model_dump(exclude_unset=True) for entry in body]
-    nodes = await service.replace(project_id, tree, expected_version=_expected_version(if_match))
-    response.headers["ETag"] = _etag((await service.project(project_id)).outline_version)
+    nodes, version = await service.replace(project_id, tree, expected_version=_expected_version(if_match))
+    response.headers["ETag"] = _etag(version)
     items = [to_schema(node) for node in nodes]
     # This response returns the whole (just-replaced) outline in one shot,
     # not a real page of it - `limit` echoing `len(items)` used to fall to 0

@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # Issue #185: largest file `POST /outline/parse` reads (parsed inside the
     # API process, so far below the source upload limit).
     outline_import_max_mb: int = Field(default=20, alias="OUTLINE_IMPORT_MAX_MB")
+    # The file is parsed in a child process (`python -m engine.outline`) with
+    # this much address space and wall time, so a hostile file (a zip bomb, a
+    # PDF that crashes pdfium) can only take the child down.
+    outline_import_memory_mb: int = Field(default=1536, alias="OUTLINE_IMPORT_MEMORY_MB")
+    outline_import_timeout_s: float = Field(default=60.0, alias="OUTLINE_IMPORT_TIMEOUT_S")
 
     # Deliberately outside `runs_dir`: entries here are keyed by uploaded-file content
     # hash, not by run id, so they must survive `sweep_stale_work_dirs` deleting

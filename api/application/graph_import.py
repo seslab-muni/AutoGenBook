@@ -501,7 +501,7 @@ async def _replace_outline_from_cli_graph(
     for index, root_key in enumerate(children_by_parent.get("book", [])):
         await build(root_key, None, index)
 
-    await outline_repository.replace_all(project.id, flat_nodes)
+    await outline_repository.replace_all(project.id, flat_nodes)  # (nodes, version) unused
     if comment_repository is not None:
         for node, issues in reviewed:
             await _write_new_node_reviews(outline_repository, comment_repository, node, issues)

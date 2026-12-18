@@ -232,3 +232,52 @@ async def test_fit_budget_rescales_legacy_one_page_outlines_only_on_request(auth
     assert response.status_code == 200, response.text
     pages = {i["title"]: i["targetPages"] for i in response.json()["items"]}
     assert pages == {"A": 30, "A1": 30, "B": 30}
+
+
+async def test_replace_swaps_kept_siblings_and_moves_a_kept_node_under_a_new_one(
+    authed_client: AsyncClient,
+) -> None:
+    project_id = await _project(authed_client)
+    await _put(authed_client, project_id, [{"title": "A"}, {"title": "B"}, {"title": "C"}])
+    ids = {i["title"]: i["id"] for i in (await _outline(authed_client, project_id))[0]}
+    response = await _put(
+        authed_client,
+        project_id,
+        [
+            {"id": ids["B"], "title": "B"},
+            {"title": "New", "children": [{"id": ids["C"], "title": "C"}]},
+            {"id": ids["A"], "title": "A"},
+        ],
+    )
+    assert response.status_code == 200, response.text
+    after = _by_title(response.json()["items"])
+    assert [after[t]["sectionNumber"] for t in ("B", "New", "C", "A")] == ["1", "2", "2.1", "3"]
+    assert after["C"]["id"] == ids["C"] and after["C"]["parentId"] == after["New"]["id"]
+    assert (await _outline(authed_client, project_id))[1] == response.headers["ETag"]
+
+
+async def test_replace_refuses_children_under_a_kept_content_locked_leaf(authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client)
+    await _put(authed_client, project_id, [{"title": "Leaf"}])
+    leaf = (await _outline(authed_client, project_id))[0][0]["id"]
+    url = f"/api/v1/projects/{project_id}/outline/{leaf}"
+    await authed_client.patch(url, json={"contentMarkdown": "Text."})
+    assert (await authed_client.patch(url, json={"contentLocked": True})).status_code == 200
+    response = await _put(authed_client, project_id, [{"id": leaf, "title": "Leaf", "children": [{"title": "Kid"}]}])
+    assert response.status_code == 409
+
+
+async def test_replace_caps_the_outline_size(authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client)
+    response = await _put(authed_client, project_id, [{"title": f"N{i}"} for i in range(2001)])
+    assert response.status_code == 422
+
+
+async def test_parse_rejects_a_file_over_the_import_limit(authed_client: AsyncClient, monkeypatch) -> None:
+    from api.core.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "outline_import_max_mb", 0)
+    project_id = await _project(authed_client)
+    file_id = await _upload(authed_client, "plan.md", b"- A\n- B", "text/markdown")
+    response = await authed_client.post(f"/api/v1/projects/{project_id}/outline/parse", json={"fileId": file_id})
+    assert response.status_code == 413 and response.json()["code"] == "outline_file_too_large"

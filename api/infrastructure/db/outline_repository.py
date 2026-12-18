@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select, true as sa_true, update
@@ -128,23 +128,35 @@ class SqlAlchemyOutlineRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def _bump_version(self, project_id: uuid.UUID, expected: int | None = None) -> None:
-        """Increment the outline version; with `expected`, only if it still
-        is that value (one conditional `UPDATE`, so two writers racing on
-        the same `If-Match` cannot both win) - 412 otherwise."""
+    async def bump_version(self, project_id: uuid.UUID, expected: int | None = None) -> int:
+        """Increment the outline version and return the new one; with
+        `expected`, only if it still is that value (one conditional `UPDATE`,
+        so two writers racing on the same `If-Match` cannot both win) - 412
+        otherwise. Does not commit. Every structural writer calls this
+        *first*: the `projects` row lock it takes is the one lock all of them
+        acquire before any node row, so they serialize instead of deadlocking."""
         statement = update(ProjectRecord).where(ProjectRecord.id == project_id)
         if expected is not None:
             statement = statement.where(ProjectRecord.outline_version == expected)
         result = await self._session.execute(
             statement.values(outline_version=ProjectRecord.outline_version + 1)
+            .returning(ProjectRecord.outline_version)
             .execution_options(synchronize_session=False)
         )
-        if expected is not None and result.rowcount == 0:
+        version = result.scalar_one_or_none()
+        if version is None:
             await self._session.rollback()
-            raise PreconditionFailed(
-                "the outline changed since it was loaded; reload it and try again",
-                code="outline_changed",
-            )
+            if expected is not None:
+                raise PreconditionFailed(
+                    "the outline changed since it was loaded; reload it and try again",
+                    code="outline_changed",
+                )
+            raise NotFound(f"project {project_id} does not exist")
+        return int(version)
+
+    async def id_in_use(self, node_id: uuid.UUID) -> bool:
+        """Whether any outline node, of any project, live or deleted, has this id."""
+        return await self._session.get(OutlineNodeRecord, node_id) is not None
 
     async def list(self, project_id: uuid.UUID) -> list[OutlineNode]:
         # Soft-deleted nodes never surface through the normal read path -
@@ -181,7 +193,7 @@ class SqlAlchemyOutlineRepository:
 
     async def add(self, node: OutlineNode) -> OutlineNode:
         await self._assert_live_parent(node.parent_id)
-        await self._bump_version(node.project_id)
+        await self.bump_version(node.project_id)
         record = OutlineNodeRecord(id=node.id)
         _apply_domain_to_record(node, record)
         record.created_at = node.created_at
@@ -272,6 +284,7 @@ class SqlAlchemyOutlineRepository:
         row under a now-deleted parent - the same bricked state issue #75
         also closes off in `assign_positions`/`add`/`update`.
         """
+        await self.bump_version(project_id)
         anchor = select(OutlineNodeRecord.id, OutlineNodeRecord.parent_id).where(
             OutlineNodeRecord.project_id == project_id,
             OutlineNodeRecord.id == root_id,
@@ -291,7 +304,6 @@ class SqlAlchemyOutlineRepository:
             .where(OutlineNodeRecord.id.in_(select(subtree.c.id)))
             .values(deleted_at=datetime.now(timezone.utc))
         )
-        await self._bump_version(project_id)
         await self._session.commit()
 
     async def get_many_including_deleted(
@@ -315,7 +327,8 @@ class SqlAlchemyOutlineRepository:
         nodes: Sequence[OutlineNode],
         *,
         expected_version: int | None = None,
-    ) -> list[OutlineNode]:
+        kept_fields: Mapping[uuid.UUID, Sequence[str]] | None = None,
+    ) -> tuple[list[OutlineNode], int]:
         """Make `nodes` (pre-order, parents first) the project's whole live
         outline in one transaction (issue #185): a node whose id exists in
         this project - live or soft-deleted - is written in place (revived if
@@ -326,7 +339,7 @@ class SqlAlchemyOutlineRepository:
         Positions go through unique negative temporaries first (like
         `reorder`), so no intermediate state trips the sibling-order unique
         index on a backend that checks it per statement."""
-        await self._bump_version(project_id, expected_version)
+        version = await self.bump_version(project_id, expected_version)
         ids = [node.id for node in nodes]
         now = datetime.now(timezone.utc)
         await self._session.execute(
@@ -368,7 +381,8 @@ class SqlAlchemyOutlineRepository:
         await self._session.flush()
         for node in nodes:
             if node.id in existing:
-                _apply_domain_to_record(node, existing[node.id], fields=_REPLACE_FIELDS)
+                fields = _REPLACE_FIELDS if kept_fields is None else kept_fields.get(node.id, ("parent_id", "order_index"))
+                _apply_domain_to_record(node, existing[node.id], fields=fields)
         try:
             await self._session.commit()
         except IntegrityError as exc:
@@ -376,13 +390,15 @@ class SqlAlchemyOutlineRepository:
             raise Conflict("the outline changed while it was being replaced; reload it") from exc
         for record in records:
             await self._session.refresh(record)
-        return [_to_domain(record) for record in records]
+        return [_to_domain(record) for record in records], version
 
     async def reorder(
         self,
         project_id: uuid.UUID,
         parent_id: uuid.UUID | None,
         ordered_ids: Sequence[uuid.UUID],
+        *,
+        commit: bool = True,
     ) -> None:
         """Make `ordered_ids` exactly the members (and 0-based order) of the
         `parent_id` sibling group, moving any of them out of their current
@@ -396,6 +412,7 @@ class SqlAlchemyOutlineRepository:
         """
         if not ordered_ids:
             return
+        await self.bump_version(project_id)
         result = await self._session.execute(
             select(OutlineNodeRecord).where(
                 OutlineNodeRecord.project_id == project_id,
@@ -414,8 +431,10 @@ class SqlAlchemyOutlineRepository:
             record = records_by_id.get(node_id)
             if record is not None:
                 record.order_index = index
-        await self._bump_version(project_id)
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
 
     async def clear_content_locked(self, project_id: uuid.UUID) -> int:
         """Clear `content_locked` on every live node of `project_id` in one

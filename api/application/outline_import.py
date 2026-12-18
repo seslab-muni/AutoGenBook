@@ -9,6 +9,10 @@ work off the event loop and maps engine errors to HTTP ones.
 
 from __future__ import annotations
 
+import asyncio
+import json
+import resource
+import sys
 import tempfile
 import uuid
 from dataclasses import dataclass
@@ -20,16 +24,7 @@ from api.application.files import FileService
 from api.application.outline import OutlineService
 from api.core.errors import PayloadTooLarge, UnsupportedMediaType, ValidationFailed
 from api.core.settings import Settings
-from engine.outline import (
-    SUPPORTED_EXTS,
-    ExistingNode,
-    MergedNode,
-    OutlineParseError,
-    ParseResult,
-    merge,
-    parse_file,
-    parse_text,
-)
+from engine.outline import SUPPORTED_EXTS, DraftNode, ExistingNode, MergedNode, ParseResult, merge, parse_text
 
 
 @dataclass
@@ -43,6 +38,9 @@ class OutlineImportService:
         self._outline = outline_service
         self._files = file_service
         self._max_bytes = settings.outline_import_max_mb * 1024 * 1024
+        self._memory_bytes = settings.outline_import_memory_mb * 1024 * 1024
+        self._timeout_s = settings.outline_import_timeout_s
+        self._repo_root = settings.repo_root
 
     async def preview(
         self, project_id: uuid.UUID, *, text: str | None = None, file_id: uuid.UUID | None = None
@@ -93,7 +91,37 @@ class OutlineImportService:
                     await run_in_threadpool(handle.write, chunk)
             finally:
                 await run_in_threadpool(handle.close)
-            try:
-                return await run_in_threadpool(parse_file, path, levels)
-            except OutlineParseError as exc:
-                raise ValidationFailed(str(exc), code="unreadable_outline_file") from exc
+            return await self._parse_in_child(path, levels, file.filename)
+
+    async def _parse_in_child(self, path: Path, levels: int, filename: str) -> ParseResult:
+        """`python -m engine.outline` in a child process with an address-space
+        and a wall-time limit; its JSON on stdout is the result."""
+        memory = self._memory_bytes
+
+        def limit() -> None:  # runs in the child, before exec
+            resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "engine.outline", str(path), "--max-depth", str(levels),
+            cwd=str(self._repo_root),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            preexec_fn=limit,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=self._timeout_s)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise ValidationFailed(f"{filename!r} took too long to read", code="unreadable_outline_file") from None
+        if process.returncode != 0:
+            reason = stderr.decode("utf-8", "replace").strip().splitlines()[-1:] if process.returncode == 2 else []
+            raise ValidationFailed(
+                reason[0] if reason else f"{filename!r} could not be read as an outline",
+                code="unreadable_outline_file",
+            )
+        payload = json.loads(stdout)
+        return ParseResult(
+            nodes=[DraftNode.from_json(node) for node in payload["nodes"]],
+            warnings=list(payload["warnings"]),
+        )
