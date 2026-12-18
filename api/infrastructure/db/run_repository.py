@@ -61,6 +61,7 @@ def run_to_domain(record: RunRecord, started_by_name: str | None = None) -> Run:
         cancel_requested=record.cancel_requested,
         locked_by=record.locked_by,
         heartbeat_at=_as_aware_utc(record.heartbeat_at),
+        attempts=record.attempts or 0,
         queued_at=_as_aware_utc(record.queued_at),
         started_at=_as_aware_utc(record.started_at),
         finished_at=_as_aware_utc(record.finished_at),
@@ -88,6 +89,7 @@ def _apply_domain_to_record(run: Run, record: RunRecord) -> None:
     record.cancel_requested = run.cancel_requested
     record.locked_by = run.locked_by
     record.heartbeat_at = run.heartbeat_at
+    record.attempts = run.attempts
     record.queued_at = run.queued_at
     record.started_at = run.started_at
     record.finished_at = run.finished_at

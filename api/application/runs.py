@@ -49,6 +49,7 @@ from api.domain.models import (
     RunKind,
     RunOptions,
     RunStatus,
+    attempts_left,
 )
 from api.domain.outline import OutlineTree, assign_positions, build_tree
 from api.domain.ports import (
@@ -1084,11 +1085,19 @@ class GenerationService:
 
     async def execute(self, run: Run, *, shutdown_event: asyncio.Event | None = None) -> Run:
         project = await self._projects.get(run.project_id)
-        if project is None:
-            return await self._fail(run, "project no longer exists")
-
         self._lease_lost = False
         self._cli_started = False
+        if project is None:
+            return await self._fail(run, "project no longer exists")
+        lost_attempts = run.attempts - 1  # this claim counted one already
+        if not attempts_left(lost_attempts, self._settings.run_max_attempts):
+            # Every earlier claim ended with its worker gone (a stale
+            # heartbeat, not a release or an outcome): the run kills its
+            # worker, so another attempt would only loop (issue #179).
+            logger.warning("run %s: worker lost %s times; failing it", run.id, lost_attempts)
+            return await self._fail(
+                run, f"the worker stopped {lost_attempts} times while running this run (out of memory?)", project
+            )
         try:
             user_llm_key = await self._resolve_user_llm_key(run)
             if run.kind == RunKind.full:

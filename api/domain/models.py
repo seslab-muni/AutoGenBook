@@ -516,9 +516,21 @@ class Run:
     # already *is* the original text. Shown under the message on the run
     # detail page, never in the failure toast.
     error_detail: str | None = None
+    # Claims of this row by a worker, counted by `SqlAlchemyRunQueue.claim`
+    # and refunded by a graceful `release`; a claim beyond
+    # `RUN_MAX_ATTEMPTS` fails the run (issue #179, `attempts_left`).
+    attempts: int = 0
     # Derived, never persisted - see `Project.owner_name`'s docstring; joined
     # in by `SqlAlchemyRunRepository`.
     started_by_name: str | None = None
+
+
+def attempts_left(attempts_used: int, max_attempts: int) -> bool:
+    """Retry rule of the worker's leased queues (runs, source jobs): a row
+    whose lease ended without an outcome (its worker died) after
+    `attempts_used` claims may be claimed again only while fewer than
+    `max_attempts` claims were used. See `api.infrastructure.queue.lease`."""
+    return attempts_used < max_attempts
 
 
 @dataclass
