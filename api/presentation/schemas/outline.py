@@ -11,6 +11,25 @@ from api.domain.models import MathLevel, NodeStatus, SourceScope
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 
 
+class RagCitation(BaseSchema):
+    """One citation key a section's text cites, as the last run's graph import
+    recorded it (`graph_import._extract_citations`). Read-only."""
+
+    id: str  # the key as written in `contentMarkdown`, e.g. `kb_<kbSourceId>_page_3_1`
+    source_doc: str = ""  # the source's file name
+    section_snippet: str = ""
+    page_number: int | None = None
+    relevance_score: float | None = None
+
+    @field_validator("page_number", mode="before")
+    @classmethod
+    def _page_from_legacy_string(cls, value: object) -> object:
+        # Rows imported before #174 hold the page as a string ("3").
+        if isinstance(value, str):
+            return int(value) if value.strip().isdigit() else None
+        return value
+
+
 class OutlineNode(BaseSchema):
     """Flat shape - one row, addressed by `parentId` + `orderIndex`.
 
@@ -42,7 +61,7 @@ class OutlineNode(BaseSchema):
     sub_prompt: str | None = None
     content_markdown: str
     content_latex: str
-    rag_citations: list[dict] = Field(default_factory=list)
+    rag_citations: list[RagCitation] = Field(default_factory=list)
     reviewer_score: float | None = None
     reviewer_notes: str | None = None
     # Issue #182: the section's latest reviewer verdict, written by the graph

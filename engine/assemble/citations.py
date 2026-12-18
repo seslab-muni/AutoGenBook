@@ -1,7 +1,7 @@
 """One citation resolver for every output.
 
-Section Markdown carries `[cite_key]` markers (what the API's
-`graph_import._CITATION_TOKEN_RE` imports). For compatibility the resolver
+Section Markdown carries `[cite_key]` markers (the API's `graph_import`
+reads them with this module too). For compatibility the resolver
 also accepts `\\cite{a,b}` (old writer prompts) and `\\footnote{Source:
 RID:...}`. The final document gets numbered references `[n]` in order of
 first appearance and a bibliography; LaTeX is produced from that same

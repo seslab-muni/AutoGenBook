@@ -10,6 +10,7 @@ from api.domain.models import File as FileDomain
 from api.domain.models import Source as SourceDomain
 from api.domain.models import SourceJob as SourceJobDomain
 from api.domain.models import SourceJobStatus, SourceStatus, SourceType
+from api.infrastructure.cli.book_command import kb_source_id
 from api.presentation.schemas.common import BaseSchema
 
 # A citation year a source might reasonably carry - four digits, and not
@@ -83,6 +84,9 @@ class Source(BaseSchema):
     doi: str | None = None
     url: str | None = None
     description: str | None = None
+    # The engine's KB source id: generated citation markers of this source
+    # read `[kb_<kbSourceId>_...]`, and `[kb_<kbSourceId>]` cites it as a whole.
+    kb_source_id: str
     jobs: list[SourceJob]
 
 
@@ -114,5 +118,6 @@ def source_to_schema(source: SourceDomain, file: FileDomain) -> Source:
         doi=source.doi,
         url=source.url,
         description=source.description,
+        kb_source_id=kb_source_id(source.id, file.filename),
         jobs=[source_job_to_schema(job) for job in source.jobs],
     )

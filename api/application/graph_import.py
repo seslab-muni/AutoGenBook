@@ -59,9 +59,8 @@ from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, Sourc
 from api.domain.outline import assign_positions, word_budget_for
 from api.domain.ports import CommentRepository, OutlineRepository, SourceRepository
 from api.infrastructure.cli.book_command import OUT_DIRNAME
+from engine.assemble.citations import CitationIndex, find_citations, locator_of
 
-_CITATION_TOKEN_RE = re.compile(r"\[([A-Za-z0-9_.:-]+)\]")
-_PAGE_RE = re.compile(r"(?:page|p\.?)[\s:]*([0-9]+)", re.IGNORECASE)
 
 # `StructureBuilder._build_node` (`book_spec.py`) sends the CLI a "summary"
 # that is actually `subPrompt`/`mathLevel`/`equationDensityLevel` mixed into
@@ -99,28 +98,31 @@ async def _load_json(path: Path) -> dict[str, Any] | None:
     return await run_in_threadpool(_load_json_sync, path)
 
 
-def _extract_page(loc: str) -> str | None:
-    match = _PAGE_RE.search(loc)
-    return match.group(1) if match else None
+async def _citation_index(kb_index: dict[str, Any] | None) -> CitationIndex | None:
+    if kb_index is None:
+        return None
+    return await run_in_threadpool(CitationIndex.from_kb_sources, kb_index)
 
 
-def _extract_citations(content: str, kb_index: dict[str, Any]) -> list[dict[str, Any]]:
-    cite_keys = kb_index.get("cite_keys") or {}
-    rids = kb_index.get("rids") or {}
+def _extract_citations(content: str, citations: CitationIndex) -> list[dict[str, Any]]:
+    """`ragCitations`: one entry per distinct citation key the section text
+    cites (as written, so the editor's chips find it by id), read with the
+    engine's own resolver - chunk keys, RIDs and source-level markers alike.
+    Keys the KB does not know are left out."""
     found: dict[str, dict[str, Any]] = {}
-    for token in _CITATION_TOKEN_RE.findall(content):
-        if token in found:
-            continue
-        entry = cite_keys.get(token) or rids.get(token)
-        if entry is None:
-            continue
-        found[token] = {
-            "id": token,
-            "sourceDoc": Path(str(entry.get("source_path", ""))).name,
-            "sectionSnippet": entry.get("excerpt", ""),
-            "pageNumber": _extract_page(str(entry.get("loc", ""))),
-            "relevanceScore": None,
-        }
+    for match in find_citations(content, citations):
+        for token in match.keys:
+            ref = citations.lookup(token)
+            if token in found or ref is None:
+                continue
+            locator = locator_of(ref)
+            found[token] = {
+                "id": token,
+                "sourceDoc": ref.file_name or ref.title or ref.url,
+                "sectionSnippet": ref.excerpt,
+                "pageNumber": locator[1] if locator is not None and locator[0] == "page" else None,
+                "relevanceScore": None,
+            }
     return list(found.values())
 
 
@@ -174,7 +176,7 @@ def _read_section_sync(content_path: Path) -> str | None:
 async def _leaf_content_changes(
     out_dir: Path,
     cli_key: str,
-    kb_index: dict[str, Any] | None,
+    citations: CitationIndex | None,
     run_id: uuid.UUID | None = None,
 ) -> tuple[dict[str, Any], list[ParsedIssue] | None]:
     """`(column changes, reviewer issues)` of one leaf: the section text and
@@ -190,8 +192,8 @@ async def _leaf_content_changes(
         "actual_words": len(content.split()),
         "status": NodeStatus.COMPILED,
     }
-    if kb_index is not None:
-        changes["rag_citations"] = _extract_citations(content, kb_index)
+    if citations is not None:
+        changes["rag_citations"] = _extract_citations(content, citations)
     review = await _load_section_review(out_dir, cli_key)
     if review and "notes" in review:
         # `reviewer_score` is deliberately never set from this - see
@@ -215,7 +217,7 @@ async def _leaf_content_changes(
 
 async def _matched_node_changes(
     node: OutlineNode, cli_node: dict[str, Any], out_dir: Path, cli_key: str,
-    kb_index: dict[str, Any] | None, run_id: uuid.UUID | None = None,
+    citations: CitationIndex | None, run_id: uuid.UUID | None = None,
 ) -> tuple[dict[str, Any], list[ParsedIssue] | None]:
     changes: dict[str, Any] = {}
     cli_title = str(cli_node.get("title", "")).strip()
@@ -258,14 +260,14 @@ async def _matched_node_changes(
                 cli_key,
             )
         return changes, None
-    leaf_changes, issues = await _leaf_content_changes(out_dir, cli_key, kb_index, run_id)
+    leaf_changes, issues = await _leaf_content_changes(out_dir, cli_key, citations, run_id)
     changes.update(leaf_changes)
     return changes, issues
 
 
 async def _new_node(
     project: Project, cli_node: dict[str, Any], parent_id: uuid.UUID | None, cli_key: str,
-    out_dir: Path, kb_index: dict[str, Any] | None, order_index: int, now: datetime,
+    out_dir: Path, citations: CitationIndex | None, order_index: int, now: datetime,
     run_id: uuid.UUID | None = None,
 ) -> tuple[OutlineNode, list[ParsedIssue] | None]:
     title = str(cli_node.get("title", "")).strip() or cli_key
@@ -303,7 +305,7 @@ async def _new_node(
         # persistence story, issue #62).
         cli_key=cli_key,
     )
-    changes, issues = await _leaf_content_changes(out_dir, cli_key, kb_index, run_id)
+    changes, issues = await _leaf_content_changes(out_dir, cli_key, citations, run_id)
     return (dataclass_replace(node, **changes) if changes else node), issues
 
 
@@ -381,16 +383,17 @@ async def import_graph(
         children_by_parent.setdefault(parent, []).append(child)
 
     kb_index = await _load_json(out_dir / "kb_sources.json")
+    citations = await _citation_index(kb_index)
     now = datetime.now(timezone.utc)
 
     if outline_mode == "generate":
         await _replace_outline_from_cli_graph(
-            project, nodes_json, children_by_parent, out_dir, kb_index, outline_repository, now,
+            project, nodes_json, children_by_parent, out_dir, citations, outline_repository, now,
             comment_repository, run_id,
         )
     else:
         await _merge_cli_graph_into_outline(
-            project, nodes_json, children_by_parent, out_dir, kb_index, outline_repository, now,
+            project, nodes_json, children_by_parent, out_dir, citations, outline_repository, now,
             comment_repository, run_id,
         )
 
@@ -403,7 +406,7 @@ async def _merge_cli_graph_into_outline(
     nodes_json: dict[str, dict[str, Any]],
     children_by_parent: dict[str, list[str]],
     out_dir: Path,
-    kb_index: dict[str, Any] | None,
+    citations: CitationIndex | None,
     outline_repository: OutlineRepository,
     now: datetime,
     comment_repository: CommentRepository | None = None,
@@ -429,7 +432,7 @@ async def _merge_cli_graph_into_outline(
         node = by_cli_key.get(cli_key)
         if node is not None:
             changes, issues = await _matched_node_changes(
-                node, cli_node, out_dir, cli_key, kb_index, run_id
+                node, cli_node, out_dir, cli_key, citations, run_id
             )
             if changes:
                 await _write_node(
@@ -447,7 +450,7 @@ async def _merge_cli_graph_into_outline(
             order_index = next_order_by_parent.get(parent_id, 0)
             next_order_by_parent[parent_id] = order_index + 1
             new_node, issues = await _new_node(
-                project, cli_node, parent_id, cli_key, out_dir, kb_index, order_index, now, run_id
+                project, cli_node, parent_id, cli_key, out_dir, citations, order_index, now, run_id
             )
             created = await outline_repository.add(new_node)
             node_id = created.id
@@ -469,7 +472,7 @@ async def _replace_outline_from_cli_graph(
     nodes_json: dict[str, dict[str, Any]],
     children_by_parent: dict[str, list[str]],
     out_dir: Path,
-    kb_index: dict[str, Any] | None,
+    citations: CitationIndex | None,
     outline_repository: OutlineRepository,
     now: datetime,
     comment_repository: CommentRepository | None = None,
@@ -489,7 +492,7 @@ async def _replace_outline_from_cli_graph(
     async def build(cli_key: str, parent_id: uuid.UUID | None, order_index: int) -> None:
         cli_node = nodes_json.get(cli_key) or {}
         node, issues = await _new_node(
-            project, cli_node, parent_id, cli_key, out_dir, kb_index, order_index, now, run_id
+            project, cli_node, parent_id, cli_key, out_dir, citations, order_index, now, run_id
         )
         flat_nodes.append(node)
         if issues is not None:
@@ -564,8 +567,8 @@ async def import_single_node(
     if node is None or not node.cli_key:
         return False
 
-    kb_index = await _load_json(out_dir / "kb_sources.json")
-    changes, issues = await _leaf_content_changes(out_dir, node.cli_key, kb_index, run_id)
+    citations = await _citation_index(await _load_json(out_dir / "kb_sources.json"))
+    changes, issues = await _leaf_content_changes(out_dir, node.cli_key, citations, run_id)
     if not changes:
         return False
     await _write_node(

@@ -1060,3 +1060,24 @@ async def test_outline_repository_update_raises_not_found_when_row_vanishes(
     async with session_factory() as session:
         with pytest.raises(NotFound):
             await SqlAlchemyOutlineRepository(session).update(baseline, fields=("title",))
+
+
+async def test_rag_citation_page_number_is_an_int_even_for_rows_stored_as_strings(
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Rows imported before #174 hold `pageNumber` as a string; the response
+    always carries an int (or null)."""
+    project = await _create_project(authed_client)
+    node = await _create_node(authed_client, project["id"], title="Chapter 1")
+    async with session_factory() as session:
+        record = await session.get(OutlineNodeRecord, uuid.UUID(node["id"]))
+        assert record is not None
+        record.rag_citations = [
+            {"id": "kb_a_ab12cd34_page_3_1", "sourceDoc": "a.pdf", "sectionSnippet": "s", "pageNumber": "3", "relevanceScore": None},
+            {"id": "kb_a_ab12cd34_chunk_1", "sourceDoc": "a.pdf", "sectionSnippet": "s", "pageNumber": None, "relevanceScore": None},
+        ]
+        await session.commit()
+
+    response = await authed_client.get(f"/api/v1/projects/{project['id']}/outline/{node['id']}")
+    assert response.status_code == 200
+    assert [c["pageNumber"] for c in response.json()["ragCitations"]] == [3, None]

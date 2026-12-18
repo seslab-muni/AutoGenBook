@@ -147,8 +147,8 @@ def clean_body(body: str, title: str, graph: DocGraph, key: str, index: Citation
 def single_key_citations(text: str, index: CitationIndex) -> str:
     """Every citation marker outside code becomes one `[cite_key]` bracket per
     key, separated by spaces: `\\cite{a,b}`, `\\footnote{Source: RID:...}` and
-    `[a; b]` alike. The API's importer (`graph_import._CITATION_TOKEN_RE`)
-    reads single-key brackets only; code spans and blocks are left alone."""
+    `[a; b]` alike: the one form the stored section text uses. Code spans and
+    blocks are left alone."""
     out: list[str] = []
     pos = 0
     matches = find_citations(text, index)

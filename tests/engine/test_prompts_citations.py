@@ -121,15 +121,6 @@ def test_resolver_accepts_all_three_forms_and_skips_code_and_links() -> None:
     assert "Nedohledaný zdroj" in bibliography_lines(numbering, "cs")[2]
 
 
-def test_find_citations_matches_the_api_token_regex() -> None:
-    import re
-
-    api_re = re.compile(r"\[([A-Za-z0-9_.:-]+)\]")  # api/application/graph_import.py
-    text = "A [kb_a_pdf_1_page_2_1] and [web_tavily_x]."
-    ours = [k for m in find_citations(text, _index()) for k in m.keys]
-    assert ours == api_re.findall(text)
-
-
 def test_body_normalisation() -> None:
     body = "## Intro\n\nText.\n\n# Sub\n\nMore.\n\n```\n# not a heading\n```"
     # Default: body headings are flattened to bold lead-ins; the outline is the structure.

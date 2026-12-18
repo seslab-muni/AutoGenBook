@@ -1556,8 +1556,8 @@ class GenerationService:
             file = await self._files.get(source.file_id)
             if file is None:
                 continue
-            dest_dir = kb_dir / str(source.id)
-            dest = dest_dir / file.filename
+            dest = kb_dir / book_command.staged_source_path(source.id, file.filename)
+            dest_dir = dest.parent
             await self._write_source_sync(dest_dir, dest, file.storage_key)
             # This loop is the "before the CLI even starts" phase
             # `_run_subprocess_and_drain`'s drain loop isn't running yet to
