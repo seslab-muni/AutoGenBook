@@ -252,31 +252,35 @@ def _merge_satellites(regions: list[Region], lines: list[TextLine], reach: float
     the panels of a figure) are merged when nothing but their own labels lies
     between them: no body text and no caption."""
     regions = sorted(regions, key=lambda r: (r.box.top, r.box.x0))
-    merged = True
-    while merged:
-        merged = False
-        for i, a in enumerate(regions):
-            for j in range(i + 1, len(regions)):
-                b = regions[j]
-                limit = reach if (a.n_images == 0 or b.n_images == 0) else 12.0  # photos side by side stay apart
-                if not a.box.expand(limit).intersects(b.box):
-                    continue
-                union = a.box.union(b.box)
-                between = [
-                    line for line in lines
-                    if line.box.intersection(union) > 0
-                    and not a.box.expand(2.0).contains(line.box) and not b.box.expand(2.0).contains(line.box)
-                ]
-                if any(line.box.width > 0.4 * union.width or parse_caption(line.text) for line in between):
-                    continue
-                a.box = union
+    i = 0
+    while i < len(regions):
+        a = regions[i]
+        grown = False
+        j = i + 1
+        while j < len(regions):
+            b = regions[j]
+            limit = reach if (a.n_images == 0 or b.n_images == 0) else 12.0  # photos side by side stay apart
+            if a.box.expand(limit).intersects(b.box) and not _separated(a.box, b.box, lines):
+                a.box = a.box.union(b.box)
                 a.members.extend(b.members)
                 del regions[j]
-                merged = True
-                break
-            if merged:
-                break
+                grown = True
+                continue
+            j += 1
+        if not grown:
+            i += 1  # a grown region is checked again against the rest
     return regions
+
+
+def _separated(a: Box, b: Box, lines: list[TextLine]) -> bool:
+    """Body text or a caption lies between the two boxes."""
+    union = a.union(b)
+    for line in lines:
+        if line.box.intersection(union) <= 0 or a.expand(2.0).contains(line.box) or b.expand(2.0).contains(line.box):
+            continue
+        if line.box.width > 0.4 * union.width or parse_caption(line.text):
+            return True
+    return False
 
 
 def _text_share(region: Region, lines: list[TextLine]) -> float:
@@ -290,7 +294,7 @@ def _is_ruled_table(region: Region) -> bool:
     if not strokes or region.n_images:
         return False
     thin = sum(1 for g in strokes if g.box.height < 2.0 or g.box.width < 2.0)
-    return thin / len(strokes) > 0.8
+    return thin / len(strokes) > 0.9
 
 
 def _figure_regions(
@@ -318,7 +322,7 @@ def _figure_regions(
             share = _text_share(region, lines)
             if share > 0.33 and region.n_paths < 60:
                 continue  # boxed text (callouts, frames around paragraphs)
-            if share > 0.12 and _is_ruled_table(region):
+            if share > 0.2 and _is_ruled_table(region):
                 continue  # a ruled table: text extraction keeps it as a table
         candidates.append(region)
     paragraphs = {i: _caption_paragraph(lines, i, caption) for i, caption in captions.items()}

@@ -506,9 +506,10 @@ image per figure and prints a one-line JSON summary. PyMuPDF is not used (AGPL).
   reserved index 0. Results are cached by content hash under `AUTOGENBOOK_KB_EXTRACT_CACHE_DIR`
   and rebound to the current relative path on a hit.
 
-Measured on 32 PDFs of the PA194 sources (hand count of every mined figure): 204 kept, 11
-of them not figures (covers and logos on inner pages, page-wide text boxes); every captioned
-figure whose caption the text layer has (93 of 94) was found.
+Measured on 32 PDFs of the PA194 sources (every mined figure looked at by hand): 208 kept, about
+15 of them not figures (covers and logos on inner pages, page-wide text boxes, a few ruled tables
+kept as figures); 93 of the 94 captioned figures the text layer has were found. Mining a 180-page,
+photo-heavy book takes about 10 s.
 
 ## 5. Testing strategy
 
