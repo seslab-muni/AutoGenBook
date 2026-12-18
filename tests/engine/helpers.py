@@ -4,7 +4,10 @@ module in this directory)."""
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +21,20 @@ def _have_module(name: str) -> bool:
 
 
 requires_pandoc = pytest.mark.skipif(not _have("pandoc"), reason="pandoc not installed")
+
+
+def _pinned_pandoc() -> bool:
+    """pandoc is installed and is the release the root Dockerfile (and CI) pins
+    (citeproc output - locale terms, punctuation - changes between releases)."""
+    if not _have("pandoc"):
+        return False
+    dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text(encoding="utf-8")
+    pinned = re.search(r"^\s*version=([0-9.]+);", dockerfile, re.MULTILINE)
+    out = subprocess.run(["pandoc", "--version"], capture_output=True, text=True, check=False).stdout
+    return bool(pinned) and out.startswith(f"pandoc {pinned.group(1)}\n")
+
+
+requires_pinned_pandoc = pytest.mark.skipif(not _pinned_pandoc(), reason="the pinned pandoc release is not installed")
 requires_lualatex = pytest.mark.skipif(
     not (_have("pandoc") and _have("lualatex")), reason="pandoc/lualatex not installed"
 )

@@ -1,0 +1,210 @@
+"""Citation clusters and the bibliography rendered with pandoc's citeproc.
+
+The stored Markdown is style-neutral (`[kb_<source_id>_page_3_1]`); this
+module is the only place a citation style is applied. Every cluster of a
+document is rendered in one pandoc call, in document order, so numbered
+styles number by first citation and author-date styles disambiguate
+(2020a/2020b) across the whole document. The caller substitutes the rendered
+strings into its Markdown, so the Markdown, LaTeX and PDF outputs and the web
+preview (the API calls this same function) all show the same text.
+
+Locators are bare page numbers (`[@id, 3]`): citeproc reads a bare number as
+a page locator in every locale and prints the language's own label (`p.`,
+`s.`, `S.`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Sequence
+
+from engine.assemble.styles import CitationStyle
+
+# Book language -> CSL locale. A value that already names a region is kept.
+_LOCALES = {
+    "cs": "cs-CZ", "sk": "sk-SK", "en": "en-US", "de": "de-DE", "pl": "pl-PL", "fr": "fr-FR", "es": "es-ES",
+    "it": "it-IT", "pt": "pt-PT", "nl": "nl-NL", "hu": "hu-HU", "uk": "uk-UA",
+}
+# pandoc's citeproc already prints the locale's quotation marks; a `Quoted`
+# element only appears in item fields that carry their own quotes.
+_QUOTES = ("“", "”", "‘", "’")
+LOCATOR_RE = re.compile(r"^[0-9A-Za-z]+(?:\s*[-–,]\s*[0-9A-Za-z]+)*$")
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>])")
+
+
+class CiteprocError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class CiteItem:
+    """One source in a citation cluster; `locator` is a page locator
+    (`"3"`, `"3, 7"`, `"3-7"`) or empty."""
+
+    id: str
+    locator: str = ""
+
+
+@dataclass(frozen=True)
+class Rendered:
+    markdown: str
+    text: str
+
+
+@dataclass(frozen=True)
+class BibliographyEntry:
+    id: str
+    label: str  # `[1]` / `1.` in numbered styles, empty otherwise
+    markdown: str
+    text: str
+
+
+@dataclass
+class CiteprocResult:
+    style: CitationStyle
+    citations: list[Rendered] = field(default_factory=list)
+    bibliography: list[BibliographyEntry] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def csl_locale(language: str) -> str:
+    language = (language or "en").strip()
+    if "-" in language:
+        return language
+    return _LOCALES.get(language.lower(), "en-US")
+
+
+def render_citations(
+    clusters: Sequence[Sequence[CiteItem]],
+    items: Sequence[dict[str, Any]],
+    style: CitationStyle,
+    language: str,
+    *,
+    pandoc: str = "pandoc",
+    timeout: float = 120.0,
+) -> CiteprocResult:
+    """Render `clusters` (document order) and the bibliography of every item
+    they cite. `items` are CSL-JSON items keyed by their `id`; a cluster may
+    only cite ids present in `items`."""
+    result = CiteprocResult(style=style)
+    if not clusters:
+        return result
+    by_id = {str(item["id"]): item for item in items}
+    safe: dict[str, str] = {}  # item id -> pandoc citation key (ids can hold any character)
+    for cluster in clusters:
+        for cite in cluster:
+            if cite.id not in by_id:
+                raise CiteprocError(f"citation of '{cite.id}' has no bibliographic item")
+            if cite.locator and not LOCATOR_RE.match(cite.locator):
+                raise CiteprocError(f"invalid locator '{cite.locator}' for '{cite.id}'")
+            safe.setdefault(cite.id, f"r{len(safe) + 1}")
+    original = {key: item_id for item_id, key in safe.items()}
+    source = "\n\n".join(
+        f"::: {{#c{i}}}\n[" + "; ".join(f"@{safe[c.id]}" + (f", {c.locator}" if c.locator else "") for c in cluster) + "]\n:::"
+        for i, cluster in enumerate(clusters)
+    ) + "\n\n::: {#refs}\n:::\n"
+    references = [{**by_id[item_id], "id": key} for item_id, key in safe.items()]
+    with tempfile.TemporaryDirectory(prefix="engine_citeproc_") as tmp:
+        bib = Path(tmp) / "references.json"
+        bib.write_text(json.dumps(references, ensure_ascii=False), encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                [pandoc, "-f", "markdown", "-t", "json", "--citeproc", "--csl", str(style.path),
+                 "--bibliography", str(bib), "-M", f"lang={csl_locale(language)}"],
+                input=source, capture_output=True, text=True, timeout=timeout, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CiteprocError(f"pandoc citeproc failed: {exc}") from exc
+    if proc.returncode != 0:
+        raise CiteprocError(f"pandoc citeproc failed: {proc.stderr.strip()[:500]}")
+    result.warnings = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+    writer = _Writer()
+    rendered: dict[int, Rendered] = {}
+    for block in json.loads(proc.stdout).get("blocks", []):
+        if block.get("t") != "Div":
+            continue
+        (ident, _classes, _kv), content = block["c"]
+        if ident == "refs":
+            result.bibliography = [entry for entry in (_entry(b, original, writer) for b in content) if entry]
+        elif ident.startswith("c") and ident[1:].isdigit():
+            inlines = [inline for b in content if b.get("t") in ("Para", "Plain") for inline in b["c"]]
+            rendered[int(ident[1:])] = writer.render(inlines)
+    result.citations = [rendered.get(i, Rendered("", "")) for i in range(len(clusters))]
+    return result
+
+
+def _entry(block: dict[str, Any], original: dict[str, str], writer: "_Writer") -> BibliographyEntry | None:
+    if block.get("t") != "Div":
+        return None
+    (ident, _classes, _kv), content = block["c"]
+    key = ident.removeprefix("ref-")
+    if key not in original:
+        return None
+    inlines = [inline for b in content if b.get("t") in ("Para", "Plain") for inline in b["c"]]
+    label = ""
+    body = inlines
+    if inlines and inlines[0].get("t") == "Span" and "csl-left-margin" in inlines[0]["c"][0][1]:
+        label = writer.render(inlines[0]["c"][1]).text.strip()
+        body = inlines[1:]
+    rendered = writer.render(body)
+    return BibliographyEntry(original[key], label, rendered.markdown.strip(), rendered.text.strip())
+
+
+class _Writer:
+    """Pandoc JSON inlines -> (Markdown, plain text)."""
+
+    def render(self, inlines: list[dict[str, Any]]) -> Rendered:
+        md: list[str] = []
+        text: list[str] = []
+        for inline in inlines:
+            m, t = self._inline(inline)
+            md.append(m)
+            text.append(t)
+        return Rendered("".join(md), "".join(text))
+
+    @staticmethod
+    def _pair(rendered: Rendered) -> tuple[str, str]:
+        return rendered.markdown, rendered.text
+
+    def _inline(self, node: dict[str, Any]) -> tuple[str, str]:
+        kind = node.get("t")
+        c = node.get("c")
+        if kind == "Str":
+            return _MD_SPECIAL.sub(r"\\\1", c), c
+        if kind in ("Space", "SoftBreak", "LineBreak"):
+            return " ", " "
+        if kind in ("Emph", "Strong"):
+            inner = self.render(c)
+            mark = "*" if kind == "Emph" else "**"
+            return (f"{mark}{inner.markdown}{mark}" if inner.markdown.strip() else inner.markdown), inner.text
+        if kind == "Quoted":
+            single = c[0].get("t") == "SingleQuote"
+            open_q, close_q = (_QUOTES[2], _QUOTES[3]) if single else (_QUOTES[0], _QUOTES[1])
+            inner = self.render(c[1])
+            return f"{open_q}{inner.markdown}{close_q}", f"{open_q}{inner.text}{close_q}"
+        if kind == "Link":
+            inner = self.render(c[1])
+            url = c[2][0]
+            if url.startswith(("http://", "https://")):
+                return f"[{inner.markdown}](<{url}>)", inner.text
+            return inner.markdown, inner.text
+        if kind == "Cite":
+            return self._pair(self.render(c[1]))
+        if kind == "Code":
+            return f"`{c[1]}`", c[1]
+        if kind in ("Span", "Underline", "Strikeout", "Superscript", "Subscript", "SmallCaps", "Note"):
+            if kind == "Span":
+                content = c[1]
+            elif kind == "Note":  # blocks; only note styles produce these
+                content = [inline for block in c if block.get("t") in ("Para", "Plain") for inline in block["c"]]
+            else:
+                content = c
+            return self._pair(self.render(content))
+        if kind in ("RawInline", "Math"):
+            return c[1], c[1]
+        return "", ""
