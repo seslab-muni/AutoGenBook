@@ -60,7 +60,7 @@ def clean_text(value: Any) -> str:
     collapsed; a list (Crossref's `title: [..]`) gives its first string."""
     if isinstance(value, (list, tuple)):
         value = next((v for v in value if isinstance(v, (str, int, float)) and str(v).strip()), "")
-    if value is None:
+    if not isinstance(value, (str, int, float)):
         return ""
     text = html.unescape(_TAG_RE.sub("", str(value)))
     return re.sub(r"\s+", " ", text).strip()
@@ -128,7 +128,8 @@ def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[st
     if subtitle and out.get("title") and fold(subtitle) not in fold(out["title"]):
         out["title"] = f"{out['title'].rstrip(' :')}: {subtitle}"
     for var in NAME_VARIABLES:
-        names = [n for n in (_name(v) for v in item.get(var) or [] if v) if n]
+        values = item.get(var)
+        names = [n for n in (_name(v) for v in values if v) if n] if isinstance(values, list) else []
         if any("family" in n for n in names):
             # Some deposits (AIS eLibrary) list the authors' university as a co-author.
             names = [n for n in names if not _AFFILIATION.search(n.get("literal", ""))]
@@ -140,7 +141,8 @@ def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[st
             out[var] = value
     # Crossref's `issued` is the earliest date (often online-first); a work
     # that has appeared in a print issue is cited with that issue's date.
-    printed = _date(item.get("published-print")) or _date((item.get("journal-issue") or {}).get("published-print"))
+    issue = item.get("journal-issue")
+    printed = _date(item.get("published-print")) or (_date(issue.get("published-print")) if isinstance(issue, Mapping) else None)
     if printed and "date-parts" in printed:
         out["issued"] = printed
     if "DOI" in out:
@@ -183,22 +185,61 @@ _ORG_HINT = re.compile(
 )
 
 
-def parse_name(text: str) -> dict[str, str] | None:
-    """`Surname, Given` / `Given Surname` / an organisation (CSL `literal`)."""
+_SUFFIX = re.compile(r"(?i)^(?:jr\.?|sr\.?|ii|iii|iv)$")
+_PARTICLES = {"van", "von", "de", "der", "den", "da", "di", "du", "le", "la", "del", "della", "ten", "ter", "dos", "das"}
+
+
+def _family_with_particle(last: str) -> dict[str, str]:
+    """`van der Aalst` -> particle `van der`, family `Aalst`; capitalised
+    particles (`Van Alstyne`) belong to the family, as English usage has it."""
+    words = last.split(" ")
+    lead = 0
+    while lead < len(words) - 1 and words[lead] in _PARTICLES:
+        lead += 1
+    out = {"family": " ".join(words[lead:])}
+    if lead:
+        out["non-dropping-particle"] = " ".join(words[:lead])
+    return out
+
+
+def parse_name(text: str, *, organisations: bool = True) -> dict[str, str] | None:
+    """One personal name in CSL form, or an organisation as `literal`.
+
+    Forms: `Last, First`, `von Last, Jr., First`, `Last, First, Jr.`,
+    `First von Last`, `First Last Jr.`. With `organisations` (free text from
+    providers and the LLM) a name without a comma that reads like an
+    institution, or a single word, becomes a `literal`; a `Last, First` name
+    is always a person ("Press, William H.")."""
     text = re.sub(r"\s+", " ", (text or "").strip(" ,;"))
     if not text or len(text) > 200:
         return None
-    if _ORG_HINT.search(text) or (" " not in text and "," not in text):
-        return {"literal": text}
+    suffix = ""
     if "," in text:
-        family, given = (p.strip() for p in text.split(",", 1))
-        return {"family": family, "given": given} if given else {"family": family}
-    parts = text.split(" ")
-    particles = {"van", "von", "de", "der", "den", "da", "di", "du", "le", "la", "del", "della", "ten", "ter"}
-    split = len(parts) - 1
-    while split > 1 and parts[split - 1].lower() in particles:
-        split -= 1
-    return {"family": " ".join(parts[split:]), "given": " ".join(parts[:split])}
+        parts = [p.strip() for p in text.split(",")]
+        if len(parts) >= 3 and _SUFFIX.match(parts[1]):
+            last, suffix, given = parts[0], parts[1], ", ".join(parts[2:])
+        elif len(parts) >= 3 and _SUFFIX.match(parts[-1]):
+            last, given, suffix = parts[0], ", ".join(parts[1:-1]), parts[-1]
+        else:
+            last, given = parts[0], ", ".join(parts[1:])
+        if not last:
+            return None
+    else:
+        if " " not in text or (organisations and _ORG_HINT.search(text)):
+            return {"literal": text}
+        words = text.split(" ")
+        if len(words) > 2 and _SUFFIX.match(words[-1]):
+            suffix, words = words[-1], words[:-1]
+        split = len(words) - 1
+        while split > 1 and words[split - 1].lower() in _PARTICLES:
+            split -= 1
+        last, given = " ".join(words[split:]), " ".join(words[:split])
+    name = _family_with_particle(last)
+    if given:
+        name["given"] = given
+    if suffix:
+        name["suffix"] = suffix
+    return name
 
 
 def personal_families(item: Mapping[str, Any], limit: int = 3) -> list[str]:
@@ -206,7 +247,8 @@ def personal_families(item: Mapping[str, Any], limit: int = 3) -> list[str]:
     authors), skipping organisations; the organisations' names when the
     record names no person at all."""
     for var in ("author", "editor"):
-        names = [n for n in item.get(var) or [] if isinstance(n, Mapping)]
+        values = item.get(var)
+        names = [n for n in values if isinstance(n, Mapping)] if isinstance(values, list) else []
         if not names:
             continue
         people = [clean_text(n.get("family")) for n in names if clean_text(n.get("family"))]

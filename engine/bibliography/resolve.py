@@ -203,16 +203,19 @@ class Resolver:
         path = Path(path)
         sha256 = await asyncio.to_thread(sha256_file, path)
         cache_path = self._result_cache_path(sha256)
-        cached = _read_result(cache_path)
+        cached = await asyncio.to_thread(_read_result, cache_path)
         if cached is not None:
             return cached.with_id(id)
         doc = await asyncio.to_thread(read_document, path)
-        result = await self._resolve(doc)
+        result = ResolveResult(None, "missing")
+        try:
+            async with asyncio.timeout(self.settings.timeout_s):
+                await self._resolve(doc, result)
+        except TimeoutError:
+            # Whatever was accepted before the deadline stands; a retry may do better.
+            result.lookup_errors.append(f"resolver deadline of {self.settings.timeout_s:g} s exceeded")
         if not result.lookup_errors and cache_path is not None:
-            try:
-                atomic_write_json(cache_path, result.to_json())
-            except OSError:
-                pass
+            await asyncio.to_thread(_write_result, cache_path, result)
         return result.with_id(id)
 
     def _result_cache_path(self, sha256: str) -> Path | None:
@@ -224,15 +227,15 @@ class Resolver:
         ).hexdigest()
         return self.settings.cache_dir / "files" / key[:2] / f"{key}.json"
 
-    async def _resolve(self, doc: DocumentText) -> ResolveResult:
+    async def _resolve(self, doc: DocumentText, result: ResolveResult) -> ResolveResult:
         front = cut_at_references(doc.front_text(2))
         dois = list(dict.fromkeys(doc.embedded_dois + find_dois(front)))
         page_one = next((t for n, t in doc.pages if n == 1), "")
         arxiv_ids = find_arxiv_ids(page_one + "\n" + " ".join(doc.metadata.values()))
         isbns = _book_isbns(doc)
-        result = ResolveResult(None, "missing", identifiers={
+        result.identifiers = {
             k: v for k, v in (("doi", dois), ("arxiv", arxiv_ids), ("isbn", [h.isbn for h in isbns])) if v
-        })
+        }
         steps = (
             (self.settings.lookup, self._by_doi, dois[:MAX_DOIS]),
             (self.settings.lookup, self._by_arxiv, arxiv_ids[:2]),
@@ -451,6 +454,13 @@ def bib_entry_to_csl(entry: BibEntry) -> dict[str, Any]:
     if entry.doi.strip():
         item["DOI"] = entry.doi.strip()
     return normalize_item(item)
+
+
+def _write_result(path: Path, result: ResolveResult) -> None:
+    try:
+        atomic_write_json(path, result.to_json())
+    except OSError:
+        pass  # a cache may only make resolution cheaper, never fail it
 
 
 def _read_result(path: Path | None) -> ResolveResult | None:

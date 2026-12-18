@@ -7,11 +7,13 @@ Test documents are small PDFs written here, and DOCX built with python-docx.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import time
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 import pytest
@@ -578,3 +580,166 @@ async def test_reprints_are_rejected_and_openalex_finds_the_original(tmp_path: P
     assert recorder.urls == [crossref, openalex + "&api_key=secret-key", "https://doi.org/10.1007%2Fbf01405730"]
     cached = "".join(p.read_text() for p in (tmp_path / "bibcache").rglob("*.json"))
     assert "secret-key" not in cached and "api.openalex.org" in cached
+
+
+# ------------------------------------------------------- review hardening
+def _elapsed(fn: Callable[[], object]) -> float:
+    started = time.perf_counter()
+    fn()
+    return time.perf_counter() - started
+
+
+def test_pathological_inputs_stay_linear() -> None:
+    from engine.bibliography.document import _XMP_DOI
+
+    # Megabytes of raw PDF bytes go through the XMP pattern; PDF metadata goes through the
+    # references-heading pattern (via find_arxiv_ids). Each case took seconds before.
+    for payload in (b"prism:doi" + b" " * 8000, b"prism:doi>" + b" " * 8000, b"prism:doi>" + b"<rdf:x>" * 3000 + b" " * 8000,
+                    (b"dc:identifier>" + b" " * 20) * 50000):
+        assert _elapsed(lambda: list(_XMP_DOI.finditer(payload))) < 1.0
+    assert _elapsed(lambda: find_arxiv_ids("\n \t" * 30000 + "\n" * 30000)) < 1.0
+    assert _elapsed(lambda: parse_bibtex("@article{k, title={" + "{" * 2000 + "x" + "}" * 2000 + "}}" + " @misc{" * 3000)) < 1.0
+    with pytest.raises(ValueError):
+        parse_bibtex("@misc{k, title={x}}" + " " * (65 * 1024))
+
+
+def test_xmp_pattern_still_finds_publisher_dois() -> None:
+    from engine.bibliography.document import _XMP_DOI
+
+    found = [m.group(1) for m in _XMP_DOI.finditer(
+        b'<prism:doi>10.1007/s12525-017-0270-5</prism:doi>'
+        b'<dc:identifier>\n  <rdf:Bag>\n <rdf:li>doi:10.1016/j.emj.2008.04.003</rdf:li>'
+        b" pdfx:doi='10.1145/302979.303030'"
+    )]
+    assert found == [b"10.1007/s12525-017-0270-5", b"10.1016/j.emj.2008.04.003", b"10.1145/302979.303030"]
+
+
+def test_names_suffixes_particles_and_organisations() -> None:
+    from engine.bibliography.csl import parse_name
+
+    assert parse_name("Press, William H.") == {"family": "Press", "given": "William H."}
+    assert parse_name("Smith, Jr., John") == parse_name("Smith, John, Jr.") == parse_name("John Smith Jr.") == {
+        "family": "Smith", "given": "John", "suffix": "Jr."}
+    assert parse_name("von der Aalst, Wil") == {"non-dropping-particle": "von der", "family": "Aalst", "given": "Wil"}
+    assert parse_name("Marshall Van Alstyne") == {"family": "Van Alstyne", "given": "Marshall"}
+    assert parse_name("Campus Services Office") == {"literal": "Campus Services Office"}
+    assert parse_name("John Press", organisations=False) == {"family": "Press", "given": "John"}
+
+
+def test_bibtex_names_across_line_breaks_and_math_titles() -> None:
+    [item] = parse_bibtex("""@book{k,
+      author = {Press, William H. and Teukolsky, Saul A.
+                and {Barnes and Noble} and Smith, Jr., John},
+      title = {The $\\alpha$-helix in $O(n^{2})$ time},
+    }""")
+    assert item["author"] == [
+        {"family": "Press", "given": "William H."}, {"family": "Teukolsky", "given": "Saul A."},
+        {"literal": "Barnes and Noble"}, {"family": "Smith", "given": "John", "suffix": "Jr."},
+    ]
+    assert item["title"] == "The α-helix in O(n^2) time"
+
+
+async def test_provider_answers_of_unexpected_shape_are_lookup_failures(tmp_path: Path) -> None:
+    pdf = paper_pdf(tmp_path, "odd.pdf", [(9, "2017"), (20, "Rebuilding Evolution: A Service Science Perspective"), (11, "Jim Spohrer")])
+    recorder = Recorder({
+        REBUILDING_SEARCH: ok('{"message": [1, 2]}'),  # items where an object was promised
+        "https://openlibrary.org/isbn/9781637423035.json": ok('{"title": "B", "authors": "x", "works": 5, "publishers": {"a": 1}}'),
+        "https://openlibrary.org/search.json?isbn=9781637423035&fields=author_name": ok('{"docs": "nope"}'),
+        "https://export.arxiv.org/api/query?id_list=2210.03629&max_results=1": ok("<feed><entry>"),
+        "https://doi.org/10.1234%2Fabcd": ok('{"title": "T", "author": "not a list", "issued": "x", "journal-issue": 3}'),
+    })
+    async with resolver(tmp_path, recorder) as r:
+        result = await r.resolve_file(pdf)
+        assert result.status == "missing" and any("crossref-search" in e for e in result.lookup_errors)
+        book = await r.from_isbn("9781637423035")
+        assert book.status == "missing" and "fetch_isbn: unexpected answer" in book.lookup_errors[0]
+        broken = await r.from_arxiv("2210.03629")
+        assert broken.status == "missing" and "invalid XML" in broken.lookup_errors[0]
+        odd = await r.from_doi("10.1234/abcd")
+        assert odd.status == "verified" and odd.record["title"] == "T" and "author" not in odd.record and "issued" not in odd.record
+    from engine.bibliography import providers
+
+    for answer in ('{"results": [{"title": "x", "authorships": "x", "primary_location": 3}]}', '{"results": {"a": 1}}', "[]"):
+        recorder.routes["https://api.openalex.org/works?search=x%20y&per-page=5&select=doi%2Ctitle%2Cpublication_year%2Cauthorships%2Ctype%2Cprimary_location%2Cbiblio"] = ok(answer)
+        async with resolver(tmp_path / answer[:5].replace("/", "_"), recorder) as r:
+            try:
+                await providers.openalex_search(r.http, "x y")
+            except Exception as exc:  # noqa: BLE001
+                from engine.bibliography import LookupFailed
+
+                assert isinstance(exc, LookupFailed)
+
+
+async def test_datacite_doi_follows_the_crosscite_redirect(tmp_path: Path) -> None:
+    # Recorded chain (2026-12): doi.org -> 302 data.crosscite.org -> 200 CSL. DataCite puts
+    # "Family, Given" in one literal string.
+    recorder = Recorder({
+        "https://doi.org/10.21256%2Fzhaw-33620": redirect("https://data.crosscite.org/10.21256%2Fzhaw-33620"),
+        "https://data.crosscite.org/10.21256%2Fzhaw-33620": ok(fixture("doi_10.21256_zhaw-33620.datacite.csl.json")),
+    })
+    async with resolver(tmp_path, recorder) as r:
+        result = await r.from_doi("10.21256/zhaw-33620")
+    assert result.status == "verified" and result.record["type"] == "article-journal"
+    assert result.record["author"][0] == {"family": "Wulf", "given": "Jochen"}
+    assert [rq.headers["accept"] for rq in recorder.requests] == [CSL, CSL]
+
+
+async def test_secret_parameters_never_leave_the_first_request(tmp_path: Path) -> None:
+    search = "https://api.openalex.org/works?search=x"
+    recorder = Recorder({
+        search + "&api_key=s3cret": redirect("https://api.openalex.org/works?search=x&api_key=s3cret&page=2"),
+        "https://api.openalex.org/works?search=x&page=2": ok('{"results": []}'),
+    })
+    async with resolver(tmp_path, recorder) as r:
+        response = await r.http.get(search, secret_query={"api_key": "s3cret"})
+    assert "s3cret" not in response.url and recorder.urls[1] == "https://api.openalex.org/works?search=x&page=2"
+    assert "s3cret" not in "".join(p.read_text() for p in (tmp_path / "bibcache").rglob("*.json"))
+
+
+async def test_oversized_answers_are_refused_before_reading(tmp_path: Path) -> None:
+    def huge(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-length": str(50 << 20)}, content=b"{}")
+
+    http = BibHttp(settings(tmp_path), transport=httpx.MockTransport(huge), pace=False)
+    async with Resolver(http.settings, http=http) as r:
+        result = await r.from_doi("10.1234/abcd")
+    assert "exceeds" in result.lookup_errors[0]
+
+
+async def test_deadlines_bound_a_lookup_and_a_whole_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import engine.bibliography.http as bib_http
+
+    async def stall(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(404)
+
+    monkeypatch.setattr(bib_http, "GET_DEADLINE_S", 0.2)
+    http = BibHttp(settings(tmp_path), transport=httpx.MockTransport(stall), pace=False)
+    async with Resolver(http.settings, http=http) as r:
+        started = time.perf_counter()
+        result = await r.from_doi("10.1234/abcd")
+        assert time.perf_counter() - started < 2 and "within 0.2 s" in result.lookup_errors[0]
+    monkeypatch.setattr(bib_http, "GET_DEADLINE_S", 60.0)
+    pdf = paper_pdf(tmp_path, "slow.pdf", [(20, "Conceptualizing smart service systems"), (9, "doi:10.1007/s12525-017-0270-5")])
+    http = BibHttp(settings(tmp_path, timeout_s=0.3), transport=httpx.MockTransport(stall), pace=False)
+    async with Resolver(http.settings, http=http) as r:
+        started = time.perf_counter()
+        result = await r.resolve_file(pdf)
+    assert time.perf_counter() - started < 2
+    assert result.status == "missing" and "deadline of 0.3 s" in result.lookup_errors[-1]
+    assert bib_settings_from_env({"AUTOGENBOOK_BIB_TIMEOUT_S": "1"}).timeout_s == 5.0
+
+
+def test_host_queue_wait_is_bounded() -> None:
+    _HostPacer._next.clear()
+    assert _HostPacer.reserve("api.crossref.org", 10.0, now=0.0, max_wait=15.0) == 0.0
+    assert _HostPacer.reserve("api.crossref.org", 10.0, now=0.0, max_wait=15.0) == 10.0
+    assert _HostPacer.reserve("api.crossref.org", 10.0, now=0.0, max_wait=15.0) is None  # 20 s away: fail fast
+    assert _HostPacer.reserve("api.crossref.org", 10.0, now=6.0, max_wait=15.0) == 14.0  # the refusal reserved nothing
+
+
+def test_one_pdfium_lock_for_the_process() -> None:
+    from engine.bibliography import document
+    from engine.retrieval.extract import PDFIUM_LOCK, ExtractOptions, Extractor
+
+    assert document.PDFIUM_LOCK is PDFIUM_LOCK and Extractor(ExtractOptions()).pdfium_lock is PDFIUM_LOCK

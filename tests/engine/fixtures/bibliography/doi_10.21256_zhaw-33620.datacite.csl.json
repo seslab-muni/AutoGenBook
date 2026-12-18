@@ -1,0 +1,36 @@
+{
+ "type": "article-journal",
+ "id": "https://doi.org/10.21256/zhaw-33620",
+ "categories": [
+  "Human in the loop",
+  "Hybrid intelligence",
+  "Human-autonomy teaming",
+  "Human-agent interaction",
+  "Technical service system",
+  "006: Spezielle Computerverfahren"
+ ],
+ "language": "en",
+ "author": [
+  {
+   "literal": "Wulf, Jochen"
+  },
+  {
+   "literal": "Meierhofer, Jürg"
+  },
+  {
+   "literal": "Hannich, Frank"
+  }
+ ],
+ "issued": {
+  "date-parts": [
+   [
+    2025
+   ]
+  ]
+ },
+ "container-title": "arXiv",
+ "DOI": "10.21256/ZHAW-33620",
+ "publisher": "arXiv",
+ "title": "Architecting human-AI cocreation for technical services : interaction modes and contingency factors",
+ "URL": "https://digitalcollection.zhaw.ch/handle/11475/33620"
+}

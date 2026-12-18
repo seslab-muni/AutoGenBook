@@ -28,10 +28,28 @@ _SYMBOLS = {"ss": "ß", "ae": "æ", "AE": "Æ", "oe": "œ", "OE": "Œ", "o": "ø
             "AA": "Å", "i": "ı", "&": "&", "%": "%", "$": "$", "#": "#", "_": "_", "textendash": "–", "textemdash": "—"}
 
 
+_GREEK = {name: chr(code) for name, code in (
+    ("alpha", 0x3B1), ("beta", 0x3B2), ("gamma", 0x3B3), ("delta", 0x3B4), ("epsilon", 0x3B5), ("zeta", 0x3B6),
+    ("eta", 0x3B7), ("theta", 0x3B8), ("iota", 0x3B9), ("kappa", 0x3BA), ("lambda", 0x3BB), ("mu", 0x3BC),
+    ("nu", 0x3BD), ("xi", 0x3BE), ("pi", 0x3C0), ("rho", 0x3C1), ("sigma", 0x3C3), ("tau", 0x3C4),
+    ("phi", 0x3C6), ("chi", 0x3C7), ("psi", 0x3C8), ("omega", 0x3C9), ("Gamma", 0x393), ("Delta", 0x394),
+    ("Theta", 0x398), ("Lambda", 0x39B), ("Pi", 0x3A0), ("Sigma", 0x3A3), ("Phi", 0x3A6), ("Psi", 0x3A8),
+    ("Omega", 0x3A9), ("infty", 0x221E), ("times", 0xD7), ("pm", 0xB1), ("leq", 0x2264), ("geq", 0x2265),
+)}
+_MATH = re.compile(r"(?<!\\)\$([^$]{1,200})\$")
+
+
+def _math_to_text(match: re.Match[str]) -> str:
+    """Inline math as readable text: Greek letters and a few symbols to
+    Unicode, other commands by name, braces dropped (`$O(n^{2})$` -> `O(n^2)`)."""
+    body = re.sub(r"\\([A-Za-z]+)\s*", lambda m: _GREEK.get(m.group(1), m.group(1)), match.group(1))
+    return body.replace("{", "").replace("}", "")
+
+
 def latex_to_text(value: str) -> str:
-    """LaTeX accents and a few symbols to Unicode; braces and remaining
-    commands removed (their arguments kept)."""
-    text = value
+    """LaTeX accents and a few symbols to Unicode, inline math to readable
+    text; braces and remaining commands removed (their arguments kept)."""
+    text = _MATH.sub(_math_to_text, value)
     text = re.sub(r"\\([" + re.escape("'`^\"~=.") + r"])\s*\{?\\?([A-Za-z])\}?", lambda m: _accent(m.group(1), m.group(2)), text)
     text = re.sub(r"\\([uvHckr])\s*\{\\?([A-Za-z])\}", lambda m: _accent(m.group(1), m.group(2)), text)
     text = re.sub(r"\\([uvHckr]) ([A-Za-z])", lambda m: _accent(m.group(1), m.group(2)), text)
@@ -47,6 +65,11 @@ def _accent(command: str, letter: str) -> str:
     return unicodedata.normalize("NFC", letter + _ACCENTS[command])
 
 
+_ENTRY = re.compile(r"@[ \t\r\n]*([A-Za-z]+)[ \t\r\n]*([{(])")
+_BARE = re.compile(r"[^\s,#})]+")
+MAX_BIBTEX_CHARS = 64 * 1024
+
+
 class _Parser:
     def __init__(self, text: str) -> None:
         self.text = text
@@ -56,15 +79,11 @@ class _Parser:
     def entries(self) -> list[tuple[str, str, dict[str, str]]]:
         out: list[tuple[str, str, dict[str, str]]] = []
         while True:
-            at = self.text.find("@", self.pos)
-            if at < 0:
+            match = _ENTRY.search(self.text, self.pos)
+            if match is None:
                 return out
-            match = re.match(r"@\s*([A-Za-z]+)\s*([{(])", self.text[at:])
-            if not match:
-                self.pos = at + 1
-                continue
             kind = match.group(1).lower()
-            self.pos = at + match.end()
+            self.pos = match.end()
             close = "}" if match.group(2) == "{" else ")"
             try:
                 if kind == "string":
@@ -131,10 +150,10 @@ class _Parser:
             elif ch == '"':
                 parts.append(self._quoted())
             else:
-                token = re.match(r"[^\s,#})]+", self.text[self.pos :])
+                token = _BARE.match(self.text, self.pos)
                 if not token:
                     raise ValueError("missing value")
-                self.pos += token.end()
+                self.pos = token.end()
                 word = token.group(0)
                 parts.append(self.macros.get(word.lower(), word))
             self._ws()
@@ -179,7 +198,7 @@ def _names(value: str) -> list[dict[str, str]]:
             continue
         if raw.lower() == "others":
             continue
-        name = parse_name(latex_to_text(raw))
+        name = parse_name(latex_to_text(raw), organisations=False)  # BibTeX marks organisations with braces
         if name:
             names.append(name)
     return names
@@ -194,19 +213,21 @@ def _balanced(text: str) -> bool:
     return depth == 0
 
 
+_AND = re.compile(r"\s+and\s+", re.IGNORECASE)
+
+
 def _split_and(value: str) -> list[str]:
-    """Split on top-level ` and ` (not inside braces)."""
-    parts, depth, start, i = [], 0, 0, 0
-    lowered = value.lower()
-    while i < len(value):
-        ch = value[i]
+    """Split on `and` between whitespace (line breaks included) at brace
+    depth 0, so `{Barnes and Noble}` stays one name."""
+    depths, depth = [], 0
+    for ch in value:
+        depths.append(depth)
         depth += 1 if ch == "{" else -1 if ch == "}" else 0
-        if depth == 0 and lowered.startswith(" and ", i):
-            parts.append(value[start:i])
-            i += 5
-            start = i
-            continue
-        i += 1
+    parts, start = [], 0
+    for match in _AND.finditer(value):
+        if depths[match.start()] == 0:
+            parts.append(value[start : match.start()])
+            start = match.end()
     parts.append(value[start:])
     return [p for p in (p.strip() for p in parts) if p]
 
@@ -278,5 +299,9 @@ def entry_to_csl(kind: str, key: str, fields: dict[str, str]) -> dict[str, Any]:
 
 
 def parse_bibtex(text: str) -> list[dict[str, Any]]:
-    """Every entry with a title, as CSL-JSON-shaped dicts (`id` = BibTeX key)."""
+    """Every entry with a title, as CSL-JSON-shaped dicts (`id` = BibTeX key).
+    Raises `ValueError` for input over `MAX_BIBTEX_CHARS` (a pasted entry is
+    a few hundred characters)."""
+    if len(text or "") > MAX_BIBTEX_CHARS:
+        raise ValueError(f"BibTeX input over {MAX_BIBTEX_CHARS // 1024} KB")
     return [item for item in (entry_to_csl(*entry) for entry in _Parser(text or "").entries()) if item.get("title")]

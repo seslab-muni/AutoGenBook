@@ -209,8 +209,8 @@ def find_arxiv_ids(text: str) -> list[str]:
 
 # ------------------------------------------------------------- helpers
 _REFERENCES_HEADING = re.compile(
-    r"(?im)^\s*(?:\d+\.?\s*)?(?:references|bibliography|works cited|literature cited|literatura|"
-    r"seznam literatury|reference list|sources)\s*$"
+    r"(?im)^[ \t]*(?:\d+\.?[ \t]*)?(?:references|bibliography|works cited|literature cited|literatura|"
+    r"seznam literatury|reference list|sources)[ \t]*$"
 )
 
 

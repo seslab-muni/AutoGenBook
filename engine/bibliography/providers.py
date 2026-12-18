@@ -17,10 +17,11 @@ for a definite miss, or raises `LookupFailed`.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import xml.etree.ElementTree as ET
-from typing import Any
+from typing import Any, Awaitable, Callable, TypeVar
 
 from engine.bibliography.csl import clean_text, csl_type, date_parts, parse_name
 from engine.bibliography.http import BibHttp, LookupFailed, build_url
@@ -31,6 +32,24 @@ SEARCH_ROWS = 5
 _MAX_AUTHOR_LOOKUPS = 6
 
 
+T = TypeVar("T")
+
+
+def _shape_guard(fn: Callable[..., Awaitable[T]]) -> Callable[..., Awaitable[T]]:
+    """A provider answer of an unexpected shape (a list where an object was
+    promised, a string for an author list) is a failed lookup like any other,
+    never an exception that ends the whole resolution."""
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> T:
+        try:
+            return await fn(*args, **kwargs)
+        except (AttributeError, TypeError, KeyError, IndexError, ValueError) as exc:
+            raise LookupFailed(f"{fn.__name__}: unexpected answer ({type(exc).__name__})") from exc
+
+    return wrapper
+
+
 def _json(text: str) -> Any:
     try:
         return json.loads(text)
@@ -39,6 +58,7 @@ def _json(text: str) -> Any:
 
 
 # ------------------------------------------------------------------- DOI
+@_shape_guard
 async def fetch_doi(http: BibHttp, doi: str) -> dict[str, Any] | None:
     resp = await http.get(build_url("doi.org", doi), accept=CSL_ACCEPT)
     if not resp.ok:
@@ -55,6 +75,7 @@ _OL_AUTHOR_KEY = re.compile(r"^/authors/(OL\d+A)$")
 _OL_WORK_KEY = re.compile(r"^/works/(OL\d+W)$")
 
 
+@_shape_guard
 async def fetch_isbn(http: BibHttp, isbn: str) -> dict[str, Any] | None:
     resp = await http.get(build_url("openlibrary.org", "isbn", f"{isbn}.json"))
     if not resp.ok:
@@ -118,6 +139,7 @@ _ATOM = "{http://www.w3.org/2005/Atom}"
 _ARXIV = "{http://arxiv.org/schemas/atom}"
 
 
+@_shape_guard
 async def fetch_arxiv(http: BibHttp, arxiv_id: str) -> tuple[dict[str, Any] | None, str | None]:
     """(CSL item of the preprint, DOI of the published version or None)."""
     url = build_url("export.arxiv.org", "api", "query", query={"id_list": arxiv_id, "max_results": "1"})
@@ -156,6 +178,7 @@ async def fetch_arxiv(http: BibHttp, arxiv_id: str) -> tuple[dict[str, Any] | No
 
 
 # ---------------------------------------------------------------- search
+@_shape_guard
 async def crossref_search(http: BibHttp, title: str, *, author: str | None = None) -> list[dict[str, Any]]:
     query = {
         "query.bibliographic": title[:300],
@@ -171,6 +194,7 @@ async def crossref_search(http: BibHttp, title: str, *, author: str | None = Non
     return [i for i in items if isinstance(i, dict)]
 
 
+@_shape_guard
 async def openalex_search(http: BibHttp, title: str, *, api_key: str | None = None) -> list[dict[str, Any]]:
     query = {
         "search": title[:300],

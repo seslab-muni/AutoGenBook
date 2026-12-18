@@ -10,7 +10,6 @@ so the resolver sees what the knowledge base sees.
 from __future__ import annotations
 
 import re
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from engine.bibliography.identifiers import (
     normalize_doi,
 )
 from engine.retrieval.extract import (
+    PDFIUM_LOCK,
     PdfLine,
     docx_blocks,
     parse_markdown,
@@ -34,7 +34,6 @@ LAST_PAGES = 2
 FIRST_SLIDES = 3
 XMP_SCAN_BYTES = 2 << 20  # head and tail of the file searched for an XMP packet
 
-_PDFIUM_LOCK = threading.Lock()  # pdfium is not thread-safe
 
 
 @dataclass
@@ -84,7 +83,7 @@ def _read_pdf(path: Path) -> DocumentText:
     import pypdfium2 as pdfium
     import pypdfium2.raw as pdfium_c
 
-    with _PDFIUM_LOCK:
+    with PDFIUM_LOCK:
         pdf = pdfium.PdfDocument(str(path))
         try:
             count = len(pdf)
@@ -118,8 +117,12 @@ def _read_pdf(path: Path) -> DocumentText:
     return doc
 
 
+# Every quantifier is bounded and no two adjacent ones can match the same
+# characters: the pattern runs over megabytes of raw PDF bytes.
 _XMP_DOI = re.compile(
-    rb"(?:prism:doi|pdfx:doi|crossmark:DOI|dc:identifier)\s*(?:=\s*[\"']|>\s*(?:<rdf:[^>]*>\s*)*)\s*(?:doi:|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[^\"'<\s]+)",
+    rb"(?:prism:doi|pdfx:doi|crossmark:DOI|dc:identifier)[ \t\r\n]{0,8}"
+    rb"(?:=[ \t]{0,4}[\"']|>(?:[ \t\r\n]{0,16}<rdf:[^<>]{0,200}>){0,3}[ \t\r\n]{0,16})"
+    rb"(?:doi:|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[^\"'<\s]{1,200})",
     re.IGNORECASE,
 )
 

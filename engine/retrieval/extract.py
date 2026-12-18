@@ -28,7 +28,6 @@ import json
 import re
 import statistics
 import threading
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -55,10 +54,15 @@ class ExtractOptions:
         return f"{EXTRACTOR_VERSION}:{ext}"
 
 
+# pdfium keeps global state and is not thread-safe: every pdfium call in the
+# process (KB extraction, outline import, bibliography) holds this one lock.
+PDFIUM_LOCK = threading.Lock()
+
+
 @dataclass
 class Extractor:
     options: ExtractOptions
-    pdfium_lock: threading.Lock = field(default_factory=threading.Lock)
+    pdfium_lock: threading.Lock = field(default=PDFIUM_LOCK)
     cache_hits: int = 0
     cache_misses: int = 0
 

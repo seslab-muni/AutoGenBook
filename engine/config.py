@@ -220,13 +220,15 @@ class BibSettings:
     cache_dir: Path | None = None
     openalex: bool = True
     openalex_api_key: str | None = None
+    timeout_s: float = 120.0  # one whole-file resolution, LLM step included
 
 
 def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None) -> BibSettings:
     """`AUTOGENBOOK_BIB_LOOKUP` (default on), `AUTOGENBOOK_BIB_CONTACT` (default
     empty), `AUTOGENBOOK_BIB_CACHE_DIR` (default `~/.cache/autogenbook/bibliography`
     when HOME is set), `AUTOGENBOOK_BIB_OPENALEX` (default on),
-    `AUTOGENBOOK_OPENALEX_API_KEY` (default none). `lookup=False` (the
+    `AUTOGENBOOK_OPENALEX_API_KEY` (default none), `AUTOGENBOOK_BIB_TIMEOUT_S`
+    (default 120, minimum 5). `lookup=False` (the
     `--no-bib-lookup` flag) wins."""
     contact = _env_str(env, "AUTOGENBOOK_BIB_CONTACT") or None
     if contact is not None and not re.fullmatch(r"[^@\s;()<>]+@[^@\s;()<>]+\.[^@\s;()<>]+", contact):
@@ -243,6 +245,7 @@ def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None)
         lookup=enabled if lookup is None else (enabled and lookup), contact=contact, cache_dir=cache_dir,
         openalex=_env_bool(env, "AUTOGENBOOK_BIB_OPENALEX", True),
         openalex_api_key=_env_str(env, "AUTOGENBOOK_OPENALEX_API_KEY") or None,
+        timeout_s=max(5.0, _env_float(env, "AUTOGENBOOK_BIB_TIMEOUT_S", 120.0)),
     )
 
 
