@@ -132,12 +132,12 @@ describe('ChapterOptionsPopover sources section (issue #138)', () => {
 });
 
 describe('ChapterOptionsPopover brief fields', () => {
-  it('shows the section brief and saves the sub-prompt, summary and math level', async () => {
+  it('saves the sub-prompt and math level (pages and brief live on the outline row)', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness nodeId="sec-1-1" />);
 
     const subPrompt = await screen.findByRole('textbox', { name: 'Sub-prompt' });
-    expect(screen.getByRole('slider', { name: 'Target pages' })).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: 'Target pages' })).not.toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Equation density' })).toBeInTheDocument();
 
     await user.type(subPrompt, 'Use the five-qubit code.');
@@ -199,10 +199,11 @@ describe('ChapterOptionsPopover pending edits', () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness nodeId="sec-1-1" />);
     await user.type(await screen.findByRole('textbox', { name: 'Sub-prompt' }), 'a');
-    await user.type(screen.getByRole('textbox', { name: 'Summary (CLI brief)' }), 'b');
+    await user.click(screen.getByRole('slider', { name: 'Equation density' }));
+    await user.keyboard('{ArrowLeft}');
 
     await waitFor(() => expect(patchBodies).toHaveLength(1));
-    expect(Object.keys(patchBodies[0] ?? {}).sort()).toEqual(['subPrompt', 'summary']);
+    expect(Object.keys(patchBodies[0] ?? {}).sort()).toEqual(['equationDensityLevel', 'subPrompt']);
   });
 
   it('saves a pending edit when the popover closes with Escape', async () => {

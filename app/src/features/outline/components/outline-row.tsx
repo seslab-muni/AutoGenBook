@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, type DragEvent, type KeyboardEvent } from 'react';
+import { memo, useRef, type DragEvent, type KeyboardEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -328,10 +328,6 @@ function OutlineRowComponent({
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
   const movable = !structuralEditsDisabled && !highlightQuery && !isPending;
 
-  useEffect(() => {
-    if (isSelected && !isEditing) rowRef.current?.focus({ preventScroll: false });
-  }, [isSelected, isEditing]);
-
   // Content lock (issue #113) - against `flat`, not `entry.children`: an active filter prunes
   // children out of the visible tree, and a parent must never look lockable because of that.
   const contentLockDisabledMessage = contentLockDisabledReason(node, flat);
@@ -355,7 +351,7 @@ function OutlineRowComponent({
   return (
     <div role="none">
       <ContextMenu>
-        <ContextMenuTrigger asChild disabled={isEditing || isPending}>
+        <ContextMenuTrigger asChild>
           <div
             ref={rowRef}
             role="treeitem"

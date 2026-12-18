@@ -268,6 +268,15 @@ export function OutlinePane({
     [refuseStructural, expand, projectId],
   );
 
+  // Focus follows the keyboard explicitly (never an effect on selection, which would pull focus
+  // out of a title being typed whenever the row re-renders).
+  const focusRow = useCallback((nodeId: string) => {
+    requestAnimationFrame(() =>
+      treeRef.current
+        ?.querySelector<HTMLElement>(`[role="treeitem"][data-node-id="${nodeId}"]`)
+        ?.focus(),
+    );
+  }, []);
   const focusTree = useCallback(() => {
     requestAnimationFrame(() =>
       treeRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus(),
@@ -392,7 +401,9 @@ export function OutlinePane({
       if (!node) return;
       const hasChildren = childrenOf(nodeId, displayFlat).length > 0;
       const select = (target: OutlineNode | undefined) => {
-        if (target) onSelectNode(target.id);
+        if (!target) return;
+        onSelectNode(target.id);
+        focusRow(target.id);
       };
       let handled = true;
       if (event.altKey && event.key === 'ArrowUp') structural(nodeId, 'up');
@@ -408,7 +419,7 @@ export function OutlinePane({
         else if (hasChildren) select(childrenOf(nodeId, displayFlat)[0]);
       } else if (event.key === 'ArrowLeft') {
         if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
-        else if (node.parentId) onSelectNode(node.parentId);
+        else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
       } else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering)
         setEditingId(nodeId);
       else if (event.key === 'Delete' || event.key === 'Backspace') removeNode(nodeId);
@@ -419,6 +430,7 @@ export function OutlinePane({
       editor,
       displayFlat,
       isCollapsed,
+      focusRow,
       onSelectNode,
       structural,
       toggleCollapsed,
