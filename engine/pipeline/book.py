@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -34,13 +35,13 @@ from engine.agents.models import (
     SectionRevision,
     SubdivisionPlan,
 )
-from engine.assemble.citations import CitationIndex, Reference, cited_keys
+from engine.assemble.citations import CitationIndex, Reference, cited_keys, document_group, resolve_numeric
 from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
 from engine.llm.retry import status_of
-from engine.pipeline.assembly import assemble_outputs
+from engine.pipeline.assembly import AssemblyStyle, assemble_outputs
 from engine.pipeline.context import RunContext
 from engine.pipeline.passes import LeafText, run_pass
 from engine.pipeline.plan import STAGES, GenerationPlan, LeafStatus, TaskSpec, plan_generation, plan_structure, plan_subdivision_resume
@@ -277,8 +278,12 @@ class BookRun:
 
     async def assemble(self):  # noqa: ANN201 - AssemblyOutcome
         assert self.graph is not None
+        # One reference per source document; the page each citation points at
+        # stays in the text (`[2, p. 3]`) and the entry lists every cited page.
+        style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language))
         return await assemble_outputs(
-            self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values())
+            self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
+            style=style,
         )
 
     # ============================================================ plumbing

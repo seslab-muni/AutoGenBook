@@ -117,7 +117,7 @@ def test_resolver_accepts_all_three_forms_and_skips_code_and_links() -> None:
     assert "[3] unknown" in out
     assert numbering.unknown == {"kb_missing_key": ["1-1"]}
     lines = bibliography_lines(numbering, "en")
-    assert lines[0].startswith("[1] *a.pdf*, page 2, chunk 1") and "Unresolved reference" in lines[2]
+    assert lines[0] == "[1] *a.pdf*, p. 2 (local knowledge-base source)." and "Unresolved reference" in lines[2]
     assert "Nedohledaný zdroj" in bibliography_lines(numbering, "cs")[2]
 
 
