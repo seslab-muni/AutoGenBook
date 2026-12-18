@@ -359,7 +359,7 @@ async def test_provider_failures_are_typed_closed_and_carry_usage(monkeypatch: p
     with pytest.raises(ReviseAuthError) as info:
         await revise(_req(), MemorySink(), transport=fake.transport())
     assert closed == [True] and isinstance(info.value, ReviseError) and info.value.usage["requests"] >= 1
-    limited = LLMSettings(base_url="http://fake.local/v1", api_key="k", model="fake-model", max_retries=0, pricing_disabled=True)
+    limited = LLMSettings(base_url="http://fake.local/v1", api_key="k", model="fake-model", max_retries=0, retry_budget_s=0, pricing_disabled=True)
     with pytest.raises(ReviseRateLimited):
         await revise(_req(llm=limited), MemorySink(), transport=FakeLLM(faults=[Fault(status=429, times=None)]).transport())
 

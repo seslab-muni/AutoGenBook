@@ -746,11 +746,13 @@ def interactive_llm_settings(
     api_key: str | None = None,
     timeout_s: float = 90.0,
     max_retries: int = 1,
+    retry_budget_s: float = 30.0,
     reasoning_effort: str | None = None,
 ) -> LLMSettings:
     """`LLMSettings` for an interactive call (a user is waiting): the same
-    environment parsing as a full run, with a short timeout and few retries
-    (never looser than the environment's own limits). Explicit arguments win
+    environment parsing as a full run, with a short timeout, few retries and
+    a short wait for a throttled endpoint (never looser than the environment's
+    own limits, and the wait never longer than the timeout). Explicit arguments win
     over the environment (per-project model, endpoint and key).
 
     The environment's API key belongs to the environment's endpoint: when
@@ -767,6 +769,7 @@ def interactive_llm_settings(
     changes: dict[str, Any] = {
         "timeout_s": min(base.timeout_s, timeout_s),
         "max_retries": min(base.max_retries, max_retries),
+        "retry_budget_s": min(base.retry_budget_s, retry_budget_s, timeout_s),
         "reasoning_effort": reasoning_effort,
     }
     if base_url and _normalize_base_url(base_url) != _normalize_base_url(base.base_url):

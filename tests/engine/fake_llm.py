@@ -32,7 +32,7 @@ What it answers:
 - `GET .../models`, Tavily search, and HEAD/GET for DOI/URL verification.
 
 Every request is recorded in `FakeLLM.calls`. Faults (429/503/500 with
-`Retry-After`, 400 for unsupported `response_format`) are injected with
+`Retry-After`, 400 for unsupported `response_format`, timeouts) are injected with
 `Fault`. `recorded=`/`record_to=` turn it into a record/replay LLM for golden
 runs.
 """
@@ -76,13 +76,15 @@ class Fault:
     """Answer matching requests with an HTTP error instead of a completion.
 
     `match` receives the parsed call (`FakeCall`) and decides; `times` limits
-    how many requests it hits (None = forever)."""
+    how many requests it hits (None = forever). `timeout=True` makes the
+    request time out instead (in-process transport only)."""
 
     status: int
     match: Callable[["FakeCall"], bool] = lambda call: True
     times: int | None = 1
     retry_after: float | None = None
     message: str = "injected fault"
+    timeout: bool = False
     hits: int = 0
 
     def applies(self, call: "FakeCall") -> bool:
@@ -272,6 +274,8 @@ class FakeLLM:
                 if fault.applies(call):
                     fault.hits += 1
                     call.status = fault.status
+                    if fault.timeout:
+                        raise httpx.ReadTimeout("injected timeout")
                     hdrs = {"content-type": "application/json"}
                     if fault.retry_after is not None:
                         hdrs["retry-after"] = f"{fault.retry_after:g}"

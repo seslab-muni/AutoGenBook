@@ -41,6 +41,7 @@ from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
 from engine.pipeline.assembly import assemble_outputs
 from engine.pipeline.context import RunContext
+from engine.pipeline.passes import LeafText, run_pass
 from engine.pipeline.plan import STAGES, GenerationPlan, LeafStatus, TaskSpec, plan_generation, plan_structure, plan_subdivision_resume
 from engine.pipeline.resume import decide_resume
 from engine.pipeline.scheduler import Scheduler, Task
@@ -99,9 +100,10 @@ def _short(text: str, limit: int) -> str:
 
 class BookRun:
     doc_type = "book"
-    # Quality passes whose failure is reported but neither blocks dependents
-    # nor fails the run (drafts proceed without a glossary, a book whose
-    # consistency pass failed is still complete).
+    # Whole-document passes whose failure is reported but neither blocks
+    # dependents nor fails the run (drafts proceed without a glossary, a book
+    # whose consistency pass failed is still complete). Per-section passes
+    # after the draft never fail at all (`task_late_stage`).
     optional_kinds: frozenset[str] = frozenset({"glossary", "consistency"})
     agents = {
         "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "glossary": GLOSSARY, "writer": WRITER,
@@ -135,7 +137,7 @@ class BookRun:
         self.patched: list[str] = []
         self.scheduler = Scheduler(
             workers=self.cfg.concurrency,
-            fail_fast=lambda exc: self.cfg.fail_fast_schema and isinstance(exc, SchemaError),
+            fail_fast=self._fails_fast,
             on_failure=self._on_failure,
         )
         self.gen_started = 0.0
@@ -209,9 +211,15 @@ class BookRun:
             "failed_tasks": sorted(result.failed),
             "skipped_tasks": sorted(result.skipped),
             "optional_failed": sorted(result.soft_failed),
+            "passes_skipped": self._passes_skipped(),
         }
         if self.finished:
             self.sink.emit("generate", f"Duration: {_duration(time.perf_counter() - self.gen_started)} ({len(self.finished)} sections)")
+        if outcome.stats["passes_skipped"]:
+            self.sink.emit(
+                "generate", f"{len(outcome.stats['passes_skipped'])} section(s) kept an earlier version after a failed pass",
+                level="warning",
+            )
         if self.graph is None:
             raise self._first_error(result) or EngineError("no document structure was produced")
         self._persist_web_refs()
@@ -257,8 +265,11 @@ class BookRun:
 
     def raise_if_fail_fast(self, exc: BaseException) -> None:
         """`--fail-fast-schema` inside passes that collect per-item failures."""
-        if self.cfg.fail_fast_schema and isinstance(exc, SchemaError):
+        if self._fails_fast(exc):
             raise exc
+
+    def _fails_fast(self, exc: BaseException) -> bool:
+        return self.cfg.fail_fast_schema and isinstance(exc, SchemaError)
 
     def needs_split(self, node: dict[str, Any], max_pages: float) -> bool:
         return bool(node.get("needsSubdivision")) or float(node.get("n_pages", 1.0)) >= max_pages
@@ -294,8 +305,9 @@ class BookRun:
         table.update(extra)
         if kind in table:
             return table[kind]
-        stage = {"draft": self.task_draft, "review": self.task_review, "revise": self.task_revise, "length": self.task_length}[kind]
-        return lambda: stage(key)  # type: ignore[arg-type]
+        if kind == "draft":
+            return lambda: self.task_draft(key)  # type: ignore[arg-type]
+        return lambda: self.task_late_stage(kind, key)  # type: ignore[arg-type]
 
     def extra_runners(self) -> dict[str, Any]:
         """Task kinds a document type adds to the DAG (kind -> coroutine factory)."""
@@ -314,13 +326,31 @@ class BookRun:
                 return exc
         return None
 
+    def _passes_skipped(self) -> dict[str, list[str]]:
+        """Sections written in this run that kept an earlier text because a
+        late pass failed -> the passes left out."""
+        keys = dict.fromkeys(self.finished + self.patched)
+        return {key: list(meta["skipped_passes"]) for key in keys if (meta := self.meta.get(key) or {}).get("skipped_passes")}
+
     def _failure_message(self, result) -> str:  # noqa: ANN001
+        """Which sections have no text and why (the first error of each)."""
         first = self._first_error(result)
-        failed_leaves = sorted({t.split(":", 1)[1] for t in result.failed if ":" in t})
-        head = f"{len(failed_leaves)} section(s) failed ({', '.join(failed_leaves[:10])})" if failed_leaves else f"{len(result.failed)} task(s) failed"
+        reasons: dict[str, BaseException] = {}
+        for task_id, exc in result.failed.items():
+            if ":" in task_id and not isinstance(exc, asyncio.CancelledError):
+                reasons.setdefault(task_id.split(":", 1)[1], exc)
+        if reasons:
+            keys = sorted(reasons)
+            detail = "; ".join(f"{key}: {str(reasons[key])[:200]}" for key in keys[:5])
+            more = f"; and {len(keys) - 5} more" if len(keys) > 5 else ""
+            head = f"{len(keys)} section(s) have no text ({detail}{more})"
+        else:
+            head = f"{len(result.failed)} task(s) failed"
+            if first is not None:
+                head = f"{head}: {first}"
         if result.aborted and self.cfg.fail_fast_schema:
             head += "; aborted by --fail-fast-schema"
-        return f"{head}: {first}" if first is not None else head
+        return head
 
     # ------------------------------------------------------- run settings
     def resolve_language(self, structure_language: str | None = None, sample: str | None = None, *, saved: str | None = None) -> str:
@@ -887,54 +917,77 @@ class BookRun:
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, allow_headings=self.cfg.body_headings)
         if not body.strip():
             raise EngineError(f"the writer returned an empty section for {key}")
-        self.work.save(key, "draft", self._fp(key), {
-            "body": body, "summary": draft.summary, "key_terms": draft.key_terms, "context": retrieved.text or "(none)",
-        })
+        text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
+        self.work.save(key, "draft", self._fp(key), text.to_work())
 
-    async def task_review(self, key: str) -> None:
-        data = self._work(key, "draft")
-        review = await self._review_body(key, data["body"], data["context"])
+    # Every stage after the draft only reworks existing text: it runs through
+    # `task_late_stage`/`_run_pass` (`engine/pipeline/passes.py`), so a failed
+    # pass leaves the last good text in place instead of an empty section.
+    def late_passes(self) -> dict[str, Any]:
+        """Stage kind -> pass coroutine `(key, LeafText) -> None`."""
+        return {"review": self._pass_review, "revise": self._pass_revise, "length": self._pass_length}
+
+    async def task_late_stage(self, stage: str, key: str) -> None:
+        position = STAGES.index(stage)
+        text = LeafText.from_work(self._work(key, STAGES[position - 1]))
+        await self._run_pass(key, stage, text, lambda t: self.late_passes()[stage](key, t))
+        if position == len(STAGES) - 1:
+            await self._finish_leaf(key, text)
+        else:
+            self.work.save(key, stage, self._fp(key), text.to_work())
+
+    async def _run_pass(self, key: str, name: str, text: LeafText, apply: Any) -> BaseException | None:
+        """The one place a late pass runs (see `passes.run_pass`); a failure
+        is reported as a warning and the section keeps its last good text."""
+        error = await run_pass(name, text, apply, reraise=self._fails_fast)
+        if error is not None:
+            where = f"section '{self.graph.title(key)}' ({key})" if self.graph else key
+            self.sink.emit(
+                "generate", f"{name} failed for {where}; keeping the previous text: {str(error)[:300]}",
+                level="warning", node_key=key,
+            )
+        return error
+
+    async def _pass_review(self, key: str, text: LeafText) -> None:
+        review = await self._review_body(key, text.body, text.context)
         atomic_write_json(self.paths.review(key), review.model_dump())
-        self.work.save(key, "review", self._fp(key), {**data, "review": review.model_dump()})
+        text.review = review.model_dump()
 
-    async def task_revise(self, key: str) -> None:
+    async def _pass_revise(self, key: str, text: LeafText) -> None:
         assert self.graph is not None
-        data = self._work(key, "review")
-        review = SectionReview.model_validate(data["review"])
-        body, context, summary = data["body"], data["context"], data.get("summary", "")
-        rounds = 0
-        while review.needs_revision and rounds < MAX_REVISION_ROUNDS:
-            rounds += 1
+        if text.review is None:  # the review pass failed: nothing to act on
+            return
+        review = SectionReview.model_validate(text.review)
+        while review.needs_revision and text.rounds < MAX_REVISION_ROUNDS:
+            text.rounds += 1
             if review.retrieval_queries:
                 extra = await self._retrieve(key, review.retrieval_queries[:3])
                 if extra.text:
-                    context = _merge_context(context, extra.text, self.cfg.retrieval.max_chars_total * 2)
+                    text.context = _merge_context(text.context, extra.text, self.cfg.retrieval.max_chars_total * 2)
             values = {
                 **self._common(key),
                 "document_kind": self.doc_type,
                 "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
-                "retrieved_context": context,
+                "retrieved_context": text.context,
                 "review_json": dumps(review.for_reviser()),
-                "section_body": body,
+                "section_body": text.body,
             }
             revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
-            revised = clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, allow_headings=self.cfg.body_headings)
-            if revised.strip():
-                body = revised
-                summary = revision.summary or summary
-            review = await self._review_body(key, body, context)
-        if rounds:
-            atomic_write_json(self.paths.review(key, revised=True), {**review.model_dump(), "revision_rounds": rounds})
-        self.work.save(key, "revise", self._fp(key), {**data, "body": body, "summary": summary, "context": context, "rounds": rounds})
+            text.offer(
+                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, allow_headings=self.cfg.body_headings),
+                revision.summary,
+            )
+            review = await self._review_body(key, text.body, text.context)
+            text.review = review.model_dump()
+            atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})
 
-    async def task_length(self, key: str) -> None:
+    async def _pass_length(self, key: str, text: LeafText) -> None:
         assert self.graph is not None
-        data = self._work(key, "revise")
-        body = data["body"]
         node = self.graph.nodes[key]
         target = target_lines(float(node.get("n_pages", 1.0)))
         low, high = round(target * (1 - LENGTH_TOLERANCE)), round(target * (1 + LENGTH_TOLERANCE))
         for _pass in range(MAX_LENGTH_PASSES):
+            body = text.body
             actual = effective_lines(body)
             if low <= actual <= high:
                 break
@@ -953,21 +1006,21 @@ class BookRun:
             }
             adjusted = await self.agents["length"].run(self.ctx.llm, values, node_key=key)
             candidate = clean_body(adjusted.body_markdown, str(node.get("title", "")), self.graph, key, self.index, allow_headings=self.cfg.body_headings)
-            if candidate.strip() and abs(effective_lines(candidate) - target) < abs(actual - target):
-                body = candidate
-            else:
+            if not (abs(effective_lines(candidate) - target) < abs(actual - target) and text.offer(candidate)):
                 break
-        await self._finish_leaf(key, body, data.get("summary", ""), data.get("key_terms", []))
 
-    async def _finish_leaf(self, key: str, body: str, summary: str, key_terms: list[str]) -> None:
+    async def _finish_leaf(self, key: str, text: LeafText) -> None:
         assert self.graph is not None
-        body = self._drop_invalid_citations(key, body)
+        body = self._drop_invalid_citations(key, text.body)
         path = self.paths.section(key)
         atomic_write_text(path, body.rstrip() + "\n")
         self._anchor_reviews(key)
         self.graph.nodes[key]["content_file_path"] = str(path.resolve())
         self.graph.save(self.paths.graph)
-        self.meta.set(key, {"summary": summary, "key_terms": key_terms[:20], "citations": cited_keys(body, self.index)[:20]})
+        meta: dict[str, Any] = {"summary": text.summary, "key_terms": text.key_terms[:20], "citations": cited_keys(body, self.index)[:20]}
+        if text.skipped:
+            meta["skipped_passes"] = list(text.skipped)
+        self.meta.set(key, meta)
         self.work.clear(key)
         self.finished.append(key)
         position, total = self._position(key)
@@ -1091,15 +1144,12 @@ class BookRun:
             if patch.node_key in patchable and patch.node_key not in seen and len(patches) < max_patches:
                 patches.append(patch)
                 seen.add(patch.node_key)
-        results = await asyncio.gather(*(self._apply_patch(p.node_key, p.instructions, findings) for p in patches), return_exceptions=True)
-        for patch, result in zip(patches, results):
-            if isinstance(result, BaseException):
-                if isinstance(result, asyncio.CancelledError):
-                    raise result
-                self.raise_if_fail_fast(result)
-                self.sink.emit("generate", f"Consistency patch for {patch.node_key} failed: {str(result)[:200]}", level="warning", node_key=patch.node_key)
-            else:
-                self.patched.append(patch.node_key)
+        # A patch raises only when the run must stop (cancellation, --fail-fast-schema).
+        applied = await asyncio.gather(*(self._apply_patch(p.node_key, p.instructions, findings) for p in patches), return_exceptions=True)
+        for outcome in applied:
+            if isinstance(outcome, BaseException):
+                raise outcome
+        self.patched.extend(p.node_key for p, ok in zip(patches, applied) if ok)
         # Every finding reaches the UI through the affected sections' review files
         # (only sections written in this run: the others are not re-imported).
         for key in (self.plan.generated if self.plan else []):
@@ -1116,10 +1166,28 @@ class BookRun:
         })
         self.sink.emit("generate", f"Consistency pass: {len(findings)} finding(s), {len(self.patched)} section(s) patched")
 
-    async def _apply_patch(self, key: str, instructions: str, findings: list[Any]) -> None:
-        assert self.graph is not None
+    async def _apply_patch(self, key: str, instructions: str, findings: list[Any]) -> bool:
+        """Apply one consistency patch as a late pass; True when the section changed."""
         path = self.paths.section(key)
-        body = read_section(path)
+        meta = self.meta.get(key) or {}
+        text = LeafText(read_section(path), summary=str(meta.get("summary") or ""), skipped=list(meta.get("skipped_passes") or []))
+        before = text.body
+        error = await self._run_pass(key, "consistency", text, lambda t: self._pass_patch(key, t, instructions, findings))
+        if error is not None:
+            self.meta.set(key, {**meta, "skipped_passes": text.skipped})
+            return False
+        if text.body == before:
+            return False
+        revised = self._drop_invalid_citations(key, text.body)
+        atomic_write_text(path, revised.rstrip() + "\n")
+        self._anchor_reviews(key)
+        self.meta.set(key, {**meta, "summary": text.summary, "citations": cited_keys(revised, self.index)[:20]})
+        assert self.graph is not None
+        self.sink.emit("generate", f"Consistency fix applied to section '{self.graph.title(key)}'", node_key=key)
+        return True
+
+    async def _pass_patch(self, key: str, text: LeafText, instructions: str, findings: list[Any]) -> None:
+        assert self.graph is not None
         issues = [
             ReviewIssue(type=f"consistency:{f.type}", severity=f.severity, description=f.description, required_fix=f.required_fix)
             for f in findings if key in f.node_keys
@@ -1132,17 +1200,13 @@ class BookRun:
             "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
             "retrieved_context": "(the section's citations stay valid; do not add new ones)",
             "review_json": dumps(review.for_reviser()),
-            "section_body": body,
+            "section_body": text.body,
         }
         revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
-        revised = clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, allow_headings=self.cfg.body_headings)
-        if revised.strip():
-            revised = self._drop_invalid_citations(key, revised)
-            atomic_write_text(path, revised.rstrip() + "\n")
-            self._anchor_reviews(key)
-            meta = self.meta.get(key) or {}
-            self.meta.set(key, {**meta, "summary": revision.summary or meta.get("summary", ""), "citations": cited_keys(revised, self.index)[:20]})
-            self.sink.emit("generate", f"Consistency fix applied to section '{self.graph.title(key)}'", node_key=key)
+        text.offer(
+            clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, allow_headings=self.cfg.body_headings),
+            revision.summary,
+        )
 
     # ------------------------------------------------------------ web refs
     def _persist_web_refs(self) -> None:

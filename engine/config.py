@@ -104,6 +104,9 @@ class LLMSettings:
     force_mini: bool = False
     timeout_s: float = 300.0
     max_retries: int = 3
+    # How long one request keeps retrying while the endpoint throttles or is
+    # unavailable (429/502/503/504/52x), however many attempts that takes.
+    retry_budget_s: float = 600.0
     http_referer: str | None = None
     x_title: str | None = None
     pricing_disabled: bool = False
@@ -204,6 +207,7 @@ def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None
         force_mini=_env_bool(env, "AUTOGENBOOK_FORCE_MINI_MODEL", False),
         timeout_s=_env_float(env, "OPENROUTER_REQUEST_TIMEOUT_S", 300.0),
         max_retries=max(0, _env_int(env, "OPENROUTER_MAX_RETRIES", 3)),
+        retry_budget_s=max(0.0, _env_float(env, "AUTOGENBOOK_LLM_RETRY_BUDGET_S", 600.0)),
         http_referer=_env_str(env, "OPENROUTER_HTTP_REFERER") or None,
         x_title=_env_str(env, "OPENROUTER_X_TITLE") or None,
         pricing_disabled=_env_bool(env, "OPENROUTER_PRICING_DISABLE", False),

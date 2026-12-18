@@ -145,24 +145,26 @@ def test_fail_fast_schema_aborts_the_run(tmp_path: Path) -> None:
     work2 = make_work_dir(tmp_path, name="lenient")
     run2 = api_run(work2, FakeLLM(overrides=fake.overrides), outline="generate")
     assert run2.exit_code == 1
-    assert "1 section(s) failed (1-1-1)" in run2.run_meta()["error"]
+    assert "1 section(s) have no text (1-1-1: " in run2.run_meta()["error"]
     assert len(list((run2.out_dir / "sections").glob("*.md"))) == 11  # the 11 other leaves were written
 
 
 def test_interrupted_chain_resumes_after_its_last_stage(tmp_path: Path) -> None:
     work = make_work_dir(tmp_path)
     write_project(work, project_structure(lock_nodes=True))
-    # Every reviser call fails: drafts and reviews persist, revise fails for the rejected leaves.
-    fake = FakeLLM(faults=[Fault(status=400, match=lambda c: c.schema_name == "SectionRevision", times=None)])
-    first = api_run(work, fake, outline="project")
+    # The first revision reply is unusable and --fail-fast-schema stops the run there:
+    # drafts and reviews of the leaves that got that far persist.
+    fake = FakeLLM(overrides={"SectionRevision": lambda call: "not json"})
+    first = api_run(work, fake, outline="project", fail_fast_schema=True)
     assert first.exit_code == 1
-    failed = sorted({node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision")})
-    assert failed
+    interrupted = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision")}
+    assert interrupted
     retry_fake = FakeLLM()
     retry = api_run(work, retry_fake, outline="project", resume=True)
     assert retry.exit_code == 0
-    assert not retry_fake.chat_calls("SectionDraft")  # drafts were kept from the interrupted run
-    assert sorted({node_key_of(c.prompt) for c in retry_fake.chat_calls("SectionRevision")}) >= failed
+    # Their drafts were kept from the interrupted run; revision picks up where it stopped.
+    assert not interrupted & {node_key_of(c.prompt) for c in retry_fake.chat_calls("SectionDraft")}
+    assert {node_key_of(c.prompt) for c in retry_fake.chat_calls("SectionRevision")} >= interrupted
 
 
 def test_cancellation_persists_progress_and_exits_143(tmp_path: Path) -> None:
