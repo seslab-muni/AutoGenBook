@@ -57,6 +57,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--audit-mode", choices=["off", "warn", "strict"], default="warn")
     p.add_argument("--fail-fast-schema", action="store_true", help="abort the run on the first schema failure")
     p.add_argument("--enable-web-rag", action="store_true", help="add web retrieval (Tavily)")
+    p.add_argument("--no-bib-lookup", action="store_true",
+                   help="no outbound bibliographic lookups: doi.org, Crossref, Open Library, arXiv, OpenAlex (env AUTOGENBOOK_BIB_LOOKUP=0)")
     p.add_argument("--web-rag-k", type=int, default=5)
     p.add_argument("--llm-base-url", default=None, help="OpenAI-compatible base URL override")
     # New in the rewrite.

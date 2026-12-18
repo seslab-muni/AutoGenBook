@@ -608,7 +608,14 @@ def locator_extent(path: Path) -> tuple[str, int] | None:
 
 
 def list_kb_files(kb_dir: Path) -> list[Path]:
-    return sorted(p for p in kb_dir.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS and not p.name.startswith("."))
+    """The KB's documents: supported extensions, no hidden files, never a
+    bibliographic-record sidecar (`engine.bibliography.sidecar`)."""
+    from engine.bibliography.sidecar import SIDECAR_NAME
+
+    return sorted(
+        p for p in kb_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS and not p.name.startswith(".") and p.name != SIDECAR_NAME
+    )
 
 
 def extract_all(

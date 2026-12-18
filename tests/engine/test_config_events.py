@@ -187,3 +187,14 @@ def test_dedicated_detection_normalises_the_base_url(tmp_path: Path) -> None:
     assert r.embed_dedicated and not r.embed_key_dedicated
     r = embed(AUTOGENBOOK_EMBED_API_KEY="other-key", AUTOGENBOOK_EMBED_BASE_URL="https://gw.example/v1/")
     assert r.embed_dedicated and r.embed_key_dedicated
+
+
+def test_no_bib_lookup_flag_switches_lookups_off_and_describe_hides_the_contact(tmp_path: Path) -> None:
+    base = ["-i", "x", "-o", str(tmp_path)]
+    env = {"AUTOGENBOOK_BIB_CONTACT": "someone@example.org", "AUTOGENBOOK_OPENALEX_API_KEY": "oa-secret"}
+    assert _cfg(base, env).bib.lookup is True
+    cfg = _cfg([*base, "--no-bib-lookup"], env)
+    assert cfg.bib.lookup is False and cfg.bib.contact == "someone@example.org"
+    described = json.dumps(cfg.describe(), default=str)
+    assert '"lookup": false' in described
+    assert "someone@example.org" not in described and "oa-secret" not in described

@@ -582,6 +582,15 @@ async def test_reprints_are_rejected_and_openalex_finds_the_original(tmp_path: P
     assert "secret-key" not in cached and "api.openalex.org" in cached
 
 
+@pytest.mark.parametrize("name,content", [("broken.pdf", b"%PDF-1.7 not really"), ("broken.docx", b"PK\x03\x04 nope")])
+async def test_an_unreadable_file_raises_unreadable_document(tmp_path: Path, name: str, content: bytes) -> None:
+    from engine.bibliography import UnreadableDocument
+
+    path = tmp_path / name
+    path.write_bytes(content)
+    async with Resolver(BibSettings(lookup=False)) as resolver:
+        with pytest.raises(UnreadableDocument):
+            await resolver.resolve_file(path, id="x")
 # ------------------------------------------------------- review hardening
 def _elapsed(fn: Callable[[], object]) -> float:
     started = time.perf_counter()
