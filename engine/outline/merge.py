@@ -30,6 +30,7 @@ from engine.outline.parse import clean_title
 State = Literal["added", "matched", "removed"]
 
 SAME_PARENT_RATIO = 0.8
+COMPARISON_BUDGET = 200_000
 ANYWHERE_RATIO = 0.92
 
 
@@ -128,27 +129,43 @@ def merge(incoming: list[DraftNode], existing: list[ExistingNode]) -> list[Merge
             if entry.match:
                 used.add(entry.match.id)
 
-    def ratio(a: str, b: str) -> float:
-        return difflib.SequenceMatcher(None, a, b).ratio()
+    def similar(key: str, candidates: list[ExistingNode], threshold: float) -> list[tuple[float, ExistingNode]]:
+        """Candidates at least `threshold` similar to `key` (difflib), cheap
+        upper bounds first; `key` is the cached side of the matcher."""
+        matcher = difflib.SequenceMatcher(None, autojunk=False)
+        matcher.set_seq2(key)
+        out: list[tuple[float, ExistingNode]] = []
+        for candidate in candidates:
+            budget[0] -= 1
+            matcher.set_seq1(keys[candidate.id])
+            if matcher.real_quick_ratio() >= threshold and matcher.quick_ratio() >= threshold:
+                score = matcher.ratio()
+                if score >= threshold:
+                    out.append((score, candidate))
+        return out
 
     def extends(a: str, b: str) -> bool:
         """One title is the other plus words ("Sampling" / "Sampling theorem")."""
         short, long = sorted((a, b), key=len)
         return len(short) >= 6 and f" {short} " in f" {long} "
 
+    # Title comparisons the close-title pass may spend: a nicety for real
+    # outlines, never worth seconds of CPU on a pathological one.
+    budget = [COMPARISON_BUDGET]
     for entry in flat:  # close titles: same parent first, then anywhere
         if entry.match or not entry.key:
             continue
         parent = expected_parent(entry)
         free = [n for n in existing if n.id not in used and keys[n.id]]
-        close = [
-            n for n in free
-            if parent_of[n.id] == parent and (ratio(keys[n.id], entry.key) >= SAME_PARENT_RATIO or extends(keys[n.id], entry.key))
-        ]
-        if not close:
-            close = [n for n in free if ratio(keys[n.id], entry.key) >= ANYWHERE_RATIO]
-        if close:
-            entry.match = max(close, key=lambda n: (ratio(keys[n.id], entry.key), -abs(position_of[n.id] - entry.position)))
+        if budget[0] <= 0:
+            break
+        siblings = [n for n in free if parent_of[n.id] == parent]
+        scored = [(1.0, n) for n in siblings if extends(keys[n.id], entry.key)]
+        scored += similar(entry.key, siblings, SAME_PARENT_RATIO)
+        if not scored:
+            scored = similar(entry.key, free, ANYWHERE_RATIO)
+        if scored:
+            entry.match = max(scored, key=lambda pair: (pair[0], -abs(position_of[pair[1].id] - entry.position)))[1]
             used.add(entry.match.id)
 
     merged_of_existing: dict[str, MergedNode] = {}

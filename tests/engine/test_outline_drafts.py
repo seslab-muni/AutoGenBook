@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -105,7 +106,7 @@ def test_plain_lines_without_markers_use_indentation() -> None:
     result = parse_text(text, 2)
     assert shape(result.nodes) == [("Intro", ["Background", "Goals"]), ("Theory", ["Model"]), "Conclusion"]
     assert result.warnings == ["depth_clamped"]
-    assert result.nodes[1].children[0].summary == "- Detail"
+    assert result.nodes[1].children[0].summary == "Detail"
 
 
 def test_plain_prose_lines_are_not_chapters() -> None:
@@ -341,3 +342,63 @@ def test_fit_rescales_every_level() -> None:
     fitted = fit(nodes, 350)
     assert top_total(fitted) == 350 and [n.n_pages for n in fitted] == [175.0, 175.0]
     assert [n.n_pages for n in fitted[0].children] == [43.8, 131.2]
+
+
+# ------------------------------------------------------------ hostile input
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# a" + " " * 50_000 + "x",
+        "**a" + " " * 50_000 + ":x",
+        "a" + " " * 50_000 + "x\n- b",
+        "\n".join(" " * i + "- n" for i in range(3000)),
+        "\n".join("1." * i + " T" for i in range(1, 400)),
+        "*" * 100_000,
+    ],
+)
+def test_pathological_text_parses_fast_and_shallow(text: str) -> None:
+    started = time.perf_counter()
+    result = parse_text(text, 5)
+    assert time.perf_counter() - started < 2.0
+    assert max((_depth(n) for n in result.nodes), default=0) <= 5
+
+
+def _depth(node: DraftNode) -> int:
+    return 1 + max((_depth(c) for c in node.children), default=0)
+
+
+def test_deeply_nested_json_is_an_input_error(tmp_path: Path) -> None:
+    path = tmp_path / "deep.json"
+    path.write_text("[" + '{"title": "x", "children": [' * 5000 + "]}" * 5000 + "]", encoding="utf-8")
+    with pytest.raises(OutlineParseError):
+        parse_file(path)
+
+
+def test_merge_of_large_dissimilar_outlines_is_bounded() -> None:
+    import random
+
+    rng = random.Random(7)
+    words = ["alpha", "beta", "gamma", "delta", "omega", "sigma", "kappa", "theta", "lambda", "zeta"]
+    title = lambda: " ".join(rng.choice(words) + str(rng.randint(0, 999)) for _ in range(4))  # noqa: E731
+    incoming = [DraftNode(title()) for _ in range(1000)]
+    existing = [ExistingNode(str(i), None, i, title()) for i in range(1000)]
+    started = time.perf_counter()
+    merge(incoming, existing)
+    assert time.perf_counter() - started < 10.0
+
+
+def test_command_line_prints_json_and_exits_2_for_unreadable(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    good = tmp_path / "plan.md"
+    good.write_text("- A\n  - B", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-m", "engine.outline", str(good)], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == {
+        "nodes": [{"title": "A", "summary": "", "n_pages": None, "children": [{"title": "B", "summary": "", "n_pages": None, "children": []}]}],
+        "warnings": [],
+    }
+    bad = tmp_path / "bad.docx"
+    bad.write_bytes(b"nope")
+    failed = subprocess.run([sys.executable, "-m", "engine.outline", str(bad)], capture_output=True, text=True)
+    assert failed.returncode == 2 and "DOCX" in failed.stderr

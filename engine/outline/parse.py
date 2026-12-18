@@ -43,6 +43,8 @@ from engine.errors import InputError
 from engine.outline.model import MAX_NODES, MAX_TITLE_CHARS, DraftNode, count, walk
 from engine.spec.book_txt import normalize_outline_title, summarize_body
 
+# A pasted or extracted outline is cut here; nothing longer is a syllabus.
+MAX_LINES = 20_000
 SUPPORTED_EXTS = (".txt", ".md", ".markdown", ".docx", ".pdf", ".pptx", ".json")
 
 Warning = Literal["depth_clamped", "truncated", "empty"]
@@ -60,8 +62,12 @@ class ParseResult:
 
 # ----------------------------------------------------------------- markers
 _TAB_WIDTH = 4
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_BOLD_LINE_RE = re.compile(r"^(?:\*\*(?P<a>[^*]+)\*\*|__(?P<b>[^_]+)__)\s*:?\s*$")
+# Every pattern below runs on one whitespace-collapsed, length-capped line and
+# has no nested or adjacent unbounded quantifiers, so matching stays linear.
+_MAX_LINE_CHARS = 1000
+_HEADING_RE = re.compile(r"^(#{1,6}) (.*)$")
+_TRAILING_HASHES_RE = re.compile(r" #+$")
+_BOLD_LINE_RE = re.compile(r"^(?:\*\*(?P<a>[^*]+)\*\*|__(?P<b>[^_]+)__):?$")
 _BULLET_RE = re.compile(r"^(?:[-*+•‣◦▪▫·–—])\s+(?:\[[ xX]\]\s+)?(?P<rest>.+)$")
 _NUMBER_RE = re.compile(r"^(?P<num>\d{1,3}(?:\.\d{1,3})*)(?P<sep>[.):]?)\s+(?P<rest>.+)$")
 _ROMAN_RE = re.compile(r"^(?P<num>[IVXLC]{1,6})[.)]\s+(?P<rest>.+)$")
@@ -112,17 +118,19 @@ class _Line:
 
 
 def _indent_of(line: str) -> int:
-    expanded = line.expandtabs(_TAB_WIDTH)
-    return len(expanded) - len(expanded.lstrip(" "))
+    expanded = line[: _MAX_LINE_CHARS * 2].expandtabs(_TAB_WIDTH)
+    return min(len(expanded) - len(expanded.lstrip(" ")), _MAX_LINE_CHARS)
 
 
 def _classify(raw: str) -> _Line | None:
-    stripped = raw.strip()
+    stripped = " ".join(raw.split())[:_MAX_LINE_CHARS]
     if not stripped:
         return None
     indent = _indent_of(raw)
+    raw = " " * indent + stripped
     if heading := _HEADING_RE.match(stripped):
-        return _Line(raw, heading.group(2), 0, "heading", ("h", len(heading.group(1))))
+        title = _TRAILING_HASHES_RE.sub("", heading.group(2)).strip()
+        return _Line(raw, title, 0, "heading", ("h", len(heading.group(1))))
     if bold := _BOLD_LINE_RE.match(stripped):
         return _Line(raw, bold.group("a") or bold.group("b") or "", indent, "item", ("bold",))
     if keyword := _KEYWORD_RE.match(stripped):
@@ -198,6 +206,8 @@ def _structural_mode(lines: list[_Line]) -> tuple[str, set[int]]:
 
 
 def _build(lines: list[_Line], max_depth: int) -> ParseResult:
+    limit = max(1, int(max_depth))
+    folded = False
     mode, dropped = _structural_mode(lines)
     roots: list[DraftNode] = []
     stack: list[_Open] = []
@@ -238,6 +248,13 @@ def _build(lines: list[_Line], max_depth: int) -> ParseResult:
                 if candidate.style == line.style:
                     del stack[position:]
                     break
+        if len(stack) >= limit:
+            # Deeper than the outline may go: the item becomes a line of the
+            # brief of its ancestor at the deepest level, so the tree never
+            # nests deeper than `max_depth` (and recursion over it stays shallow).
+            stack[-1].body.append(f"- {title}")
+            folded = True
+            continue
         node = DraftNode(title=title, n_pages=pages)
         (stack[-1].node.children if stack else roots).append(node)
         entry = _Open(line, node, [])
@@ -246,7 +263,10 @@ def _build(lines: list[_Line], max_depth: int) -> ParseResult:
 
     for entry in opened:
         entry.node.summary = summarize_body(entry.body)
-    return finalize(roots, max_depth)
+    result = finalize(roots, max_depth)
+    if folded and "depth_clamped" not in result.warnings:
+        result.warnings.insert(0, "depth_clamped")
+    return result
 
 
 def finalize(nodes: list[DraftNode], max_depth: int) -> ParseResult:
@@ -288,7 +308,7 @@ def finalize(nodes: list[DraftNode], max_depth: int) -> ParseResult:
 
 def parse_text(text: str, max_depth: int = 5) -> ParseResult:
     """Parse pasted or typed text (any mix of headings, numbering, bullets)."""
-    lines = [line for raw in str(text or "").splitlines() if (line := _classify(raw)) is not None]
+    lines = [line for raw in str(text or "").splitlines()[:MAX_LINES] if (line := _classify(raw)) is not None]
     return _build(lines, max_depth)
 
 
@@ -310,11 +330,11 @@ def parse_file(path: Path, max_depth: int = 5, *, ext: str | None = None) -> Par
             text = "\n".join(_pptx_lines(path))
         else:
             text = "\n".join(_pdf_lines(path))
+        return parse_text(text, max_depth)
     except OutlineParseError:
         raise
     except Exception as exc:  # noqa: BLE001 - any reader failure means "not readable"
         raise OutlineParseError(f"cannot read the {suffix[1:].upper()} file: {exc}") from exc
-    return parse_text(text, max_depth)
 
 
 def _docx_list_level(paragraph: Any, style: str) -> int | None:
@@ -467,7 +487,11 @@ def _parse_json(text: str, max_depth: int) -> ParseResult:
         items = data
     else:
         items = []
-    return finalize([node for item in items if (node := _json_node(item)) is not None], max_depth)
+    try:
+        nodes = [node for item in items if (node := _json_node(item)) is not None]
+    except RecursionError as exc:
+        raise OutlineParseError("the JSON outline is nested too deeply") from exc
+    return finalize(nodes, max_depth)
 
 
 def _json_node(item: Any) -> DraftNode | None:
