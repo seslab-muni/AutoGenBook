@@ -4,8 +4,7 @@ import { isLeaf } from '@/features/outline/model';
 /**
  * Content locks (issue #113): a locked leaf's `contentMarkdown` is kept byte-for-byte by the
  * next full run (never handed to the writer) while still being fed into the cross-section
- * context, so the sections generated after it stop re-covering it. Distinct from
- * `structureLocked`, which only says whether the CLI may *split* a node.
+ * context, so the sections generated after it stop re-covering it.
  *
  * Shared by the outline row, the editor header and the start-run dialog so
  * the wording and the "when can this be locked" rule stay identical everywhere.

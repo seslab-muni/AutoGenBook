@@ -37,7 +37,6 @@ function node(overrides: Partial<OutlineNode> & Pick<OutlineNode, 'id'>): Outlin
     ragCitations: [],
     reviewerScore: null,
     reviewerNotes: null,
-    structureLocked: true,
     contentLocked: false,
     sourceScope: 'inherit',
     sourceIds: [],

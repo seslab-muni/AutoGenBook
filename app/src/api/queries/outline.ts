@@ -170,7 +170,6 @@ export function useCreateOutlineNodeMutation(projectId: string) {
           ragCitations: [],
           reviewerScore: null,
           reviewerNotes: null,
-          structureLocked: true,
           contentLocked: false,
           sourceScope: 'inherit',
           sourceIds: [],
@@ -279,7 +278,6 @@ export function useUpdateOutlineNodeMutation(
           mathLevel: body.mathLevel ?? current.mathLevel,
           contentMarkdown,
           contentLatex: body.contentLatex ?? current.contentLatex,
-          structureLocked: body.structureLocked ?? current.structureLocked,
           contentLocked: contentLockedAfter(current, body, contentMarkdown),
           ...mergeSourceScope(current, body),
           actualWords:

@@ -64,6 +64,8 @@ function renderPane() {
     <OutlinePane
       projectId={PROJECT_ID}
       maxOutlineLevels={3}
+      totalPagesBudget={350}
+      equationFrequencyLevel={3}
       selectedNodeId={null}
       onSelectNode={() => {}}
     />,
@@ -86,7 +88,10 @@ describe('OutlinePane structural-edit gating (issue #74)', () => {
     await screen.findByText(STRUCTURE_LOCKED_MESSAGE);
 
     // Toolbar and empty-outline "author outline" actions.
-    expect(screen.getByRole('button', { name: /add chapter/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /add chapter/i })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     // Per-row hover controls (add sub-section / delete) are disabled with the same explanation.
     const rowEl = await findRow(MIDDLE_CHAPTER_TITLE);
@@ -98,21 +103,19 @@ describe('OutlinePane structural-edit gating (issue #74)', () => {
     // The context menu's move/indent/delete items are disabled too, even though this chapter's
     // tree position alone would otherwise allow all of them.
     fireEvent.contextMenu(rowEl);
-    expect(await screen.findByRole('menuitem', { name: 'Move up' })).toHaveAttribute(
+    expect(await screen.findByRole('menuitem', { name: /^Move up/ })).toHaveAttribute(
       'data-disabled',
       '',
     );
-    expect(screen.getByRole('menuitem', { name: 'Move down' })).toHaveAttribute(
+    expect(screen.getByRole('menuitem', { name: /^Move down/ })).toHaveAttribute(
       'data-disabled',
       '',
     );
-    expect(screen.getByRole('menuitem', { name: 'Indent' })).toHaveAttribute('data-disabled', '');
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('data-disabled', '');
+    expect(screen.getByRole('menuitem', { name: /^Indent/ })).toHaveAttribute('data-disabled', '');
+    expect(screen.getByRole('menuitem', { name: /^Delete/ })).toHaveAttribute('data-disabled', '');
 
-    // Rename/lock stay enabled — the backend still allows non-structural edits.
-    expect(screen.getByRole('menuitem', { name: /lock structure/i })).not.toHaveAttribute(
-      'data-disabled',
-    );
+    // Rename stays enabled — the backend still allows non-structural edits.
+    expect(screen.getByRole('menuitem', { name: /^Rename/ })).not.toHaveAttribute('data-disabled');
   });
 
   it('leaves the controls enabled and hides the banner when no run is active', async () => {
@@ -120,20 +123,22 @@ describe('OutlinePane structural-edit gating (issue #74)', () => {
 
     const rowEl = await findRow(MIDDLE_CHAPTER_TITLE);
     const row = within(rowEl);
-    expect(screen.getByRole('button', { name: /add chapter/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /add chapter/i })).not.toHaveAttribute(
+      'aria-disabled',
+    );
     expect(screen.queryByText(STRUCTURE_LOCKED_MESSAGE)).not.toBeInTheDocument();
     expect(row.getByTitle('Add sub-section')).not.toBeDisabled();
     expect(row.getByTitle('Delete')).not.toBeDisabled();
 
     fireEvent.contextMenu(rowEl);
-    expect(await screen.findByRole('menuitem', { name: 'Move up' })).not.toHaveAttribute(
+    expect(await screen.findByRole('menuitem', { name: /^Move up/ })).not.toHaveAttribute(
       'data-disabled',
     );
-    expect(screen.getByRole('menuitem', { name: 'Move down' })).not.toHaveAttribute(
+    expect(screen.getByRole('menuitem', { name: /^Move down/ })).not.toHaveAttribute(
       'data-disabled',
     );
-    expect(screen.getByRole('menuitem', { name: 'Indent' })).not.toHaveAttribute('data-disabled');
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).not.toHaveAttribute('data-disabled');
+    expect(screen.getByRole('menuitem', { name: /^Indent/ })).not.toHaveAttribute('data-disabled');
+    expect(screen.getByRole('menuitem', { name: /^Delete/ })).not.toHaveAttribute('data-disabled');
   });
 });
 

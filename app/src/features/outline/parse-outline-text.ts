@@ -26,7 +26,10 @@ interface LineEntry {
 function matchMarkdownHeading(line: string): LineEntry | null {
   const match = MARKDOWN_HEADING.exec(line);
   if (!match) return null;
-  const title = match[2]!.trim().replace(/\s+#+$/, '').trim();
+  const title = match[2]!
+    .trim()
+    .replace(/\s+#+$/, '')
+    .trim();
   if (title.length === 0) return null;
   return { depth: match[1]!.length - 1, title };
 }

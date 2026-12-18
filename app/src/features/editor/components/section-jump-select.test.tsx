@@ -28,7 +28,6 @@ function node(overrides: Partial<OutlineNode>): OutlineNode {
     ragCitations: [],
     reviewerScore: null,
     reviewerNotes: null,
-    structureLocked: true,
     contentLocked: false,
     sourceScope: 'inherit',
     sourceIds: [],

@@ -10,6 +10,7 @@ import {
   applyInsert,
   applyPlacement,
   applyRemove,
+  placeholderNode,
   structureSnapshot,
   type Placement,
 } from '@/features/outline/commands';
@@ -60,44 +61,12 @@ function enqueue(
   return queue.tail;
 }
 
-function newNode(
-  id: string,
-  title: string,
-  placement: Placement,
-  equationDensityLevel: number,
-): OutlineNode {
-  const now = new Date().toISOString();
-  return {
-    id,
-    ...placement,
-    cliKey: null,
-    title,
-    summary: '',
-    level: 0,
-    sectionNumber: '',
-    status: 'not_started',
-    targetPages: 1,
-    wordBudget: WORDS_PER_PAGE,
-    actualWords: 0,
-    equationDensityLevel,
-    mathLevel: 'rigorous',
-    subPrompt: null,
-    contentMarkdown: '',
-    contentLatex: '',
-    ragCitations: [],
-    reviewerScore: null,
-    reviewerNotes: null,
-    contentLocked: false,
-    sourceScope: 'inherit',
-    sourceIds: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
 export interface OutlineEditor {
   create: (title: string, placement: Placement, id?: string) => string;
-  update: (nodeId: string, body: Pick<OutlineNodeUpdate, 'title' | 'summary' | 'targetPages'>) => void;
+  update: (
+    nodeId: string,
+    body: Pick<OutlineNodeUpdate, 'title' | 'summary' | 'targetPages'>,
+  ) => void;
   place: (nodeId: string, placement: Placement) => void;
   remove: (nodeId: string) => void;
   fitBudget: () => void;
@@ -120,7 +89,8 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
   const canRedo = useOutlineHistory((state) => (state.future[projectId]?.length ?? 0) > 0);
 
   const current = useCallback(
-    () => queryClient.getQueryData<Page<OutlineNode>>(outline.flat(projectId).queryKey)?.items ?? [],
+    () =>
+      queryClient.getQueryData<Page<OutlineNode>>(outline.flat(projectId).queryKey)?.items ?? [],
     [queryClient, projectId],
   );
 
@@ -140,9 +110,14 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
             ? {
                 ...item,
                 ...(body.title !== undefined && body.title !== null ? { title: body.title } : {}),
-                ...(body.summary !== undefined && body.summary !== null ? { summary: body.summary } : {}),
+                ...(body.summary !== undefined && body.summary !== null
+                  ? { summary: body.summary }
+                  : {}),
                 ...(body.targetPages !== undefined && body.targetPages !== null
-                  ? { targetPages: body.targetPages, wordBudget: Math.round(body.targetPages * WORDS_PER_PAGE) }
+                  ? {
+                      targetPages: body.targetPages,
+                      wordBudget: Math.round(body.targetPages * WORDS_PER_PAGE),
+                    }
                   : {}),
               }
             : item,
@@ -165,14 +140,19 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
   const putStructure = useCallback(
     (body: OutlineTreeReplace) =>
       run(
-        () => unwrap(apiClient.PUT('/api/v1/projects/{project_id}/outline', { params: path, body })),
+        () =>
+          unwrap(apiClient.PUT('/api/v1/projects/{project_id}/outline', { params: path, body })),
         'Could not restore the outline',
       ),
     [run, path],
   );
 
   const structural = useCallback(
-    (apply: (items: OutlineNode[]) => OutlineNode[], request: () => Promise<unknown>, failure: string) => {
+    (
+      apply: (items: OutlineNode[]) => OutlineNode[],
+      request: () => Promise<unknown>,
+      failure: string,
+    ) => {
       const before = structureSnapshot(current());
       patchFlat(queryClient, projectId, apply);
       record(projectId, { kind: 'structure', before, after: structureSnapshot(current()) });
@@ -184,7 +164,12 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
   const create = useCallback(
     (title: string, placement: Placement, id: string = crypto.randomUUID()) => {
       structural(
-        (items) => applyInsert(items, newNode(id, title, placement, equationDensityLevel), placement),
+        (items) =>
+          applyInsert(
+            items,
+            placeholderNode(id, title, placement, equationDensityLevel),
+            placement,
+          ),
         () =>
           unwrap(
             apiClient.POST('/api/v1/projects/{project_id}/outline', {

@@ -88,6 +88,8 @@ function StudioPage() {
           <OutlinePane
             projectId={projectId}
             maxOutlineLevels={project.maxOutlineLevels}
+            totalPagesBudget={project.totalPagesBudget}
+            equationFrequencyLevel={project.equationFrequencyLevel}
             selectedNodeId={node ?? null}
             onSelectNode={handleSelectNode}
           />

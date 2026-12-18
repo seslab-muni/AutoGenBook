@@ -20,7 +20,12 @@ export function subtreeHeight(nodeId: string, flat: readonly OutlineNode[]): num
   return 1 + Math.max(0, ...children.map((child) => subtreeHeight(child.id, flat)));
 }
 
-function fits(nodeId: string, parentId: string | null, flat: readonly OutlineNode[], maxLevels: number) {
+function fits(
+  nodeId: string,
+  parentId: string | null,
+  flat: readonly OutlineNode[],
+  maxLevels: number,
+) {
   const parentDepth = parentId ? depthOf(parentId, flat) : 0;
   return parentDepth + subtreeHeight(nodeId, flat) <= maxLevels;
 }
@@ -49,7 +54,11 @@ export function planIndent(
   const node = flat.find((item) => item.id === nodeId);
   if (!node) return null;
   const previous = childrenOf(node.parentId, flat)[siblingIndex(node, flat) - 1];
-  if (!previous || blockedParent(previous.id, flat) || !fits(nodeId, previous.id, flat, maxLevels)) {
+  if (
+    !previous ||
+    blockedParent(previous.id, flat) ||
+    !fits(nodeId, previous.id, flat, maxLevels)
+  ) {
     return null;
   }
   return { parentId: previous.id, orderIndex: childrenOf(previous.id, flat).length };
@@ -64,7 +73,11 @@ export function planOutdent(nodeId: string, flat: readonly OutlineNode[]): Place
 }
 
 /** One step up (`-1`) or down (`1`) among its siblings. */
-export function planShift(nodeId: string, delta: -1 | 1, flat: readonly OutlineNode[]): Placement | null {
+export function planShift(
+  nodeId: string,
+  delta: -1 | 1,
+  flat: readonly OutlineNode[],
+): Placement | null {
   const node = flat.find((item) => item.id === nodeId);
   if (!node) return null;
   const index = siblingIndex(node, flat) + delta;
@@ -90,9 +103,15 @@ export function planDrop(
   } else {
     const siblings = childrenOf(target.parentId, flat).filter((item) => item.id !== dragId);
     const index = siblings.findIndex((item) => item.id === targetId);
-    placement = { parentId: target.parentId, orderIndex: position === 'before' ? index : index + 1 };
+    placement = {
+      parentId: target.parentId,
+      orderIndex: position === 'before' ? index : index + 1,
+    };
   }
-  if (blockedParent(placement.parentId, flat) || !fits(dragId, placement.parentId, flat, maxLevels)) {
+  if (
+    blockedParent(placement.parentId, flat) ||
+    !fits(dragId, placement.parentId, flat, maxLevels)
+  ) {
     return null;
   }
   return placement;
@@ -133,10 +152,16 @@ export function visibleOrder(
 
 /** Sum of the top-level page budgets, rounded to tenths. */
 export function pagesTotal(flat: readonly OutlineNode[]): number {
-  return Math.round(childrenOf(null, flat).reduce((sum, node) => sum + node.targetPages, 0) * 10) / 10;
+  return (
+    Math.round(childrenOf(null, flat).reduce((sum, node) => sum + node.targetPages, 0) * 10) / 10
+  );
 }
 
-function renumber(items: OutlineNode[], parentId: string | null, ordered: readonly string[]): OutlineNode[] {
+function renumber(
+  items: OutlineNode[],
+  parentId: string | null,
+  ordered: readonly string[],
+): OutlineNode[] {
   const index = new Map(ordered.map((id, at) => [id, at]));
   return items.map((item) => {
     const at = index.get(item.id);
@@ -170,7 +195,11 @@ export function applyInsert(
   node: OutlineNode,
   placement: Placement,
 ): OutlineNode[] {
-  return applyPlacement([...flat, { ...node, ...placement, orderIndex: Number.MAX_SAFE_INTEGER }], node.id, placement);
+  return applyPlacement(
+    [...flat, { ...node, ...placement, orderIndex: Number.MAX_SAFE_INTEGER }],
+    node.id,
+    placement,
+  );
 }
 
 /** `flat` without `nodeId` and its subtree, the remaining siblings renumbered. */
@@ -185,4 +214,42 @@ export function applyRemove(flat: readonly OutlineNode[], nodeId: string): Outli
     node.parentId,
     childrenOf(node.parentId, rest).map((item) => item.id),
   );
+}
+
+const WORDS_PER_PAGE = 350;
+
+/** A row the server has not confirmed yet (an optimistic insert, or a new row being named). */
+export function placeholderNode(
+  id: string,
+  title: string,
+  placement: Placement,
+  equationDensityLevel: number,
+): OutlineNode {
+  const now = new Date().toISOString();
+  return {
+    id,
+    ...placement,
+    cliKey: null,
+    title,
+    summary: '',
+    level: 0,
+    sectionNumber: '',
+    status: 'not_started',
+    targetPages: 1,
+    wordBudget: WORDS_PER_PAGE,
+    actualWords: 0,
+    equationDensityLevel,
+    mathLevel: 'rigorous',
+    subPrompt: null,
+    contentMarkdown: '',
+    contentLatex: '',
+    ragCitations: [],
+    reviewerScore: null,
+    reviewerNotes: null,
+    contentLocked: false,
+    sourceScope: 'inherit',
+    sourceIds: [],
+    createdAt: now,
+    updatedAt: now,
+  };
 }

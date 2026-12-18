@@ -166,7 +166,6 @@ function flattenOutline(
       ragCitations: node.ragCitations,
       reviewerScore: null,
       reviewerNotes: null,
-      structureLocked: true,
       contentLocked: node.contentLocked ?? false,
       sourceScope: 'inherit',
       sourceIds: [],

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ChevronsDownUp,
@@ -7,19 +15,17 @@ import {
   Lock,
   LockOpen,
   Plus,
+  Redo2,
+  Scale,
   Search,
   Sparkles,
+  Undo2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
-import {
-  outline,
-  useCreateOutlineNodeMutation,
-  useDeleteOutlineNodeMutation,
-  useUnlockAllOutlineMutation,
-} from '@/api/queries/outline';
+import { outline, useUnlockAllOutlineMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
@@ -28,17 +34,33 @@ import { PaneToolbar } from '@/components/layout/pane-toolbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { DeleteNodeDialog } from '@/features/outline/components/delete-node-dialog';
+import {
+  applyInsert,
+  pagesTotal,
+  placeholderNode,
+  planDrop,
+  planIndent,
+  planNewSibling,
+  planOutdent,
+  planShift,
+  visibleOrder,
+  type DropPosition,
+  type Placement,
+} from '@/features/outline/commands';
 import { OutlineDraftEditor } from '@/features/outline/components/outline-draft-editor';
 import {
   OutlineRow,
   STRUCTURE_LOCKED_MESSAGE,
+  type CommitIntent,
   type OutlineRowActions,
+  type StructuralCommand,
 } from '@/features/outline/components/outline-row';
 import { lockedNodes } from '@/features/outline/content-lock';
+import { useOutlineEditor } from '@/features/outline/hooks/use-outline-editor';
 import {
   ancestorIds,
   buildTree,
+  childrenOf,
   filterTree,
   nodeMatches,
   type OutlineTree,
@@ -62,19 +84,93 @@ function nodesWithChildrenIds(flat: readonly OutlineNode[]): string[] {
 interface OutlinePaneProps {
   projectId: string;
   maxOutlineLevels: number;
+  totalPagesBudget: number;
+  equationFrequencyLevel: number;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string | null) => void;
 }
 
+/** A new row being named: it exists on the server only once its title is committed. */
+interface PendingRow {
+  id: string;
+  title: string;
+  placement: Placement;
+}
+
+function ToolbarIcon({
+  label,
+  tooltip = label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  tooltip?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          aria-disabled={disabled || undefined}
+          onClick={() => {
+            if (!disabled) onClick();
+          }}
+          className={disabled ? 'opacity-40' : undefined}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The outline as a keyboard-first tree editor (issue #185). Arrow keys move the selection and
+ * expand/collapse; Enter or F2 renames; while renaming, Enter saves and opens a new sibling, Tab /
+ * Shift+Tab indent / outdent, Backspace in an empty title removes the row, Escape cancels.
+ * Alt+arrows move and indent the selected row, Delete removes it (Undo in the toast), Ctrl+Z /
+ * Ctrl+Shift+Z undo and redo; rows can be dragged. Every write is optimistic and queued
+ * (`useOutlineEditor`).
+ */
 export function OutlinePane({
   projectId,
   maxOutlineLevels,
+  totalPagesBudget,
+  equationFrequencyLevel,
   selectedNodeId,
   onSelectNode,
 }: OutlinePaneProps) {
   const { data } = useQuery(outline.flat(projectId));
   const flat = useMemo(() => data?.items ?? [], [data]);
-  const tree = useMemo(() => buildTree(flat), [flat]);
+  const editor = useOutlineEditor(projectId, equationFrequencyLevel);
+
+  const [pending, setPending] = useState<PendingRow | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ nodeId: string; position: DropPosition } | null>(
+    null,
+  );
+  const displayFlat = useMemo(
+    () =>
+      pending
+        ? applyInsert(
+            flat,
+            placeholderNode(pending.id, pending.title, pending.placement, equationFrequencyLevel),
+            pending.placement,
+          )
+        : flat,
+    [flat, pending, equationFrequencyLevel],
+  );
+  const tree = useMemo(() => buildTree(displayFlat), [displayFlat]);
+  const treeRef = useRef<HTMLDivElement>(null);
 
   const collapsedArray = useOutlineStore((state) => state.collapsedByProject[projectId]);
   const collapsedIds = useMemo(() => new Set(collapsedArray ?? []), [collapsedArray]);
@@ -85,13 +181,15 @@ export function OutlinePane({
   const expandAllAction = useOutlineStore((state) => state.expandAll);
   const collapseAllAction = useOutlineStore((state) => state.collapseAll);
 
-  const [deletingNode, setDeletingNode] = useState<OutlineNode | null>(null);
   const [draftEditorOpen, setDraftEditorOpen] = useState(false);
   const [unlockAllOpen, setUnlockAllOpen] = useState(false);
   const [filterInput, setFilterInput] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
   const lockedCount = useMemo(() => lockedNodes(flat).length, [flat]);
   const unlockAllMutation = useUnlockAllOutlineMutation(projectId);
+  const total = useMemo(() => pagesTotal(flat), [flat]);
+  // A budget an outline doesn't add up to is shown, never silently rewritten: fitting is a click.
+  const offBudget = flat.length > 0 && Math.abs(total - totalPagesBudget) >= 0.5;
 
   useEffect(() => {
     const timer = setTimeout(() => setFilterQuery(filterInput), FILTER_DEBOUNCE_MS);
@@ -100,8 +198,7 @@ export function OutlinePane({
 
   const isFiltering = filterQuery.trim().length > 0;
   const filteredTree = useMemo(() => filterTree(tree, filterQuery), [tree, filterQuery]);
-  // Walks the already-pruned `filteredTree` rather than re-scanning all of `flat` — cheaper than a
-  // second full-tree pass, since `filteredTree` is normally much smaller once a query narrows it.
+  // Walks the already-pruned `filteredTree` rather than re-scanning all of `flat`.
   const matchCount = useMemo(() => {
     if (!isFiltering) return flat.length;
     let count = 0;
@@ -115,20 +212,13 @@ export function OutlinePane({
     return count;
   }, [flat.length, isFiltering, filteredTree, filterQuery]);
 
-  const createMutation = useCreateOutlineNodeMutation(projectId);
-  const deleteMutation = useDeleteOutlineNodeMutation(projectId);
   const openModal = useUiStore((state) => state.openModal);
   const { runningRun, activeRuns, sectionNodeIds } = useProjectRuns(projectId);
   // The backend rejects every structural outline write (create/delete/move) with 409 while the
-  // project has any queued/running run (`OutlineService._reject_if_run_active`, issue #74) —
-  // mirror that here so the controls are disabled instead of silently 409ing. This is
-  // deliberately unrelaxed by issue #134: a queued `full` run still blocks structural edits even
-  // though it hasn't started yet. Rename/summary/content edits stay enabled, matching what the
-  // backend still allows.
+  // project has any queued/running run (`OutlineService._reject_if_run_active`, issue #74).
   const structuralEditsDisabled = activeRuns.length > 0;
 
-  // Only `runningRun` can actually be mid-draft — a queued run hasn't started producing sections
-  // yet, so it never marks any node as still generating.
+  // Only `runningRun` can actually be mid-draft — a queued run hasn't started producing sections.
   const isGenerating = useCallback(
     (node: OutlineNode) => {
       if (!runningRun) return false;
@@ -146,115 +236,275 @@ export function OutlinePane({
     }
   }, [selectedNodeId, flat, projectId, expand]);
 
-  // One-time default-collapse for a large outline on first load — no-ops once seeded. Keeps the
-  // path to the initially-selected node expanded; the effect above stays authoritative afterwards.
+  // One-time default-collapse for a large outline on first load — no-ops once seeded.
   useEffect(() => {
     if (seeded || flat.length <= SEED_COLLAPSE_THRESHOLD) return;
     const keepExpanded = selectedNodeId ? ancestorIds(selectedNodeId, flat) : [];
     seedCollapsed(projectId, nodesWithChildrenIds(flat), keepExpanded);
   }, [seeded, flat, projectId, selectedNodeId, seedCollapsed]);
 
-  const handleAddChild = useCallback(
-    (parentId: string | null) => {
-      const depth = parentId ? (flat.find((n) => n.id === parentId)?.level ?? 0) + 1 : 1;
-      createMutation.mutate(
-        { parentId, title: depth <= 1 ? 'Untitled chapter' : 'Untitled section' },
-        {
-          onSuccess: (node) => {
-            // A fresh "Untitled chapter/section" almost never matches an active filter, so it
-            // would otherwise be pruned out of view with no indication the add did anything.
-            setFilterInput('');
-            setFilterQuery('');
-            onSelectNode(node.id);
-            if (parentId) expand(projectId, [parentId]);
-          },
-          onError: (error) => {
-            const problem = error instanceof ApiError ? error.problem : undefined;
-            toast.error(problem?.detail ?? problem?.title ?? 'Could not add section');
-          },
-        },
-      );
-    },
-    [flat, createMutation, onSelectNode, expand, projectId],
-  );
-
-  const handleConfirmDelete = useCallback(
-    (nodeId: string) => {
-      deleteMutation.mutate(nodeId, {
-        onSuccess: () => {
-          if (selectedNodeId === nodeId) onSelectNode(null);
-          setDeletingNode(null);
-        },
-        onError: (error) => {
-          const problem = error instanceof ApiError ? error.problem : undefined;
-          toast.error(problem?.detail ?? problem?.title ?? 'Could not delete section');
-        },
-      });
-    },
-    [deleteMutation, selectedNodeId, onSelectNode],
-  );
-
-  // While filtering, ignore the persisted collapsed set entirely instead of mutating it, so
-  // clearing the query restores the user's own expand/collapse shape. Shared by `visibleIds`
-  // below and passed to `OutlineRow` — one definition of "effectively collapsed" for both.
+  // While filtering, ignore the persisted collapsed set entirely instead of mutating it.
   const isCollapsed = useCallback(
     (nodeId: string) => !isFiltering && collapsedIds.has(nodeId),
     [collapsedIds, isFiltering],
   );
 
-  const visibleIds = useMemo(() => {
-    const result: string[] = [];
-    function walk(nodes: readonly OutlineTree[]) {
-      for (const entry of nodes) {
-        result.push(entry.node.id);
-        if (!isCollapsed(entry.node.id)) walk(entry.children);
-      }
-    }
-    walk(filteredTree);
-    return result;
-  }, [filteredTree, isCollapsed]);
+  const refuseStructural = useCallback(() => {
+    if (!structuralEditsDisabled) return false;
+    toast.error(STRUCTURE_LOCKED_MESSAGE);
+    return true;
+  }, [structuralEditsDisabled]);
 
-  const handleKeyNavigate = useCallback(
-    (nodeId: string, key: 'ArrowUp' | 'ArrowDown' | 'Enter' | 'Delete') => {
-      if (key === 'Enter') return;
-      if (key === 'Delete') {
-        if (structuralEditsDisabled) return;
-        const node = flat.find((n) => n.id === nodeId);
-        if (node) setDeletingNode(node);
+  const openPending = useCallback(
+    (placement: Placement) => {
+      if (refuseStructural()) return;
+      setFilterInput('');
+      setFilterQuery('');
+      if (placement.parentId) expand(projectId, [placement.parentId]);
+      const id = crypto.randomUUID();
+      setPending({ id, title: '', placement });
+      setEditingId(id);
+    },
+    [refuseStructural, expand, projectId],
+  );
+
+  const focusTree = useCallback(() => {
+    requestAnimationFrame(() =>
+      treeRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus(),
+    );
+  }, []);
+
+  const neighbourOf = useCallback(
+    (nodeId: string) => {
+      const order = visibleOrder(displayFlat, isCollapsed);
+      const index = order.findIndex((node) => node.id === nodeId);
+      return order[index - 1]?.id ?? order[index + 1]?.id ?? null;
+    },
+    [displayFlat, isCollapsed],
+  );
+
+  const removeNode = useCallback(
+    (nodeId: string) => {
+      if (refuseStructural()) return;
+      const next = neighbourOf(nodeId);
+      editor.remove(nodeId);
+      if (selectedNodeId === nodeId || selectedNodeId === null) onSelectNode(next);
+      focusTree();
+    },
+    [refuseStructural, neighbourOf, editor, selectedNodeId, onSelectNode, focusTree],
+  );
+
+  const structural = useCallback(
+    (nodeId: string, command: StructuralCommand) => {
+      if (refuseStructural() || isFiltering) return;
+      const placement =
+        command === 'indent'
+          ? planIndent(nodeId, flat, maxOutlineLevels)
+          : command === 'outdent'
+            ? planOutdent(nodeId, flat)
+            : planShift(nodeId, command === 'up' ? -1 : 1, flat);
+      if (!placement) return;
+      if (placement.parentId) expand(projectId, [placement.parentId]);
+      editor.place(nodeId, placement);
+    },
+    [refuseStructural, isFiltering, flat, maxOutlineLevels, expand, projectId, editor],
+  );
+
+  const commitTitle = useCallback(
+    (nodeId: string, raw: string, intent: CommitIntent) => {
+      const title = raw.trim();
+      if (pending && nodeId === pending.id) {
+        if (intent === 'indent' || intent === 'outdent') {
+          const placement =
+            intent === 'indent'
+              ? planIndent(nodeId, displayFlat, maxOutlineLevels)
+              : planOutdent(nodeId, displayFlat);
+          if (placement) {
+            if (placement.parentId) expand(projectId, [placement.parentId]);
+            setPending({ ...pending, title: raw, placement });
+          }
+          return;
+        }
+        setPending(null);
+        setEditingId(null);
+        if (!title) {
+          focusTree();
+          return;
+        }
+        editor.create(title, pending.placement, pending.id);
+        onSelectNode(pending.id);
+        if (intent === 'enter') {
+          openPending({
+            parentId: pending.placement.parentId,
+            orderIndex: pending.placement.orderIndex + 1,
+          });
+        } else {
+          focusTree();
+        }
         return;
       }
-      const index = visibleIds.indexOf(nodeId);
-      if (index === -1) return;
-      const nextIndex = key === 'ArrowUp' ? index - 1 : index + 1;
-      const nextId = visibleIds[nextIndex];
-      if (nextId) onSelectNode(nextId);
+      const node = flat.find((item) => item.id === nodeId);
+      if (node && title && title !== node.title) editor.update(nodeId, { title });
+      if (intent === 'indent' || intent === 'outdent') {
+        structural(nodeId, intent);
+        return;
+      }
+      setEditingId(null);
+      if (intent === 'enter') openPending(planNewSibling(nodeId, flat));
+      else focusTree();
     },
-    [flat, visibleIds, onSelectNode, structuralEditsDisabled],
+    [
+      pending,
+      displayFlat,
+      maxOutlineLevels,
+      expand,
+      projectId,
+      editor,
+      onSelectNode,
+      openPending,
+      flat,
+      structural,
+      focusTree,
+    ],
   );
 
-  const handleToggleCollapse = useCallback(
-    (nodeId: string) => toggleCollapsed(projectId, nodeId),
-    [toggleCollapsed, projectId],
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) editor.redo();
+        else editor.undo();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        editor.redo();
+        return;
+      }
+      const row = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+      if (!row || row !== event.target) return;
+      const nodeId = row.dataset.nodeId;
+      if (!nodeId) return;
+      const order = visibleOrder(displayFlat, isCollapsed);
+      const index = order.findIndex((node) => node.id === nodeId);
+      const node = order[index];
+      if (!node) return;
+      const hasChildren = childrenOf(nodeId, displayFlat).length > 0;
+      const select = (target: OutlineNode | undefined) => {
+        if (target) onSelectNode(target.id);
+      };
+      let handled = true;
+      if (event.altKey && event.key === 'ArrowUp') structural(nodeId, 'up');
+      else if (event.altKey && event.key === 'ArrowDown') structural(nodeId, 'down');
+      else if (event.altKey && event.key === 'ArrowRight') structural(nodeId, 'indent');
+      else if (event.altKey && event.key === 'ArrowLeft') structural(nodeId, 'outdent');
+      else if (event.key === 'ArrowUp') select(order[index - 1]);
+      else if (event.key === 'ArrowDown') select(order[index + 1]);
+      else if (event.key === 'Home') select(order[0]);
+      else if (event.key === 'End') select(order.at(-1));
+      else if (event.key === 'ArrowRight') {
+        if (hasChildren && isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
+        else if (hasChildren) select(childrenOf(nodeId, displayFlat)[0]);
+      } else if (event.key === 'ArrowLeft') {
+        if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
+        else if (node.parentId) onSelectNode(node.parentId);
+      } else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering)
+        setEditingId(nodeId);
+      else if (event.key === 'Delete' || event.key === 'Backspace') removeNode(nodeId);
+      else handled = false;
+      if (handled) event.preventDefault();
+    },
+    [
+      editor,
+      displayFlat,
+      isCollapsed,
+      onSelectNode,
+      structural,
+      toggleCollapsed,
+      projectId,
+      isFiltering,
+      removeNode,
+    ],
   );
-
-  const handleExpandAll = useCallback(
-    () => expandAllAction(projectId),
-    [expandAllAction, projectId],
-  );
-  const handleCollapseAll = useCallback(() => {
-    collapseAllAction(projectId, nodesWithChildrenIds(flat));
-  }, [collapseAllAction, projectId, flat]);
 
   const actions: OutlineRowActions = useMemo(
     () => ({
       onSelect: onSelectNode,
-      onToggleCollapse: handleToggleCollapse,
-      onAddChild: handleAddChild,
-      onDelete: setDeletingNode,
-      onKeyNavigate: handleKeyNavigate,
+      onToggleCollapse: (nodeId) => toggleCollapsed(projectId, nodeId),
+      onAddChild: (parentId) =>
+        openPending({ parentId, orderIndex: childrenOf(parentId, flat).length }),
+      onDelete: removeNode,
+      onStructural: structural,
+      onStartEdit: (nodeId) => {
+        onSelectNode(nodeId);
+        setEditingId(nodeId);
+      },
+      onCommitTitle: commitTitle,
+      onCancelEdit: (nodeId) => {
+        if (pending?.id === nodeId) setPending(null);
+        setEditingId(null);
+        focusTree();
+      },
+      onErase: (nodeId) => {
+        setEditingId(null);
+        if (pending?.id === nodeId) {
+          setPending(null);
+          onSelectNode(neighbourOf(nodeId));
+          focusTree();
+        } else {
+          removeNode(nodeId);
+        }
+      },
+      onUpdate: (nodeId, body) => editor.update(nodeId, body),
+      onDragStart: setDragId,
+      onDragOver: (nodeId, position) => {
+        const ok =
+          dragId !== null &&
+          !structuralEditsDisabled &&
+          planDrop(dragId, nodeId, position, flat, maxOutlineLevels) !== null;
+        setDropTarget(ok ? { nodeId, position } : null);
+        return ok;
+      },
+      onDrop: (nodeId, position) => {
+        const placement = dragId
+          ? planDrop(dragId, nodeId, position, flat, maxOutlineLevels)
+          : null;
+        if (dragId && placement && !refuseStructural()) {
+          if (placement.parentId) expand(projectId, [placement.parentId]);
+          editor.place(dragId, placement);
+        }
+        setDragId(null);
+        setDropTarget(null);
+      },
+      onDragEnd: () => {
+        setDragId(null);
+        setDropTarget(null);
+      },
     }),
-    [onSelectNode, handleToggleCollapse, handleAddChild, handleKeyNavigate],
+    [
+      onSelectNode,
+      toggleCollapsed,
+      projectId,
+      openPending,
+      flat,
+      removeNode,
+      structural,
+      commitTitle,
+      pending,
+      focusTree,
+      neighbourOf,
+      editor,
+      dragId,
+      structuralEditsDisabled,
+      maxOutlineLevels,
+      refuseStructural,
+      expand,
+    ],
   );
+
+  const addChapter = () =>
+    openPending({ parentId: null, orderIndex: childrenOf(null, flat).length });
 
   return (
     <>
@@ -262,66 +512,41 @@ export function OutlinePane({
         <span className="text-xs font-semibold text-foreground">Outline</span>
         <div className="flex items-center gap-1">
           {lockedCount > 0 ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Unlock all"
-                  onClick={() => setUnlockAllOpen(true)}
-                >
-                  <LockOpen className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                Unlock all — {lockedCount} locked section{lockedCount === 1 ? '' : 's'}
-              </TooltipContent>
-            </Tooltip>
+            <ToolbarIcon
+              label="Unlock all"
+              tooltip={`Unlock all — ${lockedCount} locked`}
+              onClick={() => setUnlockAllOpen(true)}
+            >
+              <LockOpen className="size-3.5" />
+            </ToolbarIcon>
           ) : null}
+          <ToolbarIcon label="Undo" onClick={editor.undo} disabled={!editor.canUndo}>
+            <Undo2 className="size-3.5" />
+          </ToolbarIcon>
+          <ToolbarIcon label="Redo" onClick={editor.redo} disabled={!editor.canRedo}>
+            <Redo2 className="size-3.5" />
+          </ToolbarIcon>
           {tree.length > 0 ? (
             <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Expand all"
-                    onClick={handleExpandAll}
-                  >
-                    <ChevronsUpDown className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Expand all</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Collapse all"
-                    onClick={handleCollapseAll}
-                  >
-                    <ChevronsDownUp className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Collapse all</TooltipContent>
-              </Tooltip>
+              <ToolbarIcon label="Expand all" onClick={() => expandAllAction(projectId)}>
+                <ChevronsUpDown className="size-3.5" />
+              </ToolbarIcon>
+              <ToolbarIcon
+                label="Collapse all"
+                onClick={() => collapseAllAction(projectId, nodesWithChildrenIds(flat))}
+              >
+                <ChevronsDownUp className="size-3.5" />
+              </ToolbarIcon>
             </>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => handleAddChild(null)}
+          <ToolbarIcon
+            label="Add chapter"
+            tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Add chapter'}
+            onClick={addChapter}
             disabled={maxOutlineLevels < 1 || structuralEditsDisabled}
-            title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
           >
             <Plus className="size-3.5" />
-            Add chapter
-          </Button>
+          </ToolbarIcon>
         </div>
       </PaneToolbar>
 
@@ -357,14 +582,14 @@ export function OutlinePane({
         </div>
       ) : null}
 
-      {/* `role="tree"` only when actual `treeitem`s are rendered below - applying it
-          unconditionally let the empty-state's plain `Button`s (not `treeitem`s) end up as
-          direct children of a `tree`, which ARIA disallows (axe's `aria-required-children`,
-          issue #23). */}
+      {/* `role="tree"` only when actual `treeitem`s are rendered below (axe's
+          `aria-required-children`, issue #23). */}
       <div
+        ref={treeRef}
         className="custom-scrollbar flex-1 overflow-auto p-1.5"
+        onKeyDown={handleKeyDown}
         {...(tree.length > 0 && !(isFiltering && filteredTree.length === 0)
-          ? { role: 'tree' }
+          ? { role: 'tree', 'aria-label': 'Outline' }
           : {})}
       >
         {tree.length === 0 ? (
@@ -408,10 +633,13 @@ export function OutlinePane({
               key={entry.node.id}
               projectId={projectId}
               entry={entry}
-              flat={flat}
+              flat={displayFlat}
               depth={0}
               maxOutlineLevels={maxOutlineLevels}
               selectedNodeId={selectedNodeId}
+              editingId={editingId}
+              pendingId={pending?.id ?? null}
+              dropTarget={dropTarget}
               isCollapsed={isCollapsed}
               isGenerating={isGenerating}
               {...(isFiltering ? { highlightQuery: filterQuery.trim() } : {})}
@@ -439,6 +667,21 @@ export function OutlinePane({
             {lockedCount} locked
           </span>
         ) : null}
+        {flat.length > 0 ? (
+          <span className="ml-auto flex items-center gap-1" data-testid="outline-pages">
+            <span
+              className={offBudget ? 'font-medium text-warning-foreground' : undefined}
+              title="Pages"
+            >
+              {total} / {totalPagesBudget}
+            </span>
+            {offBudget ? (
+              <ToolbarIcon label="Fit to budget" onClick={editor.fitBudget}>
+                <Scale className="size-3" />
+              </ToolbarIcon>
+            ) : null}
+          </span>
+        ) : null}
       </PaneStatusBar>
 
       <ConfirmDialog
@@ -459,14 +702,6 @@ export function OutlinePane({
         }
       />
 
-      <DeleteNodeDialog
-        node={deletingNode}
-        flat={flat}
-        onOpenChange={(open) => {
-          if (!open) setDeletingNode(null);
-        }}
-        onConfirm={handleConfirmDelete}
-      />
       <OutlineDraftEditor
         projectId={projectId}
         maxOutlineLevels={maxOutlineLevels}

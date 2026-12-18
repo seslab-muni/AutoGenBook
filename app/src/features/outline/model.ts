@@ -81,7 +81,9 @@ export function flattenTree(tree: readonly OutlineTree[]): OutlineNode[] {
 
 /** Direct children of `parentId`, ordered by `orderIndex`. */
 export function childrenOf(parentId: string | null, flat: readonly OutlineNode[]): OutlineNode[] {
-  return flat.filter((node) => node.parentId === parentId).sort((a, b) => a.orderIndex - b.orderIndex);
+  return flat
+    .filter((node) => node.parentId === parentId)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
 }
 
 export function isLeaf(nodeId: string, flat: readonly OutlineNode[]): boolean {
