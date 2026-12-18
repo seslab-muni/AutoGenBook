@@ -94,6 +94,7 @@ const TYPED = [
   '> ',
   '``` ',
   '**b**',
+  '__b__',
   '*e*',
   '_u_',
   '~~s~~',
@@ -163,7 +164,8 @@ function session(seed: number, mixed: boolean, steps: number, totals: Totals) {
   const next = rng(seed * 7919 + 13);
   const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)]!;
   const original = build(next, mixed);
-  const driver = makeDriver(original);
+  // (Sections at every outline depth, the deepest with no heading level left.)
+  const driver = makeDriver(original, { firstHeadingLevel: 1 + (seed % 7) });
   const { core } = driver;
   const fail = (what: string, detail = '') => {
     throw new Error(
@@ -224,6 +226,18 @@ function session(seed: number, mixed: boolean, steps: number, totals: Totals) {
       } else if (op < 0.76) {
         description = 'Tab';
         results = [pressKey(driver, 'Tab', { shift: op >= 0.72 }).result];
+      } else if (op < 0.8) {
+        // A formatting shortcut: heading 0..6, numbered / bullet list, quote, bold, italic.
+        const [key, alt, shift] = pick([
+          ...['0', '1', '2', '3', '4', '5', '6'].map((n) => [n, true, false] as const),
+          ['7', false, true],
+          ['8', false, true],
+          ['9', false, true],
+          ['b', false, false],
+          ['i', false, false],
+        ] as const);
+        description = `Ctrl+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${key}`;
+        results = [pressKey(driver, key, { ctrl: true, alt, shift }).result];
       } else if (op < 0.84) {
         const mark = pick(['strong', 'em', 'code'] as const);
         description = `toggle ${mark}`;

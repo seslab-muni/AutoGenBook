@@ -250,6 +250,17 @@ describe('keyboard shortcuts', () => {
     expect(driver.core.text).toBe(text);
   });
 
+  it('a list made next to a list of its kind continues it', () => {
+    const driver = open('1. One\n\nTwo\n', 'Two');
+    mod(driver, '7', { shift: true });
+    expect(driver.core.text).toBe('1. One\n2. Two\n');
+    check(driver);
+    const kinds = open('- One\n\n1. Two\n', 'Two');
+    mod(kinds, '8', { shift: true });
+    expect(kinds.core.text).toBe('- One\n- Two\n');
+    check(kinds);
+  });
+
   it('no list or quote around a heading', () => {
     for (const key of ['7', '8', '9']) {
       const driver = open('## Title\n', 'Title');

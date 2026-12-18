@@ -97,9 +97,27 @@ function holdsHeading(doc: PMNode, from: number, to: number): boolean {
 }
 
 /**
+ * Joins the list of `type` around the selection with lists of that type right before and after it:
+ * a list made next to one of its kind continues it, as the typed `1. ` does.
+ */
+function joinNeighbours(tr: Transaction, type: NodeType): Transaction {
+  const $pos = tr.selection.$from;
+  for (let depth = $pos.depth; depth > 0; depth -= 1) {
+    if ($pos.node(depth).type !== type) continue;
+    const before = $pos.before(depth);
+    const after = $pos.after(depth);
+    // (After first: the position before the list does not move.)
+    if (tr.doc.resolve(after).nodeAfter?.type === type && canJoin(tr.doc, after)) tr.join(after);
+    if (tr.doc.resolve(before).nodeBefore?.type === type && canJoin(tr.doc, before)) tr.join(before);
+    break;
+  }
+  return tr;
+}
+
+/**
  * A list of `type` around the selection: the items leave the list when it is that list already
  * (one level, as Shift+Tab), the list changes kind when it is the other one, and the selected
- * paragraphs become a list otherwise.
+ * paragraphs become a list otherwise; a list that ends up next to one of its kind joins it.
  */
 export function toggleList(type: NodeType, attrs: Attrs): Command {
   return (state, dispatch) => {
@@ -115,12 +133,16 @@ export function toggleList(type: NodeType, attrs: Attrs): Command {
       }
       if (dispatch) {
         const pos = range.$from.before(range.depth);
-        step(dispatch, state.tr.setNodeMarkup(pos, type, { ...attrs, tight: list.attrs['tight'] }));
+        const tr = state.tr.setNodeMarkup(pos, type, { ...attrs, tight: list.attrs['tight'] });
+        step(dispatch, joinNeighbours(tr, type));
       }
       return true;
     }
     if (holdsHeading(state.doc, $from.pos, $to.pos)) return false;
-    return wrapInList(type, attrs)(state, dispatch && ((tr) => step(dispatch, tr)));
+    return wrapInList(type, attrs)(
+      state,
+      dispatch && ((tr) => step(dispatch, joinNeighbours(tr, type))),
+    );
   };
 }
 
