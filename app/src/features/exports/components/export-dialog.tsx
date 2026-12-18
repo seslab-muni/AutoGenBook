@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Copy, Download, FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { runKeys } from '@/api/queries/keys';
 import { runs as runQueries, useExportRunMutation } from '@/api/queries/runs';
 import type { Project, Run, RunArtifact } from '@/api/types';
 import { Button } from '@/components/ui/button';
@@ -134,6 +135,15 @@ export function ExportDialog({ project }: ExportDialogProps) {
     // this refetch instantly, but that depends on a live connection this dialog doesn't assume.
     refetchInterval: buildStillActive ? 400 : false,
   });
+  // The poll above stops the moment the detail poll sees a terminal status, and its last read may
+  // predate the run finishing (the two polls race), so read the artifacts once more after that.
+  const queryClient = useQueryClient();
+  const pendingRunId = pendingBuild?.runId;
+  const pendingRunFinished = pendingRun !== undefined && !buildStillActive;
+  useEffect(() => {
+    if (pendingRunId === undefined || !pendingRunFinished) return;
+    void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(pendingRunId) });
+  }, [pendingRunId, pendingRunFinished, queryClient]);
 
   function handleBuild(format: 'latex' | 'pdf') {
     if (!effectiveBaseRunId) return;
