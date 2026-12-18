@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 
 MAX_SIDE = 2000  # longest side of a stored figure, in pixels
 MAX_SOURCE_PIXELS = 60_000_000  # refuse larger decoded images (decompression bombs)
+# Formats decoded from untrusted bytes. Pillow picks a decoder from the content,
+# not the name: without this list an "image" could be EPS (run through
+# Ghostscript) or another exotic format.
+SAFE_FORMATS = ["PNG", "JPEG", "GIF", "BMP", "TIFF", "WEBP"]
 _PHOTO_COLOURS = 4096  # more distinct colours than this in a thumbnail: a photograph
 
 
@@ -101,19 +105,25 @@ def encode(image: "Image", *, max_side: int = MAX_SIDE) -> Encoded:
     return Encoded(data, ext, image.size[0], image.size[1], hashlib.sha256(data).hexdigest(), dhash(image))
 
 
-def open_image(data: bytes) -> "Image":
-    """Decode untrusted image bytes (first frame of an animation), refusing
-    decompression bombs and truncated files."""
+def open_image(data: bytes, *, max_side: int = MAX_SIDE) -> "Image":
+    """Decode untrusted image bytes (first frame of an animation) in one of
+    `SAFE_FORMATS`, refusing decompression bombs and truncated files, and
+    shrink it to `max_side` right away so a large picture never sits in
+    memory at full size."""
     from PIL import Image as PILImage
+    from PIL import ImageOps
 
-    with PILImage.open(io.BytesIO(data)) as probe:
+    with PILImage.open(io.BytesIO(data), formats=SAFE_FORMATS) as probe:
         width, height = probe.size
         if width * height > MAX_SOURCE_PIXELS:
             raise ValueError(f"image of {width}x{height} pixels exceeds the {MAX_SOURCE_PIXELS:,} pixel limit")
         probe.verify()
-    image = PILImage.open(io.BytesIO(data))
+    image = PILImage.open(io.BytesIO(data), formats=SAFE_FORMATS)
     image.seek(0)
+    if image.format == "JPEG":
+        image.draft("RGB", (max_side, max_side))  # decode at a reduced scale where JPEG allows it
     image.load()
-    from PIL import ImageOps
-
-    return ImageOps.exif_transpose(image) or image
+    image = ImageOps.exif_transpose(image) or image
+    if max(image.size) > max_side:
+        image.thumbnail((max_side, max_side), PILImage.Resampling.LANCZOS)
+    return image

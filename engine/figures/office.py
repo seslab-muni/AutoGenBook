@@ -54,16 +54,41 @@ def _crop(image: Any, shape: Any) -> Any:
     return image.crop(box)
 
 
+def _shape_type(shape: Any) -> Any:
+    """python-pptx raises for shapes it cannot classify (a `p:sp` without
+    geometry): those are simply not pictures."""
+    try:
+        return shape.shape_type
+    except (NotImplementedError, ValueError, KeyError, AttributeError):
+        return None
+
+
 def _walk_shapes(shapes: Any) -> list[Any]:
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 
     out: list[Any] = []
     for shape in shapes:
-        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+        if _shape_type(shape) == MSO_SHAPE_TYPE.GROUP:
             out.extend(_walk_shapes(shape.shapes))
         else:
             out.append(shape)
     return out
+
+
+MAX_UNPACKED_BYTES = 2 * 1024**3
+MAX_COMPRESSION_RATIO = 200
+
+
+def check_package(path: Path) -> None:
+    """Refuse Office files that would unpack to an absurd size (zip bombs)."""
+    import zipfile
+
+    with zipfile.ZipFile(path) as archive:
+        infos = archive.infolist()
+    unpacked = sum(i.file_size for i in infos)
+    packed = sum(i.compress_size for i in infos) or 1
+    if unpacked > MAX_UNPACKED_BYTES or unpacked / packed > MAX_COMPRESSION_RATIO:
+        raise ValueError(f"{path.name} unpacks to {unpacked:,} bytes; refusing it")
 
 
 def _shape_text(shape: Any) -> str:
@@ -75,6 +100,7 @@ def _shape_text(shape: Any) -> str:
 def mine_pptx(path: Path, *, on_picture: Callable[[OfficePicture], None], warn: Callable[[str], None]) -> int:
     from pptx import Presentation
 
+    check_package(path)
     presentation = Presentation(str(path))
     slide_w = float(presentation.slide_width or 9144000) / EMU_PER_POINT
     slide_h = float(presentation.slide_height or 6858000) / EMU_PER_POINT
@@ -138,10 +164,11 @@ def _caption_pictures(pictures: list[OfficePicture], captions: list[tuple[list[f
 def _is_picture(shape: Any) -> bool:
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-    if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+    kind = _shape_type(shape)
+    if kind == MSO_SHAPE_TYPE.PICTURE:
         return True
     # Picture placeholders filled with an image are placeholders, not pictures.
-    return shape.shape_type == MSO_SHAPE_TYPE.PLACEHOLDER and hasattr(shape, "image")
+    return kind == MSO_SHAPE_TYPE.PLACEHOLDER and hasattr(shape, "image")
 
 
 def _shape_box(shape: Any) -> list[float] | None:
@@ -165,6 +192,7 @@ def mine_docx(path: Path, *, on_picture: Callable[[OfficePicture], None], warn: 
     from docx import Document
     from docx.text.paragraph import Paragraph
 
+    check_package(path)
     document = Document(str(path))
     paragraphs = [Paragraph(el, document) for el in document.element.body.iterchildren() if el.tag.endswith("}p")]
     texts = [p.text.strip() for p in paragraphs]

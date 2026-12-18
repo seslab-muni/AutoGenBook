@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -84,6 +86,13 @@ class SourceFigures:
         )
 
 
+CANDIDATE_FACTOR = 3  # candidates mined at most, as a multiple of `max_figures`
+
+
+class _Enough(Exception):
+    """Raised from the candidate callback to stop mining a hostile or huge file."""
+
+
 @dataclass
 class _Candidate:
     locator: LocatorKind
@@ -113,30 +122,50 @@ def _cache_dir(options: MineOptions, sha: str) -> Path | None:
 
 
 def mine_source(path: Path, root: Path, out_dir: Path, options: MineOptions | None = None) -> SourceFigures:
-    """Mine `path` (a file under the KB `root`) into `out_dir`."""
+    """Mine `path` (a file under the KB `root`; outside it, ids are made from
+    the file name) into `out_dir`."""
     options = options or MineOptions()
+    if not path.is_relative_to(root):
+        root = path.parent
     sha = sha256_file(path)
     source_id = source_id_from_path(path, root)
-    rel_path = path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
+    rel_path = path.relative_to(root).as_posix()
     cache = _cache_dir(options, sha)
     if cache is not None and not options.force:
         cached = SourceFigures.load(cache)
         if cached is not None and cached.sha256 == sha:
-            result = _copy_to(cached, out_dir)
-            for record in result.figures:
-                record.rebind(source_id, rel_path)
-            result.source_id, result.rel_path, result.from_cache = source_id, rel_path, True
-            atomic_write_json(out_dir / MANIFEST, result.manifest())
-            return result
+            try:
+                result = _copy_to(cached, out_dir)
+            except OSError:
+                result = None  # an entry half written by another worker, or pruned: mine again
+            if result is not None:
+                for record in result.figures:
+                    record.rebind(source_id, rel_path)
+                result.source_id, result.rel_path, result.from_cache = source_id, rel_path, True
+                atomic_write_json(out_dir / MANIFEST, result.manifest())
+                return result
     result = _mine(path, sha, source_id, rel_path, out_dir, options)
     atomic_write_json(out_dir / MANIFEST, result.manifest())
     if cache is not None and cache.resolve() != out_dir.resolve():
-        try:
-            _copy_to(result, cache)
-            atomic_write_json(cache / MANIFEST, result.manifest())
-        except OSError:
-            pass  # a cache may only make mining faster, never fail it
+        _store_in_cache(result, cache)
     return result
+
+
+def _store_in_cache(result: SourceFigures, cache: Path) -> None:
+    """Write the entry next to its final place and rename it in, so a reader
+    never sees half an entry (the cache is shared by workers)."""
+    staging = cache.with_name(f".{cache.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
+    try:
+        _copy_to(result, staging)
+        atomic_write_json(staging / MANIFEST, result.manifest())
+        try:
+            os.replace(staging, cache)
+        except OSError:
+            pass  # another worker stored the same entry first
+    except OSError:
+        pass  # a cache may only make mining faster, never fail it
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def _copy_to(source: SourceFigures, target: Path) -> SourceFigures:
@@ -156,8 +185,11 @@ def _mine(path: Path, sha: str, source_id: str, rel_path: str, out_dir: Path, op
     result = SourceFigures(source_id=source_id, rel_path=rel_path, sha256=sha, figures=[], directory=out_dir)
     judged: list[Judged] = []
     counters: dict[str, int] = {}
+    budget = CANDIDATE_FACTOR * options.max_figures
 
     def keep(candidate: _Candidate) -> None:
+        if len(result.figures) >= budget:
+            raise _Enough
         loc = locator_key(candidate.locator, candidate.number)
         index = counters.get(loc, 0) + 1
         counters[loc] = index
@@ -184,12 +216,15 @@ def _mine(path: Path, sha: str, source_id: str, rel_path: str, out_dir: Path, op
     ext = path.suffix.lower()
     warn: Callable[[str], None] = result.warnings.append
     pages = 0
-    if ext in PDF_EXTS:
-        pages = _mine_pdf(path, options, keep)
-    elif ext in OFFICE_EXTS:
-        pages = _mine_office(path, options, keep, warn)
-    elif ext in IMAGE_EXTS:
-        _mine_image(path, keep)
+    try:
+        if ext in PDF_EXTS:
+            pages = _mine_pdf(path, options, keep)
+        elif ext in OFFICE_EXTS:
+            pages = _mine_office(path, options, keep, warn)
+        elif ext in IMAGE_EXTS:
+            _mine_image(path, keep)
+    except _Enough:
+        warn(f"stopped after {budget} figure candidates; the rest of the file was not mined")
     judge(judged, pages=pages if ext != ".docx" else 0)
     for record, verdict in zip(result.figures, judged):
         if verdict.reason:

@@ -193,11 +193,17 @@ def _label_components(grid: np.ndarray) -> tuple[np.ndarray, int]:
     return roots[labels], len(parent) - 1
 
 
+MAX_GRID_SIDE = 1500  # cells; larger pages get coarser cells so memory stays bounded
+
+
 def find_regions(graphics: list[Graphic], width: float, height: float, *, cell: float = 4.0, gap: float = 8.0) -> list[Region]:
     """Graphics grouped into regions: objects closer than `gap` points belong
-    to the same region; overlapping regions are merged."""
+    to the same region; overlapping regions are merged. The grid has at most
+    `MAX_GRID_SIDE` cells a side (cells and gap grow with the page)."""
     if not graphics:
         return []
+    scale = max(1.0, max(width, height) / (cell * MAX_GRID_SIDE))
+    cell, gap = cell * scale, gap * scale
     cols = max(1, int(np.ceil(width / cell)))
     rows = max(1, int(np.ceil(height / cell)))
     grid = np.zeros((rows, cols), dtype=bool)

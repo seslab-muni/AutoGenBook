@@ -25,6 +25,8 @@ from engine.util.pdfium import PDFIUM_LOCK
 
 DPI = 200
 MAX_OBJECTS_PER_PAGE = 50_000
+MAX_PAGE_SIDE = 14_400.0  # points: the largest page the PDF specification allows
+MAX_REGIONS_PER_PAGE = 300  # more separate drawings than this: outlined text or confetti, not figures
 _BAND = 0.06  # header/footer band as a share of the page height
 _CAPTION_GAP = 48.0  # points between a region and its caption line
 _CONTEXT_CHARS = 400
@@ -79,68 +81,77 @@ def _signature(graphic: Graphic) -> tuple[str, int, int, int, int]:
     return (graphic.kind, round(box.x0 / 3), round(box.top / 3), round(box.x1 / 3), round(box.bottom / 3))
 
 
-def _page_furniture(pdf: Any, count: int) -> set[tuple[str, int, int, int, int]]:
+def _page_furniture(pdf: Any, count: int) -> frozenset[tuple[str, int, int, int, int]]:
     """Graphics drawn at the same place on many pages: page design (header
     bars, logos, side strips, slide decorations), never a figure. A first,
     render-free pass over the document."""
     import pypdfium2.raw as pdfium_c
 
     if count < 3:
-        return set()
+        return frozenset()
     seen: Counter[tuple[str, int, int, int, int]] = Counter()
     for index in range(count):
         with PDFIUM_LOCK:
             page = pdf[index]
             try:
                 left, bottom, right, top = page.get_cropbox()
-                seen.update({_signature(g) for g in _graphics(page, pdfium_c, left, top, right - left, top - bottom)})
+                if max(right - left, top - bottom) <= MAX_PAGE_SIDE:
+                    seen.update({_signature(g) for g in _graphics(page, pdfium_c, left, top, right - left, top - bottom)})
             finally:
                 page.close()
     threshold = max(3, int(0.25 * count))
-    return {sig for sig, pages in seen.items() if pages >= threshold}
+    return frozenset(sig for sig, pages in seen.items() if pages >= threshold)
 
 
-def _mine_page(pdf: Any, index: int, options: PdfMineOptions, furniture: set[tuple[str, int, int, int, int]] = frozenset()) -> list[PdfFigure]:  # type: ignore[assignment]
+def _mine_page(pdf: Any, index: int, options: PdfMineOptions, furniture: frozenset[tuple[str, int, int, int, int]] = frozenset()) -> list[PdfFigure]:
+    """The figures of one page. pdfium is held only while it is called (the
+    objects and text are read, then each region is rendered); the layout
+    analysis in between runs without the lock, so text extraction in other
+    threads is not blocked by a busy page."""
     import pypdfium2.raw as pdfium_c
 
     with PDFIUM_LOCK:
         page = pdf[index]
-        try:
+    try:
+        with PDFIUM_LOCK:
             rotation = page.get_rotation()
             left, bottom, right, top = page.get_cropbox()
             width, height = right - left, top - bottom
+            if max(width, height) > MAX_PAGE_SIDE:
+                return []  # beyond the PDF specification's page size: a hostile or broken file
             graphics = [g for g in _graphics(page, pdfium_c, left, top, width, height) if _signature(g) not in furniture]
             if not graphics:
                 return []
             textpage = page.get_textpage()
             try:
-                lines = group_lines(_text_rects(textpage, left, top))
+                rects = _text_rects(textpage, left, top)
             finally:
                 textpage.close()
-            graphics = [g for g in graphics if g.kind == "image" or not (_inside_text(g.box, lines) or _is_panel(g.box, lines, width * height))]
-            regions = _figure_regions(graphics, lines, width, height, options)
-            if not regions:
-                return []
-            figures: list[PdfFigure] = []
-            if rotation:
-                page.set_rotation(0)  # render in the coordinates the boxes are in; turned back below
-            boxes = [r.box for r, _c, _cb in regions]
-            for i in reading_order(boxes, width):
-                region, caption, caption_box = regions[i]
-                frame = region.box.expand(4.0).clamp(width, height)
-                image = _render(page, frame, width, height, options)
-                if _graphics_ink(image, frame, lines) < 0.004:
-                    continue  # its objects are clipped away or invisible: only text shows there
+        lines = group_lines(rects)
+        graphics = [g for g in graphics if g.kind == "image" or not (_inside_text(g.box, lines) or _is_panel(g.box, lines, width * height))]
+        regions = _figure_regions(graphics, lines, width, height, options)
+        figures: list[PdfFigure] = []
+        boxes = [r.box for r, _c, _cb in regions]
+        for i in reading_order(boxes, width):
+            region, caption, caption_box = regions[i]
+            frame = region.box.expand(4.0).clamp(width, height)
+            with PDFIUM_LOCK:
                 if rotation:
-                    image = image.rotate(-rotation, expand=True)
-                figure = PdfFigure(
-                    page=index + 1, box=region.box, origin=region.origin, image=image, caption=caption, page_area=width * height,
-                )
-                figure.context = _context(lines, caption, caption_box)
-                figure.confidence = 0.9 if caption is not None else (0.6 if region.n_images else 0.45)
-                figures.append(figure)
-            return figures
-        finally:
+                    page.set_rotation(0)  # render in the coordinates the boxes are in; turned back below
+                image = _render(page, frame, width, height, options)
+            if _graphics_ink(image, frame, lines) < 0.004:
+                continue  # its objects are clipped away or invisible: only text shows there
+            if rotation:
+                image = image.rotate(-rotation, expand=True)
+            figure = PdfFigure(
+                page=index + 1, box=region.box, origin=region.origin, image=image, caption=caption, page_area=width * height,
+            )
+            figure.context = _context(lines, caption, caption_box)
+            figure.confidence = 0.9 if caption is not None else (0.6 if region.n_images else 0.45)
+            figures.append(figure)
+        return figures
+    finally:
+        with PDFIUM_LOCK:
             page.close()
 
 
@@ -287,6 +298,8 @@ def _figure_regions(
 ) -> list[tuple[Region, Caption | None, Box | None]]:
     captions = {i: c for i, line in enumerate(lines) if (c := parse_caption(line.text)) is not None}
     regions = find_regions(graphics, width, height)
+    if len(regions) > MAX_REGIONS_PER_PAGE:
+        return []
     running = paragraph_lines(lines) | set(captions)
     for region in regions:
         _absorb_labels(region, lines, running)

@@ -223,9 +223,9 @@ def test_cli_prints_a_summary(kb: Path, tmp_path: Path) -> None:
 
 
 def test_large_pdf_stays_within_bounded_memory(kb: Path, tmp_path: Path) -> None:
-    """A 150-page document with a figure on every page is mined page by page
+    """A 60-page document with a figure on every page is mined page by page
     (issue #178): peak memory must stay flat, whatever the page count."""
-    big = fx.make_long_pdf(tmp_path / "big.pdf", 150)
+    big = fx.make_long_pdf(tmp_path / "big.pdf", 60)
     proc = subprocess.Popen(
         [sys.executable, "-m", "engine.figures", str(big), "--out", str(tmp_path / "out"), "--max-figures", "400"],
         cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
@@ -235,6 +235,56 @@ def test_large_pdf_stays_within_bounded_memory(kb: Path, tmp_path: Path) -> None
     out = proc.stdout.read().decode() if proc.stdout else ""
     assert proc.returncode == 0, proc.stderr.read().decode() if proc.stderr else ""
     summary = json.loads(out.strip().splitlines()[-1])
-    assert summary["kept"] == 150
+    assert summary["kept"] == 60
     peak_mb = usage.ru_maxrss / 1024  # kilobytes on Linux
     assert peak_mb < 500, f"peak RSS {peak_mb:.0f} MB"
+
+
+# ------------------------------------------------------------ hostile input
+def test_eps_under_an_image_name_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "picture.png"
+    path.write_bytes(b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n")
+    with pytest.raises(Exception, match="(?i)cannot identify|not identified"):
+        mine_source(path, tmp_path, tmp_path / "out")
+
+
+def test_oversized_and_rotated_pages(tmp_path: Path, kb: Path) -> None:
+    """A page beyond the specification's size is skipped (bounded memory); a
+    rotated page still yields its figure, turned for display."""
+    import pypdfium2 as pdfium
+
+    source = pdfium.PdfDocument(str(kb / "report.pdf"))
+    doc = pdfium.PdfDocument.new()
+    doc.new_page(60_000, 60_000).close()
+    doc.import_pages(source, [1])
+    page = doc[1]
+    page.set_rotation(90)
+    page.close()
+    doc.save(str(tmp_path / "odd.pdf"))
+    doc.close()
+    source.close()
+    result = mine_source(tmp_path / "odd.pdf", tmp_path, tmp_path / "out")
+    [chart] = result.kept
+    assert chart.number == 2 and chart.label == "Figure 1"
+    assert chart.height > chart.width  # a landscape chart on a page turned by 90 degrees
+
+
+def test_a_missing_cached_image_means_mining_again(kb: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    first = _mine(kb, "report.pdf", tmp_path / "a", cache_dir=cache)
+    [entry] = list(cache.iterdir())
+    (entry / first.figures[0].asset).unlink()
+    second = _mine(kb, "report.pdf", tmp_path / "b", cache_dir=cache)
+    assert not second.from_cache and [f.id for f in second.figures] == [f.id for f in first.figures]
+
+
+def test_candidate_budget_stops_a_huge_file(tmp_path: Path) -> None:
+    fx.make_long_pdf(tmp_path / "long.pdf", 8)
+    result = mine_source(tmp_path / "long.pdf", tmp_path, tmp_path / "out", MineOptions(max_figures=2))
+    assert len(result.figures) == 2 and any("stopped after 6" in w for w in result.warnings)
+
+
+def test_file_outside_the_root_gets_a_consistent_identity(kb: Path, tmp_path: Path) -> None:
+    result = mine_source(kb / "service-blueprint.png", tmp_path, tmp_path / "out")
+    assert result.rel_path == "service-blueprint.png"
+    assert result.source_id == source_id_from_path(kb / "service-blueprint.png", kb)

@@ -7,6 +7,12 @@ citation does: `fig_<source_id>_<locator>_<j>`, with `j` counting the figures
 of that locator in reading order from 1. Locators: `page_N` (PDF), `slide_N`
 (PPTX), `figure_N` (the N-th picture of a DOCX, which has no pages) and
 `image` (an image file that is a source on its own).
+
+Ids are positions, stable for one file content and one `MINER_VERSION` (the
+miner is deterministic and its results are cached by content). A new miner
+version may number figures differently: whoever stores ids (section Markdown,
+the API) keeps `sha256`/`phash` next to them and remaps by those when a
+source is mined again.
 """
 
 from __future__ import annotations
@@ -60,7 +66,9 @@ class FigureRecord:
     sha256: str
     phash: str  # 64-bit difference hash, 16 hex digits
     origin: Origin
-    bbox: list[float] | None = None  # x0, top, x1, bottom in points from the page's top-left
+    # x0, top, x1, bottom in points from the top-left of the page as stored,
+    # i.e. before the page's /Rotate (the image itself is turned for display)
+    bbox: list[float] | None = None
     label: str = ""  # "Figure 3.2" as printed in the source
     caption: str = ""  # caption text as printed, label removed
     context: str = ""  # text around the figure that mentions it
