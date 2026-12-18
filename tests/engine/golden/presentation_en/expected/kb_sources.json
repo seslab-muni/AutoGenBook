@@ -531,5 +531,14 @@
    "loc": "chunk 7",
    "source_path": "<work>/kb/mechanical-computing/analytical_engine.md"
   }
+ },
+ "sources": {
+  "electronic_computing_stored_program_pdf_9dd3310c": {
+   "pages": 3,
+   "source_path": "<work>/kb/electronic-computing/stored_program.pdf"
+  },
+  "mechanical_computing_analytical_engine_md_9d57f337": {
+   "source_path": "<work>/kb/mechanical-computing/analytical_engine.md"
+  }
  }
 }
