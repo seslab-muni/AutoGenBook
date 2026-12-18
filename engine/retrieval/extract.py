@@ -10,9 +10,10 @@
 - DOCX (python-docx, heading styles, tables), PPTX (python-pptx, one section
   per slide), Markdown (headings, fenced code, tables, lists) and TXT.
 
-pdfium is not thread-safe, so every pdfium call holds the extractor's lock;
-the rest of the per-file work (pdfplumber, DOCX/PPTX/MD parsing) runs in
-parallel in the KB builder's thread pool.
+pdfium is not thread-safe, so every pdfium call holds the process-wide
+`PDFIUM_LOCK` (figure mining takes it too); the rest of the per-file work
+(pdfplumber, DOCX/PPTX/MD parsing) runs in parallel in the KB builder's
+thread pool.
 
 Cache: `AUTOGENBOOK_KB_EXTRACT_CACHE_DIR` (the directory the old engine
 already uses, shared across runs and projects), keyed by file content hash +
@@ -34,6 +35,7 @@ from typing import Any, Callable
 
 from engine.retrieval.types import Block, ExtractedDoc
 from engine.util.fs import atomic_write_text, sha256_file
+from engine.util.pdfium import PDFIUM_LOCK
 
 SUPPORTED_EXTS = {".pdf", ".docx", ".pptx", ".md", ".txt"}
 EXTRACTOR_VERSION = "engine-v1"
