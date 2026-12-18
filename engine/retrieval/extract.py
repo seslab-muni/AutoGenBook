@@ -119,11 +119,38 @@ class Extractor:
         return doc
 
     # ------------------------------------------------------------------- PDF
+    def pdf_lines(self, path: Path) -> list[list[PdfLine]]:
+        """The PDF's text lines per page with font size and left offset,
+        running headers/footers dropped; no tables, no OCR. The layout view
+        the outline importer (`engine.outline.parse`) reads headings and
+        indentation from."""
+        import pypdfium2 as pdfium
+        import pypdfium2.raw as pdfium_c
+
+        pages: list[list[PdfLine]] = []
+        with self.pdfium_lock:
+            pdf = pdfium.PdfDocument(str(path))
+            try:
+                for index in range(len(pdf)):
+                    page = pdf[index]
+                    _width, height = page.get_size()
+                    textpage = page.get_textpage()
+                    lines = _pdf_lines(textpage, pdfium_c, height)
+                    for line in lines:
+                        line.page = index
+                    pages.append(lines)
+                    textpage.close()
+                    page.close()
+            finally:
+                pdf.close()
+        _drop_running_lines(pages)
+        return pages
+
     def _pdf(self, path: Path, warnings: list[str]) -> list[Block]:
         import pypdfium2 as pdfium
         import pypdfium2.raw as pdfium_c
 
-        pages: list[list[_Line]] = []
+        pages: list[list[PdfLine]] = []
         table_candidates: list[int] = []
         page_sizes: list[tuple[float, float]] = []
         ocr_pages: list[int] = []
@@ -149,7 +176,7 @@ class Extractor:
         for index, image in ocr_images.items():
             text = _ocr(image, self.options.ocr_lang, warnings)
             if text:
-                pages[index] = [_Line(text=t, top=float(n), bottom=float(n) + 1, size=10.0, left=0.0) for n, t in enumerate(text.splitlines()) if t.strip()]
+                pages[index] = [PdfLine(text=t, top=float(n), bottom=float(n) + 1, size=10.0, left=0.0) for n, t in enumerate(text.splitlines()) if t.strip()]
         tables = _pdf_tables(path, table_candidates, warnings) if table_candidates else {}
         _drop_running_lines(pages)
         return _pdf_blocks(pages, tables, page_sizes)
@@ -157,7 +184,7 @@ class Extractor:
 
 # --------------------------------------------------------------------- PDF
 @dataclass
-class _Line:
+class PdfLine:
     text: str
     top: float  # distance from the page top
     bottom: float
@@ -170,7 +197,7 @@ class _Line:
         return max(0.1, self.bottom - self.top)
 
 
-def _pdf_lines(textpage: Any, pdfium_c: Any, page_height: float) -> list[_Line]:
+def _pdf_lines(textpage: Any, pdfium_c: Any, page_height: float) -> list[PdfLine]:
     rects: list[tuple[float, float, float, float, str, float]] = []
     for i in range(textpage.count_rects()):
         left, bottom, right, top = textpage.get_rect(i)
@@ -181,7 +208,7 @@ def _pdf_lines(textpage: Any, pdfium_c: Any, page_height: float) -> list[_Line]:
         size = float(pdfium_c.FPDFText_GetFontSize(textpage.raw, index)) if index is not None and index >= 0 else 0.0
         text = text.replace("\r", "").replace("\n", " ").replace("\x02", _SOFT_HYPHEN).replace("\u00ad", _SOFT_HYPHEN)
         rects.append((left, page_height - top, right, page_height - bottom, text, size or (top - bottom)))
-    lines: list[_Line] = []
+    lines: list[PdfLine] = []
     for left, top, right, bottom, text, size in rects:
         middle = (top + bottom) / 2
         if lines:
@@ -191,7 +218,7 @@ def _pdf_lines(textpage: Any, pdfium_c: Any, page_height: float) -> list[_Line]:
                 last.size = max(last.size, size)
                 last.bottom = max(last.bottom, bottom)
                 continue
-        lines.append(_Line(text=text.strip(), top=top, bottom=bottom, size=size, left=left))
+        lines.append(PdfLine(text=text.strip(), top=top, bottom=bottom, size=size, left=left))
     return lines
 
 
@@ -272,7 +299,7 @@ def _running_key(text: str) -> str:
     return re.sub(r"\d+", "#", re.sub(r"\s+", " ", text)).strip().casefold()
 
 
-def _drop_running_lines(pages: list[list[_Line]], window: int = 2, min_pages: int = 3, y_tolerance: float = 6.0) -> None:
+def _drop_running_lines(pages: list[list[PdfLine]], window: int = 2, min_pages: int = 3, y_tolerance: float = 6.0) -> None:
     """Remove running headers/footers: lines within the first/last `window`
     lines of a page whose digit-normalised text recurs at (about) the same
     vertical position on >= `min_pages` pages, and bare page numbers."""
@@ -297,7 +324,7 @@ def _drop_running_lines(pages: list[list[_Line]], window: int = 2, min_pages: in
         if len(best) >= min_pages:
             running[key] = (best[0] - y_tolerance, best[-1] + y_tolerance)
     for p, lines in enumerate(pages):
-        keep: list[_Line] = []
+        keep: list[PdfLine] = []
         for i, line in enumerate(lines):
             at_edge = i < window or i >= len(lines) - window
             key = _running_key(line.text)
@@ -328,7 +355,7 @@ def dehyphenate_join(lines: list[str]) -> str:
     return text.replace(_SOFT_HYPHEN, "")
 
 
-def _pdf_blocks(pages: list[list[_Line]], tables: dict[int, list[tuple[float, float, str]]], sizes: list[tuple[float, float]]) -> list[Block]:
+def _pdf_blocks(pages: list[list[PdfLine]], tables: dict[int, list[tuple[float, float, str]]], sizes: list[tuple[float, float]]) -> list[Block]:
     all_sizes = [round(l.size, 1) for lines in pages for l in lines if l.size > 0]
     body = statistics.median(all_sizes) if all_sizes else 10.0
     heading_sizes = sorted({s for s in all_sizes if s >= body * 1.15}, reverse=True)
@@ -348,7 +375,7 @@ def _pdf_blocks(pages: list[list[_Line]], tables: dict[int, list[tuple[float, fl
         items.sort(key=lambda it: it[0])
         gaps = [b.top - a.bottom for a, b in zip(lines, lines[1:]) if b.top > a.bottom]
         typical_gap = statistics.median(gaps) if gaps else 2.0
-        current: list[_Line] = []
+        current: list[PdfLine] = []
 
         def flush() -> None:
             if current:
@@ -362,7 +389,7 @@ def _pdf_blocks(pages: list[list[_Line]], tables: dict[int, list[tuple[float, fl
                 flush()
                 blocks.append(Block("table", value, page=page_no))
                 continue
-            line: _Line = value
+            line: PdfLine = value
             size = round(line.size, 1)
             is_heading = size in level_of and len(line.text) <= 150 and not line.text.rstrip().endswith((".", ",", ";"))
             if is_heading:

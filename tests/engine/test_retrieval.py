@@ -19,7 +19,7 @@ from engine.llm.usage import UsageLedger
 from engine.retrieval.chunking import chunk_document, count_tokens, split_sentences
 from engine.retrieval.context import best_window, expand_excerpt, format_context, sanitize
 from engine.retrieval.dense import VectorCache, prefixes_for
-from engine.retrieval.extract import ExtractOptions, Extractor, _drop_running_lines, _Line, dehyphenate_join, parse_markdown
+from engine.retrieval.extract import ExtractOptions, Extractor, _drop_running_lines, PdfLine, dehyphenate_join, parse_markdown
 from engine.retrieval.fusion import diversify, rrf
 from engine.retrieval.ids import make_cite_key, make_rid, page_key, source_id_from_path
 from engine.retrieval.kb import KnowledgeBase
@@ -95,8 +95,8 @@ def test_pdf_locs_restart_per_page() -> None:
 
 def test_running_headers_and_hyphenation() -> None:
     pages = [
-        [_Line("Journal of Tests, Vol. 3", 0, 10, 9, 50), _Line(f"Body {'abcd'[p - 1]} text.", 20, 30, 11, 50),
-         _Line("Journal of Tests, Vol. 3", 400, 410, 9, 50), _Line(f"Page {p}", 800, 810, 9, 290)]
+        [PdfLine("Journal of Tests, Vol. 3", 0, 10, 9, 50), PdfLine(f"Body {'abcd'[p - 1]} text.", 20, 30, 11, 50),
+         PdfLine("Journal of Tests, Vol. 3", 400, 410, 9, 50), PdfLine(f"Page {p}", 800, 810, 9, 290)]
         for p in range(1, 5)
     ]
     _drop_running_lines(pages)
