@@ -78,13 +78,13 @@ def test_source_marker_round_trips() -> None:
 
 def test_source_marker_is_a_known_citation(tmp_path: Path) -> None:
     index = _index()
-    marker = source_marker(PDF, page=99)[1:-1]
+    marker = source_marker(PDF, page=5)[1:-1]
     unknown_source = source_marker(source_id_from_path(Path("elsewhere.pdf")), page=1)[1:-1]
     unknown_chunk = f"kb_{PDF}_page_3_9"  # a chunk key the KB does not have stays unknown
     assert index.known(marker) and index.known(f"kb_{NOTES}")
     assert not index.known(unknown_source) and not index.known(unknown_chunk)
     ref = index.lookup(marker)
-    assert ref is not None and ref.file_name == "report.pdf" and ref.loc == "page 99" and ref.source_id == PDF
+    assert ref is not None and ref.file_name == "report.pdf" and ref.loc == "page 5" and ref.source_id == PDF
 
     body = f"Figure credit [{marker}], invented [{unknown_chunk}], other source [{unknown_source}]."
     assert invalid_citations(body, index) == [unknown_chunk, unknown_source]
@@ -132,3 +132,60 @@ def test_without_a_language_the_numbering_has_no_locators() -> None:
     index = _index()
     numbering = Numbering(index, document_group(index))
     assert resolve_numeric(f"A [kb_{PDF}_page_3_1] [kb_{PDF}_page_5].", numbering, "1") == "A [1]."
+
+
+def test_a_source_marker_must_name_a_page_or_slide_the_source_has() -> None:
+    """`kb_sources.json:sources` gives the page/slide count; without it (an older
+    file) the highest page or slide the chunks reach is the limit."""
+    index = _index()
+    assert index.known(f"kb_{PDF}_page_12") and not index.known(f"kb_{PDF}_page_13")
+    assert not index.known(f"kb_{PDF}_page_0") and not index.known(f"kb_{PDF}_slide_1")
+    assert index.known(f"kb_{DECK}_slide_4") and not index.known(f"kb_{DECK}_page_4")
+    assert not index.known(f"kb_{NOTES}_page_1") and index.known(f"kb_{NOTES}")
+
+    scanned = source_id_from_path(Path("5c5c/scan.pdf"))
+    index = CitationIndex.from_kb_sources({
+        "chunks": [_chunk(PDF, "3f0c/report.pdf", "page 3", 1, "page 3, chunk 1")],
+        "sources": {
+            PDF: {"source_path": "/w/kb/3f0c/report.pdf", "pages": 40},
+            scanned: {"source_path": "/w/kb/5c5c/scan.pdf", "pages": 2},
+        },
+    })
+    assert index.known(f"kb_{PDF}_page_40") and not index.known(f"kb_{PDF}_page_41")
+    # A file without chunks (a scanned PDF) is still a source the engine knows.
+    assert index.known(f"kb_{scanned}") and index.known(f"kb_{scanned}_page_2")
+    assert not index.known(f"kb_{scanned}_page_3")
+    assert index.lookup(f"kb_{scanned}").file_name == "scan.pdf"
+
+
+def test_bib_entry_of_a_source_first_cited_whole_still_lists_its_pages(tmp_path: Path) -> None:
+    index = _index()
+    numbering = Numbering(index, document_group(index))
+    resolve_numeric(f"[kb_{PDF}] then [kb_{PDF}_page_3_1] [kb_{PDF}_page_7_1].", numbering, "1", language="en")
+    bib = write_bib(tmp_path / "refs.bib", numbering).read_text(encoding="utf-8")
+    assert f"@misc{{kb_{PDF}," in bib and "title = {report.pdf}" in bib and "note = {pp. 3, 7}" in bib
+
+
+def test_kb_sources_json_lists_every_file_with_its_page_count(tmp_path: Path) -> None:
+    import pypdfium2 as pdfium
+
+    from engine.retrieval.extract import ExtractOptions
+    from engine.retrieval.kb import KnowledgeBase
+
+    kb_dir = tmp_path / "kb"
+    (kb_dir / "a").mkdir(parents=True)
+    (kb_dir / "b").mkdir()
+    (kb_dir / "a" / "notes.md").write_text("# Notes\n\nSome text about value co-creation.\n", encoding="utf-8")
+    pdf = pdfium.PdfDocument.new()
+    for _ in range(3):
+        pdf.new_page(200, 200)  # blank pages: no text, so no chunks
+    pdf.save(str(kb_dir / "b" / "scan.pdf"))
+    pdf.close()
+    kb = KnowledgeBase.build(kb_dir, cache_dir=None, extract_options=ExtractOptions(cache_dir=tmp_path / "cache"))
+    sources = kb.kb_sources_json()["sources"]
+    scan = source_id_from_path(Path("b/scan.pdf"))
+    notes = source_id_from_path(Path("a/notes.md"))
+    assert sources[scan]["pages"] == 3 and "pages" not in sources[notes]
+    assert not any(chunk.source_id == scan for chunk in kb.chunks)
+    index = CitationIndex.from_kb_sources(kb.kb_sources_json())
+    assert index.known(f"kb_{scan}_page_3") and index.known(f"kb_{notes}")

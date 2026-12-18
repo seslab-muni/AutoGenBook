@@ -101,6 +101,17 @@ def parse_kb_key(key: str) -> KbKey | None:
     )
 
 
+def kb_source_of(token: str) -> str | None:
+    """The KB `source_id` a citation token names: a `kb_` key or a KB RID
+    (`RID:kb:<source_id>:<loc>:<j>`); None for anything else."""
+    token = token.strip()
+    if token.startswith("RID:kb:"):
+        parts = token.split(":")
+        return parts[2] if len(parts) >= 5 and parts[2] else None
+    parsed = parse_kb_key(token)
+    return parsed.source_id if parsed is not None else None
+
+
 def source_marker(source_id: str, page: int | None = None, slide: int | None = None) -> str:
     """The citation marker for a source itself, optionally at a page or slide:
     `[kb_<source_id>]`, `[kb_<source_id>_page_<n>]`, `[kb_<source_id>_slide_<n>]`.
@@ -110,7 +121,8 @@ def source_marker(source_id: str, page: int | None = None, slide: int | None = N
     marker into section Markdown and nothing else. It is a first-class
     citation everywhere - `CitationIndex.known()` accepts it when `source_id`
     is a KB source, the audit does not flag it, `invalid_citations` /
-    `strip_citations` keep it, book numbering gives it its source's number
+    `strip_citations` keep it (a page or slide must exist in the source:
+    `kb_sources.json:sources` records each file's page/slide count), book numbering gives it its source's number
     (with the page as the in-text locator, `[2, p. 5]`), and the bibliography
     lists the page under that source. The API imports it like any other key.
     """

@@ -74,7 +74,7 @@ def write_bib(path: Path, numbering: Numbering) -> Path:
     """`refs.bib` of the numbered references; an entry that groups several
     keys of one source lists the pages they cite instead of one passage."""
     entries = [
-        entry(key, ref, format_locators(group_locators(numbering, key)) if ref is not None and key != ref.key else None)
+        entry(key, ref, format_locators(group_locators(numbering, key)) if ref is not None and numbering.members.get(key, [key]) != [key] else None)
         for _n, key, ref in numbering.ordered()
     ]
     path.write_text("\n\n".join(entries) + ("\n" if entries else ""), encoding="utf-8")

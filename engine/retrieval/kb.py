@@ -31,9 +31,9 @@ import numpy as np
 from engine.retrieval.chunking import chunk_document
 from engine.retrieval.context import expand_excerpt
 from engine.retrieval.dense import DenseIndex, EmbeddingBackend, VectorCache, embed_documents
-from engine.retrieval.extract import EXTRACTOR_VERSION, ExtractOptions, Extractor, extract_all, list_kb_files
+from engine.retrieval.extract import EXTRACTOR_VERSION, ExtractOptions, Extractor, extract_all, list_kb_files, locator_extent
 from engine.retrieval.fusion import diversify, rrf
-from engine.retrieval.ids import page_key
+from engine.retrieval.ids import page_key, source_id_from_path
 from engine.retrieval.lexical import LexicalIndex, detect_lang
 from engine.retrieval.rerank import Reranker, RerankUnavailable
 from engine.retrieval.scope import make_source_filter
@@ -198,7 +198,24 @@ class KnowledgeBase:
             page_keys.setdefault(page_key(chunk.source_path, chunk.loc), []).append(
                 {k: entry[k] for k in ("source_path", "loc", "rid", "cite_key", "excerpt")}
             )
-        return {"cite_keys": cite_keys, "rids": rids, "page_keys": page_keys, "chunks": chunks}
+        return {"cite_keys": cite_keys, "rids": rids, "page_keys": page_keys, "chunks": chunks, "sources": self.sources_json()}
+
+    def sources_json(self) -> dict[str, dict[str, Any]]:
+        """`kb_sources.json:sources`: every KB file by `source_id`, also one that
+        yielded no chunks (a scanned PDF), with how many pages or slides it has, so a
+        source-level marker (`ids.source_marker`) resolves for it and its locator
+        can be checked."""
+        sources: dict[str, dict[str, Any]] = {}
+        files = list_kb_files(self.root) if self.root.is_dir() else []
+        for path in files:
+            entry: dict[str, Any] = {"source_path": str(path)}
+            extent = locator_extent(path)
+            if extent is not None:
+                entry[f"{extent[0]}s"] = extent[1]
+            sources[source_id_from_path(path, self.root)] = entry
+        for chunk in self.chunks:  # a file gone from disk since the index was built
+            sources.setdefault(chunk.source_id, {"source_path": chunk.source_path})
+        return sources
 
     def mask_for(self, kb_sources: Sequence[str] | None) -> np.ndarray | None:
         if kb_sources is None:

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from engine.retrieval.ids import parse_kb_key
+from engine.retrieval.ids import kb_source_of, parse_kb_key
 
 KEY_CHARS = r"A-Za-z0-9_.:\-"
 _BRACKET_RE = re.compile(
@@ -56,14 +56,8 @@ class Reference:
 
 
 def _kb_source_id(key: str, rid: str) -> str:
-    """The KB source of a passage: from its RID (`RID:kb:<source_id>:<loc>:<j>`),
-    else from its `kb_` key."""
-    if rid.startswith("RID:kb:"):
-        parts = rid.split(":")
-        if len(parts) >= 5:
-            return parts[2]
-    parsed = parse_kb_key(key)
-    return parsed.source_id if parsed is not None else ""
+    """The KB source of a passage: from its RID, else from its `kb_` key."""
+    return kb_source_of(rid) or kb_source_of(key) or ""
 
 
 class CitationIndex:
@@ -71,6 +65,9 @@ class CitationIndex:
         self.by_key: dict[str, Reference] = {}
         self.rid_to_key: dict[str, str] = {}
         self.sources: dict[str, str] = {}  # KB source_id -> source_path
+        # KB source_id -> {"page" | "slide": how many}; from `kb_sources.json:sources`,
+        # else the highest page/slide its chunks reach.
+        self.extents: dict[str, dict[str, int]] = {}
         self._source_refs: dict[str, Reference] = {}
 
     def add(self, ref: Reference) -> None:
@@ -82,11 +79,21 @@ class CitationIndex:
         if ref.kind == "kb" and ref.source_id and ref.source_path:
             self.sources.setdefault(ref.source_id, ref.source_path)
 
+    def add_source(self, source_id: str, source_path: str, extent: dict[str, int] | None = None) -> None:
+        """A KB file, cited or not, with its page/slide count when it has one."""
+        self.sources[source_id] = source_path
+        if extent:
+            self.extents[source_id] = dict(extent)
+
     @classmethod
     def from_kb_sources(cls, data: dict[str, Any] | None) -> "CitationIndex":
         index = cls()
         if not data:
             return index
+        for source_id, entry in (data.get("sources") or {}).items():
+            extent = {kind: int(entry[f"{kind}s"]) for kind in ("page", "slide") if isinstance(entry.get(f"{kind}s"), int)}
+            index.add_source(str(source_id), str(entry.get("source_path") or ""), extent)
+        recorded = set(index.extents)
         for chunk in data.get("chunks") or []:
             key = str(chunk.get("cite_key") or "")
             if not key:
@@ -98,6 +105,11 @@ class CitationIndex:
                     rid=str(chunk.get("rid") or ""),
                 )
             )
+        for ref in list(index.by_key.values()):
+            loc = locator_of(ref)
+            if loc is not None and ref.source_id and ref.source_id not in recorded:
+                kinds = index.extents.setdefault(ref.source_id, {})
+                kinds[loc[0]] = max(kinds.get(loc[0], 0), loc[1])
         for key, entry in (data.get("cite_keys") or {}).items():
             if key in index.by_key:
                 continue
@@ -156,6 +168,8 @@ class CitationIndex:
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.source_id not in self.sources:
             return None
+        if parsed.kind in ("page", "slide") and not 1 <= (parsed.number or 0) <= self.extents.get(parsed.source_id, {}).get(parsed.kind, 0):
+            return None  # a page or slide the source does not have
         ref = Reference(key=key, kind="kb", source_path=self.sources[parsed.source_id], loc=parsed.loc,
                         source_id=parsed.source_id)
         self._source_refs[key] = ref
