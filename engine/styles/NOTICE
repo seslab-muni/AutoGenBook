@@ -1,0 +1,13 @@
+Citation styles (*.csl) in this directory are copied unmodified from the official
+Citation Style Language styles repository:
+
+  https://github.com/citation-style-language/styles
+  commit 855ace539d46c21c0c52e49c3f895fc8c783bd9c
+
+Each style is licensed under the Creative Commons Attribution-ShareAlike 3.0
+Unported licence (https://creativecommons.org/licenses/by-sa/3.0/); the authors,
+contributors and rights statement of every style are kept inside its file.
+
+To add a style, copy an independent style (no <link rel="independent-parent">)
+from that repository into this directory unchanged and update the commit above.
+Its file name without `.csl` becomes the style id (`--citation-style <id>`).
