@@ -122,6 +122,8 @@ class ProjectRecord(Base):
     outline_version: Mapped[int] = mapped_column(
         sa.Integer, nullable=False, default=0, server_default="0"
     )
+    # Issue #185: output language (ISO 639-1); NULL = detected by the engine.
+    language: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

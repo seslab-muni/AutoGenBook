@@ -40,4 +40,6 @@ class BookStructure(BaseModel):
     additional_requirements: str
     max_depth: int
     max_output_pages: float
+    # Issue #185: the project's output language, when it has one.
+    language: str | None = None
     childs: list[BookStructureNode] = Field(default_factory=list)

@@ -259,7 +259,8 @@ async def test_get_spec_json_returns_structure_matching_golden_shape(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/json")
     body = response.json()
-    assert set(body.keys()) == set(golden.keys())
+    # `language` (issue #185) is optional in the CLI's shape; the golden predates it.
+    assert set(body.keys()) - {"language"} == set(golden.keys())
     assert body["childs"][0]["title"] == "Chapter One"
     assert body["childs"][0]["structure_locked"] is True
 

@@ -31,6 +31,9 @@ from engine.outline import SUPPORTED_EXTS, DraftNode, ExistingNode, MergedNode, 
 class OutlineDraft:
     nodes: list[MergedNode]
     warnings: list[str]
+    # The outline version the draft was diffed against: `If-Match` for the
+    # `PUT /outline` that applies it.
+    version: int
 
 
 class OutlineImportService:
@@ -51,7 +54,10 @@ class OutlineImportService:
             result = await self._parse_upload(file_id, levels)
         else:
             result = await run_in_threadpool(parse_text, text or "", levels)
-        return OutlineDraft(nodes=await self.diff(project_id, result), warnings=list(result.warnings))
+        version = (await self._outline.project(project_id)).outline_version
+        return OutlineDraft(
+            nodes=await self.diff(project_id, result), warnings=list(result.warnings), version=version
+        )
 
     async def diff(self, project_id: uuid.UUID, result: ParseResult) -> list[MergedNode]:
         """`result`'s nodes merged over the current outline."""

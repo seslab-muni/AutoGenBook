@@ -93,6 +93,10 @@ class SpecRenderer:
             lines.append(
                 f"Additional requirements: {project.additional_requirements.strip()}"
             )
+        if project.language:
+            # Issue #185: the engine writes in this language instead of guessing it
+            # from the spec text (a Czech book planned from an English topic).
+            lines.append(f"Language: {project.language}")
         return "\n".join(lines)
 
     @staticmethod
@@ -143,6 +147,7 @@ class StructureBuilder:
             "additional_requirements": (project.additional_requirements or "").strip(),
             "max_depth": project.max_outline_levels,
             "max_output_pages": 1.5,
+            **({"language": project.language} if project.language else {}),
             "childs": [
                 StructureBuilder._build_node(tree, lock_nodes, include_locked_content)
                 for tree in outline_tree

@@ -3,6 +3,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import ConfigDict, Field
 
 from api.domain.models import OutputFormat, TargetAudience
@@ -11,11 +13,20 @@ from api.presentation.schemas.outline import OutlineNodeTree, OutlineTreeReplace
 from api.presentation.schemas.sources import Source, SourceCreate
 
 
+# Issue #185: the languages the engine writes in (`engine.spec.language.
+# LANGUAGE_NAMES`; `tests/api/test_project_language.py` keeps the two equal).
+LanguageCode = Literal["cs", "sk", "en", "de", "pl", "fr", "es", "it", "pt", "nl", "hu", "uk"]
+
+
 class ProjectCreate(BaseSchema):
     title: NonBlankStr
-    subtitle: str
-    authors: list[NonBlankStr]
+    # Issue #185: only `title` and `topic` are needed. Without `authors` the
+    # creator's display name is used; without `language` the creator's last
+    # project's, else the language `title`/`topic` are written in.
+    subtitle: str = ""
+    authors: list[NonBlankStr] = Field(default_factory=list)
     topic: NonBlankStr
+    language: LanguageCode | None = None
     target_audience: TargetAudience = TargetAudience.GRADUATE
     total_pages_budget: int = Field(default=350, ge=5, le=2000)
     equation_frequency_level: int = Field(default=4, ge=1, le=5)
@@ -55,6 +66,7 @@ class ProjectUpdate(BaseSchema):
     max_outline_levels: int | None = Field(default=None, ge=1, le=5)
     additional_requirements: str | None = None
     llm_model: NonBlankStr | None = None
+    language: LanguageCode | None = None
 
 
 class Project(BaseSchema):
@@ -74,6 +86,8 @@ class Project(BaseSchema):
     max_outline_levels: int
     additional_requirements: str | None = None
     llm_model: str
+    # Null only for a project from before issue #185 (the engine detects it).
+    language: LanguageCode | None = None
     sources: list[Source] = Field(default_factory=list)
     outline: list[OutlineNodeTree] = Field(default_factory=list)
     last_run_id: uuid.UUID | None = None

@@ -44,7 +44,8 @@ async def test_parse_text_previews_an_all_added_draft_and_writes_nothing(authed_
     ]
     assert draft["nodes"][0]["summary"] == "What widgets are."
     assert draft["warnings"] == []
-    assert (await _outline(authed_client, project_id))[0] == []
+    items, etag = await _outline(authed_client, project_id)
+    assert items == [] and response.headers["ETag"] == etag
 
 
 async def test_parse_diffs_against_the_current_outline(authed_client: AsyncClient) -> None:

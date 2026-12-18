@@ -31,6 +31,7 @@ _ALL_MUTABLE_FIELDS = (
     "additional_requirements",
     "llm_model",
     "last_run_id",
+    "language",
 )
 
 
@@ -62,6 +63,7 @@ def _to_domain(record: ProjectRecord, owner_name: str | None = None) -> Project:
         updated_at=_as_aware_utc(record.updated_at),
         owner_name=owner_name,
         outline_version=record.outline_version or 0,
+        language=record.language,
     )
 
 
@@ -137,6 +139,22 @@ class SqlAlchemyProjectRepository:
         ]
         return rows, total or 0
 
+    async def latest_language(self, owner_id: uuid.UUID) -> str | None:
+        """The language of `owner_id`'s most recently created live project
+        that has one - what a new project of theirs defaults to."""
+        return (
+            await self._session.execute(
+                select(ProjectRecord.language)
+                .where(
+                    ProjectRecord.owner_id == owner_id,
+                    ProjectRecord.language.is_not(None),
+                    ProjectRecord.deleted_at.is_(None),
+                )
+                .order_by(ProjectRecord.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
     async def add(self, project: Project) -> Project:
         record = ProjectRecord(
             id=project.id,
@@ -155,6 +173,7 @@ class SqlAlchemyProjectRepository:
             additional_requirements=project.additional_requirements,
             llm_model=project.llm_model,
             last_run_id=project.last_run_id,
+            language=project.language,
             created_at=project.created_at,
             updated_at=project.updated_at,
         )

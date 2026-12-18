@@ -9,6 +9,7 @@ from api.core.settings import Settings, default_llm_model
 from api.domain.models import OutputFormat, Project, ProjectSummary, TargetAudience
 from api.domain.outline import max_depth
 from api.domain.ports import OutlineRepository, ProjectRepository, RunRepository
+from engine.spec.language import detect_language
 
 
 class ProjectService:
@@ -41,8 +42,19 @@ class ProjectService:
         max_outline_levels: int,
         additional_requirements: str | None,
         llm_model: str | None = None,
+        language: str | None = None,
+        owner_name: str | None = None,
     ) -> Project:
         now = datetime.now(timezone.utc)
+        # Issue #185: a project always gets a language - the owner's last one
+        # (most books here are Czech from English sources, so the topic's own
+        # language is the weaker hint), else the one the title and topic are in.
+        if language is None:
+            language = (await self._repository.latest_language(owner_id) if owner_id else None) or (
+                detect_language(f"{title}\n{topic}")
+            )
+        if not authors and owner_name:
+            authors = [owner_name]
         # Issue #128: a project always has a concrete `llm_model` - if the caller
         # (`ProjectCreate.llmModel`) didn't supply one, it's initialized from the deployment's
         # `AUTOGENBOOK_LLM_MODEL` (or the hardcoded fallback) *once*, here. From then on this
@@ -65,6 +77,7 @@ class ProjectService:
             additional_requirements=additional_requirements,
             llm_model=resolved_llm_model,
             last_run_id=None,
+            language=language,
             created_at=now,
             updated_at=now,
         )
@@ -182,6 +195,7 @@ class ProjectService:
             # The original's model, not the deployment default (issue #128) - a duplicate is a
             # copy of everything about the source project, `llm_model` included.
             llm_model=source.llm_model,
+            language=source.language,
             last_run_id=None,
             created_at=now,
             updated_at=now,

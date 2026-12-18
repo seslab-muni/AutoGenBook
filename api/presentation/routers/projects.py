@@ -76,6 +76,7 @@ async def _to_schema(
         max_outline_levels=project.max_outline_levels,
         additional_requirements=project.additional_requirements,
         llm_model=project.llm_model,
+        language=project.language,  # type: ignore[arg-type]
         sources=[source_to_schema(source, file) for source, file in rows],
         outline=outline,
         last_run_id=project.last_run_id,
@@ -123,7 +124,7 @@ async def create_project(
     outline_service: OutlineService = Depends(get_outline_service),
 ) -> Project:
     payload = body.model_dump(exclude={"sources", "outline"})
-    project = await service.create(owner_id=user.id, **payload)
+    project = await service.create(owner_id=user.id, owner_name=user.display_name, **payload)
     outline: list[OutlineNodeTree] = []
     try:
         # Best-effort atomicity: if a source fails validation (unknown file,

@@ -187,11 +187,14 @@ async def create_outline_node(
 async def parse_outline(
     project_id: uuid.UUID,
     body: OutlineParseRequest,
+    response: Response,
     service: OutlineImportService = Depends(get_outline_import_service),
 ) -> OutlineDraft:
     """Preview pasted text or an uploaded file as an outline draft diffed
     against the current outline (issue #185). Writes nothing."""
     draft = await service.preview(project_id, text=body.text, file_id=body.file_id)
+    # The version the draft was diffed against: `If-Match` when applying it.
+    response.headers["ETag"] = _etag(draft.version)
     return OutlineDraft(
         nodes=[draft_to_schema(node) for node in draft.nodes],
         warnings=draft.warnings,  # type: ignore[arg-type]

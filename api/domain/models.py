@@ -58,6 +58,10 @@ class Project:
     # Issue #185: the outline's structural version (its ETag), read-only here -
     # only `SqlAlchemyOutlineRepository` ever writes it.
     outline_version: int = 0
+    # Issue #185: the book's output language (ISO 639-1, one of
+    # `engine.spec.language.LANGUAGE_NAMES`); None (projects from before it)
+    # leaves the engine to detect it from the spec text.
+    language: str | None = None
 
 
 @dataclass
