@@ -80,6 +80,26 @@ class Settings(BaseSettings):
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")
     worker_stale_s: int = Field(default=300, alias="WORKER_STALE_S")
     runs_retention_days: int = Field(default=30, alias="RUNS_RETENTION_DAYS")
+
+    # Issue #175: upload-time source jobs (`api.application.source_jobs`), run
+    # by the worker in their own loops next to the run slots, so a long run
+    # never delays a short per-source job.
+    source_job_concurrency: int = Field(default=1, ge=0, alias="SOURCE_JOB_CONCURRENCY")
+    source_job_poll_interval_s: float = Field(
+        default=2.0, gt=0, alias="SOURCE_JOB_POLL_INTERVAL_S"
+    )
+    # A `running` job whose heartbeat is older than this lost its worker; the
+    # housekeeping sweep requeues it (or fails it at the attempt cap). The
+    # worker heartbeats every quarter of it while a handler runs.
+    source_job_stale_s: float = Field(default=120.0, gt=0, alias="SOURCE_JOB_STALE_S")
+    # Claims per job, counting crashes and lost workers; then `failed`.
+    source_job_max_attempts: int = Field(default=3, ge=1, alias="SOURCE_JOB_MAX_ATTEMPTS")
+    # Retry n waits `base * 2**(n-1)` seconds (capped at an hour).
+    source_job_backoff_base_s: float = Field(
+        default=30.0, ge=0, alias="SOURCE_JOB_BACKOFF_BASE_S"
+    )
+    # Wall-clock limit of one attempt; beyond it the attempt counts as failed.
+    source_job_timeout_s: float = Field(default=1800.0, gt=0, alias="SOURCE_JOB_TIMEOUT_S")
     rewrite_author_line: bool = Field(default=True, alias="REWRITE_AUTHOR_LINE")
 
     cli_entrypoint: str = Field(default="main.py", alias="CLI_ENTRYPOINT")

@@ -250,7 +250,7 @@ Source: `api/application/book_spec.py:SpecRenderer,StructureBuilder`, `api/prese
 
 Files attached to a project as RAG sources, mounted under `/api/v1/projects/{projectId}/sources`. Soft-deleted: `remove` sets `deletedAt` rather than issuing a SQL `DELETE`, so a removed source disappears from every read (`get`/`list`/the project's embedded `sources`) but the row (and its `fileId` reference) survives for audit and so a file can't be re-attached over a stale row.
 
-`Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset` — inferred from the file extension when omitted on create), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`.
+`Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset` — inferred from the file extension when omitted on create), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`, and `jobs`: the latest upload-time background job of each kind on the source (issue #175), each `{kind, status, attempts, error, updatedAt}` with `status` one of `queued|running|succeeded|failed|cancelled`; `error` is the last failed attempt's message and stays set while a retry is queued. Attaching a source queues one job for every registered kind that applies to the file (`api/application/source_jobs.py:SOURCE_JOB_HANDLERS`; none are registered yet, so `jobs` is empty until the first kind lands); the worker runs them (see **Source jobs** in `docs/OPERATIONS.md`). Removing the source cancels its queued and running jobs.
 
 #### `GET /api/v1/projects/{projectId}/sources`
 
@@ -280,7 +280,13 @@ Soft delete (see above). The source's id is also removed from every outline node
 
 Status codes: `204`; `404`.
 
-Source (all five): `api/application/sources.py:SourceService`, `api/presentation/routers/sources.py`
+#### `POST /api/v1/projects/{projectId}/sources/{sourceId}/jobs`
+
+Body: `kind` (a registered job kind). Queues that job again, e.g. after it `failed` - with a fresh attempt budget - and returns it as a `SourceJob` (`{kind, status, attempts, error, updatedAt}`). Idempotent: when a job of that kind is already `queued` or `running` for the source, that job is returned instead and nothing new is queued.
+
+Status codes: `202`; `404` if the project or source doesn't exist; `422` if `kind` is not registered or does not apply to the source's file.
+
+Source (all six): `api/application/sources.py:SourceService`, `api/presentation/routers/sources.py`
 
 ## Outline
 

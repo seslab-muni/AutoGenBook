@@ -612,6 +612,7 @@ function attachSource(
     doi: body.doi ?? null,
     url: body.url ?? null,
     description: body.description ?? null,
+    jobs: [],
   };
   db.sources.set(id, source);
   return { source };

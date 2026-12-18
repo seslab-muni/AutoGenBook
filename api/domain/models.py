@@ -116,6 +116,46 @@ class SourceStatus(str, enum.Enum):
     error = "error"
 
 
+class SourceJobStatus(str, enum.Enum):
+    queued = "queued"
+    running = "running"
+    succeeded = "succeeded"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+# At most one job per (source, kind) is in one of these (a partial unique
+# index backs it), which is what makes enqueueing idempotent.
+SOURCE_JOB_ACTIVE_STATUSES = (SourceJobStatus.queued, SourceJobStatus.running)
+
+
+@dataclass
+class SourceJob:
+    """One unit of upload-time background work on a source (`source_jobs`),
+    run by the worker's source-job loop. `kind` names the handler
+    (`api.application.source_jobs`); kinds are plain strings registered in
+    code, not a DB enum. `attempts` counts claims; a failed or lost attempt is
+    retried (after `available_at`) until `attempts == max_attempts`."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    source_id: uuid.UUID
+    kind: str
+    status: SourceJobStatus
+    payload: dict[str, Any]
+    result: dict[str, Any] | None
+    error: str | None
+    attempts: int
+    max_attempts: int
+    locked_by: str | None
+    heartbeat_at: datetime | None
+    available_at: datetime
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    updated_at: datetime
+
+
 @dataclass
 class Source:
     id: uuid.UUID
@@ -137,6 +177,9 @@ class Source:
     status: SourceStatus
     created_at: datetime
     deleted_at: datetime | None
+    # Derived, never persisted on this row: the latest `source_jobs` row per
+    # kind, filled in by `SourceService` from one batched query per request.
+    jobs: list[SourceJob] = field(default_factory=list)
 
 
 class NodeStatus(str, enum.Enum):

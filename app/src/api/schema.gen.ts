@@ -268,6 +268,27 @@ export interface paths {
         patch: operations["sources-update_source"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/sources/{source_id}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue Source Job
+         * @description Queue the source's `kind` job again (e.g. after it failed). If one is
+         *     already queued or running, that job is returned instead.
+         */
+        post: operations["sources-enqueue_source_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outline": {
         parameters: {
             query?: never;
@@ -2005,6 +2026,8 @@ export interface components {
             url?: string | null;
             /** Description */
             description?: string | null;
+            /** Jobs */
+            jobs: components["schemas"]["SourceJob"][];
         };
         /** SourceCreate */
         SourceCreate: {
@@ -2025,6 +2048,35 @@ export interface components {
             /** Description */
             description?: string | null;
         };
+        /**
+         * SourceJob
+         * @description The latest upload-time job of one kind on a source. `error` is the last
+         *     failed attempt's message; it stays set while a retry is queued.
+         */
+        SourceJob: {
+            /** Kind */
+            kind: string;
+            status: components["schemas"]["SourceJobStatus"];
+            /** Attempts */
+            attempts: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** SourceJobCreate */
+        SourceJobCreate: {
+            /** Kind */
+            kind: string;
+        };
+        /**
+         * SourceJobStatus
+         * @enum {string}
+         */
+        SourceJobStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         /**
          * SourceScope
          * @description Which project sources an outline node's sections retrieve from.
@@ -2865,6 +2917,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Source"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "sources-enqueue_source_job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceJobCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceJob"];
                 };
             };
             /** @description Validation Error */

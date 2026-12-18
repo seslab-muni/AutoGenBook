@@ -17,6 +17,7 @@ function source(overrides: Partial<Source> & Pick<Source, 'id' | 'name'>): Sourc
     uploadDate: '2026-01-01T00:00:00Z',
     authors: null,
     year: null,
+    jobs: [],
     ...overrides,
   };
 }
