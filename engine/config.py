@@ -358,7 +358,7 @@ class RunConfig:
     language: str | None = None
     author: str | None = None
     max_consistency_patches: int = 3
-    citation_style: str = "bibtex"
+    citation_style: str = ""  # CSL style id, "footnote" (paper), "" = default for the document type
     paper_venue: str = "arXiv"
     llm: LLMSettings = field(default_factory=LLMSettings)
     retrieval: RetrievalSettings = field(default_factory=RetrievalSettings)

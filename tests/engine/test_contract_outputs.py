@@ -86,7 +86,8 @@ def test_full_run_markdown_with_author_line(tmp_path: Path) -> None:
     [final] = [p for p in run.out_dir.glob("*.md")]
     text = final.read_text(encoding="utf-8")
     assert "\n**Author:** Ada Lovelace\n" in text
-    assert "## References" in text and "[1]" in text
+    # Numbered per source either way: citeproc (pandoc installed) or the built-in fallback.
+    assert "## References" in text and "analytical" in text.split("## References")[1]
     assert not list(run.out_dir.glob("*.tex")) and not list(run.out_dir.glob("*.pdf"))
 
 
