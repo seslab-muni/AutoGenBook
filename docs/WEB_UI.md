@@ -108,7 +108,7 @@ the status bar readout. The sources button toggles a non-modal drawer that sits
 between the editor and the bar (`sources-drawer.tsx`) listing the section's
 effective sources — the resolved scope (own selection, inherited from an
 ancestor, or all project sources), each source's chunk count and how many
-passages of it the last run cited (`ragCitations` matched on file name; not a live
+passages of it the last run cited (`ragCitations` matched on `kbSourceId`; not a live
 count), with sources whose indexing failed marked as not searched — and a
 *Change scope* link that closes the drawer and opens Chapter options focused on
 its Sources section. Escape pressed inside the drawer, or on the sources button,
@@ -626,8 +626,9 @@ toast, not a series.
 
 *Atoms (what stays raw).* Whatever the editor cannot represent faithfully is an atom carrying its exact
 source, drawn by the read-only view's own renderers (KaTeX, citation chips, callouts, tables) and
-edited in Source: inline - math (`$..$`, `$$..$$`), citations (`[@key]`, `\cite{key}`; one atom per
-token even with several keys), raw HTML, footnote references, images, reference links, autolinks and
+edited in Source: inline - math (`$..$`, `$$..$$`), citations (engine markers `[kb_…]`, `[a; b]`,
+legacy `[@key]`, `\cite{key}`; one atom per token even with several keys; a chip reads the source's
+file name and page, `report.pdf, p. 3`, found through `Source.kbSourceId`, in both views), raw HTML, footnote references, images, reference links, autolinks and
 bare URLs, and the text of a `delete`; blocks - display math, **tables (atoms in this phase)**,
 callouts (`> **Theorem ..**` and the other four kinds), HTML, footnote definitions, link
 definitions, thematic breaks, task lists, and any list or quote that contains a block atom or an
