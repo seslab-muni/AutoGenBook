@@ -143,8 +143,16 @@ class OutlineRepository(Protocol):
 
     async def delete_subtree(self, project_id: uuid.UUID, root_id: uuid.UUID) -> None: ...
 
+    async def get_many_including_deleted(
+        self, project_id: uuid.UUID, node_ids: Sequence[uuid.UUID]
+    ) -> list[OutlineNode]: ...
+
     async def replace_all(
-        self, project_id: uuid.UUID, nodes: Sequence[OutlineNode]
+        self,
+        project_id: uuid.UUID,
+        nodes: Sequence[OutlineNode],
+        *,
+        expected_version: int | None = None,
     ) -> list[OutlineNode]: ...
 
     async def reorder(

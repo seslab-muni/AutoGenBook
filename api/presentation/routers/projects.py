@@ -136,7 +136,7 @@ async def create_project(
             await _add_sources(project.id, body.sources, source_service)
         wizard_outline = body.outline
         if wizard_outline is not None:
-            tree = [entry.model_dump() for entry in wizard_outline]
+            tree = [entry.model_dump(exclude_unset=True) for entry in wizard_outline]
             await outline_service.replace(project.id, tree)
             outline = await _outline_tree(project.id, outline_service)
     except Exception:

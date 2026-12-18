@@ -100,6 +100,18 @@ class ValidationFailed(ApiError):
     title = "Validation Failed"
 
 
+class PreconditionFailed(ApiError):
+    """An `If-Match` precondition did not hold (the resource changed)."""
+
+    status_code = status.HTTP_412_PRECONDITION_FAILED
+    title = "Precondition Failed"
+
+
+class UnsupportedMediaType(ApiError):
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    title = "Unsupported Media Type"
+
+
 class TooManyRequests(ApiError):
     status_code = 429
     title = "Too Many Requests"

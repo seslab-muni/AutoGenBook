@@ -1,0 +1,99 @@
+"""Outline import preview (issue #185): pasted text or an uploaded file ->
+a draft tree diffed against the project's current outline. Nothing is
+written; the client edits the draft and commits it with `PUT /outline`.
+
+Parsing and diffing are the engine's (`engine.outline.parse_text` /
+`parse_file` / `merge`); this module only fetches the file, runs the CPU
+work off the event loop and maps engine errors to HTTP ones.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import uuid
+from dataclasses import dataclass
+from pathlib import Path, PurePath
+
+from starlette.concurrency import run_in_threadpool
+
+from api.application.files import FileService
+from api.application.outline import OutlineService
+from api.core.errors import PayloadTooLarge, UnsupportedMediaType, ValidationFailed
+from api.core.settings import Settings
+from engine.outline import (
+    SUPPORTED_EXTS,
+    ExistingNode,
+    MergedNode,
+    OutlineParseError,
+    ParseResult,
+    merge,
+    parse_file,
+    parse_text,
+)
+
+
+@dataclass
+class OutlineDraft:
+    nodes: list[MergedNode]
+    warnings: list[str]
+
+
+class OutlineImportService:
+    def __init__(self, outline_service: OutlineService, file_service: FileService, settings: Settings) -> None:
+        self._outline = outline_service
+        self._files = file_service
+        self._max_bytes = settings.outline_import_max_mb * 1024 * 1024
+
+    async def preview(
+        self, project_id: uuid.UUID, *, text: str | None = None, file_id: uuid.UUID | None = None
+    ) -> OutlineDraft:
+        project = await self._outline.project(project_id)
+        levels = project.max_outline_levels
+        if file_id is not None:
+            result = await self._parse_upload(file_id, levels)
+        else:
+            result = await run_in_threadpool(parse_text, text or "", levels)
+        return OutlineDraft(nodes=await self.diff(project_id, result), warnings=list(result.warnings))
+
+    async def diff(self, project_id: uuid.UUID, result: ParseResult) -> list[MergedNode]:
+        """`result`'s nodes merged over the current outline."""
+        flat, _total = await self._outline.list(project_id)
+        existing = [
+            ExistingNode(
+                id=str(node.id),
+                parent_id=str(node.parent_id) if node.parent_id else None,
+                order_index=node.order_index,
+                title=node.title,
+                summary=node.summary,
+                n_pages=node.target_pages,
+            )
+            for node in flat  # type: ignore[union-attr]
+        ]
+        return await run_in_threadpool(merge, result.nodes, existing)
+
+    async def _parse_upload(self, file_id: uuid.UUID, levels: int) -> ParseResult:
+        file = await self._files.get(file_id)
+        ext = PurePath(file.filename).suffix.lower()
+        if ext not in SUPPORTED_EXTS:
+            raise UnsupportedMediaType(
+                f"{file.filename!r} is not an outline file ({', '.join(SUPPORTED_EXTS)})",
+                code="unsupported_outline_file",
+            )
+        if file.size_bytes > self._max_bytes:
+            raise PayloadTooLarge(
+                f"{file.filename!r} is larger than {self._max_bytes // (1024 * 1024)} MB",
+                code="outline_file_too_large",
+            )
+        _file, chunks = await self._files.open_content(file_id)
+        with tempfile.TemporaryDirectory(prefix="outline-import-") as directory:
+            path = Path(directory) / f"upload{ext}"
+            handle = await run_in_threadpool(path.open, "wb")
+            try:
+                async for chunk in chunks:
+                    await run_in_threadpool(handle.write, chunk)
+            finally:
+                await run_in_threadpool(handle.close)
+            try:
+                return await run_in_threadpool(parse_file, path, levels)
+            except OutlineParseError as exc:
+                raise ValidationFailed(str(exc), code="unreadable_outline_file") from exc

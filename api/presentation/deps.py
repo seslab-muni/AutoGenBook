@@ -10,6 +10,7 @@ from api.application.auth import AuthService
 from api.application.comments import CommentService
 from api.application.files import FileService
 from api.application.outline import OutlineService
+from api.application.outline_import import OutlineImportService
 from api.application.revisions import RevisionRunner, RevisionService
 from api.application.runs import RunService
 from api.application.system import SystemService
@@ -116,6 +117,14 @@ def get_outline_service(session: AsyncSession = Depends(get_session)) -> Outline
         source_repository=SqlAlchemySourceRepository(session),
         comment_repository=SqlAlchemyCommentRepository(session),
     )
+
+
+def get_outline_import_service(
+    outline_service: OutlineService = Depends(get_outline_service),
+    file_service: FileService = Depends(get_file_service),
+    settings: Settings = Depends(get_settings),
+) -> OutlineImportService:
+    return OutlineImportService(outline_service, file_service, settings)
 
 
 def get_comment_service(session: AsyncSession = Depends(get_session)) -> CommentService:

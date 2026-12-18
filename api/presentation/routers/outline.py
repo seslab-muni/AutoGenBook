@@ -2,21 +2,29 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response, status
+import re
+
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 
 from api.application.outline import OutlineService
+from api.application.outline_import import OutlineImportService
 from api.application.revision_apply import content_hash
+from api.core.errors import PreconditionFailed
 from api.domain.models import OutlineNode as OutlineNodeDomain
 from api.domain.outline import OutlineTree
-from api.presentation.deps import get_outline_service
+from api.presentation.deps import get_outline_import_service, get_outline_service
 from api.presentation.schemas.common import Page
 from api.presentation.schemas.outline import (
+    OutlineDraft,
+    OutlineDraftNode,
     OutlineNode,
     OutlineNodeCreate,
     OutlineNodeTree,
     OutlineNodeUpdate,
+    OutlineParseRequest,
     OutlineTreeReplaceNode,
 )
+from engine.outline import MergedNode
 
 router = APIRouter(prefix="/projects/{project_id}/outline", tags=["outline"])
 
@@ -75,14 +83,50 @@ def tree_to_schema(tree: OutlineTree) -> OutlineNodeTree:
     )
 
 
+def _etag(version: int) -> str:
+    return f'"{version}"'
+
+
+_IF_MATCH_RE = re.compile(r'^\s*(?:W/)?"?(\d+)"?\s*$')
+
+
+def _expected_version(if_match: str | None) -> int | None:
+    """The outline version an `If-Match` header names (`"12"`, `W/"12"`);
+    `*` or no header means no precondition."""
+    if if_match is None or if_match.strip() == "*":
+        return None
+    match = _IF_MATCH_RE.match(if_match)
+    if match is None:
+        raise PreconditionFailed("If-Match must be an outline ETag", code="outline_changed")
+    return int(match.group(1))
+
+
+def draft_to_schema(node: MergedNode) -> OutlineDraftNode:
+    return OutlineDraftNode(
+        id=uuid.UUID(node.id) if node.id else None,
+        title=node.title,
+        summary=node.summary,
+        target_pages=node.n_pages,
+        state=node.state,
+        renamed_from=node.renamed_from,
+        moved=node.moved,
+        children=[draft_to_schema(child) for child in node.children],
+    )
+
+
 @router.get("", response_model=Page[OutlineNode] | Page[OutlineNodeTree])
 async def list_outline_nodes(
     project_id: uuid.UUID,
+    response: Response,
     format: str = Query(default="flat", pattern="^(flat|tree)$"),
     limit: int = Query(default=_DEFAULT_LIST_LIMIT, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     service: OutlineService = Depends(get_outline_service),
 ) -> Page[OutlineNode] | Page[OutlineNodeTree]:
+    """`ETag` is the outline's structural version: send it back as
+    `If-Match` on `PUT` to replace only the outline you loaded."""
+    project = await service.project(project_id)
+    response.headers["ETag"] = _etag(project.outline_version)
     items, total = await service.list(project_id, format=format)
     windowed = items[offset : offset + limit]
     if format == "tree":
@@ -96,10 +140,13 @@ async def list_outline_nodes(
 async def replace_outline(
     project_id: uuid.UUID,
     body: list[OutlineTreeReplaceNode],
+    response: Response,
+    if_match: str | None = Header(default=None),
     service: OutlineService = Depends(get_outline_service),
 ) -> Page[OutlineNode]:
-    tree = [entry.model_dump() for entry in body]
-    nodes = await service.replace(project_id, tree)
+    tree = [entry.model_dump(exclude_unset=True) for entry in body]
+    nodes = await service.replace(project_id, tree, expected_version=_expected_version(if_match))
+    response.headers["ETag"] = _etag((await service.project(project_id)).outline_version)
     items = [to_schema(node) for node in nodes]
     # This response returns the whole (just-replaced) outline in one shot,
     # not a real page of it - `limit` echoing `len(items)` used to fall to 0
@@ -116,6 +163,7 @@ async def create_outline_node(
 ) -> OutlineNode:
     node = await service.create(
         project_id,
+        node_id=body.id,
         parent_id=body.parent_id,
         title=body.title,
         order_index=body.order_index,
@@ -126,6 +174,33 @@ async def create_outline_node(
         equation_density_level=body.equation_density_level,
     )
     return to_schema(node)
+
+
+@router.post("/parse", response_model=OutlineDraft)
+async def parse_outline(
+    project_id: uuid.UUID,
+    body: OutlineParseRequest,
+    service: OutlineImportService = Depends(get_outline_import_service),
+) -> OutlineDraft:
+    """Preview pasted text or an uploaded file as an outline draft diffed
+    against the current outline (issue #185). Writes nothing."""
+    draft = await service.preview(project_id, text=body.text, file_id=body.file_id)
+    return OutlineDraft(
+        nodes=[draft_to_schema(node) for node in draft.nodes],
+        warnings=draft.warnings,  # type: ignore[arg-type]
+    )
+
+
+@router.post("/fit-budget", response_model=Page[OutlineNode])
+async def fit_outline_budget(
+    project_id: uuid.UUID,
+    service: OutlineService = Depends(get_outline_service),
+) -> Page[OutlineNode]:
+    """Rescale every page budget to the project's `totalPagesBudget`
+    (issue #185). Returns the whole outline."""
+    nodes = await service.fit_budget(project_id)
+    items = [to_schema(node) for node in nodes]
+    return Page[OutlineNode](items=items, total=len(items), limit=max(len(items), 1), offset=0)
 
 
 @router.post("/unlock-all", response_model=Page[OutlineNode])

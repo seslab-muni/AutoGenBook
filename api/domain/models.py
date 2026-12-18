@@ -55,6 +55,9 @@ class Project:
     # service - `None` for a legacy project (`owner_id IS NULL`) or one
     # whose owner account no longer exists.
     owner_name: str | None = None
+    # Issue #185: the outline's structural version (its ETag), read-only here -
+    # only `SqlAlchemyOutlineRepository` ever writes it.
+    outline_version: int = 0
 
 
 @dataclass

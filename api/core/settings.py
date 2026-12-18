@@ -53,6 +53,9 @@ class Settings(BaseSettings):
 
     runs_dir: str = Field(default="/app/runs", alias="RUNS_DIR")
     max_upload_mb: int = Field(default=200, alias="MAX_UPLOAD_MB")
+    # Issue #185: largest file `POST /outline/parse` reads (parsed inside the
+    # API process, so far below the source upload limit).
+    outline_import_max_mb: int = Field(default=20, alias="OUTLINE_IMPORT_MAX_MB")
 
     # Deliberately outside `runs_dir`: entries here are keyed by uploaded-file content
     # hash, not by run id, so they must survive `sweep_stale_work_dirs` deleting

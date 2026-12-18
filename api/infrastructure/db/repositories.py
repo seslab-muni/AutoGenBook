@@ -61,6 +61,7 @@ def _to_domain(record: ProjectRecord, owner_name: str | None = None) -> Project:
         created_at=_as_aware_utc(record.created_at),
         updated_at=_as_aware_utc(record.updated_at),
         owner_name=owner_name,
+        outline_version=record.outline_version or 0,
     )
 
 

@@ -4,13 +4,13 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, true as sa_true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.errors import Conflict, NotFound
+from api.core.errors import Conflict, NotFound, PreconditionFailed
 from api.domain.models import OutlineNode, SourceScope
-from api.infrastructure.db.models import OutlineNodeRecord
+from api.infrastructure.db.models import OutlineNodeRecord, ProjectRecord
 
 
 def _as_aware_utc(value):
@@ -80,6 +80,21 @@ _ALL_MUTABLE_FIELDS = (
     "source_ids",
 )
 
+# What `replace_all` writes on a node it keeps: its place and its brief, never
+# its content, locks, scope or review state (a concurrent editor's autosave of
+# the same node must survive an outline replace, as with `update(fields=)`).
+_REPLACE_FIELDS = (
+    "parent_id",
+    "order_index",
+    "title",
+    "summary",
+    "target_pages",
+    "word_budget",
+    "sub_prompt",
+    "math_level",
+    "equation_density_level",
+)
+
 # Domain -> column conversions for fields whose column type differs from the
 # domain attribute's.
 _COLUMN_VALUE = {
@@ -106,8 +121,30 @@ def _apply_domain_to_record(
 
 
 class SqlAlchemyOutlineRepository:
+    """Every structural write (insert, delete, move, replace) bumps
+    `projects.outline_version` in the same transaction (issue #185), so the
+    version is the outline's ETag: equal versions mean the same tree shape."""
+
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def _bump_version(self, project_id: uuid.UUID, expected: int | None = None) -> None:
+        """Increment the outline version; with `expected`, only if it still
+        is that value (one conditional `UPDATE`, so two writers racing on
+        the same `If-Match` cannot both win) - 412 otherwise."""
+        statement = update(ProjectRecord).where(ProjectRecord.id == project_id)
+        if expected is not None:
+            statement = statement.where(ProjectRecord.outline_version == expected)
+        result = await self._session.execute(
+            statement.values(outline_version=ProjectRecord.outline_version + 1)
+            .execution_options(synchronize_session=False)
+        )
+        if expected is not None and result.rowcount == 0:
+            await self._session.rollback()
+            raise PreconditionFailed(
+                "the outline changed since it was loaded; reload it and try again",
+                code="outline_changed",
+            )
 
     async def list(self, project_id: uuid.UUID) -> list[OutlineNode]:
         # Soft-deleted nodes never surface through the normal read path -
@@ -144,6 +181,7 @@ class SqlAlchemyOutlineRepository:
 
     async def add(self, node: OutlineNode) -> OutlineNode:
         await self._assert_live_parent(node.parent_id)
+        await self._bump_version(node.project_id)
         record = OutlineNodeRecord(id=node.id)
         _apply_domain_to_record(node, record)
         record.created_at = node.created_at
@@ -253,31 +291,89 @@ class SqlAlchemyOutlineRepository:
             .where(OutlineNodeRecord.id.in_(select(subtree.c.id)))
             .values(deleted_at=datetime.now(timezone.utc))
         )
+        await self._bump_version(project_id)
         await self._session.commit()
 
-    async def replace_all(
-        self, project_id: uuid.UUID, nodes: Sequence[OutlineNode]
+    async def get_many_including_deleted(
+        self, project_id: uuid.UUID, node_ids: Sequence[uuid.UUID]
     ) -> list[OutlineNode]:
-        # Soft-delete whatever's currently live for this project rather than
-        # issuing a SQL DELETE, consistent with `delete_subtree` above - the
-        # fresh rows below get new ids, so they never collide with the old
-        # (now soft-deleted) ones under the partial unique index.
+        """Nodes of `project_id` with these ids, live or soft-deleted - what
+        `replace_all` can keep or revive."""
+        if not node_ids:
+            return []
+        result = await self._session.execute(
+            select(OutlineNodeRecord).where(
+                OutlineNodeRecord.project_id == project_id,
+                OutlineNodeRecord.id.in_(list(node_ids)),
+            )
+        )
+        return [_to_domain(record) for record in result.scalars().all()]
+
+    async def replace_all(
+        self,
+        project_id: uuid.UUID,
+        nodes: Sequence[OutlineNode],
+        *,
+        expected_version: int | None = None,
+    ) -> list[OutlineNode]:
+        """Make `nodes` (pre-order, parents first) the project's whole live
+        outline in one transaction (issue #185): a node whose id exists in
+        this project - live or soft-deleted - is written in place (revived if
+        it was deleted), keeping its content, comments and every column the
+        caller did not change; any other id is inserted; every other live
+        node is soft-deleted, never a SQL `DELETE`.
+
+        Positions go through unique negative temporaries first (like
+        `reorder`), so no intermediate state trips the sibling-order unique
+        index on a backend that checks it per statement."""
+        await self._bump_version(project_id, expected_version)
+        ids = [node.id for node in nodes]
+        now = datetime.now(timezone.utc)
         await self._session.execute(
             update(OutlineNodeRecord)
             .where(
                 OutlineNodeRecord.project_id == project_id,
                 OutlineNodeRecord.deleted_at.is_(None),
+                OutlineNodeRecord.id.not_in(ids) if ids else sa_true(),
             )
-            .values(deleted_at=datetime.now(timezone.utc))
+            .values(deleted_at=now)
+            .execution_options(synchronize_session=False)
         )
-        records = []
+        existing = {
+            record.id: record
+            for record in (
+                await self._session.execute(
+                    select(OutlineNodeRecord)
+                    .where(
+                        OutlineNodeRecord.project_id == project_id,
+                        OutlineNodeRecord.id.in_(ids),
+                    )
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        } if ids else {}
+        for offset, record in enumerate(existing.values(), start=1):
+            record.order_index = -offset
+            record.deleted_at = None
+        await self._session.flush()
+        records: list[OutlineNodeRecord] = []
         for node in nodes:
-            record = OutlineNodeRecord(id=node.id)
-            _apply_domain_to_record(node, record)
-            record.created_at = node.created_at
-            self._session.add(record)
+            record = existing.get(node.id)
+            if record is None:
+                record = OutlineNodeRecord(id=node.id)
+                _apply_domain_to_record(node, record)
+                record.created_at = node.created_at
+                self._session.add(record)
             records.append(record)
-        await self._session.commit()
+        await self._session.flush()
+        for node in nodes:
+            if node.id in existing:
+                _apply_domain_to_record(node, existing[node.id], fields=_REPLACE_FIELDS)
+        try:
+            await self._session.commit()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            raise Conflict("the outline changed while it was being replaced; reload it") from exc
         for record in records:
             await self._session.refresh(record)
         return [_to_domain(record) for record in records]
@@ -318,6 +414,7 @@ class SqlAlchemyOutlineRepository:
             record = records_by_id.get(node_id)
             if record is not None:
                 record.order_index = index
+        await self._bump_version(project_id)
         await self._session.commit()
 
     async def clear_content_locked(self, project_id: uuid.UUID) -> int:
