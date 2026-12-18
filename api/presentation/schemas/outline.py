@@ -50,7 +50,6 @@ class OutlineNode(BaseSchema):
     # runId, reviewedAt}`; null = never reviewed. Read-only. The individual
     # issues are `kind=review` comments.
     review_summary: dict | None = None
-    structure_locked: bool
     # Issue #113: keep this leaf's `contentMarkdown` as-is across full runs
     # (it is still used as context for the sections generated after it).
     # Only a leaf with non-blank content can be locked.
@@ -118,7 +117,6 @@ class OutlineNodeUpdate(BaseSchema):
     content_latex: str | None = None
     reviewer_score: float | None = None
     reviewer_notes: str | None = None
-    structure_locked: bool | None = None
     # Issue #113. `true` is rejected with 422 on a node with blank
     # `contentMarkdown` and with 409 on a node that has children; blanking
     # `contentMarkdown` on a locked node clears the lock in the same write.

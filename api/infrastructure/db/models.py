@@ -425,9 +425,6 @@ class OutlineNodeRecord(Base):
     # Issue #182: latest reviewer verdict of this section (see
     # `OutlineNode.review_summary`); NULL = never reviewed.
     review_summary: Mapped[dict | None] = mapped_column(_jsonb(), nullable=True)
-    structure_locked: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, default=True, server_default=sa.true()
-    )
     # Issue #113: keep this leaf's content as-is across full runs.
     content_locked: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=False, server_default=sa.false()

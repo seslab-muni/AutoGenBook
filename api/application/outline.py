@@ -315,7 +315,6 @@ class OutlineService:
             rag_citations=[],
             reviewer_score=None,
             reviewer_notes=None,
-            structure_locked=True,
             created_at=now,
             updated_at=now,
         )
@@ -416,7 +415,7 @@ class OutlineService:
         # Write only the columns this request actually changed (plus
         # `updated_at`) rather than the whole row - two concurrent `PATCH
         # /outline/{nodeId}` requests touching different fields (a
-        # debounced content autosave racing a `structureLocked`/`status`
+        # debounced content autosave racing a `status`
         # toggle) would otherwise each silently revert the other's change
         # with their own stale copy of it (issue #56).
         content_changed = (
@@ -596,8 +595,7 @@ class OutlineService:
                         rag_citations=[],
                         reviewer_score=None,
                         reviewer_notes=None,
-                        structure_locked=True,
-                        created_at=now,
+                                    created_at=now,
                         updated_at=now,
                     )
                 draft = DraftNode(title=node.title, n_pages=pages)

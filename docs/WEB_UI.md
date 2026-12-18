@@ -44,8 +44,8 @@ and hands to later sections as context. The rule for *when* a node may be
 locked (leaf only, non-blank content) lives in
 `src/features/outline/content-lock.ts`, mirroring the API's 409/422 checks;
 the API contract is in `docs/WEB_API_REFERENCE.md` (`contentLocked`,
-`POST .../outline/unlock-all`). This is distinct from `structureLocked`, which
-only controls whether the CLI may split a node.
+`POST .../outline/unlock-all`). Whether a run may split sections further is a
+per-run choice (Start run's subdivision switch); there is no per-node switch.
 
 **Editor header, Chapter options and status bar (issue #182, phase 1).** Once a
 section is selected, `features/editor/components/manuscript-sheet.tsx` renders

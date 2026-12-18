@@ -78,7 +78,6 @@ def _make_node(**overrides) -> OutlineNode:
         rag_citations=[],
         reviewer_score=None,
         reviewer_notes=None,
-        structure_locked=True,
         created_at=now,
         updated_at=now,
         level=1,

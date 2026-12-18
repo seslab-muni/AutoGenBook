@@ -2716,9 +2716,6 @@ components:
             type: object
           - type: 'null'
           title: Reviewsummary
-        structureLocked:
-          type: boolean
-          title: Structurelocked
         contentLocked:
           type: boolean
           title: Contentlocked
@@ -2768,7 +2765,6 @@ components:
       - mathLevel
       - contentMarkdown
       - contentLatex
-      - structureLocked
       - contentLocked
       - sourceScope
       - sourceIds
@@ -2930,9 +2926,6 @@ components:
             type: object
           - type: 'null'
           title: Reviewsummary
-        structureLocked:
-          type: boolean
-          title: Structurelocked
         contentLocked:
           type: boolean
           title: Contentlocked
@@ -2987,7 +2980,6 @@ components:
       - mathLevel
       - contentMarkdown
       - contentLatex
-      - structureLocked
       - contentLocked
       - sourceScope
       - sourceIds
@@ -3074,11 +3066,6 @@ components:
           - type: string
           - type: 'null'
           title: Reviewernotes
-        structureLocked:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Structurelocked
         contentLocked:
           anyOf:
           - type: boolean
