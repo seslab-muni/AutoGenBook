@@ -235,16 +235,20 @@ def _is_panel(box: Box, lines: list[TextLine], page_area: float) -> bool:
 
 
 def _absorb_labels(region: Region, lines: list[TextLine], skip: set[int]) -> None:
-    """Short text lines touching a region (axis titles, node labels, legends)
-    become part of it. One pass only: a paragraph under a chart must not be
-    swallowed line by line."""
-    box = region.box
-    for i, line in enumerate(lines):
-        if i in skip or box.contains(line.box, 1.0) or not line.box.intersects(box.expand(4.0)):
-            continue
-        beside = line.box.top >= box.top - 2.0 and line.box.bottom <= box.bottom + 2.0
-        if beside or line.box.width <= 0.6 * box.width:
-            region.box = region.box.union(line.box)
+    """Short text lines touching a region (tick labels, then the axis titles
+    beyond them, node labels, legends) become part of it, in two passes.
+    Running text (`skip`: paragraph lines and captions) never does, so a
+    paragraph under a chart is not swallowed line by line."""
+    for _ in range(2):
+        box = region.box
+        for i, line in enumerate(lines):
+            if i in skip or box.contains(line.box, 1.0) or not line.box.intersects(box.expand(8.0)):
+                continue
+            beside = line.box.top >= box.top - 2.0 and line.box.bottom <= box.bottom + 2.0
+            if beside or line.box.width <= 0.6 * box.width:
+                region.box = region.box.union(line.box)
+        if region.box == box:
+            break
 
 
 def _merge_satellites(regions: list[Region], lines: list[TextLine], reach: float = 40.0) -> list[Region]:
