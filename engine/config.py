@@ -114,14 +114,24 @@ class LLMSettings:
     # (gpt-oss-120b on e-INFRA spends ~1500 hidden reasoning tokens per call
     # at its default effort). None = not sent; the model's default applies.
     reasoning_effort: str | None = None
+    # Figure descriptions (`engine.figures.describe`): a model that accepts
+    # images. None = off: figures keep only their caption text. The endpoint
+    # and key default to the chat endpoint's.
+    vision_model: str | None = None
+    vision_base_url: str | None = None
+    vision_api_key: str | None = None
 
     @property
     def is_openrouter(self) -> bool:
         return is_openrouter(self.base_url)
 
     def resolve(self, role: str = "main") -> str:
-        """Model id for an agent role (`main` or `mini`); the force-mini switch
-        wins over every role, as in the old client."""
+        """Model id for an agent role (`main`, `mini` or `vision`); the
+        force-mini switch wins over the text roles, as in the old client."""
+        if role == "vision":
+            if not self.vision_model:
+                raise ConfigError("no vision model is configured (AUTOGENBOOK_VISION_MODEL)")
+            return self.vision_model
         if self.force_mini or role == "mini":
             return self.mini_model
         return self.model
@@ -200,6 +210,9 @@ def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None
         pricing_timeout_s=_env_float(env, "OPENROUTER_PRICING_TIMEOUT", 30.0),
         pricing_cache_path=pricing_cache_path,
         reasoning_effort=reasoning_effort,
+        vision_model=_env_str(env, "AUTOGENBOOK_VISION_MODEL") or None,
+        vision_base_url=_normalize_base_url(_env_str(env, "AUTOGENBOOK_VISION_BASE_URL")) or None,
+        vision_api_key=_env_str(env, "AUTOGENBOOK_VISION_API_KEY") or None,
     )
 
 

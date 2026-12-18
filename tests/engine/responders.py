@@ -453,3 +453,13 @@ def slide_narration(call: Any) -> dict:
     match = _SLIDE_INDEX_RE.search(call.user)
     index, title = (match.group(1), match.group(2).strip()) if match else ("0", "the slide")
     return {"narration": f"Fake narration for slide {index}, {title}. It explains the points in plain spoken words for the audience."}
+
+
+@register("FigureDescription")
+def figure_description(call: Any) -> dict:
+    caption = first_match(re.compile(r"Caption: (.+)"), call.user) or "a picture"
+    return {
+        "kind": "diagram",
+        "description": f"A diagram showing {caption.strip().rstrip('.')}. Boxes are connected by arrows.",
+        "useful": True,
+    }

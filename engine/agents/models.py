@@ -3,7 +3,7 @@ sent to the provider)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -78,6 +78,16 @@ class Glossary(BaseModel):
     audience: str = ""
     tone: str = ""
     conventions: list[str] = Field(default_factory=list)
+
+
+# -------------------------------------------------------------------- figures
+FigureKind = Literal["diagram", "chart", "photo", "screenshot", "map", "table", "equation", "decorative", "other"]
+
+
+class FigureDescription(BaseModel):
+    kind: FigureKind
+    description: str = Field(description="Two to four sentences on what the picture shows")
+    useful: bool = Field(description="False for decorative, fragmentary, unreadable or blank pictures")
 
 
 # -------------------------------------------------------------------- writing
