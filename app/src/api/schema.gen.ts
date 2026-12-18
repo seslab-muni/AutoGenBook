@@ -275,12 +275,58 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Outline Nodes */
+        /**
+         * List Outline Nodes
+         * @description `ETag` is the outline's structural version: send it back as
+         *     `If-Match` on `PUT` to replace only the outline you loaded.
+         */
         get: operations["outline-list_outline_nodes"];
         /** Replace Outline */
         put: operations["outline-replace_outline"];
         /** Create Outline Node */
         post: operations["outline-create_outline_node"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/outline/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse Outline
+         * @description Preview pasted text or an uploaded file as an outline draft diffed
+         *     against the current outline (issue #185). Writes nothing.
+         */
+        post: operations["outline-parse_outline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/outline/fit-budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fit Outline Budget
+         * @description Rescale every page budget to the project's `totalPagesBudget`
+         *     (issue #185). Returns the whole outline.
+         */
+        post: operations["outline-fit_outline_budget"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1011,6 +1057,46 @@ export interface components {
          * @enum {string}
          */
         NodeStatus: "not_started" | "drafting" | "review_ready" | "compiled";
+        /** OutlineDraft */
+        OutlineDraft: {
+            /** Nodes */
+            nodes: components["schemas"]["OutlineDraftNode"][];
+            /** Warnings */
+            warnings: ("depth_clamped" | "truncated" | "empty")[];
+        };
+        /**
+         * OutlineDraftNode
+         * @description One node of a draft diffed against the current outline: `added` (no
+         *     counterpart), `matched` (continues node `id`; `renamedFrom` when the
+         *     title changed, `moved` when the parent did) or `removed` (a current node
+         *     nothing matched, at its old place - leave it out of the `PUT` to delete
+         *     it, keep it to keep it). `targetPages` is null when the input stated no
+         *     budget; `PUT /outline` fills those.
+         */
+        OutlineDraftNode: {
+            /** Id */
+            id?: string | null;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Targetpages */
+            targetPages?: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "added" | "matched" | "removed";
+            /** Renamedfrom */
+            renamedFrom?: string | null;
+            /**
+             * Moved
+             * @default false
+             */
+            moved?: boolean;
+            /** Children */
+            children?: components["schemas"]["OutlineDraftNode"][];
+        };
         /**
          * OutlineNode
          * @description Flat shape - one row, addressed by `parentId` + `orderIndex`.
@@ -1105,6 +1191,8 @@ export interface components {
         };
         /** OutlineNodeCreate */
         OutlineNodeCreate: {
+            /** Id */
+            id?: string | null;
             /** Parentid */
             parentId?: string | null;
             /** Title */
@@ -1253,11 +1341,27 @@ export interface components {
             sourceIds?: string[] | null;
         };
         /**
+         * OutlineParseRequest
+         * @description Exactly one of `text` (pasted) or `fileId` (an uploaded file:
+         *     .txt/.md/.docx/.pdf/.pptx/.json).
+         */
+        OutlineParseRequest: {
+            /** Text */
+            text?: string | null;
+            /** Fileid */
+            fileId?: string | null;
+        };
+        /**
          * OutlineTreeReplaceNode
-         * @description One node of a full outline replacement, nested, without ids (ids are
-         *     assigned on write).
+         * @description One node of a full outline replacement, nested (issue #185). With
+         *     `id` (a live or soft-deleted node of this project) the node is kept -
+         *     content, comments, locks and every field left out here stay as they
+         *     are; without one it is new. Omitting `targetPages` (or sending null) on
+         *     a new node fills it from the project's page budget.
          */
         OutlineTreeReplaceNode: {
+            /** Id */
+            id?: string | null;
             /** Title */
             title: string;
             /**
@@ -2812,7 +2916,9 @@ export interface operations {
     "outline-replace_outline": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
             path: {
                 project_id: string;
             };
@@ -2866,6 +2972,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutlineNode"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-parse_outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutlineParseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineDraft"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-fit_outline_budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_OutlineNode_"];
                 };
             };
             /** @description Validation Error */
