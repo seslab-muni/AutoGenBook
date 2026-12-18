@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 
 from api.application.graph_import import _extract_citations
+from engine.assemble.citations import CitationIndex
 from engine.retrieval.extract import ExtractOptions
 from engine.retrieval.kb import KnowledgeBase
 
@@ -50,7 +51,7 @@ def test_shape_cite_keys_rids_chunks(tmp_path: Path) -> None:
         assert len(chunk["excerpt"].split()) <= 12 and len(chunk["excerpt"]) <= 120
     # What the API does with a section citing the first key.
     key = index["chunks"][0]["cite_key"]
-    [citation] = _extract_citations(f"A claim [{key}].", index)
+    [citation] = _extract_citations(f"A claim [{key}].", CitationIndex.from_kb_sources(index))
     assert citation["id"] == key and citation["sourceDoc"] in {"genai_teaching_guide.md", "assessment_and_integrity.pdf"}
 
 

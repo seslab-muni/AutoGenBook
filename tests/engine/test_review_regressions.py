@@ -387,7 +387,7 @@ def test_sections_use_single_key_brackets_the_api_imports(tmp_path: Path) -> Non
     assert out.startswith("Claim [kb_a_1] [kb_b_2]. Also [kb_a_1] [kb_b_2].")
     assert "As shown \\cite{knuth84} and [kb_a_1; kb_b_2]." in out and "`\\cite{x}`" in out  # code untouched
     kb = {"cite_keys": {"kb_a_1": {"source_path": "/k/a.md"}, "kb_b_2": {"source_path": "/k/b.md"}}}
-    assert sorted(c["id"] for c in _extract_citations(out.split("```")[0], kb)) == ["kb_a_1", "kb_b_2"]
+    assert sorted(c["id"] for c in _extract_citations(out.split("```")[0], CitationIndex.from_kb_sources(kb))) == ["kb_a_1", "kb_b_2"]
     from engine.assemble.citations import Numbering, resolve_numeric
 
     assert resolve_numeric("Claim [kb_a_1] [kb_b_2].", Numbering(index)) == "Claim [1, 2]."
