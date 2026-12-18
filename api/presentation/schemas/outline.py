@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from api.domain.models import MathLevel, NodeStatus, SourceScope
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
+from engine.retrieval.ids import kb_source_of
 
 
 class RagCitation(BaseSchema):
@@ -20,14 +20,40 @@ class RagCitation(BaseSchema):
     section_snippet: str = ""
     page_number: int | None = None
     relevance_score: float | None = None
+    # The `Source.kbSourceId` the key cites; null for a web reference.
+    kb_source_id: str | None = None
 
-    @field_validator("page_number", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _page_from_legacy_string(cls, value: object) -> object:
-        # Rows imported before #174 hold the page as a string ("3").
-        if isinstance(value, str):
-            return int(value) if value.strip().isdigit() else None
+    def _tolerate_stored_rows(cls, data: Any) -> Any:
+        """Stored rows are free-form JSON (rows imported before #174 hold the
+        page as a string, may hold nulls, and lack `kbSourceId`): coerce
+        rather than fail the whole outline response."""
+        if not isinstance(data, dict):
+            return data
+        row = dict(data)
+        row["id"] = str(row.get("id") or "")
+        for name in ("sourceDoc", "sectionSnippet"):
+            row[name] = row.get(name) if isinstance(row.get(name), str) else ""
+        row["pageNumber"] = _as_page(row.get("pageNumber"))
+        score = row.get("relevanceScore")
+        row["relevanceScore"] = score if isinstance(score, (int, float)) and not isinstance(score, bool) else None
+        if not isinstance(row.get("kbSourceId"), str):
+            row["kbSourceId"] = kb_source_of(row["id"])
+        return row
+
+
+def _as_page(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
         return value
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
 
 
 class OutlineNode(BaseSchema):

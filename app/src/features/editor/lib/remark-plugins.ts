@@ -21,8 +21,7 @@ export function remarkCitations() {
     visit(tree, 'text', (node: Text, index, parent) => {
       if (!parent || index === undefined) return;
       const value = node.value;
-      const citations = findCitations(value);
-      if (citations.length === 0) return;
+      if (findCitations(value).length === 0) return;
 
       // Source offsets of each piece, by aligning the text with its source slice (escapes,
       // entities and block-quote prefixes make them differ); pieces stay unpositioned only when
@@ -33,6 +32,12 @@ export function remarkCitations() {
         origin != null && endOffset != null && source
           ? alignValueToSource(value, source.slice(origin, endOffset))
           : null;
+      // `\[kb_…]`: the escape is gone from the text, the source still has it.
+      const citations = findCitations(
+        value,
+        (i) => map != null && origin != null && source.charCodeAt(origin + map[i]! - 1) === 92,
+      );
+      if (citations.length === 0) return;
       const placed = <T extends PhrasingContent>(piece: T, from: number, to: number): T => {
         if (!map || origin == null || !node.position || to <= from) return piece;
         const { start, end } = node.position;

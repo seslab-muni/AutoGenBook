@@ -21,8 +21,19 @@ function source(id: string, name: string, chunksCount: number | null = 12): Sour
 }
 
 const CITATIONS = [
-  { id: 'kb_s1_1a2b3c4d_page_1_1', sourceDoc: 'Gottesman.pdf', relevanceScore: 0.9 },
-  { id: 'kb_s1_1a2b3c4d_page_4_2', sourceDoc: 'Gottesman.pdf', relevanceScore: 0.8 },
+  {
+    id: 'kb_s1_1a2b3c4d_page_1_1',
+    sourceDoc: 'Gottesman.pdf',
+    relevanceScore: 0.9,
+    kbSourceId: 's1_1a2b3c4d',
+  },
+  // A RID-keyed row counts too: the source comes from `kbSourceId`, not from the key.
+  {
+    id: 'RID:kb:s1_1a2b3c4d:page_4:2',
+    sourceDoc: 'Gottesman.pdf',
+    relevanceScore: 0.8,
+    kbSourceId: 's1_1a2b3c4d',
+  },
 ];
 
 function renderDrawer(overrides: Partial<React.ComponentProps<typeof SourcesDrawer>> = {}) {

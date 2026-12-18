@@ -31,13 +31,21 @@ export interface CitationMatch {
   keys: string[];
 }
 
-/** Every citation marker in `value`, in order. */
-export function findCitations(value: string): CitationMatch[] {
+/**
+ * Every citation marker in `value`, in order. `escapedAt(i)` tells whether the source has a
+ * backslash before `value[i]` (Markdown drops it, so `\[kb_…]` reads as `[kb_…]`): such a bracket is
+ * literal text, as for the engine.
+ */
+export function findCitations(
+  value: string,
+  escapedAt: (index: number) => boolean = () => false,
+): CitationMatch[] {
   const out: CitationMatch[] = [];
   for (const match of value.matchAll(CITE_PATTERN)) {
     const [whole, pandoc, latex, engine] = match;
     const keys = splitKeys(pandoc ?? latex ?? engine ?? '');
     if (keys.length === 0 || (engine !== undefined && !keys.every(isEngineKey))) continue;
+    if (escapedAt(match.index)) continue;
     out.push({ index: match.index, length: whole.length, keys });
   }
   return out;
@@ -95,7 +103,8 @@ export function describeCitation(
   sourceNames: SourceNames,
 ): CitationDisplay {
   const parsed = parseKbKey(key);
-  const name = (parsed && sourceNames.get(parsed.sourceId)) ?? citation?.sourceDoc;
+  const sourceId = parsed?.sourceId ?? citation?.kbSourceId;
+  const name = (sourceId ? sourceNames.get(sourceId) : undefined) ?? citation?.sourceDoc;
   let locator: string | null = null;
   if (parsed?.kind === 'page' || parsed?.kind === 'slide') {
     locator = `${parsed.kind === 'page' ? 'p.' : 'slide'} ${parsed.number}`;

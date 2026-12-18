@@ -48,6 +48,11 @@ describe('findCitations', () => {
     expect(findCitations(text)).toEqual([]);
   });
 
+  it('skips a bracket whose source is escaped (Markdown dropped the backslash)', () => {
+    const text = 'a [kb_x_1a2b3c4d] b [web_y]';
+    expect(findCitations(text, (i) => i === 2).map((m) => m.keys)).toEqual([['web_y']]);
+  });
+
   it('reports each marker’s extent', () => {
     const text = 'x [web_a] y';
     expect(findCitations(text)).toEqual([{ index: 2, length: 7, keys: ['web_a'] }]);
@@ -108,6 +113,8 @@ describe('describeCitation', () => {
       label: 'A Web Page, p. 4',
       resolved: true,
     });
+    const rid = { id: 'RID:kb:x:page_2:1', sourceDoc: 'old.pdf', kbSourceId: SID };
+    expect(describeCitation(rid.id, rid, names).label).toBe('report.pdf');
     const other = 'kb_other_1a2b3c4d_page_1_1';
     expect(describeCitation(other, undefined, names)).toMatchObject({
       label: other,

@@ -287,11 +287,23 @@ class InlineBuilder {
       // [lineStart, i) is one line of text; find the citations in it.
       const line = value.slice(lineStart, i);
       let at = lineStart;
+      // `\[kb_…]` is literal text: an atom keeps its exact source, so the escape survives a save.
+      const escaped = (i: number) => env.text.charCodeAt(abs[lineStart + i]! - 1) === 92;
       for (const cite of findCitations(line)) {
         const from = lineStart + cite.index;
         const to = from + cite.length;
         emit(at, from);
-        this.atom('citation', cite.keys.join(', '), abs[from]!, abs[to - 1]! + 1, marks);
+        if (escaped(cite.index)) {
+          this.atom(
+            'raw',
+            line.slice(cite.index, cite.index + cite.length),
+            abs[from]! - 1,
+            abs[to - 1]! + 1,
+            marks,
+          );
+        } else {
+          this.atom('citation', cite.keys.join(', '), abs[from]!, abs[to - 1]! + 1, marks);
+        }
         at = to;
       }
       emit(at, i);

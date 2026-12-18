@@ -257,7 +257,11 @@ function seedProject(seed: SeedProject): void {
     node.ragCitations = (node.ragCitations ?? []).map((citation, index) => {
       const kbSourceId = kbSourceIdByName.get(citation.sourceDoc ?? '');
       return kbSourceId
-        ? { ...citation, id: `kb_${kbSourceId}_page_${citation.pageNumber ?? 1}_${index + 1}` }
+        ? {
+            ...citation,
+            id: `kb_${kbSourceId}_page_${citation.pageNumber ?? 1}_${index + 1}`,
+            kbSourceId,
+          }
         : citation;
     });
     db.outlineNodes.set(node.id, node);

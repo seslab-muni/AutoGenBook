@@ -90,6 +90,12 @@ describe('MarkdownView', () => {
     expect(screen.getByRole('link', { name: 'x' })).toBeInTheDocument();
   });
 
+  it('leaves an escaped marker as text', () => {
+    render(<MarkdownView markdown={'Literal \\[kb_r_1a2b3c4d_page_3_1] and [web_x].'} />);
+    expect(document.querySelectorAll('[data-testid^="citation-chip-"]')).toHaveLength(1);
+    expect(screen.getByText(/Literal \[kb_r_1a2b3c4d_page_3_1\] and/)).toBeInTheDocument();
+  });
+
   it('sanitizes raw HTML, dropping a script tag while keeping the surrounding text', () => {
     render(
       <MarkdownView markdown={'Before\n\n<script>window.__pwned = true;</script>\n\nAfter'} />,

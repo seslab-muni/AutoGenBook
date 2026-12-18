@@ -128,7 +128,7 @@ then uploads `sections/<key>.md` and `section_reviews/<key>*.json` for that node
 | `structure_graph.json` | `graph.input_sha256`; `nodes{key}.title/summary/n_pages/content_file_path/kb_scope/kb_sources/content_locked/structure_locked/content_file`; `edges` as `[parent, child]` rooted at `"book"`; keys `"1"`, `"1-2"`, ... in DFS order. The API **writes** into this file before regenerate/retry (clears `content_file_path`, rewrites `summary`, syncs scopes and locks). |
 | `sections/<key>.md` | section body; word count and citation tokens `[cite_key]` are extracted from it |
 | `section_reviews/<key>.json`, `<key>_revised.json` | `issues[] {severity, type, description, required_fix}`. Additive fields (issue #182, the importer ignores them): `quote`, `start`, `end`, `replace_from`, `replace_to` (section 4.9) |
-| `kb_sources.json` | `cite_keys{}` and `rids{}` mapping to `{source_path, loc, excerpt}`; `chunks[].source_path` (parent directory = source id, used for per-source chunk counts) |
+| `kb_sources.json` | `cite_keys{}` and `rids{}` mapping to `{source_path, loc, excerpt}`; `chunks[].source_path` (parent directory = source id, used for per-source chunk counts); `sources{}` (#174): every KB file by engine `source_id`, also one without chunks, `{source_path, pages?|slides?}` |
 | `run_meta.json` | `finished_at` (ISO, must be after the run started), `token_totals{}` and `cost_totals_usd{}` (values summed), `error` (failure text). `status` is ignored. |
 | `regen_history/` | written by the API for rollback; the engine must not touch it |
 | `logs/cli_stdout.log` | written by the API |

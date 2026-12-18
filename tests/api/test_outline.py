@@ -1062,7 +1062,7 @@ async def test_outline_repository_update_raises_not_found_when_row_vanishes(
             await SqlAlchemyOutlineRepository(session).update(baseline, fields=("title",))
 
 
-async def test_rag_citation_page_number_is_an_int_even_for_rows_stored_as_strings(
+async def test_rag_citations_of_old_rows_are_coerced_not_a_500(
     authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     """Rows imported before #174 hold `pageNumber` as a string; the response
@@ -1075,9 +1075,16 @@ async def test_rag_citation_page_number_is_an_int_even_for_rows_stored_as_string
         record.rag_citations = [
             {"id": "kb_a_ab12cd34_page_3_1", "sourceDoc": "a.pdf", "sectionSnippet": "s", "pageNumber": "3", "relevanceScore": None},
             {"id": "kb_a_ab12cd34_chunk_1", "sourceDoc": "a.pdf", "sectionSnippet": "s", "pageNumber": None, "relevanceScore": None},
+            # Old or odd rows: nulls, a page that `isdigit` but is no int, no kbSourceId, a RID key.
+            {"id": "RID:kb:b_cd34ab12:page_2:1", "sourceDoc": None, "sectionSnippet": None, "pageNumber": "³", "relevanceScore": "high"},
+            {"id": "web_x", "pageNumber": True},
         ]
         await session.commit()
 
-    response = await authed_client.get(f"/api/v1/projects/{project['id']}/outline/{node['id']}")
-    assert response.status_code == 200
-    assert [c["pageNumber"] for c in response.json()["ragCitations"]] == [3, None]
+    for url in (f"/api/v1/projects/{project['id']}/outline/{node['id']}", f"/api/v1/projects/{project['id']}/outline"):
+        response = await authed_client.get(url)
+        assert response.status_code == 200
+    citations = response.json()["items"][0]["ragCitations"]
+    assert [c["pageNumber"] for c in citations] == [3, None, None, None]
+    assert [c["kbSourceId"] for c in citations] == ["a_ab12cd34", "a_ab12cd34", "b_cd34ab12", None]
+    assert citations[2]["sourceDoc"] == "" and citations[2]["relevanceScore"] is None

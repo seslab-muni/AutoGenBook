@@ -122,6 +122,7 @@ def _extract_citations(content: str, citations: CitationIndex) -> list[dict[str,
                 "sectionSnippet": ref.excerpt,
                 "pageNumber": locator[1] if locator is not None and locator[0] == "page" else None,
                 "relevanceScore": None,
+                "kbSourceId": ref.source_id or None,
             }
     return list(found.values())
 

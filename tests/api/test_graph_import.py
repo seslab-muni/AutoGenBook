@@ -367,7 +367,7 @@ async def test_import_graph_reads_engine_markers_including_source_level_ones(
         (out_dir / "sections").mkdir(parents=True)
         (out_dir / "sections" / "1.md").write_text(
             f"Claim [{chunk_key}]. Figure {marker}. Both [{chunk_key}; {slide_key}]. "
-            f"Unknown [kb_{sid}_page_3_7], `[{slide_key}]`, [{chunk_key}](http://x).\n",
+            f"Unknown [kb_{sid}_page_3_7] [kb_{sid}_page_13], `[{slide_key}]`, [{chunk_key}](http://x).\n",
             encoding="utf-8",
         )
         _write_structure_graph(out_dir, nodes={"book": {}, "1": {"title": "Node 0"}}, edges=[["book", "1"]])
@@ -378,7 +378,11 @@ async def test_import_graph_reads_engine_markers_including_source_level_ones(
              "rid": f"RID:kb:{slide_sid}:slide_2:1", "cite_key": slide_key, "excerpt": "deck text"},
         ]
         (out_dir / "kb_sources.json").write_text(
-            json.dumps({"cite_keys": {}, "rids": {}, "page_keys": {}, "chunks": chunks}), encoding="utf-8"
+            json.dumps({
+                "cite_keys": {}, "rids": {}, "page_keys": {}, "chunks": chunks,
+                "sources": {sid: {"source_path": "/work/kb/0b5e/report.pdf", "pages": 12}},
+            }),
+            encoding="utf-8",
         )
 
         await import_graph(project, work_dir, outline_repo, SqlAlchemySourceRepository(session))
@@ -389,6 +393,7 @@ async def test_import_graph_reads_engine_markers_including_source_level_ones(
     assert by_id[chunk_key]["pageNumber"] == 3 and by_id[chunk_key]["sourceDoc"] == "report.pdf"
     assert by_id[marker[1:-1]]["pageNumber"] == 9 and by_id[marker[1:-1]]["sourceDoc"] == "report.pdf"
     assert by_id[slide_key]["pageNumber"] is None and by_id[slide_key]["sourceDoc"] == "deck.pptx"
+    assert [c["kbSourceId"] for c in by_id.values()] == [sid, sid, slide_sid]
 
 
 async def test_import_graph_updates_source_chunk_counts_and_status(
