@@ -21,6 +21,7 @@ from engine.assemble.citations import (
     references_title,
     resolve_numeric,
 )
+from engine.assemble.citeproc import BibliographyEntry, DocumentCitations
 from engine.graph.doc_graph import DocGraph
 
 if TYPE_CHECKING:
@@ -367,6 +368,11 @@ class AssembledDocument:
     sections: list[tuple[str, str]] = field(default_factory=list)  # (key, body before citation resolution)
     missing: list[str] = field(default_factory=list)
     legacy_tex: bool = False
+    citations: DocumentCitations | None = None  # set when a citation style rendered the document
+
+    @property
+    def reference_count(self) -> int:
+        return len(self.citations.bibliography) if self.citations is not None else len(self.numbering.numbers)
 
     @property
     def markdown(self) -> str:
@@ -439,9 +445,19 @@ def assemble_document(
             parts.append(resolve(body, numbering, key))
     if numbering.numbers and bibliography is not None:
         parts.append(f"## {references_title(language)} {{.unnumbered}}")
-        parts.extend(bibliography(numbering, language))
+        parts.extend(references)
     doc.body_markdown = "\n\n".join(p for p in parts if p is not None) + "\n"
     return doc
+
+
+def bibliography_entry(entry: BibliographyEntry) -> str:
+    """One reference-list paragraph; a numbered style's label (`[1]`, `1.`)
+    is escaped so Markdown reads it as text, not a link or a list item."""
+    if not entry.label:
+        return entry.markdown
+    label = re.sub(r"([\\\[\]])", r"\\\1", entry.label)
+    label = re.sub(r"^(\d+)([.)])", r"\1\\\2", label)
+    return f"{label} {entry.markdown}"
 
 
 def markdown_for_humans(doc: AssembledDocument) -> str:
