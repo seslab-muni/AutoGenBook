@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  NotebookText,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -273,23 +274,29 @@ function BriefInput({
   actions: OutlineRowActions;
 }) {
   return (
-    <textarea
-      key={node.id + node.summary}
-      aria-label="Brief"
-      defaultValue={node.summary}
-      rows={1}
-      style={{ marginLeft: `${indent}px` }}
-      className="mt-0.5 mb-1 field-sizing-content max-h-40 min-h-7 w-[calc(100%-1rem)] resize-none rounded-sm border border-transparent bg-muted/40 px-1.5 py-1 text-xs text-muted-foreground outline-none hover:border-input focus:border-input focus:bg-background focus:text-foreground"
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') event.currentTarget.blur();
-      }}
-      onBlur={(event) => {
-        const summary = event.currentTarget.value;
-        if (summary !== node.summary) actions.onUpdate(node.id, { summary });
-      }}
-    />
+    <div className="relative mt-0.5 mb-1 w-[calc(100%-1rem)]" style={{ marginLeft: `${indent}px` }}>
+      <NotebookText
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1.5 left-1.5 size-3 text-muted-foreground/70"
+      />
+      <textarea
+        key={node.id + node.summary}
+        aria-label="Brief"
+        title="Brief"
+        defaultValue={node.summary}
+        rows={1}
+        className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-transparent bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none hover:border-input focus:border-input focus:bg-background focus:text-foreground"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Escape') event.currentTarget.blur();
+        }}
+        onBlur={(event) => {
+          const summary = event.currentTarget.value;
+          if (summary !== node.summary) actions.onUpdate(node.id, { summary });
+        }}
+      />
+    </div>
   );
 }
 

@@ -9,7 +9,7 @@ from typing import Any, Sequence
 from api.application.reanchor import reanchor_node_cards
 from api.application.revision_apply import content_hash
 from api.core.errors import Conflict, NotFound, ValidationFailed
-from engine.outline import DraftNode, distribute, fit
+from engine.outline import DraftNode, distribute, fit, new_node_pages
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceScope
 from api.domain.outline import (
     OutlineTree,
@@ -288,7 +288,16 @@ class OutlineService:
         # `order_index` in one pass, so this value never actually surfaces.
         order_index = max((n.order_index for n in siblings), default=-1) + 1
 
-        resolved_target_pages = target_pages if target_pages is not None else 1
+        if target_pages is None:
+            # Issue #185: a new node takes what its parent's budget (the book's
+            # at the top) leaves, so adding sections one by one keeps the
+            # outline adding up instead of growing by a page each time.
+            parent_node = by_id.get(parent_id) if parent_id is not None else None
+            target_pages = new_node_pages(
+                parent_node.target_pages if parent_node else float(project.total_pages_budget),
+                [n.target_pages for n in siblings],
+            )
+        resolved_target_pages = target_pages
         resolved_equation_density = (
             equation_density_level
             if equation_density_level is not None

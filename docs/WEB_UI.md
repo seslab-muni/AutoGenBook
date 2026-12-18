@@ -27,6 +27,25 @@ dialog) and disables the Start buttons; under `optional` it shows a soft hint
 that the shared key will be used. The key is only ever held in the input until
 submitted - the API never returns it.
 
+**Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
+`outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
+expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+↑/↓ move the row
+among its siblings, Alt+→/← indent/outdent it, Delete removes it (no confirmation: the toast and
+Ctrl+Z undo it), Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo. While renaming, Enter saves and
+opens a new sibling below (an empty new row disappears on Enter or Escape), Tab / Shift+Tab indent /
+outdent the row, Backspace in an empty title removes it; Tab never leaves a focused row trapped (it
+indents only while renaming). Rows can be dragged before, after or into another row. A new row is
+only created on the server once it has a title. Every row shows its page budget as an editable
+number; the selected row shows its brief (`summary`) below the title. The status bar shows the
+top-level page total against the project budget and offers **Fit to budget**
+(`POST .../outline/fit-budget`) whenever the budgets do not add up at any level - nothing is
+rescaled without that click. Pure planning lives in `features/outline/commands.ts`; the writes in
+`hooks/use-outline-editor.ts`: optimistic, sent in order through one queue per project, refetched
+once the queue drains. Undo history (`stores/outline-history-store.ts`, this tab only) replays a
+field edit as the opposite PATCH and a structural edit (insert, delete, move, fit) as one
+`PUT /outline` of the previous structure (ids, titles, budgets), which keeps or revives every node
+with its content and comments.
+
 **Content locks (issue #113).** In the studio's outline pane a drafted leaf
 section can be *content-locked* from its row's hover action or context menu
 (“Lock content — keep as-is on the next run”) or from the editor header's lock

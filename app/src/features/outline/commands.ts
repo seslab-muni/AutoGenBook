@@ -253,3 +253,18 @@ export function placeholderNode(
     updatedAt: now,
   };
 }
+
+/**
+ * Whether the page budgets do not add up: the top level against the book's budget, or any node
+ * against its children (within half a page). What offers "fit to budget".
+ */
+export function budgetMismatch(flat: readonly OutlineNode[], totalPagesBudget: number): boolean {
+  if (flat.length === 0) return false;
+  if (Math.abs(pagesTotal(flat) - totalPagesBudget) >= 0.5) return true;
+  return flat.some((node) => {
+    const children = childrenOf(node.id, flat);
+    if (children.length === 0) return false;
+    const sum = children.reduce((total, child) => total + child.targetPages, 0);
+    return Math.abs(sum - node.targetPages) >= 0.5;
+  });
+}

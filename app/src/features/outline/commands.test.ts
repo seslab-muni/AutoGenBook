@@ -6,6 +6,7 @@ import {
   applyInsert,
   applyPlacement,
   applyRemove,
+  budgetMismatch,
   pagesTotal,
   placeholderNode,
   planDrop,
@@ -109,6 +110,12 @@ describe('outline command planning', () => {
       ],
     });
     expect(pagesTotal(FLAT)).toBe(17.5);
+    expect(budgetMismatch(FLAT, 17.5)).toBe(true); // A (10) has children adding up to 2
+    const balanced = FLAT.map((n) =>
+      n.id === 'a' ? { ...n, targetPages: 2 } : n.id === 'b' ? { ...n, targetPages: 1 } : n,
+    );
+    expect(budgetMismatch(balanced, 5.5)).toBe(false);
+    expect(budgetMismatch(balanced, 350)).toBe(true);
     expect(visibleOrder(FLAT, (id) => id === 'a').map((n) => n.id)).toEqual(['a', 'b', 'b1', 'c']);
   });
 });

@@ -20,6 +20,7 @@ from engine.outline import (
     parse_file,
     parse_text,
     scale,
+    new_node_pages,
     top_total,
 )
 from engine.outline.model import walk
@@ -402,3 +403,10 @@ def test_command_line_prints_json_and_exits_2_for_unreadable(tmp_path: Path) -> 
     bad.write_bytes(b"nope")
     failed = subprocess.run([sys.executable, "-m", "engine.outline", str(bad)], capture_output=True, text=True)
     assert failed.returncode == 2 and "DOCX" in failed.stderr
+
+
+def test_new_node_pages_takes_what_the_parent_leaves() -> None:
+    assert new_node_pages(25, []) == 25
+    assert new_node_pages(25, [10, 5]) == 10
+    assert new_node_pages(10, [6, 4]) == 5
+    assert new_node_pages(None, []) == 1.0

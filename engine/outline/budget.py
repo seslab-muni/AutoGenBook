@@ -101,3 +101,15 @@ def fit(nodes: list[DraftNode], total: float) -> list[DraftNode]:
 
 def top_total(nodes: list[DraftNode]) -> float:
     return round(sum(node.n_pages or 0.0 for node in nodes), 1)
+
+
+def new_node_pages(parent_pages: float | None, sibling_pages: list[float]) -> float:
+    """Budget for one node added to a sibling group: what the parent's budget
+    (the book's total at the top) leaves after the siblings, or the siblings'
+    average when nothing is left; a whole page when there is nothing to go by."""
+    stated = sum(sibling_pages)
+    if parent_pages is not None and parent_pages - stated >= MIN_PAGES:
+        return round(parent_pages - stated, 1)
+    if sibling_pages:
+        return max(MIN_PAGES, round(stated / len(sibling_pages), 1))
+    return 1.0

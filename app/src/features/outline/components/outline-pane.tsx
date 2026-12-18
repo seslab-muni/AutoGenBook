@@ -36,6 +36,7 @@ import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   applyInsert,
+  budgetMismatch,
   pagesTotal,
   placeholderNode,
   planDrop,
@@ -189,7 +190,7 @@ export function OutlinePane({
   const unlockAllMutation = useUnlockAllOutlineMutation(projectId);
   const total = useMemo(() => pagesTotal(flat), [flat]);
   // A budget an outline doesn't add up to is shown, never silently rewritten: fitting is a click.
-  const offBudget = flat.length > 0 && Math.abs(total - totalPagesBudget) >= 0.5;
+  const offBudget = useMemo(() => budgetMismatch(flat, totalPagesBudget), [flat, totalPagesBudget]);
 
   useEffect(() => {
     const timer = setTimeout(() => setFilterQuery(filterInput), FILTER_DEBOUNCE_MS);
