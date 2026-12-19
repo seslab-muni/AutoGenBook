@@ -98,7 +98,7 @@ class CitationPreview:
 
 
 @dataclass
-class _Prepared:
+class PreparedPreview:
     """Everything a rendering depends on, resolved without pandoc."""
 
     style: CitationStyle
@@ -144,14 +144,17 @@ def _graph_language(out_dir: Path | None) -> str | None:
     return normalize_language(str(graph.get("language") or "")) if isinstance(graph, dict) else None
 
 
-def _prepare(
+def prepare_preview(
     project: Project,
     style_value: str | None,
     nodes: list[OutlineNode],
     sources: list[tuple[Source, File]],
     out_dir: Path | None,
     today: date,
-) -> _Prepared:
+) -> PreparedPreview:
+    """Resolve every marker of `nodes` (outline order) to its source item and
+    digest the result; no pandoc. The language is the project's, else the
+    latest run's (`out_dir`), else the one the content is written in."""
     sections = [(str(node.id), node.content_markdown) for node in nodes if node.content_markdown.strip()]
     language = (
         normalize_language(project.language or "")
@@ -203,10 +206,11 @@ def _prepare(
             default=str,
         ).encode("utf-8")
     ).hexdigest()
-    return _Prepared(style, language, sections, index, items, resolved, project_sources, digest)
+    return PreparedPreview(style, language, sections, index, items, resolved, project_sources, digest)
 
 
-def _render(prepared: _Prepared) -> CitationPreview:
+def render_preview(prepared: PreparedPreview) -> CitationPreview:
+    """Render a prepared preview through the engine (one pandoc call)."""
     with _render_slots:
         try:
             document = render_document(
@@ -253,7 +257,7 @@ class CitationPreviewService:
         run = await self._runs.get(project.last_run_id) if project.last_run_id else None
         out_dir = Path(run.work_dir) / OUT_DIRNAME if run is not None else None
         prepared = await run_in_threadpool(
-            _prepare, project, style or project.citation_style, nodes, sources, out_dir, date.today()
+            prepare_preview, project, style or project.citation_style, nodes, sources, out_dir, date.today()
         )
         if if_none_match is not None and _etag_values(if_none_match) & {prepared.digest, "*"}:
             return prepared.digest
@@ -262,7 +266,7 @@ class CitationPreviewService:
             return cached
         if not pandoc_available():
             raise ServiceUnavailable("pandoc is not installed on this server", code="pandoc_missing")
-        preview = await run_in_threadpool(_render, prepared)
+        preview = await run_in_threadpool(render_preview, prepared)
         _renderings.put(prepared.digest, preview)
         return preview
 
