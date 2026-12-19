@@ -37,7 +37,9 @@ async def build_bench_retriever(
     api_key = env.get("OPENROUTER_API_KEY") or env.get("AUTOGENBOOK_LLM_API_KEY") or None
     model = env.get("AUTOGENBOOK_LLM_MODEL") or "openai/gpt-5-mini"
     settings = LLMSettings(base_url=base_url, api_key=api_key, model=model, mini_model=env.get("AUTOGENBOOK_LLM_MINI_MODEL") or model)
-    llm = LLMClient(settings, ledger=UsageLedger(work_dir / "llm_usage.jsonl"), sink=MemorySink(), concurrency=4, transport=transport)
+    # Requests in flight; keep it under the gateway's per-key limit (e-INFRA: 4) minus anything else using the key.
+    concurrency = max(1, int(env.get("AUTOGENBOOK_CONCURRENCY") or 4))
+    llm = LLMClient(settings, ledger=UsageLedger(work_dir / "llm_usage.jsonl"), sink=MemorySink(), concurrency=concurrency, transport=transport)
     lexical_mode = "plain" if mode == "bm25-plain" else "lemma"
     kb = KnowledgeBase.build(
         kb_dir, cache_dir=work_dir / "kb_cache", extract_options=ExtractOptions(cache_dir=work_dir / "extract_cache"),

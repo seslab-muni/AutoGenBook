@@ -252,6 +252,26 @@ def cmd_run(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     results: list[SetResult] = []
     errors: list[tuple[str, str, str]] = []
+    note = (
+        "Fake-LLM smoke run: dense and rerank numbers are meaningless (hashed bag-of-words "
+        "embeddings, lexical-overlap reranker)."
+        if args.fake_llm
+        else "Real run."
+    )
+
+    def write_report() -> str:
+        # After every row, so an interrupted run keeps what it measured.
+        md = render_markdown(results, args.k, note)
+        if errors:
+            md += "\n## Failed runs (no numbers reported)\n\n| KB | retriever | error |\n|---|---|---|\n"
+            md += "".join(f"| {kb} | {name} | {err.replace('|', '/')} |\n" for kb, name, err in errors)
+        (out_dir / "report.md").write_text(md, encoding="utf-8")
+        (out_dir / "report.json").write_text(
+            json.dumps({"results": [r.__dict__ for r in results], "errors": [dict(zip(("kb", "retriever", "error"), e)) for e in errors]},
+                       ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return md
+
     with maybe_fake_llm(args.fake_llm):
         for retriever in make_retrievers(args.retriever, None):
             for kb in kbs:
@@ -266,21 +286,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                         close = getattr(retriever, "close", None)
                         if close:
                             close()
-    note = (
-        "Fake-LLM smoke run: dense and rerank numbers are meaningless (hashed bag-of-words "
-        "embeddings, lexical-overlap reranker)."
-        if args.fake_llm
-        else "Real run."
-    )
-    md = render_markdown(results, args.k, note)
-    if errors:
-        md += "\n## Failed runs (no numbers reported)\n\n| KB | retriever | error |\n|---|---|---|\n"
-        md += "".join(f"| {kb} | {name} | {err.replace('|', '/')} |\n" for kb, name, err in errors)
-    (out_dir / "report.md").write_text(md, encoding="utf-8")
-    (out_dir / "report.json").write_text(
-        json.dumps({"results": [r.__dict__ for r in results], "errors": [dict(zip(("kb", "retriever", "error"), e)) for e in errors]},
-                   ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+                write_report()
+    md = write_report()
     print(md)
     print(f"[bench] report written to {out_dir}", file=sys.stderr)
     return 1 if errors else 0

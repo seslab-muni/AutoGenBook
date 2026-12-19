@@ -86,6 +86,11 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_POLISH_REASONING_EFFORT",
     "AUTOGENBOOK_POLISH_MAX_TOKENS",
     "AUTOGENBOOK_POLISH_CHUNK_WORDS",
+    # Figure descriptions (engine/figures/describe.py): the image-capable model, and its own
+    # endpoint/key when it is not served by the main LLM endpoint.
+    "AUTOGENBOOK_VISION_MODEL",
+    "AUTOGENBOOK_VISION_BASE_URL",
+    "AUTOGENBOOK_VISION_API_KEY",
     # OpenRouter client tuning (openrouter_llm.py) - not overridden by
     # `main.py`'s import-time env writes, so a parent-set value reaches the
     # client unlike OPENROUTER_INPUT_COST_PER_M/OPENROUTER_OUTPUT_COST_PER_M.
@@ -278,9 +283,9 @@ def build_command(
         env["AUTOGENBOOK_BOOK_AUTHOR"] = author.strip()
 
     if llm_api_key:
-        # Deliberately NOT touched here: AUTOGENBOOK_EMBED_API_KEY / AUTOGENBOOK_RERANK_API_KEY.
-        # A configured dedicated retrieval key stays in force; when none is set the engine
-        # falls back to the main key, i.e. the user key injected below.
+        # Deliberately NOT touched here: AUTOGENBOOK_EMBED_API_KEY / AUTOGENBOOK_RERANK_API_KEY /
+        # AUTOGENBOOK_VISION_API_KEY. A configured dedicated key stays in force; when none is set
+        # the engine falls back to the main key, i.e. the user key injected below.
         # Both names, because both CLI generations read them (`openrouter_llm.py` and
         # `engine/config.py`, `OPENROUTER_API_KEY` taking precedence) - setting only one
         # would let the deployment key in the other win. `OPENAI_API_KEY` is dropped so a

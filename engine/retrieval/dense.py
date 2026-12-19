@@ -33,7 +33,9 @@ def prefixes_for(model: str) -> tuple[str, str]:
     name = model.lower()
     if "qwen" in name or ("e5" in name and "instruct" in name) or "gte-qwen" in name:
         return f"Instruct: {QUERY_INSTRUCTION}\nQuery: ", ""
-    if "e5" in name:
+    if "embeddinggemma" in name:
+        return "task: search result | query: ", "title: none | text: "
+    if "e5" in name or "nemotron" in name:
         return "query: ", "passage: "
     if "nomic" in name:
         return "search_query: ", "search_document: "
@@ -119,18 +121,22 @@ class VectorCache:
     def __init__(self, cache_dir: Path | None) -> None:
         self.cache_dir = cache_dir
 
-    def path(self, model: str, texts: Sequence[str]) -> Path | None:
+    def path(self, model: str, texts: Sequence[str], variant: str = "") -> Path | None:
+        """`variant` (the document prefix) is hashed only when set, so vectors cached
+        before prefixes were keyed (all of them prefix-free) keep their paths."""
         if self.cache_dir is None:
             return None
         digest = hashlib.sha256()
         digest.update(model.encode("utf-8"))
+        if variant:
+            digest.update(b"\x1f" + variant.encode("utf-8"))
         for text in texts:
             digest.update(b"\x1e")
             digest.update(text.encode("utf-8"))
         return self.cache_dir / f"embed_{_slug(model)}_{digest.hexdigest()[:40]}.npy"
 
-    def load(self, model: str, texts: Sequence[str]) -> np.ndarray | None:
-        path = self.path(model, texts)
+    def load(self, model: str, texts: Sequence[str], variant: str = "") -> np.ndarray | None:
+        path = self.path(model, texts, variant)
         if path is None or not path.exists():
             return None
         try:
@@ -141,8 +147,8 @@ class VectorCache:
             return None
         return matrix.astype(np.float32)
 
-    def store(self, model: str, texts: Sequence[str], matrix: np.ndarray) -> None:
-        path = self.path(model, texts)
+    def store(self, model: str, texts: Sequence[str], matrix: np.ndarray, variant: str = "") -> None:
+        path = self.path(model, texts, variant)
         if path is None:
             return
         try:
@@ -181,14 +187,15 @@ async def embed_documents(
     so an unchanged file is never re-embedded)."""
     parts: list[np.ndarray] = []
     parallel = max(1, int(getattr(backend, "parallel", 1)))
+    variant = getattr(backend, "doc_prefix", "")  # a different prefix embeds different input
     if parallel == 1:
         for texts in docs:
             if not texts:
                 continue
-            cached = cache.load(backend.model, texts)
+            cached = cache.load(backend.model, texts, variant)
             if cached is None:
                 cached = await backend.embed(list(texts), kind="document")
-                cache.store(backend.model, texts, cached)
+                cache.store(backend.model, texts, cached, variant)
             parts.append(cached)
     else:
         slots: list[np.ndarray | None] = []
@@ -196,7 +203,7 @@ async def embed_documents(
         for texts in docs:
             if not texts:
                 continue
-            cached = cache.load(backend.model, texts)
+            cached = cache.load(backend.model, texts, variant)
             if cached is None:
                 missing.append((len(slots), texts))
             slots.append(cached)
@@ -216,7 +223,7 @@ async def embed_documents(
                 failed = True
                 first_error = first_error or exc
                 raise
-            cache.store(backend.model, texts, vectors)
+            cache.store(backend.model, texts, vectors, variant)
             slots[index] = vectors
 
         try:

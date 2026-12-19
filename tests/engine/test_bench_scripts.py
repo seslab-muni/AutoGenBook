@@ -117,3 +117,14 @@ def test_bench_polish_harness_against_the_fake_llm(tmp_path) -> None:
     assert row["sections"] == 2 and row["gold"] == 24 and row["typography_per_1k_after"] == 0.0
     assert row["gold_recall"] > 0  # the typography gold in cs_os is caught deterministically
     assert "| fake |" in (tmp_path / "report.md").read_text(encoding="utf-8")
+
+
+def test_model_sweep_helpers(tmp_path) -> None:
+    bench = _load("bench_engines")
+    assert bench.parse_models("a, b@default ,c@low") == [("a", None), ("b", ""), ("c", "low")]
+    assert bench.pick_judge("kimi,glm", {"kimi", "x"}) == "glm"
+    assert bench.pick_judge("kimi", {"kimi"}) == "kimi"  # nothing else on offer: the only one
+    assert bench.reuse_run(tmp_path) is None
+    failed = bench.RunRecord("new", "m@low", str(tmp_path), 1, 3.0, model="m")
+    (tmp_path / bench.RUN_RECORD).write_text(json.dumps(failed.__dict__), encoding="utf-8")
+    assert bench.reuse_run(tmp_path) is None  # a failed run is run again

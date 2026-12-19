@@ -7,11 +7,16 @@ real network call.
 from __future__ import annotations
 
 import asyncio
+import io
+import json
+import urllib.error
 
+import pytest
 from httpx import AsyncClient
 
 from api.domain.models import LlmModelInfo
-from api.infrastructure.llm.model_catalog import CachingModelCatalog
+from api.infrastructure.llm import model_catalog
+from api.infrastructure.llm.model_catalog import CachingModelCatalog, UrllibModelCatalog
 from api.presentation.deps import get_model_catalog
 
 
@@ -145,3 +150,61 @@ async def test_caching_model_catalog_coalesces_concurrent_cache_misses() -> None
 
     assert inner.calls == 1
     assert all(result == results[0] for result in results)
+
+
+def _fake_urlopen(responses: dict[str, object]):
+    """`urlopen` stand-in: JSON per URL suffix, HTTP 404 for anything else."""
+
+    def urlopen(request, timeout=None):  # noqa: ARG001 - urllib's signature
+        for suffix, payload in responses.items():
+            if request.full_url.endswith(suffix):
+                return io.BytesIO(json.dumps(payload).encode())
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", hdrs=None, fp=None)
+
+    return urlopen
+
+
+_MODELS = {"data": [{"id": "glm-5.3"}, {"id": "qwen3-embedding-4b"}, {"id": "qwen3-reranker-4b"}, {"id": "whisper-large-v3"}]}
+
+
+def test_urllib_catalog_hides_what_a_litellm_gateway_declares_non_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    info = {"data": [
+        {"model_name": "glm-5.3", "model_info": {"capabilities": ["chat", "tools"]}},
+        {"model_name": "qwen3-embedding-4b", "model_info": {"mode": "embedding"}},
+        {"model_name": "qwen3-reranker-4b", "model_info": {"mode": "rerank"}},
+        {"model_name": "whisper-large-v3", "model_info": {"mode": "audio_transcription"}},
+    ]}
+    monkeypatch.setattr(model_catalog.urllib.request, "urlopen", _fake_urlopen({"/v1/models": _MODELS, "/v1/model/info": info}))
+
+    models = UrllibModelCatalog(settings=None)._fetch_sync("https://gw.example/v1", "key")  # type: ignore[arg-type]
+
+    assert [m.id for m in models] == ["glm-5.3"]
+
+
+def test_urllib_catalog_keeps_every_model_without_model_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    # OpenRouter, LM Studio: no `/model/info` (404) - nothing can be told apart, nothing is hidden.
+    monkeypatch.setattr(model_catalog.urllib.request, "urlopen", _fake_urlopen({"/v1/models": _MODELS}))
+
+    models = UrllibModelCatalog(settings=None)._fetch_sync("https://gw.example/v1", None)  # type: ignore[arg-type]
+
+    assert [m.id for m in models] == [e["id"] for e in _MODELS["data"]]
+
+
+def test_urllib_catalog_keeps_the_last_hidden_set_when_model_info_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A timeout/5xx/bad JSON from `/model/info` must not let embedding ids back into a list
+    # that `CachingModelCatalog` then keeps for its whole TTL.
+    info = {"data": [{"model_name": "qwen3-embedding-4b", "model_info": {"mode": "embedding"}}]}
+    catalog = UrllibModelCatalog(settings=None)  # type: ignore[arg-type]
+    monkeypatch.setattr(model_catalog.urllib.request, "urlopen", _fake_urlopen({"/v1/models": _MODELS, "/v1/model/info": info}))
+    catalog._fetch_sync("https://gw.example/v1", "key")
+
+    def flaky(request, timeout=None):  # noqa: ARG001
+        if request.full_url.endswith("/model/info"):
+            raise TimeoutError("timed out")
+        return io.BytesIO(json.dumps(_MODELS).encode())
+
+    monkeypatch.setattr(model_catalog.urllib.request, "urlopen", flaky)
+
+    models = catalog._fetch_sync("https://gw.example/v1", "key")
+
+    assert "qwen3-embedding-4b" not in [m.id for m in models] and "glm-5.3" in [m.id for m in models]
