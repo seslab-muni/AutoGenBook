@@ -1,7 +1,8 @@
 """Upload-time source jobs (issue #175): the queue (`SqlAlchemySourceJobQueue`),
 the runner the worker drives (`SourceJobRunner`), and the API surface (`jobs`
-on `Source`, `POST .../sources/{id}/jobs`). Kinds are registered per test: the
-production registry has none yet."""
+on `Source`, `POST .../sources/{id}/jobs`). Kinds are registered per test (the
+`probe` kind); the production `bibliography` kind has its own tests
+(`test_source_bibliography.py`)."""
 
 from __future__ import annotations
 
@@ -32,8 +33,8 @@ from api.application.source_jobs import (
     SourceJobContext,
     SourceJobRegistry,
     SourceJobRunner,
-    default_registry,
 )
+from api.application.source_job_kinds import default_registry
 from api.core.settings import Settings, get_settings
 from api.domain.models import File, Source, SourceJob, SourceJobStatus
 from api.infrastructure.db.models import ProjectRecord, SourceJobRecord
@@ -185,8 +186,8 @@ async def test_registry_rejects_a_kind_registered_twice(probe: _Probe) -> None:
         SourceJobRegistry([probe, _Probe()])
 
 
-async def test_production_registry_has_no_kinds_yet() -> None:
-    assert default_registry().kinds == ()
+async def test_production_registry_kinds() -> None:
+    assert default_registry().kinds == ("bibliography",)
 
 
 async def test_backoff_doubles_per_attempt_and_is_capped() -> None:

@@ -5,9 +5,18 @@ from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from typing import Any
 
+from api.application.bibliography import legacy_fields, lookup
 from api.application.source_jobs import SourceJobRegistry
 from api.core.errors import Conflict, NotFound, ValidationFailed
-from api.domain.models import File, Source, SourceJob, SourceScope, SourceStatus, SourceType
+from api.domain.models import (
+    BibStatus,
+    File,
+    Source,
+    SourceJob,
+    SourceScope,
+    SourceStatus,
+    SourceType,
+)
 from api.domain.ports import (
     FileRepository,
     OutlineRepository,
@@ -15,6 +24,8 @@ from api.domain.ports import (
     SourceJobRepository,
     SourceRepository,
 )
+from api.infrastructure.cli.book_command import kb_source_id
+from engine.bibliography import Resolver, ResolveResult, normalize_item
 
 # Mirrors the frontend mock's `EXTENSION_SOURCE_TYPE` (app/src/mocks/handlers.ts) and
 # the extensions the CLI's knowledge base indexes (`FileService.KB_ELIGIBLE_EXTENSIONS`).
@@ -177,12 +188,52 @@ class SourceService:
     async def update(
         self, project_id: uuid.UUID, source_id: uuid.UUID, changes: dict[str, Any]
     ) -> tuple[Source, File]:
+        """Apply a PATCH. `bib_record` (a CSL-JSON item, or None to clear it)
+        sets the record as the user's own (`manual`, source `user`, its `id`
+        the source's `kbSourceId`) and mirrors it into the legacy fields,
+        which win over legacy values sent in the same request."""
         source, file = await self.get(project_id, source_id)
+        changes = dict(changes)
+        if "bib_record" in changes:
+            changes.update(self._bib_changes(changes.pop("bib_record"), source, file))
         for field_name, value in changes.items():
             setattr(source, field_name, value)
-        updated = await self._sources.update(source)
+        updated = await self._sources.update(source, fields=changes.keys())
         updated.jobs = source.jobs
         return updated, file
+
+    @staticmethod
+    def _bib_changes(record: dict[str, Any] | None, source: Source, file: File) -> dict[str, Any]:
+        if record is None:
+            return {"bib_record": None, "bib_status": BibStatus.missing, "bib_source": None, "bib_resolved_at": None}
+        item = normalize_item(record, id=kb_source_id(source.id, file.filename))
+        if not item.get("title"):
+            raise ValidationFailed("a bibliographic record needs a title")
+        return {
+            "bib_record": item,
+            "bib_status": BibStatus.manual,
+            "bib_source": "user",
+            "bib_resolved_at": datetime.now(timezone.utc),
+            **legacy_fields(item),
+        }
+
+    async def confirm_bibliography(self, project_id: uuid.UUID, source_id: uuid.UUID) -> tuple[Source, File]:
+        """A `suggested` record becomes the user's (`manual`); 409 otherwise."""
+        source, file = await self.get(project_id, source_id)
+        if not await self._sources.confirm_bibliography(project_id, source_id):
+            raise Conflict(
+                f"only a suggested bibliographic record can be confirmed (this one is {source.bib_status.value})",
+                code="bib_not_suggested",
+            )
+        return await self.get(project_id, source_id)
+
+    async def lookup_bibliography(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, resolver: Resolver, **identifier: str | None
+    ) -> ResolveResult:
+        """The record for a pasted identifier or BibTeX entry with the
+        source's `kbSourceId` as its `id`; nothing is stored."""
+        source, file = await self.get(project_id, source_id)
+        return await lookup(resolver, record_id=kb_source_id(source.id, file.filename), **identifier)
 
     async def remove(self, project_id: uuid.UUID, source_id: uuid.UUID) -> None:
         # Soft delete: the row stays around (for audit, and so `is_referenced`

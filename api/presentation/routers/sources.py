@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
-from api.application.source_jobs import SourceJobRegistry, default_registry
+from api.application.bibliography import bib_settings
+from api.application.source_job_kinds import default_registry
+from api.application.source_jobs import SourceJobRegistry
 from api.application.sources import SourceService
 from api.core.db import get_session
+from api.core.errors import ServiceUnavailable
 from api.core.settings import Settings, get_settings
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
@@ -17,6 +21,9 @@ from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
 from api.presentation.schemas.common import Page, PageParams
 from api.presentation.schemas.sources import (
+    BibliographyLookup,
+    BibliographyLookupResult,
+    CslItem,
     Source,
     SourceCreate,
     SourceJob,
@@ -26,11 +33,25 @@ from api.presentation.schemas.sources import (
     source_to_schema,
 )
 
+from engine.bibliography import Resolver
+from engine.errors import ConfigError
+
 router = APIRouter(prefix="/projects/{project_id}/sources", tags=["sources"])
 
 
 def get_source_job_registry() -> SourceJobRegistry:
     return default_registry()
+
+
+async def get_bib_resolver() -> AsyncIterator[Resolver]:
+    """The engine resolver for identifier lookups, configured by this
+    process's `AUTOGENBOOK_BIB_*` (no LLM)."""
+    try:
+        settings = bib_settings()
+    except ConfigError as exc:
+        raise ServiceUnavailable("bibliographic lookups are misconfigured", code="bib_lookup_disabled") from exc
+    async with Resolver(settings) as resolver:
+        yield resolver
 
 
 def get_source_service(
@@ -100,7 +121,9 @@ async def update_source(
     body: SourceUpdate,
     service: SourceService = Depends(get_source_service),
 ) -> Source:
-    changes = body.model_dump(exclude_unset=True)
+    changes = body.model_dump(exclude_unset=True, exclude={"bib_record"})
+    if "bib_record" in body.model_fields_set:
+        changes["bib_record"] = body.bib_record.as_csl() if body.bib_record is not None else None
     if "type" in changes:
         # `Source.type` on the wire is `Source.source_type` in the domain
         # model (`SourceService.add` does the same translation for `POST`) -
@@ -144,3 +167,36 @@ async def enqueue_source_job(
     if not created:
         response.status_code = status.HTTP_200_OK
     return source_job_to_schema(job)
+
+
+@router.post("/{source_id}/bibliography/confirm", response_model=Source)
+async def confirm_source_bibliography(
+    project_id: uuid.UUID,
+    source_id: uuid.UUID,
+    service: SourceService = Depends(get_source_service),
+) -> Source:
+    """Accept a `suggested` record as is: `bibStatus` becomes `manual`. 409
+    for any other status."""
+    source, file = await service.confirm_bibliography(project_id, source_id)
+    return source_to_schema(source, file)
+
+
+@router.post("/{source_id}/bibliography/lookup", response_model=BibliographyLookupResult)
+async def lookup_source_bibliography(
+    project_id: uuid.UUID,
+    source_id: uuid.UUID,
+    body: BibliographyLookup,
+    service: SourceService = Depends(get_source_service),
+    resolver: Resolver = Depends(get_bib_resolver),
+) -> BibliographyLookupResult:
+    """The record for one DOI, ISBN, arXiv id or BibTeX entry, with the
+    source's `kbSourceId` as its `id`. Nothing is stored: `PATCH` the record
+    as `bibRecord` to keep it. 422 for a malformed identifier or entry, 404
+    when the service knows none, 503 when lookups are off or the service
+    did not answer (a BibTeX entry needs no lookup)."""
+    result = await service.lookup_bibliography(
+        project_id, source_id, resolver, doi=body.doi, isbn=body.isbn, arxiv=body.arxiv, bibtex=body.bibtex
+    )
+    return BibliographyLookupResult(
+        record=CslItem.model_validate(result.record), status=result.status, source=result.source
+    )

@@ -39,6 +39,7 @@ from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.core.settings import Settings, default_llm_model
 from api.domain.models import (
     ArtifactKind,
+    BibStatus,
     File,
     NodeStatus,
     OutlineNode,
@@ -49,6 +50,7 @@ from api.domain.models import (
     RunKind,
     RunOptions,
     RunStatus,
+    Source,
     attempts_left,
 )
 from api.domain.outline import OutlineTree, assign_positions, build_tree
@@ -66,6 +68,7 @@ from api.domain.ports import (
     UserRepository,
 )
 from api.infrastructure.cli import artifacts, book_command, subprocess_runner
+from engine.bibliography.sidecar import SIDECAR_NAME, write_sidecar
 
 logger = logging.getLogger("api.application.runs")
 
@@ -951,6 +954,16 @@ async def sweep_orphaned_work_dirs(run_repository: RunRepository, runs_dir: str)
     return removed
 
 
+def _stage_bib_record(source_dir: Path, source: Source) -> None:
+    """Issue #175: the source's bibliographic record as the engine's sidecar
+    next to its staged file (`engine.bibliography.sidecar`); a stale one from
+    an earlier attempt goes when the source has no record any more."""
+    if source.bib_record is not None and source.bib_status is not BibStatus.missing:
+        write_sidecar(source_dir, source.bib_record, source.bib_status.value, source.bib_source)
+    else:
+        (source_dir / SIDECAR_NAME).unlink(missing_ok=True)
+
+
 def _read_run_meta(work_dir: str) -> dict[str, Any] | None:
     path = Path(work_dir) / book_command.OUT_DIRNAME / "run_meta.json"
     try:
@@ -1559,6 +1572,7 @@ class GenerationService:
             dest = kb_dir / book_command.staged_source_path(source.id, file.filename)
             dest_dir = dest.parent
             await self._write_source_sync(dest_dir, dest, file.storage_key)
+            await run_in_threadpool(_stage_bib_record, dest_dir, source)
             # This loop is the "before the CLI even starts" phase
             # `_run_subprocess_and_drain`'s drain loop isn't running yet to
             # cover - a project with many KB sources on a slow object-store

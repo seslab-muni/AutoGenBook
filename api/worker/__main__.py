@@ -10,7 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.application.runs import GenerationService, sweep_orphaned_work_dirs, sweep_stale_work_dirs
-from api.application.source_jobs import SourceJobRegistry, SourceJobRunner, default_registry
+from api.application.source_job_kinds import default_registry
+from api.application.source_jobs import SourceJobRegistry, SourceJobRunner
 from api.core.db import get_engine, get_sessionmaker
 from api.core.settings import get_settings
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository

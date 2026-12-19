@@ -40,6 +40,11 @@ def parse_args(argv=None):
         help="Povolit webovAc RAG (MCP paper tools/Tavily) pro book/paper/presentation/scientist mA^d.",
     )
     p.add_argument(
+        "--no-bib-lookup",
+        action="store_true",
+        help="Accepted for compatibility with the engine CLI (run_engine.py); this CLI makes no bibliographic lookups.",
+    )
+    p.add_argument(
         "--web-rag-k",
         default=5,
         type=int,

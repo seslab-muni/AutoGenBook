@@ -120,6 +120,19 @@ class SourceStatus(str, enum.Enum):
     error = "error"
 
 
+class BibStatus(str, enum.Enum):
+    """How a source's bibliographic record (`Source.bib_record`, CSL-JSON)
+    came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv),
+    `suggested` from a title search or the LLM (awaits confirmation),
+    `manual` entered or confirmed by a user (never overwritten by a job),
+    `missing` none yet."""
+
+    verified = "verified"
+    suggested = "suggested"
+    manual = "manual"
+    missing = "missing"
+
+
 class SourceJobStatus(str, enum.Enum):
     queued = "queued"
     running = "running"
@@ -181,6 +194,13 @@ class Source:
     status: SourceStatus
     created_at: datetime
     deleted_at: datetime | None
+    # Issue #175: the source's CSL-JSON item (`id` = its KB source id) and
+    # where it came from (`bib_source`: doi|isbn|arxiv|crossref-search|
+    # openalex-search|llm|bibtex|user).
+    bib_record: dict[str, Any] | None = None
+    bib_status: BibStatus = BibStatus.missing
+    bib_source: str | None = None
+    bib_resolved_at: datetime | None = None
     # Derived, never persisted on this row: the latest `source_jobs` row per
     # kind, filled in by `SourceService` from one batched query per request.
     jobs: list[SourceJob] = field(default_factory=list)

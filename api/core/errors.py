@@ -124,6 +124,13 @@ class StorageError(ApiError):
     title = "Service Unavailable"
 
 
+class ServiceUnavailable(ApiError):
+    """An outside service the request needs is switched off or not answering."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    title = "Service Unavailable"
+
+
 class PayloadTooLarge(ApiError):
     status_code = 413
     title = "Payload Too Large"

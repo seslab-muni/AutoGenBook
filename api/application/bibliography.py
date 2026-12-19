@@ -1,0 +1,241 @@
+"""Bibliographic records of sources (issue #175): the `bibliography` source
+job, the record rules shared by the job and the endpoints, and the identifier
+lookup behind `POST .../sources/{id}/bibliography/lookup`.
+
+The resolving itself is the engine's (`engine.bibliography`); this module only
+decides when it runs, with which settings, and what is stored:
+
+* The job resolves the source's file (identifier lookups, title search, the
+  LLM) and stores the record with its status. It never touches a `manual`
+  record (a user's) and never replaces a record with none - both enforced by
+  one compare-and-set `UPDATE`, so a user's edit during the job always wins.
+  Re-queueing the job (`POST .../jobs {kind: "bibliography"}`) re-resolves a
+  `verified`, `suggested` or `missing` record; to hand a `manual` record back
+  to the resolver, clear it first (`PATCH {bibRecord: null}`).
+* A record's CSL `id` is always the source's `kbSourceId`, and a stored record
+  is mirrored into the legacy free-text `authors`/`year`/`doi`/`url`.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from api.application.source_jobs import (
+    PermanentSourceJobError,
+    SourceJobContext,
+    SourceJobError,
+)
+from api.core.errors import NotFound, ServiceUnavailable, ValidationFailed
+from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
+from api.domain.models import BibStatus, File, Source
+from api.infrastructure.cli.book_command import kb_source_id
+from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
+from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
+from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
+from engine.bibliography import (
+    InvalidIdentifier,
+    Resolver,
+    ResolveResult,
+    UnreadableDocument,
+    from_bibtex,
+)
+from engine.bibliography.csl import item_year
+from engine.config import BibSettings, bib_settings_from_env, is_openrouter
+from engine.errors import ConfigError
+from engine.events import MemorySink
+from engine.llm.client import LLMClient
+from engine.llm.usage import UsageLedger
+from engine.retrieval.extract import SUPPORTED_EXTS
+from engine.revision import interactive_llm_settings
+
+logger = logging.getLogger(__name__)
+
+KIND = "bibliography"
+# The resolver's LLM step is one short extraction call.
+_LLM_TIMEOUT_S = 120.0
+_MAX_LEGACY_AUTHORS_CHARS = 2000
+
+ResolverFactory = Callable[[BibSettings, LLMClient | None], Resolver]
+
+
+def default_resolver(settings: BibSettings, llm: LLMClient | None) -> Resolver:
+    return Resolver(settings, llm=llm)
+
+
+def bib_settings(env: Mapping[str, str] | None = None) -> BibSettings:
+    """`AUTOGENBOOK_BIB_*` of this process (`engine.config.bib_settings_from_env`)."""
+    return bib_settings_from_env(os.environ if env is None else env)
+
+
+def resolvable(filename: str) -> bool:
+    return Path(filename).suffix.lower() in SUPPORTED_EXTS
+
+
+def legacy_fields(record: Mapping[str, Any]) -> dict[str, str]:
+    """The record's authors, year, DOI and URL for the legacy free-text
+    columns; a field the record lacks is left out (never blanked)."""
+    fields: dict[str, str] = {}
+    names = record.get("author") or record.get("editor") or []
+    authors = "; ".join(
+        name.get("literal") or ", ".join(p for p in (name.get("family"), name.get("given")) if p)
+        for name in names
+        if isinstance(name, Mapping)
+    )
+    if authors:
+        fields["authors"] = authors[:_MAX_LEGACY_AUTHORS_CHARS]
+    year = item_year(record)
+    if year is not None and 1000 <= year <= 9999:
+        fields["year"] = str(year)
+    for column, variable in (("doi", "DOI"), ("url", "URL")):
+        if record.get(variable):
+            fields[column] = str(record[variable])
+    return fields
+
+
+class BibliographyJob:
+    """The `bibliography` source-job kind (`api.application.source_jobs`)."""
+
+    kind = KIND
+
+    def __init__(
+        self,
+        *,
+        resolver_factory: ResolverFactory = default_resolver,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
+        self._resolver_factory = resolver_factory
+        self._env = env
+
+    def applies_to(self, source: Source, file: File) -> bool:
+        return resolvable(file.filename)
+
+    async def run(self, ctx: SourceJobContext) -> dict[str, Any]:
+        if ctx.source.bib_status is BibStatus.manual:
+            return {"skipped": "manual"}
+        env = os.environ if self._env is None else self._env
+        try:
+            settings = bib_settings(env)
+        except ConfigError as exc:
+            logger.error("bibliography job %s: %s", ctx.job.id, exc)
+            raise PermanentSourceJobError("bibliographic lookups are misconfigured") from exc
+        llm = await self._llm(ctx, env)
+        try:
+            result = await self._resolve(ctx, settings, llm)
+        finally:
+            if llm is not None:
+                await llm.aclose()
+        if result.record is not None and not result.record.get("title"):
+            result.record, result.status, result.source = None, "missing", None
+        if result.record is None and result.lookup_errors:
+            logger.info("bibliography job %s: lookups failed: %s", ctx.job.id, result.lookup_errors)
+            raise SourceJobError("bibliographic services did not answer")
+        async with ctx.session() as session:
+            stored = await SqlAlchemySourceRepository(session).store_resolved_bibliography(
+                ctx.project_id,
+                ctx.source.id,
+                record=result.record,
+                status=BibStatus(result.status),
+                bib_source=result.source,
+                legacy=legacy_fields(result.record) if result.record is not None else {},
+            )
+        return {
+            "status": result.status,
+            "source": result.source,
+            "stored": stored,
+            "identifiers": result.identifiers,
+        }
+
+    async def _resolve(
+        self, ctx: SourceJobContext, settings: BibSettings, llm: LLMClient | None
+    ) -> ResolveResult:
+        record_id = kb_source_id(ctx.source.id, ctx.file.filename)
+        try:
+            async with ctx.download() as path, self._resolver_factory(settings, llm) as resolver:
+                return await resolver.resolve_file(path, id=record_id)
+        except UnreadableDocument as exc:
+            raise PermanentSourceJobError("the file could not be read") from exc
+
+    async def _llm(self, ctx: SourceJobContext, env: Mapping[str, str]) -> LLMClient | None:
+        """The resolver's model: the deployment's endpoint and mini model with
+        the project owner's own key when they stored one (as their runs do),
+        else the deployment key. None (the LLM step is skipped, lookups still
+        run) when no key is usable."""
+        api_key = await self._owner_key(ctx)
+        if api_key is None and ctx.settings.llm_key_policy == "required":
+            return None
+        effort = (env.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip().lower() or None
+        try:
+            try:
+                llm_settings = interactive_llm_settings(
+                    env, api_key=api_key, timeout_s=_LLM_TIMEOUT_S, reasoning_effort=effort
+                )
+            except ConfigError:  # a malformed effort falls back to "not sent"
+                llm_settings = interactive_llm_settings(env, api_key=api_key, timeout_s=_LLM_TIMEOUT_S)
+        except ConfigError as exc:
+            logger.warning("bibliography job %s: no LLM step (%s)", ctx.job.id, exc)
+            return None
+        if not llm_settings.api_key and is_openrouter(llm_settings.base_url):
+            return None
+        return LLMClient(llm_settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1)
+
+    async def _owner_key(self, ctx: SourceJobContext) -> str | None:
+        cipher = LlmKeyCipher.from_settings(ctx.settings)
+        if cipher is None:
+            return None
+        async with ctx.session() as session:
+            project = await SqlAlchemyProjectRepository(session).get(ctx.project_id)
+            if project is None or project.owner_id is None:
+                return None
+            owner = await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
+        if owner is None or not owner.is_active or not owner.llm_api_key_encrypted:
+            return None
+        try:
+            return cipher.decrypt(owner.llm_api_key_encrypted)
+        except LlmKeyDecryptError:
+            logger.warning("bibliography job %s: the owner's stored LLM key does not decrypt", ctx.job.id)
+            return None
+
+
+async def lookup(
+    resolver: Resolver,
+    *,
+    record_id: str,
+    doi: str | None = None,
+    isbn: str | None = None,
+    arxiv: str | None = None,
+    bibtex: str | None = None,
+) -> ResolveResult:
+    """The record for one pasted identifier or BibTeX entry, not stored.
+    `ValidationFailed` for a malformed one, `NotFound` when the service knows
+    none, `ServiceUnavailable` when lookups are off or the service failed."""
+    if bibtex is not None:
+        try:
+            return from_bibtex(bibtex, id=record_id)
+        except ValueError as exc:
+            raise ValidationFailed(str(exc), code="invalid_bibtex") from exc
+    if not resolver.settings.lookup:
+        raise ServiceUnavailable("bibliographic lookups are disabled", code="bib_lookup_disabled")
+    try:
+        if doi is not None:
+            result = await resolver.from_doi(doi, id=record_id)
+        elif isbn is not None:
+            result = await resolver.from_isbn(isbn, id=record_id)
+        elif arxiv is not None:
+            result = await resolver.from_arxiv(arxiv, id=record_id)
+        else:  # pragma: no cover - the request schema requires exactly one
+            raise ValidationFailed("give one of doi, isbn, arxiv, bibtex")
+    except InvalidIdentifier as exc:
+        raise ValidationFailed(str(exc), code="invalid_identifier") from exc
+    if result.record is None:
+        if result.lookup_errors:
+            logger.info("bibliography lookup failed: %s", result.lookup_errors)
+            raise ServiceUnavailable(
+                "the bibliographic service did not answer; try again later",
+                code="bib_lookup_unavailable",
+            )
+        raise NotFound("no bibliographic record was found for this identifier", code="bib_record_not_found")
+    return result

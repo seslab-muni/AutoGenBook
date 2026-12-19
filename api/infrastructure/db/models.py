@@ -195,6 +195,10 @@ class SourceRecord(Base):
             postgresql_where=sa.text("deleted_at IS NULL"),
             sqlite_where=sa.text("deleted_at IS NULL"),
         ),
+        sa.CheckConstraint(
+            "bib_status IN ('verified', 'suggested', 'manual', 'missing')",
+            name="ck_project_sources_bib_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
@@ -235,6 +239,21 @@ class SourceRecord(Base):
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
     deleted_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    # Issue #175: the bibliographic record (one CSL-JSON item) and its
+    # provenance; written by the `bibliography` source job and by users.
+    # `none_as_null`: Python None is SQL NULL, never a JSON `null` (the job's
+    # "never replace a record with none" filters on `IS NULL`).
+    bib_record: Mapped[dict | None] = mapped_column(
+        postgresql.JSONB(none_as_null=True).with_variant(sa.JSON(none_as_null=True), "sqlite"),
+        nullable=True,
+    )
+    bib_status: Mapped[str] = mapped_column(
+        sa.Text, nullable=False, default="missing", server_default="missing"
+    )
+    bib_source: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    bib_resolved_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True), nullable=True
     )
 

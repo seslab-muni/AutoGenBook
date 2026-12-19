@@ -46,6 +46,8 @@ from pathlib import Path
 # (ordering, "a section event shows up mid-run", cancellation mid-run)
 # without making the suite slow. Overridable for tests that want it to be
 # effectively instantaneous or, conversely, long enough to cancel mid-run.
+SIDECAR_NAME = "record.csl.json"  # engine.bibliography.sidecar.SIDECAR_NAME
+
 STEP_SLEEP_S = float(os.environ.get("FAKE_CLI_STEP_SLEEP_S", "0.05"))
 
 
@@ -72,6 +74,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--audit-book-mode", choices=["off", "warn", "strict"], default="warn")
     p.add_argument("--enable-web-rag", action="store_true")
     p.add_argument("--fail-fast-schema", action="store_true")
+    p.add_argument("--no-bib-lookup", action="store_true")
 
     return p.parse_args(argv)
 
@@ -166,7 +169,18 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(STEP_SLEEP_S)
         # Sources are downloaded one file per `kb/<source_id>/<filename>`
         # subdirectory (`api.application.runs.GenerationService._download_sources`).
-        files = sorted(kb_dir.glob("*/*")) if kb_dir.is_dir() else []
+        # Each may carry a bibliographic-record sidecar (`record.csl.json`,
+        # `engine.bibliography.sidecar`), which is never a KB document; a
+        # malformed one fails the run (exit 2), so the worker's staging is
+        # held to the engine's format.
+        files = sorted(p for p in kb_dir.glob("*/*") if p.name != SIDECAR_NAME) if kb_dir.is_dir() else []
+        for sidecar in sorted(kb_dir.glob(f"*/{SIDECAR_NAME}")) if kb_dir.is_dir() else []:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+            record = data.get("record") or {}
+            if not record.get("title") or data.get("status") not in {"verified", "suggested", "manual"}:
+                print(f"Chyba: malformed bibliographic-record sidecar {sidecar}", file=sys.stderr)
+                return 2
+            print(f"[KB] record of {sidecar.parent.name}: {data['status']}")
         cite_keys: dict[str, dict] = {}
         rids: dict[str, dict] = {}
         for index, path in enumerate(files, start=1):
