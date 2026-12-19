@@ -335,6 +335,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/citation-styles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Citation Styles
+         * @description The CSL styles shipped with the engine (`engine/styles/`).
+         */
+        get: operations["citations-list_citation_styles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/citations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Citations
+         * @description Every citation cluster of the project's outline rendered in `style`,
+         *     numbered in outline order, plus the bibliography: keyed by cluster
+         *     signature (the marker keys of one citation, `|`-joined as written).
+         */
+        get: operations["citations-get_project_citations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outline": {
         parameters: {
             query?: never;
@@ -881,6 +923,20 @@ export interface components {
              */
             bibResolvedAt: string;
         };
+        /** BibliographyEntry */
+        BibliographyEntry: {
+            /** Kbsourceid */
+            kbSourceId: string;
+            /** Sourceid */
+            sourceId?: string | null;
+            /** Label */
+            label: string;
+            /** Markdown */
+            markdown: string;
+            /** Text */
+            text: string;
+            status?: components["schemas"]["BibStatus"] | null;
+        };
         /**
          * BibliographyLookup
          * @description Exactly one identifier or a BibTeX entry.
@@ -962,6 +1018,18 @@ export interface components {
             kb_scope?: ("all" | "selected") | null;
             /** Kb Sources */
             kb_sources?: string[] | null;
+        };
+        /** CitationStyle */
+        CitationStyle: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "numeric" | "author-date" | "author" | "note" | "label";
         };
         /** Comment */
         Comment: {
@@ -1782,6 +1850,8 @@ export interface components {
             llmModel: string;
             /** Language */
             language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
+            /** Citationstyle */
+            citationStyle?: string | null;
             /** Sources */
             sources?: components["schemas"]["Source"][];
             /** Outline */
@@ -1798,6 +1868,20 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+        };
+        /** ProjectCitations */
+        ProjectCitations: {
+            style: components["schemas"]["CitationStyle"];
+            /** Language */
+            language: string;
+            /** Clusters */
+            clusters: {
+                [key: string]: components["schemas"]["RenderedCitation"];
+            };
+            /** Bibliography */
+            bibliography: components["schemas"]["BibliographyEntry"][];
+            /** Unresolved */
+            unresolved: components["schemas"]["UnresolvedCitation"][];
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -1847,6 +1931,8 @@ export interface components {
             additionalRequirements?: string | null;
             /** Llmmodel */
             llmModel?: string | null;
+            /** Citationstyle */
+            citationStyle?: string | null;
             /** Sources */
             sources?: components["schemas"]["SourceCreate"][] | null;
             /** Outline */
@@ -1919,6 +2005,8 @@ export interface components {
             llmModel?: string | null;
             /** Language */
             language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
+            /** Citationstyle */
+            citationStyle?: string | null;
         };
         /**
          * ProofreadStarted
@@ -1961,6 +2049,13 @@ export interface components {
         RegenerateRequestIn: {
             /** Promptmodifier */
             promptModifier?: string | null;
+        };
+        /** RenderedCitation */
+        RenderedCitation: {
+            /** Markdown */
+            markdown: string;
+            /** Text */
+            text: string;
         };
         /**
          * RevisionCreate
@@ -2262,6 +2357,8 @@ export interface components {
             promptModifier?: string | null;
             /** Llmmodel */
             llmModel: string;
+            /** Citationstyle */
+            citationStyle?: string | null;
         };
         /** RunStarted */
         RunStarted: {
@@ -2486,6 +2583,13 @@ export interface components {
          * @enum {string}
          */
         TargetAudience: "undergraduate" | "graduate" | "phd_researcher" | "industry_practitioner";
+        /** UnresolvedCitation */
+        UnresolvedCitation: {
+            /** Key */
+            key: string;
+            /** Nodeids */
+            nodeIds: string[];
+        };
         /** UserOut */
         UserOut: {
             /**
@@ -3362,6 +3466,76 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    "citations-list_citation_styles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationStyle"][];
+                };
+            };
+        };
+    };
+    "citations-get_project_citations": {
+        parameters: {
+            query?: {
+                /** @description A style id or alias; default: the project's. */
+                style?: string | null;
+            };
+            header?: {
+                "if-none-match"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCitations"];
+                };
+            };
+            /** @description The rendering the `If-None-Match` ETag names is still current. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description pandoc is missing (`code: pandoc_missing`) or failed (`citeproc_failed`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
