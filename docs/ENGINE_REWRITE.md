@@ -334,9 +334,18 @@ Decided design, all behind a `Retriever` protocol:
 - Section Markdown uses **`[cite_key]`** as the inline citation marker. That is proper Markdown,
   it is what `graph_import.py` already parses, and it fixes the silent import bug in section 2.
   For compatibility the resolver also accepts `\cite{...}` and `\footnote{Source: RID:...}`.
-- One citation resolver serves both outputs: the final Markdown gets numbered references and a
-  bibliography section; the LaTeX path gets the same numbering. Unknown keys are reported as audit
-  findings, never silently dropped.
+- Stored Markdown stays style-neutral; the citation style is applied once, at assembly (epic #177):
+  `engine/assemble/citeproc.py` renders every citation cluster of the document plus the reference
+  list in one pandoc `--citeproc` call, in the `--citation-style` CSL style (`engine/styles/*.csl`,
+  default the language's ISO 690 numeric style; `ieee` for papers), and the rendered text goes into
+  the Markdown, so Markdown, LaTeX and PDF (and the web preview, which the API renders through the
+  same function) agree. A KB marker cites its source document with the page as locator; the item is
+  the source's bibliographic record (`kb_sources.json` `sources[<id>].csl`, staged by the API, or
+  resolved by the engine for bare CLI runs and cached in `bib_records.json`), else a minimal item
+  named after the file - those sources are listed in a warning and are audit errors in strict mode.
+  `references.csl.json` and `refs.bib` (converted by pandoc) are written for download. Without pandoc
+  the references are numbered per source instead. Unknown keys are reported as audit findings,
+  never silently dropped.
 - LaTeX is produced by pandoc from the Markdown with our own template, then compiled with
   LuaLaTeX. `pylatex` and `latex2markdown` are not used.
 - The audit (unknown citations, missing figures, unsupported numeric claims) runs on the Markdown
@@ -665,7 +674,7 @@ type-agnostic by construction (spec, graph, scheduler, agents, assembly), so a t
 parser, a prompt pack, a stage list and an assembler.
 
 **Paper.** Academic structure (abstract, introduction, related work, method, results, discussion,
-conclusion) with a BibTeX bibliography and a `--citation-style` option, produced through the same
+conclusion) with a reference list in the `--citation-style` CSL style (default `ieee`), produced through the same
 graph and scheduler as book. Citations are **KB first**: by default every reference comes from
 the uploaded sources. `--enable-web-rag` adds web hits (Tavily) only for items whose DOI or URL
 resolves at generation time; unverified references are never emitted. The related-work section
