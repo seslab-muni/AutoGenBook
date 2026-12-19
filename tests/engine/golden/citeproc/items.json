@@ -1,0 +1,12 @@
+[
+  {"id": "src_vargo_1234abcd", "type": "article-journal", "title": "Service-dominant logic: continuing the evolution",
+   "author": [{"family": "Vargo", "given": "Stephen L."}, {"family": "Lusch", "given": "Robert F."}],
+   "issued": {"date-parts": [[2008]]}, "container-title": "Journal of the Academy of Marketing Science",
+   "volume": "36", "issue": "1", "page": "1-10", "DOI": "10.1007/s11747-007-0069-6"},
+  {"id": "src_spohrer_book_5678abcd", "type": "book", "title": "Service Science: Design for Scaling and Transformation",
+   "author": [{"family": "Spohrer", "given": "Jim"}], "issued": {"date-parts": [[2020]]},
+   "publisher": "Springer", "publisher-place": "Cham", "ISBN": "9783030000000"},
+  {"id": "src_spohrer_report_9abcabcd", "type": "report", "title": "Smart cities report",
+   "author": [{"family": "Spohrer", "given": "Jim"}], "issued": {"date-parts": [[2020]]}, "publisher": "IBM"},
+  {"id": "lecture_03_slides_pptx_deadbeef", "type": "document", "title": "lecture-03-slides.pptx"}
+]

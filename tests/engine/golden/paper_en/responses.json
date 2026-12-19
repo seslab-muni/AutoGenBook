@@ -99,11 +99,6 @@
   "node": null,
   "schema": "PaperOutline"
  },
- "9051bac7da95fc393d59": {
-  "content": "{\"entry_type\": \"report\", \"title\": \"Analytical Engine\", \"authors\": [\"Benchmark, Corpus\"], \"year\": \"2026\", \"venue\": \"\", \"publisher\": \"AutoGenBook\", \"url\": \"\", \"doi\": \"\"}",
-  "node": null,
-  "schema": "BibEntry"
- },
  "90cacd034ddb0931d8e4": {
   "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Related Work (2), part 1: concept practice for accessible this reasoning…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
   "node": "2",

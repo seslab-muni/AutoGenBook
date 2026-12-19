@@ -1,4 +1,4 @@
-% AutoGenBook engine: pandoc LaTeX template (papers). Compiled with LuaLaTeX (+ bibtex).
+% AutoGenBook engine: pandoc LaTeX template (papers). Compiled with LuaLaTeX.
 % Variables: title, author, date, babel-lang, graphics-path, documentclass,
 % toc, body (plus pandoc's own highlighting/table helpers).
 \documentclass[11pt,a4paper]{$if(documentclass)$$documentclass$$else$article$endif$}
@@ -28,9 +28,6 @@
 \usepackage{multirow}
 \usepackage{xcolor}
 \usepackage{fancyvrb}
-$if(bibliography-file)$
-\usepackage[numbers,sort&compress]{natbib}
-$endif$
 \usepackage[hidelinks]{hyperref}
 \usepackage{bookmark}
 \providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
@@ -80,8 +77,4 @@ $if(toc)$
 \clearpage
 $endif$
 $body$
-$if(bibliography-file)$
-\bibliographystyle{plainnat}
-\bibliography{$bibliography-file$}
-$endif$
 \end{document}

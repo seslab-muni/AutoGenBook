@@ -93,3 +93,4 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AUTOGENBOOK_KB_EXTRACT_CACHE_DIR", str(tmp_path / "_extract_cache"))
+

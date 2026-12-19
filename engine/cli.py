@@ -30,6 +30,21 @@ from engine.errors import EXIT_CANCELLED, EngineError
 from engine.events import CompositeSink, JsonlSink, StreamSink
 
 
+def _citation_style(value: str) -> str:
+    """A shipped CSL style id or alias (`footnote` and `bibtex`, the old paper
+    values, are aliases of a notes style and of `ieee`); "" = the default."""
+    from engine.assemble.styles import UnknownStyle, canonical_style_id, get_style
+
+    value = value.strip().lower()
+    if not value:
+        return value
+    try:
+        get_style(canonical_style_id(value))
+        return value
+    except UnknownStyle as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="run_engine.py",
@@ -75,7 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     # Paper.
     p.add_argument("--paper-input", default="paper_input.txt")
     p.add_argument("--paper-venue", default="arXiv")
-    p.add_argument("--citation-style", choices=["bibtex", "footnote", "numeric"], default="bibtex")
+    p.add_argument(
+        "--citation-style", type=_citation_style, default="",
+        help="CSL style id from engine/styles (apa, ieee, iso690-numeric-cs, harvard-cite-them-right, ...); "
+             "default: the language's ISO 690 numeric style (book), ieee (paper)",
+    )
     # Presentation.
     p.add_argument("--presentation-input", default="presentation_input.txt")
     p.add_argument("--presentation-tex", action="store_true", help="export Beamer LaTeX/PDF")

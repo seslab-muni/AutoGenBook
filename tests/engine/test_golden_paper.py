@@ -10,12 +10,13 @@ import pytest
 
 from fake_llm import FakeLLM
 from golden import UPDATE, assert_matches, responses_path, snapshot, write_expected
-from helpers import engine_env, make_work_dir, run_cli
+from helpers import requires_pinned_pandoc, engine_env, make_work_dir, run_cli
 from test_contract_paper import EDVAC_DOI, TAVILY
 
 NAME = "paper_en"
 
 
+@requires_pinned_pandoc  # the expected Markdown carries the citation style citeproc renders
 @pytest.mark.parametrize("concurrency", [1, 4])
 def test_golden_paper_run(tmp_path: Path, concurrency: int) -> None:
     work = make_work_dir(tmp_path, bench="en_paper", name="golden_run")

@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from engine.assemble.audit import audit_sections
-from engine.assemble.bibtex import write_bib
 from engine.assemble.citations import (
     CitationIndex,
     Numbering,
@@ -114,8 +113,6 @@ def test_book_numbering_is_per_source_with_page_locators(tmp_path: Path) -> None
         "[3] *notes.md* (local knowledge-base source).",
     ]
     assert bibliography_lines(numbering, "cs")[0] == "[1] *report.pdf*, s. 3, 5, 7, 12 (lokální zdroj znalostní báze)."
-    bib = write_bib(tmp_path / "refs.bib", numbering).read_text(encoding="utf-8")
-    assert bib.count("@misc{") == 3 and "note = {pp. 3, 5, 7, 12}" in bib and "chunk" not in bib
 
 
 def test_consecutive_pages_read_as_a_range() -> None:
@@ -156,14 +153,6 @@ def test_a_source_marker_must_name_a_page_or_slide_the_source_has() -> None:
     assert index.known(f"kb_{scanned}") and index.known(f"kb_{scanned}_page_2")
     assert not index.known(f"kb_{scanned}_page_3")
     assert index.lookup(f"kb_{scanned}").file_name == "scan.pdf"
-
-
-def test_bib_entry_of_a_source_first_cited_whole_still_lists_its_pages(tmp_path: Path) -> None:
-    index = _index()
-    numbering = Numbering(index, document_group(index))
-    resolve_numeric(f"[kb_{PDF}] then [kb_{PDF}_page_3_1] [kb_{PDF}_page_7_1].", numbering, "1", language="en")
-    bib = write_bib(tmp_path / "refs.bib", numbering).read_text(encoding="utf-8")
-    assert f"@misc{{kb_{PDF}," in bib and "title = {report.pdf}" in bib and "note = {pp. 3, 7}" in bib
 
 
 def test_kb_sources_json_lists_every_file_with_its_page_count(tmp_path: Path) -> None:

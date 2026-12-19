@@ -1,0 +1,182 @@
+{
+ "apa:en": {
+  "citations": [
+   "(Vargo & Lusch, 2008, p. 3)",
+   "(Spohrer, 2020a, p. 12; 2020b)",
+   "(Lecture-03-Slides.pptx, n.d., p. 5)",
+   "(Vargo & Lusch, 2008, pp. 3, 7)"
+  ],
+  "citations_markdown": [
+   "(Vargo & Lusch, 2008, p. 3)",
+   "(Spohrer, 2020a, p. 12; 2020b)",
+   "(*Lecture-03-Slides.pptx*, n.d., p. 5)",
+   "(Vargo & Lusch, 2008, pp. 3, 7)"
+  ],
+  "bibliography": [
+   [
+    "lecture_03_slides_pptx_deadbeef",
+    "",
+    "lecture-03-slides.pptx. (n.d.)."
+   ],
+   [
+    "src_spohrer_book_5678abcd",
+    "",
+    "Spohrer, J. (2020a). Service Science: Design for Scaling and Transformation. Springer."
+   ],
+   [
+    "src_spohrer_report_9abcabcd",
+    "",
+    "Spohrer, J. (2020b). Smart cities report. IBM."
+   ],
+   [
+    "src_vargo_1234abcd",
+    "",
+    "Vargo, S. L., & Lusch, R. F. (2008). Service-dominant logic: continuing the evolution. Journal of the Academy of Marketing Science, 36(1), 1–10. https://doi.org/10.1007/s11747-007-0069-6"
+   ]
+  ]
+ },
+ "ieee:en": {
+  "citations": [
+   "[1, p. 3]",
+   "[2, p. 12], [3]",
+   "[4, p. 5]",
+   "[1, pp. 3, 7]"
+  ],
+  "citations_markdown": [
+   "[1, p. 3]",
+   "[2, p. 12], [3]",
+   "[4, p. 5]",
+   "[1, pp. 3, 7]"
+  ],
+  "bibliography": [
+   [
+    "src_vargo_1234abcd",
+    "[1]",
+    "S. L. Vargo and R. F. Lusch, “Service-dominant logic: continuing the evolution,” Journal of the Academy of Marketing Science, vol. 36, no. 1, pp. 1–10, 2008, doi: 10.1007/s11747-007-0069-6."
+   ],
+   [
+    "src_spohrer_book_5678abcd",
+    "[2]",
+    "J. Spohrer, Service Science: Design for Scaling and Transformation. Cham: Springer, 2020."
+   ],
+   [
+    "src_spohrer_report_9abcabcd",
+    "[3]",
+    "J. Spohrer, “Smart cities report,” IBM, 2020."
+   ],
+   [
+    "lecture_03_slides_pptx_deadbeef",
+    "[4]",
+    "“lecture-03-slides.pptx.”"
+   ]
+  ]
+ },
+ "iso690-numeric-en:en": {
+  "citations": [
+   "(1, p. 3)",
+   "(2, p. 12, 3)",
+   "(4, p. 5)",
+   "(1, pp. 3, 7)"
+  ],
+  "citations_markdown": [
+   "(1, p. 3)",
+   "(2, p. 12, 3)",
+   "(4, p. 5)",
+   "(1, pp. 3, 7)"
+  ],
+  "bibliography": [
+   [
+    "src_vargo_1234abcd",
+    "1.",
+    "VARGO, Stephen L. and LUSCH, Robert F. Service-dominant logic: continuing the evolution. Journal of the Academy of Marketing Science. 2008. Vol. 36, no. 1, p. 1–10. DOI 10.1007/s11747-007-0069-6."
+   ],
+   [
+    "src_spohrer_book_5678abcd",
+    "2.",
+    "SPOHRER, Jim. Service Science: Design for Scaling and Transformation. Cham : Springer, 2020. ISBN 9783030000000."
+   ],
+   [
+    "src_spohrer_report_9abcabcd",
+    "3.",
+    "SPOHRER, Jim. Smart cities report. IBM, 2020."
+   ],
+   [
+    "lecture_03_slides_pptx_deadbeef",
+    "4.",
+    "lecture-03-slides.pptx."
+   ]
+  ]
+ },
+ "iso690-numeric-cs:cs": {
+  "citations": [
+   "(1 s. 3)",
+   "(2 s. 12, 3)",
+   "(4 s. 5)",
+   "(1 s. 3, 7)"
+  ],
+  "citations_markdown": [
+   "(1 s. 3)",
+   "(2 s. 12, 3)",
+   "(4 s. 5)",
+   "(1 s. 3, 7)"
+  ],
+  "bibliography": [
+   [
+    "src_vargo_1234abcd",
+    "1.",
+    "VARGO, Stephen L. a Robert F. LUSCH. Service-dominant logic: continuing the evolution. Journal of the Academy of Marketing Science [online]. 2008, 36(1), 1–10. Dostupné z: doi:10.1007/s11747-007-0069-6"
+   ],
+   [
+    "src_spohrer_book_5678abcd",
+    "2.",
+    "SPOHRER, Jim. Service Science: Design for Scaling and Transformation. Cham: Springer, 2020. ISBN 9783030000000."
+   ],
+   [
+    "src_spohrer_report_9abcabcd",
+    "3.",
+    "SPOHRER, Jim. Smart cities report. B.m.: IBM. 2020."
+   ],
+   [
+    "lecture_03_slides_pptx_deadbeef",
+    "4.",
+    "lecture-03-slides.pptx"
+   ]
+  ]
+ },
+ "iso690-author-date-cs:cs": {
+  "citations": [
+   "(Vargo a Lusch 2008, s. 3)",
+   "(Spohrer 2020a, s. 12; 2020b)",
+   "(Anon. [nedatováno], s. 5)",
+   "(Vargo a Lusch 2008, s. 3, 7)"
+  ],
+  "citations_markdown": [
+   "(Vargo a Lusch 2008, s. 3)",
+   "(Spohrer 2020a, s. 12; 2020b)",
+   "(Anon. [nedatováno], s. 5)",
+   "(Vargo a Lusch 2008, s. 3, 7)"
+  ],
+  "bibliography": [
+   [
+    "lecture_03_slides_pptx_deadbeef",
+    "",
+    "Anon., [nedatováno]. lecture-03-slides.pptx."
+   ],
+   [
+    "src_spohrer_book_5678abcd",
+    "",
+    "SPOHRER, Jim, 2020a. Service Science: Design for Scaling and Transformation. Cham: Springer. ISBN 9783030000000."
+   ],
+   [
+    "src_spohrer_report_9abcabcd",
+    "",
+    "SPOHRER, Jim, 2020b. Smart cities report. Neuvedeno: IBM."
+   ],
+   [
+    "src_vargo_1234abcd",
+    "",
+    "VARGO, Stephen L. a Robert F. LUSCH, 2008. Service-dominant logic: continuing the evolution. Journal of the Academy of Marketing Science. Online. 36(1), 1–10. Dostupné z: doi:10.1007/s11747-007-0069-6"
+   ]
+  ]
+ }
+}

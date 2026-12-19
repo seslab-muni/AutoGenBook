@@ -1,30 +1,29 @@
-"""Paper pipeline (#155): the book DAG with a paper prompt pack plus three
-paper-specific agents - the related-work builder, the abstract written last,
-and the reference formatter.
+"""Paper pipeline (#155): the book DAG with a paper prompt pack plus two
+paper-specific agents - the related-work builder and the abstract written
+last.
 
 Citations are KB first. With `--enable-web-rag`, Tavily hits are offered to
 the related-work builder only after their DOI (doi.org) or URL resolved;
 unverified references are recorded in `related_work.json` and never emitted.
-Other sections cite the knowledge base only. `--citation-style` bibtex
-(default: numbered Markdown references, `\\cite` + `refs.bib` + bibtex in
-LaTeX), numeric (numbered in both) or footnote (the reference text as a
-footnote at the citation). Artifacts follow the book layout.
+Other sections cite the knowledge base only. Citations and the reference
+list are rendered in the `--citation-style` CSL style (default `ieee`;
+`footnote` is a notes style) from each source's bibliographic record, like
+the book's. Artifacts follow the book layout.
 """
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
-import re
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from engine.agents.base import Agent
-from engine.agents.models import BibEntry, PaperAbstract, PaperOutline, RelatedWorkPlan, SectionDraft, SectionReview
-from engine.assemble.bibtex import entry as bib_entry
-from engine.assemble.bibtex import format_entry
-from engine.assemble.citations import CODE_RE, CitationIndex, Numbering, Reference, cited_keys, document_group, find_citations, format_reference, merge_adjacent, references_title
-from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
+from engine.agents.models import PaperAbstract, PaperOutline, RelatedWorkPlan, SectionDraft, SectionReview
+from engine.assemble.citations import Reference, document_group, resolve_numeric
+from engine.assemble.styles import get_style
+from engine.assemble.markdown import strip_writing_instructions
 from engine.errors import EngineError
 from engine.graph.keys import ROOT
 from engine.pipeline.assembly import AssemblyStyle, assemble_outputs
@@ -39,14 +38,13 @@ from engine.runner import PipelineOutcome
 from engine.spec.book_txt import BookSpec
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.spec.paper import RELATED_WORK_TITLE, PaperSpec, normalize_paper_structure, paper_to_book_structure, parse_paper_txt
-from engine.util.fs import atomic_write_json, atomic_write_text, read_json, sha256_file
+from engine.util.fs import atomic_write_json, atomic_write_text, read_json
 
 PAPER_OUTLINE = Agent("paper/outline", PaperOutline, "paper.outline")
 PAPER_WRITER = Agent("paper/writer", SectionDraft, "paper.writer")
 PAPER_REVIEWER = Agent("paper/reviewer", SectionReview, "paper.reviewer", temperature=0.1)
 RELATED_WORK = Agent("paper/related_work", RelatedWorkPlan, "paper.related_work")
 ABSTRACT = Agent("paper/abstract", PaperAbstract, "paper.abstract")
-REFERENCE = Agent("paper/reference", BibEntry, "paper.reference", role="mini", temperature=0.0)
 
 
 class PaperRun(BookRun):
@@ -60,27 +58,13 @@ class PaperRun(BookRun):
         self.spec: PaperSpec = PaperSpec()
         self.related_items: list[RetrievalItem] = []
         self.related_statement = ""
-        self.references: dict[str, dict[str, Any]] = {}
-        self._sha_cache: dict[str, str] = {}
 
     def parse_spec(self, text: str) -> BookSpec:
         return parse_paper_txt(text)
 
-    async def _source_sha(self, ref: Reference | None) -> str:
-        """Content hash of a reference's KB file (memoised per run, hashed in a
-        worker thread so large PDFs do not block the event loop)."""
-        if ref is None or not ref.source_path:
-            return ""
-        if ref.source_path not in self._sha_cache:
-            try:
-                self._sha_cache[ref.source_path] = await asyncio.to_thread(sha256_file, Path(ref.source_path))
-            except OSError:
-                self._sha_cache[ref.source_path] = ""
-        return self._sha_cache[ref.source_path]
-
     def full_run_artifacts(self) -> list[Path]:
         out = self.cfg.out_dir
-        return super().full_run_artifacts() + [out / "references.json", out / "related_work.json", out / "abstract.md"]
+        return super().full_run_artifacts() + [out / "related_work.json", out / "abstract.md"]
 
     # ------------------------------------------------------------ structure
     def _paper_attrs(self) -> dict[str, Any]:
@@ -172,7 +156,7 @@ class PaperRun(BookRun):
         return None
 
     def extra_runners(self) -> dict[str, Any]:
-        return {"related_work": self.task_related_work, "abstract": self.task_abstract, "references": self.task_references}
+        return {"related_work": self.task_related_work, "abstract": self.task_abstract}
 
     def extend_plan(self, plan: GenerationPlan) -> list[TaskSpec]:
         tasks = list(plan.tasks)
@@ -186,7 +170,6 @@ class PaperRun(BookRun):
         finals = [t.id for t in tasks if t.kind == "length"]
         after = ("consistency",) if any(t.id == "consistency" for t in tasks) else tuple(finals)
         tasks.append(TaskSpec("abstract", "abstract", after, priority=4))
-        tasks.append(TaskSpec("references", "references", ("abstract",), priority=3))
         return tasks
 
     # --------------------------------------------------------- writer hooks
@@ -338,56 +321,10 @@ class PaperRun(BookRun):
         atomic_write_text(self.cfg.out_dir / "abstract.md", abstract + "\n")
         self.sink.emit("generate", "Abstract written from the finished sections")
 
-    async def task_references(self) -> None:
-        """Format one bibliographic record per cited KB document (mini model),
-        cached in references.json so exports never need a model."""
-        assert self.graph is not None
-        self.references = read_json(self.cfg.out_dir / "references.json") or {}
-        group = document_group(self.index)
-        needed: dict[str, str] = {}
-        cited: list[str] = []
-        for key in self.leaf_order:
-            path = section_path(self.cfg.out_dir, key, self.graph.nodes[key])
-            if path is not None:
-                cited += cited_keys(read_section(path), self.index)
-        refs = {r.source_path: r for r in (self.index.lookup(c) for c in dict.fromkeys(cited)) if r is not None and r.source_path}
-        await asyncio.gather(*(self._source_sha(r) for r in refs.values()))  # hash distinct files concurrently
-        for cite in cited:
-            doc = group(cite)
-            cached = self.references.get(doc)
-            # A record is reused only for the same file content (a replaced
-            # source under the same name gets a new record).
-            if doc.startswith("kb_") and (cached is None or cached.get("source_sha256") != await self._source_sha(self.index.lookup(cite))):
-                needed.setdefault(doc, cite)
-        kb = self.retrieval.kb
-
-        async def one(doc: str, cite: str) -> None:
-            ref = self.index.lookup(cite)
-            opening = ""
-            if kb is not None and ref is not None:
-                chunks = [c for c in kb.chunks if c.source_path == ref.source_path][:3]
-                opening = "\n\n".join(c.text for c in chunks)[:2500]
-            if not opening:
-                return
-            entry = await REFERENCE.run(self.ctx.llm, {"file_name": ref.file_name if ref else doc, "opening_text": opening})
-            self.references[doc] = {**entry.model_dump(), "source_sha256": await self._source_sha(ref)}
-
-        results = await asyncio.gather(*(one(doc, cite) for doc, cite in needed.items()), return_exceptions=True)
-        for doc, result in zip(needed, results):
-            if isinstance(result, asyncio.CancelledError):
-                raise result
-            if isinstance(result, BaseException):
-                self.raise_if_fail_fast(result)
-                # That document keeps its file-name entry; a later run retries it.
-                self.sink.emit("generate", f"Reference for '{doc}' could not be formatted ({str(result)[:200]}); using the file name", level="warning")
-        atomic_write_json(self.cfg.out_dir / "references.json", self.references)
-
     # ------------------------------------------------------------- assembly
     async def assemble(self):  # noqa: ANN201
         assert self.graph is not None
         attrs = self.graph.attrs
-        if not self.references:
-            self.references = read_json(self.cfg.out_dir / "references.json") or {}
         abstract = str(attrs.get("abstract") or "").strip()
         if not abstract and (self.cfg.out_dir / "abstract.md").exists():
             abstract = (self.cfg.out_dir / "abstract.md").read_text(encoding="utf-8").strip()
@@ -402,141 +339,21 @@ class PaperRun(BookRun):
                 ref = Reference(key=item["cite_key"], kind="web", title=item.get("title") or "", url=item.get("url") or "",
                                 doi=item.get("doi") or "", verified=True)
                 self.web_refs[ref.key] = ref
-        # Same rule as assemble_document: any section read from a legacy .tex
-        # file makes the LaTeX conversion run with raw TeX on.
-        legacy = any(
-            (path := section_path(self.cfg.out_dir, key, self.graph.nodes[key])) is not None and path.suffix == ".tex"
-            for key in self.graph.leaves()
-        )
-        style = self._style(abstract, front, legacy=legacy)
+        style = self._style(abstract, front)
         return await assemble_outputs(self.ctx, self.graph, language=self.language, author=self.author,
-                                      extra_refs=list(self.web_refs.values()), style=style)
+                                      extra_refs=list(self.web_refs.values()), style=style, records=await self.cited_records())
 
-    def _style(self, abstract: str, front: list[str], *, legacy: bool = False) -> AssemblyStyle:
-        references = self.references
-        language = self.language
-        citation_style = self.cfg.citation_style
-
-        def entry_text(group: str, ref: Reference | None, numbering: Numbering) -> str:
-            record = references.get(group)
-            locs = [numbering.index.lookup(k).loc for k in numbering.members.get(group, []) if numbering.index.lookup(k) and numbering.index.lookup(k).loc]
-            if record and record.get("title"):
-                authors = "; ".join(record.get("authors") or [])
-                parts = [p for p in (authors, f"*{record['title']}*", record.get("venue"), record.get("publisher"), record.get("year")) if p]
-                text = ". ".join(parts)
-                if record.get("doi"):
-                    text += f". doi:{record['doi']}"
-                if record.get("url"):
-                    text += f". <{record['url']}>"
-            else:
-                text = format_reference(ref, group, language).rstrip(".")
-                text = re.sub(r", (?:page|slide) \d+, chunk \d+|, chunk \d+", "", text)
-            if locs and ref is not None and ref.kind == "kb":
-                pages = sorted({m.group(1) for loc in locs for m in [re.search(r"page (\d+)", loc)] if m}, key=int)
-                if pages:
-                    text += f" (pp. {', '.join(pages)})" if len(pages) > 1 else f" (p. {pages[0]})"
-            return text.rstrip(".") + "."
-
-        def bibliography(numbering: Numbering, lang: str) -> list[str]:
-            return [f"[{n}] {entry_text(group, ref, numbering)}" for n, group, ref in numbering.ordered()]
-
-        def cite_resolver(text: str, numbering: Numbering, node_key: str) -> str:
-            matches = merge_adjacent(text, find_citations(text, numbering.index))
-            out, pos = [], 0
-            escape = (lambda part: part) if legacy else _escape_at
-            for m in matches:
-                out.append(escape(text[pos:m.start]))
-                groups: list[str] = []
-                for key in m.keys:
-                    numbering.number(key, node_key)
-                    g = numbering.group(numbering.index.canonical(key))
-                    if g not in groups:
-                        groups.append(g)
-                if legacy:
-                    # Legacy .tex sections are converted with raw TeX on and may cite
-                    # inside a raw environment: keep LaTeX.
-                    out.append("\\citep{" + ",".join(_bibkey(g) for g in groups) + "}")
-                else:
-                    # Pandoc citation syntax, rendered as \citep{...} by --natbib, so
-                    # generated text goes through pandoc with raw TeX off.
-                    out.append("[" + "; ".join(f"@{_bibkey(g)}" for g in groups) + "]")
-                pos = m.end
-            out.append(escape(text[pos:]))
-            return "".join(out)
-
-        def footnote_resolver(text: str, numbering: Numbering, node_key: str) -> str:
-            matches = merge_adjacent(text, find_citations(text, numbering.index))
-            out, pos = [], 0
-            for m in matches:
-                out.append(_before_footnote(text[pos:m.start]))
-                notes = []
-                for key in m.keys:
-                    numbering.number(key, node_key)
-                    g = numbering.group(numbering.index.canonical(key))
-                    notes.append(entry_text(g, numbering.index.lookup(key), numbering))
-                out.append("^[" + " ".join(dict.fromkeys(notes)) + "]")
-                pos = m.end
-            out.append(text[pos:])
-            return "".join(out)
-
-        def bib_writer(path: Path, numbering: Numbering) -> None:
-            chunks = []
-            for _n, group, ref in numbering.ordered():
-                record = references.get(group)
-                key = _bibkey(group)
-                if record and record.get("title"):
-                    fields = [("title", record["title"])]
-                    if record.get("authors"):
-                        fields.append(("author", " and ".join(record["authors"])))
-                    for name in ("year", "publisher", "url", "doi"):
-                        if record.get(name):
-                            fields.append((name, record[name]))
-                    if record.get("venue"):
-                        fields.append(("journal" if record.get("entry_type") == "article" else "howpublished", record["venue"]))
-                    kind = record.get("entry_type") if record.get("entry_type") in {"article", "book", "inproceedings", "techreport", "phdthesis", "misc"} else "misc"
-                    if kind == "article" and not record.get("venue"):
-                        kind = "misc"
-                    chunks.append(format_entry(kind, key, fields))
-                else:
-                    text = bib_entry(group, ref)
-                    chunks.append(re.sub(r"^@(\w+)\{[^,]*,", lambda m: f"@{m.group(1)}{{{key},", text, count=1))
-            path.write_text("\n\n".join(chunks) + ("\n" if chunks else ""), encoding="utf-8")
-
+    def _style(self, abstract: str, front: list[str]) -> AssemblyStyle:
+        """The paper's LaTeX layout; citations in the chosen CSL style
+        (default `ieee`; `footnote` is a notes style), numbered per source
+        document when pandoc is missing."""
         keywords_only = [line for line in front if line.startswith("**")]
-        base = dict(
+        return AssemblyStyle(
             template="paper.latex", top_level="section", documentclass="article", group=document_group,
-            bib_writer=bib_writer, front_matter=front, tex_front_matter=keywords_only, abstract=abstract or None,
-            toc=False, check_numeric_claims=True,
+            front_matter=front, tex_front_matter=keywords_only, abstract=abstract or None, toc=False,
+            check_numeric_claims=True, citation_style=get_style(self.cfg.citation_style or "ieee", self.language),
+            md_resolve=partial(resolve_numeric, language=self.language),
         )
-        if citation_style == "footnote":
-            return AssemblyStyle(**base, md_resolve=footnote_resolver, md_bibliography=None, tex_resolve=None, tex_bibliography=None)
-        if citation_style == "numeric":
-            return AssemblyStyle(**base, md_bibliography=bibliography, tex_bibliography=bibliography)
-        return AssemblyStyle(**base, md_bibliography=bibliography, tex_resolve=cite_resolver, tex_bibliography=None, bibtex=True,
-                             latex_vars={"bibliography-file": "refs"}, pandoc_args=[] if legacy else ["--natbib"])
-
-
-def _before_footnote(text: str) -> str:
-    """Text before a `^[...]` footnote: trailing spaces removed (the footnote
-    attaches to the word), except after a list marker or at a line start."""
-    stripped = text.rstrip(" \t")
-    line = stripped.rsplit("\n", 1)[-1]
-    if not stripped or stripped.endswith("\n") or re.fullmatch(r"\s*(?:[-*+]|\d+[.)])", line):
-        return text
-    return stripped
-
-
-def _escape_at(text: str) -> str:
-    """`@` in prose is literal (with --natbib pandoc would read `@Override` as
-    a citation); code spans and blocks are left alone."""
-    parts = CODE_RE.split(text)
-    return "".join(part if i % 2 else re.sub(r"(?<!\\)@", r"\\@", part) for i, part in enumerate(parts))
-
-
-def _bibkey(group: str) -> str:
-    """BibTeX key for a reference group, also a valid pandoc citation key
-    (no trailing punctuation)."""
-    return re.sub(r"[^A-Za-z0-9_:\-.]", "_", group).strip(".:-") or "ref"
 
 
 async def run_paper(ctx) -> PipelineOutcome:  # noqa: ANN001
