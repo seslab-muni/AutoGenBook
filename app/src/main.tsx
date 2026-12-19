@@ -26,7 +26,7 @@ async function enableMocksIfRequested(): Promise<void> {
   // Same for a browser check that needs to put content in the mock database (a large section, many comments) and have the app read it again.
   (window as unknown as { __mockDb?: unknown; __queryClient?: unknown }).__mockDb = db;
   (window as unknown as { __queryClient?: unknown }).__queryClient = queryClient;
-  await worker.start({ onUnhandledRequest: 'bypass' });
+  await worker.start({ onUnhandledFrame: 'bypass' });
 }
 
 async function main(): Promise<void> {

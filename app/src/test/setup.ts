@@ -98,7 +98,7 @@ if (typeof document.elementFromPoint !== 'function') {
 }
 window.scrollTo = () => {};
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => seedDatabase());
 afterEach(() => {
   server.resetHandlers();
