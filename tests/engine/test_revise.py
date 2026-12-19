@@ -566,6 +566,10 @@ def test_interactive_settings_use_the_env_parsing_with_shorter_limits() -> None:
     assert (s.api_key, s.model, s.timeout_s, s.max_retries) == ("sk-env", "env-model", 90.0, 1)
     s2 = interactive_llm_settings(env, model="m2", base_url="http://local/v1", api_key="k2", timeout_s=30, max_retries=0)
     assert (s2.model, s2.mini_model, s2.base_url, s2.api_key, s2.timeout_s, s2.max_retries) == ("m2", "m2", "http://local/v1", "k2", 30, 0)
+    # A user is waiting: a throttled endpoint is retried briefly, never longer than one request may take.
+    assert s.retry_budget_s == 30.0 and s2.retry_budget_s == 30.0
+    assert interactive_llm_settings(env, timeout_s=10).retry_budget_s == 10.0
+    assert interactive_llm_settings({**env, "AUTOGENBOOK_LLM_RETRY_BUDGET_S": "5"}).retry_budget_s == 5.0
     assert engine.interactive_llm_settings is interactive_llm_settings
 
 
