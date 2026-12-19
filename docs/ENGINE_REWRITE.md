@@ -606,7 +606,11 @@ by embedding similarity; only figures with a caption, description or context; ne
 reserved for or placed in another section. The writer places `![caption](fig:<id>)` as a
 paragraph and refers to it with `[fig:<id>]`; `engine/figures/markers.py:check_figures` keeps
 only offered ids, one placement each, and references to placed figures, after every stage that
-rewrites the text (revise, length, consistency patches keep only what was placed).
+rewrites the text (revise, length, consistency patches keep only what was placed). Every placed
+figure is referred to: one the prose never names gets `([fig:<id>])` at the end of the paragraph
+that introduces it, inside its final punctuation ("... soubory modelu (obr. 1.1)."); a figure with
+no prose paragraph right before it is left as it is. Mined PDF crops stop 2.5 pt short of the
+caption's text box (`_CAPTION_CLEARANCE`): accents and anti-aliasing reach past it.
 
 **Assembly** (`engine/assemble/figures.py`): figures are numbered per chapter in a book ("3.2"),
 labelled per language ("Obrázek 3.2", "Figure 3.2"; references "obr. 3.2", "Fig. 3.2") and

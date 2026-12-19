@@ -227,7 +227,11 @@ name, as in the book, until it is confirmed. An entry whose source has a `missin
 
 **Figures (issue #187, phase 5).** Pictures, charts and diagrams mined from the sources (and
 pictures uploaded as sources: png, jpg, jpeg, webp, gif) are managed in the Sources dialog and
-shown in the editor. The stored Markdown is the engine's (`engine/figures/markers.py`): a figure is
+shown in the editor. The project layout follows upload-time jobs wherever the user is
+(`useSourceJobsWatch`): while the project's sources have a queued or running job the source list
+is polled, and the figures are refetched when mining ends, so the editor's figure list fills in
+with the Sources dialog closed. The Export dialog's Markdown preview shows the bundle's
+`figures/...` images as the project's figure thumbnails (`withFigureThumbnails`). The stored Markdown is the engine's (`engine/figures/markers.py`): a figure is
 placed by a paragraph of its own, `![<caption>](fig:<key>)`, and referred to by `[fig:<key>]`;
 numbers, label words and credits are never stored. `src/features/editor/lib/figures.ts` and
 `figure-numbers.ts` port the engine's rules: numbers per chapter (top-level outline node, `3.2`) in
