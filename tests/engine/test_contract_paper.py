@@ -237,3 +237,15 @@ def test_paper_from_explicit_structure_json(tmp_path: Path) -> None:
     graph = run.graph()
     top = [graph["nodes"][c]["title"] for p, c in graph["edges"] if p == "book"]
     assert top == ["Introduction", "Related Work", "Machines", "Conclusion"]
+
+
+@pytest.mark.parametrize("mode", ["warn", "strict"])
+def test_sources_without_a_record_are_reported(tmp_path: Path, mode: str) -> None:
+    """Cited sources with no bibliographic record are cited by file name, named
+    in a warning event, and are audit errors in strict mode (warnings otherwise)."""
+    work = make_work_dir(tmp_path, bench="en_paper")
+    run = paper_run(work, FakeLLM(), "--audit", "--audit-mode", mode, "--no-tex", "--no-pdf")
+    report = json.loads((run.out_dir / "audit_report.json").read_text(encoding="utf-8"))
+    findings = [f for f in report["findings"] if f["code"] == "SOURCE_WITHOUT_RECORD"]
+    assert len(findings) == 2 and {f["severity"] for f in findings} == {"error" if mode == "strict" else "warning"}
+    assert any("have no bibliographic record" in line for line in run.lines)

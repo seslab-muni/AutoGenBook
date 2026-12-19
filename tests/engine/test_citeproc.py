@@ -115,3 +115,61 @@ def test_render_document_merges_pages_and_keeps_document_order() -> None:
     assert doc.clusters["kb_src_vargo_1234abcd_page_3_1|kb_src_vargo_1234abcd_page_7_2"].text == "[1, pp. 3, 7]"
     assert doc.unresolved == {"kb_nothing_page_1_1": ["1.2"]}
     assert [b.label for b in doc.bibliography] == ["[1]", "[2]", "[3]"]
+
+
+HOSTILE = {"id": "hostile_00000000", "type": "report", "title": "Pay ] $5 ~ a ^2 & b | c <b>x</b> *y*",
+           "author": [{"family": "Doe", "given": "J."}], "issued": {"date-parts": [[2021]]}}
+
+
+@requires_pinned_pandoc
+def test_hostile_record_text_stays_text_in_markdown_and_footnotes() -> None:
+    import subprocess
+
+    from engine.assemble.citations import CitationIndex
+    from engine.assemble.citeproc import render_document
+
+    def item_for(key: str):
+        return (CiteItem("hostile_00000000", "4"), HOSTILE) if key == "kb_hostile_00000000_page_4_1" else None
+
+    note = render_document([("1", "Claim [kb_hostile_00000000_page_4_1].")], CitationIndex(), item_for,
+                           get_style("footnote"), "en")
+    body = note.sections[0][1]
+    assert body.startswith("Claim^[") and body.endswith("].") and "&#93;" in body
+    # Through the same pandoc reader the LaTeX conversion uses: one footnote, the title intact, no math.
+    latex = subprocess.run(
+        ["pandoc", "-f", "markdown+tex_math_dollars+tex_math_single_backslash+pipe_tables", "-t", "latex"],
+        input=body, capture_output=True, text=True, check=True,
+    ).stdout
+    assert latex.count("\\footnote{") == 1 and "\\textsubscript" not in latex and "\\textsuperscript" not in latex
+    assert "\\(" not in latex and "\\[" not in latex and "5" in latex.split("\\footnote{")[1]
+    plain = render_document([("1", "x [kb_hostile_00000000_page_4_1]")], CitationIndex(), item_for, get_style("ieee"), "en")
+    assert plain.sections[0][1] == "x [1, p. 4]"
+    tex = render_document([("1", "x \\cite{kb_hostile_00000000_page_4_1}")], CitationIndex(), item_for,
+                          get_style("apa"), "en", raw_tex={"1"})
+    assert tex.sections[0][1] == "x (Doe, 2021, p. 4)"
+
+
+def test_reference_entries_never_start_a_list_or_heading() -> None:
+    from engine.assemble.citeproc import BibliographyEntry
+    from engine.assemble.markdown import bibliography_entry
+
+    assert bibliography_entry(BibliographyEntry("a", "1.", "Smith.", "Smith.")) == "1\\. Smith."
+    assert bibliography_entry(BibliographyEntry("a", "[1]", "Smith.", "Smith.")) == "[1] Smith."
+    assert bibliography_entry(BibliographyEntry("a", "", "2. Lecture.", "2. Lecture.")) == "2\\. Lecture."
+    assert bibliography_entry(BibliographyEntry("a", "", "# Notes", "# Notes")) == "\\# Notes"
+
+
+def test_source_items_ignore_a_broken_record() -> None:
+    from datetime import date
+
+    from engine.assemble.citations import CitationIndex, Reference
+    from engine.assemble.records import SourceItems
+
+    index = CitationIndex()
+    index.add(Reference(key="kb_rep_pdf_0000aaaa_page_2_1", source_path="/kb/rep.pdf", loc="page 2, chunk 1"))
+    items = SourceItems(index, {"rep_pdf_0000aaaa": {"type": "book", "title": ["not", "text"], "author": "John Smith"}},
+                        date(2026, 1, 1))
+    cite, item = items("kb_rep_pdf_0000aaaa_page_2_1")
+    assert cite.id == "rep_pdf_0000aaaa" and cite.locator == "2"
+    assert item["id"] == "rep_pdf_0000aaaa" and isinstance(item.get("title", ""), str)
+    assert items("kb_unknown_0000bbbb_page_1_1") is None
