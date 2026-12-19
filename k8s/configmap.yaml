@@ -13,9 +13,10 @@ data:
   MAX_UPLOAD_MB: "200"
   MAX_QUEUED_RUNS_PER_PROJECT: "5"
   # Per-user LLM keys. LLM_KEY_ENCRYPTION_KEY (a Secret key, optional) turns the feature on;
-  # `required` needs it. 4 = the e-INFRA gateway's parallel-request limit per key.
+  # `required` needs it. The e-INFRA gateway allows 4 parallel requests per key; 3 leaves
+  # headroom (it counts a request in flight slightly longer than the engine does; issue #181).
   LLM_KEY_POLICY: "optional"
-  LLM_USER_KEY_CONCURRENCY: "4"
+  LLM_USER_KEY_CONCURRENCY: "3"
   # Copilot revisions run inside the api pod (issue #182; docs/OPERATIONS.md). The pod has 2Gi,
   # so the KB index loaded for retrieval is capped (bytes) and big sections are revised by selection.
   REVISION_MAX_PER_USER: "3"
@@ -45,6 +46,10 @@ data:
   # stall to 2x the timeout (new engine) or 6x (old engine) instead of 4x / 12x.
   OPENROUTER_REQUEST_TIMEOUT_S: "900"
   OPENROUTER_MAX_RETRIES: "1"
+  # A throttled/unavailable endpoint (429/502/503/504) is retried beyond OPENROUTER_MAX_RETRIES
+  # for this many seconds per request: the shared key's parallel limit is often saturated for
+  # minutes by other runs (issue #181).
+  AUTOGENBOOK_LLM_RETRY_BUDGET_S: "600"
   AUTOGENBOOK_KB_OCR: "1"
   AUTOGENBOOK_KB_OCR_LANG: "eng"
   MCP_GATEWAY_ENABLE: "0"

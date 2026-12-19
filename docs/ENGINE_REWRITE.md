@@ -188,7 +188,11 @@ The core is `asyncio` with the `AsyncOpenAI` client. The pipeline builds an expl
 per run and a scheduler executes it under a global semaphore (`--concurrency N`, env
 `AUTOGENBOOK_CONCURRENCY`, default 4) plus adaptive backoff: 429/503 responses halve the effective
 concurrency for a cooldown window and it recovers gradually, instead of every worker sleeping and
-retrying at once. The production provider is the e-INFRA CZ endpoint (section 4.3), which
+retrying at once. The limiter learns a ceiling (`engine/llm/limiter.py`): a level throttled right
+after the limiter climbed to it, or throttled twice, becomes N-1, and a 429 that names the
+gateway's own limit (`Limit type: max_parallel_requests. Current limit: N`) caps it at N-1 for the
+run; after ten quiet minutes the ceiling is probed one level higher (each failed probe doubles
+that wait). The production provider is the e-INFRA CZ endpoint (section 4.3), which
 publishes no rate limits, so the cluster default is set from the concurrency sweep in the
 benchmark harness (section 6), not guessed.
 
@@ -249,8 +253,17 @@ gone.
   `reasoning_content` and not counted as reasoning tokens); `low` is the recommended setting.
 - Cost: provider-reported cost when present; OpenRouter list prices only when the base URL is
   OpenRouter; otherwise cost is reported as unknown (null), never as a made-up number.
-- Retries: transient errors only, exponential backoff with jitter, honouring `Retry-After`.
+- Retries: transient errors only, exponential backoff with jitter; `Retry-After` (or the
+  `Limit resets at` of a LiteLLM-style 429 body) is a lower bound. Every transient error is
+  retried `OPENROUTER_MAX_RETRIES` times; a throttled or unavailable endpoint (429/502/503/504/52x)
+  beyond that for `AUTOGENBOOK_LLM_RETRY_BUDGET_S` seconds per request (default 600; copilot
+  revisions at most 30). Rerank requests get the count only (the fused order is their fallback).
   Per-request timeout is configurable and defaults to 300 s as today.
+- Late passes never lose text: every stage after a leaf's draft (review, revise, length) and each
+  consistency patch runs through `engine/pipeline/passes.py` (`LeafText.offer` refuses an empty
+  replacement; `run_pass` keeps the last accepted text when the pass fails). A failed pass is a
+  warning and is listed per section in `run_meta.json` `stats.passes_skipped`; only a failed draft
+  leaves a section without text, and the run error then names each such section and its cause.
 - Streaming is supported by the client from day one so section text can be surfaced live later,
   but the first milestone does not depend on it.
 - The usage ledger records **every** request (label, model, tokens, provider-reported cost or
@@ -767,5 +780,5 @@ These are places where section 3 and the current API code disagree or are silent
 - **Strict audit.** It exits 4 whenever it finds errors, including Markdown-only runs.
 - **PDF output.** A PDF produced by a nonstop LuaLaTeX run with errors is kept, and the errors are reported as `[WARN]`. Failing explicitly requested LaTeX (`--export-tex`, `--presentation-tex`) fails the run; a paper's default `.tex` failing under `--no-pdf` is only a warning.
 - **`kb_sources.json` `page_keys`.** These stay path-dependent, as in the old engine.
-- **Engine-only settings.** The web stack forwards these to the engine subprocess through `ENV_ALLOWLIST` in `api/infrastructure/cli/book_command.py`: `AUTOGENBOOK_CONCURRENCY`, `AUTOGENBOOK_LLM_REASONING_EFFORT`, `AUTOGENBOOK_BODY_HEADINGS`, `AUTOGENBOOK_EMBED_MODEL/BASE_URL/API_KEY/CONCURRENCY`, `AUTOGENBOOK_RERANK` and `AUTOGENBOOK_RERANK_MODEL/BASE_URL/API_KEY`, and `AUTOGENBOOK_DENSE`; unset ones keep the engine defaults (concurrency 4, the model's own reasoning effort, embeddings and reranking on the LLM base URL with the e-INFRA model names). `AUTOGENBOOK_TTS_*` is still not forwarded. A dedicated retrieval key (`AUTOGENBOOK_EMBED_API_KEY`/`AUTOGENBOOK_RERANK_API_KEY` differing from the chat key, or a different `*_BASE_URL`) makes embedding and rerank requests bypass the chat limiter (`engine/llm/client.py:_call(limited=False)`; a 429 on them never touches the chat limiter) and embeds `AUTOGENBOOK_EMBED_CONCURRENCY` (default 8) documents and batches at a time (never more than that many requests in flight); the key is never replaced by a per-user chat key. Without a dedicated key retrieval requests use the main key, are limited and sequential.
+- **Engine-only settings.** The web stack forwards these to the engine subprocess through `ENV_ALLOWLIST` in `api/infrastructure/cli/book_command.py`: `AUTOGENBOOK_CONCURRENCY`, `AUTOGENBOOK_LLM_REASONING_EFFORT`, `AUTOGENBOOK_LLM_RETRY_BUDGET_S`, `OPENROUTER_REQUEST_TIMEOUT_S`, `OPENROUTER_MAX_RETRIES`, `AUTOGENBOOK_BODY_HEADINGS`, `AUTOGENBOOK_EMBED_MODEL/BASE_URL/API_KEY/CONCURRENCY`, `AUTOGENBOOK_RERANK` and `AUTOGENBOOK_RERANK_MODEL/BASE_URL/API_KEY`, and `AUTOGENBOOK_DENSE`; unset ones keep the engine defaults (concurrency 4, the model's own reasoning effort, embeddings and reranking on the LLM base URL with the e-INFRA model names). `AUTOGENBOOK_TTS_*` is still not forwarded. A dedicated retrieval key (`AUTOGENBOOK_EMBED_API_KEY`/`AUTOGENBOOK_RERANK_API_KEY` differing from the chat key, or a different `*_BASE_URL`) makes embedding and rerank requests bypass the chat limiter (`engine/llm/client.py:_call(limited=False)`; a 429 on them never touches the chat limiter) and embeds `AUTOGENBOOK_EMBED_CONCURRENCY` (default 8) documents and batches at a time (never more than that many requests in flight); the key is never replaced by a per-user chat key. Without a dedicated key retrieval requests use the main key, are limited and sequential.
 - **Flags not ported.** `--presentation-video`, `--presentation-image-model`, `--no-image` and `--presentation-citations` (slide images and video) are rejected with exit 2. `--paper-input` is new, and `-i` still works for every mode.
