@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from engine.figures.captions import Caption, mentions, parse_caption
 from engine.figures.layout import Box, Graphic, Region, TextLine, find_regions, group_lines, paragraph_lines, reading_order
-from engine.util.pdfium import PDFIUM_LOCK
+from engine.retrieval.extract import PDFIUM_LOCK
 
 DPI = 200
 MAX_OBJECTS_PER_PAGE = 50_000

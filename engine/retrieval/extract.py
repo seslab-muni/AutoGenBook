@@ -35,7 +35,6 @@ from typing import Any, Callable
 
 from engine.retrieval.types import Block, ExtractedDoc
 from engine.util.fs import atomic_write_text, sha256_file
-from engine.util.pdfium import PDFIUM_LOCK
 
 SUPPORTED_EXTS = {".pdf", ".docx", ".pptx", ".md", ".txt"}
 EXTRACTOR_VERSION = "engine-v1"
