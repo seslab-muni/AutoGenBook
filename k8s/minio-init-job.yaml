@@ -15,8 +15,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: mc
-        # Mirror of the withdrawn upstream image (issue #141); pullable from inside the cluster only.
-        image: cerit.io/conerzyo/mc:RELEASE.2024-08-17T11-33-50Z
+        # SILO's build of the MinIO client (issue #188).
+        image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z
         securityContext:
           runAsUser: 1000
           allowPrivilegeEscalation: false
@@ -31,7 +31,7 @@ spec:
         - configMapRef: {name: autogenbook-config}
         - secretRef: {name: autogenbook-secrets}
         env:
-        # minio/mc doesn't set $HOME for its non-root UID, so it defaults to `/` - which UID
+        # mc doesn't set $HOME for its non-root UID, so it defaults to `/` - which UID
         # 1000 can't write to - and `mc alias set` fails trying to create `/.mc`. Same class of
         # fix as the API image's `ENV HOME=/app` (docs/DEPLOY_GUIDE.md step 1).
         - {name: HOME, value: /tmp}
