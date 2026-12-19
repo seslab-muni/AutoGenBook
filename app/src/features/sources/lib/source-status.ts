@@ -1,12 +1,12 @@
 import {
   BookAlert,
   BookCheck,
-  BookUser,
+  BookMarked,
   BookX,
   CircleCheck,
-  CircleX,
-  Clock,
+  CircleDot,
   LoaderCircle,
+  OctagonX,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
@@ -77,13 +77,13 @@ export const INDEX_STATE_PRESENTATION: Record<IndexState, StatePresentation> = {
     className: 'text-warning-text',
     spin: true,
   },
-  pending: { label: 'Indexed on the next run', icon: Clock, className: 'text-warning-text' },
-  error: { label: 'Not indexed', icon: CircleX, className: 'text-destructive-text' },
+  pending: { label: 'Indexed on the next run', icon: CircleDot, className: 'text-warning-text' },
+  error: { label: 'Not indexed', icon: OctagonX, className: 'text-destructive-text' },
 };
 
 export const RECORD_STATE_PRESENTATION: Record<RecordState, StatePresentation> = {
   verified: { label: 'Record verified', icon: BookCheck, className: 'text-success-text' },
-  manual: { label: 'Record confirmed', icon: BookUser, className: 'text-success-text' },
+  manual: { label: 'Record confirmed', icon: BookMarked, className: 'text-success-text' },
   suggested: { label: 'Record to confirm', icon: BookAlert, className: 'text-warning-text' },
   missing: { label: 'No record', icon: BookX, className: 'text-warning-text' },
   resolving: {

@@ -23,7 +23,18 @@ function node(overrides: Partial<OutlineNode> & { id: string }): OutlineNode {
 }
 
 function source(id: string, status: Source['status'] = 'ready'): Source {
-  return { id, name: `${id}.pdf`, status, type: 'pdf' } as Source;
+  return {
+    id,
+    fileId: `${id}-file`,
+    name: `${id}.pdf`,
+    sizeBytes: 1024,
+    status,
+    type: 'pdf',
+    uploadDate: '2026-01-01T00:00:00Z',
+    kbSourceId: `${id}_0000abcd`,
+    bibStatus: 'missing',
+    jobs: [],
+  };
 }
 
 function serveSources(all: Source[], opts: { slow?: boolean } = {}) {

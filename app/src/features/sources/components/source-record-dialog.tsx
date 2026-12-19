@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Building2, Check, Plus, RefreshCw, UserRound, WandSparkles, X } from 'lucide-react';
+import { Building2, Check, Plus, RotateCw, Sparkles, UserRound, X } from 'lucide-react';
 
 import { ApiError } from '@/api/client';
 import {
@@ -147,7 +147,7 @@ function QuickFill({ projectId, sourceId, onFilled }: QuickFillProps) {
               disabled={!detected || lookup.isPending}
               onClick={run}
             >
-              <WandSparkles className={cn(lookup.isPending && 'animate-pulse')} />
+              <Sparkles className={cn(lookup.isPending && 'animate-pulse')} />
             </Button>
           </TooltipTrigger>
           <TooltipContent>{actionLabel}</TooltipContent>
@@ -467,7 +467,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
               disabled={state === 'resolving' || resolve.isPending}
               onClick={() => resolve.mutate()}
             >
-              <RefreshCw className={cn(state === 'resolving' && 'animate-spin')} />
+              <RotateCw className={cn(state === 'resolving' && 'animate-spin')} />
             </IconAction>
           ) : (
             <span />
