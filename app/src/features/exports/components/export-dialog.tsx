@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Copy, Download, FileText, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ArtifactsList } from '@/features/exports/components/artifacts-list';
 import { RunCostSummary } from '@/features/exports/components/run-cost-summary';
 import { findArtifact } from '@/features/exports/lib/artifacts';
@@ -74,9 +75,12 @@ export function ExportDialog({ project }: ExportDialogProps) {
     enabled: open,
   });
   const succeededRuns = useMemo(
-    // An outline proposal (`plan` run, issue #185) writes no book: nothing to export from it.
+    // An outline proposal (`plan` run, issue #185) writes no book: nothing to export from it. An
+    // export run's files are shown on its base run (issue #236).
     () =>
-      (runsPage?.items ?? []).filter((run) => run.status === 'succeeded' && run.kind !== 'plan'),
+      (runsPage?.items ?? []).filter(
+        (run) => run.status === 'succeeded' && run.kind !== 'plan' && run.kind !== 'export',
+      ),
     [runsPage],
   );
 
@@ -110,6 +114,27 @@ export function ExportDialog({ project }: ExportDialogProps) {
     enabled: open && effectiveBaseRunId !== null,
   });
   const baseArtifacts = baseArtifactsPage?.items ?? [];
+
+  // Issue #236: an export run rebuilds the base run's outputs from the text and citation style
+  // as they are now, so the newest succeeded one replaces the base run's own files.
+  const latestExport = useMemo(
+    () =>
+      (runsPage?.items ?? [])
+        .filter(
+          (run) =>
+            run.kind === 'export' &&
+            run.status === 'succeeded' &&
+            run.baseRunId !== null &&
+            run.baseRunId === effectiveBaseRunId,
+        )
+        .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0],
+    [runsPage, effectiveBaseRunId],
+  );
+  const { data: exportArtifactsPage } = useQuery({
+    ...runQueries.artifacts(latestExport?.id ?? ''),
+    enabled: open && latestExport !== undefined,
+  });
+  const exportArtifacts = latestExport ? (exportArtifactsPage?.items ?? []) : [];
 
   const exportMutation = useExportRunMutation(effectiveBaseRunId ?? '', project.id);
 
@@ -172,24 +197,45 @@ export function ExportDialog({ project }: ExportDialogProps) {
     );
   }
 
+  // The newest files of each kind: a build finished while the dialog is open, else the latest
+  // export of the base run, else the base run's own.
+  const builtNow =
+    pendingRun?.status === 'succeeded' && pendingRun.baseRunId === effectiveBaseRunId
+      ? (pendingArtifactsPage?.items ?? [])
+      : [];
+  // Every file of the base run, each replaced by its newer version where an export has one.
+  const sourceArtifacts = [
+    ...new Map(
+      [...baseArtifacts, ...exportArtifacts, ...builtNow].map((artifact) => [
+        artifact.relativePath,
+        artifact,
+      ]),
+    ).values(),
+  ];
+  function artifactOf(kind: RunArtifact['kind']): RunArtifact | undefined {
+    return (
+      findArtifact(builtNow, kind) ??
+      findArtifact(exportArtifacts, kind) ??
+      findArtifact(baseArtifacts, kind)
+    );
+  }
+
   function builtArtifact(format: 'latex' | 'pdf'): RunArtifact | undefined {
-    const kind = BUILD_ARTIFACT_KIND[format];
-    const fromBase = findArtifact(baseArtifacts, kind);
-    if (fromBase) return fromBase;
-    if (pendingBuild?.format === format) {
-      return findArtifact(pendingArtifactsPage?.items, kind);
-    }
-    return undefined;
+    return artifactOf(BUILD_ARTIFACT_KIND[format]);
   }
 
   function buildStateFor(format: 'latex' | 'pdf'): { runId: string; run: Run | undefined } | null {
     if (pendingBuild?.format !== format) return null;
+    if (pendingRun !== undefined && pendingRun.baseRunId !== effectiveBaseRunId) return null;
     return { runId: pendingBuild.runId, run: pendingRun };
   }
 
-  const markdownArtifact = findArtifact(baseArtifacts, 'markdown');
-  const markdownBundle = findArtifact(baseArtifacts, 'markdown_bundle');
-  const bibArtifact = findArtifact(baseArtifacts, 'bib');
+  const markdownArtifact = artifactOf('markdown');
+  const markdownBundle = artifactOf('markdown_bundle');
+  const bibArtifact = artifactOf('bib');
+  const building =
+    exportMutation.isPending ||
+    (buildStillActive && (pendingRun === undefined || pendingRun.baseRunId === effectiveBaseRunId));
 
   let dialogBody: React.ReactNode;
   if (runsPending) {
@@ -226,19 +272,37 @@ export function ExportDialog({ project }: ExportDialogProps) {
           <label className="text-xs font-semibold text-foreground" htmlFor="export-base-run">
             Base run
           </label>
-          <Select value={baseRun.id} onValueChange={(value) => setBaseRunId(value)}>
-            <SelectTrigger id="export-base-run" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {succeededRuns.map((run) => (
-                <SelectItem key={run.id} value={run.id}>
-                  {RUN_KIND_LABELS[run.kind]} · {new Date(run.queuedAt).toLocaleString()}
-                  {!run.resumable ? ' (not resumable)' : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-2">
+            <Select value={baseRun.id} onValueChange={(value) => setBaseRunId(value)}>
+              <SelectTrigger id="export-base-run" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {succeededRuns.map((run) => (
+                  <SelectItem key={run.id} value={run.id}>
+                    {RUN_KIND_LABELS[run.kind]} · {new Date(run.queuedAt).toLocaleString()}
+                    {!run.resumable ? ' (not resumable)' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Rebuild with the current text"
+                  aria-busy={building}
+                  disabled={!baseRun.resumable || building}
+                  onClick={() => handleBuild('pdf')}
+                >
+                  {building ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Rebuild with the current text</TooltipContent>
+            </Tooltip>
+          </div>
           <RunCostSummary run={baseRun} className="rounded-lg border bg-muted/30 p-2" />
           {!baseRun.resumable ? (
             <p className="flex items-center gap-1.5 text-[11px] text-warning">
@@ -275,21 +339,24 @@ export function ExportDialog({ project }: ExportDialogProps) {
             format="latex"
             artifact={builtArtifact('latex')}
             buildState={buildStateFor('latex')}
-            disabled={!baseRun.resumable || exportMutation.isPending || pendingBuild !== null}
+            disabled={!baseRun.resumable || building}
             onBuild={() => handleBuild('latex')}
           />
           <BuildableFormatCard
             format="pdf"
             artifact={builtArtifact('pdf')}
             buildState={buildStateFor('pdf')}
-            disabled={!baseRun.resumable || exportMutation.isPending || pendingBuild !== null}
+            disabled={!baseRun.resumable || building}
             onBuild={() => handleBuild('pdf')}
           />
         </div>
 
         <div>
           <h3 className="mb-2 text-xs font-semibold text-foreground">All files</h3>
-          <ArtifactsList artifacts={baseArtifacts} emptyMessage="This run has no artifacts yet." />
+          <ArtifactsList
+            artifacts={sourceArtifacts}
+            emptyMessage="This run has no artifacts yet."
+          />
         </div>
       </div>
     );
@@ -300,9 +367,8 @@ export function ExportDialog({ project }: ExportDialogProps) {
       <DialogContent className="flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Export</DialogTitle>
-          <DialogDescription>
-            Download this project's generated Markdown/BibTeX, or build LaTeX/PDF from a succeeded
-            run.
+          <DialogDescription className="sr-only">
+            Download the book's files or rebuild them with the current text.
           </DialogDescription>
         </DialogHeader>
 
@@ -439,7 +505,10 @@ function BuildableFormatCard({
   const title = format === 'latex' ? 'LaTeX' : 'PDF';
   const testId = `export-card-${BUILD_ARTIFACT_KIND[format]}`;
 
-  if (artifact) {
+  if (
+    artifact &&
+    !(buildState && (!buildState.run || RUNNING_STATUSES.has(buildState.run.status)))
+  ) {
     return (
       <FormatCardShell title={title} description={artifact.filename} testId={testId}>
         <Button type="button" variant="outline" size="sm" asChild>

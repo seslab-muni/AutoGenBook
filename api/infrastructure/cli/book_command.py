@@ -150,6 +150,9 @@ PLAN_HINT_FILENAME = "plan_hint.txt"
 # including the sub-sections the engine created, which `book_input.txt` (what the engine was
 # given) lacks. Regenerate compares the current outline against this.
 IMPORTED_SPEC_FILENAME = "imported_spec.sha256"
+# Issue #236: the outline's structural version (`projects.outline_version`) right after a
+# succeeded full run's import; an export writes the editor's text only while it is unchanged.
+IMPORTED_OUTLINE_VERSION_FILENAME = "imported_outline_version"
 OUT_DIRNAME = "out"
 KB_DIRNAME = "kb"
 

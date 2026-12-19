@@ -148,6 +148,48 @@ describe('ExportDialog', () => {
     );
   }, 65000);
 
+  it("rebuilds with the current text and then offers the rebuilt PDF instead of the base run's", async () => {
+    const fileId = `${RUN_ID}-artifact-pdf`;
+    db.runArtifacts.set(RUN_ID, [
+      ...(db.runArtifacts.get(RUN_ID) ?? []),
+      {
+        kind: 'pdf',
+        relativePath: 'book.pdf',
+        fileId,
+        filename: 'book.pdf',
+        sizeBytes: 1024,
+        contentType: 'application/pdf',
+      },
+    ]);
+    db.files.set(fileId, {
+      id: fileId,
+      filename: 'book.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 1024,
+      sha256: fileId,
+      kind: 'artifact',
+      kbEligible: false,
+      createdAt: db.now(),
+    });
+    const user = await openExportDialog();
+    const baseHref = within(cardFor('pdf'))
+      .getByRole('link', { name: /download/i })
+      .getAttribute('href');
+    expect(baseHref).toContain(fileId);
+
+    await user.click(screen.getByRole('button', { name: 'Rebuild with the current text' }));
+
+    await waitFor(
+      () => {
+        const href = within(cardFor('pdf'))
+          .getByRole('link', { name: /download/i })
+          .getAttribute('href');
+        expect(href).not.toContain(fileId);
+      },
+      { timeout: 10000 },
+    );
+  }, 15000);
+
   it('still finds the built PDF when the last artifacts poll predates the run finishing', async () => {
     // Serve the export run's artifacts as empty until its detail has been read as finished, so
     // no artifacts poll ever sees the PDF on its own: the dialog has to read them once more.

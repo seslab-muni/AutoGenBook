@@ -275,7 +275,10 @@ two cannot drift apart.
   paragraph), its link button inserts `[fig:key]` at the caret. A figure already placed in the book
   shows its number, and its tile inserts a reference instead (a figure is printed once).
 - *Export.* The export dialog's Markdown download is the run's `markdown_bundle` (`<name>.zip`, the
-  Markdown with its `figures/` folder) when the run made one, else the `.md`. It is `aria-disabled` with its reason outside an editable Write view.
+  Markdown with its `figures/` folder) when the run made one, else the `.md`. Next to the base run, a rebuild button (tooltip "Rebuild with the current text")
+  starts an export run that builds the Markdown, LaTeX and PDF from the text and citation style as they are now
+  (issue #236); every card then offers the newest files: a build finished while the dialog is open, else the
+  base run's latest succeeded export, else the base run's own. Export runs are not offered as base runs. It is `aria-disabled` with its reason outside an editable Write view.
 
 **Margin workspace: anchors, comments and highlights (issue #182, phase 2).**
 Human comments live in the margin, a `bg-muted` column (376px by default; on wide screens a

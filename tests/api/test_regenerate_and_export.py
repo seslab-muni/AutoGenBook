@@ -292,6 +292,151 @@ async def test_export_end_to_end_does_not_regenerate_sections(
     assert project_after.json()["lastRunId"] == base_run["id"]
 
 
+async def test_export_builds_from_the_text_as_edited_since_the_base_run(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Issue #236: an export is built from every section's current text (an unlocked edit
+    included), not from the base run's first draft."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node_a = await _create_node(authed_client, project_id, "Chapter A")
+    await _create_node(authed_client, project_id, "Chapter B")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+
+    edited = "## Chapter A\n\nEdited in the Write view after the run.\n"
+    response = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{node_a['id']}", json={"contentMarkdown": edited}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["contentLocked"] is False
+
+    export_response = await authed_client.post(
+        f"/api/v1/runs/{base_run['id']}/exports", json={"format": "pdf"}
+    )
+    assert export_response.status_code == 202, export_response.text
+    finished = await _drive_generation(
+        export_response.json()["id"], session_factory, file_storage, settings
+    )
+    assert finished.status.value == "succeeded", finished.error
+
+    artifacts = (await authed_client.get(f"/api/v1/runs/{finished.id}/artifacts")).json()["items"]
+    markdown = next(a for a in artifacts if a["kind"] == "markdown")
+    text = (await authed_client.get(f"/api/v1/files/{markdown['fileId']}/content")).text
+    assert "Edited in the Write view after the run." in text
+    assert "Fake generated content for 2." in text  # the untouched section is kept as it was
+
+
+async def _export_markdown(authed_client, base_run_id, session_factory, file_storage, settings):
+    response = await authed_client.post(f"/api/v1/runs/{base_run_id}/exports", json={"format": "pdf"})
+    assert response.status_code == 202, response.text
+    finished = await _drive_generation(response.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    artifacts = (await authed_client.get(f"/api/v1/runs/{finished.id}/artifacts")).json()["items"]
+    markdown = next(a for a in artifacts if a["kind"] == "markdown")
+    events = (await authed_client.get(f"/api/v1/runs/{finished.id}/events?limit=1000")).json()["items"]
+    text = (await authed_client.get(f"/api/v1/files/{markdown['fileId']}/content")).text
+    return text, events
+
+
+async def test_export_keeps_the_base_runs_text_when_the_outline_no_longer_maps_onto_it(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Issue #236: a chapter inserted in front shifts every position, so the stored keys no
+    longer name the base graph's nodes - nothing is written (no text lands in another
+    section's file), and the export says so."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node_a = await _create_node(authed_client, project_id, "Chapter A")
+    await _create_node(authed_client, project_id, "Chapter B")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+
+    await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{node_a['id']}", json={"contentMarkdown": "Edited A."}
+    )
+    response = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline", json={"title": "Chapter 0", "orderIndex": 0}
+    )
+    assert response.status_code in (200, 201), response.text
+
+    text, events = await _export_markdown(authed_client, base_run["id"], session_factory, file_storage, settings)
+    assert "Edited A." not in text
+    assert "Fake generated content for 1." in text and "Fake generated content for 2." in text
+    assert any(e["level"] == "warning" and "outline changed" in e["message"] for e in events)
+
+
+async def test_export_writes_edits_in_a_nested_outline_with_a_locked_section(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Parents and locked leaves come back from an import without a stored key; the export
+    goes by position, valid as long as the structure is the imported one."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    chapter_a = await _create_node(authed_client, project_id, "Chapter A")
+    section_a1 = await _create_node(authed_client, project_id, "Section A1", parentId=chapter_a["id"])
+    await _create_node(authed_client, project_id, "Section A2", parentId=chapter_a["id"])
+    chapter_b = await _create_node(authed_client, project_id, "Chapter B")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+
+    response = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{chapter_b['id']}", json={"contentLocked": True}
+    )
+    assert response.status_code == 200, response.text
+    response = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{section_a1['id']}",
+        json={"contentMarkdown": "Edited A1.", "title": "Section A1 renamed"},
+    )
+    assert response.status_code == 200, response.text
+
+    text, events = await _export_markdown(authed_client, base_run["id"], session_factory, file_storage, settings)
+    assert "Edited A1." in text
+    assert "Fake generated content for 1-2." in text
+    assert text.count("Fake generated content for 2.") == 1
+    assert not any(e["level"] == "warning" for e in events)
+
+
+async def test_export_drops_the_text_of_a_section_the_user_cleared(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node_a = await _create_node(authed_client, project_id, "Chapter A")
+    await _create_node(authed_client, project_id, "Chapter B")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+
+    response = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{node_a['id']}", json={"contentMarkdown": ""}
+    )
+    assert response.status_code == 200, response.text
+    text, _ = await _export_markdown(authed_client, base_run["id"], session_factory, file_storage, settings)
+    assert "Fake generated content for 1." not in text
+    assert "Fake generated content for 2." in text
+
+
 async def test_regenerate_resolves_previous_succeeded_run_after_a_later_run_never_succeeds(
     app,
     authed_client: AsyncClient,

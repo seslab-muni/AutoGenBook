@@ -1013,6 +1013,31 @@ def _read_imported_spec_sha256(work_dir: str) -> str | None:
     return value or None
 
 
+def _read_imported_outline_version(work_dir: Path) -> int | None:
+    try:
+        return int((work_dir / book_command.IMPORTED_OUTLINE_VERSION_FILENAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_section_texts(out_dir: Path, nodes: list[OutlineNode]) -> None:
+    """Write each leaf's current text to its section file (`sections/<cliKey>.md`, `nodes`
+    positioned); a leaf the user cleared gets an empty one. A leaf whose text is LaTeX (a legacy
+    `--legacy-tex` run) is left alone."""
+    parents = {node.parent_id for node in nodes if node.parent_id is not None}
+    sections = out_dir / "sections"
+    for node in nodes:
+        text = node.content_markdown or ""
+        if node.id in parents or not node.cli_key:
+            continue
+        if not text.strip() and (node.content_latex or "").strip():
+            continue
+        path = sections / f"{node.cli_key}.md"
+        if _read_text_or_none(path) != text.strip():
+            sections.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+
 def _read_graph_input_sha256(work_dir: str) -> str | None:
     path = Path(work_dir) / book_command.OUT_DIRNAME / "structure_graph.json"
     try:
@@ -1358,6 +1383,36 @@ class GenerationService:
             await self._runs.rollback()
             return await self._fail(run, _sanitize_run_error(str(exc)), project)
 
+    async def _outline_unchanged_since_import(self, project: Project, work_dir: Path) -> bool:
+        """The outline still has the structure the last full run's import left in `work_dir`
+        (issue #236): the project's latest imported run works there and no node was inserted,
+        deleted or moved since (`outline_version` is bumped by exactly those, not by renames or
+        text edits). Then each node's position is the key of its node in that run's graph."""
+        if project.last_run_id is None:
+            return False
+        last = await self._runs.get(project.last_run_id)
+        if last is None or Path(last.work_dir) != work_dir:
+            return False
+        recorded = await run_in_threadpool(_read_imported_outline_version, work_dir)
+        return recorded is not None and recorded == project.outline_version
+
+    async def _emit_setup_warning(self, run: Run, message: str) -> None:
+        logger.warning("run %s: %s", run.id, message)
+        next_seq = await self._events.max_seq(run.id) + 1
+        await self._events.append_batch(
+            run.id,
+            [
+                RunEvent(
+                    seq=next_seq,
+                    ts=datetime.now(timezone.utc),
+                    level="warning",
+                    stage="setup",
+                    message=message,
+                    payload={},
+                )
+            ],
+        )
+
     async def _emit_user_key_event(self, run: Run, last4: str, concurrency: int) -> None:
         """Records (event + log line) that this run executes with its user's own key -
         only the last four characters, never the key. `env` itself is never logged
@@ -1610,9 +1665,10 @@ class GenerationService:
             await self._stage_bib_records(run)
 
     async def _prepare_export(self, run: Run) -> None:
-        """`export`: reuse the base run's work directory verbatim - no
-        section is deleted, so `--resume` skips every leaf and the CLI only
-        (re)builds the requested `.tex`/`.pdf`."""
+        """`export`: reuse the base run's work directory - no section is
+        deleted, so `--resume` skips every leaf and the CLI only (re)builds
+        the Markdown and the requested `.tex`/`.pdf` - with every section's
+        text as the editor has it now (issue #236)."""
         work_dir = Path(run.work_dir)
         if not work_dir.is_dir():
             raise RuntimeError("work directory no longer exists; start a full run")
@@ -1623,6 +1679,20 @@ class GenerationService:
             )
         # The references are assembled again: with the records as they are now.
         await self._stage_bib_records(run)
+        # And the sections with their text as it is now: the base run's files are only its
+        # first draft of what users have edited since (issue #236) - when the outline still
+        # maps onto the base run's graph node for node.
+        project = await self._projects.get(run.project_id)
+        if project is not None and await self._outline_unchanged_since_import(project, work_dir):
+            flat_nodes = await self._outline.list(run.project_id)
+            await self._sync_content_locks(run, flat_nodes)
+            await run_in_threadpool(_write_section_texts, out_dir, assign_positions(flat_nodes))
+        else:
+            await self._emit_setup_warning(
+                run,
+                "The outline changed since the base run (or a later run replaced it): "
+                "exported as the base run wrote it, without later edits. Start a full run to export them.",
+            )
 
     @staticmethod
     def _load_graph_and_input_sha256_sync(
@@ -2134,6 +2204,7 @@ class GenerationService:
         except Exception:  # noqa: BLE001 - graph sync-back is best-effort
             logger.exception("run %s: failed to import structure_graph.json", run.id)
             return
+        await self._record_import(run, project)
         if run.options.outline != "project":
             return
         # Issue #237: what regenerate compares the outline against from now on (without it,
@@ -2146,6 +2217,21 @@ class GenerationService:
                 "utf-8",
             )
         except Exception:  # noqa: BLE001 - regenerate then falls back to the input hash
+            logger.exception("run %s: failed to record the imported outline", run.id)
+
+    async def _record_import(self, run: Run, project: Project) -> None:
+        """What later runs on this work directory compare the outline against (issue #236):
+        the outline's structural version as this import left it."""
+        try:
+            current = await self._projects.get(project.id)
+            if current is None:
+                return
+            await run_in_threadpool(
+                (Path(run.work_dir) / book_command.IMPORTED_OUTLINE_VERSION_FILENAME).write_text,
+                f"{current.outline_version}\n",
+                "utf-8",
+            )
+        except Exception:  # noqa: BLE001 - exports then use the base run's files as they are
             logger.exception("run %s: failed to record the imported outline", run.id)
 
     async def _import_target_node(self, run: Run, project: Project) -> None:
