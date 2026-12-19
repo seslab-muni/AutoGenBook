@@ -350,6 +350,20 @@ def range_revision(call: Any) -> dict:
             "summary": "Extended the passage.", "changes_made": ["added a proof sentence"]}
 
 
+_PARAGRAPH_RE = re.compile(r"(?m)^\[(\d+)\] (.*)$")
+
+
+@register("CopyEdits")
+def copy_edits(call: Any) -> dict:
+    """Fixes the fake typo `teh` (the generated text has none, so runs stay
+    unchanged unless a test plants one)."""
+    edits = []
+    for number, paragraph in _PARAGRAPH_RE.findall(call.user):
+        for match in re.finditer(r"\b\w+ teh \w+\b", paragraph):
+            edits.append({"p": int(number), "find": match.group(), "replace": match.group().replace(" teh ", " the "), "type": "spelling"})
+    return {"edits": edits}
+
+
 @register("LengthAdjustment")
 def length_adjustment(call: Any) -> dict:
     prompt = call.prompt

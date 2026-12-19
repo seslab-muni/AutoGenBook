@@ -267,6 +267,52 @@ def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None)
 
 
 @dataclass(frozen=True)
+class PolishSettings:
+    """The LLM copy-edit pass (`engine.polish`).
+
+    `enabled` switches the in-run pass (`--no-polish`, env `AUTOGENBOOK_POLISH`);
+    the deterministic typography always runs. `models` are the in-run
+    copy-editors (env `AUTOGENBOOK_POLISH_MODEL`, comma-separated: the union of
+    their validated edits is applied; empty: the mini model). The editor's
+    on-demand proofread uses `proofread_models` (env
+    `AUTOGENBOOK_PROOFREAD_MODEL`; empty: the main model). Each has its own
+    reasoning effort (None: the model's default) and a hard output cap per
+    request (`max_tokens`, reasoning included) - a reasoning model that runs
+    away hits the cap, and that chunk is left unedited."""
+
+    enabled: bool = True
+    models: tuple[str, ...] = ()
+    reasoning_effort: str | None = None
+    proofread_models: tuple[str, ...] = ()
+    proofread_reasoning_effort: str | None = None
+    max_tokens: int = 6000
+    chunk_words: int = 350
+
+
+def _models(value: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(m.strip() for m in value.split(",") if m.strip()))
+
+
+def _effort(env: Mapping[str, str], name: str) -> str | None:
+    value = _env_str(env, name).lower() or None
+    if value is not None and value not in REASONING_EFFORTS:
+        raise ConfigError(f"{name} must be one of {', '.join(REASONING_EFFORTS)}")
+    return value
+
+
+def polish_settings_from_env(env: Mapping[str, str], *, enabled: bool = True) -> PolishSettings:
+    return PolishSettings(
+        enabled=enabled and _env_bool(env, "AUTOGENBOOK_POLISH", True),
+        models=_models(_env_str(env, "AUTOGENBOOK_POLISH_MODEL")),
+        reasoning_effort=_effort(env, "AUTOGENBOOK_POLISH_REASONING_EFFORT"),
+        proofread_models=_models(_env_str(env, "AUTOGENBOOK_PROOFREAD_MODEL")),
+        proofread_reasoning_effort=_effort(env, "AUTOGENBOOK_PROOFREAD_REASONING_EFFORT"),
+        max_tokens=max(500, _env_int(env, "AUTOGENBOOK_POLISH_MAX_TOKENS", 6000)),
+        chunk_words=max(50, _env_int(env, "AUTOGENBOOK_POLISH_CHUNK_WORDS", 350)),
+    )
+
+
+@dataclass(frozen=True)
 class PresentationSettings:
     tex: bool = False
     pptx: bool = False
@@ -314,6 +360,7 @@ class RunConfig:
     llm: LLMSettings = field(default_factory=LLMSettings)
     retrieval: RetrievalSettings = field(default_factory=RetrievalSettings)
     presentation: PresentationSettings = field(default_factory=PresentationSettings)
+    polish: PolishSettings = field(default_factory=PolishSettings)
     args: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -462,6 +509,7 @@ class RunConfig:
             llm=llm,
             retrieval=retrieval,
             presentation=presentation,
+            polish=polish_settings_from_env(env, enabled=not getattr(args, "no_polish", False)),
             args=serial,
         )
 

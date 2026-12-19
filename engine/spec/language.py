@@ -73,8 +73,21 @@ ISO_639_2 = {
 _NOT_LANGUAGES = frozenset({"any", "all", "tbd", "und", "mul", "zxx", "mis", "n/a", "the", "not", "yes", "own", "auto"})
 
 
-def language_name(code: str) -> str:
+def language_name(code: str, variant: str | None = None) -> str:
+    """The language as prompts name it. English names its spelling variant
+    (`english_variant`): "British English" unless the variant is `US`."""
+    if code == "en":
+        return "American English" if variant == "US" else "British English"
     return LANGUAGE_NAMES.get(code, code)
+
+
+_US_RE = re.compile(r"^(?:en[-_ ]?us\b|american\b|us english\b|english \(us\)|english \(united states\))", re.IGNORECASE)
+
+
+def english_variant(raw: str | None) -> str:
+    """`US` for an American English language tag or label (`en-US`,
+    `American English`), else `GB` (the default spelling)."""
+    return "US" if raw and _US_RE.search(raw.strip()) else "GB"
 
 
 # Stopword profiles: detection must be instant (simplemma's langdetect loads a
