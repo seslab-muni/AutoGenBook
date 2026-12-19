@@ -2,6 +2,8 @@ import type { EditorView } from 'prosemirror-view';
 import { TextSelection } from 'prosemirror-state';
 import { vi } from 'vitest';
 
+import { NO_RENDERING } from '@/features/editor/lib/citation-rendering';
+
 import { AtomHost } from './node-views';
 import { EditorController, type ControllerProps } from './controller';
 
@@ -17,6 +19,7 @@ export function makeProps(
     readOnly: false,
     citations: [],
     sourceNames: new Map(),
+    rendering: NO_RENDERING,
     highlights: [],
     focusedId: null,
     onHighlightClick: vi.fn(),

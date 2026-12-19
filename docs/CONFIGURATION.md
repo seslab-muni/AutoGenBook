@@ -105,10 +105,33 @@ upload, runs stage the stored record as that sidecar and always pass `--no-bib-l
 | --- | --- | --- | --- |
 | `AUTOGENBOOK_BIB_LOOKUP` | No | `0` disables every outbound lookup (doi.org, Crossref, Open Library, arXiv, OpenAlex); the resolver then only reads the file and, when configured, asks the LLM. Same as `--no-bib-lookup`. Default on. | `engine/config.py:bib_settings_from_env` |
 | `AUTOGENBOOK_BIB_CONTACT` | No | E-mail appended to the lookup User-Agent as `mailto:` (Crossref's polite pool). Empty by default: no address is sent. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/http.py:BibHttp` |
-| `AUTOGENBOOK_BIB_OPENALEX` | No | `0` skips the OpenAlex title search (run after Crossref and the LLM step; it finds works Crossref does not index, e.g. NeurIPS papers and repository copies). Default on. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/resolve.py:Resolver` |
+| `AUTOGENBOOK_BIB_OPENALEX` | No | `0` skips the OpenAlex title search (run after Crossref and the LLM step; it finds works Crossref does not index, e.g. NeurIPS papers and repository copies). Default on, but it runs only when `AUTOGENBOOK_OPENALEX_API_KEY` (a free key) is set: keyless OpenAlex shares a small daily budget per IP address, and once a server has spent it every search answers 429. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/resolve.py:Resolver` |
 | `AUTOGENBOOK_OPENALEX_API_KEY` | No | Free OpenAlex API key (own daily budget). Without it OpenAlex shares a small keyless daily budget per IP address and answers 429 once it is spent; the resolver then records a lookup error and goes on. Never written to the cache. | `engine/bibliography/providers.py:openalex_search` |
 | `AUTOGENBOOK_BIB_TIMEOUT_S` | No | Deadline for resolving one file, LLM step included (default `120`, minimum `5`); whatever was found by then stands and the result carries a lookup error, so a retry may do better. Each single lookup has its own 20 s deadline, queueing for the host included. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/resolve.py:Resolver.resolve_file` |
 | `AUTOGENBOOK_BIB_CACHE_DIR` | No | On-disk cache of lookup answers (`http/`, 90 days; definite misses 7 days; transient failures never) and whole-file results keyed by content hash (`files/`). Default `~/.cache/autogenbook/bibliography` when `HOME` is set, else no cache. | `engine/config.py:bib_settings_from_env`, `engine/bibliography/resolve.py:Resolver.resolve_file` |
+
+### Citation styles
+
+Citations are rendered by pandoc's citeproc (`engine/assemble/citeproc.py`, pandoc pinned in the root `Dockerfile` and CI) in a CSL style from `engine/styles/`. Pick one with `--citation-style <id>` (CLI) or a project's `citationStyle` (web UI/API, forwarded to the run as that flag and used by the editor's preview, `GET /api/v1/projects/{id}/citations`). Without one, a Czech or Slovak book gets `iso690-numeric-cs`, any other `iso690-numeric-en` (`engine/assemble/styles.py:default_style_id`). Without pandoc a run falls back to numbered references and the preview answers `503 pandoc_missing`.
+
+| Id | Title | Format |
+| --- | --- | --- |
+| `apa` | APA Style 7th edition | author-date |
+| `chicago-author-date` | Chicago Manual of Style 18th edition (author-date) | author-date |
+| `chicago-notes-bibliography` | Chicago Manual of Style 18th edition (notes and bibliography) | note |
+| `harvard-cite-them-right` | Cite Them Right 12th edition (author-date/Harvard) | author-date |
+| `ieee` | IEEE Reference Guide version 11.29.2023 | numeric |
+| `iso690-author-date-cs` | ISO-690 (author-date, Čeština) | author-date |
+| `iso690-author-date-en` | ISO-690 (author-date, English) | author-date |
+| `iso690-numeric-brackets-cs` | ISO-690 (numeric, brackets, Čeština) | numeric |
+| `iso690-numeric-cs` | ISO-690 (numeric, parentheses, Čeština) | numeric |
+| `iso690-numeric-en` | ISO-690 (numeric, English) | numeric |
+| `modern-language-association` | MLA Handbook 9th edition (in-text citations) | author |
+| `nlm-citation-sequence` | NLM/Vancouver: Citing Medicine 2nd edition (citation-sequence) | numeric |
+
+Aliases: `numeric` -> `ieee`, `harvard` -> `harvard-cite-them-right`, `mla` -> `modern-language-association`, `vancouver` -> `nlm-citation-sequence`, `chicago` -> `chicago-author-date`, `footnote` -> `chicago-notes-bibliography`, `bibtex` -> `ieee`.
+
+To add a style, copy an independent style (no `<link rel="independent-parent">`) from the official repository (https://github.com/citation-style-language/styles) into `engine/styles/` unchanged, keep its licence and authors, and update the commit in `engine/styles/NOTICE`; its file name without `.csl` is the new id, offered by `GET /api/v1/citation-styles` and accepted by the CLI and the API at once. The locale follows the book language (`engine/assemble/citeproc.py:csl_locale`).
 
 ### MCP retrieval cache
 

@@ -7,12 +7,19 @@ import {
   CHIP_UNRESOLVED,
 } from '@/features/editor/lib/citation-chip-classes';
 import {
-  describeCitation,
+  clusterSignature,
   NO_SOURCE_NAMES,
   type SourceNames,
 } from '@/features/editor/lib/citation-keys';
+import {
+  describeCluster,
+  NO_RENDERING,
+  type CitationRendering,
+} from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { resolveImageSrc } from '@/features/editor/lib/resolve-image-src';
+
+import { CITATION_DESELECT_EVENT, CITATION_SELECT_EVENT } from './citation-events';
 
 /**
  * Atoms: what the editable Write view cannot represent faithfully is shown with the read-only
@@ -42,7 +49,9 @@ export class AtomHost {
   private readonly listeners = new Set<() => void>();
   citations = new Map<string, RagCitation>();
   sourceNames: SourceNames = NO_SOURCE_NAMES;
-  onCitationClick: ((key: string) => void) | undefined;
+  rendering: CitationRendering = NO_RENDERING;
+  /** Called with a cluster's signature when its chip is clicked. */
+  onCitationClick: ((signature: string) => void) | undefined;
   /** Opens the Source view on the atom at editor position `pos`. */
   onEditInSource: ((pos: number) => void) | undefined;
 
@@ -74,16 +83,21 @@ export class AtomHost {
     if (this.blocks.delete(target)) this.bump();
   }
 
-  /** A new citation list or set of source names: chips are re-labelled in place. */
-  setCitations(citations: Map<string, RagCitation>, sourceNames: SourceNames) {
+  /** A new citation list, set of source names or style rendering: chips are re-labelled in place. */
+  setCitations(
+    citations: Map<string, RagCitation>,
+    sourceNames: SourceNames,
+    rendering: CitationRendering,
+  ) {
     this.citations = citations;
     this.sourceNames = sourceNames;
+    this.rendering = rendering;
     for (const [el, keys] of this.chips) fillChips(el, keys, this);
   }
 
-  /** The chip of `key` names a known source or passage (and opens it on a click). */
-  resolves(key: string): boolean {
-    return describeCitation(key, this.citations.get(key), this.sourceNames).resolved;
+  /** The cluster's chip names a known source or passage (and opens it on a click). */
+  resolves(signature: string): boolean {
+    return describeCluster(signature, this.citations, this.sourceNames, this.rendering).resolved;
   }
 
   registerChips(el: HTMLElement, keys: string[]) {
@@ -95,25 +109,25 @@ export class AtomHost {
   }
 }
 
+/** One chip for the atom's cluster, reading as the project's style renders it. */
 function fillChips(container: HTMLElement, keys: string[], host: AtomHost) {
   container.textContent = '';
-  for (const key of keys) {
-    const { label, title, resolved } = describeCitation(
-      key,
-      host.citations.get(key),
-      host.sourceNames,
-    );
-    const chip = document.createElement('span');
-    chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}`;
-    chip.setAttribute('data-testid', `citation-chip-${key}`);
-    chip.setAttribute('data-citekey', key);
-    chip.title = title;
-    const text = document.createElement('span');
-    text.className = 'truncate';
-    text.textContent = label;
-    chip.append(text);
-    container.append(chip);
-  }
+  const signature = clusterSignature(keys);
+  const { label, resolved } = describeCluster(
+    signature,
+    host.citations,
+    host.sourceNames,
+    host.rendering,
+  );
+  const chip = document.createElement('span');
+  chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}`;
+  chip.setAttribute('data-testid', `citation-chip-${signature}`);
+  chip.setAttribute('data-cite-signature', signature);
+  const text = document.createElement('span');
+  text.className = 'truncate';
+  text.textContent = label;
+  chip.append(text);
+  container.append(chip);
 }
 
 function describe(kind: string, label: string, block = false): string {
@@ -162,9 +176,9 @@ class AtomInlineView implements NodeView {
       this.edit();
     });
     this.dom.addEventListener('click', (event) => {
-      const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-citekey]');
-      const key = chip?.getAttribute('data-citekey');
-      if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
+      const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-cite-signature]');
+      const signature = chip?.getAttribute('data-cite-signature');
+      if (signature && this.host.resolves(signature)) this.host.onCitationClick?.(signature);
     });
     this.render();
   }
@@ -246,6 +260,20 @@ class AtomInlineView implements NodeView {
 
   stopEvent(event: Event): boolean {
     return event.type === 'dblclick';
+  }
+
+  selectNode() {
+    this.dom.classList.add('ProseMirror-selectednode');
+    this.chipOf()?.dispatchEvent(new CustomEvent(CITATION_SELECT_EVENT, { bubbles: true }));
+  }
+
+  deselectNode() {
+    this.dom.classList.remove('ProseMirror-selectednode');
+    this.chipOf()?.dispatchEvent(new CustomEvent(CITATION_DESELECT_EVENT, { bubbles: true }));
+  }
+
+  private chipOf(): HTMLElement | null {
+    return this.dom.querySelector<HTMLElement>('[data-cite-signature]');
   }
 
   ignoreMutation(): boolean {

@@ -11,9 +11,12 @@ const KEY_PREFIXES = ['kb_', 'web_', 'RID:', 'ref_', 'doi:', 'rw_'] as const;
 const KEY = '[A-Za-z0-9_.:\\-]+';
 
 const PANDOC = String.raw`\[@([^\]]+)\]`;
-const LATEX = String.raw`\\cite\{([^}]+)\}`;
+// `\cite{a,b}`, `\citep`/`\citet`, starred, with an optional `[...]` note (engine `_LATEX_CITE_RE`).
+const LATEX = String.raw`\\cite[pt]?\*?(?:\[[^\]]*\])?\{([^{}]*)\}`;
+// `\footnote{Source: key}` / `Zdroj:` (engine `_FOOTNOTE_RE`); only its prefixed keys cite.
+const FOOTNOTE = String.raw`\\footnote\{\s*(?:[Ss][Oo][Uu][Rr][Cc][Ee]|[Zz][Dd][Rr][Oo][Jj])\s*:\s*([^{}]*)\}`;
 const ENGINE = String.raw`(?<![!\p{L}\p{N}_\]\\])\[(${KEY}(?:\s*[,;]\s*${KEY})*)\](?![(\[])`;
-const CITE_PATTERN = new RegExp(`${PANDOC}|${LATEX}|${ENGINE}`, 'gu');
+const CITE_PATTERN = new RegExp(`${PANDOC}|${LATEX}|${FOOTNOTE}|${ENGINE}`, 'gu');
 
 function splitKeys(raw: string): string[] {
   return raw
@@ -42,13 +45,54 @@ export function findCitations(
 ): CitationMatch[] {
   const out: CitationMatch[] = [];
   for (const match of value.matchAll(CITE_PATTERN)) {
-    const [whole, pandoc, latex, engine] = match;
-    const keys = splitKeys(pandoc ?? latex ?? engine ?? '');
+    const [whole, pandoc, latex, footnote, engine] = match;
+    const keys =
+      footnote !== undefined
+        ? splitKeys(footnote).filter(isEngineKey)
+        : splitKeys(pandoc ?? latex ?? engine ?? '');
     if (keys.length === 0 || (engine !== undefined && !keys.every(isEngineKey))) continue;
     if (escapedAt(match.index)) continue;
     out.push({ index: match.index, length: whole.length, keys });
   }
   return out;
+}
+
+/**
+ * Markers separated only by spaces on one line (`[a] [b]`, one bracket per key as the section
+ * files store them) are one citation cluster of several keys, the later ones' repeated keys
+ * dropped: the engine's `merge_adjacent` (`engine/assemble/citations.py`). An escaped marker
+ * (`escapedAt`) is literal text and joins nothing.
+ */
+export function mergeAdjacent(
+  value: string,
+  matches: readonly CitationMatch[],
+  escapedAt: (index: number) => boolean = () => false,
+): CitationMatch[] {
+  const out: CitationMatch[] = [];
+  let previousEscaped = false;
+  for (const match of matches) {
+    const escaped = escapedAt(match.index);
+    const prev = out.at(-1);
+    if (prev && !escaped && !previousEscaped) {
+      const gap = value.slice(prev.index + prev.length, match.index);
+      if (/^ *$/.test(gap)) {
+        out[out.length - 1] = {
+          index: prev.index,
+          length: match.index + match.length - prev.index,
+          keys: [...prev.keys, ...match.keys.filter((key) => !prev.keys.includes(key))],
+        };
+        continue;
+      }
+    }
+    out.push(match);
+    previousEscaped = escaped;
+  }
+  return out;
+}
+
+/** The API's key for a cluster's rendering (`engine/assemble/citeproc.py:cluster_signature`). */
+export function clusterSignature(keys: readonly string[]): string {
+  return keys.join('|');
 }
 
 /** A parsed `kb_` key (`engine/retrieval/ids.py:parse_kb_key`). */
@@ -80,6 +124,15 @@ export function sourceMarker(kbSourceId: string): string {
   return `[kb_${kbSourceId}]`;
 }
 
+/** Where in its source a key points: `p. 3` or `slide 2` from the key, else the recorded page. */
+export function keyLocator(key: string, citation: RagCitation | undefined): string | null {
+  const parsed = parseKbKey(key);
+  if (parsed?.kind === 'page' || parsed?.kind === 'slide') {
+    return `${parsed.kind === 'page' ? 'p.' : 'slide'} ${parsed.number}`;
+  }
+  return citation?.pageNumber != null ? `p. ${citation.pageNumber}` : null;
+}
+
 /** `Source.kbSourceId` -> the source's file name. */
 export type SourceNames = ReadonlyMap<string, string>;
 
@@ -102,15 +155,9 @@ export function describeCitation(
   citation: RagCitation | undefined,
   sourceNames: SourceNames,
 ): CitationDisplay {
-  const parsed = parseKbKey(key);
-  const sourceId = parsed?.sourceId ?? citation?.kbSourceId;
+  const sourceId = parseKbKey(key)?.sourceId ?? citation?.kbSourceId;
   const name = (sourceId ? sourceNames.get(sourceId) : undefined) ?? citation?.sourceDoc;
-  let locator: string | null = null;
-  if (parsed?.kind === 'page' || parsed?.kind === 'slide') {
-    locator = `${parsed.kind === 'page' ? 'p.' : 'slide'} ${parsed.number}`;
-  } else if (citation?.pageNumber != null) {
-    locator = `p. ${citation.pageNumber}`;
-  }
+  const locator = keyLocator(key, citation);
   if (!name) {
     return {
       label: key,

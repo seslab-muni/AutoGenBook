@@ -39,7 +39,6 @@ from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.core.settings import Settings, default_llm_model
 from api.domain.models import (
     ArtifactKind,
-    BibStatus,
     File,
     NodeStatus,
     OutlineNode,
@@ -273,6 +272,7 @@ class RunService:
             legacy_tex=legacy_tex,
             fail_fast_schema=fail_fast_schema,
             llm_model=resolved_llm_model,
+            citation_style=project.citation_style,
         )
 
         run_id = uuid.uuid4()
@@ -577,6 +577,7 @@ class RunService:
             # #128 - fall back to the project's current model rather than carrying `None`
             # forward onto this new run's own persisted options.
             llm_model=base_run.options.llm_model or project.llm_model,
+            citation_style=project.citation_style,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -645,6 +646,7 @@ class RunService:
             output_format=output_format,
             prompt_modifier=None,
             llm_model=base_run.options.llm_model or fallback_llm_model,
+            citation_style=project.citation_style if project is not None else base_run.options.citation_style,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -740,6 +742,7 @@ class RunService:
             export_tex_only=False,
             prompt_modifier=None,
             llm_model=run.options.llm_model or project.llm_model,
+            citation_style=project.citation_style,
         )
         new_run = Run(
             id=uuid.uuid4(),
@@ -958,8 +961,8 @@ def _stage_bib_record(source_dir: Path, source: Source) -> None:
     """Issue #175: the source's bibliographic record as the engine's sidecar
     next to its staged file (`engine.bibliography.sidecar`); a stale one from
     an earlier attempt goes when the source has no record any more."""
-    if source.bib_record is not None and source.bib_status is not BibStatus.missing:
-        write_sidecar(source_dir, source.bib_record, source.bib_status.value, source.bib_source)
+    if source.citable_record is not None:
+        write_sidecar(source_dir, source.citable_record, source.bib_status.value, source.bib_source)
     else:
         (source_dir / SIDECAR_NAME).unlink(missing_ok=True)
 

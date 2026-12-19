@@ -853,6 +853,81 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/citation-styles:
+    get:
+      tags:
+      - citations
+      summary: List Citation Styles
+      description: The CSL styles shipped with the engine (`engine/styles/`).
+      operationId: citations-list_citation_styles
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/CitationStyle'
+                type: array
+                title: Response Citations-List Citation Styles
+      security:
+      - cookieAuth: []
+  /api/v1/projects/{project_id}/citations:
+    get:
+      tags:
+      - citations
+      summary: Get Project Citations
+      description: 'Every citation cluster of the project''s outline rendered in `style`,
+
+        numbered in outline order, plus the bibliography: keyed by cluster
+
+        signature (the marker keys of one citation, `|`-joined as written).'
+      operationId: citations-get_project_citations
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: style
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'A style id or alias; default: the project''s.'
+          title: Style
+        description: 'A style id or alias; default: the project''s.'
+      - name: if-none-match
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: If-None-Match
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectCitations'
+        '304':
+          description: The rendering the `If-None-Match` ETag names is still current.
+        '503':
+          description: 'pandoc is missing (`code: pandoc_missing`) or failed (`citeproc_failed`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/outline:
     get:
       tags:
@@ -2228,6 +2303,37 @@ components:
       title: BibliographyConfirm
       description: The `bibResolvedAt` of the suggestion the user is confirming, as
         read.
+    BibliographyEntry:
+      properties:
+        kbSourceId:
+          type: string
+          title: Kbsourceid
+        sourceId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Sourceid
+        label:
+          type: string
+          title: Label
+        markdown:
+          type: string
+          title: Markdown
+        text:
+          type: string
+          title: Text
+        status:
+          anyOf:
+          - $ref: '#/components/schemas/BibStatus'
+          - type: 'null'
+      type: object
+      required:
+      - kbSourceId
+      - label
+      - markdown
+      - text
+      title: BibliographyEntry
     BibliographyLookup:
       properties:
         doi:
@@ -2401,6 +2507,29 @@ components:
       - n_pages
       - needsSubdivision
       title: BookStructureNode
+    CitationStyle:
+      properties:
+        id:
+          type: string
+          title: Id
+        title:
+          type: string
+          title: Title
+        format:
+          type: string
+          enum:
+          - numeric
+          - author-date
+          - author
+          - note
+          - label
+          title: Format
+      type: object
+      required:
+      - id
+      - title
+      - format
+      title: CitationStyle
     Comment:
       properties:
         id:
@@ -4080,6 +4209,11 @@ components:
             - uk
           - type: 'null'
           title: Language
+        citationStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Citationstyle
         sources:
           items:
             $ref: '#/components/schemas/Source'
@@ -4122,6 +4256,36 @@ components:
       - createdAt
       - updatedAt
       title: Project
+    ProjectCitations:
+      properties:
+        style:
+          $ref: '#/components/schemas/CitationStyle'
+        language:
+          type: string
+          title: Language
+        clusters:
+          additionalProperties:
+            $ref: '#/components/schemas/RenderedCitation'
+          type: object
+          title: Clusters
+        bibliography:
+          items:
+            $ref: '#/components/schemas/BibliographyEntry'
+          type: array
+          title: Bibliography
+        unresolved:
+          items:
+            $ref: '#/components/schemas/UnresolvedCitation'
+          type: array
+          title: Unresolved
+      type: object
+      required:
+      - style
+      - language
+      - clusters
+      - bibliography
+      - unresolved
+      title: ProjectCitations
     ProjectCreate:
       properties:
         title:
@@ -4203,6 +4367,11 @@ components:
             minLength: 1
           - type: 'null'
           title: Llmmodel
+        citationStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Citationstyle
         sources:
           anyOf:
           - items:
@@ -4387,6 +4556,11 @@ components:
             - uk
           - type: 'null'
           title: Language
+        citationStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Citationstyle
       additionalProperties: false
       type: object
       title: ProjectUpdate
@@ -4451,6 +4625,19 @@ components:
       type: object
       title: RegenerateRequestIn
       description: Request body of `POST /projects/{id}/outline/{nodeId}/regenerate`.
+    RenderedCitation:
+      properties:
+        markdown:
+          type: string
+          title: Markdown
+        text:
+          type: string
+          title: Text
+      type: object
+      required:
+      - markdown
+      - text
+      title: RenderedCitation
     RevisionCreate:
       properties:
         verb:
@@ -4922,6 +5109,11 @@ components:
         llmModel:
           type: string
           title: Llmmodel
+        citationStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Citationstyle
       type: object
       required:
       - outline
@@ -5341,6 +5533,22 @@ components:
       - phd_researcher
       - industry_practitioner
       title: TargetAudience
+    UnresolvedCitation:
+      properties:
+        key:
+          type: string
+          title: Key
+        nodeIds:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Nodeids
+      type: object
+      required:
+      - key
+      - nodeIds
+      title: UnresolvedCitation
     UserOut:
       properties:
         id:

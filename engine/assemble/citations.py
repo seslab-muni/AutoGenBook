@@ -179,6 +179,27 @@ class CitationIndex:
         return self.lookup(token) is not None
 
 
+def add_unindexed_sources(index: CitationIndex, sources: dict[str, str], texts: Iterable[str]) -> None:
+    """Make the `kb_` markers of KB sources no built index knows resolve:
+    `sources` maps a KB source id to its path (relative to the KB root), and
+    every chunk or source-level marker in `texts` naming one of them cites
+    it, at the page or slide the key names. A source already in `index`
+    keeps the index's own rules (a chunk key it does not have stays
+    unresolved), so a preview over a built KB says what the build says."""
+    added = {sid: path for sid, path in sources.items() if sid not in index.sources}
+    for source_id, path in added.items():
+        index.add_source(source_id, path)
+    if not added:
+        return
+    for text in texts:
+        for match in find_citations(text, index):
+            for key in match.keys:
+                parsed = parse_kb_key(index.canonical(key))
+                if parsed is not None and parsed.source_id in added and key not in index.by_key:
+                    index.add(Reference(key=key, kind="kb", source_path=added[parsed.source_id], loc=parsed.loc,
+                                        source_id=parsed.source_id))
+
+
 def _looks_like_key(token: str) -> bool:
     return token.startswith(KEY_PREFIXES)
 

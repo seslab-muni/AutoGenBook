@@ -124,6 +124,9 @@ class ProjectRecord(Base):
     )
     # Issue #185: output language (ISO 639-1); NULL = detected by the engine.
     language: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # Issue #176: a CSL style id (`engine.assemble.styles`); NULL = the
+    # engine's default for the book's language.
+    citation_style: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

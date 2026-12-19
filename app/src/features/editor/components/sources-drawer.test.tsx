@@ -1,8 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Source } from '@/api/types';
+import type { BibliographyEntry, Source } from '@/api/types';
+import { useUiStore } from '@/stores/ui-store';
+import { renderWithProviders } from '@/test/component-test-utils';
 
 import { SourcesDrawer } from './sources-drawer';
 
@@ -36,12 +38,35 @@ const CITATIONS = [
   },
 ];
 
+const STYLE = { id: 'apa', title: 'APA 7th edition', format: 'author-date' } as const;
+
+const ENTRIES: BibliographyEntry[] = [
+  {
+    kbSourceId: 's1_1a2b3c4d',
+    sourceId: 's1',
+    label: '',
+    markdown: 'Gottesman, D. (1997). *Stabilizer codes*.',
+    text: 'Gottesman, D. (1997). Stabilizer codes.',
+    status: 'verified',
+  },
+  {
+    kbSourceId: 's2_1a2b3c4d',
+    sourceId: 's2',
+    label: '',
+    markdown: 'Knill.pdf',
+    text: 'Knill.pdf',
+    status: 'missing',
+  },
+];
+
 function renderDrawer(overrides: Partial<React.ComponentProps<typeof SourcesDrawer>> = {}) {
   const onChangeScope = vi.fn();
   const onClose = vi.fn();
-  render(
+  renderWithProviders(
     <SourcesDrawer
       id="drawer"
+      projectId="book-consensus-quantum-2026"
+      bibliography={{ style: STYLE, section: [ENTRIES[0]!], book: ENTRIES, loading: false }}
       sources={[source('s1', 'Gottesman.pdf'), source('s2', 'Knill.pdf', null)]}
       failedSources={[]}
       loading={false}
@@ -120,37 +145,35 @@ describe('SourcesDrawer', () => {
     expect(screen.getByText(/No sources are attached/)).toBeInTheDocument();
   });
 
-  it('switches to the Citations list (what the old right-pane tab held)', async () => {
+  it('switches to the Citations list', async () => {
     const user = userEvent.setup();
     const onViewChange = vi.fn();
     renderDrawer({ onViewChange });
-    await user.click(screen.getByRole('radio', { name: 'Citations (2)' }));
+    await user.click(screen.getByRole('radio', { name: 'Citations (1)' }));
     expect(onViewChange).toHaveBeenCalledWith('citations');
   });
 
-  it('lists the citations, best match first, when that view is active', () => {
-    renderDrawer({
-      view: 'citations',
-      citations: [
-        {
-          id: 'low',
-          sourceDoc: 'Low.pdf',
-          relevanceScore: 0.2,
-          sectionSnippet: 's',
-          pageNumber: 1,
-        },
-        {
-          id: 'high',
-          sourceDoc: 'High.pdf',
-          relevanceScore: 0.9,
-          sectionSnippet: 's',
-          pageNumber: 2,
-        },
-      ],
-    });
-    expect(screen.getByText('Citations in this section')).toBeInTheDocument();
-    const names = screen.getAllByRole('button', { name: /\.pdf/ }).map((b) => b.textContent);
-    expect(names).toEqual(['High.pdf', 'Low.pdf']);
+  it("lists the section's works in the project's style, the whole book on demand", async () => {
+    const user = userEvent.setup();
+    renderDrawer({ view: 'citations' });
+    const list = screen.getByRole('list', { name: 'Bibliography' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(list).toHaveTextContent('Gottesman, D. (1997). Stabilizer codes.');
+    expect(within(list).getByText('Stabilizer codes').tagName).toBe('EM');
     expect(screen.queryByRole('list', { name: 'Effective sources' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Whole book' }));
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('opens the record editor of a cited source that has no record', async () => {
+    const user = userEvent.setup();
+    renderDrawer({ view: 'citations' });
+    await user.click(screen.getByRole('radio', { name: 'Whole book' }));
+    await user.click(screen.getByRole('button', { name: 'No record' }));
+    await waitFor(() =>
+      expect(useUiStore.getState()).toMatchObject({ activeModal: 'sources', recordSourceId: 's2' }),
+    );
+    useUiStore.getState().closeModal();
   });
 });

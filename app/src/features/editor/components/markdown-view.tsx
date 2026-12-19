@@ -87,8 +87,8 @@ function CitationSpan(spanProps: CitationSpanProps) {
   if (typeof citekey !== 'string') return <span {...rest}>{children}</span>;
   const chip = (
     <CitationChip
-      citeKey={citekey}
-      citation={citationsById.get(citekey)}
+      signature={citekey}
+      citationsById={citationsById}
       sourceNames={sourceNames}
       onClick={onCitationClick}
     />

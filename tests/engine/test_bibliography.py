@@ -770,3 +770,11 @@ def test_normalised_items_stay_within_the_record_bounds() -> None:
     assert item_bytes(heavy) <= MAX_ITEM_BYTES and len(heavy["title"]) == MAX_TEXT_CHARS
     assert heavy["author"][-1] == OTHERS and len(heavy["author"]) < 200
     assert normalize_item(heavy, id="x") == heavy  # stable: a stored record normalises to itself
+
+
+def test_openalex_runs_only_with_a_key() -> None:
+    from engine.config import bib_settings_from_env
+
+    assert not bib_settings_from_env({"AUTOGENBOOK_BIB_OPENALEX": "1"}).openalex
+    assert bib_settings_from_env({"AUTOGENBOOK_OPENALEX_API_KEY": "k"}).openalex
+    assert not bib_settings_from_env({"AUTOGENBOOK_OPENALEX_API_KEY": "k", "AUTOGENBOOK_BIB_OPENALEX": "0"}).openalex

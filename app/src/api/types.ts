@@ -67,6 +67,11 @@ export type CslItem = components['schemas']['CslItem'];
 export type CslName = components['schemas']['CslName'];
 export type CslDate = components['schemas']['CslDate'];
 export type CslType = CslItem['type'];
+/** Issue #176: the API's citation rendering (`GET /projects/{id}/citations`) and styles. */
+export type CitationStyle = components['schemas']['CitationStyle'];
+export type ProjectCitations = components['schemas']['ProjectCitations'];
+export type RenderedCitation = components['schemas']['RenderedCitation'];
+export type BibliographyEntry = components['schemas']['BibliographyEntry'];
 export type BibliographyConfirm = components['schemas']['BibliographyConfirm'];
 export type BibliographyLookup = components['schemas']['BibliographyLookup'];
 export type BibliographyLookupResult = components['schemas']['BibliographyLookupResult'];

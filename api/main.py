@@ -13,8 +13,10 @@ from api.core.request_logging import RequestIdMiddleware, configure_request_logg
 from api.core.settings import default_credentials_warning, get_settings
 from api.presentation.deps import current_user, get_revision_runner, require_csrf_header
 from api.presentation.routers.sources import get_lookup_resolver
+from engine.assemble.latex import pandoc_available
 from api.presentation.routers import (
     auth,
+    citations,
     comments,
     files,
     outline,
@@ -34,6 +36,9 @@ async def lifespan(app: FastAPI):
     warning = default_credentials_warning(get_settings())
     if warning:
         logger.warning(warning)
+    if not pandoc_available():
+        # Issue #176: runs fall back to numbered references, previews answer 503.
+        logger.warning("pandoc is not installed: citation styles cannot be rendered")
     # Issue #182: in-process copilot revisions. `start` fails the suggestions a
     # previous process left `running` and starts the sweeper; `aclose` cancels
     # the jobs (their suggestions become `interrupted`) and closes the LLM pool.
@@ -100,6 +105,7 @@ def create_app() -> FastAPI:
     guarded_router.include_router(files.router)
     guarded_router.include_router(projects.router)
     guarded_router.include_router(sources.router)
+    guarded_router.include_router(citations.router)
     guarded_router.include_router(outline.router)
     guarded_router.include_router(comments.router)
     guarded_router.include_router(revisions.router)

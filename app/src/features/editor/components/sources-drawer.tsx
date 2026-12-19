@@ -1,10 +1,10 @@
 import { BookMarked, Database } from 'lucide-react';
 
-import type { Source } from '@/api/types';
+import type { BibliographyEntry, CitationStyle, Source } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { CitationsPanel } from '@/features/editor/components/citations-panel';
+import { BibliographyPanel } from '@/features/editor/components/bibliography-panel';
 import { countBySource, type RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EffectiveSourceScope } from '@/features/outline/source-scope';
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
@@ -13,6 +13,7 @@ export type SourcesDrawerView = 'sources' | 'citations';
 
 interface SourcesDrawerProps {
   id: string;
+  projectId: string;
   /** Sources the section can actually retrieve from. */
   sources: readonly Source[];
   /** In-scope sources whose indexing failed — listed, but not searched. */
@@ -25,6 +26,13 @@ interface SourcesDrawerProps {
   /** The node the scope comes from, when it is an ancestor or the section itself. */
   scopeFromLabel: string | null;
   citations: readonly RagCitation[];
+  /** The citations view: the works cited, in the project's style (`useCitationRendering`). */
+  bibliography: {
+    style: CitationStyle | undefined;
+    section: readonly BibliographyEntry[];
+    book: readonly BibliographyEntry[];
+    loading: boolean;
+  };
   /** Which list is showing; the Citations list is what the old right-pane tab held. Defaults to sources. */
   view?: SourcesDrawerView;
   onViewChange?: (view: SourcesDrawerView) => void;
@@ -47,6 +55,7 @@ function describeScope(scope: EffectiveSourceScope, from: string | null): string
  */
 export function SourcesDrawer({
   id,
+  projectId,
   sources,
   failedSources,
   loading,
@@ -55,6 +64,7 @@ export function SourcesDrawer({
   scope,
   scopeFromLabel,
   citations,
+  bibliography,
   view = 'sources',
   onViewChange,
   onChangeScope,
@@ -96,7 +106,7 @@ export function SourcesDrawer({
             Sources
           </ToggleGroupItem>
           <ToggleGroupItem value="citations" className="px-2 text-xs">
-            Citations ({citations.length})
+            Citations ({bibliography.section.length})
           </ToggleGroupItem>
         </ToggleGroup>
         {view === 'sources' ? (
@@ -115,9 +125,13 @@ export function SourcesDrawer({
         ) : null}
       </div>
       {view === 'citations' ? (
-        <div className="custom-scrollbar -mx-4 min-h-0 overflow-y-auto" tabIndex={0}>
-          <CitationsPanel citations={citations as readonly RagCitation[]} />
-        </div>
+        <BibliographyPanel
+          projectId={projectId}
+          style={bibliography.style}
+          sectionEntries={bibliography.section}
+          bookEntries={bibliography.book}
+          loading={bibliography.loading}
+        />
       ) : error ? (
         <p role="alert" className="flex items-center gap-2 text-destructive">
           Couldn&apos;t load this project&apos;s sources.

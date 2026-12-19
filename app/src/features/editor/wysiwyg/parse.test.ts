@@ -130,7 +130,7 @@ describe('parseDocument: what is editable and what is an atom', () => {
     expect(atom.attrs['source']).toBe('$$x^2$$');
   });
 
-  it('reads engine markers as citation atoms and leaves other brackets as text', () => {
+  it('reads engine markers as citation atoms, adjacent ones as one, and leaves other brackets as text', () => {
     const text = 'a [kb_r_1a2b3c4d_page_3_1] [web_x; kb_r_1a2b3c4d] b [1] c [sic] d\n';
     const paragraph = parseDocument(text).segments[0]!.node;
     const sources: string[] = [];
@@ -138,7 +138,8 @@ describe('parseDocument: what is editable and what is an atom', () => {
       if (n.type.name === 'atom_inline') sources.push(n.attrs['source'] as string);
       return true;
     });
-    expect(sources).toEqual(['[kb_r_1a2b3c4d_page_3_1]', '[web_x; kb_r_1a2b3c4d]']);
+    // Adjacent markers are one cluster for the engine, so one atom with their exact source.
+    expect(sources).toEqual(['[kb_r_1a2b3c4d_page_3_1] [web_x; kb_r_1a2b3c4d]']);
   });
 
   it('keeps an escaped marker literal: an atom with its exact source, never a citation', () => {

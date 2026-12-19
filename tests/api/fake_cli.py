@@ -75,6 +75,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--enable-web-rag", action="store_true")
     p.add_argument("--fail-fast-schema", action="store_true")
     p.add_argument("--no-bib-lookup", action="store_true")
+    p.add_argument("--citation-style", default="")
 
     return p.parse_args(argv)
 

@@ -11,6 +11,7 @@ from engine.assemble.audit import audit_sections
 from engine.assemble.citations import (
     CitationIndex,
     Numbering,
+    add_unindexed_sources,
     bibliography_lines,
     document_group,
     resolve_numeric,
@@ -210,3 +211,15 @@ def test_kb_sources_json_attaches_a_sidecar_record_and_never_indexes_it(tmp_path
     assert "csl" not in sources[source_id_from_path(Path("b/other.md"))]
     assert all("csl" not in sources[source_id_from_path(Path(f"shared/{n}"))] for n in ("one.txt", "two.txt"))
     assert len(sources) == 4
+
+
+def test_unindexed_sources_resolve_from_the_key_and_indexed_ones_keep_their_rules() -> None:
+    index = CitationIndex.from_kb_sources({"sources": {PDF: {"source_path": "3f0c/report.pdf", "pages": 4}}})
+    text = f"A [kb_{DECK}_slide_3_1] [kb_{DECK}] [kb_{PDF}_page_2_1] [kb_{PDF}_page_9]."
+    add_unindexed_sources(index, {DECK: "9a1b/deck.pptx", PDF: "3f0c/report.pdf"}, [text])
+    chunk = index.lookup(f"kb_{DECK}_slide_3_1")
+    assert chunk is not None and (chunk.source_id, chunk.loc, chunk.file_name) == (DECK, "slide 3", "deck.pptx")
+    assert index.lookup(f"kb_{DECK}") is not None
+    # The run indexed PDF: a chunk it never had and a page past its end stay unresolved.
+    assert index.lookup(f"kb_{PDF}_page_2_1") is None
+    assert index.lookup(f"kb_{PDF}_page_9") is None

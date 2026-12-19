@@ -16,7 +16,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
-import { findCitations } from '@/features/editor/lib/citation-keys';
+import { findCitations, mergeAdjacent } from '@/features/editor/lib/citation-keys';
 import { calloutOf } from '@/features/editor/lib/remark-plugins';
 import { alignValueToSource } from '@/features/editor/lib/source-map';
 
@@ -289,7 +289,8 @@ class InlineBuilder {
       let at = lineStart;
       // `\[kb_…]` is literal text: an atom keeps its exact source, so the escape survives a save.
       const escaped = (i: number) => env.text.charCodeAt(abs[lineStart + i]! - 1) === 92;
-      for (const cite of findCitations(line)) {
+      // Adjacent markers (`[a] [b]`) are one atom, as they are one citation cluster for the engine.
+      for (const cite of mergeAdjacent(line, findCitations(line), escaped)) {
         const from = lineStart + cite.index;
         const to = from + cite.length;
         emit(at, from);

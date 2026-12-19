@@ -46,6 +46,11 @@ _MD_SPECIAL = re.compile(r"([\\`*_<>$~^|]|&(?=#?\w+;))")  # `&` only where it wo
 _BRACKETS = {"[": "&#91;", "]": "&#93;"}
 
 
+# Bump when the rendered text changes for the same input (escaping, ordering...):
+# the API's preview cache and ETags include it.
+RENDERER_VERSION = "1"
+
+
 class CiteprocError(RuntimeError):
     pass
 
@@ -285,6 +290,7 @@ def render_document(
     unresolved_item: Callable[[str], dict[str, Any]] | None = None,
     raw_tex: Container[str] = (),
     pandoc: str = "pandoc",
+    timeout: float = 120.0,
 ) -> DocumentCitations:
     """Render the citation markers of `sections` ((key, Markdown) in document
     order) in one citeproc pass. `item_for(marker_key)` names the source a
@@ -322,7 +328,7 @@ def render_document(
             placed.append((s_index, match.start, match.end, len(clusters) - 1))
             signatures.append(cluster_signature(match.keys))
     out.items = list(items.values())
-    result = render_citations(clusters, out.items, style, language, pandoc=pandoc)
+    result = render_citations(clusters, out.items, style, language, pandoc=pandoc, timeout=timeout)
     out.bibliography = result.bibliography
     out.warnings = result.warnings
     for signature, rendered in zip(signatures, result.citations):

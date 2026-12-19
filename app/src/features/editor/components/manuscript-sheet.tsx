@@ -39,6 +39,13 @@ import { SaveStatusBadge } from '@/features/editor/components/save-status-badge'
 import { WriteBody } from '@/features/editor/components/write-body';
 import { isWriteEditingEnabled } from '@/features/editor/lib/write-editing';
 import { SourcesDrawer, type SourcesDrawerView } from '@/features/editor/components/sources-drawer';
+import { CitationPopover } from '@/features/editor/components/citation-popover';
+import { useCitationRendering } from '@/features/editor/hooks/use-citation-rendering';
+import {
+  citationSignatures,
+  CitationRenderingContext,
+  entriesForClusters,
+} from '@/features/editor/lib/citation-rendering';
 import { SectionEditor } from '@/features/editor/components/section-editor';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
@@ -292,6 +299,33 @@ export function ManuscriptSheet({
 
   const citations = node.ragCitations ?? NO_CITATIONS;
   const effectiveSources = useEffectiveSources(projectId, node.id, flatNodes);
+  // Issue #176: the citations in the project's style, rendered by the API.
+  const citationsById = useMemo(
+    () => new Map(citations.map((citation) => [citation.id, citation])),
+    [citations],
+  );
+  const signatures = useMemo(
+    () => (useLatex ? [] : citationSignatures(countedDraft)),
+    [useLatex, countedDraft],
+  );
+  const { rendering, payload: citationPayload } = useCitationRendering(
+    projectId,
+    liveNode.updatedAt,
+  );
+  const bibliography = useMemo(
+    () => ({
+      style: citationPayload?.style,
+      section: entriesForClusters(
+        signatures,
+        citationsById,
+        rendering,
+        citationPayload?.bibliography ?? [],
+      ),
+      book: citationPayload?.bibliography ?? [],
+      loading: citationPayload === undefined,
+    }),
+    [citationPayload, signatures, citationsById, rendering],
+  );
   // Non-leaf nodes (chapters/parts with children) never get LLM-generated content — only leaf
   // sections do (book_builder.py's generate_contents walks leaves only) — so the empty-state
   // copy and the copilot must not offer generation for them (issue #77's 409 guard covers the API
@@ -913,107 +947,115 @@ export function ManuscriptSheet({
           on your next edit or with Ctrl+S.
         </div>
       ) : null}
-      <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={setRegion}
-          className="custom-scrollbar min-h-0 flex-1 overflow-auto"
-          // Scrollable region: focusable so keyboard users can scroll the manuscript (the editable
-          // Write view has a focusable textbox of its own, which scrolls it).
-          tabIndex={view === 'write' && editor ? undefined : 0}
-          role="region"
-          aria-label="Manuscript"
-        >
-          {view === 'source' ? (
-            <SectionEditor
-              value={draft}
-              onChange={handleChange}
-              onFlush={flush}
-              readOnly={readOnly}
-              language={useLatex ? 'latex' : 'markdown'}
-              theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-              onSelectionChange={setSelection}
-              onCreateEditor={setCmView}
-              onHighlightClick={handleHighlightClick}
-              onHighlightsMapped={handleHighlightsMapped}
-              initialSelection={sourceSelection}
-              onInitialSelectionApplied={clearSourceSelection}
-              className="h-full"
-            />
-          ) : (
-            <div className="p-2 md:p-4">
-              <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
-                <div className="mb-8 border-b pb-6 text-center">
-                  <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                    {projectTitle}
+      <CitationRenderingContext.Provider value={rendering}>
+        <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={setRegion}
+            className="custom-scrollbar min-h-0 flex-1 overflow-auto"
+            // Scrollable region: focusable so keyboard users can scroll the manuscript (the editable
+            // Write view has a focusable textbox of its own, which scrolls it).
+            tabIndex={view === 'write' && editor ? undefined : 0}
+            role="region"
+            aria-label="Manuscript"
+          >
+            {view === 'source' ? (
+              <SectionEditor
+                value={draft}
+                onChange={handleChange}
+                onFlush={flush}
+                readOnly={readOnly}
+                language={useLatex ? 'latex' : 'markdown'}
+                theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                onSelectionChange={setSelection}
+                onCreateEditor={setCmView}
+                onHighlightClick={handleHighlightClick}
+                onHighlightsMapped={handleHighlightsMapped}
+                initialSelection={sourceSelection}
+                onInitialSelectionApplied={clearSourceSelection}
+                className="h-full"
+              />
+            ) : (
+              <div className="p-2 md:p-4">
+                <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
+                  <div className="mb-8 border-b pb-6 text-center">
+                    <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                      {projectTitle}
+                    </div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+                      {node.title}
+                    </h1>
+                    <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
+                      Section {node.sectionNumber}
+                    </div>
                   </div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                    {node.title}
-                  </h1>
-                  <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
-                    Section {node.sectionNumber}
+
+                  {draft.trim().length === 0 && !writeEditable ? (
+                    <p className="text-center text-sm text-muted-foreground italic">
+                      {nodeIsLeaf
+                        ? 'This section is empty. Switch to Source to write it, or start a run to draft it.'
+                        : 'This is a container node — it only has the outline summary shown in the assembled document. Content is generated per leaf section; select a leaf section below it to write or generate text.'}
+                    </p>
+                  ) : (
+                    <WriteBody
+                      editable={writeEditable}
+                      markdown={draft}
+                      citations={citations}
+                      sourceNames={effectiveSources.sourceNames}
+                      anchorMarks={writeMarks}
+                      focusedAnchorId={focusedId}
+                      highlights={section.highlights}
+                      onCitationClick={handleCitationClick}
+                      onAnchorClick={handleHighlightClick}
+                      emptyNote={null}
+                      editorProps={{
+                        onChange: handleChange,
+                        onFlush: flush,
+                        onHighlightsMapped: handleHighlightsMapped,
+                        onSelectionChange: setSelection,
+                        onEditInSource: handleEditInSource,
+                        onRefused: handleRefused,
+                        onReady: setEditor,
+                        initialSelection: initialWriteSelection,
+                        // The section's heading is `#` x (level + 1) in the assembled document.
+                        firstHeadingLevel: node.level + 2,
+                      }}
+                    />
+                  )}
+
+                  <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
+                    <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
+                    <span>{node.title}</span>
+                    <span>§{node.sectionNumber}</span>
                   </div>
-                </div>
-
-                {draft.trim().length === 0 && !writeEditable ? (
-                  <p className="text-center text-sm text-muted-foreground italic">
-                    {nodeIsLeaf
-                      ? 'This section is empty. Switch to Source to write it, or start a run to draft it.'
-                      : 'This is a container node — it only has the outline summary shown in the assembled document. Content is generated per leaf section; select a leaf section below it to write or generate text.'}
-                  </p>
-                ) : (
-                  <WriteBody
-                    editable={writeEditable}
-                    markdown={draft}
-                    citations={citations}
-                    sourceNames={effectiveSources.sourceNames}
-                    anchorMarks={writeMarks}
-                    focusedAnchorId={focusedId}
-                    highlights={section.highlights}
-                    onCitationClick={handleCitationClick}
-                    onAnchorClick={handleHighlightClick}
-                    emptyNote={null}
-                    editorProps={{
-                      onChange: handleChange,
-                      onFlush: flush,
-                      onHighlightsMapped: handleHighlightsMapped,
-                      onSelectionChange: setSelection,
-                      onEditInSource: handleEditInSource,
-                      onRefused: handleRefused,
-                      onReady: setEditor,
-                      initialSelection: initialWriteSelection,
-                      // The section's heading is `#` x (level + 1) in the assembled document.
-                      firstHeadingLevel: node.level + 2,
-                    }}
-                  />
-                )}
-
-                <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
-                  <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
-                  <span>{node.title}</span>
-                  <span>§{node.sectionNumber}</span>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+          <SelectionLayer
+            view={view}
+            text={draft}
+            region={region}
+            cmView={cmView}
+            geometry={geometry}
+            paneRef={paneRef}
+            ownsSelection={editor !== null}
+            enabled={anchorsEnabled}
+            highlights={section.highlights}
+            onComment={startComment}
+            onFocusThread={focusThreadCard}
+            onPrompt={
+              anchorsEnabled ? (anchor) => copilot.openPrompt(anchor, 'selection') : undefined
+            }
+            onChip={anchorsEnabled ? copilot.runChip : undefined}
+          />
+          <CitationPopover
+            root={region}
+            citationsById={citationsById}
+            sourceNames={effectiveSources.sourceNames}
+            rendering={rendering}
+          />
         </div>
-        <SelectionLayer
-          view={view}
-          text={draft}
-          region={region}
-          cmView={cmView}
-          geometry={geometry}
-          paneRef={paneRef}
-          ownsSelection={editor !== null}
-          enabled={anchorsEnabled}
-          highlights={section.highlights}
-          onComment={startComment}
-          onFocusThread={focusThreadCard}
-          onPrompt={
-            anchorsEnabled ? (anchor) => copilot.openPrompt(anchor, 'selection') : undefined
-          }
-          onChip={anchorsEnabled ? copilot.runChip : undefined}
-        />
-      </div>
+      </CitationRenderingContext.Provider>
 
       {marginHost
         ? createPortal(
@@ -1044,6 +1086,8 @@ export function ManuscriptSheet({
       {sourcesOpen ? (
         <SourcesDrawer
           id={SOURCES_DRAWER_ID}
+          projectId={projectId}
+          bibliography={bibliography}
           sources={effectiveSources.sources}
           failedSources={effectiveSources.failedSources}
           loading={effectiveSources.loading}
