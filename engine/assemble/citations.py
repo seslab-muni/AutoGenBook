@@ -168,12 +168,37 @@ class CitationIndex:
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.source_id not in self.sources:
             return None
-        if parsed.kind in ("page", "slide") and not 1 <= (parsed.number or 0) <= self.extents.get(parsed.source_id, {}).get(parsed.kind, 0):
-            return None  # a page or slide the source does not have
+        if self.locator_problem(key) is not None:
+            # A page or slide the source does not have: the source is still cited (never
+            # dropped), without the locator; `locator_problem` says what is wrong. Not cached:
+            # a source added later (`add_unindexed_sources`) may still know the page.
+            return Reference(key=key, kind="kb", source_path=self.sources[parsed.source_id], loc="",
+                             source_id=parsed.source_id)
         ref = Reference(key=key, kind="kb", source_path=self.sources[parsed.source_id], loc=parsed.loc,
                         source_id=parsed.source_id)
         self._source_refs[key] = ref
         return ref
+
+    def locator_problem(self, token: str) -> str | None:
+        """For a source marker naming a page (slide) its source does not have, what is wrong
+        (`"report.pdf page 400 (has 180 pages)"`); None for any other key. No side effects."""
+        key = self.canonical(token)
+        if key in self.by_key:
+            return None
+        parsed = parse_kb_key(key)
+        if parsed is None or not parsed.source_level or parsed.source_id not in self.sources:
+            return None
+        if parsed.kind not in ("page", "slide"):
+            return None
+        extent = self.extents.get(parsed.source_id, {}).get(parsed.kind, 0)
+        if 1 <= (parsed.number or 0) <= extent:
+            return None
+        has = f"has {extent} {parsed.kind}s" if extent else f"has no {parsed.kind}s"
+        return f"{Path(self.sources[parsed.source_id]).name} {parsed.kind} {parsed.number} ({has})"
+
+    def locator_problems(self, text: str) -> dict[str, str]:
+        """`locator_problem` of every key `text` cites."""
+        return {key: problem for key in cited_keys(text, self) if (problem := self.locator_problem(key))}
 
     def known(self, token: str) -> bool:
         return self.lookup(token) is not None

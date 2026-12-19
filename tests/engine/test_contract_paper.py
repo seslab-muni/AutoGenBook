@@ -299,3 +299,26 @@ def test_a_record_confirmed_after_the_run_applies_to_the_export(tmp_path: Path) 
     assert export.exit_code == 0, export.text
     references = _document(export.out_dir).split("## References")[-1]
     assert "First Draft of a Report on the EDVAC" in references and "program.pdf" not in references
+
+
+@pytest.mark.parametrize("mode", ["warn", "strict"])
+def test_a_page_the_source_does_not_have_is_cited_without_it_and_reported(tmp_path: Path, mode: str) -> None:
+    """Close-out item 5: `[kb_<pdf>_page_999]` in a section (typed in the Write view) is kept -
+    the PDF is cited without the page - and the run warns; the audit reports it (an error in
+    strict mode)."""
+    from engine.retrieval.ids import source_id_from_path
+
+    work = make_work_dir(tmp_path, bench="en_paper")
+    run = paper_run(work, FakeLLM(), "--no-tex", "--no-pdf")
+    assert run.exit_code == 0, run.text
+    pdf = source_id_from_path(Path("electronic-computing/stored_program.pdf"))
+    section = sorted((run.out_dir / "sections").rglob("*.md"))[0]
+    section.write_text(section.read_text(encoding="utf-8") + f"\n\nAs the report puts it [kb_{pdf}_page_999].\n", encoding="utf-8")
+    export = paper_run(work, FakeLLM(), "--resume", "--audit", "--audit-mode", mode, "--no-tex", "--no-pdf")
+    assert export.exit_code == (4 if mode == "strict" else 0), export.text
+    assert "As the report puts it [" in _document(export.out_dir)  # cited, not dropped
+    assert any("name a page or slide their source does not have" in line and "stored_program.pdf page 999" in line
+               for line in export.lines)
+    report = json.loads((export.out_dir / "audit_report.json").read_text(encoding="utf-8"))
+    [finding] = [f for f in report["findings"] if f["code"] == "CITE_LOCATOR_OUT_OF_RANGE"]
+    assert finding["severity"] == ("error" if mode == "strict" else "warning")

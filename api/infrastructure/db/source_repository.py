@@ -42,12 +42,14 @@ def _to_domain(record: SourceRecord) -> Source:
         bib_source=record.bib_source,
         bib_resolved_at=_as_aware_utc(record.bib_resolved_at),
         own_work=record.own_work,
+        locator_count=record.locator_count,
     )
 
 
 _UPDATABLE = (
     "file_id", "source_type", "authors", "year", "doi", "url", "description", "chunks_count",
     "status", "deleted_at", "bib_record", "bib_status", "bib_source", "bib_resolved_at", "own_work",
+    "locator_count",
 )
 
 
@@ -80,6 +82,7 @@ class SqlAlchemySourceRepository:
             bib_source=source.bib_source,
             bib_resolved_at=source.bib_resolved_at,
             own_work=source.own_work,
+            locator_count=source.locator_count,
         )
         self._session.add(record)
         if commit:
@@ -176,6 +179,16 @@ class SqlAlchemySourceRepository:
         )
         await self._session.commit()
         return outcome.rowcount == 1
+
+    async def set_locator_count(self, project_id: uuid.UUID, source_id: uuid.UUID, count: int | None) -> None:
+        """The file's page (slide) count, as the bibliography job read it."""
+        await self._session.execute(
+            update(SourceRecord)
+            .where(SourceRecord.id == source_id, SourceRecord.project_id == project_id)
+            .values(locator_count=count)
+            .execution_options(synchronize_session=False)
+        )
+        await self._session.commit()
 
     async def store_resolved_bibliography(
         self,

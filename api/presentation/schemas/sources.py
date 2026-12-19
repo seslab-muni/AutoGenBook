@@ -258,6 +258,8 @@ class Source(BaseSchema):
     bib_resolved_at: datetime | None = None
     jobs: list[SourceJob]
     own_work: bool = False
+    # Pages (PDF) or slides (PPTX) the file has, once the bibliography job read it.
+    locator_count: int | None = None
     # Kept (not excluded) figures mined from the source.
     figures_count: int = 0
 
@@ -303,5 +305,6 @@ def source_to_schema(source: SourceDomain, file: FileDomain) -> Source:
         bib_resolved_at=source.bib_resolved_at,
         jobs=[source_job_to_schema(job) for job in source.jobs],
         own_work=source.own_work,
+        locator_count=source.locator_count,
         figures_count=source.figures_count,
     )

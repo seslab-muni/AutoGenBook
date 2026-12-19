@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { sourceMarker } from '@/features/editor/lib/citation-keys';
+import { locatorTerms, sourceMarker } from '@/features/editor/lib/citation-keys';
+import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
 
 import type { CitationAnchor } from './citation-insert';
 
@@ -17,6 +18,8 @@ export interface CitableSource {
   search: string;
   /** A slide deck: a number given is a slide, not a page. */
   slides: boolean;
+  /** How many pages (slides) the file has: 0 for a file without pages; null when unknown. */
+  locatorCount: number | null;
 }
 
 export interface CitationRequest extends CitationAnchor {
@@ -44,6 +47,7 @@ export function CitationPicker({
   const search = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const rangeId = useId();
 
   const shown = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -52,6 +56,14 @@ export function CitationPicker({
       .slice(0, MAX_SHOWN);
   }, [query, sources]);
   const current = shown[Math.min(active, shown.length - 1)];
+  const terms = locatorTerms(useContext(CitationRenderingContext).language);
+  const number = Number.parseInt(page, 10);
+  /** A page (slide) the chosen file does not have: nothing is inserted until it is corrected. */
+  const outOfRange = (source: CitableSource | undefined) =>
+    page !== '' &&
+    (!Number.isInteger(number) ||
+      number < 1 ||
+      (source?.locatorCount != null && number > source.locatorCount));
 
   useEffect(() => {
     search.current?.focus();
@@ -64,10 +76,10 @@ export function CitationPicker({
   }, [request]);
 
   const choose = (source: CitableSource | undefined) => {
-    if (!source) return;
-    const number = Number.parseInt(page, 10);
+    const paged = source?.locatorCount !== 0;
+    if (!source || (paged && outOfRange(source))) return;
     const locator =
-      Number.isInteger(number) && number > 0
+      paged && Number.isInteger(number) && number > 0
         ? { kind: source.slides ? ('slide' as const) : ('page' as const), number }
         : undefined;
     request.resolve(sourceMarker(source.kbSourceId, locator));
@@ -126,13 +138,27 @@ export function CitationPicker({
         />
         <Input
           aria-label={current?.slides ? 'Slide' : 'Page'}
-          placeholder={current?.slides ? 'slide' : 'p.'}
+          placeholder={
+            current?.locatorCount
+              ? `1–${current.locatorCount}`
+              : current?.slides
+                ? terms.slide
+                : terms.page
+          }
+          aria-describedby={current?.locatorCount ? rangeId : undefined}
+          aria-invalid={outOfRange(current) || undefined}
+          disabled={current?.locatorCount === 0}
           inputMode="numeric"
-          value={page}
-          className="h-8 w-16 text-sm"
+          value={current?.locatorCount === 0 ? '' : page}
+          className="h-8 w-20 text-sm aria-[invalid=true]:border-destructive"
           onChange={(event) => setPage(event.target.value.replace(/\D/g, ''))}
         />
       </div>
+      {current?.locatorCount ? (
+        <span id={rangeId} className="sr-only">
+          {current.slides ? terms.slide : terms.page} 1–{current.locatorCount}
+        </span>
+      ) : null}
       <ul id={listId} role="listbox" aria-label="Sources" className="flex flex-col">
         {shown.map((source) => (
           <li
