@@ -62,6 +62,9 @@ class Project:
     # `engine.spec.language.LANGUAGE_NAMES`); None (projects from before it)
     # leaves the engine to detect it from the spec text.
     language: str | None = None
+    # Issue #176: a CSL style id (`engine.assemble.styles`, canonical, never
+    # an alias); None = the engine's default for the book's language.
+    citation_style: str | None = None
 
 
 @dataclass
@@ -204,6 +207,12 @@ class Source:
     # Derived, never persisted on this row: the latest `source_jobs` row per
     # kind, filled in by `SourceService` from one batched query per request.
     jobs: list[SourceJob] = field(default_factory=list)
+
+    @property
+    def citable_record(self) -> dict[str, Any] | None:
+        """The record citations render from (a run stages it as the engine's
+        sidecar, the preview renders it): None while the status is `missing`."""
+        return self.bib_record if self.bib_status is not BibStatus.missing else None
 
 
 class NodeStatus(str, enum.Enum):
@@ -452,6 +461,10 @@ class RunOptions:
     # (`get`/`list`) backfill it from the project/deployment default before it ever reaches a
     # client, so `RunOptionsOut.llmModel` is always a concrete string on the wire.
     llm_model: str | None = None
+    # Issue #176: the project's CSL style id when the run was queued (every run
+    # kind takes the project's current one, so a re-export after a style change
+    # renders in the new style); None = the engine's default for the language.
+    citation_style: str | None = None
 
 
 @dataclass

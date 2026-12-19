@@ -15,6 +15,7 @@ from api.presentation.deps import current_user, get_revision_runner, require_csr
 from api.presentation.routers.sources import get_lookup_resolver
 from api.presentation.routers import (
     auth,
+    citations,
     comments,
     files,
     outline,
@@ -100,6 +101,7 @@ def create_app() -> FastAPI:
     guarded_router.include_router(files.router)
     guarded_router.include_router(projects.router)
     guarded_router.include_router(sources.router)
+    guarded_router.include_router(citations.router)
     guarded_router.include_router(outline.router)
     guarded_router.include_router(comments.router)
     guarded_router.include_router(revisions.router)

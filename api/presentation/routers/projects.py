@@ -77,6 +77,7 @@ async def _to_schema(
         additional_requirements=project.additional_requirements,
         llm_model=project.llm_model,
         language=project.language,  # type: ignore[arg-type]
+        citation_style=project.citation_style,
         sources=[source_to_schema(source, file) for source, file in rows],
         outline=outline,
         last_run_id=project.last_run_id,
