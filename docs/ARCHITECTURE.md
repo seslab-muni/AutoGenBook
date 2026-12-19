@@ -35,6 +35,7 @@ Each pipeline orchestrates prompt loading, retrieval, section generation, and ou
 
 - Book assembly uses `book_builder.build_latex_document`; paper/scientist use `_build_paper_latex`. (`book_builder.py:build_latex_document`, `autogenbook/pipelines/paper_pipeline.py:_build_paper_latex`, `autogenbook/pipelines/scientist_pipeline.py:_build_paper_latex`)
 - PDF compilation uses `lualatex` via `book_builder.compile_pdf`. (`book_builder.py:compile_pdf`)
+- The engine (`engine/`, what the web stack runs) converts the assembled Markdown with pandoc and builds the PDF with LuaLaTeX in a temporary directory. Document text never runs TeX or Lua: the reader takes no raw LaTeX (`-raw_tex-raw_attribute`), `engine/assemble/filters/tex_guard.lua` sets any formula naming a file-reading or Lua control sequence (`\input`, `\directlua`, `\csname`, `^^` escapes, ...) as literal code, and LuaLaTeX runs with `-no-shell-escape` in an environment holding no API keys. (`engine/assemble/latex.py:markdown_to_latex`, `compile_pdf`, `tex_env`)
 - Markdown export uses `latex2markdown` via `book_builder.export_markdown`. (`book_builder.py:export_markdown`)
 
 ### Audit and logging
