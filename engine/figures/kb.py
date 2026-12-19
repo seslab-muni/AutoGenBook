@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from engine.figures.mine import MANIFEST, MineOptions, SourceFigures, mine_source, supported
-from engine.figures.types import FigureRecord, credit_loc_key, make_credit_key
+from engine.figures.types import FigureRecord, make_credit_key
 from engine.retrieval.ids import source_id_from_path
 from engine.util.fs import atomic_write_json, read_json, sha256_file
 
@@ -96,20 +96,11 @@ class RunFigures:
         # Only images inside the run's work directory, and only images, are ever copied out.
         return cls({f.id: f for f in figures if f.asset_path.is_relative_to(work_dir) and f.asset_path.suffix.lower() in IMAGE_SUFFIXES})
 
-    def credit_references(self) -> dict[str, dict[str, Any]]:
-        """`kb_sources.json` `cite_keys` entries for credits that cite no real
-        chunk (a page without text, an image source): what the citation
-        index needs to number and list them."""
-        out: dict[str, dict[str, Any]] = {}
-        for figure in self.figures.values():
-            record = figure.record
-            key = record.credit_key
-            if key.endswith("_0") and key not in out:
-                out[key] = {
-                    "source_path": str(figure.source_path), "loc": record.loc, "excerpt": record.caption[:120],
-                    "rid": f"RID:kb:{record.source_id}:{credit_loc_key(record.locator, record.number)}:0",
-                }
-        return out
+    def credited_sources(self) -> dict[str, str]:
+        """KB source id -> path of every source a figure credit cites. The
+        text index lists every text source already; an image source (no
+        text, no chunks) must be added so its source marker resolves."""
+        return {f.record.source_id: str(f.source_path) for f in self.figures.values() if f.credit}
 
 
 def figure_sources(kb_dir: Path) -> list[Path]:
@@ -137,17 +128,13 @@ async def collect_figures(
     kb_dir: Path,
     out_dir: Path,
     *,
-    chunk_locs: set[tuple[str, str]],
     options: MineOptions,
     describe: "Callable[..., Any] | None" = None,
     log: Callable[[str], None] = lambda _m: None,
     warn: Callable[[str], None] = lambda _m: None,
 ) -> RunFigures:
     """Mine or load every source's figures, describe them (`describe`, an
-    async callable, when given), assign credit keys and write `kb_figures.json`.
-
-    `chunk_locs`: `(source_id, loc_key)` of every KB chunk, so a credit cites a
-    real chunk at the figure's page or slide when there is one."""
+    async callable, when given), assign credit keys and write `kb_figures.json`."""
     kb_dir = kb_dir.expanduser().resolve()
     run = RunFigures()
     for path in figure_sources(kb_dir):
@@ -170,8 +157,7 @@ async def collect_figures(
         for message in source.warnings:
             warn(f"{path.name}: {message}")
         for record in source.figures:
-            loc = credit_loc_key(record.locator, record.number)
-            record.credit_key = make_credit_key(source.source_id, record.locator, record.number, 1 if (source.source_id, loc) in chunk_locs else 0)
+            record.credit_key = make_credit_key(source.source_id, record.locator, record.number)
             run.figures[record.id] = RunFigure(record, (source.directory / record.asset).resolve(), path.resolve(), credit=not source.own_work)
     run.dump(out_dir)
     kept = sum(1 for f in run.figures.values() if not f.record.excluded)

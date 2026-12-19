@@ -205,13 +205,12 @@ def test_figure_trouble_does_not_stop_the_book(tmp_path: Path, monkeypatch: pyte
 
 
 def test_credits_resolve_when_a_later_run_skips_figures(figure_run) -> None:
-    """A resume with figures off rebuilds kb_sources.json without the
-    synthetic credit keys; the assembly still resolves every credit."""
+    """A resume with figures off rebuilds kb_sources.json without the image
+    sources the credits cite; the assembly still resolves every credit."""
     run, _fake = figure_run
     data = json.loads((run.out_dir / "kb_sources.json").read_text(encoding="utf-8"))
-    data["cite_keys"] = {k: v for k, v in data["cite_keys"].items() if not k.endswith("_0")}
+    data["sources"] = {k: v for k, v in data["sources"].items() if not v["source_path"].endswith(".png")}
     (run.out_dir / "kb_sources.json").write_text(json.dumps(data), encoding="utf-8")
-    from engine.pipeline.assembly import load_citation_index  # noqa: F401 - the code path under test
 
     rerun = api_run(run.out_dir.parent, FakeLLM(), extra=["--no-figures"], output_format="markdown", resume=True)
     assert rerun.exit_code == 0, rerun.text

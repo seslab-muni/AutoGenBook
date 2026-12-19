@@ -113,8 +113,9 @@ def test_judge_duplicate_keeps_the_captioned_one() -> None:
 def test_ids_follow_chunk_ids() -> None:
     assert make_figure_id("report_pdf_ab12cd34", "page", 12, 1) == "fig_report_pdf_ab12cd34_page_12_1"
     assert make_figure_id("pic_png_ab12cd34", "image", None, 1) == "fig_pic_png_ab12cd34_image_1"
-    assert make_credit_key("report_pdf_ab12cd34", "page", 12) == "kb_report_pdf_ab12cd34_page_12_0"
-    assert make_credit_key("notes_docx_ab12cd34", "figure", 2) == "kb_notes_docx_ab12cd34_chunk_0"
+    assert make_credit_key("report_pdf_ab12cd34", "page", 12) == "kb_report_pdf_ab12cd34_page_12"
+    assert make_credit_key("deck_pptx_ab12cd34", "slide", 3) == "kb_deck_pptx_ab12cd34_slide_3"
+    assert make_credit_key("notes_docx_ab12cd34", "figure", 2) == "kb_notes_docx_ab12cd34"
 
 
 def test_record_round_trip_ignores_unknown_keys() -> None:
