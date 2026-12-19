@@ -52,12 +52,17 @@ class SourceItems:
         self.without_record: dict[str, str] = {}  # source_id -> file name
 
     @classmethod
-    def from_kb_sources(cls, index: CitationIndex, data: Mapping[str, Any] | None, accessed: date) -> "SourceItems":
-        records = {
+    def from_kb_sources(
+        cls, index: CitationIndex, data: Mapping[str, Any] | None, accessed: date,
+        fallback: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> "SourceItems":
+        """Records staged in `kb_sources.json`, else from `fallback` (the engine's own resolver)."""
+        records = dict(fallback or {})
+        records.update({
             sid: entry["csl"]
             for sid, entry in ((data or {}).get("sources") or {}).items()
             if isinstance(entry, Mapping) and isinstance(entry.get("csl"), Mapping)
-        }
+        })
         return cls(index, records, accessed)
 
     def __call__(self, key: str) -> tuple[CiteItem, dict[str, Any]] | None:

@@ -93,3 +93,10 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AUTOGENBOOK_KB_EXTRACT_CACHE_DIR", str(tmp_path / "_extract_cache"))
+
+
+@pytest.fixture(autouse=True)
+def _no_bibliographic_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches doi.org & co: the engine's record resolver stays off
+    unless a test turns it on with its own fake transport."""
+    monkeypatch.setenv("AUTOGENBOOK_BIB_LOOKUP", "0")

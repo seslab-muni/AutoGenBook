@@ -50,6 +50,7 @@ from engine.assemble.styles import get_style
 from engine.llm.retry import status_of
 from engine.pipeline.assembly import AssemblyStyle, assemble_outputs
 from engine.pipeline.context import RunContext
+from engine.pipeline.records import cited_sources_without_record, resolve_records, resolver_factory
 from engine.pipeline.passes import LeafText, run_pass
 from engine.pipeline.plan import STAGES, GenerationPlan, LeafStatus, TaskSpec, plan_generation, plan_structure, plan_subdivision_resume
 from engine.pipeline.resume import decide_resume
@@ -310,12 +311,25 @@ class BookRun:
         assert self.graph is not None
         # Citations are rendered in the chosen CSL style; without pandoc,
         # numbered per source (the page stays in the text, `[2, p. 3]`).
-        style_id = self.cfg.citation_style if self.cfg.citation_style != "footnote" else ""
         style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language),
-                              citation_style=get_style(style_id, self.language))
+                              citation_style=get_style(self.cfg.citation_style, self.language))
         return await assemble_outputs(
             self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
-            style=style,
+            style=style, records=await self.cited_records(),
+        )
+
+    async def cited_records(self) -> dict[str, dict[str, Any]]:
+        """Records for the cited KB sources the API did not stage (bare CLI runs)."""
+        assert self.graph is not None
+        texts = [
+            read_section(path) for key in self.graph.leaves()
+            if (path := section_path(self.cfg.out_dir, key, self.graph.nodes[key])) is not None
+        ]
+        missing = cited_sources_without_record(texts, self.index, read_json(self.paths.kb_sources))
+        if not missing:
+            return {}
+        return await resolve_records(
+            missing, out_dir=self.cfg.out_dir, resolver_factory=resolver_factory(self.cfg.bib, self.ctx.llm), sink=self.sink,
         )
 
     # ============================================================ plumbing

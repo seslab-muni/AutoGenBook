@@ -297,11 +297,26 @@ def render_document(
     for signature, rendered in zip(signatures, result.citations):
         out.clusters.setdefault(signature, rendered)
     texts = [text for _key, text in sections]
+    note = style.format == "note"
     for s_index, start, end, c_index in reversed(placed):
         text = texts[s_index]
-        texts[s_index] = text[:start] + result.citations[c_index].markdown + text[end:]
+        rendered = result.citations[c_index].markdown
+        if note:  # a notes style cites in a footnote attached to the preceding word
+            texts[s_index] = _before_footnote(text[:start]) + f"^[{rendered}]" + text[end:]
+        else:
+            texts[s_index] = text[:start] + rendered + text[end:]
     out.sections = [(key, texts[i]) for i, (key, _text) in enumerate(sections)]
     return out
+
+
+def _before_footnote(text: str) -> str:
+    """Text before a `^[...]` footnote: trailing spaces removed (the footnote
+    attaches to the word), except after a list marker or at a line start."""
+    stripped = text.rstrip(" \t")
+    line = stripped.rsplit("\n", 1)[-1]
+    if not stripped or stripped.endswith("\n") or re.fullmatch(r"\s*(?:[-*+]|\d+[.)])", line):
+        return text
+    return stripped
 
 
 def _unresolved_item(key: str) -> dict[str, Any]:
