@@ -28,9 +28,10 @@ def stale_cutoff(older_than_s: float, now: datetime | None = None) -> datetime:
     return (now or datetime.now(timezone.utc)) - timedelta(seconds=older_than_s)
 
 
-def stale(model: Any, running: Any, cutoff: datetime) -> tuple[ColumnElement[bool], ...]:
-    """The row is `running` but its worker stopped renewing the lease. Repeat
-    it in the guarded UPDATE, not only in the SELECT that found the row, so a
+def stale(model: Any, running: Any, cutoff: Any) -> tuple[ColumnElement[bool], ...]:
+    """The row is `running` but its worker stopped renewing the lease before
+    `cutoff` (a datetime, or a database-clock expression). Repeat it in the
+    guarded UPDATE, not only in the SELECT that found the row, so a
     heartbeat landing in between keeps the lease."""
     return (model.status == running, model.heartbeat_at < cutoff)
 
