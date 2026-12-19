@@ -874,7 +874,12 @@ const sourceHandlers = [
     // `SourceUpdate.type` is `SourceType | null | undefined` on the wire
     // (only present when the caller actually wants to change it) - fall
     // back to the existing value so the map never stores a `null` type.
-    const updated = { ...source, ...body, type: body.type ?? source.type };
+    const updated = {
+      ...source,
+      ...body,
+      type: body.type ?? source.type,
+      ownWork: body.ownWork ?? source.ownWork ?? false,
+    };
     // A record makes the source `manual` (`user`); `null` clears it back to `missing`.
     if (bibRecord !== undefined) {
       Object.assign(
