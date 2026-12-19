@@ -591,6 +591,81 @@ async def test_other_users_running_runs_do_not_shrink_the_budget(
     assert env["AUTOGENBOOK_CONCURRENCY"] == "4"
 
 
+async def test_shared_key_budget_is_split_across_the_running_shared_key_runs(
+    session_factory, tmp_path: Path, seeded_user: User, seeded_user_2: User, captured_build_calls, monkeypatch
+) -> None:
+    """The gateway limits parallel requests per key and each worker replica runs one run: a run
+    on the deployment key gets `AUTOGENBOOK_CONCURRENCY // (others + 1)` - runs on a user's own
+    key do not count."""
+    monkeypatch.delenv("AUTOGENBOOK_CONCURRENCY", raising=False)
+    settings = _enabled_settings(autogenbook_concurrency=3)
+    await _store_key(session_factory, seeded_user_2, settings)
+    async with session_factory() as session:
+        runs = SqlAlchemyRunRepository(session)
+        await runs.add(_run((await _second_project(session)).id, tmp_path / "shared", seeded_user.id))
+        await runs.add(_run((await _second_project(session)).id, tmp_path / "own-key", seeded_user_2.id))
+        run = await runs.add(_run((await _second_project(session)).id, tmp_path / "run", seeded_user.id))
+        await _service(session, settings).execute(run)
+        no_user_keys = await runs.add(
+            _run((await _second_project(session)).id, tmp_path / "no-user-keys", None)
+        )
+        await _service(session, _settings(autogenbook_concurrency=3)).execute(no_user_keys)
+
+    (_kwargs, env), (_kwargs2, env2) = captured_build_calls
+    assert env["AUTOGENBOOK_CONCURRENCY"] == "1"  # 3 // (1 other shared-key run + 1)
+    # Without user keys every running run shares the deployment key: 2 others -> 3 // 3.
+    assert env2["AUTOGENBOOK_CONCURRENCY"] == "1"
+
+
+async def test_shared_key_count_includes_starterless_and_deactivated_runs_and_spares_user_key_runs(
+    session_factory, tmp_path: Path, seeded_user: User, seeded_user_2: User, captured_build_calls, monkeypatch
+) -> None:
+    """A run with no starter, or whose starter was deactivated (their key is no longer used), is on
+    the shared key; a run on a user's own key ignores the shared budget."""
+    monkeypatch.delenv("AUTOGENBOOK_CONCURRENCY", raising=False)
+    settings = _enabled_settings(autogenbook_concurrency=3, llm_user_key_concurrency=4)
+    await _store_key(session_factory, seeded_user_2, settings)
+    async with session_factory() as session:
+        runs = SqlAlchemyRunRepository(session)
+        await runs.add(_run((await _second_project(session)).id, tmp_path / "nobody", None))
+        await runs.add(_run((await _second_project(session)).id, tmp_path / "own", seeded_user_2.id))
+        own = await runs.add(_run((await _second_project(session)).id, tmp_path / "own2", seeded_user_2.id))
+        await _service(session, settings).execute(own)  # user key: 4 // (1 other own run + 1)
+        await SqlAlchemyUserRepository(session).set_active(seeded_user_2.id, False)
+        run = await runs.add(_run((await _second_project(session)).id, tmp_path / "run", seeded_user.id))
+        await _service(session, settings).execute(run)
+    (_k1, own_env), (_k2, env) = captured_build_calls
+    assert own_env["AUTOGENBOOK_CONCURRENCY"] == "2"
+    # Others on the shared key: the starterless run and the deactivated user's run -> 3 // 3.
+    assert env["AUTOGENBOOK_CONCURRENCY"] == "1"
+
+
+async def test_without_a_shared_budget_the_cli_keeps_its_own_value(
+    session_factory, tmp_path: Path, seeded_user: User, captured_build_calls, monkeypatch
+) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_CONCURRENCY", "")
+    async with session_factory() as session:
+        run = await SqlAlchemyRunRepository(session).add(
+            _run((await _second_project(session)).id, tmp_path / "run", seeded_user.id)
+        )
+        await _service(session, _settings()).execute(run)
+    (_kwargs, env), = captured_build_calls
+    assert env.get("AUTOGENBOOK_CONCURRENCY", "") == ""
+
+
+async def test_shared_key_budget_is_whole_when_no_other_run_is_running(
+    session_factory, tmp_path: Path, seeded_user: User, captured_build_calls, monkeypatch
+) -> None:
+    monkeypatch.delenv("AUTOGENBOOK_CONCURRENCY", raising=False)
+    async with session_factory() as session:
+        run = await SqlAlchemyRunRepository(session).add(
+            _run((await _second_project(session)).id, tmp_path / "run", seeded_user.id)
+        )
+        await _service(session, _settings(autogenbook_concurrency=3)).execute(run)
+    (_kwargs, env), = captured_build_calls
+    assert env["AUTOGENBOOK_CONCURRENCY"] == "3"
+
+
 @pytest.mark.parametrize("kind", [RunKind.export, RunKind.regenerate_section])
 async def test_worker_resolves_the_key_of_started_by_for_every_run_kind(
     session_factory, tmp_path: Path, seeded_user: User, seeded_user_2: User, captured_build_calls,

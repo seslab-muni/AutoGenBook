@@ -173,9 +173,14 @@ class Settings(BaseSettings):
         default="optional", alias="LLM_KEY_POLICY"
     )
     # `AUTOGENBOOK_CONCURRENCY` for a run executing with a per-user key (the e-infra
-    # gateway allows ~4 parallel requests per key). Runs on the shared key keep
-    # whatever the deployment sets.
+    # gateway allows ~4 parallel requests per key). Runs on the shared key split
+    # `AUTOGENBOOK_CONCURRENCY` (below) the same way.
     llm_user_key_concurrency: int = Field(default=4, ge=1, alias="LLM_USER_KEY_CONCURRENCY")
+    # The engine's parallel-request budget on the shared deployment key (the CLI reads the same
+    # variable). The worker splits it across the runs on that key that are `running` at claim
+    # time, as it splits `LLM_USER_KEY_CONCURRENCY` across one user's runs; None = the CLI's
+    # own default for every run.
+    autogenbook_concurrency: int | None = Field(default=None, ge=1, alias="AUTOGENBOOK_CONCURRENCY")
 
     # Issue #182: in-process copilot revisions (`api/application/revisions.py`).
     # At most one running revision per outline node (enforced by a unique
@@ -221,6 +226,12 @@ class Settings(BaseSettings):
     proofread_max_sections: int = Field(default=20, ge=1, alias="PROOFREAD_MAX_SECTIONS")
     # How long a finished revision's progress events are kept.
     revision_events_keep_s: float = Field(default=300.0, ge=0, alias="REVISION_EVENTS_KEEP_S")
+
+    @field_validator("autogenbook_concurrency", mode="before")
+    @classmethod
+    def _blank_concurrency_is_unset(cls, value: object) -> object:
+        # Compose passes `AUTOGENBOOK_CONCURRENCY=` as an empty string when `.env` leaves it out.
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("llm_key_encryption_key", mode="before")
     @classmethod
