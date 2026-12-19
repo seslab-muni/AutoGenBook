@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { FigureCaptionField } from '@/features/sources/components/figure-caption-field';
+import { mining } from '@/features/sources/hooks/use-figure-jobs-settled';
 import { cn } from '@/lib/utils';
 
 /** Why the miner set a figure aside (`SourceFigure.excludeReason`, other than the user's own). */
@@ -235,6 +236,8 @@ export function FigureGallery({ projectId, source, onOpenChange }: FigureGallery
   const { data, isPending, isError } = useQuery({
     ...figureQueries.ofSource(projectId, sourceId),
     enabled: source !== null,
+    // While its source is still being mined the figures come in: poll until the job ends.
+    refetchInterval: source !== null && mining(source) ? 3000 : false,
   });
   const updateSource = useUpdateSourceMutation(projectId, sourceId);
 

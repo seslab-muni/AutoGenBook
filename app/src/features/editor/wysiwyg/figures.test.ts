@@ -50,6 +50,12 @@ describe('figures in the Write view (issue #187)', () => {
     ]);
   });
 
+  it('reads a citation glued to a reference as a citation', () => {
+    expect(
+      atoms('A [kb_x_page_1][fig:a] and [fig:b][kb_y_page_2].\n').map((atom) => atom.kind),
+    ).toEqual(['citation', 'figref', 'figref', 'citation']);
+  });
+
   it('keeps an image with text around it, and an ordinary picture, as before', () => {
     expect(atoms('Look ![x](fig:a) here.\n\n![y](pic.png)\n').map((atom) => atom.kind)).toEqual([
       'image',
@@ -101,6 +107,30 @@ describe('figures in the Write view (issue #187)', () => {
     h.view.dispatch(h.view.state.tr.setSelection(NodeSelection.create(h.view.state.doc, pos)));
     press(h.view, 'Backspace');
     expect(lastChange(h.props)).toBe('Before.\n\nAfter.\n');
+  });
+
+  it('capitalises a reference once a sentence ends before it, without touching the text', () => {
+    const h = open('See [fig:k] here.\n');
+    const label = () => {
+      let found = '';
+      h.view.state.doc.descendants((node) => {
+        if (node.attrs['kind'] === 'figref') found = node.attrs['label'] as string;
+      });
+      return found;
+    };
+    expect(label()).toBe('k');
+    select(h.view, posOf(h.view, 'See ', 3));
+    type(h.view, '.');
+    expect(lastChange(h.props)).toBe('See. [fig:k] here.\n');
+    expect(label()).toBe('^k');
+  });
+
+  it('places a new figure after a selected one', () => {
+    const h = open('Before.\n\n![A](fig:a)\n\nAfter.\n');
+    const pos = posOf(h.view, 'After') - 2;
+    h.view.dispatch(h.view.state.tr.setSelection(NodeSelection.create(h.view.state.doc, pos)));
+    h.controller.insertFigure('b', 'B');
+    expect(lastChange(h.props)).toBe('Before.\n\n![A](fig:a)\n\n![B](fig:b)\n\nAfter.\n');
   });
 
   it('keeps a typed reference a reference', () => {

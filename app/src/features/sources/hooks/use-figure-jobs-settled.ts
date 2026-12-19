@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { projectKeys } from '@/api/queries/keys';
 import type { Source } from '@/api/types';
 
-function mining(source: Source): boolean {
+/** Whether the source's `figures` job is queued or running. */
+export function mining(source: Source): boolean {
   return source.jobs.some(
     (job) => job.kind === 'figures' && (job.status === 'queued' || job.status === 'running'),
   );

@@ -233,9 +233,9 @@ else stopword detection over the title, topic, requirements and the outline's ti
 two cannot drift apart.
 
 - *Sources dialog.* A source with kept figures shows an image icon with their count next to its
-  name (accessible name `12 figures`; a spinner while its `figures` job runs - the source list
-  polls while any source job is queued or running, and the project's figures are refetched when a
-  `figures` job stops running). It opens the source's gallery
+  name (accessible name `12 figures`; the source list polls while any source job is queued or
+  running, the open gallery polls its source's figures while its `figures` job runs, and the
+  project's figures are refetched when a `figures` job stops running while the dialog is open). It opens the source's gallery
   (`figure-gallery.tsx`): a grid of thumbnails, each with an eye / eye-off button (exclude /
   include, `PATCH .../figures/{id}`) and its caption edited in place (`figure-caption-field.tsx`,
   saved with `useDebouncedMutation`, at once on blur; emptied, the source's own caption returns).

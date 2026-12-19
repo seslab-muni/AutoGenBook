@@ -292,12 +292,20 @@ class InlineBuilder {
       const escaped = (k: number) => env.text.charCodeAt(abs[lineStart + k]! - 1) === 92;
       // Adjacent markers (`[a] [b]`) are one atom, as they are one citation cluster for the engine;
       // figure references (`[fig:key]`) are atoms of their own.
+      const references = findFigureReferences(line);
+      // Citations are found with the references blanked out, as the engine renders figures first:
+      // `[kb_x][fig:a]` is a citation and a reference, not one unknown bracket run.
+      let cited = line;
+      for (const ref of references) {
+        cited =
+          cited.slice(0, ref.index) + ' '.repeat(ref.length) + cited.slice(ref.index + ref.length);
+      }
       const found = [
-        ...mergeAdjacent(line, findCitations(line), escaped).map((cite) => ({
+        ...mergeAdjacent(cited, findCitations(cited), escaped).map((cite) => ({
           ...cite,
           figure: null as string | null,
         })),
-        ...findFigureReferences(line).map((ref) => ({
+        ...references.map((ref) => ({
           ...ref,
           keys: [] as string[],
           figure: ref.key as string | null,

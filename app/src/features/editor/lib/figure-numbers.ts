@@ -1,12 +1,4 @@
-import type { Root } from 'mdast';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
-
 import type { OutlineNode } from '@/api/types';
-import { figureKeyOfUrl } from '@/features/editor/lib/figures';
-import { loneFigureImage } from '@/features/editor/lib/remark-plugins';
 import { buildTree, flattenTree } from '@/features/outline/model';
 
 export interface Placement {
@@ -15,28 +7,26 @@ export interface Placement {
   caption: string;
 }
 
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+/** The engine's `PLACEMENT_RE` (`engine/figures/markers.py`). */
+const PLACEMENT = /!\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(fig:([A-Za-z0-9_]+)\)/g;
 const CACHE_LIMIT = 500;
 const cache = new Map<string, Placement[]>();
 
 /**
- * The figure placements of a section, in order: top-level paragraphs that are one `fig:` image
- * (what the preview and the Write view draw as figures; the engine moves every placement into a
- * paragraph of its own before storing, so anything else is a hand edit, drawn as a small inline
- * picture and never numbered). Cached per text: the book's other sections are read once.
+ * The figure placements of a section, in order, found as the engine's assembly finds them
+ * (`FigureRenderer.number_sections`: every `![..](fig:<key>)` in the raw text, wherever it sits),
+ * so the numbers here match the book's even after a hand edit. The views draw only a top-level
+ * paragraph of its own as a figure (the engine stores every placement so); anything else is drawn
+ * as a small inline picture. Cached per text: the book's other sections are read once.
  */
 export function placementsOf(markdown: string): Placement[] {
   if (!markdown.includes('](fig:')) return [];
   const cached = cache.get(markdown);
   if (cached) return cached;
-  const tree = processor.parse(markdown) as Root;
-  const placements: Placement[] = [];
-  for (const child of tree.children) {
-    if (child.type !== 'paragraph') continue;
-    const image = loneFigureImage(child);
-    const key = image ? figureKeyOfUrl(image.url) : null;
-    if (image && key) placements.push({ key, caption: image.alt ?? '' });
-  }
+  const placements = [...markdown.matchAll(PLACEMENT)].map((match) => ({
+    key: match[2]!,
+    caption: match[1]!,
+  }));
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
   cache.set(markdown, placements);
   return placements;

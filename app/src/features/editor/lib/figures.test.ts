@@ -76,11 +76,20 @@ describe('numberFigures', () => {
     expect(Object.fromEntries(numbers)).toEqual({ b: '1.1', a: '1.2', c: '2.1' });
   });
 
-  it('numbers only placements that are paragraphs of their own', () => {
+  it('finds placements as the engine numbers them, wherever they sit', () => {
+    // `FigureRenderer.number_sections` matches every `![..](fig:<key>)` in the raw text (#229 review).
     expect(
-      placementsOf('Text\n![In a line](fig:a)\n\n- ![Listed](fig:b)\n\n![Own](fig:c)\n'),
-    ).toEqual([{ key: 'c', caption: 'Own' }]);
-    expect(placementsOf('```\n![Code](fig:a)\n```\n')).toEqual([]);
+      placementsOf(
+        'Text\n![In a line](fig:a)\n\n- ![Listed](fig:b)\n\n> ![Quoted](fig:d)\n\n![Own](fig:c)\n',
+      ),
+    ).toEqual([
+      { key: 'a', caption: 'In a line' },
+      { key: 'b', caption: 'Listed' },
+      { key: 'd', caption: 'Quoted' },
+      { key: 'c', caption: 'Own' },
+    ]);
+    // Forms the engine does not recognise are not placements.
+    expect(placementsOf('![x](fig:b "t")\n\n![x](<fig:c>)\n')).toEqual([]);
   });
 });
 

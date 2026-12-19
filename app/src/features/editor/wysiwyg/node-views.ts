@@ -246,13 +246,19 @@ class AtomInlineView implements NodeView {
     this.portal = null;
     dom.textContent = '';
     dom.setAttribute('data-md-kind', kind);
-    dom.setAttribute('role', 'img');
-    dom.setAttribute(
-      'aria-label',
-      `${describe(kind, label)}. Press Enter to edit in Source${
-        kind === 'citation' ? ', Space to open its source' : ''
-      }.`,
-    );
+    if (kind === 'figref') {
+      // Its rendering is a link that reads as the reference ("obr. 3.2"): no image role over it.
+      dom.removeAttribute('role');
+      dom.removeAttribute('aria-label');
+    } else {
+      dom.setAttribute('role', 'img');
+      dom.setAttribute(
+        'aria-label',
+        `${describe(kind, label)}. Press Enter to edit in Source${
+          kind === 'citation' ? ', Space to open its source' : ''
+        }.`,
+      );
+    }
     dom.title = HINT;
     dom.className = `md-atom-inline md-atom-${kind}`;
     switch (kind) {

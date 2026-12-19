@@ -318,6 +318,8 @@ def test_figures_survive_a_citation_style_that_fails(tmp_path: Path, monkeypatch
     assert placed and md.count("*Figure ") == len(placed) and "](fig:" not in md
     assert any("could not be applied" in line for line in run.lines)
     assert not any("which no source has" in line for line in run.lines)
+
+
 # Lives with the web editor (its tests cannot read outside app/).
 SHARED_FIXTURE = Path(__file__).parents[2] / "app" / "src" / "features" / "editor" / "__fixtures__" / "figure-rendering.json"
 

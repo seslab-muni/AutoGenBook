@@ -560,7 +560,10 @@ export class EditorController {
     const tr = state.tr;
     let at: number;
     const top = $from.depth > 0 ? $from.node(1) : null;
-    if (top && top.type.name === 'paragraph' && top.content.size === 0) {
+    if (state.selection instanceof NodeSelection && $from.depth === 0) {
+      at = state.selection.to; // a selected block (another figure): the new one goes after it
+      tr.insert(at, atom);
+    } else if (top && top.type.name === 'paragraph' && top.content.size === 0) {
       at = $from.before(1);
       tr.replaceWith(at, at + top.nodeSize, atom);
     } else {
