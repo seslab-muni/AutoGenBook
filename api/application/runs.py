@@ -27,6 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from api.application import graph_import
 from api.application.book_spec import (
     SpecRenderer,
+    render_outline,
     StructureBuilder,
     sync_kb_scopes_into_graph,
     LOCKED_SECTIONS_DIRNAME,
@@ -348,6 +349,81 @@ class RunService:
         repository by routers) so it goes through the same layer every
         other run read does."""
         return await self._runs.queue_position(run)
+
+    async def propose(
+        self,
+        project_id: uuid.UUID,
+        *,
+        node_id: uuid.UUID | None = None,
+        hint: str | None = None,
+        instruction: str | None = None,
+        started_by: uuid.UUID | None = None,
+    ) -> Run:
+        """Queue an outline proposal (issue #185): a `plan` run of the engine's
+        `--plan-only` - the whole outline, or with `node_id` that node's
+        sections. It writes nothing back; the client reads the proposal as a
+        draft (`OutlineImportService.proposal`) and applies it like an
+        import. A new proposal replaces the project's unfinished one; while
+        another kind of run is queued or running there is none (409)."""
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise NotFound(f"project {project_id} does not exist")
+        node_key: str | None = None
+        if node_id is not None:
+            flat = assign_positions(await self._outline.list(project_id))
+            node = next((n for n in flat if n.id == node_id), None)
+            if node is None:
+                raise NotFound(f"outline node {node_id} does not exist")
+            node_key = node.cli_key
+        await self._runs.lock_project_for_admission(project_id)
+        lane = await self._runs.list_active_for_project(project_id)
+        if any(run.kind != RunKind.plan for run in lane):
+            raise Conflict(
+                f"project {project_id} has an active run; propose an outline once it finishes"
+            )
+        for earlier in lane:
+            await self.cancel(earlier.id)
+        blocker = queue_admission_blocker(
+            blocked_by_full_run=False,
+            lane_runs=[],
+            cap=self._settings.max_queued_runs_per_project,
+            llm_key_missing=await self._llm_key_missing(started_by),
+        )
+        if blocker is not None:
+            raise _admission_conflict(blocker)
+        run_id = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        run = Run(
+            id=run_id,
+            project_id=project_id,
+            kind=RunKind.plan,
+            status=RunStatus.queued,
+            options=RunOptions(
+                outline="project" if node_key else "generate",
+                output_format="markdown",
+                llm_model=project.llm_model,
+                plan_only=True,
+                plan_node_key=node_key,
+                plan_hint=(hint or "").strip() or None,
+                plan_instruction=(instruction or "").strip() or None,
+            ),
+            base_run_id=None,
+            target_node_id=node_id,
+            target_node_previous_status=None,
+            work_dir=str(Path(self._settings.runs_dir) / str(run_id)),
+            exit_code=None,
+            error=None,
+            cancel_requested=False,
+            locked_by=None,
+            heartbeat_at=None,
+            queued_at=now,
+            started_at=None,
+            finished_at=None,
+            total_tokens=None,
+            total_cost_usd=None,
+            started_by=started_by,
+        )
+        return await self._runs.add(run)
 
     async def cancel(self, run_id: uuid.UUID) -> Run:
         run = await self._get(run_id)
@@ -1165,6 +1241,8 @@ class GenerationService:
                 await self._prepare_regenerate(run)
             elif run.kind == RunKind.export:
                 await self._prepare_export(run)
+            elif run.kind == RunKind.plan:
+                await self._prepare_plan(run, project)
             else:  # pragma: no cover - exhaustive over RunKind
                 raise ValueError(f"unknown run kind: {run.kind!r}")
             # `run.options.llm_model` is only ever unset for a run row persisted before issue
@@ -1289,6 +1367,22 @@ class GenerationService:
         await run_in_threadpool(
             self._write_work_dir_sync, work_dir, txt, structure, locked_sections
         )
+
+    async def _prepare_plan(self, run: Run, project: Project) -> None:
+        """A `plan` run (issue #185): the spec (with the outline as
+        `book_structure.json` for a one-node proposal), the author's draft -
+        else, for a whole-outline proposal, the current outline - as the hint
+        the planner builds on, and the sources."""
+        flat_nodes = await self._outline.list(run.project_id)
+        outline_tree = build_tree(flat_nodes)
+        await self._prepare_work_dir(run, project, outline_tree)
+        hint = run.options.plan_hint
+        if not hint and run.options.plan_node_key is None and outline_tree:
+            hint = render_outline(outline_tree)
+        if hint:
+            path = Path(run.work_dir) / book_command.PLAN_HINT_FILENAME
+            await run_in_threadpool(path.write_text, hint, encoding="utf-8")
+        await self._download_sources(run)
 
     @staticmethod
     def _write_work_dir_sync(

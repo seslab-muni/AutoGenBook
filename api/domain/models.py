@@ -409,6 +409,8 @@ class RunKind(str, enum.Enum):
     full = "full"
     regenerate_section = "regenerate_section"
     export = "export"
+    # Issue #185: an outline proposal (`--plan-only`); writes nothing back.
+    plan = "plan"
 
 
 class RunStatus(str, enum.Enum):
@@ -465,6 +467,13 @@ class RunOptions:
     # kind takes the project's current one, so a re-export after a style change
     # renders in the new style); None = the engine's default for the language.
     citation_style: str | None = None
+    # Issue #185, `plan` runs only: propose one node's sections (its cli key
+    # when the run was queued) instead of a whole outline; the author's draft
+    # or syllabus to build on; the author's instruction for the proposal.
+    plan_only: bool = False
+    plan_node_key: str | None = None
+    plan_hint: str | None = None
+    plan_instruction: str | None = None
 
 
 @dataclass

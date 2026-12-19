@@ -76,6 +76,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--fail-fast-schema", action="store_true")
     p.add_argument("--no-bib-lookup", action="store_true")
     p.add_argument("--citation-style", default="")
+    p.add_argument("--plan-only", action="store_true")
+    p.add_argument("--plan-node", default=None)
+    p.add_argument("--plan-hint", default=None)
+    p.add_argument("--plan-instruction", default=None)
 
     return p.parse_args(argv)
 
@@ -108,6 +112,38 @@ def _default_book_json(input_path: Path) -> dict:
     }
 
 
+def _fake_plan(args: argparse.Namespace, out_dir: Path) -> int:
+    """`--plan-only` (issue #185): a deterministic proposal in `plan.json` -
+    three chapters of two sections, or two sections under `--plan-node` in
+    the structure `-j` gives; the hint's first line names the first chapter."""
+    hint = Path(args.plan_hint).read_text(encoding="utf-8").splitlines() if args.plan_hint else []
+    first = next((line.strip(" -#0123456789.") for line in hint if line.strip()), "Foundations")
+
+    def sections(chapter: str) -> list[dict]:
+        return [{"title": f"{chapter}: part {i}", "summary": "", "n_pages": 1.0, "children": []} for i in (1, 2)]
+
+    if args.plan_node:
+        structure = json.loads((out_dir / args.json_path).read_text(encoding="utf-8"))
+
+        def convert(nodes: list[dict], prefix: str) -> list[dict]:
+            out = []
+            for index, node in enumerate(nodes, start=1):
+                key = f"{prefix}-{index}" if prefix else str(index)
+                children = sections(node["title"]) if key == args.plan_node else convert(node.get("childs") or [], key)
+                out.append({"title": node["title"], "summary": "", "n_pages": node.get("n_pages"), "children": children})
+            return out
+
+        nodes = convert(structure.get("childs") or [], "")
+    else:
+        nodes = [
+            {"title": title, "summary": f"About {title}.", "n_pages": 2.0, "children": sections(title)}
+            for title in (first, "Methods", "Applications")
+        ]
+    (out_dir / "plan.json").write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
+    print("[JSON] Proposal ready", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
@@ -128,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir = Path(args.out_dir).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    if args.plan_only:
+        return _fake_plan(args, out_dir)
     sections_dir = out_dir / "sections"
     sections_dir.mkdir(parents=True, exist_ok=True)
 

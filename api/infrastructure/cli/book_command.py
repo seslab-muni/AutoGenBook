@@ -140,6 +140,8 @@ FORCED_ENV: dict[str, str] = {
 # out of scope for this module) must place inputs at these paths.
 INPUT_FILENAME = "book_input.txt"
 BOOK_STRUCTURE_FILENAME = "book_structure.json"
+# Issue #185: the author's draft a `plan` run builds on, next to the spec.
+PLAN_HINT_FILENAME = "plan_hint.txt"
 OUT_DIRNAME = "out"
 KB_DIRNAME = "kb"
 
@@ -222,6 +224,17 @@ def build_command(
         argv += ["--export-tex"]
     else:
         raise ValueError(f"Unknown RunOptions.output_format: {options.output_format!r}")
+
+    if options.plan_only:
+        # Issue #185: an outline proposal, not a book.
+        argv.append("--plan-only")
+        if options.plan_node_key:
+            argv += ["--plan-node", options.plan_node_key]
+        hint = work_dir / PLAN_HINT_FILENAME
+        if hint.is_file():
+            argv += ["--plan-hint", str(hint)]
+        if options.plan_instruction:
+            argv += ["--plan-instruction", options.plan_instruction]
 
     if options.rebuild_kb:
         argv.append("--rebuild-kb")

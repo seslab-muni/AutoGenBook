@@ -10,7 +10,7 @@ from api.application.reanchor import reanchor_node_cards
 from api.application.revision_apply import content_hash
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from engine.outline import DraftNode, distribute, fit, place_new_node
-from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceScope
+from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, RunKind, SourceScope
 from api.domain.outline import (
     OutlineTree,
     assign_positions,
@@ -218,7 +218,9 @@ class OutlineService:
         match the wrong rows - see issue #74: a probe reproduced generated
         content and titles landing on the wrong node, silently discarding a
         real section. Block the write instead of racing it."""
-        if await self._run_repository.get_active_for_project(project_id) is not None:
+        active = await self._run_repository.list_active_for_project(project_id)
+        # A `plan` run (issue #185) only reads the outline and writes nothing back.
+        if any(run.kind != RunKind.plan for run in active):
             raise Conflict(
                 f"project {project_id} has an active run; the outline's structure "
                 "can't be changed until it finishes or is cancelled"

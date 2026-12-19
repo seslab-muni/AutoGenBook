@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from api.domain.models import MathLevel, NodeStatus, SourceScope
+from api.domain.models import MathLevel, NodeStatus, RunStatus, SourceScope
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 from engine.retrieval.ids import kb_source_of
 
@@ -243,3 +243,26 @@ class OutlineDraft(BaseSchema):
     # `depth_clamped`: levels below `maxOutlineLevels` were folded into their
     # parent's summary; `truncated`: cut at the node limit; `empty`: nothing found.
     warnings: list[Literal["depth_clamped", "truncated", "empty"]]
+
+
+class OutlineProposalRequest(BaseSchema):
+    """Issue #185. Without `nodeId` the whole outline is proposed; with it,
+    that node's sections. `hint`: the author's draft or syllabus to build on
+    (a whole-outline proposal builds on the current outline when there is
+    none); `instruction`: what the author wants of this proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: uuid.UUID | None = None
+    hint: str | None = Field(default=None, max_length=20_000)
+    instruction: str | None = Field(default=None, max_length=500)
+
+
+class OutlineProposal(BaseSchema):
+    """A proposal so far, diffed against the current outline like a parsed
+    import (`OutlineDraftNode`); empty `nodes` until the first chapters land.
+    Poll until `status` is terminal; apply with `PUT /outline` + `If-Match`."""
+
+    status: RunStatus
+    error: str | None = None
+    nodes: list[OutlineDraftNode]

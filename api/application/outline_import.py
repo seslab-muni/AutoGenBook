@@ -22,9 +22,22 @@ from starlette.concurrency import run_in_threadpool
 
 from api.application.files import FileService
 from api.application.outline import OutlineService
-from api.core.errors import PayloadTooLarge, UnsupportedMediaType, ValidationFailed
+from api.core.errors import NotFound, PayloadTooLarge, UnsupportedMediaType, ValidationFailed
 from api.core.settings import Settings
+from api.domain.models import Run, RunKind, RunStatus
+from api.infrastructure.cli.book_command import OUT_DIRNAME
 from engine.outline import SUPPORTED_EXTS, DraftNode, ExistingNode, MergedNode, ParseResult, merge, parse_text
+
+
+@dataclass
+class OutlineProposal:
+    """A `plan` run's proposal so far: chapters appear first, each chapter's
+    sections as they are planned; `nodes` is empty until the first lands."""
+
+    status: RunStatus
+    error: str | None
+    nodes: list[MergedNode]
+    version: int
 
 
 @dataclass
@@ -58,6 +71,25 @@ class OutlineImportService:
         return OutlineDraft(
             nodes=await self.diff(project_id, result), warnings=list(result.warnings), version=version
         )
+
+    async def proposal(self, project_id: uuid.UUID, run: Run) -> OutlineProposal:
+        """`run`'s proposal (its `out/plan.json`, rewritten by the engine as it
+        plans) diffed against the current outline, like an import."""
+        if run.project_id != project_id or run.kind != RunKind.plan:
+            raise NotFound(f"run {run.id} is not an outline proposal of project {project_id}")
+        path = Path(run.work_dir) / OUT_DIRNAME / "plan.json"
+
+        def read() -> list[DraftNode]:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+            return [DraftNode.from_json(node) for node in data.get("nodes") or [] if isinstance(node, dict)]
+
+        drafted = await run_in_threadpool(read)
+        version = (await self._outline.project(project_id)).outline_version
+        nodes = await self.diff(project_id, ParseResult(nodes=drafted)) if drafted else []
+        return OutlineProposal(status=run.status, error=run.error, nodes=nodes, version=version)
 
     async def diff(self, project_id: uuid.UUID, result: ParseResult) -> list[MergedNode]:
         """`result`'s nodes merged over the current outline."""
