@@ -129,7 +129,7 @@ def prepare_work_dir(template: Path, dest: Path) -> dict[str, Any]:
     if (template / "book_structure.json").exists():
         (dest / "out").mkdir(exist_ok=True)
         shutil.copy2(template / "book_structure.json", dest / "out" / "book_structure.json")
-        bench.setdefault("outline", "project")
+        bench["outline"] = "project"  # a shipped structure pins the outline, whatever bench.json says
     return bench
 
 
