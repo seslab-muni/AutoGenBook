@@ -57,6 +57,7 @@ _FIGURE_RES = (
     PLACEMENT_RE,
     FIGURE_REFERENCE_RE,
     re.compile(r"!\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]\([^)\n]*\)(?:\{[^}\n]*\})?"),
+    re.compile(r"\[fig:[^\]\s]+\]"),  # a malformed reference (glued, odd id) is still not prose
 )
 _LINK_RES = (
     re.compile(r"\[[^\]\n]+\]\([^)\n]+\)"),  # inline link

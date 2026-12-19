@@ -91,6 +91,7 @@ PROTECTED_CASES = [
     "![Diagram \"a - b\"](fig:fig_1)",
     "![Schéma [kb_os_ab12cd34_page_3] \"a - b\" 1-2](fig:os_sched_2)",
     "[fig:fig_2]",
+    "viz[fig:a-b]",
     "[the \"link\" - text](https://example.org/a-b)",
     "https://example.org/x--y/z",
     "<!-- \"note\" - k kořenům -->",
