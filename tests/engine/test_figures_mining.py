@@ -239,6 +239,37 @@ def test_cli_memory_limit(kb: Path, tmp_path: Path, megabytes: int, ok: bool) ->
     assert (proc.returncode == 0) is ok, proc.stderr[-2000:]
 
 
+def test_cli_caps_the_blas_pool_before_numpy_loads(kb: Path, tmp_path: Path) -> None:
+    """On a 128-CPU node the worker's 2-CPU miner died at once: with no thread
+    variable in the environment `engine_env` builds, OpenBLAS sized its pool by
+    the node's CPUs and could not allocate it under `--max-memory-mb 2048`.
+    This mines a PDF (its layout step loads numpy) through the `-m` entry point,
+    under the limit, in such an environment, then asks OpenBLAS how many threads
+    it runs. A small machine cannot reproduce the allocation failure itself, but
+    the pool is as large as its CPU count unless the entry point capped it first
+    (on a one-CPU machine this proves nothing)."""
+    probe = (
+        "import json, os, runpy, sys\n"
+        "sys.argv[0] = 'engine.figures'\n"
+        "try:\n"
+        "    runpy.run_module('engine.figures', run_name='__main__', alter_sys=True)\n"
+        "except SystemExit as stop:\n"
+        "    code = stop.code\n"
+        "from threadpoolctl import threadpool_info\n"
+        "blas = [pool['num_threads'] for pool in threadpool_info() if pool['user_api'] == 'blas']\n"
+        "print(json.dumps({'code': code, 'blas': blas, 'omp': os.environ.get('OMP_NUM_THREADS')}))\n"
+    )
+    env = {name: value for name, value in os.environ.items() if not name.endswith("_NUM_THREADS")}
+    proc = subprocess.run(
+        [sys.executable, "-c", probe, str(kb / "report.pdf"), "--out", str(tmp_path), "--root", str(kb), "--max-memory-mb", "2048"],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=120, env={**env, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    *mined, probed = proc.stdout.strip().splitlines()
+    assert json.loads(mined[-1])["kept"] == 2
+    assert json.loads(probed) == {"code": 0, "blas": [1], "omp": "1"}
+
+
 def test_large_pdf_stays_within_bounded_memory(kb: Path, tmp_path: Path) -> None:
     """A 60-page document with a figure on every page is mined page by page
     (issue #178): peak memory must stay flat, whatever the page count."""

@@ -1,5 +1,7 @@
-from engine.cli import main  # CLI_ENTRYPOINT shim for the rewritten engine (epic #158)
-from engine.process import hide_environment
+from engine.process import start_engine_process
 
-hide_environment()
+start_engine_process()  # before `engine.cli` (and anything it imports) can load numpy
+
+from engine.cli import main  # noqa: E402  CLI_ENTRYPOINT shim for the rewritten engine (epic #158)
+
 raise SystemExit(main())

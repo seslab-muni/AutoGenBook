@@ -1,6 +1,7 @@
-from engine.cli import main
-from engine.process import hide_environment
+from engine.process import start_engine_process
 
-hide_environment()
+start_engine_process()  # before `engine.cli` (and anything it imports) can load numpy
+
+from engine.cli import main  # noqa: E402
 
 raise SystemExit(main())

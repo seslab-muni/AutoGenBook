@@ -186,7 +186,7 @@ def threading_is_main() -> bool:
 
 
 if __name__ == "__main__":  # pragma: no cover
-    from engine.process import hide_environment
+    from engine.process import start_engine_process
 
-    hide_environment()
+    start_engine_process()
     raise SystemExit(main())
