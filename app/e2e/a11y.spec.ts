@@ -53,25 +53,29 @@ test.describe('accessibility', () => {
     const projectTitle = `E2E A11y ${Date.now()}`;
     await page.getByRole('button', { name: 'New Project', exact: true }).click();
     await page.getByLabel('Title', { exact: true }).fill(projectTitle);
-    await page.getByLabel('Subtitle').fill('Accessibility fixture');
     await page.getByLabel('Topic').fill('Verifying dialog accessibility.');
-    await page.getByLabel('Authors').fill('E2E Suite');
     await page.getByRole('button', { name: 'Create project' }).click();
     await expect(page).toHaveURL(/\/p\/[^/]+$/);
     // The New Project dialog (mounted once at the root layout, so it survives this navigation)
     // plays a ~200ms close animation after `closeModal()` - scanning before it fully unmounts
     // would flag its fading-out content's transient near-zero contrast as a false positive.
     await expect(page.getByRole('dialog')).toBeHidden();
-    await expectNoSeriousViolations(page, 'studio');
+    await expectNoSeriousViolations(page, 'studio with the outline composer');
+
+    // The draft an import would make (issue #185), then the outline tree it becomes.
+    await page
+      .getByRole('textbox', { name: 'Outline' })
+      .fill('1. Accessibility\n  1.1 Keyboard\n2. Contrast');
+    await expect(
+      page.getByRole('list', { name: 'Draft outline' }).getByText('Keyboard'),
+    ).toBeVisible();
+    await expectNoSeriousViolations(page, 'studio with an outline draft');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
 
     // A selected section, so axe also sees the editor header, the margin and its empty state (the
     // margin is where comments, review issues and the copilot's suggestions live).
-    await page.getByRole('button', { name: 'Add chapter' }).click();
-    const titleField = page.getByRole('textbox', { name: /^Rename "Untitled chapter"/ }).last();
-    await titleField.dblclick();
-    const input = page.getByRole('textbox', { name: /^Rename "Untitled chapter"/ }).last();
-    await input.fill('Chapter 1: Accessibility');
-    await input.press('Enter');
+    await page.getByRole('treeitem', { name: 'Keyboard' }).click();
     await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
     await expectNoSeriousViolations(page, 'studio with a section and its margin');
     // ...and the prompt window, the one new surface that opens from the header.
