@@ -8,6 +8,7 @@ import {
   sources as sourcesQueries,
   useAddSourceMutation,
   useRemoveSourceMutation,
+  useSourceJobsPolling,
 } from '@/api/queries/sources';
 import { ApiError } from '@/api/client';
 import type { Source, SourceType } from '@/api/types';
@@ -196,7 +197,12 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const [detachingSource, setDetachingSource] = useState<Source | null>(null);
   const [bulkDetachOpen, setBulkDetachOpen] = useState(false);
 
-  const { data, isPending } = useQuery({ ...sourcesQueries.list(projectId), enabled: open });
+  const pollJobs = useSourceJobsPolling();
+  const { data, isPending } = useQuery({
+    ...sourcesQueries.list(projectId),
+    enabled: open,
+    refetchInterval: pollJobs,
+  });
   const citationCounts = useSourceCitationCounts(projectId);
   // No params: shares the route loader's `outline.flat` cache entry.
   const { data: outlineData } = useQuery({ ...outlineQueries.flat(projectId), enabled: open });

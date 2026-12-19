@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { apiClient, unwrap } from '@/api/client';
@@ -11,16 +11,45 @@ import { projectKeys } from './keys';
  * request-rate limit (issue #106). Debouncing collapses a whole upload batch into one refetch. */
 const INVALIDATE_DEBOUNCE_MS = 500;
 
-/** How often the source list refetches while an upload-time job (a record lookup, ...) is queued
- * or running on any of its sources; it stops once none is. */
+/** How often the open Sources table refetches its list while an upload-time job (a record lookup,
+ * ...) is queued or running on any of its sources. */
 export const SOURCE_JOBS_POLL_MS = 2_000;
+/** The longest wait between two refetches: the wait grows with how long the jobs have not moved. */
+export const SOURCE_JOBS_POLL_MAX_MS = 30_000;
+/** Polling stops when no active job has changed (status or `updatedAt`) for this long: a job stuck
+ * in the queue is not worth a request every 30 s; the next refetch for any other reason (a
+ * mutation, window focus) starts it again. */
+export const SOURCE_JOBS_STALL_MS = 5 * 60_000;
 
-function anyActiveJob(page: Page<Source> | undefined): boolean {
-  return (
-    page?.items.some((source) =>
-      source.jobs.some((job) => job.status === 'queued' || job.status === 'running'),
-    ) ?? false
-  );
+/** The active jobs' ids, states and last updates: changes whenever any of them moves on. */
+function activeJobsSignature(page: Page<Source> | undefined): string {
+  return (page?.items ?? [])
+    .flatMap((source) => source.jobs)
+    .filter((job) => job.status === 'queued' || job.status === 'running')
+    .map((job) => `${job.id}:${job.status}:${job.updatedAt}`)
+    .sort()
+    .join('|');
+}
+
+/**
+ * The `refetchInterval` for the one view that watches a source list's jobs (the Sources table):
+ * every `SOURCE_JOBS_POLL_MS` while a job moves, backing off towards `SOURCE_JOBS_POLL_MAX_MS` the
+ * longer none does, and stopping after `SOURCE_JOBS_STALL_MS` without a change. It is not part of
+ * `sources.list`, so the list's other readers (the editor, the outline's scope picker) never poll.
+ */
+export function useSourceJobsPolling(): (query: { state: { data: Page<Source> | undefined } }) =>
+  | number
+  | false {
+  const seen = useRef<{ signature: string; since: number }>({ signature: '', since: 0 });
+  return useCallback((query) => {
+    const signature = activeJobsSignature(query.state.data);
+    const now = Date.now();
+    if (signature !== seen.current.signature) seen.current = { signature, since: now };
+    if (!signature) return false;
+    const stalled = now - seen.current.since;
+    if (stalled >= SOURCE_JOBS_STALL_MS) return false;
+    return Math.min(SOURCE_JOBS_POLL_MAX_MS, Math.max(SOURCE_JOBS_POLL_MS, stalled / 2));
+  }, []);
 }
 
 export const sources = {
@@ -33,7 +62,6 @@ export const sources = {
             params: { path: { project_id: projectId }, query: params },
           }),
         ),
-      refetchInterval: (query) => (anyActiveJob(query.state.data) ? SOURCE_JOBS_POLL_MS : false),
     }),
 
   detail: (projectId: string, sourceId: string) =>

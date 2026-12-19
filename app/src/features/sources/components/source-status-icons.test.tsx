@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { Source, SourceJob } from '@/api/types';
@@ -52,7 +53,7 @@ describe('source state icons', () => {
     ],
     [
       { ...BASE, bibStatus: 'missing', jobs: [job('bibliography', 'failed', 'timeout')] },
-      'Record lookup failed',
+      'Record lookup failed: timeout',
     ],
     // A failed re-lookup leaves an existing record standing.
     [
@@ -62,6 +63,14 @@ describe('source state icons', () => {
   ] as const)('names the record state of %j', (source, name) => {
     renderIcons({ ...source, jobs: [...source.jobs] });
     expect(screen.getByRole('img', { name })).toBeInTheDocument();
+  });
+
+  it('opens the index tooltip from the keyboard', async () => {
+    const user = userEvent.setup();
+    renderIcons({ ...BASE, jobs: [] });
+    await user.tab();
+    expect(screen.getByRole('img', { name: 'Indexed · 48 chunks' }).parentElement).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Indexed · 48 chunks');
   });
 
   it('does not count a record lookup as index processing', () => {

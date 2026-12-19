@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Building2, Check, Plus, RotateCw, Sparkles, UserRound, X } from 'lucide-react';
 
 import { ApiError } from '@/api/client';
@@ -28,7 +29,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { RecordStatusIcon } from '@/features/sources/components/source-status-icons';
+import { RecordStatusTooltipIcon } from '@/features/sources/components/source-status-icons';
 import {
   detectIdentifier,
   IDENTIFIER_LABELS,
@@ -40,18 +41,23 @@ import {
   defaultType,
   draftFromRecord,
   emptyName,
+  errorsFromValidation,
   fieldLabel,
+  firstInvalidField,
+  MAX_CSL_NAMES,
   recordFromDraft,
   sameRecord,
   showsAccessed,
+  toggleOrganisation,
   validateDraft,
   visibleFields,
   type DraftErrors,
+  type DraftField,
   type NameDraft,
   type RecordDraft,
   type RecordField,
 } from '@/features/sources/lib/record-draft';
-import { recordLabel, recordState } from '@/features/sources/lib/source-status';
+import { recordState } from '@/features/sources/lib/source-status';
 import { cn } from '@/lib/utils';
 
 const LABEL = 'text-xs font-semibold text-foreground';
@@ -74,6 +80,19 @@ function confirmError(error: unknown): string {
   return error instanceof ApiError
     ? (error.problem?.title ?? 'Could not confirm')
     : 'Could not confirm';
+}
+
+function saveError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const detail = error.problem?.detail;
+    return typeof detail === 'string' && detail ? detail : (error.problem?.title ?? 'Could not save');
+  }
+  return 'Could not save';
+}
+
+/** The element a field's error sends focus to. */
+function fieldId(field: DraftField): string {
+  return field === 'authors' ? 'record-author-0' : `record-${field}`;
 }
 
 function IconAction({
@@ -108,6 +127,7 @@ function QuickFill({ projectId, sourceId, onFilled }: QuickFillProps) {
   const actionLabel = detected ? `Fill from ${IDENTIFIER_LABELS[detected.kind]}` : 'Fill';
 
   function run() {
+    if (lookup.isPending) return;
     if (!detected) {
       if (text.trim()) setError('Not a DOI, ISBN, arXiv ID or BibTeX entry');
       return;
@@ -184,16 +204,15 @@ function AuthorRow({ name, index, onChange, onRemove }: AuthorRowProps) {
   return (
     <div className="flex items-center gap-1.5">
       <IconAction
-        label={
-          name.organisation ? `Author ${position}: organisation` : `Author ${position}: person`
-        }
+        label={`Author ${position}: organisation`}
         aria-pressed={name.organisation}
-        onClick={() => onChange({ ...name, organisation: !name.organisation })}
+        onClick={() => onChange(toggleOrganisation(name))}
       >
         {name.organisation ? <Building2 /> : <UserRound />}
       </IconAction>
       {name.organisation ? (
         <Input
+          id={`record-author-${index}`}
           value={name.literal}
           onChange={(event) => onChange({ ...name, literal: event.target.value })}
           placeholder="Organisation"
@@ -203,6 +222,7 @@ function AuthorRow({ name, index, onChange, onRemove }: AuthorRowProps) {
       ) : (
         <>
           <Input
+            id={`record-author-${index}`}
             value={name.family}
             onChange={(event) => onChange({ ...name, family: event.target.value })}
             placeholder="Family name"
@@ -288,6 +308,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
   const [draft, setDraft] = useState<RecordDraft>(initial);
   const [filled, setFilled] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
   const [shownRecord, setShownRecord] = useState(source.bibRecord);
 
   const update = useUpdateSourceMutation(projectId, source.id);
@@ -328,16 +349,35 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
     }));
   }
 
+  /** Shows `found` and moves focus to the first invalid field, whose error it then announces. */
+  function showErrors(found: DraftErrors): boolean {
+    flushSync(() => setErrors(found));
+    const first = firstInvalidField(found);
+    if (first) document.getElementById(fieldId(first))?.focus();
+    return first !== undefined;
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (canConfirm) {
       confirm.mutate(confirmedAt, { onSuccess: onClose });
       return;
     }
-    const found = validateDraft(draft);
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    update.mutate({ bibRecord: recordFromDraft(draft) }, { onSuccess: onClose });
+    setSaveFailure(null);
+    if (showErrors(validateDraft(draft))) return;
+    update.mutate(
+      { bibRecord: recordFromDraft(draft) },
+      {
+        onSuccess: onClose,
+        onError: (failure) => {
+          const found =
+            failure instanceof ApiError && failure.status === 422
+              ? errorsFromValidation(failure.problem?.detail)
+              : null;
+          if (!found || !showErrors(found)) setSaveFailure(saveError(failure));
+        },
+      },
+    );
   }
 
   const fields = visibleFields(draft);
@@ -347,14 +387,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
       <DialogContent className="custom-scrollbar max-h-[calc(100vh-4rem)] overflow-y-auto sm:max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="flex min-w-0 items-center gap-2 pr-6 text-base">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <RecordStatusIcon source={source} />
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{recordLabel(source)}</TooltipContent>
-            </Tooltip>
+            <RecordStatusTooltipIcon source={source} />
             <span className="min-w-0 truncate" title={source.name}>
               {source.name}
             </span>
@@ -409,11 +442,15 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
             error={errors.title}
           />
 
-          <fieldset className="space-y-1.5">
+          <fieldset
+            className="space-y-1.5"
+            aria-describedby={errors.authors ? 'record-authors-error' : undefined}
+          >
             <div className="flex items-center justify-between">
               <legend className={LABEL}>Authors</legend>
               <IconAction
                 label="Add author"
+                disabled={draft.authors.length >= MAX_CSL_NAMES}
                 onClick={() => patch({ authors: [...draft.authors, emptyName()] })}
               >
                 <Plus />
@@ -428,6 +465,11 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
                 onRemove={() => patch({ authors: draft.authors.filter((_, i) => i !== index) })}
               />
             ))}
+            {errors.authors ? (
+              <p id="record-authors-error" className="text-[11px] text-destructive-text">
+                {errors.authors}
+              </p>
+            ) : null}
           </fieldset>
 
           {FIELD_ROWS.map((row) => {
@@ -442,6 +484,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
                     label={fieldLabel(field, draft.type)}
                     value={draft.fields[field]}
                     onChange={(value) => setField(field, value)}
+                    error={errors[field]}
                     {...(field === 'URL' ? { type: 'url' } : {})}
                   />
                 ))}
@@ -461,9 +504,9 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
           ) : null}
         </form>
 
-        {confirm.isError ? (
+        {confirm.isError || saveFailure ? (
           <p role="alert" className="text-xs text-destructive-text">
-            {confirmError(confirm.error)}
+            {confirm.isError ? confirmError(confirm.error) : saveFailure}
           </p>
         ) : null}
 
