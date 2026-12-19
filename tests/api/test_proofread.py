@@ -9,7 +9,7 @@ from httpx import AsyncClient
 from api.application.revisions import RevisionRunner
 from fake_llm import FakeLLM
 
-PROJECT = {"title": "Kniha", "subtitle": "S", "authors": ["Ada"], "topic": "plánování"}
+PROJECT = {"title": "Kniha", "subtitle": "S", "authors": ["Ada"], "topic": "plánování", "language": "cs"}
 BODY = 'Plánovač jde k kořenům a "citace" o teh procesech, které čekají ve frontě dlouho.\n\nDruhý odstavec je bez chyby a zůstává.\n'
 
 
