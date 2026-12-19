@@ -7,10 +7,10 @@
   chosen level is cached so later calls pay nothing. A reply that does not
   validate gets exactly one repair call.
 - Retries on transient errors only, with jittered exponential backoff that
-  honours `Retry-After` (or the reset time of a LiteLLM-style 429 body): a
-  throttled or unavailable endpoint (429/502/503/504/52x) for a wall-clock
-  budget, other transient errors (timeouts, connection errors, 408/409/425/
-  500) a bounded number of times (`engine/llm/retry.py`).
+  honours `Retry-After` (or the reset time of a LiteLLM-style 429 body): every
+  transient error (timeouts, connection errors, 408/409/425/429/5xx) a
+  bounded number of times, a throttled or unavailable endpoint (429/502/503)
+  beyond that for a wall-clock budget (`engine/llm/retry.py`).
 - Adaptive concurrency (`AdaptiveLimiter`): 429/503 halve the in-flight limit,
   and a level the endpoint keeps refusing becomes the ceiling.
 - Streaming (`complete_text(stream=True, on_delta=...)`).
@@ -224,7 +224,12 @@ class LLMClient:
                 if not is_transient(exc):
                     raise
                 failures += 1
-                delay = backoff_seconds(failures - 1, retry_after=retry_after_seconds(exc))
+                # The server's hint is a lower bound: a gateway that keeps answering
+                # `Retry-After: 0` for the whole budget is not hammered.
+                delay = backoff_seconds(failures - 1)
+                hint = retry_after_seconds(exc)
+                if hint is not None:
+                    delay = max(delay, backoff_seconds(0, retry_after=hint))
                 what = status or type(exc).__name__
                 unavailable = is_unavailable(exc)
                 if unavailable and unavailable_since is None:

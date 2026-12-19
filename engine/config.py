@@ -105,7 +105,7 @@ class LLMSettings:
     timeout_s: float = 300.0
     max_retries: int = 3
     # How long one request keeps retrying while the endpoint throttles or is
-    # unavailable (429/502/503/504/52x), however many attempts that takes.
+    # unavailable (429/502/503), however many attempts that takes.
     retry_budget_s: float = 600.0
     http_referer: str | None = None
     x_title: str | None = None

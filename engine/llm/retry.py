@@ -2,14 +2,14 @@
 
 Two kinds of transient failure are retried differently (`LLMClient._call`):
 
-- *Unavailable* (`UNAVAILABLE_STATUS`: 429, 503 and the gateway errors) answers
-  fast and says "not now": the request is retried with backoff for a
-  wall-clock budget (`LLMSettings.retry_budget_s`), however many attempts
-  that takes. A shared endpoint with unpublished limits can stay saturated
-  for minutes while other clients hold its slots.
-- Everything else transient (timeouts, connection errors, 408/409/425/500)
-  is retried a bounded number of times (`LLMSettings.max_retries`): a request
-  that timed out once is expensive to repeat.
+Every transient error is retried `LLMSettings.max_retries` times. An
+*unavailable* endpoint (`UNAVAILABLE_STATUS`: 429, 502, 503 - answered fast,
+"not now") is retried beyond that with backoff for a wall-clock budget
+(`LLMSettings.retry_budget_s`), however many attempts that takes: a shared
+endpoint with unpublished limits can stay saturated for minutes while other
+clients hold its slots. Timeouts and gateway timeouts (504, 52x) keep the
+count only: they arrive after the upstream has worked on the request, which
+a retry repeats.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ TRANSIENT_STATUS = {408, 409, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 
 # The endpoint is saturated: these lower the adaptive concurrency limit.
 THROTTLE_STATUS = {429, 503}
 # Retried for the time budget rather than a count.
-UNAVAILABLE_STATUS = THROTTLE_STATUS | {502, 504, 520, 521, 522, 523, 524, 529}
+UNAVAILABLE_STATUS = THROTTLE_STATUS | {502}
 MAX_RETRY_AFTER_S = 120.0
 
 # LiteLLM-style 429 bodies (the e-INFRA gateway): "Limit type: max_parallel_requests.
@@ -60,7 +60,7 @@ def is_transient(exc: BaseException) -> bool:
 
 
 def is_unavailable(exc: BaseException) -> bool:
-    """Throttled or a gateway error: retried for the time budget."""
+    """Throttled or a bad gateway: retried for the time budget."""
     return status_of(exc) in UNAVAILABLE_STATUS
 
 
@@ -127,12 +127,10 @@ def gateway_parallel_limit(exc: BaseException) -> int | None:
 
 
 def backoff_seconds(attempt: int, *, base: float = 1.0, cap: float = 60.0, retry_after: float | None = None, rng: random.Random | None = None) -> float:
-    """Exponential backoff with equal jitter. `Retry-After` is a lower bound
-    (plus up to 10 % jitter so simultaneous waiters do not return together):
-    a gateway that keeps answering `Retry-After: 0` is not hammered."""
+    """Exponential backoff with equal jitter; `Retry-After` wins when given
+    (plus up to 10 % jitter so simultaneous waiters do not return together)."""
     rng = rng or random
-    delay = min(cap, base * (2 ** attempt))
-    delay = delay / 2 + rng.random() * delay / 2
     if retry_after is not None:
-        delay = max(delay, retry_after * (1.0 + 0.1 * rng.random()))
-    return delay
+        return retry_after * (1.0 + 0.1 * rng.random())
+    delay = min(cap, base * (2 ** min(attempt, 30)))
+    return delay / 2 + rng.random() * delay / 2

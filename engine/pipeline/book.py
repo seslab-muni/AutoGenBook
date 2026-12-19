@@ -39,6 +39,7 @@ from engine.assemble.markdown import read_section, section_path, strip_writing_i
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
+from engine.llm.retry import status_of
 from engine.pipeline.assembly import assemble_outputs
 from engine.pipeline.context import RunContext
 from engine.pipeline.passes import LeafText, run_pass
@@ -340,10 +341,13 @@ class BookRun:
             if ":" in task_id and not isinstance(exc, asyncio.CancelledError):
                 reasons.setdefault(task_id.split(":", 1)[1], exc)
         if reasons:
+            # Each section's cause in short, then the first cause in full: the API reads the
+            # endpoint's own message out of it (`api/application/run_errors.py`), which a cut
+            # inside the reply body would garble.
             keys = sorted(reasons)
-            detail = "; ".join(f"{key}: {str(reasons[key])[:200]}" for key in keys[:5])
-            more = f"; and {len(keys) - 5} more" if len(keys) > 5 else ""
-            head = f"{len(keys)} section(s) have no text ({detail}{more})"
+            detail = "; ".join(f"{key}: {_brief(reasons[key])}" for key in keys[:10])
+            more = f"; and {len(keys) - 10} more" if len(keys) > 10 else ""
+            head = f"{len(keys)} section(s) have no text ({detail}{more}): {reasons[keys[0]]}"
         else:
             head = f"{len(result.failed)} task(s) failed"
             if first is not None:
@@ -1144,12 +1148,15 @@ class BookRun:
             if patch.node_key in patchable and patch.node_key not in seen and len(patches) < max_patches:
                 patches.append(patch)
                 seen.add(patch.node_key)
-        # A patch raises only when the run must stop (cancellation, --fail-fast-schema).
         applied = await asyncio.gather(*(self._apply_patch(p.node_key, p.instructions, findings) for p in patches), return_exceptions=True)
-        for outcome in applied:
+        for patch, outcome in zip(patches, applied):
             if isinstance(outcome, BaseException):
-                raise outcome
-        self.patched.extend(p.node_key for p, ok in zip(patches, applied) if ok)
+                if isinstance(outcome, asyncio.CancelledError) or self._fails_fast(outcome):
+                    raise outcome
+                # Outside the pass itself (reading or writing the section file).
+                self.sink.emit("generate", f"Consistency patch for {patch.node_key} failed: {str(outcome)[:200]}", level="warning", node_key=patch.node_key)
+            elif outcome:
+                self.patched.append(patch.node_key)
         # Every finding reaches the UI through the affected sections' review files
         # (only sections written in this run: the others are not re-imported).
         for key in (self.plan.generated if self.plan else []):
@@ -1224,6 +1231,16 @@ class BookRun:
             if ref.rid:
                 data.setdefault("rids", {})[ref.rid] = entry
         atomic_write_json(self.paths.kb_sources, data)
+
+
+def _brief(exc: BaseException) -> str:
+    """A short cause: the HTTP status of an endpoint error, else the error's
+    first line (cut)."""
+    status = status_of(exc)
+    if status is not None:
+        return f"HTTP {status}"
+    text = (str(exc).splitlines() or [type(exc).__name__])[0]
+    return _short(text, 120) or type(exc).__name__
 
 
 def _clear_dir(path: Path) -> None:

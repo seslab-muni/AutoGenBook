@@ -255,7 +255,7 @@ gone.
   OpenRouter; otherwise cost is reported as unknown (null), never as a made-up number.
 - Retries: transient errors only, exponential backoff with jitter; `Retry-After` (or the
   `Limit resets at` of a LiteLLM-style 429 body) is a lower bound. Every transient error is
-  retried `OPENROUTER_MAX_RETRIES` times; a throttled or unavailable endpoint (429/502/503/504/52x)
+  retried `OPENROUTER_MAX_RETRIES` times; a throttled or unavailable endpoint (429/502/503)
   beyond that for `AUTOGENBOOK_LLM_RETRY_BUDGET_S` seconds per request (default 600; copilot
   revisions at most 30). Rerank requests get the count only (the fused order is their fallback).
   Per-request timeout is configurable and defaults to 300 s as today.

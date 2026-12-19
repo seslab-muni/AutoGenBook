@@ -15,7 +15,7 @@ import pytest
 from engine.assemble.markdown import read_section
 from engine.pipeline.passes import LeafText, run_pass
 from fake_llm import Fault, FakeLLM
-from helpers import api_run, engine_env, make_work_dir
+from helpers import engine_env, make_work_dir
 from responders import node_key_of
 
 
@@ -58,12 +58,12 @@ def _short_draft(call) -> dict:  # noqa: ANN001 - FakeCall
 STRICT = {"AUTOGENBOOK_LLM_RETRY_BUDGET_S": "0", "OPENROUTER_MAX_RETRIES": "0"}
 
 
-def _run(tmp_path: Path, fake: FakeLLM, name: str = "work"):  # noqa: ANN202
-    work = make_work_dir(tmp_path, name=name)
+def _run(tmp_path: Path, fake: FakeLLM, retries: dict[str, str] = STRICT):  # noqa: ANN202
     from helpers import api_argv, run_cli
 
+    work = make_work_dir(tmp_path)
     argv, env = api_argv(work, outline="generate")
-    return run_cli(argv[2:], fake=fake, env={**env, **engine_env(work.parent, **STRICT)})
+    return run_cli(argv[2:], fake=fake, env={**env, **engine_env(work.parent, **retries)})
 
 
 @pytest.mark.parametrize("fault", sorted(FAULTS))
@@ -95,10 +95,9 @@ def test_a_failed_draft_fails_the_run_naming_the_section_and_the_reason(tmp_path
 
 
 def test_a_throttled_revise_within_the_budget_still_revises(tmp_path: Path) -> None:
-    """More 429s than OPENROUTER_MAX_RETRIES: retried for the time budget."""
-    fake = FakeLLM(faults=[Fault(status=429, match=PASSES["revise"], times=3, retry_after=0)])
-    work = make_work_dir(tmp_path)
-    run = api_run(work, fake, outline="generate")
+    """With no retries left (OPENROUTER_MAX_RETRIES=0) a 429 is retried for the time budget."""
+    fake = FakeLLM(faults=[Fault(status=429, match=PASSES["revise"], times=2, retry_after=0)])
+    run = _run(tmp_path, fake, {"OPENROUTER_MAX_RETRIES": "0", "AUTOGENBOOK_LLM_RETRY_BUDGET_S": "60"})
     assert run.exit_code == 0, run.text
     assert run.run_meta()["stats"]["passes_skipped"] == {}
     revised = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if c.status == 200 and not _is_patch(c)}
@@ -120,6 +119,18 @@ def test_random_late_pass_failures_never_empty_a_section(tmp_path: Path, seed: i
 
 
 # ------------------------------------------------------------ unit level
+def test_work_files_of_the_previous_engine_version_still_load() -> None:
+    """Resume after an upgrade: stage files without `skipped` (and a draft without `rounds`/`review`)."""
+    old_draft = {"body": "b", "summary": "s", "key_terms": ["t"], "context": "c"}
+    old_review = {**old_draft, "review": {"ok_to_keep": True, "issues": []}}
+    old_revise = {**old_review, "rounds": 2}
+    assert LeafText.from_work(old_draft) == LeafText("b", "s", ["t"], "c")
+    assert LeafText.from_work(old_review).review == {"ok_to_keep": True, "issues": []}
+    text = LeafText.from_work(old_revise)
+    assert (text.rounds, text.skipped) == (2, [])
+    assert LeafText.from_work(text.to_work()) == text
+
+
 def test_offer_refuses_an_empty_replacement() -> None:
     text = LeafText("draft", summary="s")
     assert not text.offer("  \n", "new summary")

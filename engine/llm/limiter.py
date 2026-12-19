@@ -7,19 +7,20 @@ A request holds a slot while it is in flight. AIMD with a learned ceiling:
   run of `recover_after` successful requests raises the limit by one, up to
   the *ceiling*. Workers therefore slow down together instead of all
   sleeping and retrying at once.
-- The ceiling starts at the configured maximum and is lowered to N-1 when
-  level N proves too much for the endpoint: a throttle within
-  `probe_window_s` of climbing to N, or a second throttle at N. A 429 that
-  names the gateway's own parallel limit (`Current limit: N`) caps the
-  ceiling at N-1 for good: the gateway counts a request as in flight a little
+- The ceiling starts at the configured maximum and is lowered by one when the
+  limit is at the ceiling and that level proves too much for the endpoint: a
+  throttle within `probe_window_s` of climbing to it, or a second throttle
+  there. Throttles below the ceiling (a straggler answered after the cut, a
+  burst from other clients) only halve the limit. A 429 that names the
+  gateway's own parallel limit (`Current limit: N`) caps the ceiling and the
+  limit at N-1 for good: the gateway counts a request as in flight a little
   longer than the client does, so running exactly at its limit leaves no
   headroom.
 - After `probe_after_s` without a throttle the ceiling is raised by one (never
   above the gateway's own cap), so a burst of load from other clients of a
   shared endpoint does not pin the run at a low level for hours. A probe that
   fails doubles the quiet time needed for the next one (up to
-  `probe_max_s`), so a ceiling that is really the endpoint's limit is
-  re-tested ever more rarely instead of oscillating.
+  `probe_max_s`); one that holds for `probe_window_s` at its level resets it.
 """
 
 from __future__ import annotations
@@ -54,7 +55,9 @@ class AdaptiveLimiter:
         self.recover_after = recover_after
         self.probe_window_s = probe_window_s
         self.probe_max_s = probe_max_s
+        self.probe_after_s = probe_after_s
         self._probe_after_s = probe_after_s
+        self._probe_level: int | None = None  # a probed ceiling not yet proven
         self._clock = clock
         now = clock()
         self._cooldown_until = 0.0
@@ -63,7 +66,6 @@ class AdaptiveLimiter:
         self._raised_at = -1e9  # when the limit last climbed, and to which level
         self._raised_to = 0
         self._ceiling_changed = now
-        self._ceiling_lowered = False
         self._level_throttles: dict[int, int] = {}
         self._successes = 0
         self._cond: asyncio.Condition | None = None
@@ -106,17 +108,20 @@ class AdaptiveLimiter:
         value = max(1, value)
         if value >= self.ceiling:
             return
-        if self._ceiling_lowered:  # the endpoint keeps refusing this level: probe it less often
+        if self._probe_level is not None and self.ceiling >= self._probe_level:
+            # The probe failed: the endpoint still refuses that level, test it less often.
             self._probe_after_s = min(self.probe_max_s, self._probe_after_s * 2)
-        self._ceiling_lowered = True
+        self._probe_level = None
         old, self.ceiling = self.ceiling, value
         self._ceiling_changed = now
+        self.limit = min(self.limit, value)
         self._notify(old, value, "ceiling")
 
     def on_throttle(self, gateway_limit: int | None = None) -> None:
         """A 429/503. `gateway_limit`: the parallel-request limit the gateway
         named in its reply, when it did."""
         now = self._clock()
+        level = self.limit
         self.throttle_events += 1
         self._successes = 0
         self._cooldown_until = now + self.cooldown_s
@@ -128,13 +133,13 @@ class AdaptiveLimiter:
         if now - self._last_cut < 1.0:
             return
         self._last_cut = now
-        level = self.limit
-        count = self._level_throttles[level] = self._level_throttles.get(level, 0) + 1
-        just_raised = level == self._raised_to and now - self._raised_at < self.probe_window_s
-        if level > 1 and (count >= 2 or just_raised):
-            self._lower_ceiling(level - 1, now)
+        if level == self.ceiling > 1:
+            count = self._level_throttles[level] = self._level_throttles.get(level, 0) + 1
+            just_raised = level == self._raised_to and now - self._raised_at < self.probe_window_s
+            if count >= 2 or just_raised:
+                self._lower_ceiling(level - 1, now)
         old = self.limit
-        self.limit = max(1, min(self.ceiling, self.limit // 2))
+        self.limit = max(1, min(self.ceiling, level // 2))
         self._notify(old, self.limit, "throttled")
 
     def on_success(self) -> None:
@@ -147,7 +152,14 @@ class AdaptiveLimiter:
             self._ceiling_changed = now
             # The new level is judged afresh: only a throttle soon after reaching it counts.
             self._level_throttles = {lvl: n for lvl, n in self._level_throttles.items() if lvl < self.ceiling}
+            self._probe_level = self.ceiling
             self._notify(old, self.ceiling, "probe")
+        if (
+            self._probe_level is not None and self.limit >= self._probe_level
+            and now - self._raised_at >= self.probe_window_s and now - self._last_throttle >= self.probe_window_s
+        ):
+            self._probe_level = None  # the probed level held
+            self._probe_after_s = self.probe_after_s
         if self.limit >= self.ceiling or now < self._cooldown_until:
             return
         self._successes += 1

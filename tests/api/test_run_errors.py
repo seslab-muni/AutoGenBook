@@ -101,3 +101,15 @@ def test_a_non_llm_error_passes_through_unchanged() -> None:
 def test_a_missing_error_falls_back_to_the_exit_code() -> None:
     assert describe_cli_failure(None, exit_code=-9, llm_model="m") == RunFailure(message="CLI exited with code -9")
     assert describe_cli_failure("   ", exit_code=2, llm_model="m") == RunFailure(message="CLI exited with code 2")
+
+
+def test_the_engines_sections_without_text_message_keeps_the_endpoints_reason() -> None:
+    """The engine names each section with a short cause, then the first cause in full (#181)."""
+    first = (
+        "Error code: 429 - {'error': {'message': 'litellm.RateLimitError: Limit type: max_parallel_requests. "
+        "Current limit: 4, Remaining: 0. Limit resets at: 2026-10-07 16:02:48 UTC', 'type': None, 'code': '429'}}"
+    )
+    raw = f"2 section(s) have no text (4-2-1: HTTP 429; 5-1-1: HTTP 502): {first}"
+    failure = describe_cli_failure(raw, exit_code=1, llm_model="m")
+    assert "Limit resets at: 2026-10-07 16:02:48 UTC" in failure.message and "5-1-1" not in failure.message
+    assert failure.detail == raw

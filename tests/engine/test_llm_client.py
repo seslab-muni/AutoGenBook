@@ -596,3 +596,37 @@ def test_limiter_recovers_fully_after_a_one_off_burst() -> None:
     assert limiter.limit == 2
     _climb(limiter, now, 100)
     assert limiter.limit == 4 and limiter.ceiling == 4
+
+
+def test_limiter_ignores_a_straggler_answered_after_the_cut() -> None:
+    """A 429 for a request sent before the cut arrives at the halved level:
+    it halves again but never lowers the ceiling; only the level that was
+    throttled twice is given up, one step."""
+    limiter, now, _ = _limiter()
+    for _burst in range(3):
+        limiter.on_throttle()
+        now[0] += 2
+        limiter.on_throttle()  # the straggler, > 1 s later, at the halved level
+        _climb(limiter, now, now[0] + 100)
+    assert limiter.ceiling == 3 and limiter.limit == 3
+
+
+def test_gateway_cap_within_the_burst_window_clamps_the_limit() -> None:
+    limiter, now, _ = _limiter(8)
+    limiter.on_throttle()  # 503: 8 -> 4
+    now[0] += 0.5
+    limiter.on_throttle(gateway_limit=2)  # same burst, but it names the gateway's limit
+    assert limiter.ceiling == 1 and limiter.limit == 1
+
+
+def test_a_probe_that_holds_resets_the_probe_interval() -> None:
+    limiter, now, _ = _limiter()
+    limiter.on_throttle()
+    _climb(limiter, now, 30)
+    limiter.on_throttle()  # ceiling 3
+    _climb(limiter, now, now[0] + 650)  # probe 4
+    limiter.on_throttle()  # failed probe: next one after 1200 s
+    _climb(limiter, now, now[0] + 1250)
+    assert limiter.ceiling == 4  # the second probe
+    _climb(limiter, now, now[0] + 120)  # it holds
+    assert limiter._probe_after_s == 600
