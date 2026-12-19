@@ -103,7 +103,9 @@ data:
   # chart, is the fastest model on the gateway (~200 tok/s) and needs no reasoning (issue #184);
   # gpt-oss-120b and glm-5.3 take no images.
   AUTOGENBOOK_VISION_MODEL: "qwen4.0-35b"
-  # Parallel LLM requests per run (engine default 4). Prod's five workers share one gateway
-  # key with a ~4 parallel-request limit (LLM_USER_KEY_CONCURRENCY above), so one per run;
-  # users who store their own key get LLM_USER_KEY_CONCURRENCY instead.
-  AUTOGENBOOK_CONCURRENCY: "1"
+  # Parallel LLM requests of a run on the shared key (engine default 4), split by the worker
+  # across the shared-key runs already running when it starts one (3, then 1 each): the five
+  # workers share one gateway key with a ~4 parallel-request limit. Measured on a 15-page book:
+  # 19 min at 1, 8 min at 3, no throttling (PR #251). Users who store their own key get
+  # LLM_USER_KEY_CONCURRENCY instead.
+  AUTOGENBOOK_CONCURRENCY: "3"
