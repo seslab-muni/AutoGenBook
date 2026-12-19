@@ -2,13 +2,13 @@ import { toString as mdastToString } from 'mdast-util-to-string';
 import type { Blockquote, Paragraph, PhrasingContent, Root, Text } from 'mdast';
 import { visit } from 'unist-util-visit';
 
-import { findCitations } from './citation-keys';
+import { clusterSignature, findCitations, mergeAdjacent } from './citation-keys';
 import { alignValueToSource } from './source-map';
 
 /**
- * Remark plugin: turns every citation marker (`findCitations`: the engine's `[kb_…]`-style keys,
- * pandoc-style `[@key]` and legacy `\cite{key}`) into a `span` carrying a plain `citekey` attribute
- * per key, rendered as a `<CitationChip>` by `MarkdownView`'s `span` component override (a real
+ * Remark plugin: turns every citation cluster (`findCitations` + `mergeAdjacent`: the engine's
+ * `[kb_…]`-style keys, pandoc-style `[@key]` and legacy `\cite{key}`) into a `span` carrying a
+ * plain `citekey` attribute, the cluster's signature (its keys `|`-joined), rendered as a `<CitationChip>` by `MarkdownView`'s `span` component override (a real
  * `citekey`-less `span` stays a plain `<span>` — this reuses the tag rather than inventing one so
  * `react-markdown`'s `Components` type, keyed by `JSX.IntrinsicElements`, stays satisfied). Runs
  * on plain `text` nodes only, so it never touches math nodes (`remark-math` has already split
@@ -33,9 +33,12 @@ export function remarkCitations() {
           ? alignValueToSource(value, source.slice(origin, endOffset))
           : null;
       // `\[kb_…]`: the escape is gone from the text, the source still has it.
-      const citations = findCitations(
+      const citations = mergeAdjacent(
         value,
-        (i) => map != null && origin != null && source.charCodeAt(origin + map[i]! - 1) === 92,
+        findCitations(
+          value,
+          (i) => map != null && origin != null && source.charCodeAt(origin + map[i]! - 1) === 92,
+        ),
       );
       if (citations.length === 0) return;
       const placed = <T extends PhrasingContent>(piece: T, from: number, to: number): T => {
@@ -63,22 +66,21 @@ export function remarkCitations() {
             ),
           );
         }
-        for (const key of match.keys) {
-          replacement.push(
-            placed(
-              {
-                type: 'text',
-                value: `@${key}`,
-                data: {
-                  hName: 'span',
-                  hProperties: { citekey: key },
-                },
-              } as unknown as PhrasingContent,
-              match.index,
-              match.index + match.length,
-            ),
-          );
-        }
+        // One span per cluster (`[a] [b]` and `[a; b]` alike), as the engine renders one citation.
+        replacement.push(
+          placed(
+            {
+              type: 'text',
+              value: match.keys.map((key) => `@${key}`).join(' '),
+              data: {
+                hName: 'span',
+                hProperties: { citekey: clusterSignature(match.keys) },
+              },
+            } as unknown as PhrasingContent,
+            match.index,
+            match.index + match.length,
+          ),
+        );
         lastEnd = match.index + match.length;
       }
       if (lastEnd < value.length) {
