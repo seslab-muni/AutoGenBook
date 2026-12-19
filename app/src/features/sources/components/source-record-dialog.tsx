@@ -221,23 +221,13 @@ interface TextFieldProps {
   value: string;
   onChange: (value: string) => void;
   error?: string | undefined;
-  className?: string;
   type?: string;
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
 }
 
-function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  error,
-  className,
-  type,
-  inputMode,
-}: TextFieldProps) {
+function TextField({ id, label, value, onChange, error, type, inputMode }: TextFieldProps) {
   return (
-    <div className={cn('space-y-1', className)}>
+    <div className="space-y-1">
       <label htmlFor={id} className={LABEL}>
         {label}
       </label>
@@ -260,14 +250,14 @@ function TextField({
   );
 }
 
-/** Fields that read best side by side; the rest take the full row. */
-const HALF_WIDTH: ReadonlySet<RecordField> = new Set([
-  'publisher',
-  'publisher-place',
-  'DOI',
-  'ISBN',
-]);
-const THIRD_WIDTH: ReadonlySet<RecordField> = new Set(['volume', 'issue', 'page']);
+/** The form's rows of variables; a row shows the ones `visibleFields` keeps, in fixed columns. */
+const FIELD_ROWS: readonly { fields: readonly RecordField[]; columns: string }[] = [
+  { fields: ['container-title'], columns: 'grid-cols-1' },
+  { fields: ['publisher', 'publisher-place'], columns: 'grid-cols-2' },
+  { fields: ['volume', 'issue', 'page'], columns: 'grid-cols-3' },
+  { fields: ['DOI', 'ISBN'], columns: 'grid-cols-2' },
+  { fields: ['URL'], columns: 'grid-cols-1' },
+];
 
 interface SourceRecordDialogProps {
   projectId: string;
@@ -343,7 +333,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="custom-scrollbar max-h-[calc(100vh-4rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="custom-scrollbar max-h-[calc(100vh-4rem)] overflow-y-auto sm:max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="flex min-w-0 items-center gap-2 pr-6 text-base">
             <Tooltip>
@@ -354,7 +344,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
               </TooltipTrigger>
               <TooltipContent>{recordLabel(source)}</TooltipContent>
             </Tooltip>
-            <span className="truncate" title={source.name}>
+            <span className="min-w-0 truncate" title={source.name}>
               {source.name}
             </span>
           </DialogTitle>
@@ -429,35 +419,35 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
             ))}
           </fieldset>
 
-          <div className="grid grid-cols-6 gap-3">
-            {fields.map((field) => (
-              <TextField
-                key={field}
-                id={`record-${field}`}
-                label={fieldLabel(field, draft.type)}
-                value={draft.fields[field]}
-                onChange={(value) => setField(field, value)}
-                {...(field === 'URL' ? { type: 'url' } : {})}
-                className={
-                  THIRD_WIDTH.has(field)
-                    ? 'col-span-2'
-                    : HALF_WIDTH.has(field)
-                      ? 'col-span-3'
-                      : 'col-span-6'
-                }
-              />
-            ))}
-            {showsAccessed(draft) ? (
+          {FIELD_ROWS.map((row) => {
+            const shown = row.fields.filter((field) => fields.includes(field));
+            if (shown.length === 0) return null;
+            return (
+              <div key={row.fields.join()} className={cn('grid gap-3', row.columns)}>
+                {shown.map((field) => (
+                  <TextField
+                    key={field}
+                    id={`record-${field}`}
+                    label={fieldLabel(field, draft.type)}
+                    value={draft.fields[field]}
+                    onChange={(value) => setField(field, value)}
+                    {...(field === 'URL' ? { type: 'url' } : {})}
+                  />
+                ))}
+              </div>
+            );
+          })}
+          {showsAccessed(draft) ? (
+            <div className="grid grid-cols-2 gap-3">
               <TextField
                 id="record-accessed"
                 label="Accessed"
                 type="date"
                 value={draft.accessed}
                 onChange={(accessed) => patch({ accessed })}
-                className="col-span-3"
               />
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </form>
 
         <DialogFooter className="items-center sm:justify-between">
