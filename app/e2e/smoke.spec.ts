@@ -56,10 +56,11 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('treeitem', { name: 'Interlude' })).toBeVisible();
-  await page.getByRole('treeitem', { name: 'Interlude' }).click();
+  // Ctrl+Z in the tree, then the toolbar's Undo (selecting a row opens its section in the editor).
+  await page.getByRole('treeitem', { name: 'Interlude' }).focus();
   await page.keyboard.press('Control+z');
   await expect(page.getByRole('treeitem', { name: 'Interlude' })).toHaveCount(0);
-  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: 'Undo outline edit' }).click();
   await expect(page.getByRole('treeitem', { name: chapterTitles[0] })).toBeVisible();
 
   // --- A row's hover actions are clickable; Delete needs no dialog and undoes with Ctrl+Z ---
@@ -68,8 +69,7 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
   await secondRow.getByRole('button', { name: 'Delete' }).click();
   await expect(secondRow).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
-  await firstRow.click();
-  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: 'Undo outline edit' }).click();
   await expect(page.getByRole('treeitem', { name: chapterTitles[1] })).toBeVisible();
 
   // --- Chapter options live in the editor header, not a row action ---
