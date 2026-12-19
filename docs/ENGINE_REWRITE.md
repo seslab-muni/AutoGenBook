@@ -366,29 +366,32 @@ Decided design, all behind a `Retriever` protocol:
   masked (`engine.polish.protect`) and come back byte for byte; the rules are idempotent.
   Non-breaking spaces after one-letter words are set at typesetting time by `luavlna` in the
   LaTeX templates, so the Markdown carries no invisible characters.
-- **Copy-edit pass (`polish`, issue #200).** After a section's `length` stage writes it, a
-  `polish:<key>` task (book and paper; slides are not copy-edited) sends its paragraphs, with
-  every protected span masked as `⟦n⟧`, in chunks of about 350 words to the copy-editor model(s)
-  (`AUTOGENBOOK_POLISH_MODEL`, default the mini model; `--no-polish` / `AUTOGENBOOK_POLISH=0`
-  turn it off). The model returns minimal edits (`{p, find, replace, type}`, schema `CopyEdits`);
-  `engine/polish/edits.py` accepts an edit only if it names one unique place in its paragraph,
-  keeps the masked tokens, Markdown markup, line breaks, digits, number words and negations, is
-  at most 20 words and, when long, similar to what it replaces; the accepted edits of a section
-  may change at most 10% of it (or 200 characters), and every protected span must come back byte
-  for byte. With several models the union of their accepted edits applies (an overlapping edit
-  of a later model is rejected). Applied and rejected edits with reasons are logged per pass in
-  `section_polish/<key>.json` (`{"passes": [{"stage": "section" | "consistency", "models",
-  "applied": [{start, end, removed, added, kind, paragraph}], "rejected": [...],
-  "failed_chunks": [...]}]}`), and `run_meta.json:stats.polish` sums them. The task runs at the
-  lowest priority (the endpoint's few parallel slots go to drafting first), the consistency pass
-  waits for it, a consistency patch is polished again, and a failed request or chunk leaves the
-  text as it was (`sections.json:polish_pending` lets a resumed run polish what an interrupted
-  one did not). English text names its spelling variant in every prompt, the writer's
-  included: `British English` unless the spec's or `--language`'s tag is `en-US`. The editor's
-  on-demand proofread is `engine.proofread` (in-process, like `engine.revise`): typography
-  hunks plus copy-edit hunks over the section or a range, one hunk per correction with its
-  `kind`. Measured recall on Czech writer output is 25-50%: the pass reduces errors, it does
-  not remove them all (`scripts/bench_polish.py`).
+- **Copy-edit pass (`polish`, issue #200).** `polish` is the last per-section stage (`STAGES`,
+  after `length`; book and paper - slides are not copy-edited), so it runs through the late-pass
+  seam (`engine/pipeline/passes.py`): a failure keeps the text and is reported in
+  `stats.passes_skipped`, and a resumed run polishes a section whose `length` stage finished. It
+  runs at the lowest priority (the endpoint's few parallel slots go to drafting first) and is a
+  no-op with `--no-polish` / `AUTOGENBOOK_POLISH=0`. It sends the section's paragraphs, with every
+  protected span masked as `⟦n⟧`, in chunks of about 350 words to the copy-editor model(s)
+  (`AUTOGENBOOK_POLISH_MODEL`, default the mini model). The model returns minimal edits
+  (`{p, find, replace, type}`, schema `CopyEdits`); `engine/polish/edits.py` accepts an edit only
+  if it names one unique place in its paragraph, keeps the masked tokens, Markdown markup, line
+  breaks, digits, number words and negations, is at most 20 words and, when long, similar to what
+  it replaces; the accepted edits of a section may change at most 10% of it (or 200 characters),
+  and every protected span must come back byte for byte. With several models the union of their
+  accepted edits applies (an overlapping edit of a later model is rejected). Applied and rejected
+  edits with reasons are logged per pass in `section_polish/<key>.json` (`{"passes": [{"stage":
+  "section" | "consistency", "models", "applied": [{start, end, removed, added, kind,
+  paragraph}], "rejected": [...], "failed_chunks": [...]}]}`), and `run_meta.json:stats.polish`
+  sums them. A consistency patch is polished again. English text names its spelling variant in
+  every prompt, the writer's included: `British English` unless the spec's or `--language`'s tag
+  is `en-US`. The editor's on-demand proofread is `engine.proofread` (in-process, like
+  `engine.revise`): typography hunks plus copy-edit hunks over the section or a range, one hunk
+  per correction with its `kind`; its English variant is the tag's or, without one, the text's
+  own. `scripts/bench_polish.py` measures a configuration on `input/bench/polish/` (62
+  hand-annotated errors in 6 Czech sections): good and harmful edit rates (judge model), gold
+  recall, tokens and time. Recall of the default in-run editor is about 30%: the pass reduces
+  errors, it does not remove them all.
 
 ### 4.7 Events
 

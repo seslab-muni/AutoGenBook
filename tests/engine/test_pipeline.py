@@ -34,7 +34,7 @@ def test_generation_plan_parallel_and_resume_marking() -> None:
     assert set(by_id["draft:3"].deps) == set(by_id["draft:1-2"].deps)  # independent leaves
     assert "draft:2" not in by_id and "review:2" not in by_id  # resumes after its finished review
     assert "revise:2" in by_id and "review:2" not in by_id["revise:2"].deps
-    assert set(by_id["consistency"].deps) == {"length:1-2", "length:2", "length:3"}
+    assert set(by_id["consistency"].deps) == {"polish:1-2", "polish:2", "polish:3"}
     assert by_id["length:2"].priority > by_id["draft:3"].priority
 
 
@@ -42,7 +42,7 @@ def test_generation_plan_chained_and_nothing_to_do() -> None:
     leaves = [LeafStatus("1"), LeafStatus("2", done=True), LeafStatus("3"), LeafStatus("4")]
     by_id = {t.id: t for t in plan_generation(leaves, context_mode="chained", need_glossary=False).tasks}
     assert "length:1" not in by_id["draft:3"].deps  # leaf 2 exists: no wait
-    assert "length:3" in by_id["draft:4"].deps
+    assert "polish:3" in by_id["draft:4"].deps  # the previous leaf's final text
     empty = plan_generation([LeafStatus("1", done=True)])
     assert empty.tasks == [] and empty.generated == []
 
