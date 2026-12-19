@@ -1,0 +1,262 @@
+{
+ "cs_stats.md": [
+  {
+   "text": "známým směrodatným odchylkou",
+   "kind": "grammar"
+  },
+  {
+   "text": "z standardní",
+   "kind": "grammar"
+  },
+  {
+   "text": "jedné CI",
+   "kind": "grammar"
+  },
+  {
+   "text": "\"s 95 % pravděpodobností je průměr v tomto intervalu\"",
+   "kind": "typography"
+  },
+  {
+   "text": "k konkrétnímu",
+   "kind": "grammar"
+  },
+  {
+   "text": "nezávislost a identicky rozdělené (i.i.d.) pozorování",
+   "kind": "grammar"
+  },
+  {
+   "text": "se $t$ a $z$ hodnoty konvergují",
+   "kind": "grammar"
+  },
+  {
+   "text": "nelineárních nebo silně odlehlých datech",
+   "kind": "wording"
+  },
+  {
+   "text": "Studentovo $t$‑rozložení",
+   "kind": "terminology"
+  },
+  {
+   "text": "tabulek $t$‑rozložení",
+   "kind": "terminology"
+  }
+ ],
+ "cs_ml.md": [
+  {
+   "text": "Většina úloh",
+   "kind": "grammar"
+  },
+  {
+   "text": "pomalému konvergenci",
+   "kind": "grammar"
+  },
+  {
+   "text": "Lipschitzovskou",
+   "kind": "terminology"
+  },
+  {
+   "text": "Lipschitzovský gradient",
+   "kind": "terminology"
+  },
+  {
+   "text": "nestrukturovaný, ale nesystematický",
+   "kind": "meaning"
+  },
+  {
+   "text": "nepředpojatý",
+   "kind": "terminology"
+  },
+  {
+   "text": "tréninkové množství",
+   "kind": "terminology"
+  },
+  {
+   "text": "učební rychlost",
+   "kind": "terminology"
+  },
+  {
+   "text": "maticové násobení",
+   "kind": "grammar"
+  },
+  {
+   "text": "konverguje v očekávání",
+   "kind": "terminology"
+  },
+  {
+   "text": "v protisměru směru",
+   "kind": "wording"
+  },
+  {
+   "text": "plynulejšímu spádovému chování",
+   "kind": "wording"
+  }
+ ],
+ "cs_bio.md": [
+  {
+   "text": "a Michaelisova konstanta",
+   "kind": "grammar"
+  },
+  {
+   "text": "kterou enzym může dosáhnout",
+   "kind": "grammar"
+  },
+  {
+   "text": "rychle rovnovážná",
+   "kind": "wording"
+  },
+  {
+   "text": "dvojité reciproční",
+   "kind": "grammar"
+  },
+  {
+   "text": "y‑interceptem",
+   "kind": "terminology"
+  },
+  {
+   "text": "x‑interceptem",
+   "kind": "terminology"
+  },
+  {
+   "text": "nelineární fitování",
+   "kind": "terminology"
+  },
+  {
+   "text": "dvojitě reciproční data",
+   "kind": "terminology"
+  },
+  {
+   "text": "konvertovat substrát",
+   "kind": "wording"
+  },
+  {
+   "text": "poloviční vzhledem k",
+   "kind": "wording"
+  },
+  {
+   "text": "stabilního stavu",
+   "kind": "terminology"
+  }
+ ],
+ "cs_net.md": [
+  {
+   "text": "maximální segmentové velikosti",
+   "kind": "wording"
+  },
+  {
+   "text": "Každý přijatý první ACK",
+   "kind": "wording"
+  },
+  {
+   "text": "k ztrátě",
+   "kind": "grammar"
+  },
+  {
+   "text": "hodnota prahové velikosti",
+   "kind": "wording"
+  },
+  {
+   "text": "přídavného zvýšení a násobného snížení",
+   "kind": "terminology"
+  },
+  {
+   "text": "plno‑velikostní segment",
+   "kind": "wording"
+  },
+  {
+   "text": "retransmitován",
+   "kind": "terminology"
+  },
+  {
+   "text": "první nová ACK",
+   "kind": "grammar"
+  },
+  {
+   "text": "congestion avoidance, a okamžitá",
+   "kind": "punctuation"
+  }
+ ],
+ "cs_os.md": [
+  {
+   "text": "10‑100 ms",
+   "kind": "typography"
+  },
+  {
+   "text": "dominantními[**",
+   "kind": "typography"
+  },
+  {
+   "text": "nazývaný časový kvant",
+   "kind": "terminology"
+  },
+  {
+   "text": "Pokud by byl kvant",
+   "kind": "terminology"
+  },
+  {
+   "text": "RR by se chovalo",
+   "kind": "grammar"
+  },
+  {
+   "text": "využitelnost procesoru",
+   "kind": "wording"
+  },
+  {
+   "text": "zatížením přepínáním kontextu",
+   "kind": "wording"
+  },
+  {
+   "text": "indefinitního blokování",
+   "kind": "terminology"
+  },
+  {
+   "text": "mitigace starvation",
+   "kind": "terminology"
+  },
+  {
+   "text": "„zastaral“",
+   "kind": "grammar"
+  },
+  {
+   "text": "přednostněji",
+   "kind": "wording"
+  },
+  {
+   "text": "technik jako je aging",
+   "kind": "punctuation"
+  }
+ ],
+ "cs_service.md": [
+  {
+   "text": "službová logika",
+   "kind": "terminology"
+  },
+  {
+   "text": "pro prospěch druhé strany",
+   "kind": "grammar"
+  },
+  {
+   "text": "Ko‑kreativita hodnoty",
+   "kind": "terminology"
+  },
+  {
+   "text": "ko‑kreativně se zapojenými",
+   "kind": "terminology"
+  },
+  {
+   "text": "souběžnou tvorbu hodnoty",
+   "kind": "wording"
+  },
+  {
+   "text": "Roli aktérů",
+   "kind": "grammar"
+  },
+  {
+   "text": "adaptovat své operace",
+   "kind": "wording"
+  },
+  {
+   "text": "hluboký změnu",
+   "kind": "grammar"
+  }
+ ]
+}
