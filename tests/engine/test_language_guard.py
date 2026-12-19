@@ -11,9 +11,11 @@ import pytest
 
 from engine.agents.base import Agent
 from engine.agents.models import SectionDraft
-from engine.config import LLMSettings
+from engine.config import LLMSettings, llm_settings_from_env
 from engine.errors import LanguageMismatch
-from engine.prompts import render
+from engine.llm.client import LANGUAGE_STATS
+from engine.pipeline.book import REVIEWER
+from engine.revision import SECTION_REVISER
 from engine.spec.language import language_mismatch, normalize_language, prose_language
 from fake_llm import FakeLLM
 from helpers import api_run, make_work_dir
@@ -50,16 +52,35 @@ def test_czech_and_slovak_need_letters_to_differ() -> None:
     assert language_mismatch(neutral, "cs") is None or language_mismatch(neutral, "cs") == "sk"
 
 
+def test_tables_quotes_lists_and_indented_code_in_a_source_language_do_not_count() -> None:
+    table = CS + "\n\n| Model | Training data | Use in the classroom |\n|---|---|---|\n| GPT | web text and books from the internet | writing and feedback for the students |"
+    refs = CS + "\n\nDoporučená literatura:\n\n1. The Evolution of the Service-Dominant Logic and Its Impact on the Theory of Marketing [kb_a]\n2. A Survey of the Use of Large Language Models in the Education of the Future [kb_b]"
+    quote = "Autor to shrnuje takto:\n\n> The model is only as good as the data it was trained on, and the way it is used in the classroom is what matters in the end.\n\n" + CS
+    code = CS + "\n\n    for item in the_list_of_items:\n        print(the item and the value of it for the user)"
+    assert [language_mismatch(t, "cs") for t in (table, refs, quote, code)] == [None] * 4
+
+
+def test_a_language_without_a_profile_is_only_told_from_english() -> None:
+    slovenian = "Veliki jezikovni modeli so nevronske mreže, ki so naučene na ogromnih zbirkah besedil, zato lahko zvenijo prepričljivo in so za učitelje zelo uporabni pri pripravi gradiv za pouk."
+    assert language_mismatch(slovenian, "sl") is None  # reads as Czech, which says nothing for Slovenian
+    assert language_mismatch(EN, "sl") == "en"
+
+
+def test_the_fallback_model_comes_from_the_environment() -> None:
+    assert llm_settings_from_env({"AUTOGENBOOK_LLM_FALLBACK_MODEL": " gpt-oss-120b "}).fallback_model == "gpt-oss-120b"
+    assert llm_settings_from_env({}).fallback_model is None
+
+
 def test_rendered_language_names_map_back_to_codes() -> None:
     assert [normalize_language(n) for n in ("Czech", "British English", "American English", "German")] == ["cs", "en", "en", "de"]
 
 
-def test_writer_prompt_restates_the_output_language_last() -> None:
-    values = {name: "x" for name in ("book_title", "book_summary", "target_readers", "additional_requirements", "glossary",
-                                       "outline", "neighbours", "node_key", "section_title", "section_summary", "target_words",
-                                       "heading_rule", "equation_guidance", "retrieved_context", "figures", "figure_limit")}
-    messages = render("book/writer", {**values, "language_name": "Czech"})
-    assert messages[-1]["content"].rstrip().splitlines()[-1].startswith("Output language: Czech.")
+def test_only_agents_that_write_document_text_close_with_the_output_language() -> None:
+    assert WRITER.messages(_VALUES)[-1]["content"].rstrip().splitlines()[-1].startswith("Output language: Czech.")
+    review = REVIEWER.messages({"language_name": "Czech", "book_title": "", "target_readers": "", "glossary": "", "neighbours": "",
+                                "node_key": "1", "section_title": "", "section_summary": "", "target_words": 300,
+                                "retrieved_context": "", "citation_check": "", "section_body": ""})
+    assert "Output language:" not in review[-1]["content"]  # its findings are English by design
 
 
 # --------------------------------------------------------------- agent ladder
@@ -79,9 +100,7 @@ class _LLM:
     settings: LLMSettings = field(default_factory=lambda: LLMSettings(model="main-model", mini_model="main-model"))
     sink: _Sink = field(default_factory=_Sink)
     calls: list[dict[str, Any]] = field(default_factory=list)
-    language_stats: dict[str, int] = field(
-        default_factory=lambda: {"checked": 0, "mismatches": 0, "fixed_by_retry": 0, "fixed_by_fallback": 0, "failed": 0}
-    )
+    language_stats: dict[str, int] = field(default_factory=lambda: dict(LANGUAGE_STATS))
 
     async def structured(self, messages: list[dict[str, str]], output: type, **kwargs: Any) -> Any:
         self.calls.append({"messages": messages, **kwargs})
@@ -108,10 +127,11 @@ async def test_a_wrong_language_reply_is_asked_again_with_the_mismatch_named() -
     llm = _LLM([EN, CS])
     out = await WRITER.run(llm, _VALUES)  # type: ignore[arg-type]
     assert out.body_markdown == CS
-    retry = llm.calls[1]["messages"][-1]["content"]
-    assert "written in British English, but this document is in Czech" in retry
+    *_brief, wrong, retry = llm.calls[1]["messages"]
+    assert wrong["role"] == "assistant" and EN in wrong["content"]  # the model sees what it wrote
+    assert retry["role"] == "user" and "written in British English, but this document is in Czech" in retry["content"]
     assert llm.calls[1]["model"] is None  # the same model first
-    assert llm.language_stats == {"checked": 1, "mismatches": 1, "fixed_by_retry": 1, "fixed_by_fallback": 0, "failed": 0}
+    assert llm.language_stats == {**LANGUAGE_STATS, "checked": 1, "mismatches": 1, "fixed_by_retry": 1}
     assert any(level == "warning" and "instead of Czech" in msg for _s, level, msg in llm.sink.events)
 
 
@@ -135,6 +155,31 @@ async def test_no_fallback_when_it_is_the_model_that_failed() -> None:
     with pytest.raises(LanguageMismatch):
         await WRITER.run(llm, _VALUES)  # type: ignore[arg-type]
     assert len(llm.calls) == 2
+
+
+async def test_force_mini_skips_the_fallback_model() -> None:
+    llm = _LLM([EN, EN], settings=LLMSettings(model="m", mini_model="m", fallback_model="fallback-model", force_mini=True))
+    with pytest.raises(LanguageMismatch):
+        await WRITER.run(llm, _VALUES)  # type: ignore[arg-type]
+    assert len(llm.calls) == 2
+
+
+async def test_the_copilot_only_warns_a_user_may_ask_for_a_translation() -> None:
+    llm = _LLM([EN])
+    values = {"language_name": "Czech", **{k: "x" for k in ("boundary", "document_kind", "book_title", "target_readers", "glossary",
+              "neighbours", "outline", "section_title", "section_summary", "writing_settings", "instruction", "requirements",
+              "retrieved_context", "section_body")}}
+
+    class _Revision(_LLM):
+        async def structured(self, messages, output, **kwargs):  # noqa: ANN001, ANN201
+            self.calls.append({"messages": messages, **kwargs})
+            return output(body_markdown=self.bodies[len(self.calls) - 1], summary="", changes_made=[])
+
+    llm = _Revision([EN])
+    out = await SECTION_REVISER.run(llm, values)  # type: ignore[arg-type]
+    assert out.body_markdown == EN and len(llm.calls) == 1
+    assert "Output language:" not in llm.calls[0]["messages"][-1]["content"]
+    assert llm.language_stats["kept"] == 1 and any(level == "warning" for _s, level, _m in llm.sink.events)
 
 
 async def test_agents_without_text_fields_are_not_checked() -> None:

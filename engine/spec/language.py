@@ -150,7 +150,18 @@ _NON_PROSE_RE = re.compile(
     re.DOTALL,
 )
 _LETTERS_RE = re.compile(r"[^\W\d_]+")
+# Lines that are often in a source's language inside a document in another one: block
+# quotes, table rows, indented code, and list items (reference lists, source titles).
+_NON_PROSE_LINE_RE = re.compile(r"^\s*(?:>|\|)|^(?: {4}|\t)|^\s*(?:[-*+]|\d+[.)])\s")
 PROSE_MIN_WORDS = 8  # below this a stopword profile cannot tell languages apart
+
+
+def _prose(text: str) -> str:
+    """The running prose of `text`: non-prose spans removed, and non-prose lines too
+    unless that leaves too few words to judge (a text that is all list items)."""
+    stripped = _NON_PROSE_RE.sub(" ", text or "")
+    paragraphs = "\n".join(line for line in stripped.splitlines() if not _NON_PROSE_LINE_RE.match(line))
+    return paragraphs if len(_LETTERS_RE.findall(paragraphs)) >= PROSE_MIN_WORDS else stripped
 
 
 def prose_language(text: str) -> str | None:
@@ -161,7 +172,7 @@ def prose_language(text: str) -> str | None:
     uses many; a repeated token is no evidence). Czech and Slovak share most stopwords, so their letters
     decide between them (`ěřů` vs `äôľĺŕ`); without either the Czech/Slovak
     winner stands."""
-    prose = _NON_PROSE_RE.sub(" ", text or "")
+    prose = _prose(text)
     tokens = _LETTERS_RE.findall(prose[:20000].casefold())
     if len(tokens) < PROSE_MIN_WORDS:
         return None
@@ -184,12 +195,17 @@ def language_mismatch(text: str, expected: str) -> str | None:
     """The language `text` is confidently written in when that is not
     `expected`, else None (it matches, or the text is too short or mixed to
     tell). Czech vs Slovak counts as a mismatch only when the letters of the
-    other language are present and the expected language's are not."""
+    other language are present and the expected language's are not. For a
+    language without a stopword profile only English counts as a mismatch."""
     detected = prose_language(text)
     if detected is None or detected == expected:
         return None
+    if expected not in _PROFILES and detected != "en":
+        # Without a profile of its own, a language reads as its nearest profiled neighbour
+        # (Slovenian as Czech); only drifting into English - the real failure - is told.
+        return None
     if {detected, expected} == {"cs", "sk"}:
-        chars = set(_NON_PROSE_RE.sub(" ", text or "").casefold())
+        chars = set(_prose(text).casefold())
         own, other = (_CS_ONLY, _SK_ONLY) if expected == "cs" else (_SK_ONLY, _CS_ONLY)
         if not (chars & other) or chars & own:
             return None

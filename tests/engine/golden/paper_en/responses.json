@@ -19,35 +19,20 @@
   "node": null,
   "schema": "CopyEdits"
  },
- "0e51e33c48a4fe6e685c": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 4 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"“Fake generated content for Results (4), part 1: consequences yet in careful how assumptions want”\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "4",
-  "schema": "SectionReview"
- },
- "13b7ef8d81d32fce8dbb": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Related Work (2), part 1: concept practice for accessible this reasoning…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "2",
-  "schema": "SectionReview"
- },
- "1b59d4c0b21ca89b40df": {
-  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 3 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Method (3), part 1: the approach concept practice for accessible this…\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 3 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Method (3), part 8: want the approach concept.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Method\"]}",
-  "node": "3",
-  "schema": "SectionReview"
- },
  "24bda54c7b53b8fef1e4": {
   "content": "{\"body_markdown\": \"Fake generated content for Discussion (5), part 1: each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_2].\\n\\nFake generated content for Discussion (5), part 2: limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3].\\n\\nFake generated content for Discussion (5), part 3: explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who.\\n\\nFake generated content for Discussion (5), part 4: while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers.\\n\\nFake generated content for Discussion (5), part 5: precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented.\\n\\nFake generated content for Discussion (5), part 6: the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach.\\n\\nFake generated content for Discussion (5), part 7: readers account part about connects and precise presented on shows.\\n\\nFake generated content for Discussion (5), part 8: material relies and while.\", \"summary\": \"Section 5 explains Discussion.\", \"key_terms\": [\"fake term\"], \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_2\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\"], \"figures_used\": []}",
   "node": "5",
   "schema": "SectionDraft"
  },
- "26f90ee325bebdab6603": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 3 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Method (3), part 1: the approach concept practice for accessible this…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "3",
-  "schema": "SectionReview"
- },
  "2754db1ceab72528240e": {
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
+ },
+ "2eb8f8714de4f05b9e99": {
+  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 3 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Method (3), part 1: the approach concept practice for accessible this…\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 3 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Method (3), part 8: want the approach concept.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Method\"]}",
+  "node": "3",
+  "schema": "SectionReview"
  },
  "31aea653f935f37c2c6a": {
   "content": "{\"terms\": [{\"term\": \"fake term\", \"definition\": \"a term used consistently in the fake book\", \"note\": \"\"}, {\"term\": \"approach\", \"definition\": \"the method discussed in the book\", \"note\": \"\"}], \"notation\": [{\"symbol\": \"x\", \"meaning\": \"a variable\"}], \"audience\": \"Readers new to the topic.\", \"tone\": \"Clear and precise.\", \"conventions\": [\"Use SI units.\"]}",
@@ -69,10 +54,10 @@
   "node": "6",
   "schema": "SectionRevision"
  },
- "3a8ed2f5d3d5e09fc4eb": {
-  "content": "{\"findings\": [{\"type\": \"duplicated_coverage\", \"severity\": \"minor\", \"node_keys\": [\"1\", \"2\"], \"description\": \"Sections 1 and 2 both introduce the approach.\", \"required_fix\": \"Keep the introduction in 1 and refer back to it in 2.\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"node_keys\": [\"6\"], \"description\": \"Section 6 uses a synonym instead of the glossary term.\", \"required_fix\": \"Use 'fake term'.\"}], \"patches\": [{\"node_key\": \"1\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}, {\"node_key\": \"2\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}]}",
-  "node": null,
-  "schema": "ConsistencyReport"
+ "3ca74aaf5aa8b186091e": {
+  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 6 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Conclusion (6), part  1: how assumptions want the approach concept\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 6 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Conclusion (6), part 8: reasoning it limitations a.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Conclusion\"]}",
+  "node": "6",
+  "schema": "SectionReview"
  },
  "3f7c43a11064017c6dc6": {
   "content": "{\"edits\": []}",
@@ -84,9 +69,9 @@
   "node": null,
   "schema": "CopyEdits"
  },
- "4b18dd243aa891cedb3f": {
-  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 6 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Conclusion (6), part  1: how assumptions want the approach concept\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 6 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Conclusion (6), part 8: reasoning it limitations a.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Conclusion\"]}",
-  "node": "6",
+ "559f5337a58157bee754": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Introduction (1), part 1: each to consequences yet in careful how…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "1",
   "schema": "SectionReview"
  },
  "57570735eb4c4e2a1d74": {
@@ -114,14 +99,14 @@
   "node": "6",
   "schema": "SectionDraft"
  },
- "8bffe3391e59fbb71b5d": {
+ "76383626024809029222": {
   "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 6 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Conclusion (6), part  1: how assumptions want the approach concept\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
   "node": "6",
   "schema": "SectionReview"
  },
- "92ce716856fa7bb9921e": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 5 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Discussion (5), part  1: each to consequences yet in careful how\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "5",
+ "90cacd034ddb0931d8e4": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Related Work (2), part 1: concept practice for accessible this reasoning…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "2",
   "schema": "SectionReview"
  },
  "9b452085c6dc0c0e344f": {
@@ -139,9 +124,9 @@
   "node": "2",
   "schema": "SectionRevision"
  },
- "c3daf23ea70ab119499d": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Introduction (1), part 1: each to consequences yet in careful how…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "1",
+ "ba27b08619ca7fac61c2": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 5 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Discussion (5), part  1: each to consequences yet in careful how\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "5",
   "schema": "SectionReview"
  },
  "cfefdda6d0d2b080ea4a": {
@@ -164,10 +149,20 @@
   "node": null,
   "schema": "CopyEdits"
  },
+ "debc03f5f5ddb8c49cc2": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 4 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"“Fake generated content for Results (4), part 1: consequences yet in careful how assumptions want”\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "4",
+  "schema": "SectionReview"
+ },
  "dfb49a86b6b2c5d96386": {
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
+ },
+ "ef63a5346a5e8dd565fe": {
+  "content": "{\"findings\": [{\"type\": \"duplicated_coverage\", \"severity\": \"minor\", \"node_keys\": [\"1\", \"2\"], \"description\": \"Sections 1 and 2 both introduce the approach.\", \"required_fix\": \"Keep the introduction in 1 and refer back to it in 2.\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"node_keys\": [\"6\"], \"description\": \"Section 6 uses a synonym instead of the glossary term.\", \"required_fix\": \"Use 'fake term'.\"}], \"patches\": [{\"node_key\": \"1\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}, {\"node_key\": \"2\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}]}",
+  "node": null,
+  "schema": "ConsistencyReport"
  },
  "f16866b3cc71af9d479c": {
   "content": "{\"entries\": [{\"cite_key\": \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_5\", \"relation\": \"background\", \"summary\": \"Source 1 gives background.\"}, {\"cite_key\": \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1\", \"relation\": \"background\", \"summary\": \"Source 2 gives background.\"}, {\"cite_key\": \"web_tavily_first_draft_of_a_report_on_the_edvac_64eb8a\", \"relation\": \"background\", \"summary\": \"Source 3 gives background.\"}], \"positioning_statement\": \"This fake paper builds on the listed sources.\", \"gaps\": [\"a gap the fake paper fills\"]}",
@@ -178,6 +173,11 @@
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
+ },
+ "f51cc122d41912d322f2": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 3 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Method (3), part 1: the approach concept practice for accessible this…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "3",
+  "schema": "SectionReview"
  },
  "fa42f16379b73d6c4c90": {
   "content": "{\"abstract\": \"Fake generated content: this paper summarises its sections without new claims.\", \"keywords\": [\"fake\", \"paper\"]}",

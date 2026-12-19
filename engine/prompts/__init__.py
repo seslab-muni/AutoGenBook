@@ -136,10 +136,6 @@ def load_prompt(prompt_id: str, root: str = str(PROMPTS_DIR)) -> Prompt:
     )
 
 
-POLICY_BLOCK = "common/policy"
-OUTPUT_LANGUAGE_BLOCK = "common/output_language"
-
-
 def render(prompt_id: str, values: Mapping[str, Any], *, root: str = str(PROMPTS_DIR)) -> list[dict[str, str]]:
     """Chat messages for `prompt_id`. `values` must supply exactly the
     prompt's declared placeholders (own + composed)."""
@@ -159,13 +155,7 @@ def render(prompt_id: str, values: Mapping[str, Any], *, root: str = str(PROMPTS
     system = "\n\n".join([b for b in blocks if b] + ([_substitute(prompt.system, text_values)] if prompt.system else []))
     messages = [{"role": "system", "content": system.strip()}]
     if prompt.user:
-        user = _substitute(prompt.user, text_values).strip()
-        if POLICY_BLOCK in prompt.compose:
-            # The output language restated as the brief's last line: with English excerpts
-            # and an English brief right before the answer, a rule only in the system prompt
-            # is ignored by some models (issue #223).
-            user += "\n\n" + render_block(OUTPUT_LANGUAGE_BLOCK, text_values, root=root)
-        messages.append({"role": "user", "content": user})
+        messages.append({"role": "user", "content": _substitute(prompt.user, text_values).strip()})
     return messages
 
 

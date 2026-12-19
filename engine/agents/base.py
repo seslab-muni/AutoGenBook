@@ -14,6 +14,7 @@ from engine.llm.client import LLMClient
 from engine.prompts import render, render_block
 from engine.spec.language import language_mismatch, language_name, normalize_language
 
+OUTPUT_LANGUAGE_BLOCK = "common/output_language"
 LANGUAGE_RETRY_BLOCK = "common/language_retry"
 
 Out = TypeVar("Out", bound=BaseModel)
@@ -32,9 +33,23 @@ class Agent(Generic[Out]):
     # Output fields holding document text (matched by name at any depth). When set and the
     # prompt renders `language_name`, `run` checks the text is in that language.
     text_fields: tuple[str, ...] = ()
+    # True: the brief ends with the output language, and a wrong-language answer is asked
+    # for again, then sent to the fallback model, then fails. False (the copilot, whose user
+    # may ask for a translation): the answer is only checked, a mismatch is a warning.
+    enforce_language: bool = True
 
     def messages(self, values: Mapping[str, Any]) -> list[dict[str, str]]:
-        return render(self.prompt_id, values)
+        messages = render(self.prompt_id, values)
+        if self.text_fields and self.enforce_language and self._language(values) and messages[-1]["role"] == "user":
+            # The output language restated as the brief's last line: with an English brief
+            # and English excerpts right before the answer, a rule only at the top of the
+            # system prompt is ignored by some models (issue #223).
+            closing = render_block(OUTPUT_LANGUAGE_BLOCK, {"language_name": values["language_name"]})
+            messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n{closing}"}
+        return messages
+
+    def _language(self, values: Mapping[str, Any]) -> str | None:
+        return normalize_language(str(values.get("language_name") or "")) if self.text_fields else None
 
     async def run(
         self,
@@ -55,7 +70,7 @@ class Agent(Generic[Out]):
             )
 
         out = await call(messages, model)
-        language = normalize_language(str(values.get("language_name") or "")) if self.text_fields else None
+        language = self._language(values)
         if language is None:
             return out
         llm.language_stats["checked"] += 1
@@ -66,13 +81,17 @@ class Agent(Generic[Out]):
         # still wrong fails this call (a late pass keeps its text, a draft fails its section).
         llm.language_stats["mismatches"] += 1
         expected_name, detected_name = str(values["language_name"]), language_name(detected)
+        if not self.enforce_language:
+            llm.language_stats["kept"] += 1
+            llm.sink.emit("generate", f"{self.label}: the answer is in {detected_name}, the document in {expected_name}", level="warning", node_key=node_key)
+            return out
         llm.sink.emit("generate", f"{self.label}: the model answered in {detected_name} instead of {expected_name}; asking again", level="warning", node_key=node_key)
         retry = render_block(LANGUAGE_RETRY_BLOCK, {"language_name": expected_name, "detected_name": detected_name})
-        retry_messages = [*messages[:-1], {**messages[-1], "content": f"{messages[-1]['content']}\n\n{retry}"}]
+        retry_messages = [*messages, {"role": "assistant", "content": out.model_dump_json()}, {"role": "user", "content": retry}]
         used = model or llm.settings.resolve(self.role)
         fallback = llm.settings.fallback_model
         attempts: list[tuple[str | None, str]] = [(model, "fixed_by_retry")]
-        if fallback and fallback != used:
+        if fallback and fallback != used and not llm.settings.force_mini:  # force-mini means every call
             attempts.append((fallback, "fixed_by_fallback"))
         for attempt_model, outcome in attempts:
             out = await call(retry_messages, attempt_model)

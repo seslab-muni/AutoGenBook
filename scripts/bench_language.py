@@ -1,7 +1,7 @@
 """Output-language benchmark: does a writer model answer in the book's language?
 
 Replays the engine's real section-writer prompt (`book/writer`, rendered by
-`engine.prompts.render`, sent through `engine.llm.client.LLMClient` with the
+`WRITER.messages` as the pipeline does, sent through `engine.llm.client.LLMClient` with the
 production structured-output ladder) for a Czech book whose retrieved excerpts
 are English - the product's main use - and counts the sections that come back
 in another language. Cheaper and more controlled than full engine runs:
@@ -41,7 +41,7 @@ from engine.config import LLMSettings  # noqa: E402
 from engine.events import MemorySink  # noqa: E402
 from engine.llm.client import LLMClient  # noqa: E402
 from engine.llm.usage import UsageLedger  # noqa: E402
-from engine.prompts import render  # noqa: E402
+from engine.pipeline.book import WRITER  # noqa: E402
 from engine.retrieval.context import format_context  # noqa: E402
 from engine.retrieval.types import RetrievalItem  # noqa: E402
 from engine.agents.models import SectionDraft  # noqa: E402
@@ -117,7 +117,7 @@ def writer_messages(section: tuple, outline_lang: str, language: str) -> list[di
         "equation_guidance": "none", "retrieved_context": excerpts(source, keywords),
         "figures": "(none)", "figure_limit": 0,
     }
-    return render("book/writer", values)
+    return WRITER.messages(values)
 
 
 def body_language(text: str) -> str:
