@@ -143,9 +143,23 @@ def render_citations(
             result.bibliography = [entry for entry in (_entry(b, original, writer) for b in content) if entry]
         elif ident.startswith("c") and ident[1:].isdigit():
             inlines = [inline for b in content if b.get("t") in ("Para", "Plain") for inline in b["c"]]
-            rendered[int(ident[1:])] = cluster_writer.render(inlines)
+            rendered[int(ident[1:])] = _bracket_safe(cluster_writer.render(inlines))
     result.citations = [rendered.get(i, Rendered("", "")) for i in range(len(clusters))]
     return result
+
+
+def _bracket_safe(rendered: Rendered) -> Rendered:
+    """A cluster lands inside other Markdown (a sentence, a figure's alt text):
+    unbalanced brackets from record text (a file name `report]final.pdf`)
+    become character references so they cannot close the surrounding span."""
+    depth = 0
+    for ch in rendered.markdown:
+        depth += 1 if ch == "[" else -1 if ch == "]" else 0
+        if depth < 0:
+            break
+    if depth == 0:
+        return rendered
+    return Rendered("".join(_BRACKETS.get(ch, ch) for ch in rendered.markdown), rendered.text)
 
 
 def _entry(block: dict[str, Any], original: dict[str, str], writer: "_Writer") -> BibliographyEntry | None:

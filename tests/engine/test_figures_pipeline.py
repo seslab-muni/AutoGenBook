@@ -238,3 +238,29 @@ def test_release_keeps_what_the_saved_text_places(tmp_path: Path) -> None:
 def test_rendered_references_leave_code_alone(tmp_path: Path) -> None:
     renderer = FigureRenderer(_run_figures(tmp_path), "en")
     assert renderer.render("Use `[fig:b]` literally.", "1") == "Use `[fig:b]` literally."
+
+
+@requires_pandoc
+def test_figures_survive_a_citation_style_that_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When citeproc fails the document is assembled again with numbered
+    references - with a fresh figure renderer, so no figure goes missing."""
+    from engine.assemble.citeproc import CiteprocError
+    import engine.pipeline.assembly as assembly
+
+    def broken(*_args, **_kwargs):
+        raise CiteprocError("broken style")
+
+    monkeypatch.setattr(assembly, "render_document", broken)
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fx.make_image(work / "kb" / "src1" / "service-blueprint.png")
+    run = api_run(work, FakeLLM(), output_format="markdown")
+    assert run.exit_code == 0, run.text
+    sections = {p.stem: p.read_text(encoding="utf-8") for p in (run.out_dir / "sections").glob("*.md")}
+    placed = [f for text in sections.values() for f in placed_ids(text)]
+    [md_path] = [p for p in run.out_dir.glob("*.md") if p.name != "README.md"]
+    md = md_path.read_text(encoding="utf-8")
+    assert placed and md.count("*Figure ") == len(placed) and "](fig:" not in md
+    assert any("could not be applied" in line for line in run.lines)
+    assert not any("which no source has" in line for line in run.lines)

@@ -171,24 +171,27 @@ async def assemble_outputs(
         else:
             sink.emit("markdown", f"pandoc is not installed: citation style '{style.citation_style.id}' not applied, references numbered instead", level="warning")
 
-    def assemble(figures: FigureRenderer | None, **overrides: Any) -> AssembledDocument:
+    def assemble(mode: str, **overrides: Any) -> tuple[AssembledDocument, FigureRenderer | None]:
+        """The document with figures in `mode`; a fresh figure renderer per attempt (it records what it printed)."""
         nonlocal citeproc
         kwargs: dict[str, Any] = dict(
             index=index, language=language, author=author, front_matter=style.front_matter, numbering=numbering(),
-            resolve=style.md_resolve, bibliography=style.md_bibliography, body_headings=cfg.body_headings, figures=figures,
+            resolve=style.md_resolve, bibliography=style.md_bibliography, body_headings=cfg.body_headings,
         )
         kwargs.update(overrides)
         if citeproc is not None:
+            figures = figure_renderer(mode)
             try:
-                return assemble_document(graph, cfg.out_dir, citeproc=citeproc, **kwargs)
+                return assemble_document(graph, cfg.out_dir, citeproc=citeproc, figures=figures, **kwargs), figures
             except CiteprocError as exc:
                 sink.emit("markdown", f"Citation style '{style.citation_style.id}' could not be applied ({exc}); references numbered instead", level="warning")  # type: ignore[union-attr]
                 citeproc = None
-        return assemble_document(graph, cfg.out_dir, **kwargs)
+                kwargs["numbering"] = numbering()
+        figures = figure_renderer(mode)
+        return assemble_document(graph, cfg.out_dir, figures=figures, **kwargs), figures
 
     t0 = time.perf_counter()
-    md_figures = figure_renderer("markdown")
-    doc = assemble(md_figures)
+    doc, md_figures = assemble("markdown")
     placed_figures: list[Path] = []
     if md_figures is not None:
         _clear_figures(cfg.out_dir)
@@ -249,8 +252,8 @@ async def assemble_outputs(
         (citeproc is None and (style.tex_resolve is not None or style.tex_bibliography is not style.md_bibliography))
         or style.tex_front_matter is not None or run_figures is not None
     ):
-        tex_doc = assemble(
-            figure_renderer("latex"),
+        tex_doc, _tex_figures = assemble(
+            "latex",
             front_matter=style.front_matter if style.tex_front_matter is None else style.tex_front_matter,
             resolve=style.tex_resolve or style.md_resolve, bibliography=style.tex_bibliography,
         )

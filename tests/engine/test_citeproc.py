@@ -173,3 +173,13 @@ def test_source_items_ignore_a_broken_record() -> None:
     assert cite.id == "rep_pdf_0000aaaa" and cite.locator == "2"
     assert item["id"] == "rep_pdf_0000aaaa" and isinstance(item.get("title", ""), str)
     assert items("kb_unknown_0000bbbb_page_1_1") is None
+
+
+def test_list_markers_and_unbalanced_brackets_stay_text() -> None:
+    from engine.assemble.citeproc import BibliographyEntry, Rendered, _bracket_safe
+    from engine.assemble.markdown import bibliography_entry
+
+    for title, safe in (("(1) Foo", "(1\\) Foo"), ("a) bar", "a\\) bar"), ("iv. Intro", "iv\\. Intro"), ("- y", "\\- y")):
+        assert bibliography_entry(BibliographyEntry("x", "", title, title)) == safe
+    assert _bracket_safe(Rendered("[1, p. 3]", "[1, p. 3]")).markdown == "[1, p. 3]"
+    assert _bracket_safe(Rendered("(report]final.pdf, n.d.)", "")).markdown == "(report&#93;final.pdf, n.d.)"

@@ -465,11 +465,14 @@ def assemble_document(
 
 def bibliography_entry(entry: BibliographyEntry) -> str:
     """One reference-list paragraph that Markdown reads as plain text: a
-    leading `1.`/`1)` (a numbered style's label, or a title such as "2.
-    Lecture"), `-`/`+` or `#` is escaped so it does not start a list or a
-    heading."""
+    leading list marker (a numbered style's label `1.`, or a title such as
+    "2. Lecture", "(1) Foo", "a) bar", "iv. Intro"), `-`/`+` or `#` is
+    escaped so it does not start a list or a heading."""
     text = f"{entry.label} {entry.markdown}" if entry.label else entry.markdown
-    return re.sub(r"^(\d+)([.)])|^([-+#])", lambda m: f"{m.group(1)}\\{m.group(2)}" if m.group(1) else f"\\{m.group(3)}", text)
+    if re.match(r"[-+#]", text):
+        return "\\" + text
+    # A list marker pandoc would read: `1.`, `(1)`, `a)`, `iv.` ... - escape its delimiter.
+    return re.sub(r"^(\(?)(\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])", r"\1\2\\\3", text)
 
 
 def markdown_for_humans(doc: AssembledDocument) -> str:
