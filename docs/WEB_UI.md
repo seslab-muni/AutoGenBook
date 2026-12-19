@@ -663,8 +663,25 @@ editable region is a tab stop and a formula/chip/table has an accessible name
 pass even in a list), `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` inline code, `Ctrl+K` link (a small form by the selection: Enter applies, Escape cancels, an empty address removes the link, an
 address with another scheme than `http(s):`, `mailto:`, relative or `#` is refused with a message), `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+S` (save now), `Ctrl+Alt+M` /
 `Ctrl+Alt+P` (the selection layer's, unchanged). Markdown input rules: `#`..`######` + space, `- `/`* `/`+ `,
-`1. `, `> `, ```` ``` ```` + space, `**x**`, `*x*`, `_x_`, `~~x~~`, `` `x` ``; Backspace right after a rule
-undoes it. Paste: plain text is read as Markdown with the app's parser (blocks that begin on a new line stay
+`1. ` (any number, `.` or `)`), `> `, ```` ``` ```` + space, `**x**`, `__x__`, `*x*`, `_x_`, `~~x~~`, `` `x` ``;
+`Backspace` or `Ctrl+Z` right after a rule gives the typed characters back (the next `Ctrl+Z` goes on to
+what was before the typing, never back to the conversion). Nothing converts inside code
+(a code span or block), and `_` never inside a word (`snake_case` stays text). Block shortcuts
+(`wysiwyg/formatting.ts`; each is one undo step and the same shortcut again takes it off): `Ctrl+Alt+1`..`6`
+heading, `Ctrl+Alt+0` paragraph, `Ctrl+Shift+7` numbered list, `Ctrl+Shift+8` bullet list (on the other
+kind of list they switch it; a list made next to one of its kind joins it), `Ctrl+Shift+9` block quote
+(`Cmd` for `Ctrl` on macOS). Keys are matched by character, so `AltGr` (`Ctrl+Alt` on Windows) still types
+`~` or `` ` `` on layouts that put them there. *Headings are relative to the section*: the assembled
+document gives a section of outline level L the heading `#` x (L+1) (`engine/assemble/markdown.py`), so a
+body heading 1 (`# ` or `Ctrl+Alt+1`) is written one level below that, heading 2 the next, capped at
+`######`, and a section at outline level 5 or deeper has none (`#` stays text). A pasted heading above the
+section's first level moves down to it (a paste inside a list or quote, or into a section without levels,
+gives a paragraph). Headings are top-level blocks only (not in a list or quote; lists and quotes, by key or
+by input rule, never wrap a heading or code), the constructs pandoc turns into LaTeX sections. With the
+engine's default (no `--body-headings`) the export still turns body headings into bold run-in lead-ins
+(section 4.6 of `ENGINE_REWRITE.md`); with `AUTOGENBOOK_BODY_HEADINGS=1` they are exported at these levels
+(the engine re-levels a body so its top-most heading sits right below the section, which is where the
+Write view puts it; a section moved to another depth is re-leveled the same way). Paste: plain text is read as Markdown with the app's parser (blocks that begin on a new line stay
 blocks, between the text around the caret; a fragment keeps its edge spaces; in a code block it is
 inserted as it is); HTML goes through the schema (text, paragraphs, headings, lists, quotes, code, bold,
 italic, links with an `http:`, `https:`, `mailto:`, relative or `#` address; other links, scripts, styles,
@@ -763,7 +780,7 @@ written on top of them anyway; bare ProseMirror driven by the app's existing rem
 smallest and gives the control. With the model, serializer, atoms and glue the chunk added +122.2 kB
 (1135.1 kB total at first); after the review fixes (context verification, the link form, the clipboard guard) the
 total is 1145.7 kB, and `BUNDLE_TOTAL_BUDGET_KB` is 1152 (the next 16 kB); the entry chunk is 188.9 kB (budget 300). The dependency refresh (#186) moved the budgets to 1184 kB total and
-336 kB for all eagerly loaded JS (React 19.3's react-dom is 16 kB larger; Vite 8.4 emits the eager code as one chunk). Dependencies added: `prosemirror-model`,
+336 kB for all eagerly loaded JS (React 19.3's react-dom is 16 kB larger; Vite 8.4 emits the eager code as one chunk); the language menu (#185) took the total to the next 16 kB, 1200 kB, which also holds the Markdown shortcuts (#195, about +2 kB). Dependencies added: `prosemirror-model`,
 `-state`, `-view`, `-transform`, `-commands`, `-history`, `-keymap`, `-inputrules`, `-schema-list`.
 
 *Development hooks.* Outside production builds the editor's element carries `__md = { view, core }`

@@ -956,6 +956,8 @@ export function ManuscriptSheet({
                       onRefused: handleRefused,
                       onReady: setEditor,
                       initialSelection: initialWriteSelection,
+                      // The section's heading is `#` x (level + 1) in the assembled document.
+                      firstHeadingLevel: node.level + 2,
                     }}
                   />
                 )}

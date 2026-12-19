@@ -348,7 +348,8 @@ Decided design, all behind a `Retriever` protocol:
   lead-in stays a paragraph of its own; rules are dropped). It runs both when the draft is
   cleaned and again at assembly, so the app's outline, the Markdown and the PDF table of
   contents always show the same hierarchy. `--body-headings` (env `AUTOGENBOOK_BODY_HEADINGS=1`)
-  restores sub-headings, shifted one level below the node heading and capped at `######`.
+  restores sub-headings, re-leveled so the top-most starts one level below the node heading (in
+  either direction: a body written for a deeper node moves up), keeping their relative depth, capped at `######`.
   Slides keep the older ATX-only rule (`lead_ins=False`): headings become standalone `**label**`
   lines and `slide_body` drops rules.
 - **Typography and citation-marker repair (issue #200).** `clean_body` (and the copilot's

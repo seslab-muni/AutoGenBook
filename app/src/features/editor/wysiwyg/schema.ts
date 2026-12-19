@@ -278,6 +278,8 @@ const marks: Record<string, MarkSpec> = {
     toDOM: (): DOMOutputSpec => ['s', 0],
   },
   code: {
+    // (Text in it is code: Markdown typed there stays as typed.)
+    code: true,
     parseDOM: [{ tag: 'code' }],
     toDOM: (): DOMOutputSpec => ['code', { class: CODE_CLASS }, 0],
   },

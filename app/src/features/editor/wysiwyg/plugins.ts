@@ -19,7 +19,6 @@ import {
   inputRules,
   textblockTypeInputRule,
   undoInputRule,
-  wrappingInputRule,
 } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import type { MarkType, Node as PMNode } from 'prosemirror-model';
@@ -33,6 +32,14 @@ import {
 } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 
+import {
+  headingRule,
+  toggleHeading,
+  toggleList,
+  toggleQuote,
+  wrappingRule,
+  type FirstHeadingLevel,
+} from './formatting';
 import { isSafeHref } from './safe-href';
 import { schema } from './schema';
 
@@ -54,6 +61,8 @@ export interface EditorCallbacks {
   onCitation?: (label: string) => void;
   /** Ctrl/Cmd-K: ask for the link target; resolves to `null` when cancelled. */
   requestLink: (current: string | null) => Promise<string | null> | string | null;
+  /** The level of the section's heading 1 in the document (see `formatting.ts`); 1 when absent. */
+  firstHeadingLevel?: FirstHeadingLevel;
 }
 
 // ---- Tab: indents in lists, and never traps the keyboard ---------------------------------
@@ -156,7 +165,7 @@ function linkCommand(callbacks: EditorCallbacks): Command {
 }
 
 /**
- * `**bold**`, `*em*`, `_em_`, `~~strike~~` and `` `code` `` typed out become marks. The regexp's
+ * `**bold**`, `__bold__`, `*em*`, `_em_`, `~~strike~~` and `` `code` `` typed out become marks. The regexp's
  * first group is the character before the opening delimiter (kept), the second the text.
  */
 function markRule(regexp: RegExp, type: MarkType): InputRule {
@@ -181,21 +190,19 @@ function markRule(regexp: RegExp, type: MarkType): InputRule {
 
 const NOT_ATOM = '\\ufffc';
 
-function inputRulesPlugin(): Plugin {
-  const heading = textblockTypeInputRule(/^(#{1,6})\s$/, nodes['heading']!, (match) => ({
-    level: match[1]!.length,
-  }));
-  const bullet = wrappingInputRule(/^\s*([-+*])\s$/, nodes['bullet_list']!, (match) => ({
+function inputRulesPlugin(firstHeadingLevel: FirstHeadingLevel): Plugin {
+  const heading = headingRule(firstHeadingLevel);
+  const bullet = wrappingRule(/^\s*([-+*])\s$/, nodes['bullet_list']!, (match) => ({
     marker: match[1]!,
     tight: true,
   }));
-  const ordered = wrappingInputRule(
+  const ordered = wrappingRule(
     /^(\d{1,9})([.)])\s$/,
     nodes['ordered_list']!,
     (match) => ({ start: Number(match[1]), delim: match[2]!, step: 1, tight: true }),
     (match, node) => node.childCount + (node.attrs['start'] as number) === Number(match[1]),
   );
-  const quote = wrappingInputRule(/^\s*>\s$/, nodes['blockquote']!);
+  const quote = wrappingRule(/^\s*>\s$/, nodes['blockquote']!, () => null);
   const code = textblockTypeInputRule(/^```([\w-]*)\s$/, nodes['code_block']!, (match) => ({
     info: match[1] ?? '',
     fence: '`',
@@ -207,15 +214,25 @@ function inputRulesPlugin(): Plugin {
       ordered,
       quote,
       code,
-      // **bold**, ~~strike~~, `code`, *em*, _em_ - the closing delimiter completes the rule.
+      // **bold**, __bold__, ~~strike~~, `code`, *em*, _em_ - the closing delimiter completes the
+      // rule. (`_` never inside a word, in any script: `snake_case` is text, as in Markdown.)
       markRule(new RegExp(`(^|[^*])\\*\\*([^*${NOT_ATOM}]+)\\*\\*$`), marks['strong']!),
+      markRule(new RegExp(`(^|[^_\\p{L}\\p{N}])__([^_${NOT_ATOM}]+)__$`, 'u'), marks['strong']!),
       markRule(new RegExp(`(^|[^~])~~([^~${NOT_ATOM}]+)~~$`), marks['strike']!),
       markRule(new RegExp(`(^|[^\`])\`([^\`${NOT_ATOM}]+)\`$`), marks['code']!),
       markRule(new RegExp(`(^|[^*])\\*([^*${NOT_ATOM}]+)\\*$`), marks['em']!),
-      markRule(new RegExp(`(^|[^_\\w])_([^_${NOT_ATOM}]+)_$`), marks['em']!),
+      markRule(new RegExp(`(^|[^_\\p{L}\\p{N}])_([^_${NOT_ATOM}]+)_$`, 'u'), marks['em']!),
     ],
   });
 }
+
+/**
+ * Gives back the characters a Markdown conversion that has just happened took (Backspace or undo
+ * right after it). The change joins the conversion's undo step, so the next undo goes on to what was
+ * before it and never brings the conversion back; redo restores the typed characters.
+ */
+const revertInputRule: Command = (state, dispatch) =>
+  undoInputRule(state, dispatch && ((tr) => dispatch(tr.setMeta('appendedTransaction', tr))));
 
 // ---- a place to type after the last block ---------------------------------------------------
 
@@ -336,19 +353,38 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
     liftEmptyBlock,
     splitBlock,
   );
-  const backspace = chainCommands(undoInputRule, deleteSelection, joinBackward, selectNodeBackward);
+  const backspace = chainCommands(
+    revertInputRule,
+    deleteSelection,
+    joinBackward,
+    selectNodeBackward,
+  );
   const del = chainCommands(deleteSelection, joinForward, selectNodeForward);
+  const firstHeadingLevel = () => callbacks.firstHeadingLevel?.() ?? 1;
+  const headings = Object.fromEntries(
+    [0, 1, 2, 3, 4, 5, 6].map((n) => [`Mod-Alt-${n}`, toggleHeading(n, firstHeadingLevel)]),
+  );
   return [
-    inputRulesPlugin(),
+    inputRulesPlugin(firstHeadingLevel),
     history(),
     keymap({
-      'Mod-z': undo,
+      // Right after a Markdown conversion, undo gives the typed characters back (as Backspace).
+      'Mod-z': chainCommands(revertInputRule, undo),
       'Mod-y': redo,
       'Mod-Shift-z': redo,
       'Mod-b': wrapMarks(marks['strong']!),
       'Mod-i': wrapMarks(marks['em']!),
       'Mod-e': toggleCode,
       'Mod-k': linkCommand(callbacks),
+      ...headings,
+      'Mod-Shift-7': toggleList(nodes['ordered_list']!, {
+        start: 1,
+        delim: '.',
+        step: 1,
+        tight: true,
+      }),
+      'Mod-Shift-8': toggleList(nodes['bullet_list']!, { marker: '-', tight: true }),
+      'Mod-Shift-9': toggleQuote,
       'Mod-s': () => {
         callbacks.onFlush();
         return true;

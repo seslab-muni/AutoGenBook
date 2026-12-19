@@ -60,6 +60,8 @@ def test_atx_headings_and_allow_headings() -> None:
     body = "## Sub\n\n***Title***\n\n---\n\ntext"
     assert normalize_body(body, "T", level=1, allow_headings=True) == body
     assert normalize_body("# Sub\n\ntext", "T", level=2, allow_headings=True) == "### Sub\n\ntext"
+    # A body written for a deeper node (a section moved up the outline) moves up too.
+    assert normalize_body("##### Sub\n\n###### Deeper", "T", level=2, allow_headings=True) == "### Sub\n\n#### Deeper"
 
 
 # --- review round 1 -----------------------------------------------------------------

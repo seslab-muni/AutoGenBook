@@ -42,6 +42,11 @@ export interface MarkdownEditorProps {
   /** Ask for a link target (Ctrl+K); `null` cancels, an empty string removes the link. */
   requestLink?: (current: string | null) => Promise<string | null> | string | null;
   onReady?: (handle: MarkdownEditorHandle | null) => void;
+  /**
+   * The document level of the section's heading 1: its body's headings sit below the section's own
+   * heading (`formatting.ts`). 1 by default.
+   */
+  firstHeadingLevel?: number;
   placeholder?: string;
   ariaLabel?: string;
   initialSelection?: () => { from: number; to: number; focus?: boolean; reveal?: boolean } | null;
@@ -148,6 +153,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     onEditInSource: (range) => p.onEditInSource?.(range),
     onRefused: () => p.onRefused?.(),
     requestLink: p.requestLink ?? askForLink,
+    firstHeadingLevel: p.firstHeadingLevel ?? 1,
     placeholder: p.placeholder ?? 'Start writing…',
     ariaLabel: p.ariaLabel ?? 'Section text',
     initialSelection: p.initialSelection,

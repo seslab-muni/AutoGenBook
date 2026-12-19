@@ -25,6 +25,7 @@ export function makeProps(
     onEditInSource: vi.fn(),
     onRefused: vi.fn(),
     requestLink: () => 'https://linked.example',
+    firstHeadingLevel: 1,
     placeholder: 'Start writing…',
     ariaLabel: 'Section text',
     ...overrides,

@@ -18,13 +18,21 @@ export interface Driver {
   plugins: Plugin[];
 }
 
-export function makeDriver(text: string): Driver {
+export function makeDriver(
+  text: string,
+  { firstHeadingLevel = 1, newGroupDelay = -1 } = {},
+): Driver {
   const plugins = buildPlugins(
-    { onFlush() {}, onEditInSource() {}, requestLink: () => 'https://x.example' },
+    {
+      onFlush() {},
+      onEditInSource() {},
+      requestLink: () => 'https://x.example',
+      firstHeadingLevel: () => firstHeadingLevel,
+    },
     'placeholder',
   );
-  // (Every edit is its own undo step.)
-  plugins[1] = history({ newGroupDelay: -1 });
+  // (By default every edit is its own undo step.)
+  plugins[1] = history({ newGroupDelay });
   return { core: new EditorCore(text, plugins), plugins };
 }
 
@@ -78,7 +86,7 @@ export function typeText(driver: Driver, text: string): Applied[] {
 export function pressKey(
   driver: Driver,
   key: string,
-  modifiers: { shift?: boolean; ctrl?: boolean } = {},
+  modifiers: { shift?: boolean; ctrl?: boolean; alt?: boolean; keyCode?: number } = {},
 ): { handled: boolean; result: Applied | null } {
   const { core, plugins } = driver;
   let result: Applied | null = null;
@@ -87,7 +95,9 @@ export function pressKey(
       return core.state;
     },
     dispatch: (tr: Transaction) => {
-      result = core.apply(tr);
+      // (The edit's result: a shortcut closes the undo step after it with a second, empty one.)
+      const applied = core.apply(tr);
+      result ??= applied;
     },
     composing: false,
     endOfTextblock: () => true,
@@ -99,8 +109,8 @@ export function pressKey(
     shiftKey: !!modifiers.shift,
     ctrlKey: !!modifiers.ctrl,
     metaKey: false,
-    altKey: false,
-    keyCode: 0,
+    altKey: !!modifiers.alt,
+    keyCode: modifiers.keyCode ?? 0,
   } as KeyboardEvent;
   let handled = false;
   for (const plugin of plugins) {
