@@ -306,7 +306,15 @@ class BookRun:
 
     def _write_plan(self) -> None:
         assert self.graph is not None
-        atomic_write_json(self.plan_path, {"nodes": [node.to_json() for node in draft_from_graph(self.graph)]})
+        plan = self.cfg.plan
+        atomic_write_json(
+            self.plan_path,
+            {
+                "nodes": [node.to_json() for node in draft_from_graph(self.graph)],
+                # A one-node proposal names its node: only that node's sections are the proposal.
+                "node": plan.node_key if plan is not None else None,
+            },
+        )
 
     async def task_plan(self) -> None:
         plan = self.cfg.plan
@@ -322,6 +330,11 @@ class BookRun:
             assert self.graph is not None
             if plan.node_key not in self.graph.nodes:
                 raise EngineError(f"--plan-node {plan.node_key} is not in the structure")
+            if any(
+                self.graph.nodes[key].get("content_locked")
+                for key in self.graph.dfs(plan.node_key)
+            ):
+                raise EngineError(f"--plan-node {plan.node_key} holds content-locked sections")
             self._write_plan()
             await self._plan_sections([plan.node_key], plan.instruction)
         else:

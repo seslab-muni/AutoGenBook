@@ -234,7 +234,8 @@ def build_command(
         if hint.is_file():
             argv += ["--plan-hint", str(hint)]
         if options.plan_instruction:
-            argv += ["--plan-instruction", options.plan_instruction]
+            # One argument: an instruction starting with "-" must not read as a flag.
+            argv.append(f"--plan-instruction={options.plan_instruction}")
 
     if options.rebuild_kb:
         argv.append("--rebuild-kb")

@@ -374,15 +374,29 @@ class RunService:
             node = next((n for n in flat if n.id == node_id), None)
             if node is None:
                 raise NotFound(f"outline node {node_id} does not exist")
+            locked = [n for n in flat if n.content_locked and node_id in _ancestor_ids(n, flat)]
+            if node.content_locked or locked:
+                raise Conflict(
+                    f"outline node {node_id} holds content-locked sections; unlock them first"
+                )
             node_key = node.cli_key
-        await self._runs.lock_project_for_admission(project_id)
-        lane = await self._runs.list_active_for_project(project_id)
-        if any(run.kind != RunKind.plan for run in lane):
-            raise Conflict(
-                f"project {project_id} has an active run; propose an outline once it finishes"
-            )
-        for earlier in lane:
-            await self.cancel(earlier.id)
+        # Cancelling commits (and so releases the admission lock): take it again
+        # and look again until no other proposal is left, so two requests at
+        # once still leave exactly one proposal running.
+        for _attempt in range(3):
+            await self._runs.lock_project_for_admission(project_id)
+            lane = await self._runs.list_active_for_project(project_id)
+            if any(run.kind != RunKind.plan for run in lane):
+                raise Conflict(
+                    f"project {project_id} has an active run; propose an outline once it finishes"
+                )
+            earlier = [run for run in lane if not run.cancel_requested]
+            if not earlier:
+                break
+            for run in earlier:
+                await self._runs.request_cancel(run.id)
+        else:
+            raise Conflict(f"another outline proposal for project {project_id} is starting")
         blocker = queue_admission_blocker(
             blocked_by_full_run=False,
             lane_runs=[],
@@ -888,6 +902,16 @@ def retry_blocker(run: Run) -> str | None:
     return None
 
 
+def _ancestor_ids(node: OutlineNode, flat: list[OutlineNode]) -> set[uuid.UUID]:
+    by_id = {n.id: n for n in flat}
+    out: set[uuid.UUID] = set()
+    current = by_id.get(node.parent_id) if node.parent_id else None
+    while current is not None:
+        out.add(current.id)
+        current = by_id.get(current.parent_id) if current.parent_id else None
+    return out
+
+
 def queue_admission_blocker(
     *,
     blocked_by_full_run: bool,
@@ -1374,8 +1398,19 @@ class GenerationService:
         else, for a whole-outline proposal, the current outline - as the hint
         the planner builds on, and the sources."""
         flat_nodes = await self._outline.list(run.project_id)
+        if run.target_node_id is not None:
+            # The node's position now, not when the run was queued: the outline
+            # may have been edited in between (a plan run does not lock it).
+            positioned = {n.id: n for n in assign_positions(flat_nodes)}
+            node = positioned.get(run.target_node_id)
+            if node is None:
+                raise RuntimeError("the section to propose for no longer exists")
+            run.options = dataclass_replace(run.options, plan_node_key=node.cli_key)
         outline_tree = build_tree(flat_nodes)
         await self._prepare_work_dir(run, project, outline_tree)
+        # A requeued attempt must not serve the previous attempt's proposal.
+        stale = Path(run.work_dir) / book_command.OUT_DIRNAME / "plan.json"
+        await run_in_threadpool(stale.unlink, missing_ok=True)
         hint = run.options.plan_hint
         if not hint and run.options.plan_node_key is None and outline_tree:
             hint = render_outline(outline_tree)

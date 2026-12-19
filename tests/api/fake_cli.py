@@ -139,7 +139,7 @@ def _fake_plan(args: argparse.Namespace, out_dir: Path) -> int:
             {"title": title, "summary": f"About {title}.", "n_pages": 2.0, "children": sections(title)}
             for title in (first, "Methods", "Applications")
         ]
-    (out_dir / "plan.json").write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
+    (out_dir / "plan.json").write_text(json.dumps({"nodes": nodes, "node": args.plan_node}), encoding="utf-8")
     print("[JSON] Proposal ready", flush=True)
     return 0
 

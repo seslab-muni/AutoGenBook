@@ -114,3 +114,56 @@ async def test_a_proposal_of_another_project_or_kind_is_not_found(authed_client:
     assert (await authed_client.get(f"/api/v1/projects/{project_id}/outline/proposals/{run['id']}")).status_code == 404
     full = (await authed_client.post(f"/api/v1/projects/{project_id}/runs", json={"outline": "generate"})).json()
     assert (await authed_client.get(f"/api/v1/projects/{project_id}/outline/proposals/{full['id']}")).status_code == 404
+
+
+async def test_a_branch_proposal_follows_its_node_when_the_outline_moves_under_it(
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    project_id = await _project(authed_client)
+    url = f"/api/v1/projects/{project_id}/outline"
+    await authed_client.put(url, json=[{"title": "A"}, {"title": "B"}])
+    b_id = next(i["id"] for i in (await authed_client.get(url)).json()["items"] if i["title"] == "B")
+    # Queued for B (key "2"), then a chapter is inserted before it: B is "3" when the run starts.
+    queued = (await authed_client.post(f"{url}/proposals", json={"nodeId": b_id})).json()
+    await authed_client.post(url, json={"title": "Inserted", "orderIndex": 0})
+    async with session_factory() as session:
+        run = await SqlAlchemyRunRepository(session).get(uuid.UUID(queued["id"]))
+        assert run is not None
+        run = replace(run, status=RunStatus.running, locked_by="worker-1", work_dir=str(tmp_path / "branch"))
+        await SqlAlchemyRunRepository(session).update(run)
+        finished = await _make_service(session, InMemoryFileStorage(), _settings(runs_dir=str(tmp_path))).execute(run)
+    assert finished.status == RunStatus.succeeded, finished.error
+    body = (await authed_client.get(f"{url}/proposals/{queued['id']}")).json()
+    by_title = {n["title"]: n for n in body["nodes"]}
+    assert [c["title"] for c in by_title["B"]["children"]] == ["B: part 1", "B: part 2"]
+    assert by_title["Inserted"]["state"] == "matched" and not by_title["Inserted"]["children"]
+
+    # Edits made elsewhere after the proposal finished are not undone by it.
+    await authed_client.post(url, json={"title": "Later"})
+    titles = {n["title"]: n["state"] for n in (await authed_client.get(f"{url}/proposals/{queued['id']}")).json()["nodes"]}
+    assert titles["Later"] == "matched"
+
+
+async def test_no_branch_proposal_over_locked_content(authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client)
+    url = f"/api/v1/projects/{project_id}/outline"
+    await authed_client.put(url, json=[{"title": "A", "children": [{"title": "A1"}]}])
+    items = {i["title"]: i["id"] for i in (await authed_client.get(url)).json()["items"]}
+    await authed_client.patch(f"{url}/{items['A1']}", json={"contentMarkdown": "Text."})
+    await authed_client.patch(f"{url}/{items['A1']}", json={"contentLocked": True})
+    assert (await authed_client.post(f"{url}/proposals", json={"nodeId": items["A"]})).status_code == 409
+
+
+async def test_an_instruction_that_looks_like_a_flag_stays_one_argument() -> None:
+    from api.infrastructure.cli import book_command
+
+    class _Settings:
+        cli_python = "python"
+        cli_entrypoint = "run_engine.py"
+        repo_root = "."
+        kb_extract_cache_dir = "/tmp/cache"
+
+    argv, _env, _cwd = book_command.build_command(
+        "/tmp/work", RunOptions(outline="generate", plan_only=True, plan_instruction="--shorter"), _Settings()  # type: ignore[arg-type]
+    )
+    assert "--plan-instruction=--shorter" in argv

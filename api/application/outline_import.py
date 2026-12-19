@@ -25,6 +25,7 @@ from api.application.outline import OutlineService
 from api.core.errors import NotFound, PayloadTooLarge, UnsupportedMediaType, ValidationFailed
 from api.core.settings import Settings
 from api.domain.models import Run, RunKind, RunStatus
+from api.domain.outline import OutlineTree, build_tree
 from api.infrastructure.cli.book_command import OUT_DIRNAME
 from engine.outline import SUPPORTED_EXTS, DraftNode, ExistingNode, MergedNode, ParseResult, merge, parse_text
 
@@ -79,17 +80,59 @@ class OutlineImportService:
             raise NotFound(f"run {run.id} is not an outline proposal of project {project_id}")
         path = Path(run.work_dir) / OUT_DIRNAME / "plan.json"
 
-        def read() -> list[DraftNode]:
+        def read() -> dict | None:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return []
-            return [DraftNode.from_json(node) for node in data.get("nodes") or [] if isinstance(node, dict)]
+                return None
+            return data if isinstance(data, dict) else None
 
-        drafted = await run_in_threadpool(read)
+        data = await run_in_threadpool(read)
+        if data is None and run.status == RunStatus.succeeded:
+            raise NotFound(f"the proposal of run {run.id} is no longer available")
+        drafted = [DraftNode.from_json(node) for node in (data or {}).get("nodes") or [] if isinstance(node, dict)]
         version = (await self._outline.project(project_id)).outline_version
+        if drafted and run.target_node_id is not None:
+            drafted = await self._graft(project_id, run.target_node_id, drafted, (data or {}).get("node"))
         nodes = await self.diff(project_id, ParseResult(nodes=drafted)) if drafted else []
         return OutlineProposal(status=run.status, error=run.error, nodes=nodes, version=version)
+
+    async def _graft(
+        self, project_id: uuid.UUID, node_id: uuid.UUID, planned: list[DraftNode], key: str | None
+    ) -> list[DraftNode]:
+        """A one-node proposal is only that node's new sections: put them
+        under the node in the outline as it is now, so edits made elsewhere
+        while the proposal ran are not undone by applying it."""
+        target: DraftNode | None = None
+        if key:
+            level = planned
+            for part in key.split("-"):
+                index = int(part) - 1
+                if not 0 <= index < len(level):
+                    target = None
+                    break
+                target = level[index]
+                level = target.children
+        flat, _total = await self._outline.list(project_id)
+        tree = build_tree(flat)  # type: ignore[arg-type]
+        found = False
+
+        def convert(entries: list[OutlineTree]) -> list[DraftNode]:
+            nonlocal found
+            out: list[DraftNode] = []
+            for entry in entries:
+                node = entry.node
+                children = convert(entry.children)
+                if node.id == node_id:
+                    found = True
+                    children = list(target.children) if target is not None else children
+                out.append(DraftNode(title=node.title, summary=node.summary, n_pages=node.target_pages, children=children))
+            return out
+
+        drafted = convert(tree)
+        if not found:
+            raise NotFound(f"outline node {node_id} no longer exists")
+        return drafted
 
     async def diff(self, project_id: uuid.UUID, result: ParseResult) -> list[MergedNode]:
         """`result`'s nodes merged over the current outline."""
