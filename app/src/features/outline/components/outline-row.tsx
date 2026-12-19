@@ -254,7 +254,7 @@ function PagesInput({
       title="Pages"
       tabIndex={tabbable ? 0 : -1}
       value={shown}
-      className="w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none"
+      className="w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-foreground/70 tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none"
       onClick={(event) => event.stopPropagation()}
       onFocus={() => {
         setDraft(formatPages(node.targetPages));
