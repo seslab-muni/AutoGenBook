@@ -1,7 +1,7 @@
 """run_kind 'plan': outline proposals
 
-Revision ID: 0031_run_kind_plan
-Revises: 0030_source_bibliography
+Revision ID: 0032_run_kind_plan
+Revises: 0031_project_citation_style
 Create Date: 2026-12-19 12:00:00.000000
 
 Issue #185: a `plan` run is the engine's `--plan-only`, an outline proposal
@@ -15,8 +15,8 @@ from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "0031_run_kind_plan"
-down_revision: Union[str, None] = "0030_source_bibliography"
+revision: str = "0032_run_kind_plan"
+down_revision: Union[str, None] = "0031_project_citation_style"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
