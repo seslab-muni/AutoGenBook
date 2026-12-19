@@ -173,8 +173,8 @@ class Settings(BaseSettings):
         default="optional", alias="LLM_KEY_POLICY"
     )
     # `AUTOGENBOOK_CONCURRENCY` for a run executing with a per-user key (the e-infra
-    # gateway allows ~4 parallel requests per key). Runs on the shared key keep
-    # whatever the deployment sets.
+    # gateway allows ~4 parallel requests per key). Runs on the shared key split
+    # `AUTOGENBOOK_CONCURRENCY` (below) the same way.
     llm_user_key_concurrency: int = Field(default=4, ge=1, alias="LLM_USER_KEY_CONCURRENCY")
     # The engine's parallel-request budget on the shared deployment key (the CLI reads the same
     # variable). The worker splits it across the runs on that key that are `running` at claim
