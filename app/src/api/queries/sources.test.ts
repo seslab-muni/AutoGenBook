@@ -1,12 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/mocks/db';
+import { server } from '@/mocks/server';
 import { renderWithQueryClient, waitFor } from '@/test/query-test-utils';
 
 import { outline } from './outline';
 import { projects } from './projects';
-import { sources, useAddSourceMutation, useRemoveSourceMutation } from './sources';
+import {
+  SOURCE_JOBS_POLL_MAX_MS,
+  SOURCE_JOBS_STALL_MS,
+  sources,
+  useAddSourceMutation,
+  useRemoveSourceMutation,
+  useSourceJobsPolling,
+} from './sources';
 
 const PROJECT_ID = 'book-consensus-quantum-2026';
 
@@ -93,5 +101,74 @@ describe('sources queries', () => {
         sourceIds: [],
       }),
     );
+  });
+
+  describe('job polling', () => {
+    /** Leaves one of the project's sources with a record lookup the mock worker never picks up
+     * (it becomes available only in the far future), and counts the project's list reads. */
+    function stuckJobAndReads(): () => number {
+      const source = [...db.sources.values()].find((s) => s.projectId === PROJECT_ID)!;
+      source.jobs = [
+        {
+          id: 'stuck-job',
+          kind: 'bibliography',
+          status: 'queued',
+          attempts: 0,
+          maxAttempts: 3,
+          error: null,
+          availableAt: '2999-01-01T00:00:00Z',
+          updatedAt: '2026-12-19T00:00:00Z',
+        },
+      ];
+      let reads = 0;
+      server.events.on('request:start', ({ request }) => {
+        if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/sources')) {
+          reads += 1;
+        }
+      });
+      return () => reads;
+    }
+
+    it('does not poll from the plain list options (editor, scope picker)', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const reads = stuckJobAndReads();
+        const { result } = renderWithQueryClient(() => useQuery(sources.list(PROJECT_ID)));
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        const afterFirst = reads();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(reads()).toBe(afterFirst);
+      } finally {
+        server.events.removeAllListeners();
+        vi.useRealTimers();
+      }
+    });
+
+    it('backs off while a job does not move, and stops after the stall cap', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const reads = stuckJobAndReads();
+        const { result } = renderWithQueryClient(() => {
+          const refetchInterval = useSourceJobsPolling();
+          return useQuery({ ...sources.list(PROJECT_ID), refetchInterval });
+        });
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+        const start = reads();
+        await vi.advanceTimersByTimeAsync(60_000);
+        const firstMinute = reads() - start;
+        // Every 2 s at first would be 30 reads; the back-off makes it far fewer.
+        expect(firstMinute).toBeGreaterThan(3);
+        expect(firstMinute).toBeLessThan(15);
+
+        await vi.advanceTimersByTimeAsync(SOURCE_JOBS_STALL_MS);
+        const stopped = reads();
+        await vi.advanceTimersByTimeAsync(4 * SOURCE_JOBS_POLL_MAX_MS);
+        expect(reads()).toBe(stopped);
+      } finally {
+        server.events.removeAllListeners();
+        vi.useRealTimers();
+      }
+    });
   });
 });

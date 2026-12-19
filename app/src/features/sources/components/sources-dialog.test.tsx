@@ -284,7 +284,10 @@ describe('SourcesDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
     await user.clear(within(dialog).getByLabelText('Title'));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(within(dialog).getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
+    const title = within(dialog).getByLabelText('Title');
+    expect(title).toHaveAttribute('aria-invalid', 'true');
+    expect(title).toHaveFocus();
+    expect(title).toHaveAccessibleDescription('Required');
     expect(db.sources.get('file-castro-liskov-pbft-source')?.bibStatus).toBe('suggested');
 
     await user.type(within(dialog).getByLabelText('Title'), 'PBFT');
@@ -297,6 +300,97 @@ describe('SourcesDialog', () => {
         bibRecord: { title: 'PBFT', author: [{ family: 'Castro', given: 'Miguel' }] },
       }),
     );
+  });
+
+  it('flips an author between person and organisation under one name, keeping the text', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Castro_Liskov_PBFT_TOCS.pdf');
+    await user.click(
+      within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('button', {
+        name: /Record to confirm/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
+    const toggle = within(dialog).getByRole('button', { name: 'Author 1: organisation' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).getByLabelText('Author 1 organisation')).toHaveValue('Miguel Castro');
+    await user.click(toggle);
+    expect(within(dialog).getByLabelText('Author 1 family name')).toHaveValue('Castro');
+    expect(within(dialog).getByLabelText('Author 1 given names')).toHaveValue('Miguel');
+  });
+
+  it("marks the field a 422 names and moves focus to it", async () => {
+    server.use(
+      http.patch('*/api/v1/projects/:projectId/sources/:sourceId', () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Validation Failed',
+            status: 422,
+            instance: '/api/v1/projects/book-consensus-quantum-2026/sources/file-castro-liskov-pbft-source',
+            detail: [
+              {
+                type: 'value_error',
+                loc: ['body', 'bibRecord'],
+                msg: 'Value error, `container-title` is longer than 2000 characters',
+              },
+            ],
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Castro_Liskov_PBFT_TOCS.pdf');
+    await user.click(
+      within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('button', {
+        name: /Record to confirm/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
+    await user.type(within(dialog).getByLabelText('Title'), '!');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    const journal = within(dialog).getByLabelText('Journal');
+    await waitFor(() => expect(journal).toHaveFocus());
+    expect(journal).toHaveAttribute('aria-invalid', 'true');
+    expect(journal).toHaveAccessibleDescription('At most 2000 characters');
+  });
+
+  it('sends one lookup however often Enter is pressed while it runs', async () => {
+    let lookups = 0;
+    server.use(
+      http.post('*/api/v1/projects/:projectId/sources/:sourceId/bibliography/lookup', async () => {
+        lookups += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return HttpResponse.json(
+          { type: 'about:blank', title: 'Not Found', status: 404 },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Quantum_Syndrome_Defects_RawLog.txt');
+    await user.click(
+      within(rowOf('Quantum_Syndrome_Defects_RawLog.txt')).getByRole('button', {
+        name: 'No record',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'DOI, ISBN, arXiv ID or BibTeX' }),
+      '10.1145/357172.357176{Enter}{Enter}{Enter}',
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('No record found');
+    expect(lookups).toBe(1);
   });
 
   it('looks a record up again', async () => {
