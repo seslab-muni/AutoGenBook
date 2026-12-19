@@ -14,12 +14,14 @@ export const ARTIFACT_KIND_LABELS: Record<ArtifactKind, string> = {
   audit_report: 'Audit report',
   log: 'Log',
   bib: 'BibTeX',
+  markdown_bundle: 'Markdown with figures',
   other: 'Other',
 };
 
 /** Stable display order for grouped artifact sections — primary outputs first, diagnostics last. */
 export const ARTIFACT_KIND_ORDER: ArtifactKind[] = [
   'markdown',
+  'markdown_bundle',
   'pdf',
   'tex',
   'bib',

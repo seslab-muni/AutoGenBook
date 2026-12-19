@@ -23,6 +23,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from api.application.source_job_kinds import default_registry
 from api.application.source_jobs import (
     UNEXPECTED_ERROR,
     UNSTORABLE_RESULT_ERROR,
@@ -187,7 +188,7 @@ async def test_registry_rejects_a_kind_registered_twice(probe: _Probe) -> None:
 
 
 async def test_production_registry_kinds() -> None:
-    assert default_registry().kinds == ("bibliography",)
+    assert default_registry().kinds == ("bibliography", "figures")
 
 
 async def test_backoff_doubles_per_attempt_and_is_capped() -> None:

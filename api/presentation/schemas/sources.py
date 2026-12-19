@@ -171,6 +171,9 @@ class SourceUpdate(BaseSchema):
     # A record makes the source's `bibStatus` `manual` (`bibSource` `user`),
     # which no job overwrites; `null` clears it back to `missing`.
     bib_record: CslItemInput | None = None
+    # Issue #187: the user made this source's pictures; its figures get no
+    # credit line. `null` leaves it unchanged.
+    own_work: bool | None = None
 
 
 class BibliographyConfirm(BaseSchema):
@@ -245,6 +248,9 @@ class Source(BaseSchema):
     bib_record: CslItem | None = None
     bib_resolved_at: datetime | None = None
     jobs: list[SourceJob]
+    own_work: bool = False
+    # Kept (not excluded) figures mined from the source.
+    figures_count: int = 0
 
 
 def source_job_to_schema(job: SourceJobDomain) -> SourceJob:
@@ -281,4 +287,6 @@ def source_to_schema(source: SourceDomain, file: FileDomain) -> Source:
         bib_record=CslItem.model_validate(source.bib_record) if source.bib_record is not None else None,
         bib_resolved_at=source.bib_resolved_at,
         jobs=[source_job_to_schema(job) for job in source.jobs],
+        own_work=source.own_work,
+        figures_count=source.figures_count,
     )

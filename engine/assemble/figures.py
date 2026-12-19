@@ -73,11 +73,17 @@ class FigureRenderer:
         for _key, chapter, body in sections:
             for match in PLACEMENT_RE.finditer(body):
                 figure_id = match.group("id")
-                if figure_id in self.numbers or self.run.get(figure_id) is None:
+                if figure_id in self.numbers or not self._printable(figure_id):
                     continue
                 group = chapter if self.per_chapter else 0
                 counts[group] = counts.get(group, 0) + 1
                 self.numbers[figure_id] = f"{chapter}.{counts[group]}" if self.per_chapter else str(counts[group])
+
+    def _printable(self, figure_id: str) -> bool:
+        """Known, not set aside (a user may exclude a figure after a run placed
+        it: resume and export runs then drop it) and with its image at hand."""
+        figure = self.run.get(figure_id)
+        return figure is not None and not figure.record.excluded and figure.asset_path.is_file()
 
     def asset_name(self, figure_id: str) -> str:
         figure = self.run.get(figure_id)

@@ -22,6 +22,7 @@ from api.domain.models import (
     RunKind,
     RunStatus,
     Source,
+    SourceFigure,
     SourceJob,
     User,
 )
@@ -126,6 +127,44 @@ class SourceRepository(Protocol):
     # for audit purposes and to keep the file's `is_referenced` check honest
     # about what's still attached. Project deletion still hard-deletes every
     # row (soft-deleted or not) via the ORM cascade on `ProjectRecord`.
+
+
+class SourceFigureRepository(Protocol):
+    """Figures mined from sources (issue #187). Rows are soft-deleted; reads
+    other than `list_for_sync` see only active figures of active sources."""
+
+    async def list_for_source(
+        self, project_id: uuid.UUID, source_id: uuid.UUID
+    ) -> list[SourceFigure]: ...
+
+    async def list_for_sources(
+        self, source_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, list[SourceFigure]]: ...
+
+    async def get(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, figure_id: uuid.UUID
+    ) -> SourceFigure | None: ...
+
+    async def get_by_key(self, project_id: uuid.UUID, figure_key: str) -> SourceFigure | None: ...
+
+    async def search(
+        self, project_id: uuid.UUID, query: str | None, *, limit: int, offset: int
+    ) -> tuple[list[SourceFigure], int]: ...
+
+    async def kept_counts(self, source_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]: ...
+
+    async def list_for_sync(self, source_id: uuid.UUID) -> list[SourceFigure]:
+        """Every row of the source, soft-deleted ones included (re-mining
+        revives a figure that comes back, with the user's edits)."""
+        ...
+
+    async def save_many(self, figures: Sequence[SourceFigure]) -> None: ...
+
+    async def update_user_fields(
+        self, figure_id: uuid.UUID, changes: dict[str, Any], updated_at: datetime
+    ) -> SourceFigure:
+        """Write only the user's edits (`caption`, `user_excluded`)."""
+        ...
 
 
 class SourceJobRepository(Protocol):

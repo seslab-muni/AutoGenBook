@@ -1,9 +1,21 @@
 import type { SourceType } from '@/api/types';
 
-/** Mirrors `rag_kb.py:SUPPORTED_EXTS` / `EXTENSION_KB_ELIGIBLE` in `src/mocks/handlers.ts` — the
- * only extensions the CLI's knowledge base actually indexes. Used to warn *before* upload; the
- * server's `kbEligible` on the returned `File` is still the source of truth. */
-export const KB_ELIGIBLE_EXTENSIONS = new Set(['pdf', 'docx', 'pptx', 'md', 'txt']);
+/** Mirrors the API's `KB_ELIGIBLE_EXTENSIONS` (`api/application/files.py`) / `EXTENSION_KB_ELIGIBLE`
+ * in `src/mocks/handlers.ts` — documents the knowledge base indexes, and pictures (one figure
+ * each). Used to warn *before* upload; the server's `kbEligible` on the returned `File` is still
+ * the source of truth. */
+export const KB_ELIGIBLE_EXTENSIONS = new Set([
+  'pdf',
+  'docx',
+  'pptx',
+  'md',
+  'txt',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+]);
 
 const EXTENSION_SOURCE_TYPE: Record<string, SourceType> = {
   pdf: 'pdf',
@@ -11,6 +23,11 @@ const EXTENSION_SOURCE_TYPE: Record<string, SourceType> = {
   pptx: 'ppt',
   md: 'md',
   txt: 'txt',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  webp: 'image',
+  gif: 'image',
 };
 
 export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
@@ -27,6 +44,7 @@ export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
   url: 'Web URL',
   book: 'Book',
   dataset: 'Dataset',
+  image: 'Image',
 };
 
 export function extensionOf(filename: string): string {

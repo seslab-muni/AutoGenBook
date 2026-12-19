@@ -4,7 +4,12 @@ source's figures (and describe them with the vision model).
 Writes `<dir>/figures.json` and the figure images, and prints the manifest
 summary as one JSON line (the API's worker reads it). `--describe` uses the
 LLM environment (`AUTOGENBOOK_VISION_MODEL`, `AUTOGENBOOK_LLM_BASE_URL`,
-`AUTOGENBOOK_LLM_API_KEY`, ...); without a vision model it is a no-op."""
+`AUTOGENBOOK_LLM_API_KEY`, ...); without a vision model it is a no-op.
+`--max-memory-mb` caps the process's address space before the file is opened
+(a hostile or huge file then fails with MemoryError instead of exhausting the
+machine). Only the soft limit is set, the hard one is kept: a helper the miner
+starts that needs more (LibreOffice is launched with
+`ulimit -S -v "$(ulimit -H -v)"`) can lift the soft limit it inherits."""
 
 from __future__ import annotations
 
@@ -29,7 +34,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--max-figures", type=int, default=200)
     parser.add_argument("--no-office-render", action="store_true", help="never render PPTX/DOCX through LibreOffice")
     parser.add_argument("--describe", action="store_true", help="describe the figures with the vision model, if one is configured")
+    parser.add_argument("--max-memory-mb", type=int, default=0, help="soft address-space limit of this process in MB (0: none; the hard limit is kept)")
     args = parser.parse_args(argv)
+    if args.max_memory_mb > 0:
+        _limit_memory(args.max_memory_mb)
     path: Path = args.file.expanduser().resolve()
     if not path.is_file() or not supported(path):
         print(json.dumps({"error": f"not a supported file: {path.name}"}), file=sys.stderr)
@@ -48,6 +56,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary |= {"kept": len(result.kept), "warnings": warnings}
     print(json.dumps(summary, ensure_ascii=False))
     return 0
+
+
+def _limit_memory(megabytes: int) -> None:
+    """Set the soft RLIMIT_AS (never above the hard limit, which stays)."""
+    import resource
+
+    limit = megabytes * 1024 * 1024
+    _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    if hard != resource.RLIM_INFINITY:
+        limit = min(limit, hard)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
 
 
 async def _describe(result: SourceFigures, cache: Path | None) -> tuple[int, str]:

@@ -15,6 +15,7 @@ from api.application.source_jobs import SourceJobRegistry, SourceJobRunner
 from api.core.db import get_engine, get_sessionmaker
 from api.core.settings import get_settings
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
+from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
@@ -80,6 +81,7 @@ async def _claim_and_execute(
             worker_id=worker_id,
             user_repository=SqlAlchemyUserRepository(session),
             comment_repository=SqlAlchemyCommentRepository(session),
+            figure_repository=SqlAlchemySourceFigureRepository(session),
         )
         try:
             finished = await service.execute(run, shutdown_event=stop_event)

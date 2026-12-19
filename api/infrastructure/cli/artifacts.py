@@ -5,9 +5,11 @@ upload it to object storage as a `File` (`kind=artifact`) indexed by a
 Only `work_dir/out/` is walked, never `work_dir` itself: `work_dir/kb/` is a
 copy of the run's downloaded sources (not an output) and `work_dir/
 book_input.txt` / `book_structure.json` are inputs the API itself wrote, not
-something the CLI produced. Within `out/`, `.kb_cache/` (BM25 pickles) and
-`*.bak` backups (`autogenbook/graph/doc_graph.py:save_graph_json`) are
-skipped - neither is a useful downloadable artifact.
+something the CLI produced. Within `out/`, `.kb_cache/` (BM25 pickles),
+`figures/` (the images a document places, issue #187: the PDF embeds them and
+`<name>.zip` bundles them with the Markdown) and `*.bak` backups
+(`autogenbook/graph/doc_graph.py:save_graph_json`) are skipped - none is a
+useful downloadable artifact on its own.
 
 `upload_artifacts` is idempotent by *content*, not just by run (issue #129):
 re-running it for the same run diffs the current `out/` directory against
@@ -54,7 +56,7 @@ from api.domain.ports import FileRepository, FileStorage, RunArtifactRepository
 
 logger = logging.getLogger(__name__)
 
-_SKIP_DIR_PREFIXES = (".kb_cache",)
+_SKIP_DIR_PREFIXES = (".kb_cache", "figures")
 _SKIP_SUFFIXES = (".bak",)
 _HASH_CHUNK_SIZE = 1024 * 1024
 
@@ -92,6 +94,8 @@ def _classify(relative_path: PurePosixPath) -> ArtifactKind:
             return ArtifactKind.tex
         if suffix == ".pdf":
             return ArtifactKind.pdf
+        if suffix == ".zip":
+            return ArtifactKind.markdown_bundle
     return ArtifactKind.other
 
 

@@ -18,6 +18,7 @@ from api.presentation.routers import (
     auth,
     citations,
     comments,
+    figures,
     files,
     outline,
     projects,
@@ -106,6 +107,7 @@ def create_app() -> FastAPI:
     guarded_router.include_router(projects.router)
     guarded_router.include_router(sources.router)
     guarded_router.include_router(citations.router)
+    guarded_router.include_router(figures.router)
     guarded_router.include_router(outline.router)
     guarded_router.include_router(comments.router)
     guarded_router.include_router(revisions.router)

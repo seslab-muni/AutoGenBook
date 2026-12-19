@@ -259,6 +259,10 @@ class SourceRecord(Base):
     bib_resolved_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True), nullable=True
     )
+    # Issue #187: the user made this source's pictures (no credit line).
+    own_work: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
 
 
 _SOURCE_JOB_ACTIVE = "status IN ('queued', 'running')"
@@ -341,6 +345,70 @@ class SourceJobRecord(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+
+
+class SourceFigureRecord(Base):
+    """A figure mined from a source (issue #187, `api.domain.models.
+    SourceFigure`); its image and thumbnail live in object storage under
+    `figures/<project>/<source>/`. Soft-deleted when a re-mine no longer finds
+    it, revived (with the user's edits) when it comes back."""
+
+    __tablename__ = "source_figures"
+    __table_args__ = (
+        sa.Index(
+            "uq_source_figures_source_key_active",
+            "source_id",
+            "figure_key",
+            unique=True,
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+        # The image route (by key within a project) and the project cascade.
+        sa.Index("ix_source_figures_project_key", "project_id", "figure_key"),
+        # Re-mining reads every row of a source, deleted ones included.
+        sa.Index("ix_source_figures_source_id", "source_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("project_sources.id", ondelete="CASCADE"), nullable=False
+    )
+    figure_key: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    locator: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    number: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
+    position: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    label: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    caption_original: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    caption: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    context: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    description: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    origin: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    width: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    height: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(sa.CHAR(64), nullable=False)
+    phash: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(sa.Float, nullable=False)
+    mined_excluded: Mapped[bool] = mapped_column(sa.Boolean, nullable=False)
+    mined_exclude_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    user_excluded: Mapped[bool | None] = mapped_column(sa.Boolean, nullable=True)
+    bbox: Mapped[list | None] = mapped_column(_jsonb(), nullable=True)
+    storage_key: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    thumb_storage_key: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    source_sha256: Mapped[str] = mapped_column(sa.CHAR(64), nullable=False)
+    miner: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
     )
 
 

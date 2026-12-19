@@ -99,13 +99,29 @@ function withQueuePosition(run: Run): Run {
   return { ...run, queuePosition: position === -1 ? null : position + 1 };
 }
 
-const EXTENSION_KB_ELIGIBLE = new Set(['pdf', 'docx', 'pptx', 'md', 'txt']);
+const EXTENSION_KB_ELIGIBLE = new Set([
+  'pdf',
+  'docx',
+  'pptx',
+  'md',
+  'txt',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+]);
 const EXTENSION_SOURCE_TYPE: Record<string, SourceType> = {
   pdf: 'pdf',
   docx: 'doc',
   pptx: 'ppt',
   md: 'md',
   txt: 'txt',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  webp: 'image',
+  gif: 'image',
 };
 
 function extensionOf(filename: string): string {

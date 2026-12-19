@@ -549,8 +549,10 @@ instead indexes the string it is given, unchanged, and keeps its CRLF line endin
 ### 4.10 Figures (issue #187)
 
 `engine/figures/` mines pictures, charts and diagrams from sources:
-`python -m engine.figures <file> --out <dir> [--root <kb dir>]` writes `<dir>/figures.json` and one
-image per figure and prints a one-line JSON summary. PyMuPDF is not used (AGPL).
+`python -m engine.figures <file> --out <dir> [--root <kb dir>] [--describe] [--max-memory-mb N]` writes
+`<dir>/figures.json` and one image per figure and prints a one-line JSON summary (`--max-memory-mb`
+sets the soft address-space limit and keeps the hard one, so a helper such as LibreOffice can lift it again;
+the API's `figures` source job passes `FIGURES_MINE_MEMORY_MB`). PyMuPDF is not used (AGPL).
 
 - **PDF** (`pdf.py`, pypdfium2): every image, path and shading object's bounds (Form XObjects
   walked with their matrices) go on a coarse occupancy grid; connected groups are regions. Before

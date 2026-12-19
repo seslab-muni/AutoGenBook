@@ -55,7 +55,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.application.reanchor import reanchor_node_cards
 from api.application.review_import import ParsedIssue, parse_review, sync_node_reviews
-from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceStatus
+from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceStatus, SourceType
 from api.domain.outline import assign_positions, word_budget_for
 from api.domain.ports import CommentRepository, OutlineRepository, SourceRepository
 from api.infrastructure.cli.book_command import OUT_DIRNAME
@@ -352,8 +352,12 @@ async def _sync_source_chunk_counts(
         counts[source_id] = counts.get(source_id, 0) + 1
 
     for source in await source_repository.list_all(project.id):
-        count = counts.get(str(source.id), 0)
-        status = SourceStatus.indexed if count > 0 else SourceStatus.error
+        if source.source_type is SourceType.image:
+            # A picture yields a figure, never text chunks (issue #187).
+            count, status = None, SourceStatus.indexed
+        else:
+            count = counts.get(str(source.id), 0)
+            status = SourceStatus.indexed if count > 0 else SourceStatus.error
         if source.chunks_count != count or source.status != status:
             await source_repository.update(
                 dataclass_replace(source, chunks_count=count, status=status)

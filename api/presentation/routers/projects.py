@@ -205,6 +205,7 @@ async def duplicate_project(
             doi=source.doi,
             url=source.url,
             description=source.description,
+            own_work=source.own_work,
         )
         source_id_map[source.id] = copy.id
     await outline_service.duplicate_from(project_id, project.id, source_id_map=source_id_map)

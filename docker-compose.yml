@@ -230,6 +230,8 @@ services:
       RUN_MAX_ATTEMPTS: ${RUN_MAX_ATTEMPTS:-3}
       # Lookup answers and whole-file results, on the persistent cache volume.
       AUTOGENBOOK_BIB_CACHE_DIR: /app/kb_cache/bibliography
+      FIGURES_MINE_MEMORY_MB: ${FIGURES_MINE_MEMORY_MB:-2048}
+      FIGURES_MINE_TIMEOUT_S: ${FIGURES_MINE_TIMEOUT_S:-1200}
       RUNS_RETENTION_DAYS: ${RUNS_RETENTION_DAYS:-30}
       CLI_RUN_TIMEOUT_S: ${CLI_RUN_TIMEOUT_S:-21600}
       CLI_CANCEL_GRACE_S: ${CLI_CANCEL_GRACE_S:-15}
