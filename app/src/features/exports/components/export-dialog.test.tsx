@@ -68,6 +68,30 @@ describe('ExportDialog', () => {
     expect(screen.getByRole('button', { name: 'Build PDF' })).toBeInTheDocument();
   });
 
+  it('downloads the Markdown as its bundle with figures when the run made one', async () => {
+    const fileId = `${RUN_ID}-artifact-bundle`;
+    db.runArtifacts.set(RUN_ID, [
+      ...(db.runArtifacts.get(RUN_ID) ?? []),
+      {
+        kind: 'markdown_bundle',
+        relativePath: 'book.zip',
+        fileId,
+        filename: 'book.zip',
+        sizeBytes: 4096,
+        contentType: 'application/zip',
+      },
+    ]);
+
+    await openExportDialog();
+
+    const link = within(cardFor('markdown')).getByRole('link', { name: /download/i });
+    expect(link).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/api/v1/files/${fileId}/content`),
+    );
+    expect(link).toHaveAttribute('download', 'book.zip');
+  });
+
   it('shows a download link instead of a Build button when the base run already has a tex artifact', async () => {
     const artifacts = db.runArtifacts.get(RUN_ID) ?? [];
     const fileId = `${RUN_ID}-artifact-tex`;

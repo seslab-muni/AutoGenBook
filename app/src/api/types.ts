@@ -75,6 +75,9 @@ export type BibliographyEntry = components['schemas']['BibliographyEntry'];
 export type BibliographyConfirm = components['schemas']['BibliographyConfirm'];
 export type BibliographyLookup = components['schemas']['BibliographyLookup'];
 export type BibliographyLookupResult = components['schemas']['BibliographyLookupResult'];
+/** A picture, chart or diagram mined from a source (issue #187). */
+export type SourceFigure = components['schemas']['SourceFigure'];
+export type SourceFigureUpdate = components['schemas']['SourceFigureUpdate'];
 
 export type NodeStatus = components['schemas']['NodeStatus'];
 export type MathLevel = components['schemas']['MathLevel'];

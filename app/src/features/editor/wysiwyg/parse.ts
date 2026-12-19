@@ -17,7 +17,8 @@ import { unified } from 'unified';
 
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
 import { findCitations, mergeAdjacent } from '@/features/editor/lib/citation-keys';
-import { calloutOf } from '@/features/editor/lib/remark-plugins';
+import { figrefLabel, findFigureReferences, startsSentence } from '@/features/editor/lib/figures';
+import { calloutOf, loneFigureImage } from '@/features/editor/lib/remark-plugins';
 import { alignValueToSource } from '@/features/editor/lib/source-map';
 
 import type { InlineMap, InlineToken } from './inline-map';
@@ -33,8 +34,9 @@ import { schema, type AtomBlockKind, type AtomInlineKind } from './schema';
  * input back byte for byte; the editor document is only a view of that.
  *
  * Anything that cannot be edited faithfully becomes an atom carrying its source (`atom_block` /
- * `atom_inline`): tables, display math, callouts, HTML, footnotes, definitions, task lists, and any
- * list or quote that contains such a thing. A construct this file does not know is never dropped: a
+ * `atom_inline`): tables, display math, callouts, figure placements, HTML, footnotes, definitions,
+ * task lists, and any list or quote that contains such a thing; citations and figure references
+ * are inline atoms. A construct this file does not know is never dropped: a
  * block whose conversion fails is kept whole as a raw atom.
  */
 
@@ -284,26 +286,43 @@ class InlineBuilder {
     let lineStart = 0;
     for (let i = 0; i <= value.length; i += 1) {
       if (i < value.length && value.charCodeAt(i) !== 10) continue;
-      // [lineStart, i) is one line of text; find the citations in it.
+      // [lineStart, i) is one line of text; find the citations and figure references in it.
       const line = value.slice(lineStart, i);
-      let at = lineStart;
       // `\[kb_…]` is literal text: an atom keeps its exact source, so the escape survives a save.
-      const escaped = (i: number) => env.text.charCodeAt(abs[lineStart + i]! - 1) === 92;
-      // Adjacent markers (`[a] [b]`) are one atom, as they are one citation cluster for the engine.
-      for (const cite of mergeAdjacent(line, findCitations(line), escaped)) {
-        const from = lineStart + cite.index;
-        const to = from + cite.length;
+      const escaped = (k: number) => env.text.charCodeAt(abs[lineStart + k]! - 1) === 92;
+      // Adjacent markers (`[a] [b]`) are one atom, as they are one citation cluster for the engine;
+      // figure references (`[fig:key]`) are atoms of their own.
+      const found = [
+        ...mergeAdjacent(line, findCitations(line), escaped).map((cite) => ({
+          ...cite,
+          figure: null as string | null,
+        })),
+        ...findFigureReferences(line).map((ref) => ({
+          ...ref,
+          keys: [] as string[],
+          figure: ref.key as string | null,
+        })),
+      ].sort((a, b) => a.index - b.index);
+      let at = lineStart;
+      for (const token of found) {
+        const from = lineStart + token.index;
+        const to = from + token.length;
+        if (from < at) continue;
         emit(at, from);
-        if (escaped(cite.index)) {
+        if (token.figure !== null) {
+          const start = abs[from]!;
+          const label = figrefLabel(token.figure, startsSentence(env.text.slice(0, start)));
+          this.atom('figref', label, start, abs[to - 1]! + 1, marks);
+        } else if (escaped(token.index)) {
           this.atom(
             'raw',
-            line.slice(cite.index, cite.index + cite.length),
+            line.slice(token.index, token.index + token.length),
             abs[from]! - 1,
             abs[to - 1]! + 1,
             marks,
           );
         } else {
-          this.atom('citation', cite.keys.join(', '), abs[from]!, abs[to - 1]! + 1, marks);
+          this.atom('citation', token.keys.join(', '), abs[from]!, abs[to - 1]! + 1, marks);
         }
         at = to;
       }
@@ -546,6 +565,12 @@ function convertBlock(node: RootContent, env: Env, depth: number): PMNode {
 
 function atomKindOf(node: RootContent): { kind: AtomBlockKind; label: string } {
   switch (node.type) {
+    case 'paragraph': {
+      const figure = loneFigureImage(node);
+      return figure
+        ? { kind: 'figure', label: figure.alt ?? '' }
+        : { kind: 'raw', label: 'Markdown' };
+    }
     case 'table':
       return { kind: 'table', label: 'Table' };
     case 'html':
@@ -611,8 +636,10 @@ function convertTop(
   source: string,
   rewritten: boolean,
 ): { node: PMNode; tbs: TextblockInfo[] } {
+  // A figure placement is one block of its own, shown as the figure (lib/figures.ts).
+  const figure = node.type === 'paragraph' && loneFigureImage(node) !== null;
   const editable =
-    node.type === 'paragraph' ||
+    (node.type === 'paragraph' && !figure) ||
     node.type === 'heading' ||
     node.type === 'code' ||
     node.type === 'list' ||

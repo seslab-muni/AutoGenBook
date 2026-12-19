@@ -188,6 +188,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
   }
 
   const markdownArtifact = findArtifact(baseArtifacts, 'markdown');
+  const markdownBundle = findArtifact(baseArtifacts, 'markdown_bundle');
   const bibArtifact = findArtifact(baseArtifacts, 'bib');
 
   let dialogBody: React.ReactNode;
@@ -268,7 +269,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MarkdownCard artifact={markdownArtifact} />
+          <MarkdownCard artifact={markdownArtifact} bundle={markdownBundle} />
           <BibCard artifact={bibArtifact} />
           <BuildableFormatCard
             format="latex"
@@ -333,7 +334,17 @@ function FormatCardShell({
   );
 }
 
-function MarkdownCard({ artifact }: { artifact: RunArtifact | undefined }) {
+/**
+ * The Markdown: previewed from the `.md`, downloaded as the bundle (`<name>.zip`: the Markdown with
+ * its `figures/` folder) when the run placed figures, else as the `.md` itself.
+ */
+function MarkdownCard({
+  artifact,
+  bundle,
+}: {
+  artifact: RunArtifact | undefined;
+  bundle: RunArtifact | undefined;
+}) {
   const previewQuery = useFileText(artifact?.fileId, {
     maxBytes: MARKDOWN_PREVIEW_BYTES,
     enabled: artifact !== undefined,
@@ -347,10 +358,11 @@ function MarkdownCard({ artifact }: { artifact: RunArtifact | undefined }) {
     );
   }
 
+  const download = bundle ?? artifact;
   return (
-    <FormatCardShell title="Markdown" description={artifact.filename} testId="export-card-markdown">
+    <FormatCardShell title="Markdown" description={download.filename} testId="export-card-markdown">
       <Button type="button" variant="outline" size="sm" asChild>
-        <a href={fileContentUrl(artifact.fileId)} download={artifact.filename}>
+        <a href={fileContentUrl(download.fileId)} download={download.filename}>
           <Download />
           Download
         </a>

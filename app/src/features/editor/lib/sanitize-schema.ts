@@ -15,6 +15,10 @@ import { defaultSchema, type Schema } from 'hast-util-sanitize';
  *   attributes to a `blockquote` rather than inventing new tag names — kept
  *   as ordinary tags so `MarkdownView`'s `components` map stays within
  *   `react-markdown`'s `JSX.IntrinsicElements`-keyed `Components` type.
+ * - `remarkFigures`, which turns a figure placement into an (empty) `<figure>` carrying
+ *   `figurekey`/`figurecaption` (and `figurerepeat` on a repeated placement), and figure references into `span`s carrying `figref`/`figstart`
+ *   (an inline `fig:` image into a `span` with `figurekey`). The picture itself is drawn by
+ *   `MarkdownView`'s overrides from the figure endpoints, never from a URL in the Markdown.
  *
  * `<script>`/`<style>`/event-handler attributes are never added back —
  * they're absent from `defaultSchema` and this only ever adds to its
@@ -56,10 +60,21 @@ export const mathAwareSchema: Schema = {
     'path',
     'line',
     'g',
+    'figure',
   ],
   attributes: {
     ...defaultSchema.attributes,
-    span: ['className', 'style', 'ariaHidden', 'citekey'],
+    span: [
+      'className',
+      'style',
+      'ariaHidden',
+      'citekey',
+      'figref',
+      'figstart',
+      'figurekey',
+      'figurecaption',
+    ],
+    figure: ['figurekey', 'figurecaption', 'figurerepeat'],
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), 'calloutkind', 'calloutlabel'],
     math: ['xmlns', 'display'],
     annotation: ['encoding'],

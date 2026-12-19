@@ -44,6 +44,8 @@ import type {
   SourceCreate,
   SourceJob,
   SourceType,
+  SourceFigure,
+  SourceFigureUpdate,
   SourceUpdate,
   SuggestionAccept,
   SuggestionProgress,
@@ -856,14 +858,14 @@ const sourceHandlers = [
     const { source, error } = attachSource(projectId, body);
     if (error) return problemResponse(error.status, error.title, new URL(request.url).pathname);
     db.touchProject(projectId);
-    return HttpResponse.json(source, { status: 201 });
+    return HttpResponse.json(source && db.sourceDto({ ...source, projectId }), { status: 201 });
   }),
 
   http.get('*/api/v1/projects/:projectId/sources/:sourceId', ({ params, request }) => {
     const source = db.sources.get(params.sourceId as string);
     if (!source || source.projectId !== params.projectId)
       return notFound('Source', new URL(request.url).pathname);
-    return HttpResponse.json(stripProjectId(source));
+    return HttpResponse.json(db.sourceDto(source));
   }),
 
   http.patch('*/api/v1/projects/:projectId/sources/:sourceId', async ({ params, request }) => {
@@ -895,7 +897,7 @@ const sourceHandlers = [
       );
     }
     db.sources.set(source.id, updated);
-    return HttpResponse.json(stripProjectId(updated));
+    return HttpResponse.json(db.sourceDto(updated));
   }),
 
   http.post(
@@ -975,6 +977,82 @@ const sourceHandlers = [
     db.sources.delete(source.id);
     pruneSourceFromOutline(source.projectId, source.id);
     return new HttpResponse(null, { status: 204 });
+  }),
+];
+
+// ---------------------------------------------------------------------------
+// figures (issue #187)
+// ---------------------------------------------------------------------------
+
+/** A stand-in picture: a tinted card with the figure's key, as SVG (any `<img>` shows it). */
+function figurePicture(key: string, size: 'thumb' | 'full'): string {
+  const [width, height] = size === 'thumb' ? [320, 240] : [1280, 960];
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 320 240"><rect width="320" height="240" fill="hsl(${hash} 55% 85%)"/><circle cx="110" cy="110" r="48" fill="hsl(${hash} 55% 55%)"/><rect x="170" y="70" width="90" height="80" rx="8" fill="hsl(${(hash + 120) % 360} 55% 60%)"/><text x="160" y="210" font-family="sans-serif" font-size="13" text-anchor="middle" fill="#333">${key}</text></svg>`;
+}
+
+function figureMatches(figure: SourceFigure, query: string): boolean {
+  const haystack = `${figure.caption} ${figure.label} ${figure.description}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
+}
+
+const figureHandlers = [
+  http.get('*/api/v1/projects/:projectId/sources/:sourceId/figures', ({ params, request }) => {
+    const source = db.sources.get(params.sourceId as string);
+    if (!source || source.projectId !== params.projectId)
+      return notFound('Source', new URL(request.url).pathname);
+    return HttpResponse.json(db.figuresOfSource(source.id).map(stripProjectId));
+  }),
+
+  http.patch(
+    '*/api/v1/projects/:projectId/sources/:sourceId/figures/:figureId',
+    async ({ params, request }) => {
+      const figure = db.figures.get(params.figureId as string);
+      if (!figure || figure.projectId !== params.projectId || figure.sourceId !== params.sourceId)
+        return notFound('Figure', new URL(request.url).pathname);
+      const body = (await request.json()) as SourceFigureUpdate;
+      const updated = { ...figure, updatedAt: db.now() };
+      if (body.caption !== undefined) {
+        const caption = body.caption?.trim() ?? '';
+        updated.caption = caption || figure.originalCaption;
+      }
+      if (body.excluded != null) {
+        updated.excluded = body.excluded;
+        updated.excludeReason = body.excluded ? 'user' : null;
+      }
+      db.figures.set(figure.id, updated);
+      return HttpResponse.json(stripProjectId(updated));
+    },
+  ),
+
+  http.get('*/api/v1/projects/:projectId/figures', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const url = new URL(request.url);
+    if (!db.projects.has(projectId)) return notFound('Project', url.pathname);
+    const query = url.searchParams.get('q') ?? '';
+    const sourceOrder = db.sourcesForProject(projectId).map((source) => source.id);
+    const kept = sourceOrder
+      .flatMap((sourceId) => db.figuresOfSource(sourceId))
+      .filter((figure) => !figure.excluded && figureMatches(figure, query))
+      .map(stripProjectId);
+    return HttpResponse.json(paginate(kept, url));
+  }),
+
+  http.get('*/api/v1/projects/:projectId/figures/:key/image', ({ params, request }) => {
+    const url = new URL(request.url);
+    const figure = [...db.figures.values()].find(
+      (item) => item.projectId === params.projectId && item.key === params.key,
+    );
+    if (!figure) return notFound('Figure', url.pathname);
+    const size = url.searchParams.get('size') === 'thumb' ? 'thumb' : 'full';
+    return new HttpResponse(figurePicture(figure.key, size), {
+      headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, max-age=3600' },
+    });
   }),
 ];
 
@@ -2765,6 +2843,7 @@ export const handlers = [
   ...fileHandlers,
   ...projectHandlers,
   ...sourceHandlers,
+  ...figureHandlers,
   ...outlineHandlers,
   ...commentHandlers,
   ...revisionHandlers,

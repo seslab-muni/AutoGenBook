@@ -17,6 +17,7 @@ import type {
   RunArtifact,
   RunEvent,
   Source,
+  SourceFigure,
   SourceType,
 } from '@/api/types';
 
@@ -1163,9 +1164,88 @@ export function seedReviewDemo(): void {
   }
 }
 
+/** The source the seeded figures were mined from (issue #187). */
+export const FIGURES_PROJECT_ID = 'book-consensus-quantum-2026';
+export const FIGURES_SOURCE_ID = 'file-lamport-1982-source';
+
+/** Figures mined from the Lamport paper: two kept, one the user set aside, one the miner did. */
+export const SEED_FIGURES: SourceFigure[] = [
+  {
+    id: 'figure-lamport-1',
+    sourceId: FIGURES_SOURCE_ID,
+    key: 'fig_lamport_page_3_1',
+    locator: 'page',
+    number: 3,
+    label: 'Fig. 1',
+    caption: 'Lieutenant 3 is a traitor',
+    originalCaption: 'Lieutenant 3 is a traitor',
+    description: 'Message diagram between a commander and three lieutenants.',
+    kind: 'diagram',
+    width: 1200,
+    height: 800,
+    excluded: false,
+    excludeReason: null,
+    updatedAt: '2026-01-10T10:00:00Z',
+  },
+  {
+    id: 'figure-lamport-2',
+    sourceId: FIGURES_SOURCE_ID,
+    key: 'fig_lamport_page_4_1',
+    locator: 'page',
+    number: 4,
+    label: 'Fig. 2',
+    caption: 'The commander is a traitor',
+    originalCaption: 'The commander is a traitor',
+    description: 'Message diagram with a faulty commander.',
+    kind: 'diagram',
+    width: 1200,
+    height: 800,
+    excluded: false,
+    excludeReason: null,
+    updatedAt: '2026-01-10T10:00:00Z',
+  },
+  {
+    id: 'figure-lamport-3',
+    sourceId: FIGURES_SOURCE_ID,
+    key: 'fig_lamport_page_9_1',
+    locator: 'page',
+    number: 9,
+    label: 'Fig. 3',
+    caption: 'Algorithm SM(1) with signed messages',
+    originalCaption: 'Algorithm SM(1) with signed messages',
+    description: '',
+    kind: 'diagram',
+    width: 900,
+    height: 900,
+    excluded: true,
+    excludeReason: 'user',
+    updatedAt: '2026-01-10T10:00:00Z',
+  },
+  {
+    id: 'figure-lamport-4',
+    sourceId: FIGURES_SOURCE_ID,
+    key: 'fig_lamport_page_1_1',
+    locator: 'page',
+    number: 1,
+    label: '',
+    caption: '',
+    originalCaption: '',
+    description: '',
+    kind: 'decorative',
+    width: 300,
+    height: 120,
+    excluded: true,
+    excludeReason: 'repeated',
+    updatedAt: '2026-01-10T10:00:00Z',
+  },
+];
+
 export function seedDatabase(): void {
   db.reset();
   for (const project of SEED_PROJECTS) {
     seedProject(project);
+  }
+  for (const figure of SEED_FIGURES) {
+    db.figures.set(figure.id, { ...figure, projectId: FIGURES_PROJECT_ID });
   }
 }

@@ -9,6 +9,12 @@ import remarkMath from 'remark-math';
 
 import { Callout } from '@/features/editor/components/callout';
 import { CitationChip } from '@/features/editor/components/citation-chip';
+import {
+  FigureBlock,
+  FigureInline,
+  FigureRef,
+  type SourceTags,
+} from '@/features/editor/components/figure-view';
 import { resolveImageSrc } from '@/features/editor/lib/resolve-image-src';
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
 import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
@@ -18,7 +24,11 @@ import {
   rehypeMathPositions,
   type AnchorMark,
 } from '@/features/editor/lib/rehype-anchor-source';
-import { remarkCallouts, remarkCitations } from '@/features/editor/lib/remark-plugins';
+import {
+  remarkCallouts,
+  remarkCitations,
+  remarkFigures,
+} from '@/features/editor/lib/remark-plugins';
 import {
   applyWriteHighlights,
   highlightIdsAtPoint,
@@ -27,7 +37,7 @@ import {
 import { mathAwareSchema } from '@/features/editor/lib/sanitize-schema';
 import { cn } from '@/lib/utils';
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkCitations, remarkCallouts];
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkFigures, remarkCitations, remarkCallouts];
 type RehypePlugins = NonNullable<React.ComponentProps<typeof Markdown>['rehypePlugins']>;
 const KATEX_PLUGIN: RehypePlugins[number] = [
   rehypeKatex,
@@ -68,22 +78,44 @@ const MarkdownContext = createContext<{
 }>({ citationsById: new Map(), sourceNames: NO_SOURCE_NAMES, onCitationClick: undefined });
 
 /**
- * `remarkCitations` annotates citation spans with a `citekey` hast property that isn't part of the
- * DOM `span` type, hence the extra field here.
+ * `remarkCitations` annotates citation spans with a `citekey` hast property, and `remarkFigures`
+ * figure references with `figref`/`figstart` and inline `fig:` images with
+ * `figurekey`/`figurecaption` - none of them part of the DOM `span` type, hence the extra fields.
  */
 type CitationSpanProps = React.ComponentProps<'span'> &
-  ExtraProps & {
-    'data-src-start'?: number;
-    'data-src-end'?: number;
-    'data-src-opaque'?: boolean;
-    'data-anchor-ids'?: string;
-    'data-anchor-kind'?: string;
+  ExtraProps &
+  SourceTags & {
     citekey?: string;
+    figref?: string;
+    figstart?: string;
+    figurekey?: string;
+    figurecaption?: string;
   };
+
+/** The source tags `rehypeAnchorSource` put on an opaque element, for a wrapper to carry. */
+function sourceTags(props: SourceTags): SourceTags {
+  return {
+    'data-src-start': props['data-src-start'],
+    'data-src-end': props['data-src-end'],
+    'data-src-opaque': props['data-src-opaque'],
+    'data-anchor-ids': props['data-anchor-ids'],
+    'data-anchor-kind': props['data-anchor-kind'],
+    className: props.className,
+  };
+}
 
 function CitationSpan(spanProps: CitationSpanProps) {
   const { citationsById, sourceNames, onCitationClick } = useContext(MarkdownContext);
-  const { citekey, children, ...rest } = withoutNode(spanProps);
+  const { citekey, figref, figstart, figurekey, figurecaption, children, ...rest } =
+    withoutNode(spanProps);
+  if (typeof figref === 'string') {
+    return (
+      <FigureRef figureKey={figref} sentenceStart={figstart === 'true'} tags={sourceTags(rest)} />
+    );
+  }
+  if (typeof figurekey === 'string') {
+    return <FigureInline figureKey={figurekey} caption={figurecaption ?? ''} />;
+  }
   if (typeof citekey !== 'string') return <span {...rest}>{children}</span>;
   const chip = (
     <CitationChip
@@ -96,19 +128,30 @@ function CitationSpan(spanProps: CitationSpanProps) {
   // `rehypeAnchorSource` tags the chip with its source offsets (and, under a comment, the
   // highlight); the chip itself renders no children, so the tags go on a wrapper.
   if (rest['data-src-start'] === undefined) return chip;
+  const tags = sourceTags(rest);
   return (
-    <span
-      data-src-start={rest['data-src-start']}
-      data-src-end={rest['data-src-end']}
-      data-src-opaque={rest['data-src-opaque']}
-      data-anchor-ids={rest['data-anchor-ids']}
-      data-anchor-kind={rest['data-anchor-kind']}
-      className={cn(rest.className)}
-    >
+    <span {...tags} className={cn(tags.className)}>
       {chip}
     </span>
   );
 }
+
+/** A figure placement (`remarkFigures`): drawn by `FigureBlock` from the project's figures. */
+const Figure: NonNullable<Components['figure']> = (props) => {
+  const { figurekey, figurecaption, figurerepeat, ...rest } = withoutNode(props) as ReturnType<
+    typeof withoutNode<typeof props>
+  > &
+    SourceTags & { figurekey?: string; figurecaption?: string; figurerepeat?: string };
+  if (typeof figurekey !== 'string') return <figure {...rest} />;
+  return (
+    <FigureBlock
+      figureKey={figurekey}
+      caption={figurecaption ?? ''}
+      repeated={figurerepeat === 'true'}
+      tags={sourceTags(rest)}
+    />
+  );
+};
 
 const Blockquote: NonNullable<Components['blockquote']> = (props) => {
   const { calloutkind, calloutlabel, children, ...rest } = withoutNode(props) as ReturnType<
@@ -237,6 +280,7 @@ const Img: NonNullable<Components['img']> = (props) => {
 /** Module-level, so the overrides keep one identity for the life of the page. */
 const MARKDOWN_COMPONENTS: Components = {
   span: CitationSpan,
+  figure: Figure,
   blockquote: Blockquote,
   h1: H1,
   h2: H2,

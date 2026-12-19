@@ -33,6 +33,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ChapterOptionsPopover } from '@/features/editor/components/chapter-options-popover';
 import { EditorStatusBar } from '@/features/editor/components/editor-status-bar';
+import { FigurePicker } from '@/features/editor/components/figure-picker';
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
 import { LockContentButton } from '@/features/editor/components/lock-content-button';
 import { SaveStatusBadge } from '@/features/editor/components/save-status-badge';
@@ -50,6 +51,8 @@ import { SectionEditor } from '@/features/editor/components/section-editor';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { FiguresContext } from '@/features/editor/lib/figure-context';
+import { useFigureEnvironment } from '@/features/editor/hooks/use-figures';
 import { useDebouncedMutation } from '@/features/editor/hooks/use-debounced-mutation';
 import { useSectionComments } from '@/features/editor/hooks/use-section-comments';
 import {
@@ -299,6 +302,11 @@ export function ManuscriptSheet({
 
   const citations = node.ragCitations ?? NO_CITATIONS;
   const effectiveSources = useEffectiveSources(projectId, node.id, flatNodes);
+  const figureEnvironment = useFigureEnvironment(projectId, flatNodes, node.id, draft);
+  const sectionSourceIds = useMemo(
+    () => new Set(effectiveSources.sources.map((source) => source.id)),
+    [effectiveSources.sources],
+  );
   // Issue #176: the citations in the project's style, rendered by the API.
   const citationsById = useMemo(
     () => new Map(citations.map((citation) => [citation.id, citation])),
@@ -809,6 +817,7 @@ export function ManuscriptSheet({
   });
 
   return (
+    <FiguresContext.Provider value={figureEnvironment}>
     <div className="flex h-full min-h-0 flex-col">
       <PaneToolbar className="@container">
         <div className="-mx-0.5 -my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-0.5 py-1">
@@ -865,6 +874,19 @@ export function ManuscriptSheet({
           >
             <SpellCheck2 />
           </HeaderIconButton>
+          <FigurePicker
+            projectId={projectId}
+            preferredSourceIds={sectionSourceIds}
+            disabledReason={
+              view === 'write' && editor
+                ? null
+                : !nodeIsLeaf
+                  ? 'Figures go into the text of a section; select a leaf section'
+                  : 'Figures are placed in the Write view of a Markdown section'
+            }
+            onPlace={(figure) => editor?.insertFigure(figure.key, '')}
+            onReference={(figure) => editor?.insertFigureReference(figure.key)}
+          />
           {!outlineOpen ? (
             <SectionJumpSelect
               flat={flatNodes}
@@ -1147,5 +1169,6 @@ export function ManuscriptSheet({
         showCaret
       />
     </div>
+    </FiguresContext.Provider>
   );
 }

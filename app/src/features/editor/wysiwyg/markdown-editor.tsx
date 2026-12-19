@@ -9,7 +9,10 @@ import {
 import { createPortal } from 'react-dom';
 import type { EditorView } from 'prosemirror-view';
 
+import { FigureInline, FigureRef } from '@/features/editor/components/figure-view';
+import { FigureEditContext, FiguresContext } from '@/features/editor/lib/figure-context';
 import { InlineMarkdown, MarkdownView } from '@/features/editor/components/markdown-view';
+import { cleanCaption, lonePlacement, parseFigrefLabel } from '@/features/editor/lib/figures';
 import type { TextRange } from '@/features/editor/lib/anchors';
 import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
 import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
@@ -18,8 +21,9 @@ import type { EditorSelection } from '@/stores/editor-selection-store';
 
 import { EditorController, type ControllerProps } from './controller';
 import type { HighlightInput } from './editor-highlights';
+import { FigureCaptionPopover, type CaptionRequest } from './figure-caption-popover';
 import { LinkPopover, type LinkRequest } from './link-popover';
-import { AtomHost } from './node-views';
+import { AtomHost, type BlockAtomRecord } from './node-views';
 
 /** What the sheet gets once the editor exists. */
 export interface MarkdownEditorHandle {
@@ -29,6 +33,10 @@ export interface MarkdownEditorHandle {
   sourceSelection: () => { from: number; to: number };
   /** Client `y` of a source offset, from its block (for text the browser has not laid out). */
   locateTop: (start: number) => number | null;
+  /** Places a figure as its own paragraph after the current block; false when it cannot. */
+  insertFigure: (key: string, caption: string) => boolean;
+  /** Puts a reference to a figure at the caret; false when it cannot (in code, read-only). */
+  insertFigureReference: (key: string) => boolean;
 }
 
 export interface MarkdownEditorProps {
@@ -66,39 +74,68 @@ export interface MarkdownEditorProps {
 const NO_CITATIONS: readonly RagCitation[] = [];
 const NO_HIGHLIGHTS: readonly HighlightInput[] = [];
 
-/** Renders the block atoms (callouts, tables, display math...) with the read-only view's renderer. */
+/** Renders the block atoms (callouts, tables, display math, figures...) with the read-only view's renderers. */
 function AtomPortals({
   host,
   citations,
   sourceNames,
   onCitationClick,
+  onEditCaption,
 }: {
   host: AtomHost;
   citations: readonly RagCitation[];
   sourceNames: SourceNames;
   onCitationClick: ((key: string) => void) | undefined;
+  onEditCaption: (record: BlockAtomRecord, anchor: HTMLElement) => void;
 }) {
   useSyncExternalStore(host.subscribe, host.getSnapshot);
+  const entries = host.blockEntries();
+  // Figure atoms that repeat an earlier placement of their figure (document order): not printed.
+  const repeated = new Set<number>();
+  const seen = new Set<string>();
+  entries
+    .map(([, record]) => record)
+    .filter((record) => record.kind === 'figure')
+    .map((record) => ({ record, pos: record.pos?.() ?? -1 }))
+    .sort((a, b) => a.pos - b.pos)
+    .forEach(({ record }) => {
+      const key = lonePlacement(record.source)?.key;
+      if (!key) return;
+      if (seen.has(key)) repeated.add(record.id);
+      seen.add(key);
+    });
+  const render = (record: BlockAtomRecord) => {
+    if (record.kind === 'inline-math') return <InlineMarkdown markdown={record.source} />;
+    if (record.kind === 'inline-figure') {
+      return <FigureInline figureKey={record.source} caption={record.label} />;
+    }
+    if (record.kind === 'inline-figref') {
+      const { key, sentenceStart } = parseFigrefLabel(record.label);
+      return <FigureRef figureKey={key} sentenceStart={sentenceStart} />;
+    }
+    const view = (
+      <MarkdownView
+        markdown={record.source}
+        citations={citations}
+        sourceNames={sourceNames}
+        {...(onCitationClick ? { onCitationClick } : {})}
+      />
+    );
+    if (record.kind !== 'figure') return view;
+    return (
+      <FigureEditContext.Provider
+        value={{
+          editCaption: (anchor) => onEditCaption(record, anchor),
+          repeated: repeated.has(record.id),
+        }}
+      >
+        {view}
+      </FigureEditContext.Provider>
+    );
+  };
   return (
     <>
-      {host
-        .blockEntries()
-        .map(([target, record]) =>
-          createPortal(
-            record.kind === 'inline-math' ? (
-              <InlineMarkdown markdown={record.source} />
-            ) : (
-              <MarkdownView
-                markdown={record.source}
-                citations={citations}
-                sourceNames={sourceNames}
-                {...(onCitationClick ? { onCitationClick } : {})}
-              />
-            ),
-            target,
-            String(record.id),
-          ),
-        )}
+      {entries.map(([target, record]) => createPortal(render(record), target, String(record.id)))}
     </>
   );
 }
@@ -116,6 +153,29 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const controllerRef = useRef<EditorController | null>(null);
   const readyRef = useRef(props.onReady);
   const [linkRequest, setLinkRequest] = useState<LinkRequest | null>(null);
+  const [captionRequest, setCaptionRequest] = useState<CaptionRequest | null>(null);
+
+  /** A figure's caption button: a small form below it; the caption is written into the placement. */
+  const editCaption = useCallback((record: BlockAtomRecord, anchor: HTMLElement) => {
+    const placed = lonePlacement(record.source);
+    const pos = record.pos?.();
+    if (!placed || pos === undefined) return;
+    const rect = anchor.getBoundingClientRect();
+    setCaptionRequest({
+      current: placed.caption,
+      x: rect.left,
+      y: rect.bottom,
+      resolve: (value) => {
+        setCaptionRequest(null);
+        const controller = controllerRef.current;
+        // (The figure may have been removed meanwhile: then there is nothing to write.)
+        const at = record.pos?.();
+        if (value !== null && controller && at !== undefined)
+          controller.setFigureCaption(at, value);
+        controller?.focus();
+      },
+    });
+  }, []);
 
   /** The link shortcut's prompt: a small form next to the selection (`LinkPopover`). */
   const askForLink = useCallback((current: string | null) => {
@@ -174,6 +234,18 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     readyRef.current = props.onReady;
   });
 
+  // A figure placed without a caption is named by its own (the atoms' accessible names).
+  const projectFigures = useContext(FiguresContext)?.figures;
+  useLayoutEffect(() => {
+    host.setFigureCaptions(
+      new Map(
+        [...(projectFigures ?? new Map())].map(
+          ([key, figure]) => [key, cleanCaption(figure.caption) || figure.label] as const,
+        ),
+      ),
+    );
+  }, [host, projectFigures]);
+
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
@@ -184,6 +256,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       focus: () => controller.focus(),
       sourceSelection: () => controller.sourceSelection(),
       locateTop: (start) => controller.locateTop(start),
+      insertFigure: (key, caption) => controller.insertFigure(key, caption),
+      insertFigureReference: (key) => controller.insertFigureReference(key),
     });
     return () => {
       readyRef.current?.(null);
@@ -202,11 +276,13 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     <>
       <div ref={containerRef} className={props.className} />
       {linkRequest ? <LinkPopover request={linkRequest} /> : null}
+      {captionRequest ? <FigureCaptionPopover request={captionRequest} /> : null}
       <AtomPortals
         host={host}
         citations={props.citations ?? NO_CITATIONS}
         sourceNames={props.sourceNames ?? NO_SOURCE_NAMES}
         onCitationClick={props.onCitationClick}
+        onEditCaption={editCaption}
       />
     </>
   );

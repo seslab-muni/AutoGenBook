@@ -1,0 +1,42 @@
+{
+  "_comment": "Figure numbering, captions and references as the assembly prints them (engine/assemble/figures.py). Shared by tests/engine/test_figures_pipeline.py and the web editor's lib/figure-rendering.test.ts, so the preview prints what the book prints.",
+  "figures": {
+    "fig_a": { "caption": "Growth of services", "label": "Figure 3" },
+    "fig_b": { "caption": "Service blueprint [kb_src_page_4_1]", "label": "Figure 4" },
+    "fig_c": { "caption": "", "label": "Fig. 7" }
+  },
+  "chapters": [
+    {
+      "sections": [
+        "[fig:fig_a] shows growth.\n\n![Růst [kb_src_page_2_1] služeb](fig:fig_a)\n\nMore text.",
+        "Before.\n\n![](fig:fig_b)\n\nThe chart in [fig:fig_b] and [fig:fig_ghost] differ.\n\n![Ghost](fig:fig_ghost)"
+      ]
+    },
+    {
+      "sections": [
+        "Text. [fig:fig_c] begins a sentence.\n\n![**Diagram of flow.**](fig:fig_c)\n\nAlso [fig:fig_a] from chapter one.\n\n![Again](fig:fig_a)"
+      ]
+    }
+  ],
+  "expected": {
+    "numbers": { "fig_a": "1.1", "fig_b": "1.2", "fig_c": "2.1" },
+    "languages": {
+      "cs": {
+        "captions": [
+          "Obrázek 1.1: Růst služeb.",
+          "Obrázek 1.2: Service blueprint.",
+          "Obrázek 2.1: Diagram of flow."
+        ],
+        "references": [["Obr.\u00a01.1"], ["obr.\u00a01.2"], ["Obr.\u00a02.1", "obr.\u00a01.1"]]
+      },
+      "en": {
+        "captions": [
+          "Figure 1.1: Růst služeb.",
+          "Figure 1.2: Service blueprint.",
+          "Figure 2.1: Diagram of flow."
+        ],
+        "references": [["Fig.\u00a01.1"], ["Fig.\u00a01.2"], ["Fig.\u00a02.1", "Fig.\u00a01.1"]]
+      }
+    }
+  }
+}

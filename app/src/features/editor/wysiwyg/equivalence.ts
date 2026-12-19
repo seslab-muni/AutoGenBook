@@ -7,8 +7,8 @@ import { marksKey } from './parse';
  * back as the same thing (the serializer's safety net: every edited block is parsed again and
  * compared). It deliberately ignores what Markdown does not preserve or that the serializer is free
  * to choose: marker characters, list tightness, escapes, edge whitespace, whitespace around line
- * breaks, marks on whitespace and punctuation at the edge of emphasised text. A formula, a citation
- * and an automatic link are the same thing as their literal source (typing `$x$` is text until the
+ * breaks, marks on whitespace and punctuation at the edge of emphasised text. A formula, a citation,
+ * a figure reference and an automatic link are the same thing as their literal source (typing `$x$` is text until the
  * block is parsed again), and so is a reference to a definition or a footnote; no other atom is.
  */
 
@@ -37,7 +37,7 @@ export function isCleanMath(source: string): boolean {
 
 /**
  * What an atom is worth as text. Only a formula (written the way the editor writes formulas), a
- * citation and an automatic link are the same thing as their literal source: typing one of them is
+ * citation, a figure reference and an automatic link are the same thing as their literal source: typing one of them is
  * text until the block is parsed again. Anything else (inline HTML, an image, a reference link, a
  * footnote reference) is a construct of its own: text that would read back as one is not equal.
  */
@@ -50,7 +50,9 @@ function atomText(kind: string, source: string): string {
     const angle = /^<([^<>\s]+)>$/.exec(source);
     return (angle ? angle[1]! : source).replace(/\\(?=[!-/:-@[-`{-~])/g, '');
   }
-  if (kind === 'citation' || kind === 'reference' || kind === 'footnote') return source;
+  if (kind === 'citation' || kind === 'figref' || kind === 'reference' || kind === 'footnote') {
+    return source;
+  }
   if (kind === 'math' && isCleanMath(source)) return source;
   return `\u0001${kind}\u0002${source}\u0001`;
 }

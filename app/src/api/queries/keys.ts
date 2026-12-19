@@ -14,6 +14,10 @@ export const projectKeys = {
   citations: (projectId: string) => [...projectKeys.detail(projectId), 'citations'] as const,
   source: (projectId: string, sourceId: string) =>
     [...projectKeys.sources(projectId), sourceId] as const,
+  /** Every figure query of a project: the kept-figure pages and each source's figure list. */
+  figures: (projectId: string) => [...projectKeys.detail(projectId), 'figures'] as const,
+  sourceFigures: (projectId: string, sourceId: string) =>
+    [...projectKeys.figures(projectId), 'source', sourceId] as const,
   outline: (projectId: string) => [...projectKeys.detail(projectId), 'outline'] as const,
   outlineList: (projectId: string, format: 'flat' | 'tree') =>
     [...projectKeys.outline(projectId), format] as const,

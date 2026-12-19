@@ -41,9 +41,18 @@ export const LINK_CLASS = 'text-primary underline underline-offset-2';
 export const CODE_CLASS = 'rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]';
 
 export type AtomBlockKind =
-  'math' | 'table' | 'callout' | 'html' | 'footnote' | 'definition' | 'rule' | 'raw';
+  'math' | 'table' | 'callout' | 'figure' | 'html' | 'footnote' | 'definition' | 'rule' | 'raw';
 export type AtomInlineKind =
-  'math' | 'citation' | 'html' | 'footnote' | 'image' | 'link' | 'reference' | 'strike' | 'raw';
+  | 'math'
+  | 'citation'
+  | 'figref'
+  | 'html'
+  | 'footnote'
+  | 'image'
+  | 'link'
+  | 'reference'
+  | 'strike'
+  | 'raw';
 
 const nodes: Record<string, NodeSpec> = {
   doc: { content: '(block | top_block)+' },

@@ -9,6 +9,7 @@ import type {
   RunArtifact,
   RunEvent,
   Source,
+  SourceFigure,
   SuggestionProgress,
 } from '@/api/types';
 
@@ -50,6 +51,8 @@ class MockDatabase {
   files = new Map<string, FileDto>();
   projects = new Map<string, ProjectRow>();
   sources = new Map<string, Source & { projectId: string }>();
+  /** Figures mined from sources (issue #187), by figure id. */
+  figures = new Map<string, SourceFigure & { projectId: string }>();
   outlineNodes = new Map<string, OutlineNode & { projectId: string }>();
   /** Soft-deleted outline rows (issue #185): `PUT /outline` revives one by id. */
   deletedOutlineNodes = new Map<string, OutlineNode & { projectId: string }>();
@@ -84,6 +87,7 @@ class MockDatabase {
     this.files.clear();
     this.projects.clear();
     this.sources.clear();
+    this.figures.clear();
     this.outlineNodes.clear();
     this.deletedOutlineNodes.clear();
     this.outlineVersions.clear();
@@ -111,7 +115,22 @@ class MockDatabase {
   sourcesForProject(projectId: string): Source[] {
     return [...this.sources.values()]
       .filter((source) => source.projectId === projectId)
-      .map(stripProjectId);
+      .map((source) => this.sourceDto(source));
+  }
+
+  /** A source as the API returns it: `figuresCount` counts its kept figures. */
+  sourceDto(source: Source & { projectId: string }): Source {
+    const figuresCount = this.figuresOfSource(source.id).filter(
+      (figure) => !figure.excluded,
+    ).length;
+    return { ...stripProjectId(source), ownWork: source.ownWork ?? false, figuresCount };
+  }
+
+  /** A source's figures in reading order (page/slide, then position). */
+  figuresOfSource(sourceId: string): (SourceFigure & { projectId: string })[] {
+    return [...this.figures.values()]
+      .filter((figure) => figure.sourceId === sourceId)
+      .sort((a, b) => (a.number ?? 0) - (b.number ?? 0) || a.key.localeCompare(b.key));
   }
 
   /** The badge counts the real API derives from `node_comments` (`openCommentCount`, `pendingSuggestionCount`). */
