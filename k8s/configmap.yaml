@@ -82,6 +82,10 @@ data:
   AUTOGENBOOK_LLM_MODEL: "qwen3.8-flash-next"
   AUTOGENBOOK_LLM_MINI_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_LLM_REASONING_EFFORT: "none"
+  # Writes an answer the writer keeps giving in another language than the book's (issue #223):
+  # gpt-oss-120b answered every Czech request with English sources in Czech (0 of 24 in
+  # scripts/bench_language.py, also before the closing language line), the most reliable model.
+  AUTOGENBOOK_LLM_FALLBACK_MODEL: "gpt-oss-120b"
   AUTOGENBOOK_FORCE_MINI_MODEL: "0"
   # Copy-edit pass (engine.polish, issue #200), measured with scripts/bench_polish.py on Czech
   # sections of both writers (75 hand-annotated errors; judge kimi-k3.1-pro). deepseek-v4.1-flash at
