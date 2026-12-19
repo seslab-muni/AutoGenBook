@@ -426,13 +426,16 @@ def _search_hit_confident(title: str, record: Mapping[str, Any], doc: DocumentTe
     """A title-search hit that stands as `verified` without the user's
     confirmation: on top of `_search_hit_accepted`, the record is the
     publisher's deposit behind its DOI (the caller passes only that), its full
-    title agrees almost exactly with the query (`CONFIDENT_TITLE_SIMILARITY`),
-    its first author (editor) is named on the first pages themselves - not only
+    title agrees almost exactly with the query (`CONFIDENT_TITLE_SIMILARITY`)
+    and is printed on the first pages (a query read by the LLM or taken from
+    the PDF metadata proves nothing by itself), its first author (editor) is named on the first pages themselves - not only
     in the PDF's Author field - and its year (+-1) is printed there. Anything
     less stays `suggested`: a search always returns something."""
+    front = doc.front_text(2)
     if title_similarity(title, record, main_title=False) < CONFIDENT_TITLE_SIMILARITY:
         return False
-    front = doc.front_text(2)
+    if not title_in_text(clean_text(record.get("title")), front, main_title=False):
+        return False  # the query came from the LLM or the metadata, not from the page
     first = personal_families(record, limit=1)
     if not first or not name_in_text(first[0], front):
         return False

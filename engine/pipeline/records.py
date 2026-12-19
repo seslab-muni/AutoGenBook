@@ -19,6 +19,7 @@ from typing import Any, Iterable, Mapping
 
 from engine.assemble.citations import CitationIndex, cited_keys
 from engine.bibliography import Resolver, ResolveResult
+from engine.bibliography.resolve import RESOLVER_VERSION
 from engine.events import EventSink
 from engine.util.fs import atomic_write_json, read_json, sha256_file
 
@@ -62,7 +63,7 @@ async def resolve_records(
         except OSError:
             continue
         hit = cache.get(sid)
-        if hit and hit.get("sha256") == sha:
+        if hit and hit.get("sha256") == sha and hit.get("resolver") == RESOLVER_VERSION:
             if hit.get("record"):
                 records[sid] = _entry(hit)
             continue
@@ -76,7 +77,7 @@ async def resolve_records(
             async with gate:
                 result: ResolveResult = await resolver.resolve_file(path, id=sid)
             if result.record is not None or not result.lookup_errors:
-                cache[sid] = {"sha256": sha, **result.to_json()}  # a transient failure is retried next run
+                cache[sid] = {"sha256": sha, "resolver": RESOLVER_VERSION, **result.to_json()}  # a transient failure is retried next run
             if result.record is not None:
                 records[sid] = _entry(result.to_json())
 

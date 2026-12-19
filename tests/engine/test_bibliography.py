@@ -511,6 +511,20 @@ async def test_llm_extraction_is_suggested_when_lookups_find_nothing(tmp_path: P
     assert offline.status == "missing"
 
 
+def test_a_confident_hit_names_a_title_printed_on_the_page(tmp_path: Path) -> None:
+    """Review of #246: a title query the LLM or the metadata supplied proves
+    nothing by itself - the record's own title must be printed up front."""
+    from engine.bibliography.document import read_document
+    from engine.bibliography.resolve import _search_hit_confident
+
+    record = {"type": "book", "title": "This Is Service Design Doing", "DOI": "10.1/x",
+              "author": [{"family": "Stickdorn", "given": "Marc"}], "issued": {"date-parts": [[2018]]}}
+    printed = read_document(paper_pdf(tmp_path, "a.pdf", [(18, "This Is Service Design Doing"), (11, "Marc Stickdorn, 2018")]))
+    unprinted = read_document(paper_pdf(tmp_path, "b.pdf", [(18, "Online Companion: 54 Methods"), (11, "Marc Stickdorn, 2018")]))
+    assert _search_hit_confident("This Is Service Design Doing", record, printed)
+    assert not _search_hit_confident("This Is Service Design Doing", record, unprinted)
+
+
 async def test_an_llm_record_without_authors_is_not_suggested(tmp_path: Path) -> None:
     """Issue #241: "Online Companion. 2018." - a guess that names nobody is
     worse than the file-name fallback, so the source stays `missing`."""

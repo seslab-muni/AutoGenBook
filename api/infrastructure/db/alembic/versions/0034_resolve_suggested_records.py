@@ -44,6 +44,7 @@ _sources = sa.table(
     sa.column("bib_status", sa.Text()),
     sa.column("bib_source", sa.Text()),
     sa.column("bib_record", sa.JSON()),
+    sa.column("bib_resolved_at", sa.DateTime(timezone=True)),
     sa.column("deleted_at", sa.DateTime(timezone=True)),
 )
 _projects = sa.table("projects", sa.column("id", sa.Uuid()), sa.column("deleted_at", sa.DateTime(timezone=True)))
@@ -74,7 +75,7 @@ def upgrade() -> None:
         bind.execute(
             _sources.update()
             .where(_sources.c.id.in_(nameless))
-            .values(bib_status="missing", bib_record=sa.null(), bib_source=None)
+            .values(bib_status="missing", bib_record=sa.null(), bib_source=None, bib_resolved_at=None)
         )
     active = (
         sa.select(_jobs.c.id)

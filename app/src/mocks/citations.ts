@@ -28,8 +28,16 @@ function defaultStyle(projectId: string): string {
   return row?.citationStyle ?? 'iso690-numeric-en';
 }
 
+/** As the engine: only a verified or confirmed record is cited; a suggestion cites the file name. */
 function itemOf(source: Source): CslItem {
-  return source.bibRecord ?? { id: source.kbSourceId, type: 'document', title: source.name };
+  const established = source.bibStatus === 'verified' || source.bibStatus === 'manual';
+  return (
+    (established ? source.bibRecord : null) ?? {
+      id: source.kbSourceId,
+      type: 'document',
+      title: source.name,
+    }
+  );
 }
 
 function referenceMarkdown(item: CslItem): string {

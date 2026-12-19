@@ -835,9 +835,9 @@ def test_migration_0034_resolves_suggested_records_again(monkeypatch: pytest.Mon
                 ), {"id": fid, "key": f"k/{name}", "name": f"{name}.pdf", "sha": "0" * 64})
                 conn.execute(sa.text(
                     "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at, deleted_at, "
-                    "bib_status, bib_source, bib_record) "
+                    "bib_status, bib_source, bib_record, bib_resolved_at) "
                     f"VALUES (:id, :pid, :fid, 'pdf', 'ready', now(), {'now()' if removed else 'NULL'}, :status, :source, "
-                    "CAST(:record AS jsonb))"
+                    "CAST(:record AS jsonb), now())"
                 ), {"id": ids[name], "pid": gone_project if in_gone else project, "fid": fid, "status": status,
                     "source": source, "record": json.dumps(record)})
                 if busy:
@@ -855,8 +855,11 @@ def test_migration_0034_resolves_suggested_records_again(monkeypatch: pytest.Mon
                 row.id: (row.bib_status, row.bib_source, row.bib_record)
                 for row in conn.execute(sa.text("SELECT id, bib_status, bib_source, bib_record FROM project_sources"))
             }
+            cleared_at = conn.execute(
+                sa.text("SELECT bib_resolved_at FROM project_sources WHERE id = :id"), {"id": ids["nameless-llm"]}
+            ).scalar()
         assert queued == {ids["search"], ids["named-llm"]}
-        assert states[ids["nameless-llm"]] == ("missing", None, None)
+        assert states[ids["nameless-llm"]] == ("missing", None, None) and cleared_at is None
         assert states[ids["named-llm"]] == ("suggested", "llm", named)
         assert states[ids["manual"]][0] == "manual" and states[ids["verified"]][0] == "verified"
         command.downgrade(config, "0033_source_figures")

@@ -59,3 +59,34 @@ def read_sidecar(path: Path, *, id: str) -> Sidecar | None:
         return None
     status = data.get("status")
     return Sidecar(record, status if status in SIDECAR_STATUSES else None)
+
+
+def refresh_records(data: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """`kb_sources.json` data with every source's record (`csl`,
+    `bib_status`) read again from its sidecar: the index is built once, but
+    the API rewrites the sidecars before every run and export, so a record the
+    user confirmed or edited since applies without rebuilding the KB. An
+    entry whose file is not alone in its directory, or no longer on disk,
+    keeps what it had; one whose sidecar is gone loses its record."""
+    if not isinstance(data, Mapping) or not isinstance(data.get("sources"), Mapping):
+        return None if data is None else dict(data)
+    sources: dict[str, Any] = dict(data["sources"])
+    per_dir: dict[Path, int] = {}
+    for entry in sources.values():
+        if isinstance(entry, Mapping) and entry.get("source_path"):
+            parent = Path(str(entry["source_path"])).parent
+            per_dir[parent] = per_dir.get(parent, 0) + 1
+    for sid, entry in sources.items():
+        if not isinstance(entry, Mapping) or not entry.get("source_path"):
+            continue
+        path = Path(str(entry["source_path"]))
+        if per_dir.get(path.parent) != 1 or not path.is_file():
+            continue
+        fresh = {k: v for k, v in entry.items() if k not in ("csl", "bib_status")}
+        sidecar = read_sidecar(path.parent / SIDECAR_NAME, id=sid)
+        if sidecar is not None:
+            fresh["csl"] = sidecar.csl
+            if sidecar.status is not None:
+                fresh["bib_status"] = sidecar.status
+        sources[sid] = fresh
+    return {**data, "sources": sources}

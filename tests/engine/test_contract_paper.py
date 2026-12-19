@@ -279,3 +279,23 @@ def test_a_suggested_record_is_cited_by_file_name_until_confirmed(tmp_path: Path
     else:
         assert "Online Companion" in references and "program.pdf" not in references
         assert unconfirmed == []
+
+
+def test_a_record_confirmed_after_the_run_applies_to_the_export(tmp_path: Path) -> None:
+    """Review of #246: the KB is not rebuilt for an export, but the sidecar the
+    API rewrites is read again - a suggestion confirmed since the run is cited
+    as the record in the export."""
+    from engine.bibliography.sidecar import write_sidecar
+
+    work = make_work_dir(tmp_path, bench="en_paper")
+    record = {"type": "book", "title": "First Draft of a Report on the EDVAC", "author": [{"family": "Neumann", "given": "John von"}]}
+    sidecar_dir = work / "kb" / "electronic-computing"
+    write_sidecar(sidecar_dir, record, "suggested", "llm")
+    run = paper_run(work, FakeLLM(), "--no-tex", "--no-pdf")
+    assert run.exit_code == 0, run.text
+    assert "First Draft" not in _document(run.out_dir).split("## References")[-1]
+    write_sidecar(sidecar_dir, record, "manual", "llm")  # the user confirmed it
+    export = paper_run(work, FakeLLM(), "--resume", "--no-tex", "--no-pdf")
+    assert export.exit_code == 0, export.text
+    references = _document(export.out_dir).split("## References")[-1]
+    assert "First Draft of a Report on the EDVAC" in references and "program.pdf" not in references

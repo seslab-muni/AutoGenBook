@@ -21,6 +21,7 @@ from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pa
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
 from engine.assemble.records import SourceItems
 from engine.assemble.styles import CitationStyle
+from engine.bibliography.sidecar import refresh_records
 from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.graph.doc_graph import DocGraph
 from engine.pipeline.context import RunContext
@@ -163,7 +164,9 @@ async def assemble_outputs(
             return None
         return FigureRenderer(run_figures, language, mode=mode, per_chapter=style.top_level == "chapter")  # type: ignore[arg-type]
 
-    items = SourceItems.from_kb_sources(index, read_json(ctx.paths.kb_sources), date.today(), fallback=records)
+    # Records as the sidecars hold them now: one confirmed since the KB was built applies to an export.
+    kb_data = refresh_records(read_json(ctx.paths.kb_sources))
+    items = SourceItems.from_kb_sources(index, kb_data, date.today(), fallback=records)
     citeproc = None
     if style.citation_style is not None:
         if pandoc_available():
