@@ -90,6 +90,9 @@ class RunOptionsOut(BaseSchema):
     # it from the project/deployment default for a run row persisted before this field existed,
     # so this is never `null` on the wire even for a legacy run.
     llm_model: str
+    # Issue #176: the CSL style the run renders citations in; null = the
+    # engine's default for the book's language.
+    citation_style: str | None = None
 
 
 class Run(BaseSchema):

@@ -211,6 +211,8 @@ def build_command(
     # source job resolves them; runs stage them as sidecars,
     # `GenerationService._download_sources`): a run never looks them up.
     argv.append("--no-bib-lookup")
+    if options.citation_style:
+        argv += ["--citation-style", options.citation_style]
 
     if options.output_format == "markdown":
         argv += ["--no-tex", "--no-pdf"]

@@ -43,6 +43,7 @@ class ProjectService:
         additional_requirements: str | None,
         llm_model: str | None = None,
         language: str | None = None,
+        citation_style: str | None = None,
         owner_name: str | None = None,
     ) -> Project:
         now = datetime.now(timezone.utc)
@@ -78,6 +79,7 @@ class ProjectService:
             llm_model=resolved_llm_model,
             last_run_id=None,
             language=language,
+            citation_style=citation_style,
             created_at=now,
             updated_at=now,
         )
@@ -196,6 +198,7 @@ class ProjectService:
             # copy of everything about the source project, `llm_model` included.
             llm_model=source.llm_model,
             language=source.language,
+            citation_style=source.citation_style,
             last_run_id=None,
             created_at=now,
             updated_at=now,

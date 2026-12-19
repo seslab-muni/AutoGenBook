@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from api.domain.models import OutputFormat, TargetAudience
+from api.presentation.schemas.citations import CitationStyleId
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 from api.presentation.schemas.outline import OutlineNodeTree, OutlineTreeReplace
 from api.presentation.schemas.sources import Source, SourceCreate
@@ -39,6 +40,9 @@ class ProjectCreate(BaseSchema):
     # `ProjectService.create` (`AUTOGENBOOK_LLM_MODEL`, or the hardcoded fallback if that's also
     # unset), never left `None` on the stored row.
     llm_model: NonBlankStr | None = None
+    # Issue #176: a style id from `GET /citation-styles` (aliases accepted and
+    # stored canonical); omitted/null = the default for the book's language.
+    citation_style: CitationStyleId | None = None
     # Wizard step 2: attach already-uploaded files as sources atomically with
     # project creation (issue #5). Has its own endpoints for later changes.
     sources: list[SourceCreate] | None = None
@@ -67,6 +71,8 @@ class ProjectUpdate(BaseSchema):
     additional_requirements: str | None = None
     llm_model: NonBlankStr | None = None
     language: LanguageCode | None = None
+    # `null` clears it back to the language's default style.
+    citation_style: CitationStyleId | None = None
 
 
 class Project(BaseSchema):
@@ -88,6 +94,8 @@ class Project(BaseSchema):
     llm_model: str
     # Null only for a project from before issue #185 (the engine detects it).
     language: LanguageCode | None = None
+    # Issue #176: null = the engine's default style for `language`.
+    citation_style: str | None = None
     sources: list[Source] = Field(default_factory=list)
     outline: list[OutlineNodeTree] = Field(default_factory=list)
     last_run_id: uuid.UUID | None = None
