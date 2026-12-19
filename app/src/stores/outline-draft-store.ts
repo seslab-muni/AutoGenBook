@@ -47,22 +47,62 @@ interface OutlineDraftState {
   reset: (projectId: string) => void;
 }
 
+const SETTLED_KEY = 'autogenbook-settled-proposals';
+
+/**
+ * The last outline proposal of each project this browser applied, discarded or replaced: a reload
+ * restores a proposal from the server (`restoreProposal`) unless it is settled here.
+ */
+export function settledProposal(projectId: string): string | null {
+  try {
+    const settled = JSON.parse(window.localStorage.getItem(SETTLED_KEY) ?? '{}') as Record<
+      string,
+      string
+    >;
+    return settled[projectId] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function settleProposal(projectId: string, runId: string): void {
+  try {
+    const settled = JSON.parse(window.localStorage.getItem(SETTLED_KEY) ?? '{}') as Record<
+      string,
+      string
+    >;
+    window.localStorage.setItem(SETTLED_KEY, JSON.stringify({ ...settled, [projectId]: runId }));
+  } catch {
+    // Storage unavailable: a reload may offer the proposal again, nothing worse.
+  }
+}
+
 export const useOutlineDraftStore = create<OutlineDraftState>()((set) => ({
   drafts: {},
   patch: (projectId, patch) =>
-    set((state) => ({
-      drafts: {
-        ...state.drafts,
-        [projectId]: { ...(state.drafts[projectId] ?? EMPTY_DRAFT), ...patch },
-      },
-    })),
+    set((state) => {
+      const before = state.drafts[projectId]?.proposal;
+      if (before && 'proposal' in patch && patch.proposal?.runId !== before.runId) {
+        settleProposal(projectId, before.runId);
+      }
+      return {
+        drafts: {
+          ...state.drafts,
+          [projectId]: { ...(state.drafts[projectId] ?? EMPTY_DRAFT), ...patch },
+        },
+      };
+    }),
   reset: (projectId) =>
-    set((state) => ({
-      drafts: {
-        ...state.drafts,
-        [projectId]: { ...EMPTY_DRAFT, ticket: (state.drafts[projectId]?.ticket ?? 0) + 1 },
-      },
-    })),
+    set((state) => {
+      const before = state.drafts[projectId]?.proposal;
+      if (before) settleProposal(projectId, before.runId);
+      return {
+        drafts: {
+          ...state.drafts,
+          [projectId]: { ...EMPTY_DRAFT, ticket: (state.drafts[projectId]?.ticket ?? 0) + 1 },
+        },
+      };
+    }),
 }));
 
 export function useProjectDraft(projectId: string): ProjectDraft {

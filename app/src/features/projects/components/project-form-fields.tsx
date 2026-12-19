@@ -185,7 +185,7 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
             type="number"
             min={5}
             max={2000}
-            step={5}
+            step={1}
             value={values.totalPagesBudget}
             onChange={(event) =>
               onChange({ totalPagesBudget: Number(event.target.value) || DEFAULT_MIN_PAGES })

@@ -212,7 +212,7 @@ describe('MarginPanel', () => {
     unmount();
 
     renderPanel([], {});
-    expect(screen.getByText(/No comments yet/)).toBeInTheDocument();
+    expect(screen.getByText('No comments')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Comment on the whole section' }));
     expect(useMarginStore.getState().composer).toEqual({ kind: 'comment', anchor: null });
   });

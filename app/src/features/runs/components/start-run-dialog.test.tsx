@@ -216,9 +216,6 @@ describe('StartRunDialog', () => {
     useUiStore.setState({ activeModal: 'start-run' });
 
     expect(await screen.findByText('Scoped sources: §2, §2.1')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Their sections only search the files chosen for them\./),
-    ).toBeInTheDocument();
   });
 
   it('counts locked sections and can unlock them all before starting the run (issue #113)', async () => {
@@ -233,7 +230,6 @@ describe('StartRunDialog', () => {
     const banner = await screen.findByTestId('start-run-locked-banner');
     // 6 leaves in the seeded consensus outline; only leaves can be locked.
     expect(banner).toHaveTextContent('2 of 6 sections are locked.');
-    expect(banner).toHaveTextContent('kept as-is and used as context for the rest');
 
     // The unlock rides the run request (`unlockAll: true`) rather than a separate call, so a
     // rejected run can never leave the project unlocked with nothing started.
@@ -285,15 +281,14 @@ describe('StartRunDialog', () => {
     await screen.findByRole('heading', { name: 'Start a run' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start run' })).toBeEnabled());
     expect(screen.queryByTestId('start-run-llm-key-required')).toBeNull();
-    expect(screen.queryByTestId('start-run-llm-key-hint')).toBeNull();
   });
 
-  it('shows a soft hint, not a block, under policy "optional" without a key', async () => {
+  it('neither blocks nor explains under policy "optional" without a key', async () => {
     renderRouterApp(`/p/${PROJECT_ID}`);
     await screen.findByRole('heading', { name: /Distributed Consensus/i });
 
     useUiStore.setState({ activeModal: 'start-run' });
-    expect(await screen.findByTestId('start-run-llm-key-hint')).toHaveTextContent('shared LLM key');
+    await screen.findByRole('heading', { name: 'Start a run' });
     expect(screen.queryByTestId('start-run-llm-key-required')).toBeNull();
     expect(screen.getByRole('button', { name: 'Start run' })).toBeEnabled();
   });

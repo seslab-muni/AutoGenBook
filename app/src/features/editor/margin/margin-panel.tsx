@@ -595,7 +595,7 @@ export function MarginPanel({
           <p className="p-4 text-sm text-foreground">
             {closedCount > 0 && filter === 'all' && !showResolved
               ? `All ${closedCount} ${closedCount === 1 ? 'card is' : 'cards are'} resolved.`
-              : 'No comments yet. Select some text and choose Comment, or comment on the whole section.'}
+              : 'No comments'}
           </p>
         ) : null}
 

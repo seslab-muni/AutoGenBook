@@ -82,16 +82,10 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
   const createMutation = useCreateRunMutation(project.id);
 
   // Per-user LLM key: under policy `required` a run without the user's own key is refused by the
-  // API (409 `llm_key_required`), so block it here and point at the account dialog; under
-  // `optional` just hint that the shared key will be used.
+  // API (409 `llm_key_required`), so block it here and point at the account dialog.
   const { data: currentUser } = useQuery({ ...auth.me(), enabled: open });
   const hasUserKey = Boolean(currentUser?.llmKey);
   const keyRequiredMissing = currentUser?.llmKeyPolicy === 'required' && !hasUserKey;
-  const keyOptionalHint =
-    currentUser !== undefined &&
-    currentUser.llmKeyPolicy !== 'required' &&
-    currentUser.llmKeyConfigurable === true &&
-    !hasUserKey;
 
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -157,9 +151,8 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Start a run</DialogTitle>
-          <DialogDescription>
-            Runs the CLI over this project's current outline and sources. Only one run executes at a
-            time per project; further runs queue behind it.
+          <DialogDescription className="sr-only">
+            Generate the book from the current outline and sources.
           </DialogDescription>
         </DialogHeader>
 
@@ -170,11 +163,7 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
               data-testid="start-run-llm-key-required"
               className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-foreground"
             >
-              <p>
-                <span className="block font-medium">Your own LLM API key is required.</span>
-                This deployment only runs generation with a personal key. Set yours in your account
-                settings, then start the run.
-              </p>
+              <p className="font-medium">Your own LLM API key is required.</p>
               <Button
                 type="button"
                 variant="outline"
@@ -185,40 +174,21 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
               </Button>
             </div>
           ) : null}
-          {keyOptionalHint ? (
-            <p className="text-xs text-muted-foreground" data-testid="start-run-llm-key-hint">
-              This run will use the shared LLM key. Add your own key in{' '}
-              <button
-                type="button"
-                className="underline underline-offset-2 hover:text-foreground"
-                onClick={() => openModal('account')}
-              >
-                account settings
-              </button>{' '}
-              to get your own parallel-request budget.
-            </p>
-          ) : null}
           <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
             <p>
               <span className="font-medium text-foreground">Estimated size:</span> {nodeCount}{' '}
               outline node{nodeCount === 1 ? '' : 's'} · ~{project.totalPagesBudget} pages
             </p>
             {scoped.length > 0 ? (
-              <p className="border-t pt-2">
-                <span className="block font-medium text-foreground">
-                  Scoped sources: {scoped.map((node) => `§${node.sectionNumber}`).join(', ')}
-                </span>
-                Their sections only search the files chosen for them.
+              <p className="border-t pt-2 font-medium text-foreground">
+                Scoped sources: {scoped.map((node) => `§${node.sectionNumber}`).join(', ')}
               </p>
             ) : null}
             {lockedCount > 0 ? (
               <div className="space-y-2 border-t pt-2" data-testid="start-run-locked-banner">
-                <p>
-                  <span className="block font-medium text-foreground">
-                    {lockedCount} of {leafCount} section{leafCount === 1 ? '' : 's'}{' '}
-                    {lockedCount === 1 ? 'is' : 'are'} locked.
-                  </span>
-                  They will be kept as-is and used as context for the rest.
+                <p className="font-medium text-foreground">
+                  {lockedCount} of {leafCount} section{leafCount === 1 ? '' : 's'}{' '}
+                  {lockedCount === 1 ? 'is' : 'are'} locked.
                 </p>
                 <Button
                   type="button"
@@ -303,14 +273,7 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
               checked={allowSubdivision}
               onCheckedChange={(checked) => setAllowSubdivision(checked === true)}
             />
-            <span>
-              Allow subdivision
-              <span className="mt-0.5 block font-normal text-muted-foreground">
-                Lets the CLI split oversized, unlocked leaf sections (over 1.5 pages) into numbered
-                subsections, which are imported back into the outline. Off: every outline leaf is
-                written as a single section.
-              </span>
-            </span>
+            <span>Allow subdivision</span>
           </label>
         </div>
 

@@ -142,9 +142,7 @@ export function SourcesDrawer({
       ) : loading ? (
         <p className="text-muted-foreground">Loading sources…</p>
       ) : empty ? (
-        <p className="text-muted-foreground">
-          No sources are attached to this project yet. Add some from Sources in the app bar.
-        </p>
+        <p className="text-muted-foreground">No sources</p>
       ) : (
         <ul
           aria-label="Effective sources"

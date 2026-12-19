@@ -65,14 +65,9 @@ export function NodeSourcesSection({ projectId, node, flat }: NodeSourcesSection
 
   return (
     <div className="space-y-2.5" data-sources-section>
-      <div className="space-y-1">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-          <Database className="size-3.5 text-muted-foreground" />
-          Sources
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          Which knowledge-base files this node&apos;s sections retrieve from while drafting.
-        </p>
+      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+        <Database className="size-3.5 text-muted-foreground" />
+        Sources
       </div>
 
       <SourceScopeControl

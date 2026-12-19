@@ -130,13 +130,44 @@ export function sourceMarker(
   return locator ? `[kb_${kbSourceId}_${locator.kind}_${locator.number}]` : `[kb_${kbSourceId}]`;
 }
 
-/** Where in its source a key points: `p. 3` or `slide 2` from the key, else the recorded page. */
-export function keyLocator(key: string, citation: RagCitation | undefined): string | null {
+/**
+ * The short locator terms of a book language, as its CSL locale abbreviates "page" (`s.` in Czech,
+ * `S.` in German) - the chips the API renders use the same - and its word for a slide.
+ */
+const LOCATOR_TERMS: Record<string, { page: string; slide: string }> = {
+  cs: { page: 's.', slide: 'snímek' },
+  sk: { page: 's.', slide: 'snímka' },
+  en: { page: 'p.', slide: 'slide' },
+  de: { page: 'S.', slide: 'Folie' },
+  pl: { page: 's.', slide: 'slajd' },
+  fr: { page: 'p.', slide: 'diapositive' },
+  es: { page: 'p.', slide: 'diapositiva' },
+  it: { page: 'p.', slide: 'diapositiva' },
+  pt: { page: 'p.', slide: 'diapositivo' },
+  nl: { page: 'p.', slide: 'dia' },
+  hu: { page: 'o.', slide: 'dia' },
+  uk: { page: 'с.', slide: 'слайд' },
+};
+
+export function locatorTerms(language: string | null | undefined): { page: string; slide: string } {
+  return LOCATOR_TERMS[(language ?? '').toLowerCase().split(/[-_]/)[0] ?? ''] ?? LOCATOR_TERMS.en!;
+}
+
+/**
+ * Where in its source a key points, in the book's language: `p. 3` / `s. 3` or `slide 2` from the
+ * key, else the recorded page.
+ */
+export function keyLocator(
+  key: string,
+  citation: RagCitation | undefined,
+  language?: string | null,
+): string | null {
+  const terms = locatorTerms(language);
   const parsed = parseKbKey(key);
   if (parsed?.kind === 'page' || parsed?.kind === 'slide') {
-    return `${parsed.kind === 'page' ? 'p.' : 'slide'} ${parsed.number}`;
+    return `${parsed.kind === 'page' ? terms.page : terms.slide} ${parsed.number}`;
   }
-  return citation?.pageNumber != null ? `p. ${citation.pageNumber}` : null;
+  return citation?.pageNumber != null ? `${terms.page} ${citation.pageNumber}` : null;
 }
 
 /** `Source.kbSourceId` -> the source's file name. */
@@ -160,10 +191,11 @@ export function describeCitation(
   key: string,
   citation: RagCitation | undefined,
   sourceNames: SourceNames,
+  language?: string | null,
 ): CitationDisplay {
   const sourceId = parseKbKey(key)?.sourceId ?? citation?.kbSourceId;
   const name = (sourceId ? sourceNames.get(sourceId) : undefined) ?? citation?.sourceDoc;
-  const locator = keyLocator(key, citation);
+  const locator = keyLocator(key, citation, language);
   if (!name) {
     return {
       label: key,

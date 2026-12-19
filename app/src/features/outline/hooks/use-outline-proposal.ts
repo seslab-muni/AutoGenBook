@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 
 import { ApiError, apiClient, unwrap } from '@/api/client';
-import type { RunStatus } from '@/api/types';
+import type { OutlineDraftNode, RunStatus } from '@/api/types';
 import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
 import { keyDraft } from '@/features/outline/draft';
-import { useOutlineDraftStore } from '@/stores/outline-draft-store';
+import { settledProposal, useOutlineDraftStore } from '@/stores/outline-draft-store';
 
 const POLL_MS = 1500;
 const ACTIVE: readonly RunStatus[] = ['queued', 'running'];
@@ -133,11 +133,82 @@ export function useOutlineProposal(projectId: string) {
   return useMemo(() => ({ start, stop }), [start, stop]);
 }
 
-/** Reads the running proposal's draft until it finishes, one read at a time. */
+/** Whether a proposal says anything the outline does not: a node to add, remove, rename or move. */
+function proposesChanges(nodes: readonly OutlineDraftNode[]): boolean {
+  return nodes.some(
+    (node) =>
+      node.state !== 'matched' ||
+      Boolean(node.renamedFrom) ||
+      Boolean(node.moved) ||
+      proposesChanges(node.children ?? []),
+  );
+}
+
+/**
+ * After a reload (or in a new tab) the project's latest proposal comes back from the server: a
+ * running one is followed again, a finished one is shown for review unless this browser already
+ * applied, discarded or replaced it, or the outline already says what it proposes.
+ */
+export async function restoreProposal(projectId: string): Promise<void> {
+  if (useOutlineDraftStore.getState().drafts[projectId]) return;
+  let latest: { id: string; status: RunStatus } | undefined;
+  try {
+    const page = await unwrap(
+      apiClient.GET('/api/v1/projects/{project_id}/runs', {
+        params: { path: { project_id: projectId }, query: { limit: 20 } },
+      }),
+    );
+    latest = page.items.find((run) => run.kind === 'plan');
+  } catch {
+    return; // nothing to restore is the safe answer
+  }
+  const store = useOutlineDraftStore.getState();
+  if (!latest || store.drafts[projectId] || settledProposal(projectId) === latest.id) return;
+  if (ACTIVE.includes(latest.status)) {
+    store.patch(projectId, {
+      open: true,
+      pending: true,
+      proposal: { runId: latest.id, status: latest.status },
+    });
+    return;
+  }
+  if (latest.status !== 'succeeded') return;
+  try {
+    let etag: string | null = null;
+    const body = await unwrap(
+      apiClient
+        .GET('/api/v1/projects/{project_id}/outline/proposals/{run_id}', {
+          params: { path: { project_id: projectId, run_id: latest.id } },
+        })
+        .then((result) => {
+          etag = result.response.headers.get('ETag');
+          return result;
+        }),
+    );
+    if (useOutlineDraftStore.getState().drafts[projectId] || !proposesChanges(body.nodes)) return;
+    store.patch(projectId, {
+      open: true,
+      rows: keyDraft(body.nodes),
+      etag,
+      proposal: { runId: latest.id, status: body.status },
+    });
+  } catch {
+    // The proposal is gone or unreadable: start from an empty draft.
+  }
+}
+
+/**
+ * Reads the running proposal's draft until it finishes, one read at a time; on mount it first
+ * restores the project's latest proposal (`restoreProposal`).
+ */
 export function usePollProposal(projectId: string): void {
   const proposal = useOutlineDraftStore((state) => state.drafts[projectId]?.proposal ?? null);
   const runId = proposal?.runId ?? null;
   const active = proposal ? ACTIVE.includes(proposal.status) : false;
+
+  useEffect(() => {
+    void restoreProposal(projectId);
+  }, [projectId]);
 
   useEffect(() => {
     if (!runId || !active) return;

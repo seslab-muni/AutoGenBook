@@ -62,11 +62,7 @@ export function EditorPane({
           </PaneToolbar>
         ) : null}
         <div className="min-h-0 flex-1">
-          <EmptyState
-            icon={BookOpen}
-            title="No section selected"
-            description="Select a chapter or section from the outline to inspect and write."
-          />
+          <EmptyState icon={BookOpen} title="No section selected" />
         </div>
       </div>
     );

@@ -6,7 +6,7 @@ import { auth, useLoginMutation } from '@/api/queries/auth';
 import { ApiError } from '@/api/client';
 import { getSafeRedirectTarget } from '@/auth/safe-redirect';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useDocumentTitle } from '@/lib/use-document-title';
 
@@ -69,7 +69,6 @@ function LoginPage() {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Sign in</CardTitle>
-          <CardDescription>Sign in to your AutoGenBook Studio account.</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit}>

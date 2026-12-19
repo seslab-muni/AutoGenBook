@@ -82,7 +82,7 @@ describe('describeCluster', () => {
   it('falls back to the sources and pages of a cluster not rendered yet', () => {
     expect(
       describeCluster('kb_vargo_1a2b3c4d_page_9|kb_other_0000abcd', RAG, NAMES, RENDERING),
-    ).toEqual({ label: 'Vargo2009.pdf, p. 9; kb_other_0000abcd', resolved: true });
+    ).toEqual({ label: 'Vargo2009.pdf, s. 9; kb_other_0000abcd', resolved: true });
   });
 });
 
@@ -99,10 +99,10 @@ describe('clusterReferences', () => {
     expect(references[0]!.passages).toEqual([
       {
         key: 'kb_vargo_1a2b3c4d_page_3_1',
-        locator: 'p. 3',
+        locator: 's. 3',
         snippet: 'Service is the basis of exchange.',
       },
-      { key: 'kb_vargo_1a2b3c4d_page_5', locator: 'p. 5', snippet: null },
+      { key: 'kb_vargo_1a2b3c4d_page_5', locator: 's. 5', snippet: null },
     ]);
     expect(references[1]!.entry?.kbSourceId).toBe('web_x');
   });

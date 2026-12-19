@@ -105,12 +105,8 @@ function PickerBody({
     <>
       <DialogHeader className="gap-1 px-5 pt-5 pb-3">
         <DialogTitle>Choose sources</DialogTitle>
-        <DialogDescription>
-          For{' '}
-          <span className="font-semibold text-foreground">
-            §{node.sectionNumber} {node.title}
-          </span>
-          . Its sections inherit this selection unless they set their own.
+        <DialogDescription className="font-semibold text-foreground">
+          §{node.sectionNumber} {node.title}
         </DialogDescription>
       </DialogHeader>
 

@@ -1,4 +1,4 @@
-import type { OutlineNode } from '@/api/types';
+import type { NodeStatus, OutlineNode } from '@/api/types';
 
 /**
  * Pure functions over outline nodes — no React, no network. Mirrors
@@ -179,4 +179,17 @@ export function nextOrderIndex(parentId: string | null, flat: readonly OutlineNo
   const siblings = childrenOf(parentId, flat);
   if (siblings.length === 0) return 0;
   return Math.max(...siblings.map((node) => node.orderIndex)) + 1;
+}
+
+/**
+ * A row's status: a leaf's own; a chapter's from its sections (the server only tracks leaves) -
+ * the status they all share, else `drafting` once any of them has moved past `not_started`.
+ */
+export function rolledUpStatus(node: OutlineNode, flat: readonly OutlineNode[]): NodeStatus {
+  const descendants = descendantIds(node.id, flat);
+  if (descendants.size === 0) return node.status;
+  const leaves = flat.filter((other) => descendants.has(other.id) && isLeaf(other.id, flat));
+  const statuses = new Set(leaves.map((leaf) => leaf.status));
+  if (statuses.size === 0) return node.status;
+  return statuses.size === 1 ? [...statuses][0]! : 'drafting';
 }
