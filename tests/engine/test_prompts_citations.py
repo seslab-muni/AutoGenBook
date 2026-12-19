@@ -177,6 +177,19 @@ def test_assembly_keeps_author_headings_below_the_section(tmp_path: Path) -> Non
     assert "### Section\n\nText.\n\n#### Author heading\n\nMore." in md
 
 
+def test_kept_headings_still_drop_repeated_titles_setext_and_rules() -> None:
+    """Keeping headings (assembly) re-levels them but still removes what is never a heading of
+    its own: a repeat of the node title, rules; setext headings are re-leveled like ATX ones."""
+    body = "**Intro**\nText.\n\nSub\n===\n\nMore.\n\n---\n\nShort label\n---\n\nEnd."
+    out = normalize_body(body, "Intro", level=3, allow_headings=True)
+    assert out.startswith("Text.")
+    assert "#### Sub" in out and "##### Short label" in out
+    assert "---" not in out and "===" not in out
+    assert normalize_body("Intro\n=====\n\nText.", "Intro", level=3, allow_headings=True) == "Text."
+    code = "```\nx\n---\n```"
+    assert normalize_body(code, "T", level=2, allow_headings=True) == code
+
+
 def test_web_reference_formatting() -> None:
     from engine.assemble.citations import format_reference
 

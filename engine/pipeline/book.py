@@ -126,6 +126,16 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
+# A number shaped like a node key (`3-2-1`, `3–2–1`, `3.2.1`), optionally in brackets.
+_NODE_REF_RE = re.compile(r"(?P<open>\[)?(?<![\w.–-])(?P<key>\d+(?:[-–.]\d+)+)(?![\w–-]|\.\d)(?P<close>\])?")
+# Words that make the number after them a section reference, also further along a list
+# ("Sections 1-1 and 1-2").
+_SECTION_WORD_RE = re.compile(
+    r"(?i)(?:section|sekc|oddíl|kapitol|chapter|§)\w*\s*"
+    r"(?:\[?\d+(?:[-–.]\d+)*\]?\s*(?:,|and|or|a|nebo|&)\s*)*$"
+)
+
+
 class BookRun:
     doc_type = "book"
     # Whether section writers are offered figures (the writer prompt has the
@@ -1572,15 +1582,21 @@ class BookRun:
     def _section_titles_for_keys(self) -> Callable[[str], str]:
         """The consistency pass names sections by node key (`see 3-2-1`), which an author
         would copy into the prose and a reader never sees: its findings and instructions
-        name the section by its title instead. Only multi-level keys are replaced (a bare
-        chapter key is an ordinary number)."""
+        name the section by its title instead. A number is taken for a key when it is one
+        (`3-2-1`, `3–2–1`, `3.2.1`) and reads as a reference: in brackets, after a word like
+        "section", or three levels deep - `1-2 sentences` stays a range."""
         assert self.graph is not None
         graph = self.graph
-        keys = sorted((k for k in graph.nodes if k != ROOT and "-" in k), key=len, reverse=True)
-        if not keys:
-            return lambda text: text
-        pattern = re.compile(r"\[?(?<![\w-])(" + "|".join(map(re.escape, keys)) + r")(?![\w-])\]?")
-        return lambda text: pattern.sub(lambda m: f'"{graph.title(m.group(1))}"', text)
+
+        def replace(match: re.Match[str]) -> str:
+            key = re.sub(r"[–.]", "-", match.group("key"))
+            bracketed = bool(match.group("open")) and bool(match.group("close"))
+            named = _SECTION_WORD_RE.search(match.string[max(0, match.start() - 80) : match.start()])
+            if key not in graph.nodes or not (bracketed or named or key.count("-") >= 2):
+                return match.group(0)
+            return f'"{graph.title(key)}"'
+
+        return lambda text: _NODE_REF_RE.sub(replace, text)
 
     async def _apply_patch(self, key: str, instructions: str, findings: list[Any]) -> bool:
         """Apply one consistency patch as a late pass; True when the section changed."""

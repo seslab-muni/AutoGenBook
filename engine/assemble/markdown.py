@@ -318,7 +318,7 @@ def normalize_body(
         first = _HEADING_LINE_RE.match(lines[0])
         if first and _norm(first.group(2)) == _norm(title):
             lines.pop(0)
-        elif lead_ins and not allow_headings:
+        elif lead_ins:
             repeated = _title_line_text(lines[0])
             if repeated is not None and _norm(repeated) == _norm(title):
                 lines.pop(0)
@@ -332,6 +332,7 @@ def normalize_body(
     if not allow_headings:
         flatten = _flatten_headings if lead_ins else _flatten_atx_only
         return "\n".join(flatten(lines)).strip()
+    lines = _setext_to_atx(lines)
     in_fence = False
     levels: list[int] = []
     for line in lines:
@@ -356,6 +357,52 @@ def normalize_body(
                 out.append(line)
             lines = out
     return "\n".join(lines).strip()
+
+
+def _setext_to_atx(lines: list[str]) -> list[str]:
+    """Setext headings as ATX ones (`Title` + `===` -> `# Title`, `---` -> `##`), so they are
+    re-leveled like the rest, and horizontal rules dropped - the same reading of those lines
+    as `_flatten_headings`'s. Fenced code and display math are left alone."""
+    out: list[str] = []
+    in_fence = False
+    math_close: str | None = None
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if math_close is not None:
+            if not stripped or math_close in stripped:
+                math_close = None
+            out.append(line)
+            i += 1
+            continue
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+        if in_fence or stripped.startswith(("```", "~~~")):
+            out.append(line)
+            i += 1
+            continue
+        if stripped in ("$$", "\\["):
+            math_close = "$$" if stripped == "$$" else "\\]"
+            out.append(line)
+            i += 1
+            continue
+        underline = _SETEXT_UNDERLINE_RE.match(lines[i + 1]) if i + 1 < len(lines) else None
+        if underline and not _HEADING_LINE_RE.match(line) and _is_setext_candidate(lines, i):
+            if underline.group(1)[0] == "=" or (
+                len(stripped.split()) <= _MAX_SETEXT_WORDS and stripped[-1] not in ".!?"
+            ):
+                out.append(("# " if underline.group(1)[0] == "=" else "## ") + stripped)
+                i += 2
+                continue
+        if _is_rule(line) or (_SETEXT_UNDERLINE_RE.match(line) and stripped[0] == "="):
+            # Dropped with the blank line after it when one is before it: one paragraph break.
+            if out and not out[-1].strip() and i + 1 < len(lines) and not lines[i + 1].strip():
+                i += 1
+        else:
+            out.append(line)
+        i += 1
+    return out
 
 
 @dataclass
