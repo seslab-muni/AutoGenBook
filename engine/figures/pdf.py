@@ -139,8 +139,11 @@ def _mine_page(pdf: Any, index: int, options: PdfMineOptions, furniture: frozens
                 if rotation:
                     page.set_rotation(0)  # render in the coordinates the boxes are in; turned back below
                 image = _render(page, frame, width, height, options)
-            if _graphics_ink(image, frame, lines) < 0.004:
+            ink = _graphics_ink(image, frame, lines)
+            if ink < 0.004:
                 continue  # its objects are clipped away or invisible: only text shows there
+            if caption is None and ink < 0.03 and _text_share(region, lines) > 0.14:
+                continue  # text on cards and in light boxes (slide layouts, sidebars): text, not a picture
             if rotation:
                 image = image.rotate(-rotation, expand=True)
             figure = PdfFigure(

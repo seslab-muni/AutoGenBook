@@ -30,6 +30,10 @@ RUN apt-get update \
         texlive-lang-czechslovak \
         tesseract-ocr \
         poppler-utils \
+        # Figure mining renders PPTX/DOCX to PDF (charts, SmartArt and drawings,
+        # engine/figures/render_office.py); headless packages only.
+        libreoffice-impress-nogui \
+        libreoffice-writer-nogui \
     && rm -rf /var/lib/apt/lists/* \
     && which lualatex
 
