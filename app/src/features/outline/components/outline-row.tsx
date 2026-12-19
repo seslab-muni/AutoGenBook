@@ -71,6 +71,9 @@ interface OutlineRowProps {
   selectedNodeId: string | null;
   /** The one row in the tab order (roving tabindex). */
   tabStopId: string | null;
+  /** Position among the rows rendered at this level, and their count (`aria-posinset/setsize`). */
+  posInSet: number;
+  setSize: number;
   editingId: string | null;
   /** Rows typed but not yet saved (a new row being named): no row actions yet. */
   pendingId: string | null;
@@ -331,6 +334,8 @@ function OutlineRowComponent({
   maxOutlineLevels,
   selectedNodeId,
   tabStopId,
+  posInSet,
+  setSize,
   editingId,
   pendingId,
   dropTarget,
@@ -350,7 +355,6 @@ function OutlineRowComponent({
   const generating = isGenerating?.(node) ?? false;
   const rowRef = useRef<HTMLDivElement>(null);
   const isTabStop = tabStopId === node.id;
-  const siblings = flat.filter((item) => item.parentId === node.parentId);
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
   const movable = !structuralEditsDisabled && !highlightQuery && !isPending;
@@ -376,7 +380,8 @@ function OutlineRowComponent({
   const indent = depth * 16 + 6;
 
   // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
-  // line and brief, so its name is what it shows (label in name), and its sub-sections follow it.
+  // line, actions and brief - named by its content, so its name is what it shows (label in name) -
+  // and its sub-sections follow it.
   return (
     <>
       <div
@@ -384,18 +389,13 @@ function OutlineRowComponent({
         role="treeitem"
         aria-selected={isSelected}
         aria-level={depth + 1}
-        aria-setsize={siblings.length}
-        aria-posinset={siblings.filter((item) => item.orderIndex < node.orderIndex).length + 1}
+        aria-setsize={setSize}
+        aria-posinset={posInSet}
         {...(hasChildren ? { 'aria-expanded': !collapsed } : {})}
         tabIndex={isTabStop ? 0 : -1}
         data-node-id={node.id}
-        className="rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
-        onClick={(event) => {
-          // Clicks inside a nested row belong to that row.
-          if ((event.target as HTMLElement).closest('[role="treeitem"]') === event.currentTarget) {
-            actions.onSelect(node.id);
-          }
-        }}
+        className="group relative rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
+        onClick={() => actions.onSelect(node.id)}
       >
         <ContextMenu>
           <ContextMenuTrigger asChild>
@@ -404,7 +404,7 @@ function OutlineRowComponent({
               data-drop={drop ?? undefined}
               draggable={movable && !isEditing}
               className={cn(
-                'group relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm',
+                'relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm',
                 isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
                 drop === 'inside' && 'ring-2 ring-primary/60',
                 drop === 'before' && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
@@ -490,67 +490,6 @@ function OutlineRowComponent({
                     <PagesInput node={node} tabbable={isTabStop} actions={actions} />
                   )}
 
-                  <div
-                    className={cn(
-                      // `opacity-0` alone still leaves the buttons hit-testable — `pointer-events-none`
-                      // keeps them inert until shown. Solid fill and `z-10`: the group sits on top of
-                      // the faded spinner/status badge, which would otherwise swallow its clicks.
-                      'pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded bg-accent px-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100',
-                      isEditing && 'hidden',
-                    )}
-                  >
-                    {canAddChild ? (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        title={addChildDisabledMessage ?? 'Add sub-section'}
-                        aria-label="Add sub-section"
-                        disabled={Boolean(addChildDisabledMessage)}
-                        className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          actions.onAddChild(node.id);
-                        }}
-                      >
-                        <Plus className="size-3.5" />
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      // No `disabled:pointer-events-none`: the title explains why it is disabled.
-                      title={contentLockDisabledMessage ?? contentLockLabel}
-                      aria-label={contentLockLabel}
-                      aria-pressed={node.contentLocked}
-                      disabled={Boolean(contentLockDisabledMessage)}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        toggleContentLock();
-                      }}
-                    >
-                      {node.contentLocked ? (
-                        <LockOpen className="size-3.5" />
-                      ) : (
-                        <Lock className="size-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Delete'}
-                      aria-label="Delete"
-                      disabled={structuralEditsDisabled}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        actions.onDelete(node.id);
-                      }}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-
                   {generating ? (
                     <Loader2
                       className="size-3 shrink-0 animate-spin text-primary transition-opacity group-hover:opacity-0"
@@ -631,15 +570,75 @@ function OutlineRowComponent({
           </ContextMenuContent>
         </ContextMenu>
 
+        {/* Outside the row line: shown on hover; keys and the context menu do the same. */}
+        <div
+          className={cn(
+            // `opacity-0` alone still leaves the buttons hit-testable — `pointer-events-none`
+            // keeps them inert until shown. Solid fill and `z-10`: the group sits on top of
+            // the faded spinner/status badge, which would otherwise swallow its clicks.
+            'pointer-events-none absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded bg-accent px-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100',
+            (isEditing || isPending) && 'hidden',
+          )}
+        >
+          {canAddChild ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              title={addChildDisabledMessage ?? 'Add sub-section'}
+              aria-label="Add sub-section"
+              disabled={Boolean(addChildDisabledMessage)}
+              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+              onClick={(event) => {
+                event.stopPropagation();
+                actions.onAddChild(node.id);
+              }}
+            >
+              <Plus className="size-3.5" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            tabIndex={-1}
+            // No `disabled:pointer-events-none`: the title explains why it is disabled.
+            title={contentLockDisabledMessage ?? contentLockLabel}
+            aria-label={contentLockLabel}
+            aria-pressed={node.contentLocked}
+            disabled={Boolean(contentLockDisabledMessage)}
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleContentLock();
+            }}
+          >
+            {node.contentLocked ? <LockOpen className="size-3.5" /> : <Lock className="size-3.5" />}
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Delete'}
+            aria-label="Delete"
+            disabled={structuralEditsDisabled}
+            className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.onDelete(node.id);
+            }}
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
+
         {isSelected && !isEditing && !isPending && !highlightQuery ? (
           <BriefInput node={node} indent={indent + 20} tabbable={isTabStop} actions={actions} />
         ) : null}
       </div>
       {hasChildren && !collapsed ? (
         <>
-          {children.map((child) => (
+          {children.map((child, index) => (
             <OutlineRow
               key={child.node.id}
+              posInSet={index + 1}
+              setSize={children.length}
               projectId={projectId}
               entry={child}
               flat={flat}

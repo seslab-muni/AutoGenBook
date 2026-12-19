@@ -60,7 +60,9 @@ test.describe('accessibility', () => {
     await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await page.getByRole('button', { name: 'Start run' }).click();
-    await expect(page.getByText('Succeeded', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible({
+      timeout: 30_000,
+    });
     await expectNoSeriousViolations(page, 'run detail with a succeeded run');
     await page.goto('/');
     await expect(page.getByText('Succeeded').first()).toBeVisible();

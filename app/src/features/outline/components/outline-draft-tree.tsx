@@ -227,7 +227,10 @@ export function OutlineDraftTree({
               {/* The name is "Apply" plus the counts it shows (label in name, WCAG 2.5.3). */}
               <span className="sr-only">Apply</span>
               <span className="font-mono text-[11px] tabular-nums">
-                +{counts.added} ~{counts.changed} −{going}
+                +{counts.added}
+                <span className="sr-only"> new,</span> ~{counts.changed}
+                <span className="sr-only"> changed,</span> −{going}
+                <span className="sr-only"> removed</span>
               </span>
             </Button>
           </TooltipTrigger>
