@@ -780,7 +780,7 @@ written on top of them anyway; bare ProseMirror driven by the app's existing rem
 smallest and gives the control. With the model, serializer, atoms and glue the chunk added +122.2 kB
 (1135.1 kB total at first); after the review fixes (context verification, the link form, the clipboard guard) the
 total is 1145.7 kB, and `BUNDLE_TOTAL_BUDGET_KB` is 1152 (the next 16 kB); the entry chunk is 188.9 kB (budget 300). The dependency refresh (#186) moved the budgets to 1184 kB total and
-336 kB for all eagerly loaded JS (React 19.3's react-dom is 16 kB larger; Vite 8.4 emits the eager code as one chunk). Dependencies added: `prosemirror-model`,
+336 kB for all eagerly loaded JS (React 19.3's react-dom is 16 kB larger; Vite 8.4 emits the eager code as one chunk); the Markdown shortcuts (#195, about +2 kB) took the total to the next 16 kB, 1200 kB. Dependencies added: `prosemirror-model`,
 `-state`, `-view`, `-transform`, `-commands`, `-history`, `-keymap`, `-inputrules`, `-schema-list`.
 
 *Development hooks.* Outside production builds the editor's element carries `__md = { view, core }`
