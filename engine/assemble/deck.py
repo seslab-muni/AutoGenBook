@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from engine.assemble.latex import LatexError, babel_language, pandoc_available
+from engine.assemble.latex import TEX_GUARD_FILTER, TOC_CLASS, LatexError, babel_language, pandoc_available
 
 TITLE_MARKER = "<!-- _class: title -->"
 MAX_TEXT_LINES = 10
@@ -254,7 +254,8 @@ def beamer_markdown(deck: str, settings: DeckSettings) -> str:
     parts: list[str] = []
     if settings.outline:
         outline = settings_outline_title(settings)
-        parts.append(f"## {outline} {{.allowframebreaks}}\n\n```{{=latex}}\n\\tableofcontents\n```\n")
+        # The table of contents comes from engine/assemble/filters/tex_guard.lua: the reader takes no raw LaTeX.
+        parts.append(f"## {outline} {{.allowframebreaks}}\n\n::: {TOC_CLASS}\n:::\n")
     for frame in split_frames(deck):
         if frame.is_title:
             continue
@@ -282,9 +283,10 @@ def _footline(settings: DeckSettings) -> str:
 def deck_to_beamer(deck: str, out_tex: Path, *, settings: DeckSettings, language: str) -> Path:
     if not pandoc_available():
         raise LatexError("pandoc is required for Beamer export (install pandoc)")
-    extensions = "markdown+tex_math_dollars+pipe_tables-implicit_figures-auto_identifiers-raw_tex"
+    extensions = "markdown+tex_math_dollars+pipe_tables-implicit_figures-auto_identifiers-raw_tex-raw_attribute"
     args = [
         "pandoc", f"--from={extensions}", "--to=beamer", "--standalone", "--slide-level=2", "--no-highlight", "--wrap=none",
+        f"--lua-filter={TEX_GUARD_FILTER}",
         "-M", f"title={settings.title}", "-M", "date=", "-V", f"theme={settings.theme}", "-V", "aspectratio=169",
         "-M", "section-titles=false", "-V", f"lang={language}", "-V", f"babel-lang={babel_language(language)}",
     ]
