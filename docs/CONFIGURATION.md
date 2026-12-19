@@ -90,6 +90,16 @@ with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>]
 (prints the result JSON; exit 0 with a record, 3 when `missing`). The LLM step uses the mini model
 (`AUTOGENBOOK_LLM_MINI_MODEL`) of the configured LLM endpoint.
 
+A KB file alone in its directory may carry its record in `record.csl.json` beside it (the result JSON of
+`resolve-source --out`: the CSL item under `record`, its `status`); the KB never indexes that file, and
+`kb_sources.json` attaches it as `sources[<source_id>].csl` / `.bib_status`
+(`engine/bibliography/sidecar.py`). The engine CLI's `--no-bib-lookup` (`RunConfig.bib`) switches lookups off
+for a run. In the web stack the API owns the records: the worker's `bibliography` source job resolves each
+upload, runs stage the stored record as that sidecar and always pass `--no-bib-lookup`
+(`docs/OPERATIONS.md`, "Source jobs"). Both `api` (identifier lookups) and `worker` read the variables below;
+`docker-compose.yml`, `.env.example` and `k8s/configmap.yaml` set them, with the worker's cache on the
+`kb_extract_cache` volume.
+
 | Variable | Required | Default / Behavior | Source |
 | --- | --- | --- | --- |
 | `AUTOGENBOOK_BIB_LOOKUP` | No | `0` disables every outbound lookup (doi.org, Crossref, Open Library, arXiv, OpenAlex); the resolver then only reads the file and, when configured, asks the LLM. Same as `--no-bib-lookup`. Default on. | `engine/config.py:bib_settings_from_env` |

@@ -250,7 +250,7 @@ Source: `api/application/book_spec.py:SpecRenderer,StructureBuilder`, `api/prese
 
 Files attached to a project as RAG sources, mounted under `/api/v1/projects/{projectId}/sources`. Soft-deleted: `remove` sets `deletedAt` rather than issuing a SQL `DELETE`, so a removed source disappears from every read (`get`/`list`/the project's embedded `sources`) but the row (and its `fileId` reference) survives for audit and so a file can't be re-attached over a stale row.
 
-`Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset` — inferred from the file extension when omitted on create), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`, `kbSourceId` (read-only — the engine's KB `source_id` of the file as a run stages it, `engine.retrieval.ids.source_id_from_path("<source id>/<file name>")`: every citation marker of this source reads `[kb_<kbSourceId>_…]`, and `[kb_<kbSourceId>]` cites the source as a whole), and `jobs`: the latest upload-time background job of each kind on the source (issue #175), each a `SourceJob` `{id, kind, status, attempts, maxAttempts, error, availableAt, updatedAt}` with `status` one of `queued|running|succeeded|failed|cancelled`; `error` is the last failed attempt's user-facing message (never raw exception text) and stays set while a retry is queued, which becomes due at `availableAt`. Attaching a source queues one job for every registered kind that applies to the file (`api/application/source_jobs.py:SOURCE_JOB_HANDLERS`; none are registered yet, so `jobs` is empty until the first kind lands); the worker runs them (see **Source jobs** in `docs/OPERATIONS.md`). Removing the source cancels its queued and running jobs.
+`Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset` — inferred from the file extension when omitted on create), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`, `kbSourceId` (read-only — the engine's KB `source_id` of the file as a run stages it, `engine.retrieval.ids.source_id_from_path("<source id>/<file name>")`: every citation marker of this source reads `[kb_<kbSourceId>_…]`, and `[kb_<kbSourceId>]` cites the source as a whole), the bibliographic record (issue #175): `bibStatus` (`verified` from a DOI/ISBN/arXiv lookup, `suggested` from a title search or the LLM and awaiting confirmation, `manual` entered or confirmed by a user, `missing`), `bibRecord` (nullable — one CSL-JSON item, keys as CSL spells them (`container-title`, `DOI`), `id` always the `kbSourceId`; `type` and `title` always present), `bibSource` (nullable — `doi|isbn|arxiv|crossref-search|openalex-search|llm|bibtex|user`) and `bibResolvedAt` (nullable — when the record was last stored), and `jobs`: the latest upload-time background job of each kind on the source (issue #175), each a `SourceJob` `{id, kind, status, attempts, maxAttempts, error, availableAt, updatedAt}` with `status` one of `queued|running|succeeded|failed|cancelled`; `error` is the last failed attempt's user-facing message (never raw exception text) and stays set while a retry is queued, which becomes due at `availableAt`. Attaching a source queues one job for every registered kind that applies to the file (`api/application/source_job_kinds.py:SOURCE_JOB_HANDLERS`: `bibliography` for PDF/DOCX/PPTX/MD/TXT files, which resolves the record and stores it - never over a `manual` record, never replacing a record with none - and mirrors its authors/year/DOI/URL into the free-text fields); the worker runs them (see **Source jobs** in `docs/OPERATIONS.md`). Removing the source cancels its queued and running jobs.
 
 #### `GET /api/v1/projects/{projectId}/sources`
 
@@ -270,9 +270,23 @@ Status codes: `200`; `404` if the project or source doesn't exist (including a s
 
 #### `PATCH /api/v1/projects/{projectId}/sources/{sourceId}`
 
-Body: any subset of `authors`/`year`/`doi`/`url`/`description` (partial update). `type`/`fileId` are immutable after creation.
+Body: any subset of `authors`/`year`/`doi`/`url`/`description`/`bibRecord` (partial update). `type`/`fileId` are immutable after creation.
 
-Status codes: `200`; `404`.
+`bibRecord` is a CSL-JSON item (`CslItemInput`): `type` one of the CSL item types, a non-empty `title`, the common variables typed (`author`/`editor` as `[{family, given} | {literal}]`, `issued`/`accessed` as `{"date-parts": [[y, m, d]]}`, `container-title`, `publisher`, `DOI`, `ISBN`, `URL`, ...); other CSL variables are accepted and kept when the engine knows them, anything else is dropped, text is stripped of markup, and `id` is replaced by the source's `kbSourceId`. At most 16 KiB of JSON, 200 names per role, 2000 characters per text variable. It becomes the user's own record: `bibStatus` `manual`, `bibSource` `user`, which no job overwrites; its authors/year/DOI/URL replace the free-text fields (over values sent in the same request). `bibRecord: null` clears the record back to `missing` (the free-text fields stay); re-queue the `bibliography` job afterwards to resolve it again.
+
+Status codes: `200`; `404`; `422` for an invalid record.
+
+#### `POST /api/v1/projects/{projectId}/sources/{sourceId}/bibliography/confirm`
+
+No body. Accepts a `suggested` record as it is: `bibStatus` becomes `manual` (`bibSource` keeps where the record came from). Returns the `Source`.
+
+Status codes: `200`; `404`; `409` (`code: bib_not_suggested`) when the record is not `suggested`.
+
+#### `POST /api/v1/projects/{projectId}/sources/{sourceId}/bibliography/lookup`
+
+Body: exactly one of `doi` (bare or as a `doi.org` URL), `isbn` (ISBN-10/13, checksum verified), `arxiv` (new- or old-style id) or `bibtex` (an entry; the first one with a title is used). Returns `{record, status, source}` - the CSL-JSON item with the source's `kbSourceId` as `id`, `status` `verified` for an identifier (`manual` for BibTeX), `source` `doi|isbn|arxiv|bibtex` - **without storing it**: `PATCH` it as `bibRecord` to keep it. The API process makes the lookup itself (`docs/OPERATIONS.md`, "Outbound hosts of the bibliographic resolver"); BibTeX needs none.
+
+Status codes: `200`; `404` (`code: bib_record_not_found`) when the service knows no such work, or when the project/source doesn't exist; `422` for a malformed identifier (`invalid_identifier`) or entry (`invalid_bibtex`), or not exactly one field; `503` when lookups are switched off (`bib_lookup_disabled`, `AUTOGENBOOK_BIB_LOOKUP=0`) or the service did not answer (`bib_lookup_unavailable`).
 
 #### `DELETE /api/v1/projects/{projectId}/sources/{sourceId}`
 
@@ -282,11 +296,11 @@ Status codes: `204`; `404`.
 
 #### `POST /api/v1/projects/{projectId}/sources/{sourceId}/jobs`
 
-Body: `kind` (a registered job kind). Queues that job again, e.g. after it `failed` - with a fresh attempt budget - and returns it as a `SourceJob` (`202`). Idempotent: when a job of that kind is already `queued` or `running` for the source, that job is returned instead and nothing new is queued (`200`).
+Body: `kind` (a registered job kind). Queues that job again, e.g. after it `failed` - with a fresh attempt budget - and returns it as a `SourceJob` (`202`). For `bibliography` this re-resolves a `verified`, `suggested` or `missing` record (a result without a record keeps the existing one); a `manual` record is left alone - clear it with `PATCH {bibRecord: null}` first to hand it back to the resolver. Idempotent: when a job of that kind is already `queued` or `running` for the source, that job is returned instead and nothing new is queued (`200`).
 
 Status codes: `202` (queued), `200` (already active); `404` if the project or source doesn't exist; `422` if `kind` is not registered or does not apply to the source's file.
 
-Source (all six): `api/application/sources.py:SourceService`, `api/presentation/routers/sources.py`
+Source (all eight): `api/application/sources.py:SourceService`, `api/application/bibliography.py`, `api/presentation/routers/sources.py`
 
 ## Outline
 
