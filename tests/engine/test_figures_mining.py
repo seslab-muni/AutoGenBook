@@ -375,3 +375,20 @@ def test_a_failed_rendering_is_not_cached(kb: Path, tmp_path: Path, monkeypatch:
     result = _mine(kb, "deck.pptx", tmp_path / "out", cache_dir=tmp_path / "cache")
     assert result.rendered is False
     assert not (tmp_path / "cache").exists() or not list((tmp_path / "cache").iterdir())
+
+
+@requires_libreoffice
+def test_libreoffice_runs_under_an_inherited_soft_memory_limit(tmp_path: Path) -> None:
+    """The miner may cap its own address space (soft limit); LibreOffice, which
+    reserves far more than it uses, must still convert."""
+    deck = fx.make_chart_pptx(tmp_path / "chart.pptx")
+    code = (
+        "import resource, sys; from pathlib import Path;"
+        "soft, hard = resource.getrlimit(resource.RLIMIT_AS);"
+        "resource.setrlimit(resource.RLIMIT_AS, (1024 * 1024**2, hard));"
+        "from engine.figures.render_office import render_to_pdf, soffice;"
+        f"print(render_to_pdf(Path({str(deck)!r}), Path({str(tmp_path / 'out')!r}), binary=soffice()))"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=240)
+    assert proc.returncode == 0, proc.stderr[-500:]
+    assert (tmp_path / "out" / "chart.pdf").is_file()

@@ -14,7 +14,8 @@ The document is untrusted, so LibreOffice runs
   untrusted locations, one profile per conversion so parallel conversions
   never share one.
 Memory is bounded by the container (an address-space limit breaks
-`soffice.bin`, which reserves several GB it never uses); time by `TIMEOUT_S`.
+`soffice.bin`, which reserves several GB it never uses, so an inherited soft
+limit is lifted for it); time by `TIMEOUT_S`.
 """
 
 from __future__ import annotations
@@ -70,7 +71,11 @@ def render_to_pdf(path: Path, out_dir: Path, *, binary: str, timeout_s: int = TI
         user.mkdir()
         (user / "registrymodifications.xcu").write_text(_PROFILE_XCU, encoding="utf-8")
         env = {k: os.environ[k] for k in _ENV_KEEP if k in os.environ} | {"HOME": profile, "TMPDIR": profile}
+        # `soffice.bin` reserves several GB of address space it never uses: a soft
+        # address-space limit inherited from the miner's process (`--max-memory-mb`)
+        # is lifted for it, up to the hard limit, by the shell that starts it.
         args = [
+            "/bin/sh", "-c", 'ulimit -S -v "$(ulimit -H -v)" 2>/dev/null; exec "$0" "$@"',
             binary, f"-env:UserInstallation=file://{profile}", "--headless", "--norestore", "--nolockcheck",
             "--nodefault", "--nologo", "--convert-to", "pdf", "--outdir", str(out_dir), str(path),
         ]
