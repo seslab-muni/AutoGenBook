@@ -1,3 +1,4 @@
+import re
 import unittest
 from shutil import which
 
@@ -312,7 +313,9 @@ class BookMarkdownMathTests(unittest.TestCase):
 
         tex = _convert_markdown_to_latex(raw)
 
-        self.assertIn(r"\[ \mathbf{e}_r(\varphi)=\cos\varphi\,\mathbf{e}_x+\sin\varphi\,\mathbf{e}_y \]", tex)
+        # Newer pandoc (3.14) drops the spaces just inside `\[ ... \]`; the math itself must survive.
+        body = r"\mathbf{e}_r(\varphi)=\cos\varphi\,\mathbf{e}_x+\sin\varphi\,\mathbf{e}_y"
+        self.assertRegex(tex, r"\\\[\s*" + re.escape(body) + r"\s*\\\]")
         self.assertNotIn(r"\emph{", tex)
         self.assertNotIn(r"\textsuperscript", tex)
 
