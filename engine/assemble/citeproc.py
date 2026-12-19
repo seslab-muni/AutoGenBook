@@ -37,7 +37,9 @@ _LOCALES = {
 # element only appears in item fields that carry their own quotes.
 _QUOTES = ("“", "”", "‘", "’")
 LOCATOR_RE = re.compile(r"^[0-9A-Za-z]+(?:\s*[-–,]\s*[0-9A-Za-z]+)*$")
-_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>])")
+# Brackets stay bare: `\\[` would read as display math in the LaTeX conversion
+# (tex_math_single_backslash), and `[1, p. 3]` is plain text to every reader.
+_MD_SPECIAL = re.compile(r"([\\`*_<>$])")
 
 
 class CiteprocError(RuntimeError):

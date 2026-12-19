@@ -1,0 +1,28 @@
+[
+ {
+  "id": "electronic_computing_stored_program_pdf_9dd3310c",
+  "title": "<span class=\"nocase\">stored_program.pdf</span>",
+  "type": "document"
+ },
+ {
+  "id": "mechanical_computing_analytical_engine_md_9d57f337",
+  "title": "<span class=\"nocase\">analytical_engine.md</span>",
+  "type": "document"
+ },
+ {
+  "DOI": "10.1109/85.238389",
+  "URL": "https://example.org/edvac",
+  "accessed": {
+   "date-parts": [
+    [
+     2026,
+     12,
+     19
+    ]
+   ]
+  },
+  "id": "web_tavily_first_draft_of_a_report_on_the_edvac_64eb8a",
+  "title": "First Draft of a Report on the EDVAC",
+  "type": "webpage"
+ }
+]

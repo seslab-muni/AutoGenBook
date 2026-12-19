@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -71,8 +72,10 @@ def test_full_paper_run_writes_the_contract_artifacts(tmp_path: Path) -> None:
     run = paper_run(work, fake, "--no-tex", "--no-pdf")
     assert run.exit_code == 0, run.text
     out = run.out_dir
+    styled = shutil.which("pandoc") is not None  # citeproc renders the style; without pandoc, numbered per source
     for name in ("paper_structure.json", "structure_graph.json", "kb_sources.json", "related_work.json", "abstract.md",
-                 "references.json", "refs.bib", "glossary.json", "audit_report.json", "run_meta.json", "llm_usage.jsonl"):
+                 "glossary.json", "audit_report.json", "run_meta.json", "llm_usage.jsonl",
+                 *(("references.csl.json", "refs.bib") if styled else ())):
         assert (out / name).exists(), name
     graph = run.graph()
     assert graph["graph"]["doc_type"] == "paper" and "book" in graph["nodes"]
@@ -88,18 +91,18 @@ def test_full_paper_run_writes_the_contract_artifacts(tmp_path: Path) -> None:
     assert labels.index("paper.abstract") > max(i for i, label in enumerate(labels) if label.startswith("book.consistency") or label == "paper.writer")
     [abstract_call] = fake.chat_calls("PaperAbstract")
     assert all(graph["nodes"][k]["title"] in abstract_call.user for k in leaves)
-    # References: one numbered entry per cited source document, formatted by the mini model.
+    # References: one numbered entry per cited source document (ieee by default).
     doc = _document(out)
     assert doc.startswith("# The Stored-Program Concept")
     assert "## Abstract {.unnumbered}" not in doc and "## Abstract" in doc and "**Keywords:**" in doc
     assert not re.search(r"\[(kb_|web_|RID:)[^\]]*\]", doc)
-    refs = re.findall(r"(?m)^\[(\d+)\] (.+)$", doc.split("## References")[1])
+    refs = re.findall(r"(?m)^\\?\[(\d+)\\?\] (.+)$", doc.split("## References")[1])
     assert [n for n, _ in refs] == ["1", "2"]  # two KB documents, many cited passages
-    assert all("Benchmark, Corpus" in text for _, text in refs)
-    assert {c.model for c in fake.chat_calls("BibEntry")} == {"fake-mini"}
-    references = json.loads((out / "references.json").read_text(encoding="utf-8"))
-    assert sorted(references) == sorted(k.split("_chunk")[0].split("_page")[0] for k in references)
-    assert (out / "refs.bib").read_text(encoding="utf-8").count("@") == 2
+    assert not fake.chat_calls("BibEntry")  # records come from the sources (`--no-bib-lookup` in tests)
+    if styled:
+        items = json.loads((out / "references.csl.json").read_text(encoding="utf-8"))
+        assert len(items) == 2 and all(item["type"] == "document" for item in items)  # file-name items: no records staged
+        assert (out / "refs.bib").read_text(encoding="utf-8").count("@") == 2
 
 
 def test_web_references_are_emitted_only_when_verified(tmp_path: Path) -> None:
@@ -115,7 +118,8 @@ def test_web_references_are_emitted_only_when_verified(tmp_path: Path) -> None:
     assert [item["url"] for item in related["rejected_unverified"]] == ["https://dead.example.net/x"]
     assert any("1 verified, 1 rejected" in line for line in run.lines)
     doc = _document(out)
-    assert "<https://example.org/edvac>" in doc and "dead.example.net" not in doc
+    # The verified web reference is cited (citeproc prints its DOI, the fallback its URL).
+    assert ("example.org/edvac" in doc or EDVAC_DOI in doc) and "dead.example.net" not in doc
     # Only the related-work section saw web material; the other writers had the KB only.
     for call in fake.chat_calls("SectionDraft"):
         section = node_key_of(call.prompt)
@@ -145,8 +149,9 @@ def test_web_rag_without_key_falls_back_to_the_kb(tmp_path: Path) -> None:
 
 
 @requires_pandoc
-@pytest.mark.parametrize("style", ["bibtex", "numeric", "footnote"])
+@pytest.mark.parametrize("style", ["bibtex", "numeric", "footnote", "apa"])
 def test_citation_styles(tmp_path: Path, style: str) -> None:
+    """`bibtex` and `numeric` (the old values) are aliases of ieee, `footnote` of a notes style."""
     work = make_work_dir(tmp_path, bench="en_paper")
     run = paper_run(work, FakeLLM(), "--citation-style", style, "--no-pdf")
     assert run.exit_code == 0, run.text
@@ -154,15 +159,15 @@ def test_citation_styles(tmp_path: Path, style: str) -> None:
     tex = tex_path.read_text(encoding="utf-8")
     doc = _document(run.out_dir)
     assert "\\begin{abstract}" in tex and "\\documentclass" in tex and "\\chapter" not in tex
-    if style == "bibtex":
-        assert re.search(r"\\citep\{kb_[A-Za-z0-9_.:\-]+\}", tex) and "\\bibliography{refs}" in tex
-        assert "## References" in doc and "[1]" in doc
-    elif style == "numeric":
-        assert "\\cite{" not in tex and "\\bibliography{" not in tex and "{[}1{]}" in tex
-        assert "## References" in doc
+    assert "\\cite" not in tex and "\\bibliography{" not in tex and "natbib" not in tex
+    assert not re.search(r"\[(kb_|web_|RID:)[^\]]*\]", doc)
+    assert "## References" in doc
+    if style in ("bibtex", "numeric"):
+        assert "{[}1{]}" in tex and re.search(r"\[1(, pp?\. [\d, ]+)?\]", doc)
+    elif style == "footnote":
+        assert "\\footnote{" in tex and "^[" in doc
     else:
-        assert "\\footnote{" in tex and "\\bibliography{" not in tex
-        assert "## References" not in doc and "^[Benchmark, Corpus." in doc
+        assert "(" in doc.split("## References")[0] and "n.d." in doc
 
 
 @requires_lualatex
@@ -202,7 +207,6 @@ def test_paper_retry_regenerate_and_export(tmp_path: Path) -> None:
     assert regen.exit_code == 0, regen.text
     assert _writer_keys(regen_fake) == ["3"] and regen.run_meta()["run_kind"] == "resume"
     assert "Writing instructions: Compare the EDSAC and the Baby." in regen_fake.chat_calls("SectionDraft")[0].user
-    assert not regen_fake.chat_calls("BibEntry")  # references.json already covers the cited documents
     # Export: nothing left to generate, zero model calls.
     export_fake = FakeLLM()
     export = paper_run(work, export_fake, "--resume", "--no-tex", "--no-pdf")

@@ -2,8 +2,23 @@
  "counts_by_severity": {
   "error": 0,
   "info": 0,
-  "warning": 0
+  "warning": 2
  },
- "findings": [],
+ "findings": [
+  {
+   "code": "SOURCE_WITHOUT_RECORD",
+   "excerpt": "",
+   "message": "Cited source 'analytical_engine.md' has no bibliographic record",
+   "node_key": null,
+   "severity": "warning"
+  },
+  {
+   "code": "SOURCE_WITHOUT_RECORD",
+   "excerpt": "",
+   "message": "Cited source 'stored_program.pdf' has no bibliographic record",
+   "node_key": null,
+   "severity": "warning"
+  }
+ ],
  "mode": "warn"
 }

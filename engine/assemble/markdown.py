@@ -452,11 +452,10 @@ def assemble_document(
 
 def bibliography_entry(entry: BibliographyEntry) -> str:
     """One reference-list paragraph; a numbered style's label (`[1]`, `1.`)
-    is escaped so Markdown reads it as text, not a link or a list item."""
+    stays text (`1.` is escaped so Markdown does not read a list item)."""
     if not entry.label:
         return entry.markdown
-    label = re.sub(r"([\\\[\]])", r"\\\1", entry.label)
-    label = re.sub(r"^(\d+)([.)])", r"\1\\\2", label)
+    label = re.sub(r"^(\d+)([.)])", r"\1\\\2", entry.label)
     return f"{label} {entry.markdown}"
 
 
