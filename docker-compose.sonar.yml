@@ -17,8 +17,9 @@ services:
     # whose bundled TypeScript analyzer predates tsconfig options this
     # project's app/tsconfig.app.json uses (verbatimModuleSyntax,
     # erasableSyntaxOnly, allowArbitraryExtensions, ...), so it silently
-    # skips every frontend file. `community` tracks the current release.
-    image: sonarqube:community
+    # skips every frontend file. Pinned to a current Community Build; a newer one
+    # migrates the `sonarqube-db` schema on first start (no way back).
+    image: sonarqube:26.12.0.136340-community
     depends_on:
       sonarqube-db:
         condition: service_healthy
@@ -41,7 +42,7 @@ services:
   # scripts/sonar_scan.sh, or directly:
   #   SONAR_TOKEN=... docker compose -f docker-compose.sonar.yml run --rm sonar-scanner
   sonar-scanner:
-    image: sonarsource/sonar-scanner-cli:latest
+    image: sonarsource/sonar-scanner-cli:12.5
     profiles: ["scan"]
     depends_on:
       - sonarqube

@@ -1,11 +1,15 @@
 #!/usr/bin/env node
-// Enforces the bundle-size budgets from issue #23: the eagerly-loaded entry chunk must stay
-// under 300 kB gzipped, and the whole JS+CSS bundle (every chunk `rollup-plugin-visualizer`
+// Enforces the bundle-size budgets from issue #23: the eagerly loaded JS (the entry chunk plus
+// every chunk it imports statically, which the browser fetches before first render) must stay
+// under 336 kB gzipped, and the whole JS+CSS bundle (every chunk `rollup-plugin-visualizer`
 // reports — lazy route chunks included, static assets like fonts excluded, since those are
 // never bundled through Rollup) under 1152 kB gzipped (1 MB until the editable Write view, issue
 // #182 phase 5, added its editor as one lazily loaded chunk: 1012.9 kB before; the review fixes
 // (verification in context, the link popover, the clipboard guard) grew it, and the ceiling is the
-// measured total rounded up to the next 16 kB; the entry chunk's 300 kB is unchanged). Both are overridable
+// measured total rounded up to the next 16 kB). The dependency refresh (issue #186) raised both to
+// the measured size rounded up to the next 16 kB: React 19.3's react-dom adds 16 kB, lucide-react
+// 3.5 kB; the eager budget was 300 kB on the entry chunk alone, which Vite 8.2 split into 13 eager
+// chunks (312.5 kB together) and Vite 8.4 emits as one. Both are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
@@ -23,8 +27,8 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
-const MAIN_CHUNK_BUDGET_BYTES = Number(process.env.BUNDLE_MAIN_CHUNK_BUDGET_KB ?? 300) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1152) * 1024;
+const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 336) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1184) * 1024;
 
 function sumLeafGzip(node, nodeParts) {
   if (node.uid !== undefined) {
@@ -59,10 +63,19 @@ function formatKb(bytes) {
 
 async function main() {
   const manifest = JSON.parse(await readFile(path.join(DIST_DIR, '.vite/manifest.json'), 'utf8'));
-  const entry = Object.values(manifest).find((entryValue) => entryValue.isEntry);
-  if (!entry) {
+  const entryKey = Object.keys(manifest).find((key) => manifest[key].isEntry);
+  if (!entryKey) {
     throw new Error('No entry chunk found in dist/.vite/manifest.json');
   }
+  const eagerKeys = new Set();
+  const pending = [entryKey];
+  while (pending.length > 0) {
+    const key = pending.pop();
+    if (eagerKeys.has(key)) continue;
+    eagerKeys.add(key);
+    pending.push(...(manifest[key].imports ?? []));
+  }
+  const eagerFiles = new Set([...eagerKeys].map((key) => manifest[key].file));
 
   const stats = JSON.parse(await readFile(path.join(DIST_DIR, 'bundle-stats.json'), 'utf8'));
   const chunks = stats.tree.children.map((node) => ({
@@ -70,10 +83,11 @@ async function main() {
     gzipBytes: sumLeafGzip(node, stats.nodeParts),
   }));
 
-  const mainChunk = chunks.find((chunk) => chunk.name === entry.file);
-  if (!mainChunk) {
-    throw new Error(`Entry chunk ${entry.file} not found in dist/bundle-stats.json`);
+  const eagerChunks = chunks.filter((chunk) => eagerFiles.has(chunk.name));
+  if (eagerChunks.length !== eagerFiles.size) {
+    throw new Error('An eagerly loaded chunk is missing from dist/bundle-stats.json');
   }
+  const eagerBytes = eagerChunks.reduce((total, chunk) => total + chunk.gzipBytes, 0);
 
   // `rollup-plugin-visualizer` only tracks JS modules that go through Rollup's module graph -
   // Tailwind's CSS output is emitted as a separate asset and never shows up in `stats.tree`, so
@@ -93,13 +107,11 @@ async function main() {
   console.log('Bundle budget report');
   console.log('---------------------');
   for (const chunk of [...allChunks].sort((a, b) => b.gzipBytes - a.gzipBytes)) {
-    const marker = chunk.name === entry.file ? ' (entry)' : '';
+    const marker = eagerFiles.has(chunk.name) ? ' (eager)' : '';
     console.log(`${formatKb(chunk.gzipBytes).padStart(10)}  ${chunk.name}${marker}`);
   }
   console.log('---------------------');
-  console.log(
-    `Entry chunk: ${formatKb(mainChunk.gzipBytes)} (budget ${formatKb(MAIN_CHUNK_BUDGET_BYTES)})`,
-  );
+  console.log(`Eager:       ${formatKb(eagerBytes)} (budget ${formatKb(EAGER_BUDGET_BYTES)})`);
   console.log(`Total:       ${formatKb(totalBytes)} (budget ${formatKb(TOTAL_BUDGET_BYTES)})`);
 
   const failures = [];
@@ -131,9 +143,9 @@ async function main() {
       );
     }
   }
-  if (mainChunk.gzipBytes > MAIN_CHUNK_BUDGET_BYTES) {
+  if (eagerBytes > EAGER_BUDGET_BYTES) {
     failures.push(
-      `entry chunk ${formatKb(mainChunk.gzipBytes)} exceeds budget ${formatKb(MAIN_CHUNK_BUDGET_BYTES)}`,
+      `eagerly loaded JS ${formatKb(eagerBytes)} exceeds budget ${formatKb(EAGER_BUDGET_BYTES)}`,
     );
   }
   if (totalBytes > TOTAL_BUDGET_BYTES) {

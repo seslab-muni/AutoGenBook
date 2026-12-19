@@ -57,6 +57,15 @@ export function useDebouncedMutation<T>({
   const heldRef = useRef(new Set<string>());
   const waitersRef = useRef<{ resolve: () => void; reject: (error: unknown) => void }[]>([]);
   const idleWaitersRef = useRef<(() => void)[]>([]);
+  // A save flushed on unmount settles after the component is gone: its outcome still reaches the
+  // waiters, but not the status of a component that no longer renders.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Latest `onSave`/`save` behind refs, updated in an effect rather than during
   // render: `save` recurses (a value scheduled mid-flight saves right after),
@@ -90,7 +99,7 @@ export function useDebouncedMutation<T>({
         if (pendingRef.current !== null) {
           saveRef.current();
         } else {
-          setStatus('saved');
+          if (mountedRef.current) setStatus('saved');
           for (const waiter of waitersRef.current.splice(0)) waiter.resolve();
         }
       })
@@ -100,7 +109,7 @@ export function useDebouncedMutation<T>({
         // The value stays pending (unless something newer replaced it): a failed save leaves the
         // draft unsaved, and `flushEdits` must keep saying so instead of resolving over it.
         pendingRef.current ??= { value };
-        setStatus('error');
+        if (mountedRef.current) setStatus('error');
         for (const waiter of waitersRef.current.splice(0)) waiter.reject(error);
       });
   }, []);

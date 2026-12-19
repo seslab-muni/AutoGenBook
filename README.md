@@ -52,9 +52,10 @@ This project exists to make long-form generation repeatable and auditable: struc
 ## Install
 
 ```bash
-pip install -r requirements.txt
+pip install --require-hashes -r api/requirements-build.lock
+pip install --require-hashes --no-build-isolation -r api/requirements-dev.lock
 ```
-Source: `requirements.txt`
+Source: `api/requirements-dev.lock` (hashed, compiled from `requirements.txt` and `api/requirements*.txt` by `scripts/lock_python_deps.sh`)
 
 ## Quickstart
 
@@ -732,7 +733,7 @@ Full details: `docs/OPERATIONS.md` and `docs/TROUBLESHOOTING.md`. (`docs/OPERATI
 
 ## Developer quickstart
 
-- Install deps: `pip install -r requirements.txt`. (`requirements.txt`)
+- Install deps: see [Install](#install) (the hashed `api/requirements-dev.lock`). (`scripts/lock_python_deps.sh`)
 - Run tests: `python -m unittest`. (`tests/test_reviewer_mode.py`)
 - Prompt pack smoke tests: `python -m autogenbook.smoke_prompts`. (`autogenbook/smoke_prompts.py`)
 - Schema smoke tests: `python -m autogenbook.schemas.smoke`. (`autogenbook/schemas/smoke.py`)

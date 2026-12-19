@@ -29,7 +29,9 @@ describe('requireAuth', () => {
 
   it('redirects to /login with the current path when GET /auth/me returns 401', async () => {
     server.use(
-      http.get('*/api/v1/auth/me', () => problemResponse(401, 'Not authenticated', '/api/v1/auth/me')),
+      http.get('*/api/v1/auth/me', () =>
+        problemResponse(401, 'Not authenticated', '/api/v1/auth/me'),
+      ),
     );
 
     let thrown: unknown;
@@ -52,7 +54,9 @@ describe('requireAuth', () => {
 
   it('rethrows a non-401 failure (e.g. a 500) instead of redirecting', async () => {
     server.use(
-      http.get('*/api/v1/auth/me', () => problemResponse(500, 'Simulated failure', '/api/v1/auth/me')),
+      http.get('*/api/v1/auth/me', () =>
+        problemResponse(500, 'Simulated failure', '/api/v1/auth/me'),
+      ),
     );
 
     await expect(
