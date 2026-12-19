@@ -92,7 +92,11 @@ export const RECORD_STATE_PRESENTATION: Record<RecordState, StatePresentation> =
     className: 'text-muted-foreground',
     spin: true,
   },
-  failed: { label: 'Record lookup failed', icon: TriangleAlert, className: 'text-destructive-text' },
+  failed: {
+    label: 'Record lookup failed',
+    icon: TriangleAlert,
+    className: 'text-destructive-text',
+  },
 };
 
 export function indexLabel(source: Pick<Source, 'status' | 'jobs' | 'chunksCount'>): string {

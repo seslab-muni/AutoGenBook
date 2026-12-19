@@ -738,21 +738,31 @@ function queuedJob(kind: string): SourceJob {
   };
 }
 
+/** How long the mock's worker takes over a source job: queued for 1 s, then running for 3 s. */
+const MOCK_JOB_QUEUED_MS = 1_000;
+const MOCK_JOB_DONE_MS = 4_000;
+
 /**
- * The mock's worker: every read of a project's source list moves each active job one step,
- * queued -> running -> succeeded, so a list that polls while jobs are active sees them finish
- * two polls later. A finished lookup leaves the record as it was (no file to resolve here).
+ * The mock's worker: on every read of a project's source list, each active job moves on by the
+ * time since it was queued (its `availableAt`). A finished lookup leaves the record as it was
+ * (there is no file to resolve here).
  */
 function advanceSourceJobs(projectId: string) {
+  const now = Date.now();
   for (const source of db.sources.values()) {
     if (source.projectId !== projectId) continue;
-    if (!source.jobs.some((job) => job.status === 'queued' || job.status === 'running')) continue;
-    const now = new Date().toISOString();
     source.jobs = source.jobs.map((job) => {
-      if (job.status === 'queued')
-        return { ...job, status: 'running', attempts: job.attempts + 1, updatedAt: now };
-      if (job.status === 'running') return { ...job, status: 'succeeded', updatedAt: now };
-      return job;
+      if (job.status !== 'queued' && job.status !== 'running') return job;
+      const age = now - new Date(job.availableAt).getTime();
+      const status =
+        age >= MOCK_JOB_DONE_MS ? 'succeeded' : age >= MOCK_JOB_QUEUED_MS ? 'running' : 'queued';
+      if (status === job.status) return job;
+      return {
+        ...job,
+        status,
+        attempts: status === 'queued' ? job.attempts : 1,
+        updatedAt: new Date(now).toISOString(),
+      };
     });
   }
 }

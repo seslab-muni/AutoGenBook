@@ -69,7 +69,14 @@ export const COMMON_TYPES: readonly { type: CslType; label: string }[] = [
   { type: 'document', label: 'Document' },
 ];
 
-const ARTICLE: readonly RecordField[] = ['container-title', 'volume', 'issue', 'page', 'DOI', 'URL'];
+const ARTICLE: readonly RecordField[] = [
+  'container-title',
+  'volume',
+  'issue',
+  'page',
+  'DOI',
+  'URL',
+];
 const PUBLISHED: readonly RecordField[] = ['publisher', 'publisher-place', 'DOI', 'URL'];
 const WEB: readonly RecordField[] = ['container-title', 'URL'];
 
@@ -264,7 +271,9 @@ export function recordFromDraft(draft: RecordDraft): CslItem {
 
 /** Whether two drafts save as the same record. */
 export function sameRecord(a: RecordDraft, b: RecordDraft): boolean {
-  return JSON.stringify(sortKeys(recordFromDraft(a))) === JSON.stringify(sortKeys(recordFromDraft(b)));
+  return (
+    JSON.stringify(sortKeys(recordFromDraft(a))) === JSON.stringify(sortKeys(recordFromDraft(b)))
+  );
 }
 
 function sortKeys(value: unknown): unknown {

@@ -174,7 +174,9 @@ function AuthorRow({ name, index, onChange, onRemove }: AuthorRowProps) {
   return (
     <div className="flex items-center gap-1.5">
       <IconAction
-        label={name.organisation ? `Author ${position}: organisation` : `Author ${position}: person`}
+        label={
+          name.organisation ? `Author ${position}: organisation` : `Author ${position}: person`
+        }
         aria-pressed={name.organisation}
         onClick={() => onChange({ ...name, organisation: !name.organisation })}
       >
@@ -224,7 +226,16 @@ interface TextFieldProps {
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
 }
 
-function TextField({ id, label, value, onChange, error, className, type, inputMode }: TextFieldProps) {
+function TextField({
+  id,
+  label,
+  value,
+  onChange,
+  error,
+  className,
+  type,
+  inputMode,
+}: TextFieldProps) {
   return (
     <div className={cn('space-y-1', className)}>
       <label htmlFor={id} className={LABEL}>
@@ -413,9 +424,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
                 name={name}
                 index={index}
                 onChange={(next) => setAuthor(index, next)}
-                onRemove={() =>
-                  patch({ authors: draft.authors.filter((_, i) => i !== index) })
-                }
+                onRemove={() => patch({ authors: draft.authors.filter((_, i) => i !== index) })}
               />
             ))}
           </fieldset>
@@ -467,7 +476,11 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" form="source-record-form" disabled={busy || (!dirty && !canConfirm)}>
+            <Button
+              type="submit"
+              form="source-record-form"
+              disabled={busy || (!dirty && !canConfirm)}
+            >
               {canConfirm ? <Check /> : null}
               {canConfirm ? 'Confirm' : 'Save'}
             </Button>

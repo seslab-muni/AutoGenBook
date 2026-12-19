@@ -23,9 +23,7 @@ export function issuedYear(record: Pick<CslItem, 'issued'>): number | undefined 
  * A source's reference in one line for the sources table: "Lamport & Shostak (1982)" from its
  * record, the record's title when it names no one, the legacy free-text authors/year otherwise.
  */
-export function referenceSummary(
-  source: Pick<Source, 'bibRecord' | 'authors' | 'year'>,
-): string {
+export function referenceSummary(source: Pick<Source, 'bibRecord' | 'authors' | 'year'>): string {
   const record = source.bibRecord;
   if (record) {
     const who = shortAuthors(record.author) || shortAuthors(record.editor) || record.title;

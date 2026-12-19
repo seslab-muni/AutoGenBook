@@ -1,8 +1,10 @@
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SOURCE_JOBS_POLL_MS } from '@/api/queries/sources';
 import { db } from '@/mocks/db';
+import { server } from '@/mocks/server';
 import { useUiStore } from '@/stores/ui-store';
 import { renderWithProviders } from '@/test/component-test-utils';
 import { FakeXhr } from '@/test/fake-xhr';
@@ -24,9 +26,12 @@ function openDialog(createXhr?: () => XMLHttpRequest) {
 
 /** The `<tr>` holding a source, found by its (unique) file name. */
 function rowOf(name: string): HTMLElement {
-  const row = screen.getByText(name).closest('tr');
-  expect(row).not.toBeNull();
-  return row as HTMLElement;
+  const [row] = screen
+    .getAllByText(name)
+    .map((element) => element.closest('tr'))
+    .filter((element) => element !== null);
+  expect(row).toBeDefined();
+  return row!;
 }
 
 describe('SourcesDialog', () => {
@@ -36,7 +41,9 @@ describe('SourcesDialog', () => {
     await screen.findByText('Lamport_1982_ByzantineGenerals.pdf');
     const row = rowOf('Lamport_1982_ByzantineGenerals.pdf');
     expect(within(row).getByText('PDF')).toBeInTheDocument();
-    expect(within(row).getByText(/Indexed \(\d+ chunks\)/)).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'Indexed · 48 chunks' })).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'Record verified' })).toBeInTheDocument();
+    expect(within(row).getByText('Lamport et al. (1982)')).toBeInTheDocument();
     // One `ragCitations` entry points at this source in the fixture outline.
     expect(within(row).getByText('1')).toBeInTheDocument();
   });
@@ -81,22 +88,171 @@ describe('SourcesDialog', () => {
     expect(firstRow).toHaveTextContent('BFT_Surface_Code_Syndrome_Specs.md');
   });
 
-  it("edits a source's metadata", async () => {
+  it('shows only the sources whose record needs attention', async () => {
     const user = userEvent.setup();
     openDialog();
 
     await screen.findByText('Lamport_1982_ByzantineGenerals.pdf');
-    await user.click(
-      screen.getByRole('button', { name: /Lamport_1982_ByzantineGenerals.pdf actions/i }),
+    const filter = screen.getByRole('button', { name: /^Needs attention/ });
+    // Castro (suggested) and the three sources without a record.
+    expect(filter).toHaveTextContent('4');
+    await user.click(filter);
+
+    expect(screen.getByText('Castro_Liskov_PBFT_TOCS.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Quantum_Syndrome_Defects_RawLog.txt')).toBeInTheDocument();
+    expect(screen.queryByText('Lamport_1982_ByzantineGenerals.pdf')).not.toBeInTheDocument();
+    expect(screen.queryByText('MIT_6.824_Distributed_Systems_Slides.pptx')).not.toBeInTheDocument();
+  });
+
+  it('fills a missing record from a pasted DOI and saves it as confirmed', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Quantum_Syndrome_Defects_RawLog.txt');
+    const row = rowOf('Quantum_Syndrome_Defects_RawLog.txt');
+    await user.click(within(row).getByRole('button', { name: 'No record' }));
+
+    const dialog = await screen.findByRole('dialog', { name: /Quantum_Syndrome_Defects_RawLog/ });
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'DOI, ISBN, arXiv ID or BibTeX' }),
+      'https://doi.org/10.1145/357172.357176{Enter}',
     );
-    await user.click(await screen.findByRole('menuitem', { name: /edit metadata/i }));
 
-    const yearInput = await screen.findByLabelText('Year');
-    await user.clear(yearInput);
-    await user.type(yearInput, '1982');
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Title')).toHaveValue('The Byzantine Generals Problem'),
+    );
+    expect(within(dialog).getByLabelText('Author 1 family name')).toHaveValue('Lamport');
+    expect(within(dialog).getByLabelText('Year')).toHaveValue('1982');
+    await user.click(save);
 
-    await screen.findByText('Leslie Lamport, Robert Shostak (1982)');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Quantum_Syndrome/ })).toBeNull(),
+    );
+    expect(db.sources.get('file-quantum-syndrome-log-source')).toMatchObject({
+      bibStatus: 'manual',
+      bibRecord: { title: 'The Byzantine Generals Problem', DOI: '10.1145/357172.357176' },
+    });
+    await waitFor(() =>
+      expect(
+        within(rowOf('Quantum_Syndrome_Defects_RawLog.txt')).getByRole('img', {
+          name: 'Record confirmed',
+        }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('fills the form from a BibTeX entry and says inline when a DOI is unknown', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('BFT_Surface_Code_Syndrome_Specs.md');
+    await user.click(
+      within(rowOf('BFT_Surface_Code_Syndrome_Specs.md')).getByRole('button', {
+        name: /No record/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const quickFill = within(dialog).getByRole('textbox', {
+      name: 'DOI, ISBN, arXiv ID or BibTeX',
+    });
+
+    await user.type(quickFill, '10.9999/unknown{Enter}');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'No record found for this DOI',
+    );
+
+    await user.clear(quickFill);
+    await user.click(quickFill);
+    await user.paste(
+      '@book{rostova,\n  title = {Surface Codes},\n  author = {Rostova, Elena},\n  year = {2026}\n}',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Fill from BibTeX' }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Title')).toHaveValue('Surface Codes'),
+    );
+    expect(within(dialog).getByLabelText('Author 1 given names')).toHaveValue('Elena');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('confirms a suggested record as it is', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Castro_Liskov_PBFT_TOCS.pdf');
+    await user.click(
+      within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('button', {
+        name: /Record to confirm/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
+    expect(within(dialog).getByLabelText('Title')).toHaveValue(
+      'Practical Byzantine Fault Tolerance and Proactive Recovery',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(db.sources.get('file-castro-liskov-pbft-source')?.bibStatus).toBe('manual'),
+    );
+    await waitFor(() =>
+      expect(
+        within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('img', { name: 'Record confirmed' }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('saves an edited suggestion instead of confirming it, and requires a title', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Castro_Liskov_PBFT_TOCS.pdf');
+    await user.click(
+      within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('button', {
+        name: /Record to confirm/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
+    await user.clear(within(dialog).getByLabelText('Title'));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
+    expect(db.sources.get('file-castro-liskov-pbft-source')?.bibStatus).toBe('suggested');
+
+    await user.type(within(dialog).getByLabelText('Title'), 'PBFT');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove author 2' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(db.sources.get('file-castro-liskov-pbft-source')).toMatchObject({
+        bibStatus: 'manual',
+        bibRecord: { title: 'PBFT', author: [{ family: 'Castro', given: 'Miguel' }] },
+      }),
+    );
+  });
+
+  it('looks a record up again', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Castro_Liskov_PBFT_TOCS.pdf');
+    await user.click(
+      within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('button', {
+        name: /Record to confirm/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
+    await user.click(within(dialog).getByRole('button', { name: 'Look up again' }));
+
+    await waitFor(() =>
+      expect(db.sources.get('file-castro-liskov-pbft-source')?.jobs).toEqual([
+        expect.objectContaining({ kind: 'bibliography', status: expect.any(String) }),
+      ]),
+    );
+    expect(
+      await within(dialog).findByRole('img', { name: 'Looking up the record' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Look up again' })).toBeDisabled();
   });
 
   it('detaches a source after confirmation', async () => {
@@ -148,6 +304,62 @@ describe('SourcesDialog', () => {
     fake.respond(201, { id: 'new-file-1', filename: 'ExtraNotes.md', kbEligible: true });
 
     expect(await screen.findByText('ExtraNotes.md')).toBeInTheDocument();
+  });
+
+  it('polls while a record lookup runs and stops once none is active', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The uploaded file, as the real upload would have stored it.
+      db.files.set('new-file-1', {
+        id: 'new-file-1',
+        filename: 'ExtraNotes.md',
+        contentType: 'text/markdown',
+        sizeBytes: 7,
+        sha256: '0'.repeat(64),
+        kind: 'upload',
+        kbEligible: true,
+        createdAt: '2026-12-19T00:00:00Z',
+      });
+      let listReads = 0;
+      server.events.on('request:start', ({ request }) => {
+        if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/sources')) {
+          listReads += 1;
+        }
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      let fake!: FakeXhr;
+      openDialog(() => (fake = new FakeXhr()) as unknown as XMLHttpRequest);
+
+      await screen.findByText('Lamport_1982_ByzantineGenerals.pdf');
+      await user.upload(
+        screen.getByLabelText('Upload files'),
+        new File(['# notes'], 'ExtraNotes.md', { type: 'text/markdown' }),
+      );
+      fake.respond(201, { id: 'new-file-1', filename: 'ExtraNotes.md', kbEligible: true });
+      // The attach's list refresh is debounced (`useAddSourceMutation`).
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      await waitFor(() =>
+        expect(
+          within(rowOf('ExtraNotes.md')).getByRole('img', { name: 'Looking up the record' }),
+        ).toBeInTheDocument(),
+      );
+
+      // The mock worker finishes a job 4 s after it was queued.
+      await vi.advanceTimersByTimeAsync(4 * SOURCE_JOBS_POLL_MS);
+      await waitFor(() =>
+        expect(
+          within(rowOf('ExtraNotes.md')).getByRole('img', { name: 'No record' }),
+        ).toBeInTheDocument(),
+      );
+
+      const readsWhenDone = listReads;
+      await vi.advanceTimersByTimeAsync(SOURCE_JOBS_POLL_MS * 5);
+      expect(listReads).toBe(readsWhenDone);
+    } finally {
+      server.events.removeAllListeners();
+      vi.useRealTimers();
+    }
   });
 
   it('shows which outline nodes select each source in the "Used in" column (issue #138)', async () => {
