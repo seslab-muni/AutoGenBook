@@ -39,14 +39,17 @@ export const RUN_KIND_LABELS: Record<RunKind, string> = {
   export: 'Export',
 };
 
-/** Pipeline stage → accent color, loosely mapping the mock's Planner/Retriever/Writer agent palette onto CLI stage names. */
+/**
+ * Pipeline stage → accent color, loosely mapping the mock's Planner/Retriever/Writer agent palette
+ * onto CLI stage names. The stage badge sits on `bg-muted`: every shade keeps 4.5:1 there (WCAG AA).
+ */
 const STAGE_COLORS: Record<string, string> = {
   planning: 'text-indigo-600 dark:text-indigo-400',
-  drafting: 'text-emerald-600 dark:text-emerald-400',
-  retrieval: 'text-sky-600 dark:text-sky-400',
-  assembly: 'text-amber-600 dark:text-amber-400',
-  export: 'text-amber-600 dark:text-amber-400',
-  done: 'text-muted-foreground',
+  drafting: 'text-emerald-700 dark:text-emerald-400',
+  retrieval: 'text-sky-700 dark:text-sky-400',
+  assembly: 'text-amber-700 dark:text-amber-400',
+  export: 'text-amber-700 dark:text-amber-400',
+  done: 'text-foreground/70',
 };
 
 export function stageColorClass(stage: string | null | undefined): string {

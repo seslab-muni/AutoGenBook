@@ -306,7 +306,7 @@ function RunPage() {
             <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2 text-xs font-semibold text-foreground">
               <span>Artifacts</span>
               {leafSectionCount > 0 || generatedSectionCount > 0 ? (
-                <span className="font-normal text-muted-foreground">
+                <span className="font-normal text-foreground/70">
                   {showSectionDenominator
                     ? `${generatedSectionCount} of ${leafSectionCount} sections generated`
                     : `${generatedSectionCount} sections generated`}
