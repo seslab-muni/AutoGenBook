@@ -175,7 +175,7 @@ async def assemble_outputs(
         nonlocal citeproc
         kwargs: dict[str, Any] = dict(
             index=index, language=language, author=author, front_matter=style.front_matter, numbering=numbering(),
-            resolve=style.md_resolve, bibliography=style.md_bibliography, body_headings=cfg.body_headings,
+            resolve=style.md_resolve, bibliography=style.md_bibliography,
         )
         kwargs.update(overrides)
         if citeproc is not None:

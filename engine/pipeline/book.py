@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from functools import partial
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from engine.agents.base import Agent
@@ -122,6 +124,16 @@ def _duration(seconds: float) -> str:
 def _short(text: str, limit: int) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
+
+
+# A number shaped like a node key (`3-2-1`, `3–2–1`, `3.2.1`), optionally in brackets.
+_NODE_REF_RE = re.compile(r"(?P<open>\[)?(?<![\w.–-])(?P<key>\d+(?:[-–.]\d+)+)(?![\w–-]|\.\d)(?P<close>\])?")
+# Words that make the number after them a section reference, also further along a list
+# ("Sections 1-1 and 1-2").
+_SECTION_WORD_RE = re.compile(
+    r"(?i)(?:section|sekc|oddíl|kapitol|chapter|§)\w*\s*"
+    r"(?:\[?\d+(?:[-–.]\d+)*\]?\s*(?:,|and|or|a|nebo|&)\s*)*$"
+)
 
 
 class BookRun:
@@ -1527,16 +1539,19 @@ class BookRun:
         }
         report = await self.agents["consistency"].run(self.ctx.llm, values)
         leaves = set(self.leaf_order)
+        by_title = self._section_titles_for_keys()
         findings = []
         for finding in report.findings:
             keys = [k for k in finding.node_keys if k in leaves]
             if keys:
                 finding.node_keys = keys
+                finding.description, finding.required_fix = by_title(finding.description), by_title(finding.required_fix)
                 findings.append(finding)
         patches = []
         seen: set[str] = set()
         for patch in report.patches:
             if patch.node_key in patchable and patch.node_key not in seen and len(patches) < max_patches:
+                patch.instructions = by_title(patch.instructions)
                 patches.append(patch)
                 seen.add(patch.node_key)
         applied = await asyncio.gather(*(self._apply_patch(p.node_key, p.instructions, findings) for p in patches), return_exceptions=True)
@@ -1563,6 +1578,28 @@ class BookRun:
             "patch_instructions": {p.node_key: p.instructions for p in patches},
         })
         self.sink.emit("generate", f"Consistency pass: {len(findings)} finding(s), {len(self.patched)} section(s) patched")
+
+    def _section_titles_for_keys(self) -> Callable[[str], str]:
+        """The consistency pass names sections by node key (`see 3-2-1`), which an author
+        would copy into the prose and a reader never sees: its findings and instructions
+        name the section by its title instead. A number is taken for a key when it is one
+        (`3-2-1`, `3–2–1`, `3.2.1`) and reads as a reference: in brackets, after a word like
+        "section", or three levels deep with dashes - `1-2 sentences` stays a range, `Python 3.2.1`
+        a version."""
+        assert self.graph is not None
+        graph = self.graph
+
+        def replace(match: re.Match[str]) -> str:
+            key = re.sub(r"[–.]", "-", match.group("key"))
+            bracketed = bool(match.group("open")) and bool(match.group("close"))
+            named = _SECTION_WORD_RE.search(match.string[max(0, match.start() - 80) : match.start()])
+            # A dotted number (`3.2.1`) is also a version or a figure number: only as a reference.
+            deep = key.count("-") >= 2 and "." not in match.group("key")
+            if key not in graph.nodes or not (bracketed or named or deep):
+                return match.group(0)
+            return f'"{graph.title(key)}"'
+
+        return lambda text: _NODE_REF_RE.sub(replace, text)
 
     async def _apply_patch(self, key: str, instructions: str, findings: list[Any]) -> bool:
         """Apply one consistency patch as a late pass; True when the section changed."""

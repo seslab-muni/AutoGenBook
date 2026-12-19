@@ -1,17 +1,17 @@
 {
  "findings": [
   {
-   "description": "Sections 1-1-1 and 1-1-2 both introduce the approach.",
+   "description": "Sections \"Topic 1.1, part 1\" and \"Topic 1.1, part 2\" both introduce the approach.",
    "node_keys": [
     "1-1-1",
     "1-1-2"
    ],
-   "required_fix": "Keep the introduction in 1-1-1 and refer back to it in 1-1-2.",
+   "required_fix": "Keep the introduction in \"Topic 1.1, part 1\" and refer back to it in \"Topic 1.1, part 2\".",
    "severity": "minor",
    "type": "duplicated_coverage"
   },
   {
-   "description": "Section 3-2-2 uses a synonym instead of the glossary term.",
+   "description": "Section \"Topic 3.2, part 2\" uses a synonym instead of the glossary term.",
    "node_keys": [
     "3-2-2"
    ],

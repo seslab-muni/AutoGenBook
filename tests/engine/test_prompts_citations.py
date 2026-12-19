@@ -164,6 +164,32 @@ def test_assemble_document_and_audit(tmp_path: Path) -> None:
     assert (out / "audit_report.json").exists()
 
 
+def test_assembly_keeps_author_headings_below_the_section(tmp_path: Path) -> None:
+    """A heading typed in the Write view (stored one level below the section) is exported as a
+    heading at that level, not flattened into a bold lead-in (pre-prod check, #234)."""
+    out = tmp_path / "out"
+    (out / "sections").mkdir(parents=True)
+    g = DocGraph.new({"title": "Book"})
+    g.add_node("1", "book", {"title": "Chapter"})
+    g.add_node("1-1", "1", {"title": "Section"})
+    (out / "sections" / "1-1.md").write_text("Text.\n\n#### Author heading\n\nMore.", encoding="utf-8")
+    md = markdown_for_humans(assemble_document(g, out, index=_index(), language="en"))
+    assert "### Section\n\nText.\n\n#### Author heading\n\nMore." in md
+
+
+def test_kept_headings_still_drop_repeated_titles_setext_and_rules() -> None:
+    """Keeping headings (assembly) re-levels them but still removes what is never a heading of
+    its own: a repeat of the node title, rules; setext headings are re-leveled like ATX ones."""
+    body = "**Intro**\nText.\n\nSub\n===\n\nMore.\n\n---\n\nShort label\n---\n\nEnd."
+    out = normalize_body(body, "Intro", level=3, allow_headings=True)
+    assert out.startswith("Text.")
+    assert "#### Sub" in out and "##### Short label" in out
+    assert "---" not in out and "===" not in out
+    assert normalize_body("Intro\n=====\n\nText.", "Intro", level=3, allow_headings=True) == "Text."
+    code = "```\nx\n---\n```"
+    assert normalize_body(code, "T", level=2, allow_headings=True) == code
+
+
 def test_web_reference_formatting() -> None:
     from engine.assemble.citations import format_reference
 

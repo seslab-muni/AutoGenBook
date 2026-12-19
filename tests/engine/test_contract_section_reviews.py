@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from api.application.graph_import import _format_review_issue
@@ -53,3 +54,21 @@ def test_revised_json_written_after_revision_and_consistency(tmp_path: Path) -> 
             assert any(i["type"] == f"consistency:{finding['type']}" and i["description"] == finding["description"] for i in data["issues"])
     assert report["patched"]  # at most three sections patched
     assert len(report["patched"]) <= 3
+
+
+def test_consistency_names_sections_by_title_not_node_key(tmp_path: Path) -> None:
+    """The consistency pass refers to sections by node key (`Sections 1-1 and 1-2 ...`); a
+    key copied into the prose ("see section 3-2-1") means nothing to a reader, so findings and
+    patch instructions name the section's title instead (pre-prod check, #234)."""
+    run, fake = _run(tmp_path)
+    graph = json.loads((run.out_dir / "structure_graph.json").read_text(encoding="utf-8"))
+    keys = [k for k in graph["nodes"] if "-" in k]
+    report = json.loads((run.out_dir / "consistency_report.json").read_text(encoding="utf-8"))
+    texts = [f["description"] for f in report["findings"]] + [f["required_fix"] for f in report["findings"]]
+    texts += list(report["patch_instructions"].values())
+    assert texts
+    for text in texts:
+        assert not any(re.search(rf"(?<![\w-]){re.escape(k)}(?![\w-])", text) for k in keys), text
+    first = report["findings"][0]
+    titles = [graph["nodes"][k]["title"] for k in first["node_keys"]]
+    assert any(f'"{title}"' in first["description"] for title in titles)

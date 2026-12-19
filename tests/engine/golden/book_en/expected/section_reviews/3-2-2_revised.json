@@ -13,7 +13,7 @@
    "type": "coverage"
   },
   {
-   "description": "Section 3-2-2 uses a synonym instead of the glossary term.",
+   "description": "Section \"Topic 3.2, part 2\" uses a synonym instead of the glossary term.",
    "required_fix": "Use 'fake term'.",
    "severity": "minor",
    "type": "consistency:terminology"

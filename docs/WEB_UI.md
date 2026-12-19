@@ -821,11 +821,10 @@ body heading 1 (`# ` or `Ctrl+Alt+1`) is written one level below that, heading 2
 `######`, and a section at outline level 5 or deeper has none (`#` stays text). A pasted heading above the
 section's first level moves down to it (a paste inside a list or quote, or into a section without levels,
 gives a paragraph). Headings are top-level blocks only (not in a list or quote; lists and quotes, by key or
-by input rule, never wrap a heading or code), the constructs pandoc turns into LaTeX sections. With the
-engine's default (no `--body-headings`) the export still turns body headings into bold run-in lead-ins
-(section 4.6 of `ENGINE_REWRITE.md`); with `AUTOGENBOOK_BODY_HEADINGS=1` they are exported at these levels
-(the engine re-levels a body so its top-most heading sits right below the section, which is where the
-Write view puts it; a section moved to another depth is re-leveled the same way). Paste: plain text is read as Markdown with the app's parser (blocks that begin on a new line stay
+by input rule, never wrap a heading or code), the constructs pandoc turns into LaTeX sections. The export
+keeps them at these levels (the engine re-levels a body so its top-most heading sits right below the
+section, which is where the Write view puts it; a section moved to another depth is re-leveled the same
+way; section 4.6 of `ENGINE_REWRITE.md`). Paste: plain text is read as Markdown with the app's parser (blocks that begin on a new line stay
 blocks, between the text around the caret; a fragment keeps its edge spaces; in a code block it is
 inserted as it is); HTML goes through the schema (text, paragraphs, headings, lists, quotes, code, bold,
 italic, links with an `http:`, `https:`, `mailto:`, relative or `#` address; other links, scripts, styles,
