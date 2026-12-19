@@ -3,6 +3,13 @@ worker via `SELECT ... FOR UPDATE SKIP LOCKED`, so multiple `worker`
 containers can poll the same `runs` table without double-claiming a row or
 blocking each other on locked-but-uninteresting rows.
 
+Lease and attempt rules are the ones every worker queue shares
+(`api.infrastructure.queue.lease`): a claim counts an attempt, `release`
+refunds it, a stale heartbeat leaves it used. `requeue_stale` always requeues;
+the next claim of a run that used up `RUN_MAX_ATTEMPTS` is failed by
+`GenerationService.execute` (issue #179), which owns a failed run's side
+effects (rolling a regenerated section back, the terminal "done" event).
+
 `FOR UPDATE SKIP LOCKED` is Postgres-only; the sqlite test suite (`api`'s
 unit tests run against `sqlite+aiosqlite://`, see `tests/api/conftest.py`)
 has no row locking at all, so `claim` only applies it when the bound engine
@@ -14,7 +21,7 @@ concurrency, which is why the two-worker race test requires Postgres).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +34,7 @@ from api.domain.models import Run, RunKind, RunStatus
 from api.infrastructure.cli.book_command import OUT_DIRNAME
 from api.infrastructure.db.models import RunRecord
 from api.infrastructure.db.run_repository import run_to_domain
+from api.infrastructure.queue.lease import refunded_attempts, stale, stale_cutoff
 
 _STRUCTURE_GRAPH_FILENAME = "structure_graph.json"
 
@@ -80,6 +88,7 @@ class SqlAlchemyRunQueue:
                     locked_by=worker_id,
                     started_at=now,
                     heartbeat_at=now,
+                    attempts=RunRecord.attempts + 1,
                 )
             )
             await self._session.commit()
@@ -146,7 +155,8 @@ class SqlAlchemyRunQueue:
         `options`, if given, replaces the run's stored `RunOptions` (e.g.
         flipping `resume=True` before requeuing a `full` run whose work
         directory already has a `structure_graph.json`, so the retry
-        doesn't regenerate every section from scratch)."""
+        doesn't regenerate every section from scratch). The attempt the
+        claim counted is refunded: an interrupted run did not fail."""
         conditions = [RunRecord.id == run_id, RunRecord.status == RunStatus.running]
         if worker_id is not None:
             conditions.append(RunRecord.locked_by == worker_id)
@@ -155,6 +165,7 @@ class SqlAlchemyRunQueue:
             locked_by=None,
             started_at=None,
             heartbeat_at=None,
+            attempts=refunded_attempts(RunRecord),
         )
         if options is not None:
             values["options"] = options
@@ -165,48 +176,44 @@ class SqlAlchemyRunQueue:
     async def requeue_stale(self, older_than_s: float) -> int:
         """Requeue `running` rows whose `heartbeat_at` is older than
         `older_than_s` seconds - recovers runs orphaned by a worker that
-        crashed or was killed without a chance to call `release`.
+        crashed or was killed without a chance to call `release`. The
+        attempt that worker used stays counted (issue #179).
 
         A requeued `full` run whose work directory already has a
         `structure_graph.json` (the CLI got far enough to at least
         structure the outline, possibly generate several sections) has its
         `options.resume` flipped to `True` before being handed to the next
         worker, so the retry resumes from what's already on disk instead of
-        regenerating - and paying for - every section again (issue #52)."""
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=older_than_s)
-        candidates = (
-            await self._session.execute(
-                select(RunRecord.id, RunRecord.kind, RunRecord.work_dir, RunRecord.options).where(
-                    RunRecord.status == RunStatus.running, RunRecord.heartbeat_at < cutoff
-                )
-            )
-        ).all()
-        if not candidates:
-            return 0
+        regenerating - and paying for - every section again (issue #52).
 
-        result = await self._session.execute(
-            update(RunRecord)
-            .where(RunRecord.id.in_([row.id for row in candidates]))
-            .values(
+        Each row is requeued by its own UPDATE that repeats the staleness
+        test, so a run whose heartbeat lands between the SELECT and the
+        UPDATE keeps its lease."""
+        cutoff = stale_cutoff(older_than_s)
+        is_stale = stale(RunRecord, RunStatus.running, cutoff)
+        candidate_stmt = select(
+            RunRecord.id, RunRecord.kind, RunRecord.work_dir, RunRecord.options
+        ).where(*is_stale)
+        if _dialect_name(self._session) == "postgresql":
+            candidate_stmt = candidate_stmt.with_for_update(skip_locked=True)
+        candidates = (await self._session.execute(candidate_stmt)).all()
+
+        requeued = 0
+        for row in candidates:
+            values: dict[str, Any] = dict(
                 status=RunStatus.queued,
                 locked_by=None,
                 started_at=None,
                 heartbeat_at=None,
             )
-        )
-        requeued = result.rowcount or 0
-
-        for row in candidates:
-            if row.kind != RunKind.full or (row.options or {}).get("resume"):
-                continue
-            graph_path = Path(row.work_dir) / OUT_DIRNAME / _STRUCTURE_GRAPH_FILENAME
-            if not await run_in_threadpool(graph_path.is_file):
-                continue
-            resumed_options = dict(row.options or {})
-            resumed_options["resume"] = True
-            await self._session.execute(
-                update(RunRecord).where(RunRecord.id == row.id).values(options=resumed_options)
+            if row.kind == RunKind.full and not (row.options or {}).get("resume"):
+                graph_path = Path(row.work_dir) / OUT_DIRNAME / _STRUCTURE_GRAPH_FILENAME
+                if await run_in_threadpool(graph_path.is_file):
+                    values["options"] = {**(row.options or {}), "resume": True}
+            result = await self._session.execute(
+                update(RunRecord).where(RunRecord.id == row.id, *is_stale).values(**values)
             )
+            requeued += result.rowcount or 0
 
         await self._session.commit()
         return requeued

@@ -4,9 +4,10 @@ Same claiming scheme as the run queue (`postgres.py`): `claim` picks the oldest
 `queued` row whose `available_at` has passed with `SELECT ... FOR UPDATE SKIP
 LOCKED` (Postgres only; the sqlite test suite has no row locks, and the
 `status = 'queued'` re-check on the UPDATE keeps a claim correct there, just
-not under real concurrency). Unlike runs, every claim counts an attempt and
-both a failed attempt and a lost worker (stale heartbeat) are retried only
-while `attempts < max_attempts` (the cap issue #179 asks for on runs).
+not under real concurrency). Lease and attempt rules are the ones the run
+queue uses too (`api.infrastructure.queue.lease`): every claim counts an
+attempt, a graceful release refunds it, and both a failed attempt and a lost
+worker (stale heartbeat) are retried only while `attempts_left` allows it.
 
 Every transition after the claim is a compare-and-set on `status = 'running'
 AND locked_by = <worker>`, so a worker whose lease was taken away (stale
@@ -30,8 +31,14 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from api.domain.models import SOURCE_JOB_ACTIVE_STATUSES, SourceJob, SourceJobStatus
+from api.domain.models import (
+    SOURCE_JOB_ACTIVE_STATUSES,
+    SourceJob,
+    SourceJobStatus,
+    attempts_left,
+)
 from api.infrastructure.db.models import ProjectRecord, SourceJobRecord, SourceRecord
+from api.infrastructure.queue.lease import held, refunded_attempts, stale
 
 # Longest wait between two attempts, whatever the base and attempt number.
 MAX_BACKOFF_S = 3600.0
@@ -269,11 +276,7 @@ class SqlAlchemySourceJobQueue:
         return _to_domain(row) if row is not None else None
 
     def _leased(self, job_id: uuid.UUID, worker_id: str):
-        return (
-            SourceJobRecord.id == job_id,
-            SourceJobRecord.status == SourceJobStatus.running.value,
-            SourceJobRecord.locked_by == worker_id,
-        )
+        return held(SourceJobRecord, job_id, worker_id, SourceJobStatus.running.value)
 
     async def heartbeat(self, job_id: uuid.UUID, worker_id: str) -> bool:
         """Renew the lease; False when it is no longer this worker's."""
@@ -344,10 +347,10 @@ class SqlAlchemySourceJobQueue:
         now = self._db_now()
         outcome = await self._session.execute(
             update(SourceJobRecord)
-            .where(*self._leased(job_id, worker_id), SourceJobRecord.attempts > 0)
+            .where(*self._leased(job_id, worker_id))
             .values(
                 status=SourceJobStatus.queued.value,
-                attempts=SourceJobRecord.attempts - 1,
+                attempts=refunded_attempts(SourceJobRecord),
                 locked_by=None,
                 heartbeat_at=None,
                 started_at=None,
@@ -372,13 +375,12 @@ class SqlAlchemySourceJobQueue:
             .where(_ACTIVE_PREDICATE, SourceJobRecord.source_id.not_in(_live_source_ids()))
             .values(status=SourceJobStatus.cancelled.value, finished_at=now, updated_at=now)
         )
-        stale = (
-            SourceJobRecord.status == SourceJobStatus.running.value,
-            SourceJobRecord.heartbeat_at < self._db_now(-older_than_s),
+        is_stale = stale(
+            SourceJobRecord, SourceJobStatus.running.value, self._db_now(-older_than_s)
         )
         candidates = select(
             SourceJobRecord.id, SourceJobRecord.attempts, SourceJobRecord.max_attempts
-        ).where(*stale)
+        ).where(*is_stale)
         if self._is_postgres:
             candidates = candidates.with_for_update(skip_locked=True)
         requeued = failed = 0
@@ -390,7 +392,9 @@ class SqlAlchemySourceJobQueue:
             )
             values = self._transition_values(status, row.attempts, error, backoff_base_s)
             outcome = await self._session.execute(
-                update(SourceJobRecord).where(SourceJobRecord.id == row.id, *stale).values(**values)
+                update(SourceJobRecord)
+                .where(SourceJobRecord.id == row.id, *is_stale)
+                .values(**values)
             )
             if not outcome.rowcount:
                 continue
@@ -446,7 +450,9 @@ class SqlAlchemySourceJobQueue:
 
     @staticmethod
     def _after_lost_attempt(attempts: int, max_attempts: int) -> SourceJobStatus:
-        return SourceJobStatus.queued if attempts < max_attempts else SourceJobStatus.failed
+        if attempts_left(attempts, max_attempts):
+            return SourceJobStatus.queued
+        return SourceJobStatus.failed
 
     def _transition_values(
         self, status: SourceJobStatus, attempts: int, error: str, backoff_base_s: float

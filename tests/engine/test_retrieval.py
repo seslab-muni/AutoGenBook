@@ -197,6 +197,27 @@ def test_extraction_cache_hit_miss_and_corruption(tmp_path: Path) -> None:
     assert Extractor(ExtractOptions(cache_dir=cache)).extract(kb / "a.md", tmp_path / "kb").blocks[1].text == "Hello world."
 
 
+def test_ocr_enabled_pdf_is_cached_unless_a_page_was_ocrd(tmp_path: Path, monkeypatch) -> None:
+    """With OCR on, a PDF whose every page has a text layer extracts
+    deterministically and is cached (a crash-looping KB build no longer
+    re-extracts it on every attempt, #179); a PDF with an OCR'd page is not."""
+    pdf = BENCH_KB / "electronic-computing" / "stored_program.pdf"
+    cache = tmp_path / "cache"
+    first = Extractor(ExtractOptions(ocr=True, cache_dir=cache))
+    text = [b.text for b in first.extract(pdf, BENCH_KB).blocks]
+    second = Extractor(ExtractOptions(ocr=True, cache_dir=cache))
+    assert [b.text for b in second.extract(pdf, BENCH_KB).blocks] == text
+    assert (second.cache_hits, second.cache_misses) == (1, 0)
+
+    scanned_cache = tmp_path / "scanned"
+    monkeypatch.setattr(Extractor, "_pdf", lambda self, path, warnings: ([Block(kind="paragraph", text="OCR text")], 1))
+    for _ in range(2):
+        extractor = Extractor(ExtractOptions(ocr=True, cache_dir=scanned_cache))
+        extractor.extract(pdf, BENCH_KB)
+        assert (extractor.cache_hits, extractor.cache_misses) == (0, 1)
+    assert not list(scanned_cache.glob("extract_*.json"))
+
+
 def test_vector_cache(tmp_path: Path) -> None:
     cache = VectorCache(tmp_path)
     texts = ["a", "b"]

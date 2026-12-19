@@ -79,6 +79,11 @@ class Settings(BaseSettings):
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")
     worker_stale_s: int = Field(default=300, alias="WORKER_STALE_S")
+    # Attempts of a run whose worker died (stale heartbeat, e.g. OOM-killed)
+    # before the next claim fails it instead of running it again: such a run
+    # used to loop forever (issue #179). A graceful worker shutdown does not
+    # use one up.
+    run_max_attempts: int = Field(default=3, ge=1, alias="RUN_MAX_ATTEMPTS")
     runs_retention_days: int = Field(default=30, alias="RUNS_RETENTION_DAYS")
 
     # Issue #175: upload-time source jobs (`api.application.source_jobs`), run

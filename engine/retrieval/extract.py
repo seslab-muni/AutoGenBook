@@ -99,18 +99,20 @@ class Extractor:
         ext = path.suffix.lower()
         rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
         doc = ExtractedDoc(path=str(path), rel_path=rel, blocks=[])
-        # PDF + OCR is not cached: OCR is external and non-deterministic, and a
-        # transient failure must not be baked into a cross-run cache.
-        cacheable = not (ext == ".pdf" and self.options.ocr)
-        cache_path = self.cache_path(sha256_file(path), ext) if cacheable else None
+        cache_path = self.cache_path(sha256_file(path), ext)
         cached = self._load_cache(cache_path)
         if cached is not None:
             self.cache_hits += 1
             doc.blocks = cached
             return doc
         self.cache_misses += 1
+        cacheable = True
         if ext == ".pdf":
-            doc.blocks = self._pdf(path, doc.warnings)
+            doc.blocks, ocr_pages = self._pdf(path, doc.warnings)
+            # A PDF with OCR'd pages is not cached: OCR is external and
+            # non-deterministic, and a transient failure must not be baked into
+            # a cross-run cache. Without such pages the result is deterministic.
+            cacheable = not ocr_pages
         elif ext == ".docx":
             doc.blocks = docx_blocks(path)
         elif ext == ".pptx":
@@ -151,7 +153,8 @@ class Extractor:
         _drop_running_lines(pages)
         return pages
 
-    def _pdf(self, path: Path, warnings: list[str]) -> list[Block]:
+    def _pdf(self, path: Path, warnings: list[str]) -> tuple[list[Block], int]:
+        """The PDF's blocks and how many of its pages went through OCR."""
         import pypdfium2 as pdfium
         import pypdfium2.raw as pdfium_c
 
@@ -184,7 +187,7 @@ class Extractor:
                 pages[index] = [PdfLine(text=t, top=float(n), bottom=float(n) + 1, size=10.0, left=0.0) for n, t in enumerate(text.splitlines()) if t.strip()]
         tables = _pdf_tables(path, table_candidates, warnings) if table_candidates else {}
         _drop_running_lines(pages)
-        return _pdf_blocks(pages, tables, page_sizes)
+        return _pdf_blocks(pages, tables, page_sizes), len(ocr_pages)
 
 
 # --------------------------------------------------------------------- PDF
