@@ -13,8 +13,6 @@
 // the language menu (issue #185) took the total to 1186.8 kB in CI: 1200 kB. Both are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
-// The Write view's Markdown shortcuts (issue #195) took the total over 1184 kB (about 1186 kB in
-// CI): the total budget is the next 16 kB, 1200 kB.
 //
 // Reads two files `pnpm build` produces (see `vite.config.ts`):
 //   - dist/.vite/manifest.json  — Vite's manifest; `index.html`'s entry names the entry chunk file.
