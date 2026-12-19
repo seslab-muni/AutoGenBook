@@ -1,7 +1,7 @@
-import { markdown as markdownLang } from '@codemirror/lang-markdown';
-import { StreamLanguage } from '@codemirror/language';
+import { commonmarkLanguage, markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
+import { LanguageSupport, StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { EditorState, Transaction, type Text } from '@codemirror/state';
+import { EditorState, Prec, Transaction, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import CodeMirror, { ExternalChange } from '@uiw/react-codemirror';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -14,6 +14,16 @@ import {
 import type { TextRange } from '@/features/editor/lib/anchors';
 
 import type { EditorSelection } from '@/stores/editor-selection-store';
+
+/**
+ * CommonMark with its list/quote continuation keys - what `markdown()` from `@codemirror/lang-markdown`
+ * gives, without its HTML support: `markdown()` pulls the HTML, CSS and JavaScript grammars in
+ * (~60 kB gzipped) for raw HTML blocks and tag completion, which a section never needs.
+ */
+const MARKDOWN = new LanguageSupport(commonmarkLanguage, [
+  Prec.high(keymap.of(markdownKeymap)),
+  pasteURLAsLink,
+]);
 
 interface SectionEditorProps {
   value: string;
@@ -86,7 +96,7 @@ export function SectionEditor({
 
   const extensions = useMemo(
     () => [
-      language === 'latex' ? StreamLanguage.define(stex) : markdownLang(),
+      language === 'latex' ? StreamLanguage.define(stex) : MARKDOWN,
       EditorView.lineWrapping,
       // Text applied from outside (server content, an accepted suggestion) is not the user's edit:
       // undoing it would bring back what the other side replaced, and the next autosave would save that.
