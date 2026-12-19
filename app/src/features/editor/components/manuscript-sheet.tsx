@@ -14,13 +14,12 @@ import {
   SpellCheck2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-
-import { proofreadKey } from '@/api/queries/revisions';
 import type { EditorView } from '@codemirror/view';
 
 import { auth } from '@/api/queries/auth';
 import { ApiError } from '@/api/client';
 import { outline as outlineQueries, useUpdateOutlineNodeMutation } from '@/api/queries/outline';
+import { proofreadKey } from '@/api/queries/revisions';
 import { runs as runQueries } from '@/api/queries/runs';
 import type { OutlineNode, OutlineNodeUpdate } from '@/api/types';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';

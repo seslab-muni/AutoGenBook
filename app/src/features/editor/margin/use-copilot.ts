@@ -209,7 +209,7 @@ export function useCopilot(options: UseCopilotOptions) {
         if (own) {
           l.revealMargin();
           l.revealCard(own.threadId);
-        } else {
+        } else if (cards.length > 0) {
           // A chapter: its sections' cards are elsewhere; their outline badges count them.
           toast.success(
             `Proofreading ${cards.length} ${cards.length === 1 ? 'section' : 'sections'}`,

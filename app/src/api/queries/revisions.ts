@@ -74,14 +74,14 @@ export function currentStatus(
     ?.items.find((item) => item.id === suggestionId)?.status;
 }
 
+/** The mutation key of a project's proofread requests (`useIsMutating` shows it is busy). */
+export const proofreadKey = (projectId: string) => ['proofread', projectId] as const;
+
 /**
  * `POST .../outline/{nodeId}/proofread`: one `running` proofread suggestion per section with text under
  * the node (the node itself when it is a section). Each goes into its section's threads at once, so its
  * card appears and the section's badge counts it.
  */
-/** The mutation key of a project's proofread requests (`useIsMutating` shows it is busy). */
-export const proofreadKey = (projectId: string) => ['proofread', projectId] as const;
-
 export function useProofreadMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
