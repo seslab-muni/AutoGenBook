@@ -11,6 +11,7 @@ import {
   LockOpen,
   NotebookText,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -56,6 +57,8 @@ export interface OutlineRowActions {
   /** Backspace in an emptied title: the row goes away. */
   onErase: (nodeId: string) => void;
   onUpdate: (nodeId: string, body: { summary?: string; targetPages?: number }) => void;
+  /** Ask the engine for this node's sections (an outline proposal, issue #185). */
+  onPropose: (nodeId: string) => void;
   onDragStart: (nodeId: string) => void;
   onDragOver: (nodeId: string, position: DropPosition) => boolean;
   onDrop: (nodeId: string, position: DropPosition) => void;
@@ -524,6 +527,14 @@ function OutlineRowComponent({
                 Add sub-section
               </ContextMenuItem>
             ) : null}
+            {canAddChild ? (
+              <ContextMenuItem
+                disabled={Boolean(addChildDisabledMessage)}
+                onSelect={() => actions.onPropose(node.id)}
+              >
+                Propose sections
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuItem
               onSelect={() => actions.onStartEdit(node.id)}
               disabled={Boolean(highlightQuery)}
@@ -594,6 +605,22 @@ function OutlineRowComponent({
               }}
             >
               <Plus className="size-3.5" />
+            </button>
+          ) : null}
+          {canAddChild ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              title={addChildDisabledMessage ?? 'Propose sections'}
+              aria-label="Propose sections"
+              disabled={Boolean(addChildDisabledMessage)}
+              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+              onClick={(event) => {
+                event.stopPropagation();
+                actions.onPropose(node.id);
+              }}
+            >
+              <Sparkles className="size-3.5" />
             </button>
           ) : null}
           <button

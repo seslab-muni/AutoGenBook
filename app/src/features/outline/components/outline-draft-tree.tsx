@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowRightLeft,
   Check,
+  Loader2,
   GitMerge,
   Minus,
   MoveRight,
@@ -23,6 +24,7 @@ import {
   type DraftRow,
 } from '@/features/outline/draft';
 import { reparseDraft } from '@/features/outline/hooks/use-outline-import';
+import { discardDraft } from '@/features/outline/hooks/use-outline-proposal';
 import type { OutlineEditor } from '@/features/outline/hooks/use-outline-editor';
 import { cn } from '@/lib/utils';
 import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
@@ -208,7 +210,7 @@ export function OutlineDraftTree({
               variant="ghost"
               size="icon-sm"
               aria-label="Discard"
-              onClick={() => reset(projectId)}
+              onClick={() => discardDraft(projectId)}
             >
               <X className="size-3.5" />
             </Button>
@@ -237,7 +239,17 @@ export function OutlineDraftTree({
           <TooltipContent>Apply</TooltipContent>
         </Tooltip>
       </div>
-      <ul aria-label="Draft outline" className="custom-scrollbar flex-1 overflow-auto p-1.5">
+      <ul
+        aria-label="Draft outline"
+        aria-busy={draft.pending || undefined}
+        className="custom-scrollbar flex-1 overflow-auto p-1.5"
+      >
+        {rows.length === 0 && draft.pending ? (
+          <li className="flex justify-center py-6 text-muted-foreground">
+            <Loader2 aria-hidden="true" className="size-5 animate-spin" />
+            <span className="sr-only">Proposing</span>
+          </li>
+        ) : null}
         {rows.map((row) => (
           <DraftItem
             key={row.key}

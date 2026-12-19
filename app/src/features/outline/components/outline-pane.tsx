@@ -60,6 +60,7 @@ import {
 import { lockedNodes } from '@/features/outline/content-lock';
 import { setOutlineBusy } from '@/features/outline/outline-activity';
 import { useOutlineEditor } from '@/features/outline/hooks/use-outline-editor';
+import { useOutlineProposal, usePollProposal } from '@/features/outline/hooks/use-outline-proposal';
 import {
   ancestorIds,
   buildTree,
@@ -185,6 +186,8 @@ export function OutlinePane({
   const collapseAllAction = useOutlineStore((state) => state.collapseAll);
 
   const draft = useProjectDraft(projectId);
+  const proposal = useOutlineProposal(projectId);
+  usePollProposal(projectId);
   const queryClient = useQueryClient();
   const patchDraft = useOutlineDraftStore((state) => state.patch);
   const [unlockAllOpen, setUnlockAllOpen] = useState(false);
@@ -507,6 +510,7 @@ export function OutlinePane({
         removeNode(nodeId);
       },
       onUpdate: (nodeId, body) => editor.update(nodeId, body),
+      onPropose: (nodeId) => void proposal.start({ nodeId }),
       onDragStart: setDragId,
       onDragOver: (nodeId, position) => {
         const ok =
@@ -541,6 +545,7 @@ export function OutlinePane({
     }),
     [
       onSelectNode,
+      proposal,
       toggleCollapsed,
       projectId,
       openPending,
@@ -637,7 +642,7 @@ export function OutlinePane({
         </div>
       </PaneToolbar>
 
-      {tree.length > 0 && !draft.rows ? (
+      {tree.length > 0 && !draft.rows && !draft.proposal ? (
         <div className="flex items-center gap-1.5 border-b px-2 py-1.5">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -669,7 +674,7 @@ export function OutlinePane({
         </div>
       ) : null}
 
-      {draft.rows ? (
+      {draft.rows || draft.proposal ? (
         <OutlineDraftTree
           projectId={projectId}
           flat={flat}

@@ -1,13 +1,14 @@
 import { useRef, useState, type DragEvent } from 'react';
-import { AlertTriangle, FileUp, Layers, Loader2, X } from 'lucide-react';
+import { AlertTriangle, FileUp, Layers, Loader2, Sparkles, Square, X } from 'lucide-react';
 
 import type { OutlineDraftWarning } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useOutlineImport } from '@/features/outline/hooks/use-outline-import';
+import { discardDraft, useOutlineProposal } from '@/features/outline/hooks/use-outline-proposal';
 import { cn } from '@/lib/utils';
-import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
+import { useProjectDraft } from '@/stores/outline-draft-store';
 
 const ACCEPT = '.txt,.md,.markdown,.docx,.pdf,.pptx,.json';
 
@@ -37,7 +38,9 @@ interface OutlineComposerProps {
  */
 export function OutlineComposer({ projectId, hasOutline }: OutlineComposerProps) {
   const draft = useProjectDraft(projectId);
-  const reset = useOutlineDraftStore((state) => state.reset);
+  const { start, stop } = useOutlineProposal(projectId);
+  const proposing =
+    draft.proposal !== null && ['queued', 'running'].includes(draft.proposal.status);
   const { setText, importFile } = useOutlineImport(projectId);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -94,6 +97,24 @@ export function OutlineComposer({ projectId, hasOutline }: OutlineComposerProps)
             <TooltipTrigger asChild>
               <Button
                 type="button"
+                variant={proposing ? 'outline' : 'ghost'}
+                size="icon-sm"
+                aria-label={proposing ? 'Stop the proposal' : 'Propose an outline'}
+                onClick={() => (proposing ? stop() : void start({ hint: draft.text }))}
+              >
+                {proposing ? <Square className="size-3.5" /> : <Sparkles className="size-4" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {proposing
+                ? 'Stop the proposal'
+                : 'Propose an outline from the topic, this text and the sources'}
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Import a file"
@@ -112,7 +133,7 @@ export function OutlineComposer({ projectId, hasOutline }: OutlineComposerProps)
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Close"
-                  onClick={() => reset(projectId)}
+                  onClick={() => discardDraft(projectId)}
                 >
                   <X className="size-4" />
                 </Button>

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-import type { OutlineDraftWarning } from '@/api/types';
+import type { OutlineDraftWarning, RunStatus } from '@/api/types';
 import type { DraftChoices, DraftRow } from '@/features/outline/draft';
 
 /**
@@ -22,6 +22,8 @@ export interface ProjectDraft {
   ticket: number;
   /** What the draft was parsed from: parsed again when Apply finds the outline changed. */
   input: { text: string } | { fileId: string } | null;
+  /** The outline proposal (a `plan` run) this draft follows, while there is one. */
+  proposal: { runId: string; status: RunStatus } | null;
 }
 
 export const EMPTY_DRAFT: ProjectDraft = {
@@ -36,6 +38,7 @@ export const EMPTY_DRAFT: ProjectDraft = {
   error: null,
   ticket: 0,
   input: null,
+  proposal: null,
 };
 
 interface OutlineDraftState {
