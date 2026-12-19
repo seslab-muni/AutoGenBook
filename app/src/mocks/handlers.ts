@@ -293,9 +293,14 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     ownerId: MOCK_USER.id,
     ownerName: MOCK_USER.displayName,
     title: body.title,
-    subtitle: body.subtitle,
-    authors: body.authors,
+    subtitle: body.subtitle ?? '',
+    authors: body.authors?.length ? body.authors : [MOCK_USER.displayName],
     topic: body.topic,
+    // A stand-in for the API's default: the user's last project's language, else a crude detection.
+    language:
+      body.language ??
+      [...db.projects.values()].at(-1)?.language ??
+      (/[ěščřžýáíéůú]/i.test(`${body.title} ${body.topic}`) ? 'cs' : 'en'),
     targetAudience: body.targetAudience ?? 'graduate',
     totalPagesBudget: body.totalPagesBudget ?? 350,
     equationFrequencyLevel: body.equationFrequencyLevel ?? 4,

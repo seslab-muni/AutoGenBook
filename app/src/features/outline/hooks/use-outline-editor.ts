@@ -91,6 +91,11 @@ export interface OutlineEditor {
   place: (nodeId: string, placement: Placement) => void;
   remove: (nodeId: string) => void;
   fitBudget: () => void;
+  /** Apply an import or proposal draft (`PUT /outline` + `If-Match`); undoable as one edit. */
+  applyDraft: (
+    body: OutlineTreeReplace,
+    etag: string | null,
+  ) => Promise<'applied' | 'stale' | 'failed'>;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -350,5 +355,30 @@ export function useOutlineEditor(
     }, 'Could not fit the page budget');
   }, [current, run, path, record, projectId]);
 
-  return { create, update, place, remove, fitBudget, undo, redo, canUndo, canRedo };
+  const applyDraft = useCallback(
+    (body: OutlineTreeReplace, etag: string | null) =>
+      new Promise<'applied' | 'stale' | 'failed'>((resolve) => {
+        const before = structureSnapshot(current());
+        void run(async () => {
+          try {
+            const page = await tracked(
+              projectId,
+              apiClient.PUT('/api/v1/projects/{project_id}/outline', {
+                params: path,
+                body,
+                ...(etag ? { headers: { 'If-Match': etag } } : {}),
+              }),
+            );
+            record(projectId, { kind: 'structure', before, after: structureSnapshot(page.items) });
+            resolve('applied');
+          } catch (error) {
+            resolve(error instanceof ApiError && error.status === 412 ? 'stale' : 'failed');
+            throw error;
+          }
+        }, 'Could not apply the outline');
+      }),
+    [current, run, path, projectId, record],
+  );
+
+  return { create, update, place, remove, fitBudget, applyDraft, undo, redo, canUndo, canRedo };
 }
