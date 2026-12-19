@@ -1,7 +1,7 @@
 """project_sources: bibliographic record (CSL-JSON) per source
 
-Revision ID: 0029_source_bibliography
-Revises: 0028_run_attempts
+Revision ID: 0030_source_bibliography
+Revises: 0029_project_language
 Create Date: 2026-12-19 12:00:00.000000
 
 Issue #175 (citations epic #177, phase 2): `bib_record` (one CSL-JSON item),
@@ -23,8 +23,8 @@ from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0029_source_bibliography'
-down_revision: Union[str, None] = '0028_run_attempts'
+revision: str = '0030_source_bibliography'
+down_revision: Union[str, None] = '0029_project_language'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
