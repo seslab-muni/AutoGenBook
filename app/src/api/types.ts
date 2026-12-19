@@ -71,6 +71,10 @@ export type OutlineNodeUpdate = components['schemas']['OutlineNodeUpdate'];
 export type OutlineTreeReplaceNode = components['schemas']['OutlineTreeReplaceNode'];
 /** `PUT /outline`'s body is a bare array now — the old wrapper object is gone. */
 export type OutlineTreeReplace = components['schemas']['OutlineTreeReplaceNode'][];
+export type OutlineDraft = components['schemas']['OutlineDraft'];
+export type OutlineDraftNode = components['schemas']['OutlineDraftNode'];
+export type OutlineDraftWarning = OutlineDraft['warnings'][number];
+export type LanguageCode = NonNullable<components['schemas']['ProjectCreate']['language']>;
 
 /** Margin cards (issue #182): human comments and replies now; suggestions and review issues later. */
 export type Comment = components['schemas']['Comment'];

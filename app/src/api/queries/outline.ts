@@ -6,7 +6,6 @@ import type {
   OutlineNodeCreate,
   OutlineNodeTree,
   OutlineNodeUpdate,
-  OutlineTreeReplace,
   Page,
 } from '@/api/types';
 import { sha256Hex } from '@/lib/content-hash';
@@ -111,24 +110,6 @@ export const outline = {
         ),
     }),
 };
-
-/** On success: invalidates every outline view (`projectKeys.outline(projectId)`) and the project detail (embedded tree). */
-export function useReplaceOutlineMutation(projectId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: OutlineTreeReplace) =>
-      unwrap(
-        apiClient.PUT('/api/v1/projects/{project_id}/outline', {
-          params: { path: { project_id: projectId } },
-          body,
-        }),
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
-      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
-    },
-  });
-}
 
 /**
  * Optimistically inserts a placeholder row (temp id `optimistic-<uuid>`) at

@@ -35,7 +35,7 @@ function sumChunks(sources: readonly Source[]): number {
 
 /**
  * "Choose sources" dialog behind a node's "Only selected" source scope (issue #138) — not to be
- * confused with `SourcePicker`, the new-project wizard's upload step. Presentational: the caller
+ * confused with the sources dialog. Presentational: the caller
  * owns the PATCH (`useNodeSourceScope.applySelection`) and closes the dialog on success.
  */
 export function SourceScopePicker({ open, onOpenChange, ...props }: SourceScopePickerProps) {

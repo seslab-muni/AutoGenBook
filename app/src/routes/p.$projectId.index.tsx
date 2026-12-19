@@ -9,8 +9,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { MarginHostContext } from '@/features/editor/margin/margin-host';
 import { RightColumn } from '@/features/editor/margin/right-pane';
 import { EditorPane } from '@/features/editor/components/editor-pane';
+import { OutlineComposer } from '@/features/outline/components/outline-composer';
 import { OutlinePane } from '@/features/outline/components/outline-pane';
-import { useOutlineOpen } from '@/stores/ui-store';
+import { useProjectDraft } from '@/stores/outline-draft-store';
+import { useOutlineOpen, useUiStore } from '@/stores/ui-store';
 import { useDocumentTitle } from '@/lib/use-document-title';
 
 import { Route as ProjectRoute } from './p.$projectId';
@@ -35,6 +37,14 @@ function StudioPage() {
   const [marginHost, setMarginHost] = useState<HTMLElement | null>(null);
   const { data } = useQuery(outline.flat(projectId));
   const flatNodes = data?.items ?? [];
+  // Issue #185: an empty outline - or an import being prepared - fills the centre with the composer.
+  const draft = useProjectDraft(projectId);
+  const composing = draft.open || (data !== undefined && flatNodes.length === 0);
+  // The draft is shown in the outline pane: composing opens it.
+  const toggleOutline = useUiStore((state) => state.toggleOutline);
+  useEffect(() => {
+    if (composing && !outlineOpen) toggleOutline();
+  }, [composing, outlineOpen, toggleOutline]);
 
   // An old `?tab=` link is dropped by the search validation but would stay in the address bar: rewrite
   // the URL once without it.
@@ -97,17 +107,21 @@ function StudioPage() {
           />
         }
         editorPane={
-          <EditorPane
-            projectId={projectId}
-            nodeId={node ?? null}
-            projectTitle={project.title}
-            lastRunId={project.lastRunId ?? null}
-            flatNodes={flatNodes}
-            outlineOpen={outlineOpen}
-            onSelectNode={handleSelectNode}
-            initialRewrite={initialRewrite}
-            onInitialRewriteConsumed={consumeRewrite}
-          />
+          composing ? (
+            <OutlineComposer projectId={projectId} hasOutline={flatNodes.length > 0} />
+          ) : (
+            <EditorPane
+              projectId={projectId}
+              nodeId={node ?? null}
+              projectTitle={project.title}
+              lastRunId={project.lastRunId ?? null}
+              flatNodes={flatNodes}
+              outlineOpen={outlineOpen}
+              onSelectNode={handleSelectNode}
+              initialRewrite={initialRewrite}
+              onInitialRewriteConsumed={consumeRewrite}
+            />
+          )
         }
         marginPane={<RightColumn node={selectedNode} onMarginHost={setMarginHost} />}
       />

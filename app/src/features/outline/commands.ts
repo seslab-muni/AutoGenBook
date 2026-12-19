@@ -124,13 +124,17 @@ export function planDrop(
  */
 export function structureSnapshot(
   flat: readonly OutlineNode[],
-  { withPages = false }: { withPages?: boolean } = {},
+  {
+    withPages = false,
+    withSummaries = false,
+  }: { withPages?: boolean; withSummaries?: boolean } = {},
 ): OutlineTreeReplace {
   function build(parentId: string | null): OutlineTreeReplace {
     return childrenOf(parentId, flat).map((node) => ({
       id: node.id,
       title: node.title,
       ...(withPages ? { targetPages: node.targetPages } : {}),
+      ...(withSummaries ? { summary: node.summary } : {}),
       children: build(node.id),
     }));
   }

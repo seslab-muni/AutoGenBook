@@ -820,6 +820,8 @@ export interface components {
             max_depth: number;
             /** Max Output Pages */
             max_output_pages: number;
+            /** Language */
+            language?: string | null;
             /** Childs */
             childs?: components["schemas"]["BookStructureNode"][];
         };
@@ -1519,6 +1521,8 @@ export interface components {
             additionalRequirements?: string | null;
             /** Llmmodel */
             llmModel: string;
+            /** Language */
+            language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
             /** Sources */
             sources?: components["schemas"]["Source"][];
             /** Outline */
@@ -1540,12 +1544,17 @@ export interface components {
         ProjectCreate: {
             /** Title */
             title: string;
-            /** Subtitle */
-            subtitle: string;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle?: string;
             /** Authors */
-            authors: string[];
+            authors?: string[];
             /** Topic */
             topic: string;
+            /** Language */
+            language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
             /** @default graduate */
             targetAudience?: components["schemas"]["TargetAudience"];
             /**
@@ -1649,6 +1658,8 @@ export interface components {
             additionalRequirements?: string | null;
             /** Llmmodel */
             llmModel?: string | null;
+            /** Language */
+            language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
         };
         /**
          * RagCitation

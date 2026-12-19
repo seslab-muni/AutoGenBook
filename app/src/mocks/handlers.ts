@@ -11,6 +11,7 @@ import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
 import { notFound, problemResponse } from './problem';
 import type {
+  OutlineDraftNode,
   Comment,
   CommentCreate,
   ExportRequest,
@@ -294,9 +295,14 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     ownerId: MOCK_USER.id,
     ownerName: MOCK_USER.displayName,
     title: body.title,
-    subtitle: body.subtitle,
-    authors: body.authors,
+    subtitle: body.subtitle ?? '',
+    authors: body.authors?.length ? body.authors : [MOCK_USER.displayName],
     topic: body.topic,
+    // A stand-in for the API's default: the user's last project's language, else a crude detection.
+    language:
+      body.language ??
+      [...db.projects.values()].at(-1)?.language ??
+      (/[ěščřžýáíéůú]/i.test(`${body.title} ${body.topic}`) ? 'cs' : 'en'),
     targetAudience: body.targetAudience ?? 'graduate',
     totalPagesBudget: body.totalPagesBudget ?? 350,
     equationFrequencyLevel: body.equationFrequencyLevel ?? 4,
@@ -1132,6 +1138,58 @@ const outlineHandlers = [
       status: 204,
       headers: { ETag: db.bumpOutline(node.projectId) },
     });
+  }),
+
+  // Issue #185: a stand-in for `engine.outline.parse` + `merge` - one node per non-empty line,
+  // nested by indentation, matched to current nodes by exact title.
+  http.post('*/api/v1/projects/:projectId/outline/parse', async ({ params, request }) => {
+    const projectId = params.projectId as string;
+    if (!db.projects.has(projectId)) return notFound('Project', new URL(request.url).pathname);
+    const body = (await request.json()) as { text?: string; fileId?: string };
+    const text = body.text ?? (body.fileId ? '- Imported chapter' : '');
+    const existing = db.outlineFlatForProject(projectId);
+    const used = new Set<string>();
+    type Draft = OutlineDraftNode & { children: OutlineDraftNode[] };
+    const roots: Draft[] = [];
+    const stack: { indent: number; node: Draft }[] = [];
+    for (const raw of text.split('\n')) {
+      const title = raw.trim().replace(/^(?:[-*•]|\d+(?:\.\d+)*[.)]?)\s+/, '');
+      if (!title) continue;
+      const indent = raw.length - raw.trimStart().length;
+      const match = existing.find((node) => node.title === title && !used.has(node.id));
+      if (match) used.add(match.id);
+      const node: Draft = {
+        id: match?.id ?? null,
+        title,
+        summary: '',
+        targetPages: null,
+        state: match ? 'matched' : 'added',
+        renamedFrom: null,
+        moved: false,
+        children: [],
+      };
+      while (stack.length && (stack.at(-1)?.indent ?? 0) >= indent) stack.pop();
+      (stack.at(-1)?.node.children ?? roots).push(node);
+      stack.push({ indent, node });
+    }
+    for (const node of existing) {
+      if (node.parentId === null && !used.has(node.id)) {
+        roots.push({
+          id: node.id,
+          title: node.title,
+          summary: node.summary,
+          targetPages: node.targetPages,
+          state: 'removed',
+          renamedFrom: null,
+          moved: false,
+          children: [],
+        });
+      }
+    }
+    return HttpResponse.json(
+      { nodes: roots, warnings: roots.length ? [] : ['empty'] },
+      { headers: { ETag: db.outlineEtag(projectId) } },
+    );
   }),
 
   // Issue #185: a proportional stand-in for `engine.outline.fit` (the top level sums to the budget).

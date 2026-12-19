@@ -7,24 +7,25 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronsDownUp,
   ChevronsUpDown,
   ListTree,
   Lock,
   LockOpen,
+  FileInput,
   Plus,
   Redo2,
   Scale,
   Search,
-  Sparkles,
   Undo2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { projectKeys } from '@/api/queries/keys';
 import { outline, useUnlockAllOutlineMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -48,7 +49,7 @@ import {
   type DropPosition,
   type Placement,
 } from '@/features/outline/commands';
-import { OutlineDraftEditor } from '@/features/outline/components/outline-draft-editor';
+import { OutlineDraftTree } from '@/features/outline/components/outline-draft-tree';
 import {
   OutlineRow,
   STRUCTURE_LOCKED_MESSAGE,
@@ -69,8 +70,8 @@ import {
   type OutlineTree,
 } from '@/features/outline/model';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
+import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineStore } from '@/stores/outline-store';
-import { useUiStore } from '@/stores/ui-store';
 
 /** Outlines above this size default to collapsed on first load (issue #115). */
 const SEED_COLLAPSE_THRESHOLD = 30;
@@ -183,7 +184,9 @@ export function OutlinePane({
   const expandAllAction = useOutlineStore((state) => state.expandAll);
   const collapseAllAction = useOutlineStore((state) => state.collapseAll);
 
-  const [draftEditorOpen, setDraftEditorOpen] = useState(false);
+  const draft = useProjectDraft(projectId);
+  const queryClient = useQueryClient();
+  const patchDraft = useOutlineDraftStore((state) => state.patch);
   const [unlockAllOpen, setUnlockAllOpen] = useState(false);
   const [filterInput, setFilterInput] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
@@ -214,7 +217,6 @@ export function OutlinePane({
     return count;
   }, [flat.length, isFiltering, filteredTree, filterQuery]);
 
-  const openModal = useUiStore((state) => state.openModal);
   const { runningRun, activeRuns, sectionNodeIds } = useProjectRuns(projectId);
   // The backend rejects every structural outline write (create/delete/move) with 409 while the
   // project has any queued/running run (`OutlineService._reject_if_run_active`, issue #74).
@@ -613,6 +615,18 @@ export function OutlinePane({
             </>
           ) : null}
           <ToolbarIcon
+            label="Import"
+            tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Import'}
+            onClick={() => {
+              patchDraft(projectId, { open: true });
+              // The draft is diffed against the outline as it is now: refresh what this tab shows.
+              void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+            }}
+            disabled={structuralEditsDisabled}
+          >
+            <FileInput className="size-3.5" />
+          </ToolbarIcon>
+          <ToolbarIcon
             label="Add chapter"
             tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Add chapter'}
             onClick={addChapter}
@@ -623,7 +637,7 @@ export function OutlinePane({
         </div>
       </PaneToolbar>
 
-      {tree.length > 0 ? (
+      {tree.length > 0 && !draft.rows ? (
         <div className="flex items-center gap-1.5 border-b px-2 py-1.5">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -655,74 +669,59 @@ export function OutlinePane({
         </div>
       ) : null}
 
-      {/* `role="tree"` only when actual `treeitem`s are rendered below (axe's
-          `aria-required-children`, issue #23). */}
-      <div
-        ref={treeRef}
-        className="custom-scrollbar flex-1 overflow-auto p-1.5"
-        onKeyDown={handleKeyDown}
-        {...(tree.length > 0 && !(isFiltering && filteredTree.length === 0)
-          ? { role: 'tree', 'aria-label': 'Outline' }
-          : {})}
-      >
-        {tree.length === 0 ? (
-          <EmptyState
-            icon={ListTree}
-            title="No outline yet"
-            description="Add a chapter, author the whole outline at once, or let a full run plan and draft it."
-            action={
-              <div className="flex flex-col items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDraftEditorOpen(true)}
-                  disabled={structuralEditsDisabled}
-                  title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-                >
-                  Paste or author an outline
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => openModal('start-run')}
-                >
-                  <Sparkles className="size-3.5" />
-                  Plan outline with AutoGenBook
-                </Button>
-              </div>
-            }
-          />
-        ) : isFiltering && filteredTree.length === 0 ? (
-          <EmptyState
-            icon={Search}
-            title="No sections match"
-            description={`No section title or number contains "${filterQuery.trim()}".`}
-          />
-        ) : (
-          filteredTree.map((entry) => (
-            <OutlineRow
-              key={entry.node.id}
-              projectId={projectId}
-              entry={entry}
-              flat={displayFlat}
-              depth={0}
-              maxOutlineLevels={maxOutlineLevels}
-              selectedNodeId={selectedNodeId}
-              tabStopId={tabStopId}
-              editingId={editingId}
-              pendingId={pending?.id ?? null}
-              dropTarget={dropTarget}
-              isCollapsed={isCollapsed}
-              isGenerating={isGenerating}
-              {...(isFiltering ? { highlightQuery: filterQuery.trim() } : {})}
-              structuralEditsDisabled={structuralEditsDisabled}
-              actions={actions}
+      {draft.rows ? (
+        <OutlineDraftTree
+          projectId={projectId}
+          flat={flat}
+          editor={editor}
+          disabled={structuralEditsDisabled}
+          onApplied={focusTree}
+        />
+      ) : (
+        /* `role="tree"` only when actual `treeitem`s are rendered below (axe's
+          `aria-required-children`, issue #23). */
+        <div
+          ref={treeRef}
+          className="custom-scrollbar flex-1 overflow-auto p-1.5"
+          onKeyDown={handleKeyDown}
+          {...(tree.length > 0 && !(isFiltering && filteredTree.length === 0)
+            ? { role: 'tree', 'aria-label': 'Outline' }
+            : {})}
+        >
+          {tree.length === 0 ? (
+            <div className="flex h-full items-center justify-center text-muted-foreground/40">
+              <ListTree aria-hidden="true" className="size-10" />
+            </div>
+          ) : isFiltering && filteredTree.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No sections match"
+              description={`No section title or number contains "${filterQuery.trim()}".`}
             />
-          ))
-        )}
-      </div>
+          ) : (
+            filteredTree.map((entry) => (
+              <OutlineRow
+                key={entry.node.id}
+                projectId={projectId}
+                entry={entry}
+                flat={displayFlat}
+                depth={0}
+                maxOutlineLevels={maxOutlineLevels}
+                selectedNodeId={selectedNodeId}
+                tabStopId={tabStopId}
+                editingId={editingId}
+                pendingId={pending?.id ?? null}
+                dropTarget={dropTarget}
+                isCollapsed={isCollapsed}
+                isGenerating={isGenerating}
+                {...(isFiltering ? { highlightQuery: filterQuery.trim() } : {})}
+                structuralEditsDisabled={structuralEditsDisabled}
+                actions={actions}
+              />
+            ))
+          )}
+        </div>
+      )}
 
       <PaneStatusBar>
         <span>
@@ -774,13 +773,6 @@ export function OutlinePane({
             },
           })
         }
-      />
-
-      <OutlineDraftEditor
-        projectId={projectId}
-        maxOutlineLevels={maxOutlineLevels}
-        open={draftEditorOpen}
-        onOpenChange={setDraftEditorOpen}
       />
     </>
   );

@@ -6,8 +6,8 @@ import { login } from './support/auth';
 const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures/sample-source.pdf');
 
 /**
- * Full-stack smoke test (issue #23): create project -> upload+attach a source -> author 2
- * chapters -> start a run -> wait for it to succeed -> a section shows generated content ->
+ * Full-stack smoke test (issue #23): create project -> upload+attach a source -> paste 2
+ * chapters into the composer and apply them -> keyboard edits and undo -> start a run -> wait for it to succeed -> a section shows generated content ->
  * build a PDF export -> download it. Runs against the real Docker Compose stack with the CLI
  * subprocess swapped for `tests/api/fake_cli.py` (see `playwright.config.ts`), so every step is
  * deterministic and fast, with no LLM key needed.
@@ -19,9 +19,7 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
 
   await page.getByRole('button', { name: 'New Project', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill(projectTitle);
-  await page.getByLabel('Subtitle').fill('End-to-end smoke fixture');
   await page.getByLabel('Topic').fill('Verifying the generation pipeline end to end.');
-  await page.getByLabel('Authors').fill('E2E Suite');
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page).toHaveURL(/\/p\/[^/]+$/);
   // The New Project dialog (mounted once at the root layout, so it survives this navigation)
@@ -40,32 +38,41 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
   ).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // --- Author 2 chapters ---
-  const chapterTitles = ['Chapter 1: Introduction', 'Chapter 2: Findings'];
-  for (const title of chapterTitles) {
-    await page.getByRole('button', { name: 'Add chapter' }).click();
-    const titleField = page.getByRole('textbox', { name: /^Rename "Untitled chapter"/ }).last();
-    await titleField.dblclick();
-    const input = page.getByRole('textbox', { name: /^Rename "Untitled chapter"/ }).last();
-    await input.fill(title);
-    await input.press('Enter');
-    // Not a generic `getByText(title)`: the newly-created chapter auto-selects, so its title
-    // also renders as the editor pane's `<h1>` - scoping to the outline row's own rename span
-    // (by its accessible name, which includes the now-renamed title) avoids a strict-mode
-    // violation from matching both.
-    await expect(page.getByRole('textbox', { name: `Rename "${title}"` })).toBeVisible();
-  }
+  // --- Author 2 chapters: pasted into the composer, previewed as a draft, applied (issue #185) ---
+  const chapterTitles = ['Introduction', 'Findings'];
+  await page
+    .getByRole('textbox', { name: 'Outline', exact: true })
+    .fill('1. Introduction\n2. Findings');
+  const draft = page.getByRole('list', { name: 'Draft outline' });
+  await expect(draft.getByText('Findings')).toBeVisible();
+  await page.getByRole('button', { name: /^Apply/ }).click();
+  const firstRow = page.getByRole('treeitem', { name: chapterTitles[0] });
+  await expect(firstRow).toBeVisible();
 
-  // --- A row's hover actions are actually clickable ---
-  // Regression guard: the status badge fades to `opacity-0` on hover, which gives it a stacking
-  // context painted above the action group, and without an explicit z-index on the group the
-  // invisible badge swallowed every click on Add/Delete.
-  const firstRow = page.getByRole('treeitem').filter({ hasText: chapterTitles[0] });
-  await firstRow.hover();
-  await firstRow.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByRole('alertdialog')).toBeVisible();
+  // --- Keyboard: rename with Enter, a new sibling with Enter, then undo it ---
+  await firstRow.click();
+  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Title' }).fill('Introduction and scope');
+  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Title' }).fill('Interlude');
+  await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('alertdialog')).not.toBeVisible();
+  await expect(page.getByRole('treeitem', { name: 'Interlude' })).toBeVisible();
+  // Ctrl+Z in the tree, then the toolbar's Undo (selecting a row opens its section in the editor).
+  await page.getByRole('treeitem', { name: 'Interlude' }).focus();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('treeitem', { name: 'Interlude' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo outline edit' }).click();
+  await expect(page.getByRole('treeitem', { name: chapterTitles[0] })).toBeVisible();
+
+  // --- A row's hover actions are clickable; Delete needs no dialog and undoes with Ctrl+Z ---
+  const secondRow = page.getByRole('treeitem', { name: chapterTitles[1] });
+  await secondRow.hover();
+  await secondRow.getByRole('button', { name: 'Delete' }).click();
+  await expect(secondRow).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo outline edit' }).click();
+  await expect(page.getByRole('treeitem', { name: chapterTitles[1] })).toBeVisible();
 
   // --- Chapter options live in the editor header, not a row action ---
   await firstRow.click();
@@ -84,7 +91,7 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
 
   // --- A section shows generated content ---
   await page.goto(page.url().replace(/\/runs\/.+$/, ''));
-  await page.getByRole('textbox', { name: `Rename "${chapterTitles[0]}"` }).click();
+  await page.getByRole('treeitem', { name: chapterTitles[0] }).click();
   // A leaf section opens in the editable Write view: the generated text is in its textbox (and the
   // empty-section note, which only the read-only view ever shows, is not on the page at all).
   const writeView = page.getByRole('textbox', { name: 'Section text' });

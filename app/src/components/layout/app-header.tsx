@@ -20,6 +20,7 @@ import type { Project, Run } from '@/api/types';
 import { signOut } from '@/auth/session';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { LanguageMenu } from '@/features/projects/components/language-menu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,6 +65,7 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
             <h1 className="truncate text-sm font-bold tracking-tight text-foreground">
               {project.title}
             </h1>
+            <LanguageMenu projectId={project.id} language={project.language ?? null} />
             {projectList && projectList.items.length > 1 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

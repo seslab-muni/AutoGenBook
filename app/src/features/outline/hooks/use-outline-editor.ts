@@ -91,6 +91,11 @@ export interface OutlineEditor {
   place: (nodeId: string, placement: Placement) => void;
   remove: (nodeId: string) => void;
   fitBudget: () => void;
+  /** Apply an import or proposal draft (`PUT /outline` + `If-Match`); undoable as one edit. */
+  applyDraft: (
+    body: OutlineTreeReplace,
+    etag: string | null,
+  ) => Promise<'applied' | 'stale' | 'failed'>;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -119,9 +124,12 @@ export function useOutlineEditor(
     [queryClient, projectId],
   );
 
+  /** Queue a write; a failed one clears the history (its entries no longer match the server). */
   const run = useCallback(
-    (task: () => Promise<unknown>, failure: string) =>
-      enqueue(queryClient, projectId, task, failure, () => clear(projectId)),
+    (task: () => Promise<unknown>, failure: string, keepHistory = false) =>
+      enqueue(queryClient, projectId, task, failure, () => {
+        if (!keepHistory) clear(projectId);
+      }),
     [queryClient, projectId, clear],
   );
 
@@ -350,5 +358,40 @@ export function useOutlineEditor(
     }, 'Could not fit the page budget');
   }, [current, run, path, record, projectId]);
 
-  return { create, update, place, remove, fitBudget, undo, redo, canUndo, canRedo };
+  const applyDraft = useCallback(
+    (body: OutlineTreeReplace, etag: string | null) =>
+      new Promise<'applied' | 'stale' | 'failed'>((resolve) => {
+        // An import can change briefs and budgets too: its undo restores them.
+        const before = structureSnapshot(current(), { withPages: true, withSummaries: true });
+        void run(
+          async () => {
+            try {
+              const page = await tracked(
+                projectId,
+                apiClient.PUT('/api/v1/projects/{project_id}/outline', {
+                  params: path,
+                  body,
+                  ...(etag ? { headers: { 'If-Match': etag } } : {}),
+                }),
+              );
+              record(projectId, {
+                kind: 'structure',
+                before,
+                after: structureSnapshot(page.items, { withPages: true, withSummaries: true }),
+              });
+              resolve('applied');
+            } catch (error) {
+              resolve(error instanceof ApiError && error.status === 412 ? 'stale' : 'failed');
+              throw error;
+            }
+            // A refused Apply (the outline changed) changed nothing: the history still holds.
+          },
+          'Could not apply the outline',
+          true,
+        );
+      }),
+    [current, run, path, projectId, record],
+  );
+
+  return { create, update, place, remove, fitBudget, applyDraft, undo, redo, canUndo, canRedo };
 }

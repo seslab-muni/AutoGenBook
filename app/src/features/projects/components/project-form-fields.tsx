@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import type { AudienceLevel, OutputFormat } from '@/api/types';
+import type { AudienceLevel, LanguageCode, OutputFormat } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ModelSelect } from '@/components/model-select';
@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { AUDIENCE_LABELS, OUTPUT_FORMAT_LABELS } from '@/features/projects/lib/labels';
+import { LANGUAGE_CODES, languageName } from '@/features/projects/lib/languages';
 import type { ProjectFormValues } from '@/features/projects/lib/project-form';
 
 const AUDIENCE_OPTIONS = Object.keys(AUDIENCE_LABELS) as AudienceLevel[];
@@ -51,7 +52,6 @@ export function ProjectBasicsFields({ values, onChange, idPrefix }: ProjectFormF
           value={values.subtitle}
           onChange={(event) => onChange({ subtitle: event.target.value })}
           placeholder="e.g. A Graduate Treatise on Renormalization and Critical Phenomena"
-          required
         />
       </div>
 
@@ -78,7 +78,6 @@ export function ProjectBasicsFields({ values, onChange, idPrefix }: ProjectFormF
           value={values.authors}
           onChange={(event) => onChange({ authors: event.target.value })}
           placeholder="Comma-separated, e.g. Ada Lovelace, Alan Turing"
-          required
         />
       </div>
     </div>
@@ -141,6 +140,27 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
             </SelectContent>
           </Select>
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="text-xs font-semibold text-foreground" htmlFor={`${idPrefix}-language`}>
+          Language
+        </label>
+        <Select
+          value={values.language ?? ''}
+          onValueChange={(value) => onChange({ language: value as LanguageCode })}
+        >
+          <SelectTrigger id={`${idPrefix}-language`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {LANGUAGE_CODES.map((code) => (
+              <SelectItem key={code} value={code}>
+                {languageName(code)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="space-y-1.5">
@@ -238,8 +258,7 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
   );
 }
 
-/** All metadata fields in one column — the project settings dialog. The new-project dialog
- * places `ProjectBasicsFields` and `ProjectGenerationFields` side by side instead. */
+/** All metadata fields in one column — the project settings dialog. */
 export function ProjectFormFields(props: ProjectFormFieldsProps) {
   return (
     <div className="space-y-4">

@@ -27,6 +27,23 @@ dialog) and disables the Start buttons; under `optional` it shows a soft hint
 that the shared key will be used. The key is only ever held in the input until
 submitted - the API never returns it.
 
+**Outline composer and drafts (issue #185).** A project needs only a title and a topic (the New
+project dialog); authors default to the creator and the output language to the creator's last
+project's, else the language the title and topic are written in - shown and changed from the
+language chip next to the project title (`features/projects/components/language-menu.tsx`) and in
+Settings. An empty project opens on the composer (`features/outline/components/outline-composer.tsx`)
+in the centre pane: type or paste an outline, or import a DOCX, PDF, PPTX, Markdown, text or JSON
+file (button or drop). The engine parses it as it changes (`POST .../outline/parse`, debounced,
+`hooks/use-outline-import.ts`) and the outline pane shows the result as a draft
+(`outline-draft-tree.tsx`): new rows +, renamed or moved ones ~, removed ones −, with page budgets
+where the input stated them. With an outline already there, the toolbar's Import opens the same
+composer and the draft is a diff: removed sections stay when merging (the default whenever one of
+them holds text) and go when replacing; every added or removed row can be flipped. Apply sends the
+draft as one `PUT /outline` with the parse's `ETag` as `If-Match` (a draft made against an older
+outline is re-parsed instead of applied) and is undoable with Ctrl+Z like any structural edit.
+Matched nodes keep their content and comments. Draft state lives in
+`stores/outline-draft-store.ts`; the pure diff helpers in `features/outline/draft.ts`.
+
 **Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
 `outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
 expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+↑/↓ move the row
