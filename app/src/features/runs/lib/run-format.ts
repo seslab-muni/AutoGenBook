@@ -37,6 +37,7 @@ export const RUN_KIND_LABELS: Record<RunKind, string> = {
   full: 'Full run',
   regenerate_section: 'Regenerate section',
   export: 'Export',
+  plan: 'Outline proposal',
 };
 
 /**

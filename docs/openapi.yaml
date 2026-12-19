@@ -1105,6 +1105,92 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/outline/proposals:
+    post:
+      tags:
+      - outline
+      summary: Propose Outline
+      description: 'Queue an outline proposal (issue #185): a `plan` run - chapters
+        from
+
+        the topic, the author''s draft and what the sources cover, then each
+
+        chapter''s sections; or, with `nodeId`, that node''s sections. Replaces the
+
+        project''s unfinished proposal; 409 while another run is active. Cancel it
+
+        with `POST /runs/{runId}/cancel`.'
+      operationId: outline-propose_outline
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutlineProposalRequest'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/outline/proposals/{run_id}:
+    get:
+      tags:
+      - outline
+      summary: Get Outline Proposal
+      description: 'The proposal so far as a draft diffed against the current outline;
+
+        `ETag` is the outline version it was diffed against (`If-Match` when
+
+        applying it).'
+      operationId: outline-get_outline_proposal
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutlineProposal'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/outline/fit-budget:
     post:
       tags:
@@ -3885,6 +3971,61 @@ components:
       description: 'Exactly one of `text` (pasted) or `fileId` (an uploaded file:
 
         .txt/.md/.docx/.pdf/.pptx/.json).'
+    OutlineProposal:
+      properties:
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        nodes:
+          items:
+            $ref: '#/components/schemas/OutlineDraftNode'
+          type: array
+          title: Nodes
+      type: object
+      required:
+      - status
+      - nodes
+      title: OutlineProposal
+      description: 'A proposal so far, diffed against the current outline like a parsed
+
+        import (`OutlineDraftNode`); empty `nodes` until the first chapters land.
+
+        Poll until `status` is terminal; apply with `PUT /outline` + `If-Match`.'
+    OutlineProposalRequest:
+      properties:
+        nodeId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Nodeid
+        hint:
+          anyOf:
+          - type: string
+            maxLength: 20000
+          - type: 'null'
+          title: Hint
+        instruction:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Instruction
+      additionalProperties: false
+      type: object
+      title: OutlineProposalRequest
+      description: 'Issue #185. Without `nodeId` the whole outline is proposed; with
+        it,
+
+        that node''s sections. `hint`: the author''s draft or syllabus to build on
+
+        (a whole-outline proposal builds on the current outline when there is
+
+        none); `instruction`: what the author wants of this proposal.'
     OutlineTreeReplaceNode:
       properties:
         id:
@@ -4965,6 +5106,7 @@ components:
       - full
       - regenerate_section
       - export
+      - plan
       title: RunKind
     RunOptionsIn:
       properties:
