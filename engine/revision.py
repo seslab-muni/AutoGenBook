@@ -84,7 +84,7 @@ from engine.pipeline.text import (
 from engine.polish.typography import normalize as normalize_typography
 from engine.retrieval.context import format_context
 from engine.retrieval.kb import HybridRetriever, KnowledgeBase
-from engine.spec.language import detect_language, language_name, normalize_language
+from engine.spec.language import detect_language, language_name, normalize_language, text_variant
 from engine.util.anchors import resolve_anchor_detailed
 from engine.util.textdiff import DiffCancelled, Hunk, apply_hunks, diff_hunks_detailed
 
@@ -590,7 +590,7 @@ async def _revise(request: ReviseRequest, sink: EventSink, llm: LLMClient, ledge
     boundary, marker = _delimited_values(request, context)
     values: dict[str, Any] = {
         "boundary": boundary,
-        "language_name": language_name(language),
+        "language_name": language_name(language, text_variant(brief.language, original)),
         "document_kind": brief.document_kind,
         "book_title": _one_line(brief.book_title) or "(untitled)",
         "target_readers": _one_line(brief.target_readers) or "(not specified)",

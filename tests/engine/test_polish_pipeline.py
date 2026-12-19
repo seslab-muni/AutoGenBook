@@ -27,13 +27,14 @@ def _sections(out: Path) -> dict[str, str]:
     return {p.stem: p.read_text(encoding="utf-8") for p in sorted((out / "sections").glob("*.md"))}
 
 
-def test_polish_is_the_last_stage_of_each_leaf_at_the_lowest_priority() -> None:
+def test_polish_is_the_last_stage_of_each_leaf_and_outranks_new_drafts() -> None:
     plan = plan_generation([LeafStatus("1"), LeafStatus("2", resume_after="length")])
     by_id = {t.id: t for t in plan.tasks}
     assert "length:1" in by_id["polish:1"].deps
     assert "length:2" not in by_id and "polish:2" in by_id  # resumes after its finished length stage
     assert {"polish:1", "polish:2"} <= set(by_id["consistency"].deps)
-    assert by_id["polish:1"].priority == min(t.priority for t in plan.tasks)
+    # a started section is finished (its file written) before the next draft starts
+    assert by_id["polish:1"].priority > by_id["length:1"].priority > by_id["draft:1"].priority
 
 
 def test_polish_edits_sections_and_logs_them(tmp_path: Path) -> None:

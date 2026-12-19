@@ -32,7 +32,8 @@ from engine.llm.usage import UsageLedger
 from engine.polish.copyedit import copyedit
 from engine.polish.typography import normalize as normalize_typography
 from engine.revision import ACCEPTED_ANCHOR_LEVELS, ReviseClientPool, ReviseResult, Scope, _typed, interactive_client
-from engine.spec.language import detect_language, english_variant, normalize_language
+from engine.polish.protect import protected_spans
+from engine.spec.language import detect_language, normalize_language, text_variant
 from engine.util.anchors import resolve_anchor_detailed
 from engine.util.textdiff import Hunk, apply_hunks, diff_hunks
 
@@ -103,11 +104,17 @@ async def _proofread(request: ProofreadRequest, sink: EventSink, llm, ledger: Us
         if anchor["start"] is None or (level not in ACCEPTED_ANCHOR_LEVELS and not request.allow_fuzzy_anchor):
             raise AnchorOrphaned(str(request.anchor.get("quote") or ""))
         start, end = anchor["start"], anchor["end"]
+    # A range that cuts a formula or a code span is widened to the whole span, so
+    # its fragment is masked as protected; hunks outside the range are dropped below.
+    limit = (start, end)
+    for span in protected_spans(original):
+        if span.start < end and start < span.end:
+            start, end = min(start, span.start), max(end, span.end)
     target = original[start:end]
     language = normalize_language(request.language) or detect_language(original)
     sink.emit("revise", "Proofreading", payload={"phase": "start", "scope": request.scope})
     outcome = await copyedit(
-        target, language=language, variant=english_variant(request.language), llm=llm,
+        target, language=language, variant=text_variant(request.language, original), llm=llm,
         models=request.models or (request.llm.resolve("main"),), glossary=request.glossary,
         reasoning_effort=request.reasoning_effort, max_tokens=request.max_tokens, chunk_words=request.chunk_words,
     )
@@ -118,9 +125,10 @@ async def _proofread(request: ProofreadRequest, sink: EventSink, llm, ledger: Us
     sink.emit("diff", "Computing the changes", payload={"phase": "start"})
     typography = diff_hunks(target, normalize_typography(target, language))
     merged = _merge(typography, [(e.hunk, e.kind) for e in outcome.plan.accepted])
+    merged = [(h, k) for h, k in merged if limit[0] <= h.start + start and h.end + start <= limit[1]]
     hunks = [Hunk(h.start + start, h.end + start, h.removed, h.added) for h, _kind in merged]
     replacement = apply_hunks(original, hunks)
-    if not (replacement.startswith(original[:start]) and replacement.endswith(original[end:])):
+    if not (replacement.startswith(original[: limit[0]]) and replacement.endswith(original[limit[1] :])):
         raise ReviseError("internal error: text outside the selected range changed")
     usage = ledger.totals()
     sink.emit("diff", f"{len(hunks)} change(s)", payload={"phase": "done", "hunks": len(hunks)})

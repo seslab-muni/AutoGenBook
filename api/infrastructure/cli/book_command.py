@@ -85,6 +85,7 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_POLISH_MODEL",
     "AUTOGENBOOK_POLISH_REASONING_EFFORT",
     "AUTOGENBOOK_POLISH_MAX_TOKENS",
+    "AUTOGENBOOK_POLISH_CHUNK_WORDS",
     # OpenRouter client tuning (openrouter_llm.py) - not overridden by
     # `main.py`'s import-time env writes, so a parent-set value reaches the
     # client unlike OPENROUTER_INPUT_COST_PER_M/OPENROUTER_OUTPUT_COST_PER_M.

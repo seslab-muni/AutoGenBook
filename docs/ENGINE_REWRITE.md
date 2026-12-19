@@ -369,14 +369,16 @@ Decided design, all behind a `Retriever` protocol:
 - **Copy-edit pass (`polish`, issue #200).** `polish` is the last per-section stage (`STAGES`,
   after `length`; book and paper - slides are not copy-edited), so it runs through the late-pass
   seam (`engine/pipeline/passes.py`): a failure keeps the text and is reported in
-  `stats.passes_skipped`, and a resumed run polishes a section whose `length` stage finished. It
-  runs at the lowest priority (the endpoint's few parallel slots go to drafting first) and is a
-  no-op with `--no-polish` / `AUTOGENBOOK_POLISH=0`. It sends the section's paragraphs, with every
+  `stats.passes_skipped`, and a resumed run polishes a section whose `length` stage finished. Like
+  every later stage it outranks new drafts, so a started section is finished and written before
+  the next one starts; it is a no-op with `--no-polish` / `AUTOGENBOOK_POLISH=0`. It sends the section's paragraphs, with every
   protected span masked as `⟦n⟧`, in chunks of about 350 words to the copy-editor model(s)
   (`AUTOGENBOOK_POLISH_MODEL`, default the mini model). The model returns minimal edits
   (`{p, find, replace, type}`, schema `CopyEdits`); `engine/polish/edits.py` accepts an edit only
-  if it names one unique place in its paragraph, keeps the masked tokens, Markdown markup, line
-  breaks, digits, number words and negations, is at most 20 words and, when long, similar to what
+  if it names one unique place in its paragraph, keeps the masked tokens whole, Markdown markup
+  (list markers, escapes and strike-through included), line breaks, numbers with their sign,
+  separators and unit, number words and negations (English and Czech words, contractions,
+  negative prefixes), is at most 20 words and, when long, similar to what
   it replaces; the accepted edits of a section may change at most 10% of it (or 200 characters),
   and every protected span must come back byte for byte. With several models the union of their
   accepted edits applies (an overlapping edit of a later model is rejected). Applied and rejected
@@ -387,8 +389,9 @@ Decided design, all behind a `Retriever` protocol:
   every prompt, the writer's included: `British English` unless the spec's or `--language`'s tag
   is `en-US`. The editor's on-demand proofread is `engine.proofread` (in-process, like
   `engine.revise`): typography hunks plus copy-edit hunks over the section or a range, one hunk
-  per correction with its `kind`; its English variant is the tag's or, without one, the text's
-  own. `scripts/bench_polish.py` measures a configuration on `input/bench/polish/` (62
+  per correction with its `kind`; a range that cuts a formula or code span is widened to the whole
+  span for masking; its English variant (like `engine.revise`'s) is the tag's or, without a
+  region in the tag, the text's own. `scripts/bench_polish.py` measures a configuration on `input/bench/polish/` (62
   hand-annotated errors in 6 Czech sections): good and harmful edit rates (judge model), gold
   recall, tokens and time. Recall of the default in-run editor is about 30%: the pass reduces
   errors, it does not remove them all.

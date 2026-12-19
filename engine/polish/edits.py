@@ -39,9 +39,13 @@ MIN_SIMILARITY = 0.5
 MAX_CHANGED_SHARE = 0.1
 MIN_CHANGED_ALLOWANCE = 200  # characters a short section may always change
 
-_WORD_RE = re.compile(r"\w+")
-_DIGITS_RE = re.compile(r"\d+")
-_MARKUP_RE = re.compile(r"\*\*|[*_`$#|>\[\]\n]")
+_WORD_RE = re.compile(r"\w+(?:['’]\w+)*")
+# A number with its sign, separators and decimal part, and the word right after
+# it (its unit): `-5`, `1,000`, `3.5 %`, `10 ms` must survive an edit unchanged.
+_NUMBER_RE = re.compile(r"[-−+±]?\d+(?:[.,\u00a0\u202f ]\d+)*\s?(?:%|‰|[^\W\d_]+)?")
+# Line-start list/definition markers first (they include the line break), then inline markup.
+_MARKUP_RE = re.compile(r"(?:^|\n)[ \t]*(?:[-+*:]|\d+[.)])(?=[ \t])|\*\*|~~|[*_`$#|>\[\]\n\\^~]")
+_TOKEN_PIECE_RE = re.compile(r"⟦\d+⟧")
 _NUMBER_WORDS = frozenset(
     """
     zero one two three four five six seven eight nine ten eleven twelve twenty thirty forty fifty hundred
@@ -52,8 +56,17 @@ _NUMBER_WORDS = frozenset(
     pěti šesti sedmi osmi devíti deseti dvaceti třiceti sta stech tisíce tisíci milionu milionů
     """.split()
 )
-_EN_NEGATIONS = frozenset({"not", "no", "never", "none", "nor", "cannot", "neither", "nothing", "without"})
-_CS_NEGATIVE_PREFIX_EXCEPTIONS = ("nej", "nebo", "než", "neboť", "nejen")
+_EN_NEGATIONS = frozenset({
+    "not", "no", "never", "none", "nor", "cannot", "neither", "nothing", "without", "nobody", "nowhere",
+    "hardly", "barely", "scarcely", "few", "little", "seldom", "rarely",
+})
+_CS_NEGATIONS = frozenset({
+    "ne", "ani", "nikdy", "nic", "nikdo", "nikde", "nikam", "nijak", "žádný", "žádná", "žádné", "žádní", "žádného",
+    "žádnou", "žádném", "žádnému", "žádných", "žádnými", "nejsem", "nejsi", "nejsme", "nejste", "nejsou", "nejde",
+    "nejdou", "nejedná",
+})
+_CS_NEGATIVE_PREFIX_EXCEPTIONS = ("nej", "nebo", "než", "neboť", "nejen", "neb")
+_NEGATIVE_PREFIXES = ("un", "in", "im", "il", "ir", "non", "dis", "ne")
 
 
 @dataclass(frozen=True)
@@ -91,22 +104,43 @@ def _words(text: str) -> list[str]:
 
 
 def _numbers(text: str) -> list[str]:
-    return _DIGITS_RE.findall(text) + [w for w in _words(text) if w in _NUMBER_WORDS]
+    """Numbers with sign, separators and unit, then number words, in order."""
+    return [" ".join(m.group().split()) for m in _NUMBER_RE.finditer(text)] + [w for w in _words(text) if w in _NUMBER_WORDS]
 
 
 def _negations(text: str) -> tuple[list[str], int]:
-    """English negation words, and the number of Czech words with the
-    negative prefix `ne-` (superlatives `nej-` and `nebo`, `než`, ... aside)."""
+    """Negation words (English, Czech, contractions), and the number of Czech
+    words with the negative prefix `ne-` (superlatives `nej-` and `nebo`,
+    `než`, ... aside)."""
     words = _words(text)
-    english = sorted(w for w in words if w in _EN_NEGATIONS or w.endswith("n't"))
-    czech = sum(1 for w in words if w.startswith("ne") and len(w) > 3 and not w.startswith(_CS_NEGATIVE_PREFIX_EXCEPTIONS))
-    return english, czech
+    listed = sorted(
+        w for w in words
+        if w in _EN_NEGATIONS or w in _CS_NEGATIONS or re.search(r"n['’]t$|['’]nt$", w) or w.startswith("žádn")
+    )
+    prefixed = sum(
+        1 for w in words
+        if w.startswith("ne") and len(w) > 3 and w not in _CS_NEGATIONS and not w.startswith(_CS_NEGATIVE_PREFIX_EXCEPTIONS)
+    )
+    return listed, prefixed
 
 
 def _negation_flip(find: str, replace: str) -> bool:
-    """A negation added or removed (`is` -> `is not`, `je` -> `není`,
-    `možné` -> `nemožné`)."""
-    return _negations(find) != _negations(replace)
+    """A negation added or removed (`is` -> `isn't`, `je` -> `není`,
+    `jsou` -> `nejsou`, `vždy` -> `nikdy`, `likely` -> `unlikely`)."""
+    if _negations(find) != _negations(replace):
+        return True
+    before, after = set(_words(find)), set(_words(replace))
+    for added, removed in ((after - before, before), (before - after, after)):
+        for word in added:
+            if any(word.startswith(prefix) and word[len(prefix):] in removed for prefix in _NEGATIVE_PREFIXES):
+                return True
+    return False
+
+
+def _cuts_a_token(text: str) -> bool:
+    """`⟦` or `⟧` outside a whole `⟦n⟧` token: the edit splits a protected span."""
+    rest = _TOKEN_PIECE_RE.sub("", text)
+    return "⟦" in rest or "⟧" in rest
 
 
 def _reason(paragraph: str, edit: CopyEdit, masked: Masked) -> str | None:
@@ -118,7 +152,7 @@ def _reason(paragraph: str, edit: CopyEdit, masked: Masked) -> str | None:
         return "not_found"
     if count > 1:
         return "ambiguous"
-    if masked.tokens_in(find) != masked.tokens_in(replace):
+    if _cuts_a_token(find) or _cuts_a_token(replace) or masked.tokens_in(find) != masked.tokens_in(replace):
         return "protected"
     if _MARKUP_RE.findall(find) != _MARKUP_RE.findall(replace):
         return "markup"

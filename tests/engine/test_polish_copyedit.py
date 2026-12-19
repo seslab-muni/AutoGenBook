@@ -57,12 +57,42 @@ def test_an_edit_around_a_token_maps_back_to_the_span() -> None:
         (_edit(3, "a dvou průchodech", "a tří průchodech"), "number"),
         (_edit(2, "výpočet není nikdy levný", "výpočet je nikdy levný"), "negation"),
         (_edit(2, "rychlost vede k velmi", "rychlost nevede k velmi"), "negation"),
-        (_edit(2, "Příliš malá rychlost vede k velmi pomalému konvergenci", "Úplně jiná věta, která tu stojí místo původní, ani trochu"), "drift"),
+        (_edit(2, "Příliš malá rychlost vede k velmi pomalému konvergenci", "Úplně jiná věta, která tu stojí místo původní věty"), "drift"),
     ],
 )
 def test_rejections(edit: CopyEdit, reason: str) -> None:
     plan = _plan([edit])
     assert plan.accepted == [] and [r.reason for r in plan.rejected] == [reason]
+
+
+@pytest.mark.parametrize(
+    ("find", "replace", "reason"),
+    [
+        ("tak je", "tak isn't", "negation"),
+        ("tak je", "tak is’nt", "negation"),
+        ("jsou rychlé", "nejsou rychlé", "negation"),
+        ("Vždy platí", "Nikdy platí", "negation"),
+        ("is likely here", "is unlikely here", "negation"),
+        ("hodnota -5 tu", "hodnota 5 tu", "number"),
+        ("asi 1,000 kusů", "asi 1.000 kusů", "number"),
+        ("trvá 10 ms", "trvá 10 s", "number"),
+        ("text \\*hvězdy\\*", "text *hvězdy*", "markup"),
+        ("text ~~škrt~~", "text škrt", "markup"),
+        ("Viz ⟦", "Podívejte se na ⟦", "protected"),
+    ],
+)
+def test_guards_against_meaning_and_markup_changes(find: str, replace: str, reason: str) -> None:
+    text = f"{find.replace('⟦', '$x$')} a dál."
+    masked = mask(text, style=TokenStyle.BRACKET)
+    paragraph = masked.text
+    plan = plan_edits(text, masked, [_edit(1, find if find in paragraph else paragraph[: len(find)], replace)])
+    assert plan.accepted == [] and [r.reason for r in plan.rejected] == [reason]
+
+
+def test_a_list_marker_is_markup() -> None:
+    text = "Úvod.\n- první položka\n- druhá"
+    plan = plan_edits(text, mask(text, style=TokenStyle.BRACKET), [_edit(1, "\n- první", "\nprvní")])
+    assert [r.reason for r in plan.rejected] == ["markup"]
 
 
 def test_overlap_and_duplicates() -> None:
@@ -163,6 +193,28 @@ async def test_proofread_range_changes_only_the_range() -> None:
         MemorySink(), transport=FakeLLM().transport(),
     )
     assert all(h.start >= start for h in result.hunks) and result.replacement_markdown[:start] == BODY[:start]
+
+
+async def test_proofread_range_that_cuts_a_formula_keeps_it() -> None:
+    body = "Platí $x+1 = y$ a teh dál, krátce."
+    start = body.index("1 = y")
+    anchor = make_anchor(body, start, len(body))
+    fake = FakeLLM(overrides={"CopyEdits": lambda call: {"edits": [
+        {"p": 1, "find": "a teh dál", "replace": "a the dál", "type": "spelling"},
+    ]}})
+    result = await proofread(
+        ProofreadRequest(body_markdown=body, scope="range", anchor=anchor, language="cs", llm=SETTINGS),
+        MemorySink(), transport=fake.transport(),
+    )
+    assert "$x+1 = y$" in result.replacement_markdown and "a the dál" in result.replacement_markdown
+    assert "x+1" not in next(c for c in fake.calls if c.schema_name == "CopyEdits").user  # masked whole
+
+
+async def test_proofread_keeps_the_texts_own_english_variant() -> None:
+    fake = FakeLLM()
+    us = "We optimize the color of the organization and analyze it.\n\nA second paragraph."
+    await proofread(ProofreadRequest(body_markdown=us, language="en", llm=SETTINGS), MemorySink(), transport=fake.transport())
+    assert "American English" in next(c for c in fake.calls if c.schema_name == "CopyEdits").system
 
 
 async def test_proofread_errors() -> None:
