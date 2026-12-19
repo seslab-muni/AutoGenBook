@@ -1,0 +1,70 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { db } from '@/mocks/db';
+import { renderRouterApp } from '@/test/router-test-utils';
+
+vi.mock('@/api/sse', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/sse')>();
+  return { ...actual, subscribeRunEvents: vi.fn(() => vi.fn()) };
+});
+
+const LONG = { timeout: 10000 };
+
+async function createProject(): Promise<string> {
+  const response = await fetch(`${window.location.origin}/api/v1/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    body: JSON.stringify({ title: 'Statistics', topic: 'Statistics for social scientists' }),
+  });
+  return ((await response.json()) as { id: string }).id;
+}
+
+function nodes(projectId: string) {
+  return [...db.outlineNodes.values()].filter((node) => node.projectId === projectId);
+}
+
+describe('outline proposals (issue #185)', () => {
+  it('a topic-only project gets a proposed outline that fills in, then applies', async () => {
+    const projectId = await createProject();
+    renderRouterApp(`/p/${projectId}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose an outline' }, LONG));
+    const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
+    expect(await within(draft).findByText('Foundations', undefined, LONG)).toBeInTheDocument();
+    expect(await within(draft).findByText('Methods: part 2', undefined, LONG)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Apply/ })).toBeEnabled(), LONG);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
+    await waitFor(() => expect(nodes(projectId)).toHaveLength(9), LONG);
+    expect([...db.runs.values()].some((run) => run.kind === 'plan')).toBe(true);
+  }, 30000);
+
+  it("a row's Propose sections fills only that branch", async () => {
+    const projectId = await createProject();
+    renderRouterApp(`/p/${projectId}`);
+    fireEvent.change(
+      await screen.findByRole('textbox', { name: 'Outline' }, LONG),
+      {
+        target: { value: '- Descriptive\n- Inference' },
+      },
+    );
+    await screen.findByRole('list', { name: 'Draft outline' }, LONG);
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply/ }, LONG));
+    await waitFor(() => expect(nodes(projectId)).toHaveLength(2), LONG);
+
+    const line = (await screen.findByText('Inference', undefined, LONG)).closest(
+      '[data-row-line]',
+    ) as HTMLElement;
+    fireEvent.click(within(line).getByRole('button', { name: 'Propose sections' }));
+    const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
+    expect(
+      await within(draft).findByText('Inference: part 1', undefined, LONG),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Apply/ })).toBeEnabled(), LONG);
+    fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
+    await waitFor(() => {
+      const inference = nodes(projectId).find((node) => node.title === 'Inference');
+      expect(nodes(projectId).filter((node) => node.parentId === inference?.id)).toHaveLength(2);
+    }, LONG);
+  }, 30000);
+});
