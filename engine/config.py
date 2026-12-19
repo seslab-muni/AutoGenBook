@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Mapping
@@ -199,6 +200,52 @@ def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None
         pricing_timeout_s=_env_float(env, "OPENROUTER_PRICING_TIMEOUT", 30.0),
         pricing_cache_path=pricing_cache_path,
         reasoning_effort=reasoning_effort,
+    )
+
+
+@dataclass(frozen=True)
+class BibSettings:
+    """Bibliographic-record lookups (`engine.bibliography`).
+
+    `lookup` is the one switch for every outbound lookup (doi.org, Crossref,
+    Open Library, arXiv); off, the resolver only reads the file and, when it
+    has a model, asks it. `contact` is appended to the User-Agent as
+    `mailto:` (Crossref's polite pool) only when set: never a default
+    address. `cache_dir` holds the HTTP and whole-file caches (None: none).
+    `openalex` adds OpenAlex title search; without `openalex_api_key` (a free
+    key) it shares OpenAlex's small keyless daily budget per IP address."""
+
+    lookup: bool = True
+    contact: str | None = None
+    cache_dir: Path | None = None
+    openalex: bool = True
+    openalex_api_key: str | None = None
+    timeout_s: float = 120.0  # one whole-file resolution, LLM step included
+
+
+def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None) -> BibSettings:
+    """`AUTOGENBOOK_BIB_LOOKUP` (default on), `AUTOGENBOOK_BIB_CONTACT` (default
+    empty), `AUTOGENBOOK_BIB_CACHE_DIR` (default `~/.cache/autogenbook/bibliography`
+    when HOME is set), `AUTOGENBOOK_BIB_OPENALEX` (default on),
+    `AUTOGENBOOK_OPENALEX_API_KEY` (default none), `AUTOGENBOOK_BIB_TIMEOUT_S`
+    (default 120, minimum 5). `lookup=False` (the
+    `--no-bib-lookup` flag) wins."""
+    contact = _env_str(env, "AUTOGENBOOK_BIB_CONTACT") or None
+    if contact is not None and not re.fullmatch(r"[^@\s;()<>]+@[^@\s;()<>]+\.[^@\s;()<>]+", contact):
+        raise ConfigError("AUTOGENBOOK_BIB_CONTACT must be an e-mail address")
+    cache = _env_str(env, "AUTOGENBOOK_BIB_CACHE_DIR")
+    if cache:
+        cache_dir: Path | None = Path(cache).expanduser()
+    elif _env_str(env, "HOME"):
+        cache_dir = Path(env["HOME"]).expanduser() / ".cache" / "autogenbook" / "bibliography"
+    else:
+        cache_dir = None
+    enabled = _env_bool(env, "AUTOGENBOOK_BIB_LOOKUP", True)
+    return BibSettings(
+        lookup=enabled if lookup is None else (enabled and lookup), contact=contact, cache_dir=cache_dir,
+        openalex=_env_bool(env, "AUTOGENBOOK_BIB_OPENALEX", True),
+        openalex_api_key=_env_str(env, "AUTOGENBOOK_OPENALEX_API_KEY") or None,
+        timeout_s=max(5.0, _env_float(env, "AUTOGENBOOK_BIB_TIMEOUT_S", 120.0)),
     )
 
 

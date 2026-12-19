@@ -1,5 +1,8 @@
 """Command-line adapter over `engine.run` (the frozen argv contract, 3.1).
 
+`resolve-source <file>` as the first argument runs the bibliographic-record
+resolver instead (`engine.bibliography.cli`); everything else is a run.
+
 Accepts every flag `api/infrastructure/cli/book_command.py` can emit, the
 paper/presentation flags of the old CLI that were ported, and the new
 `--concurrency`, `--context-mode` and `--language`. Unknown flags exit 2
@@ -101,6 +104,11 @@ def main(
     stdout: IO[str] | None = None,
     env: dict[str, str] | None = None,
 ) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["resolve-source"]:
+        from engine.bibliography.cli import main as resolve_source
+
+        return resolve_source(argv[1:], env=env, stdout=stdout, transport=transport)
     args = build_parser().parse_args(argv)
     out = _utf8_line_stream(stdout or sys.stdout)
     stream_sink = StreamSink(out)

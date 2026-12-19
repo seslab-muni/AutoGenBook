@@ -1,0 +1,132 @@
+{
+ "indexed": {
+  "date-parts": [
+   [
+    2025,
+    3,
+    19
+   ]
+  ],
+  "date-time": "2025-03-19T16:48:25Z",
+  "timestamp": 1742402905043
+ },
+ "reference-count": 0,
+ "publisher": "Hawaii International Conference on System Sciences",
+ "content-domain": {
+  "domain": [],
+  "crossmark-restriction": false
+ },
+ "published-print": {
+  "date-parts": [
+   [
+    2017
+   ]
+  ]
+ },
+ "DOI": "10.24251/hicss.2017.201",
+ "type": "proceedings-article",
+ "created": {
+  "date-parts": [
+   [
+    2017,
+    5,
+    19
+   ]
+  ],
+  "date-time": "2017-05-19T22:01:58Z",
+  "timestamp": 1495231318000
+ },
+ "source": "Crossref",
+ "is-referenced-by-count": 11,
+ "title": "Rebuilding Evolution: A Service Science Perspective",
+ "prefix": "10.24251",
+ "author": [
+  {
+   "given": "Jim",
+   "family": "Spohrer",
+   "sequence": "first",
+   "affiliation": [],
+   "role": [
+    {
+     "role": "author",
+     "vocabulary": "crossref"
+    }
+   ]
+  },
+  {
+   "given": "Md Abul Kalam",
+   "family": "Siddike",
+   "sequence": "additional",
+   "affiliation": [],
+   "role": [
+    {
+     "role": "author",
+     "vocabulary": "crossref"
+    }
+   ]
+  },
+  {
+   "given": "Youji",
+   "family": "Kohda",
+   "sequence": "additional",
+   "affiliation": [],
+   "role": [
+    {
+     "role": "author",
+     "vocabulary": "crossref"
+    }
+   ]
+  }
+ ],
+ "member": "10348",
+ "published-online": {
+  "date-parts": [
+   [
+    2017
+   ]
+  ]
+ },
+ "event": "Hawaii International Conference on System Sciences",
+ "container-title": "Proceedings of the Annual Hawaii International Conference on System Sciences",
+ "original-title": [],
+ "deposited": {
+  "date-parts": [
+   [
+    2017,
+    5,
+    19
+   ]
+  ],
+  "date-time": "2017-05-19T22:02:54Z",
+  "timestamp": 1495231374000
+ },
+ "score": 1,
+ "resource": {
+  "primary": {
+   "URL": "http://hdl.handle.net/10125/41354"
+  }
+ },
+ "subtitle": [],
+ "short-title": [],
+ "issued": {
+  "date-parts": [
+   [
+    2017
+   ]
+  ]
+ },
+ "references-count": 0,
+ "URL": "http://dx.doi.org/10.24251/hicss.2017.201",
+ "relation": {},
+ "ISSN": [
+  "2572-6862"
+ ],
+ "subject": [],
+ "published": {
+  "date-parts": [
+   [
+    2017
+   ]
+  ]
+ }
+}

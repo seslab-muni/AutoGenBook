@@ -1,0 +1,490 @@
+{
+ "results": [
+  {
+   "doi": "https://doi.org/10.1007/bf01405730",
+   "title": "Dilemmas in a general theory of planning",
+   "publication_year": 1973,
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "id": "https://openalex.org/A5053676175",
+      "display_name": "Horst W. J. Rittel",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [
+      {
+       "id": "https://openalex.org/I95457486",
+       "display_name": "University of California, Berkeley",
+       "ror": "https://ror.org/01an7q238",
+       "country_code": "US",
+       "type": "education",
+       "lineage": [
+        "https://openalex.org/I95457486"
+       ]
+      }
+     ],
+     "countries": [
+      "US"
+     ],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Horst W. J. Rittel",
+     "raw_affiliation_strings": [
+      "University of California, Berkeley"
+     ],
+     "raw_orcid": null,
+     "affiliations": [
+      {
+       "raw_affiliation_string": "University of California, Berkeley",
+       "institution_ids": [
+        "https://openalex.org/I95457486"
+       ]
+      }
+     ]
+    },
+    {
+     "author_position": "last",
+     "author": {
+      "id": "https://openalex.org/A5008307301",
+      "display_name": "Melvin M. Webber",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [
+      {
+       "id": "https://openalex.org/I95457486",
+       "display_name": "University of California, Berkeley",
+       "ror": "https://ror.org/01an7q238",
+       "country_code": "US",
+       "type": "education",
+       "lineage": [
+        "https://openalex.org/I95457486"
+       ]
+      }
+     ],
+     "countries": [
+      "US"
+     ],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Melvin M. Webber",
+     "raw_affiliation_strings": [
+      "University of California, Berkeley"
+     ],
+     "raw_orcid": null,
+     "affiliations": [
+      {
+       "raw_affiliation_string": "University of California, Berkeley",
+       "institution_ids": [
+        "https://openalex.org/I95457486"
+       ]
+      }
+     ]
+    }
+   ],
+   "type": "article",
+   "primary_location": {
+    "id": "doi:10.1007/bf01405730",
+    "doi": "https://doi.org/10.1007/bf01405730",
+    "is_oa": false,
+    "landing_page_url": "https://doi.org/10.1007/bf01405730",
+    "pdf_url": null,
+    "source": {
+     "id": "https://openalex.org/S197895017",
+     "display_name": "Policy Sciences",
+     "issn_l": "0032-2687",
+     "issn": [
+      "0032-2687",
+      "1573-0891"
+     ],
+     "is_oa": false,
+     "is_in_doaj": false,
+     "is_core": true,
+     "is_suspected_hijacked": false,
+     "listed_in": [
+      "abdc-b",
+      "anvur-class-a",
+      "anvur-scientific",
+      "cwts-core",
+      "jufo-2",
+      "norway-1",
+      "poland-140",
+      "russia-white-list-1",
+      "vabb-shw"
+     ],
+     "host_organization": "https://openalex.org/P4310319900",
+     "host_organization_name": "Springer Science+Business Media",
+     "host_organization_lineage": [
+      "https://openalex.org/P4310319900",
+      "https://openalex.org/P4310319965"
+     ],
+     "host_organization_lineage_names": [
+      "Springer Science+Business Media",
+      "Springer Nature"
+     ],
+     "type": "journal"
+    },
+    "license": null,
+    "license_id": null,
+    "version": "publishedVersion",
+    "is_accepted": true,
+    "is_published": true,
+    "raw_source_name": "Policy Sciences",
+    "raw_type": "journal-article"
+   },
+   "biblio": {
+    "volume": "4",
+    "issue": "2",
+    "first_page": "155",
+    "last_page": "169"
+   }
+  },
+  {
+   "doi": "https://doi.org/10.4324/9781351179522-6",
+   "title": "Dilemmas in a General Theory of Planning",
+   "publication_year": 2018,
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "id": "https://openalex.org/A5053676175",
+      "display_name": "Horst W. J. Rittel",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [],
+     "countries": [],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Horst W. J. Rittel",
+     "raw_affiliation_strings": [],
+     "raw_orcid": null,
+     "affiliations": []
+    },
+    {
+     "author_position": "last",
+     "author": {
+      "id": "https://openalex.org/A5008307301",
+      "display_name": "Melvin M. Webber",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [],
+     "countries": [],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Melvin M. Webber",
+     "raw_affiliation_strings": [],
+     "raw_orcid": null,
+     "affiliations": []
+    }
+   ],
+   "type": "book-chapter",
+   "primary_location": {
+    "id": "doi:10.4324/9781351179522-6",
+    "doi": "https://doi.org/10.4324/9781351179522-6",
+    "is_oa": true,
+    "landing_page_url": "https://doi.org/10.4324/9781351179522-6",
+    "pdf_url": "https://api.taylorfrancis.com/content/chapters/edit/download?identifierName=doi&identifierValue=10.4324/9781351179522-6&type=chapterpdf",
+    "source": {
+     "id": "https://openalex.org/S4306463855",
+     "display_name": "Routledge eBooks",
+     "issn_l": null,
+     "issn": null,
+     "is_oa": false,
+     "is_in_doaj": false,
+     "is_core": false,
+     "is_suspected_hijacked": false,
+     "listed_in": [],
+     "host_organization": "https://openalex.org/P4310319847",
+     "host_organization_name": "Routledge",
+     "host_organization_lineage": [
+      "https://openalex.org/P4310319847",
+      "https://openalex.org/P4310320547",
+      "https://openalex.org/P4310320449"
+     ],
+     "host_organization_lineage_names": [
+      "Routledge",
+      "Taylor & Francis",
+      "Informa"
+     ],
+     "type": "ebook platform"
+    },
+    "license": null,
+    "license_id": null,
+    "version": "publishedVersion",
+    "is_accepted": true,
+    "is_published": true,
+    "raw_source_name": "Classic Readings in Urban Planning",
+    "raw_type": "book-chapter"
+   },
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "52",
+    "last_page": "63"
+   }
+  },
+  {
+   "doi": "https://doi.org/10.5040/9781474282932.0015",
+   "title": "Dilemmas in a General Theory of Planning",
+   "publication_year": 2016,
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "id": "https://openalex.org/A5053676175",
+      "display_name": "Horst W. J. Rittel",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [],
+     "countries": [],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Horst W. J. Rittel",
+     "raw_affiliation_strings": [],
+     "raw_orcid": null,
+     "affiliations": []
+    },
+    {
+     "author_position": "last",
+     "author": {
+      "id": "https://openalex.org/A5008307301",
+      "display_name": "Melvin M. Webber",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [],
+     "countries": [],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Melvin M. Webber",
+     "raw_affiliation_strings": [],
+     "raw_orcid": null,
+     "affiliations": []
+    }
+   ],
+   "type": "book-chapter",
+   "primary_location": {
+    "id": "doi:10.5040/9781474282932.0015",
+    "doi": "https://doi.org/10.5040/9781474282932.0015",
+    "is_oa": false,
+    "landing_page_url": "https://doi.org/10.5040/9781474282932.0015",
+    "pdf_url": null,
+    "source": {
+     "id": "https://openalex.org/S4306462942",
+     "display_name": "Bloomsbury Publishing Plc eBooks",
+     "issn_l": null,
+     "issn": null,
+     "is_oa": false,
+     "is_in_doaj": false,
+     "is_core": false,
+     "is_suspected_hijacked": false,
+     "listed_in": [],
+     "host_organization": "https://openalex.org/P4310311825",
+     "host_organization_name": "Bloomsbury Publishing plc",
+     "host_organization_lineage": [
+      "https://openalex.org/P4310311825"
+     ],
+     "host_organization_lineage_names": [
+      "Bloomsbury Publishing plc"
+     ],
+     "type": "ebook platform"
+    },
+    "license": null,
+    "license_id": null,
+    "version": "publishedVersion",
+    "is_accepted": true,
+    "is_published": true,
+    "raw_source_name": "Design: Critical and Primary Sources",
+    "raw_type": "other"
+   },
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "89",
+    "last_page": "105"
+   }
+  },
+  {
+   "doi": "https://doi.org/10.1007/978-3-032-30515-2_3",
+   "title": "Revisiting Rittel & Webber (1973)—Dilemmas in a General Theory of Planning",
+   "publication_year": 2026,
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "id": "https://openalex.org/A5035991683",
+      "display_name": "David Rubens",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [],
+     "countries": [
+      "GB"
+     ],
+     "is_corresponding": true,
+     "contributor_roles": [],
+     "raw_author_name": "David Rubens",
+     "raw_affiliation_strings": [
+      "Institute of Strategic Risk Management, Ruislip, UK"
+     ],
+     "raw_orcid": null,
+     "affiliations": [
+      {
+       "raw_affiliation_string": "Institute of Strategic Risk Management, Ruislip, UK",
+       "institution_ids": []
+      }
+     ]
+    },
+    {
+     "author_position": "last",
+     "author": {
+      "id": "https://openalex.org/A5108163430",
+      "display_name": "Stephanie Buller",
+      "type": null,
+      "orcid": null,
+      "observed_orcids": []
+     },
+     "acted_on_behalf_of": [],
+     "institutions": [
+      {
+       "id": "https://openalex.org/I79510175",
+       "display_name": "Cardiff University",
+       "ror": "https://ror.org/03kk7td41",
+       "country_code": "GB",
+       "type": "education",
+       "lineage": [
+        "https://openalex.org/I79510175"
+       ]
+      }
+     ],
+     "countries": [
+      "GB"
+     ],
+     "is_corresponding": false,
+     "contributor_roles": [],
+     "raw_author_name": "Stephanie Buller",
+     "raw_affiliation_strings": [
+      "School of Earth and Environmental Sciences, Cardiff University, Wales, UK"
+     ],
+     "raw_orcid": null,
+     "affiliations": [
+      {
+       "raw_affiliation_string": "School of Earth and Environmental Sciences, Cardiff University, Wales, UK",
+       "institution_ids": [
+        "https://openalex.org/I79510175"
+       ]
+      }
+     ]
+    }
+   ],
+   "type": "book-chapter",
+   "primary_location": {
+    "id": "doi:10.1007/978-3-032-30515-2_3",
+    "doi": "https://doi.org/10.1007/978-3-032-30515-2_3",
+    "is_oa": true,
+    "landing_page_url": "https://doi.org/10.1007/978-3-032-30515-2_3",
+    "pdf_url": "https://link.springer.com/content/pdf/10.1007/978-3-032-30515-2_3.pdf",
+    "source": {
+     "id": "https://openalex.org/S4306463937",
+     "display_name": "Springer eBooks",
+     "issn_l": null,
+     "issn": null,
+     "is_oa": false,
+     "is_in_doaj": false,
+     "is_core": false,
+     "is_suspected_hijacked": false,
+     "listed_in": [],
+     "host_organization": "https://openalex.org/P4310319965",
+     "host_organization_name": "Springer Nature",
+     "host_organization_lineage": [
+      "https://openalex.org/P4310319965"
+     ],
+     "host_organization_lineage_names": [
+      "Springer Nature"
+     ],
+     "type": "ebook platform"
+    },
+    "license": "cc-by",
+    "license_id": "https://openalex.org/licenses/cc-by",
+    "version": "publishedVersion",
+    "is_accepted": true,
+    "is_published": true,
+    "raw_source_name": "Civil Protection, Disaster Management, and Resilience",
+    "raw_type": "book-chapter"
+   },
+   "biblio": {
+    "volume": null,
+    "issue": "8",
+    "first_page": "30",
+    "last_page": "41"
+   }
+  },
+  {
+   "doi": "https://doi.org/10.1515/9783038210665.20",
+   "title": "Dilemmas in einer allgemeinen Theorie der Planung / Dilemmas in a General Theory of Planning",
+   "publication_year": 2013,
+   "authorships": [],
+   "type": "book-chapter",
+   "primary_location": {
+    "id": "doi:10.1515/9783038210665.20",
+    "doi": "https://doi.org/10.1515/9783038210665.20",
+    "is_oa": false,
+    "landing_page_url": "https://doi.org/10.1515/9783038210665.20",
+    "pdf_url": null,
+    "source": {
+     "id": "https://openalex.org/S4306463091",
+     "display_name": "De Gruyter eBooks",
+     "issn_l": null,
+     "issn": null,
+     "is_oa": false,
+     "is_in_doaj": false,
+     "is_core": false,
+     "is_suspected_hijacked": false,
+     "listed_in": [],
+     "host_organization": "https://openalex.org/P4310313990",
+     "host_organization_name": "De Gruyter",
+     "host_organization_lineage": [
+      "https://openalex.org/P4310313990"
+     ],
+     "host_organization_lineage_names": [
+      "De Gruyter"
+     ],
+     "type": "ebook platform"
+    },
+    "license": null,
+    "license_id": null,
+    "version": "publishedVersion",
+    "is_accepted": true,
+    "is_published": true,
+    "raw_source_name": "Thinking Design",
+    "raw_type": "book-chapter"
+   },
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "20",
+    "last_page": "38"
+   }
+  }
+ ],
+ "group_by": []
+}
