@@ -283,6 +283,8 @@ class RevisionRunner:
         )
         self._pool: ReviseClientPool | None = None
         self._proofread_slots: asyncio.Semaphore | None = None
+        self._queued: set[uuid.UUID] = set()  # proofreads waiting for a slot
+        self._polish: PolishSettings | None = None
         self._tasks: dict[uuid.UUID, asyncio.Task] = {}
         self._reasons: dict[uuid.UUID, str] = {}
         self._records: set[asyncio.Future] = set()
@@ -419,16 +421,18 @@ class RevisionRunner:
         return settings, models, polish.proofread_reasoning_effort
 
     def polish_settings(self) -> PolishSettings:
-        """The environment's copy-edit settings; a malformed value is logged
-        and only that part falls back (the proofread model is kept)."""
-        env = dict(os.environ if self._env is None else self._env)
-        try:
-            return polish_settings_from_env(env)
-        except ConfigError as exc:
-            logger.warning("ignoring a malformed polish setting: %s", exc)
-            for name in ("AUTOGENBOOK_POLISH_REASONING_EFFORT", "AUTOGENBOOK_PROOFREAD_REASONING_EFFORT"):
-                env.pop(name, None)
-            return polish_settings_from_env(env)
+        """The environment's copy-edit settings, read once per process. A
+        malformed value is logged once; then only the model lists are kept
+        (they cannot be malformed) and everything else is the default."""
+        if self._polish is None:
+            env = os.environ if self._env is None else self._env
+            try:
+                self._polish = polish_settings_from_env(env)
+            except (ConfigError, ValueError) as exc:
+                logger.warning("ignoring malformed polish settings (defaults apply): %s", exc)
+                keep = ("AUTOGENBOOK_POLISH_MODEL", "AUTOGENBOOK_PROOFREAD_MODEL")
+                self._polish = polish_settings_from_env({k: v for k, v in env.items() if k in keep})
+        return self._polish
 
     # ------------------------------------------------------------- jobs
     def spawn(self, job: RevisionJob) -> asyncio.Task:
@@ -607,10 +611,17 @@ class RevisionRunner:
                 self._proofread_slots = asyncio.Semaphore(self._settings.proofread_concurrency)
             if self._proofread_slots.locked():
                 sink.emit("revise", "Waiting for a free proofreading slot", payload={"phase": "queued"})
-            async with self._proofread_slots:
+            self._queued.add(job.comment_id)
+            try:
+                await self._proofread_slots.acquire()
+            finally:
+                self._queued.discard(job.comment_id)
+            try:
                 return await asyncio.wait_for(
                     self.pool.proofread(request, sink), timeout=self._settings.proofread_timeout_s
                 )
+            finally:
+                self._proofread_slots.release()
         if job.retrieval_dir is not None:
             try:
                 retrieval = await load_revision_retrieval(
@@ -654,7 +665,13 @@ class RevisionRunner:
         last_beat = 0.0
         loop = asyncio.get_running_loop()
         while not work.done():
-            await asyncio.sleep(self._poll_interval_s)
+            # A proofread waiting for a slot only needs its heartbeat (and to
+            # notice a cancel): it polls at a fraction of the heartbeat period,
+            # so a queued chapter costs the database little.
+            queued = job.comment_id in self._queued
+            await asyncio.sleep(
+                max(self._poll_interval_s, self._settings.revision_heartbeat_s / 3) if queued else self._poll_interval_s
+            )
             try:
                 beat = loop.time() - last_beat >= self._settings.revision_heartbeat_s
                 await self._flush(job, sink, heartbeat=beat)

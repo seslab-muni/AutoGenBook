@@ -139,3 +139,30 @@ async def test_running_sections_are_skipped_and_proofreads_have_their_own_cap(
     )
     assert revise.status_code == 202, revise.text
     await revision_runner.wait_idle(30)
+
+
+async def test_a_queued_proofread_waits_for_a_slot_then_times_out_on_its_own_clock(
+    app, authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM
+) -> None:
+    revision_runner._settings = revision_runner._settings.model_copy(
+        update={"proofread_concurrency": 1, "proofread_timeout_s": 1.5}
+    )
+    revision_runner._proofread_slots = None
+    fake_llm.latency_s = 3.0
+    project_id = await _project(authed_client)
+    chapter = await _node(authed_client, project_id, "Kapitola")
+    for i in range(2):
+        await _node(authed_client, project_id, f"Oddíl {i}", parent=chapter, content=BODY)
+    cards = (await authed_client.post(f"/api/v1/projects/{project_id}/outline/{chapter}/proofread")).json()["suggestions"]
+    await revision_runner.wait_idle(30)
+    rows = [(await authed_client.get(f"/api/v1/comments/{c['id']}")).json() for c in cards]
+    # each failed on its own 1.5 s clock (the second waited ~1.5 s in the queue first, which did not count)
+    assert [r["status"] for r in rows] == ["failed", "failed"]
+    assert all(r["payload"]["error"]["code"] == "timeout" for r in rows)
+
+
+def test_malformed_polish_settings_fall_back_and_keep_the_model(revision_runner: RevisionRunner) -> None:
+    revision_runner._env = {"AUTOGENBOOK_POLISH_MAX_TOKENS": "lots", "AUTOGENBOOK_PROOFREAD_MODEL": "editor-model"}
+    revision_runner._polish = None
+    settings = revision_runner.polish_settings()
+    assert settings.proofread_models == ("editor-model",) and settings.max_tokens == 6000
