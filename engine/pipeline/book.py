@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from functools import partial
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from engine.agents.base import Agent
@@ -1527,16 +1529,19 @@ class BookRun:
         }
         report = await self.agents["consistency"].run(self.ctx.llm, values)
         leaves = set(self.leaf_order)
+        by_title = self._section_titles_for_keys()
         findings = []
         for finding in report.findings:
             keys = [k for k in finding.node_keys if k in leaves]
             if keys:
                 finding.node_keys = keys
+                finding.description, finding.required_fix = by_title(finding.description), by_title(finding.required_fix)
                 findings.append(finding)
         patches = []
         seen: set[str] = set()
         for patch in report.patches:
             if patch.node_key in patchable and patch.node_key not in seen and len(patches) < max_patches:
+                patch.instructions = by_title(patch.instructions)
                 patches.append(patch)
                 seen.add(patch.node_key)
         applied = await asyncio.gather(*(self._apply_patch(p.node_key, p.instructions, findings) for p in patches), return_exceptions=True)
@@ -1563,6 +1568,19 @@ class BookRun:
             "patch_instructions": {p.node_key: p.instructions for p in patches},
         })
         self.sink.emit("generate", f"Consistency pass: {len(findings)} finding(s), {len(self.patched)} section(s) patched")
+
+    def _section_titles_for_keys(self) -> Callable[[str], str]:
+        """The consistency pass names sections by node key (`see 3-2-1`), which an author
+        would copy into the prose and a reader never sees: its findings and instructions
+        name the section by its title instead. Only multi-level keys are replaced (a bare
+        chapter key is an ordinary number)."""
+        assert self.graph is not None
+        graph = self.graph
+        keys = sorted((k for k in graph.nodes if k != ROOT and "-" in k), key=len, reverse=True)
+        if not keys:
+            return lambda text: text
+        pattern = re.compile(r"\[?(?<![\w-])(" + "|".join(map(re.escape, keys)) + r")(?![\w-])\]?")
+        return lambda text: pattern.sub(lambda m: f'"{graph.title(m.group(1))}"', text)
 
     async def _apply_patch(self, key: str, instructions: str, findings: list[Any]) -> bool:
         """Apply one consistency patch as a late pass; True when the section changed."""
