@@ -102,10 +102,10 @@ def test_length_metric_and_body_cleanup() -> None:
     g.add_node("1-1", "1", {"title": "Intro"})
     index = CitationIndex.from_kb_sources({"chunks": [{"cite_key": "kb_a_1_chunk_1", "rid": "RID:kb:a_1:chunk:1", "source_path": "/k/s/a.md", "loc": "chunk 1"}]})
     body = "```markdown\n## Intro\n\nText \\cite{kb_a_1_chunk_1} and \\footnote{Source: RID:kb:a_1:chunk:1}.\n\n# Detail\n\nMore [kb_fake_9].\n```"
-    cleaned = clean_body(body, "Intro", g, "1-1", index)
+    cleaned = clean_body(body, "Intro", g, "1-1", index, language="en")
     assert cleaned.startswith("Text [kb_a_1_chunk_1] and [kb_a_1_chunk_1].")
     assert "**Detail.** More" in cleaned and "#" not in cleaned
-    assert "### Detail" in clean_body(body, "Intro", g, "1-1", index, allow_headings=True)
+    assert "### Detail" in clean_body(body, "Intro", g, "1-1", index, language="en", allow_headings=True)
     assert invalid_citations(cleaned, index) == ["kb_fake_9"]
     assert strip_citations("More [kb_fake_9].", ["kb_fake_9"]) == "More."
     assert strip_citations("Both [kb_a_1_chunk_1; kb_fake_9].", ["kb_fake_9"]) == "Both [kb_a_1_chunk_1]."

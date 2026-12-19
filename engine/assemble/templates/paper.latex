@@ -7,6 +7,10 @@
 \usepackage{fontspec}
 \usepackage{unicode-math}
 \usepackage[$if(babel-lang)$$babel-lang$$else$english$endif$]{babel}
+% Non-breaking spaces after one-letter words, in units and initials, for the
+% languages that want them (Czech, Slovak, ...): set at typesetting time, so the
+% Markdown sources stay free of invisible characters. Math and verbatim are untouched.
+\usepackage{luavlna}
 \usepackage[a4paper,margin=25mm]{geometry}
 \usepackage{microtype}
 \usepackage{graphicx}

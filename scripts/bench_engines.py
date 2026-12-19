@@ -58,6 +58,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from engine.polish.typography import findings as typography_findings  # noqa: E402
+
 ENTRYPOINTS = {
     "old": REPO_ROOT / "main.py",
     "new": REPO_ROOT / "run_engine.py",
@@ -356,6 +358,9 @@ def quality_metrics(out_dir: Path) -> dict[str, Any]:
     deviations: list[float] = []
     cites_total = cites_resolved = 0
     unknown: set[str] = set()
+    language = str(graph.get("graph", {}).get("language") or "en")
+    language_findings = 0
+    words = 0
     paragraphs: list[tuple[str, set[tuple[str, ...]]]] = []
     present = 0
     for key in leaves:
@@ -374,6 +379,8 @@ def quality_metrics(out_dir: Path) -> dict[str, Any]:
             deviations.append(abs(actual - target) / target)
             if abs(actual - target) <= PAGE_TOLERANCE * target:
                 in_budget += 1
+        language_findings += sum(typography_findings(text, language).values())
+        words += len(re.findall(r"\w+", text))
         for tok in citation_tokens(text, known):
             cites_total += 1
             if tok in known:
@@ -411,6 +418,9 @@ def quality_metrics(out_dir: Path) -> dict[str, Any]:
         "unknown_citations": len(unknown),
         "duplicated_paragraph_rate": round(duplicated / len(paragraphs), 3) if paragraphs else 0.0,
         "heading_structure_match": heading_match,
+        # What the deterministic typography layer (engine.polish.typography) would
+        # still change, per 1,000 words of the final sections: 0 when it ran.
+        "language_findings_per_1k_words": round(1000 * language_findings / words, 2) if words else None,
     }
 
 
