@@ -1,0 +1,5 @@
+# Build backends for the dependencies that ship no wheel (pylatex, latex2markdown). The image and
+# CI install these first, by hash, and build those two with --no-build-isolation, so no unpinned
+# setuptools is fetched during the build.
+setuptools>=80
+wheel>=0.45

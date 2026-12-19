@@ -2,10 +2,11 @@
 
 ## Install / build
 
-Install Python dependencies from `requirements.txt`. (`requirements.txt`)
+Install Python dependencies from the hashed locks (`scripts/lock_python_deps.sh` compiles them from `requirements.txt` and `api/requirements*.txt`):
 
 ```bash
-pip install -r requirements.txt
+pip install --require-hashes -r api/requirements-build.lock
+pip install --require-hashes --no-build-isolation -r api/requirements-dev.lock
 ```
 
 ## Run locally

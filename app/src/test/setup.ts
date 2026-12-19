@@ -18,24 +18,24 @@ import { server } from '@/mocks/server';
  */
 configure({ asyncUtilTimeout: 5000 });
 
-/** jsdom has no `matchMedia`; `next-themes` (system theme detection) queries it on mount. */
-if (typeof window.matchMedia !== 'function') {
-  window.matchMedia = (query: string) => ({
-    // Tests run as a 1440px-wide screen: a `min-width` query matches up to that, so the margin
-    // sits beside the editor; a test of the narrow overlay overrides `matchMedia` itself.
-    matches: (() => {
-      const min = /\(min-width:\s*(\d+)px\)/.exec(query);
-      return min ? 1440 >= Number(min[1]) : false;
-    })(),
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  });
-}
+/**
+ * Tests run as a 1440px-wide screen: a `min-width` query matches up to that, so the margin sits
+ * beside the editor; a test of the narrow overlay overrides `matchMedia` itself. Replaces jsdom's
+ * own `matchMedia` (jsdom >= 31), which answers for its 1024px window.
+ */
+window.matchMedia = (query: string) => ({
+  matches: (() => {
+    const min = /\(min-width:\s*(\d+)px\)/.exec(query);
+    return min ? 1440 >= Number(min[1]) : false;
+  })(),
+  media: query,
+  onchange: null,
+  addListener: () => {},
+  removeListener: () => {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  dispatchEvent: () => false,
+});
 
 /** jsdom has no Pointer Capture APIs; Radix's `Select` calls these on pointer/click events. */
 if (typeof Element.prototype.hasPointerCapture !== 'function') {

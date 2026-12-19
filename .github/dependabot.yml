@@ -1,0 +1,57 @@
+# Weekly, grouped version updates: one PR per ecosystem and week at most, majors on their own.
+# `cooldown` skips releases younger than a week (security updates are not held back).
+# The pip ecosystem updates the requirements manifests only: re-run scripts/lock_python_deps.sh
+# on the PR branch, or CI's lockfile check fails.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories: [/, /api]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      app:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: docker
+    directories: [/, /app]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      images:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      compose:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

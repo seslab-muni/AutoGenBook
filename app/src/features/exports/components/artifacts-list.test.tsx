@@ -111,14 +111,7 @@ describe('ArtifactsList', () => {
 
     // Group headings appear in the fixed `ARTIFACT_KIND_ORDER`, not fixture insertion order.
     const headings = screen.getAllByRole('heading', { level: 4 }).map((el) => el.textContent);
-    expect(headings).toEqual([
-      'Markdown',
-      'BibTeX',
-      'Section',
-      'LLM usage',
-      'Audit report',
-      'Log',
-    ]);
+    expect(headings).toEqual(['Markdown', 'BibTeX', 'Section', 'LLM usage', 'Audit report', 'Log']);
 
     const markdownLink = screen.getByText('book.md').closest('li');
     expect(markdownLink).not.toBeNull();

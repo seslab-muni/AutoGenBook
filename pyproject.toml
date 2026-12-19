@@ -9,34 +9,43 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     # engine/ (epic #158); the old CLI's dependencies stay in requirements.txt
-    "openai>=1.30.0",
-    "pydantic>=2.6",
-    "PyYAML>=6.0",
-    "httpx>=0.27",
-    "numpy>=1.26",
-    "bm25s>=0.2.1",
-    "simplemma>=1.1",
-    "pypdfium2>=5.0",
-    "pdfplumber>=0.11",
-    "python-docx>=1.1.0",
-    "python-pptx>=0.6.23",
-    "pillow>=11",
+    "openai>=3.67",
+    "pydantic>=2.14",
+    "PyYAML>=6.0.4",
+    "httpx>=0.29",
+    "numpy>=2.5",
+    "bm25s>=0.3.17",
+    "simplemma>=2.0",
+    "pypdfium2>=5.15",
+    "pdfplumber>=0.11.11",
+    "python-docx>=1.2",
+    "python-pptx>=1.0.2",
+    "pillow>=13",
 ]
 
 [project.optional-dependencies]
 # Heavy, optional engine extras, imported lazily.
-local-embeddings = ["sentence-transformers>=3.0"]
+local-embeddings = ["sentence-transformers>=6.0"]
 # Coqui TTS for --presentation-tts-mode local (the maintained fork; still imported as `TTS.api`).
-tts-local = ["coqui-tts>=0.24"]
+tts-local = ["coqui-tts>=0.28"]
 
 [project.scripts]
 autogenbook = "autogenbook:main"
 
 [build-system]
-requires = ["uv_build>=0.12.7,<0.13.0"]
+requires = ["uv_build>=0.13.4,<0.14"]
 build-backend = "uv_build"
+
+[tool.uv]
+# Dependency cooldown: `uv lock` and `scripts/lock_python_deps.sh` ignore releases younger than a
+# week, so a compromised release is usually yanked before it can reach a lockfile. Override per
+# package for an urgent security fix: `--exclude-newer-package <name>=false`.
+exclude-newer = "1 week"
+# The lockfiles' format follows the uv that writes them; CI regenerates them with this version.
+required-version = ">=0.13.4,<0.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/api"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]

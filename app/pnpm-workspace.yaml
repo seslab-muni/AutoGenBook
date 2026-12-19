@@ -1,2 +1,19 @@
-allowBuilds:
-  msw: true
+# What each dependency may do: run its install scripts (`build`), link the agent skills it ships
+# into the repository (`skills`). Anything not listed may do neither.
+permissions:
+  msw:
+    build: true
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/router-plugin':
+    skills: false
+
+# pnpm >= 11 already holds back releases younger than a day (`minimumReleaseAge`), refuses
+# unlisted install scripts (`strictDepBuilds`) and exotic transitive sources. On top of that,
+# refuse a version published with weaker provenance than the package's earlier releases.
+trustPolicy: no-downgrade
+
+overrides:
+  # rehype-katex and micromark-extension-math still ask for katex 0.16 (GHSA-238p-pmpm-9mq7);
+  # render with the same katex the app ships the stylesheet of.
+  katex: $katex

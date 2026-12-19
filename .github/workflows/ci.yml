@@ -36,14 +36,23 @@ jobs:
       AUTH_JWT_SECRET: ci-test-secret-do-not-use-in-production-0123456789abcdef
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt -r api/requirements-dev.txt
+        # The hashed lock (scripts/lock_python_deps.sh) - the same versions the image installs.
+        run: |
+          pip install --require-hashes -r api/requirements-build.lock
+          pip install --require-hashes --no-build-isolation -r api/requirements-dev.lock
+
+      - name: Check the Python lockfiles match their manifests
+        # Fails when a manifest changed without `scripts/lock_python_deps.sh` being re-run.
+        run: |
+          pip install uv==0.13.4  # pyproject.toml [tool.uv] required-version
+          scripts/lock_python_deps.sh --check
 
       - name: Apply Alembic migrations and check for model/migration drift
         # Runs first, against the service container's pristine database:
@@ -65,7 +74,11 @@ jobs:
       - name: Install pandoc (engine LaTeX export tests)
         # `tests/engine` skips its pandoc/LuaLaTeX tests when the binaries are missing; pandoc
         # alone is small, so the Markdown -> LaTeX path is exercised here (PDF tests still skip).
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pandoc
+        # The same pandoc release and checksum as the root Dockerfile (keep the two in step).
+        run: |
+          curl -fsSL -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-1-amd64.deb
+          echo "dedb81f20345b76d7168ba551d90abceb707977fece789a79874094fe3833915  /tmp/pandoc.deb" | sha256sum -c -
+          sudo dpkg -i /tmp/pandoc.deb
 
       - name: Run engine test suite (pytest, fake LLM, no network)
         # The rewritten engine (`engine/`, epic #158): unit, contract and golden tests against the
@@ -96,15 +109,15 @@ jobs:
         working-directory: app
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
-          version: 11.3.0
+          package_json_file: app/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
@@ -121,6 +134,9 @@ jobs:
 
       - name: Lint (eslint + tsc --noEmit)
         run: pnpm lint
+
+      - name: Check formatting (prettier)
+        run: pnpm format:check
 
       - name: Run test suite (vitest)
         run: pnpm test:ci
@@ -140,6 +156,34 @@ jobs:
       - name: Build the app's Docker image
         run: docker build .
 
+  # Known-vulnerability audit of everything the image and the app ship (issue #186). Like `e2e`
+  # it runs on `main` and nightly, not per PR: a new advisory should flag main, not block an
+  # unrelated PR. Dependabot alerts are off in the repository settings, so this is the alarm.
+  audit:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Audit the Python locks (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit --disable-pip --require-hashes -r api/requirements.lock
+          pip-audit --disable-pip --require-hashes -r api/requirements-dev.lock
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+
+      - name: Audit the app's lockfile (pnpm audit)
+        working-directory: app
+        run: pnpm audit
+
   # End-to-end/a11y smoke against the real Docker Compose stack (issue #23) - not run on every
   # PR: building every image plus the stack's own startup easily takes several minutes on top of
   # the `app`/`python` jobs above, so this only runs on `main` (catch a regression right after it
@@ -150,7 +194,7 @@ jobs:
     if: github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Start the stack (CLI subprocess swapped for tests/api/fake_cli.py)
         run: |
@@ -166,13 +210,13 @@ jobs:
           E2E_USER_EMAIL: e2e@example.com
           E2E_USER_PASSWORD: e2e-ci-password-not-a-secret
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
-          version: 11.3.0
+          package_json_file: app/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
@@ -196,7 +240,7 @@ jobs:
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.ci.yml logs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report

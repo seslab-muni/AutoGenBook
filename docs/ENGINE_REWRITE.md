@@ -634,7 +634,7 @@ Settled in the September 2026 review:
 
 ## Appendix A. Running the tests and benchmarks locally
 
-Everything below runs from a fresh clone on Linux or macOS with Python 3.12. Commands are run
+Everything below runs from a fresh clone on Linux or macOS with Python 3.12 or newer (the image and CI use 3.14). Commands are run
 from the repository root unless a step says otherwise.
 
 ### A.1 Clone and virtualenv
@@ -642,9 +642,10 @@ from the repository root unless a step says otherwise.
 ```bash
 git clone https://github.com/seslab-muni/AutoGenBook.git
 cd AutoGenBook
-python3.12 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt -r api/requirements-dev.txt   # engine, old CLI, API and pytest
+pip install --require-hashes -r api/requirements-build.lock
+pip install --require-hashes --no-build-isolation -r api/requirements-dev.lock   # engine, old CLI, API and pytest
 ```
 
 Optional system tools. Tests that need a missing tool skip cleanly instead of failing:

@@ -92,7 +92,10 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
   // hundreds-of-entries `<datalist>` on every keystroke - that only holds if this handler's own
   // identity stays stable across those re-renders too, which requires `onChange` itself (passed
   // in by the dialog that owns the form's state) to be a stable reference.
-  const handleModelChange = useCallback((value: string) => onChange({ llmModel: value }), [onChange]);
+  const handleModelChange = useCallback(
+    (value: string) => onChange({ llmModel: value }),
+    [onChange],
+  );
 
   return (
     <div className="space-y-4">

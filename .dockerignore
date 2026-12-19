@@ -1,7 +1,7 @@
 .git
 .gitignore
 .claude
-.venv
+.venv*
 __pycache__
 *.pyc
 output

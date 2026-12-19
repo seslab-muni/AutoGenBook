@@ -20,9 +20,8 @@ it when the deployment's `LLM_KEY_POLICY` is `required`.
 
 ## Prerequisites
 
-- Node.js 22+ (Docker builds on `node:22-alpine`; also verified on Node 26)
-- pnpm 11 (`corepack enable` will pick up the pinned version from
-  `package.json`'s `packageManager` field)
+- Node.js 22.12+ (Docker and CI build on Node 26)
+- pnpm 12, the version `package.json`'s `packageManager` pins (pnpm switches to it by itself)
 
 ## Scripts
 
@@ -294,10 +293,11 @@ several minutes on top of the `app`/`python` jobs.
 `vite.config.ts` wires `rollup-plugin-visualizer` to emit
 `dist/bundle-stats.json` on every `pnpm build`; `scripts/check-bundle-budget.mjs`
 (`pnpm check:bundle-budget`, also a CI step right after `pnpm build`) reads it
-plus `dist/.vite/manifest.json` (for finding the eagerly-loaded entry chunk)
-and fails if that entry chunk exceeds 300 kB gzipped or the whole JS+CSS
-bundle exceeds 1152 kB gzipped (it was 1 MB until the editable Write view added its
-lazily loaded editor chunk, see `docs/WEB_UI.md`) — override either via `BUNDLE_MAIN_CHUNK_BUDGET_KB`
+plus `dist/.vite/manifest.json` (for finding the entry chunk and the chunks it imports statically)
+and fails if that eagerly loaded JS exceeds 336 kB gzipped or the whole JS+CSS
+bundle exceeds 1184 kB gzipped (it was 1 MB until the editable Write view added its
+lazily loaded editor chunk, see `docs/WEB_UI.md`; both were raised again by the React 19.3 bump,
+see the script's header) — override either via `BUNDLE_EAGER_BUDGET_KB`
 / `BUNDLE_TOTAL_BUDGET_KB` env vars if a deliberate size increase needs a
 higher ceiling. The editor's CodeMirror setup is a trimmed copy of `basicSetup`
 (`src/features/editor/lib/editor-setup.ts`, aliased in `vite.config.ts`) without the autocompletion
