@@ -1,7 +1,7 @@
 """projects.language: the book's output language
 
-Revision ID: 0028_project_language
-Revises: 0027_source_jobs
+Revision ID: 0029_project_language
+Revises: 0028_run_attempts
 Create Date: 2026-12-19 09:00:00.000000
 
 Issue #185: a project names the language its book is written in (ISO 639-1),
@@ -15,8 +15,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0028_project_language"
-down_revision: Union[str, None] = "0027_source_jobs"
+revision: str = "0029_project_language"
+down_revision: Union[str, None] = "0028_run_attempts"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
