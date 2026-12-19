@@ -678,18 +678,21 @@ class BookRun:
             budget_s=FIGURE_DESCRIBE_BUDGET_S, warn=lambda m: self.sink.emit("kb", m, level="warning"),
         )
         run = await collect_figures(
-            kb_dir, self.cfg.out_dir, chunk_locs={(c.source_id, _chunk_loc_key(c.page, c.slide)) for c in kb.chunks},
+            kb_dir, self.cfg.out_dir,
             options=MineOptions(cache_dir=retrieval.extract_cache_dir),
             describe=describer.describe if describer.available else None,
             log=lambda m: self.sink.emit("kb", m), warn=lambda m: self.sink.emit("kb", m, level="warning"),
         )
-        credits = run.credit_references()
-        if credits:
+        # Credits cite through the source-marker seam; an image source has no
+        # text, so it is added to the sources the citation index knows.
+        missing = {sid: path for sid, path in run.credited_sources().items() if sid not in self.index.sources}
+        if missing:
             data = read_json(self.paths.kb_sources) or {}
-            data.setdefault("cite_keys", {}).update(credits)
+            sources = data.setdefault("sources", {})
+            for sid, path in missing.items():
+                sources.setdefault(sid, {"source_path": path})
+                self.index.add_source(sid, path)
             atomic_write_json(self.paths.kb_sources, data)
-            for key, entry in credits.items():
-                self.index.add(Reference(key=key, kind="kb", source_path=entry["source_path"], loc=entry["loc"], excerpt=entry["excerpt"], rid=entry["rid"]))
         selector = FigureSelector(run, kb.chunks)
         dense = self.retrieval.retriever.dense if self.retrieval.retriever is not None else None
         if dense is not None:
@@ -1616,11 +1619,6 @@ def _brief(exc: BaseException) -> str:
         return f"HTTP {status}"
     text = (str(exc).splitlines() or [type(exc).__name__])[0]
     return _short(text, 120) or type(exc).__name__
-
-
-def _chunk_loc_key(page: int | None, slide: int | None) -> str:
-    """The `<loc>` part of a chunk's cite key (see `engine.retrieval.ids`)."""
-    return f"page_{page}" if page is not None else f"slide_{slide}" if slide is not None else "chunk"
 
 
 def _clear_dir(path: Path) -> None:

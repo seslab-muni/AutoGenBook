@@ -36,7 +36,7 @@ from api.domain.models import BibStatus, File, OutlineNode, Project, Source
 from api.domain.outline import build_tree, flatten
 from api.domain.ports import OutlineRepository, ProjectRepository, RunRepository
 from api.infrastructure.cli.book_command import OUT_DIRNAME, kb_source_id, staged_source_path
-from engine.assemble.citations import CitationIndex, Reference, add_unindexed_sources, find_citations
+from engine.assemble.citations import CitationIndex, add_unindexed_sources, find_citations
 from engine.assemble.figures import FigureRenderer
 from engine.assemble.citeproc import (
     RENDERER_VERSION,
@@ -218,9 +218,11 @@ def prepare_preview(
     if figures is not None:
         # As the book's assembly does: figures are placed (and credited) before the citations
         # are rendered, so a credit takes its number in document order like in the PDF.
-        for key, entry in figures.credit_references().items():
-            index.add(Reference(key=key, kind="kb", source_path=entry["source_path"], loc=entry["loc"],
-                                excerpt=entry["excerpt"], rid=entry["rid"]))
+        # Credits cite through the source-marker seam; an image source has no text, so the
+        # index may not know it yet.
+        for sid, path in figures.credited_sources().items():
+            if sid not in index.sources:
+                index.add_source(sid, path)
         renderer = FigureRenderer(figures, language, mode="markdown", per_chapter=True)
         renderer.number_sections([(key, chapters.get(key, 0), text) for key, text in sections])
         sections = [(key, renderer.render(text, key)) for key, text in sections]

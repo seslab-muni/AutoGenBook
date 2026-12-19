@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal
 
-from engine.retrieval.ids import sanitize_loc
+from engine.retrieval.ids import sanitize_loc, source_marker
 
 LocatorKind = Literal["page", "slide", "figure", "image"]
 Origin = Literal["raster", "vector", "mixed", "picture", "rendered", "upload"]
@@ -39,17 +39,13 @@ def make_figure_id(source_id: str, kind: LocatorKind, number: int | None, index:
     return f"fig_{source_id}_{locator_key(kind, number)}_{index}"
 
 
-def credit_loc_key(kind: LocatorKind, number: int | None) -> str:
-    """The chunk locator a figure is credited to: its page or slide; sources
-    without pages are cited as a whole (chunks of those use `chunk`)."""
-    return locator_key(kind, number) if kind in ("page", "slide") and number is not None else "chunk"
-
-
-def make_credit_key(source_id: str, kind: LocatorKind, number: int | None, index: int = 0) -> str:
-    """The cite key a figure's credit line cites: a real chunk of the source at
-    the figure's locator when there is one (index >= 1), else the reserved
-    index 0, which no chunk ever has (chunk indices start at 1)."""
-    return f"kb_{source_id}_{credit_loc_key(kind, number)}_{index}"
+def make_credit_key(source_id: str, kind: LocatorKind, number: int | None) -> str:
+    """The cite key of a figure's credit line: the citation seam's source
+    marker (`engine.retrieval.ids.source_marker`) at the figure's page or
+    slide, or the source as a whole when it has neither (a DOCX, an image)."""
+    page = number if kind == "page" else None
+    slide = number if kind == "slide" else None
+    return source_marker(source_id, page=page, slide=slide)[1:-1]
 
 
 @dataclass
@@ -77,7 +73,7 @@ class FigureRecord:
     confidence: float = 0.5
     excluded: bool = False
     exclude_reason: str = ""
-    credit_key: str = ""  # set when the figure joins a knowledge base (see engine.figures.kb)
+    credit_key: str = ""  # the source marker the credit cites, set by engine.figures.kb
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property

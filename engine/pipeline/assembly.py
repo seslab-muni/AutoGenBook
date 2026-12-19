@@ -147,13 +147,12 @@ async def assemble_outputs(
     style = style or AssemblyStyle()
     outcome = AssemblyOutcome()
     run_figures = RunFigures.load(cfg.out_dir) if (cfg.out_dir / KB_FIGURES).is_file() else None
-    credits = [
-        Reference(key=key, kind="kb", source_path=e["source_path"], loc=e["loc"], excerpt=e["excerpt"], rid=e["rid"])
-        for key, e in (run_figures.credit_references().items() if run_figures is not None else [])
-    ]
-    # Figure credits that cite no real chunk live in kb_sources.json only after
+    index = load_citation_index(ctx, extra_refs)
+    # The sources figure credits cite are in kb_sources.json only after
     # `kb.figures` ran; a run that rebuilt the KB without it still resolves them.
-    index = load_citation_index(ctx, [*credits, *(extra_refs or [])])
+    for sid, path in (run_figures.credited_sources().items() if run_figures is not None else []):
+        if sid not in index.sources:
+            index.add_source(sid, path)
 
     def numbering() -> Numbering:
         return Numbering(index, style.group(index) if style.group else None)
