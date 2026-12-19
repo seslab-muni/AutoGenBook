@@ -2097,6 +2097,11 @@ components:
         max_output_pages:
           type: number
           title: Max Output Pages
+        language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Language
         childs:
           items:
             $ref: '#/components/schemas/BookStructureNode'
@@ -3417,6 +3422,24 @@ components:
         llmModel:
           type: string
           title: Llmmodel
+        language:
+          anyOf:
+          - type: string
+            enum:
+            - cs
+            - sk
+            - en
+            - de
+            - pl
+            - fr
+            - es
+            - it
+            - pt
+            - nl
+            - hu
+            - uk
+          - type: 'null'
+          title: Language
         sources:
           items:
             $ref: '#/components/schemas/Source'
@@ -3468,6 +3491,7 @@ components:
         subtitle:
           type: string
           title: Subtitle
+          default: ''
         authors:
           items:
             type: string
@@ -3478,6 +3502,24 @@ components:
           type: string
           minLength: 1
           title: Topic
+        language:
+          anyOf:
+          - type: string
+            enum:
+            - cs
+            - sk
+            - en
+            - de
+            - pl
+            - fr
+            - es
+            - it
+            - pt
+            - nl
+            - hu
+            - uk
+          - type: 'null'
+          title: Language
         targetAudience:
           $ref: '#/components/schemas/TargetAudience'
           default: graduate
@@ -3538,8 +3580,6 @@ components:
       type: object
       required:
       - title
-      - subtitle
-      - authors
       - topic
       title: ProjectCreate
     ProjectSummary:
@@ -3689,6 +3729,24 @@ components:
             minLength: 1
           - type: 'null'
           title: Llmmodel
+        language:
+          anyOf:
+          - type: string
+            enum:
+            - cs
+            - sk
+            - en
+            - de
+            - pl
+            - fr
+            - es
+            - it
+            - pt
+            - nl
+            - hu
+            - uk
+          - type: 'null'
+          title: Language
       additionalProperties: false
       type: object
       title: ProjectUpdate
