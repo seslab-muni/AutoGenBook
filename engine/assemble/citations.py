@@ -69,6 +69,9 @@ class CitationIndex:
         # else the highest page/slide its chunks reach.
         self.extents: dict[str, dict[str, int]] = {}
         self._source_refs: dict[str, Reference] = {}
+        # Source markers naming a page (slide) their source does not have: key -> what is wrong.
+        # They cite the source without the locator; whoever renders reports them.
+        self.bad_locators: dict[str, str] = {}
 
     def add(self, ref: Reference) -> None:
         if ref.kind == "kb" and not ref.source_id:
@@ -168,9 +171,17 @@ class CitationIndex:
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.source_id not in self.sources:
             return None
-        if parsed.kind in ("page", "slide") and not 1 <= (parsed.number or 0) <= self.extents.get(parsed.source_id, {}).get(parsed.kind, 0):
-            return None  # a page or slide the source does not have
-        ref = Reference(key=key, kind="kb", source_path=self.sources[parsed.source_id], loc=parsed.loc,
+        loc = parsed.loc
+        if parsed.kind in ("page", "slide"):
+            extent = self.extents.get(parsed.source_id, {}).get(parsed.kind, 0)
+            if not 1 <= (parsed.number or 0) <= extent:
+                # A page or slide the source does not have: the source is still cited (never
+                # dropped), without the locator, and the marker is reported.
+                name = Path(self.sources[parsed.source_id]).name
+                has = f"has {extent} {parsed.kind}s" if extent else f"has no {parsed.kind}s"
+                self.bad_locators[key] = f"{name} {parsed.kind} {parsed.number} ({has})"
+                loc = ""
+        ref = Reference(key=key, kind="kb", source_path=self.sources[parsed.source_id], loc=loc,
                         source_id=parsed.source_id)
         self._source_refs[key] = ref
         return ref

@@ -113,8 +113,10 @@ async def _project(client: AsyncClient) -> str:
     return response.json()["id"]
 
 
-async def _attach(client: AsyncClient, project_id: str, filename: str = "maglio.pdf") -> dict:
-    upload = await client.post("/api/v1/files", files={"file": (filename, PDF_BYTES, "application/pdf")})
+async def _attach(
+    client: AsyncClient, project_id: str, filename: str = "maglio.pdf", content: bytes = PDF_BYTES
+) -> dict:
+    upload = await client.post("/api/v1/files", files={"file": (filename, content, "application/pdf")})
     assert upload.status_code == 201, upload.text
     response = await client.post(f"/api/v1/projects/{project_id}/sources", json={"fileId": upload.json()["id"]})
     assert response.status_code == 201, response.text
@@ -250,6 +252,27 @@ async def test_re_resolving_replaces_a_suggestion_but_never_with_nothing(
     assert (await authed_client.post(url, json={"kind": KIND})).status_code == 202
     assert await runner.run_next(asyncio.Event()) is True
     assert (await _source(authed_client, project_id, source["id"]))["bibStatus"] == "verified"
+
+
+async def test_the_job_records_how_many_pages_the_file_has(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
+) -> None:
+    """Close-out item 5: the `[@` picker checks a page number against `locatorCount`."""
+    import io
+
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument.new()
+    for _ in range(3):
+        pdf.new_page(612, 792)
+    buffer = io.BytesIO()
+    pdf.save(buffer)
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id, "three.pdf", buffer.getvalue())
+    assert source["locatorCount"] is None
+    resolver.outcome = lambda _p, _id: ResolveResult(None, "missing")
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    assert (await _source(authed_client, project_id, source["id"]))["locatorCount"] == 3
 
 
 async def test_nothing_found_stores_missing_with_a_resolution_time(

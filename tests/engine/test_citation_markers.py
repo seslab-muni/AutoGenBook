@@ -11,6 +11,7 @@ from engine.assemble.audit import audit_sections
 from engine.assemble.citations import (
     CitationIndex,
     Numbering,
+    Reference,
     add_unindexed_sources,
     bibliography_lines,
     document_group,
@@ -93,6 +94,21 @@ def test_source_marker_is_a_known_citation(tmp_path: Path) -> None:
     assert not report.findings
 
 
+def test_a_page_the_source_does_not_have_is_cited_without_it(tmp_path: Path) -> None:
+    """Close-out item 5: a source marker naming page 40 of a 12-page file (or a page of a file
+    without pages) is never dropped - the source is cited without the locator, and the index
+    records the marker for the run's warning."""
+    index = _index()
+    beyond, pageless = f"kb_{PDF}_page_40", f"kb_{NOTES}_page_2"
+    assert invalid_citations(f"A [{beyond}], B [{pageless}].", index) == []
+    assert index.lookup(beyond).loc == "" and index.lookup(pageless).loc == ""
+    assert index.bad_locators == {
+        beyond: "report.pdf page 40 (has 12 pages)", pageless: "notes.md page 2 (has no pages)",
+    }
+    out = resolve_numeric(f"A [{beyond}]. B [kb_{PDF}_page_3_1].", Numbering(index, document_group(index)), "1-1", language="en")
+    assert out == "A [1]. B [1, p. 3]."
+
+
 def test_book_numbering_is_per_source_with_page_locators(tmp_path: Path) -> None:
     index = _index()
     numbering = Numbering(index, document_group(index))
@@ -132,14 +148,16 @@ def test_without_a_language_the_numbering_has_no_locators() -> None:
     assert resolve_numeric(f"A [kb_{PDF}_page_3_1] [kb_{PDF}_page_5].", numbering, "1") == "A [1]."
 
 
-def test_a_source_marker_must_name_a_page_or_slide_the_source_has() -> None:
+def test_a_source_marker_keeps_only_a_page_or_slide_the_source_has() -> None:
     """`kb_sources.json:sources` gives the page/slide count; without it (an older
-    file) the highest page or slide the chunks reach is the limit."""
+    file) the highest page or slide the chunks reach is the limit. A marker past
+    it still cites the source, without the locator."""
     index = _index()
-    assert index.known(f"kb_{PDF}_page_12") and not index.known(f"kb_{PDF}_page_13")
-    assert not index.known(f"kb_{PDF}_page_0") and not index.known(f"kb_{PDF}_slide_1")
-    assert index.known(f"kb_{DECK}_slide_4") and not index.known(f"kb_{DECK}_page_4")
-    assert not index.known(f"kb_{NOTES}_page_1") and index.known(f"kb_{NOTES}")
+    located = lambda key: (index.lookup(key) or Reference(key=key, kind="kb", loc="?")).loc  # noqa: E731
+    assert located(f"kb_{PDF}_page_12") == "page 12" and located(f"kb_{PDF}_page_13") == ""
+    assert located(f"kb_{PDF}_page_0") == "" and located(f"kb_{PDF}_slide_1") == ""
+    assert located(f"kb_{DECK}_slide_4") == "slide 4" and located(f"kb_{DECK}_page_4") == ""
+    assert located(f"kb_{NOTES}_page_1") == "" and index.known(f"kb_{NOTES}")
 
     scanned = source_id_from_path(Path("5c5c/scan.pdf"))
     index = CitationIndex.from_kb_sources({
@@ -149,10 +167,11 @@ def test_a_source_marker_must_name_a_page_or_slide_the_source_has() -> None:
             scanned: {"source_path": "/w/kb/5c5c/scan.pdf", "pages": 2},
         },
     })
-    assert index.known(f"kb_{PDF}_page_40") and not index.known(f"kb_{PDF}_page_41")
+    located = lambda key: (index.lookup(key) or Reference(key=key, kind="kb", loc="?")).loc  # noqa: E731
+    assert located(f"kb_{PDF}_page_40") == "page 40" and located(f"kb_{PDF}_page_41") == ""
     # A file without chunks (a scanned PDF) is still a source the engine knows.
-    assert index.known(f"kb_{scanned}") and index.known(f"kb_{scanned}_page_2")
-    assert not index.known(f"kb_{scanned}_page_3")
+    assert index.known(f"kb_{scanned}") and located(f"kb_{scanned}_page_2") == "page 2"
+    assert located(f"kb_{scanned}_page_3") == ""
     assert index.lookup(f"kb_{scanned}").file_name == "scan.pdf"
 
 
@@ -220,6 +239,7 @@ def test_unindexed_sources_resolve_from_the_key_and_indexed_ones_keep_their_rule
     chunk = index.lookup(f"kb_{DECK}_slide_3_1")
     assert chunk is not None and (chunk.source_id, chunk.loc, chunk.file_name) == (DECK, "slide 3", "deck.pptx")
     assert index.lookup(f"kb_{DECK}") is not None
-    # The run indexed PDF: a chunk it never had and a page past its end stay unresolved.
+    # The run indexed PDF: a chunk it never had stays unresolved; a page past its end cites the
+    # source without the page.
     assert index.lookup(f"kb_{PDF}_page_2_1") is None
-    assert index.lookup(f"kb_{PDF}_page_9") is None
+    assert index.lookup(f"kb_{PDF}_page_9").loc == ""

@@ -263,6 +263,9 @@ class SourceRecord(Base):
     own_work: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=False, server_default=sa.false()
     )
+    # How many pages (a PDF) or slides (a PPTX) the file has; None until the bibliography
+    # job read it, and for formats without pages. The `[@` picker checks page numbers against it.
+    locator_count: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
 
 
 SOURCE_JOB_ACTIVE_SQL = "status IN ('queued', 'running')"

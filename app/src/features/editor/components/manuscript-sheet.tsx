@@ -136,6 +136,7 @@ function citableSource(source: Source): CitableSource {
           : '',
     search: sourceSearchText(source),
     slides: source.type === 'ppt',
+    locatorCount: source.locatorCount ?? null,
   };
 }
 

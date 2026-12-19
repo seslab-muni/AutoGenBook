@@ -92,7 +92,9 @@ New engine only (`engine/bibliography/`). The resolver turns a source file into 
 author and the year printed on the first pages; `suggested` from any other title-search hit or the LLM, which must
 name the work's authors; `missing`). A book cites only `verified` and `manual` records: a `suggested` one is cited
 by its file name, named in a `references` warning and reported by the audit as `SOURCE_RECORD_UNCONFIRMED` (an
-error in `--audit-mode strict`) until it is confirmed (issue #241). Run it on one file
+error in `--audit-mode strict`) until it is confirmed (issue #241). A source marker naming a page (slide) its
+file does not have (`[kb_<id>_page_400]` of a 180-page PDF) is never dropped: the source is cited without the
+locator and a `references` warning names the marker. Run it on one file
 with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>] [--no-bib-lookup] [--no-llm]`
 (prints the result JSON; exit 0 with a record, 3 when `missing`). The LLM step uses the mini model
 (`AUTOGENBOOK_LLM_MINI_MODEL`) of the configured LLM endpoint.

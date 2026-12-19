@@ -11,6 +11,7 @@ const SOURCES: CitableSource[] = [
     detail: 'The service system is the basic abstraction of service science',
     search: 'maglio vargo 2009 the service system is the basic abstraction maglio.pdf',
     slides: false,
+    locatorCount: 10,
   },
   {
     kbSourceId: 'spohrer_pdf_5e6f7a8b',
@@ -18,6 +19,7 @@ const SOURCES: CitableSource[] = [
     detail: 'Service in the AI Era',
     search: 'spohrer 2022 service in the ai era spohrer.pdf',
     slides: false,
+    locatorCount: null,
   },
   {
     kbSourceId: 'workshop_pptx_9c0d1e2f',
@@ -25,6 +27,7 @@ const SOURCES: CitableSource[] = [
     detail: 'Workshop 3',
     search: 'novák 2026 workshop 3 workshop.pptx',
     slides: true,
+    locatorCount: 6,
   },
 ];
 
@@ -51,6 +54,20 @@ describe('CitationPicker', () => {
     await user.type(screen.getByRole('textbox', { name: 'Page' }), '12a');
     await user.keyboard('{Enter}');
     expect(resolve).toHaveBeenCalledWith('[kb_spohrer_pdf_5e6f7a8b_page_12]');
+  });
+
+  it('refuses a page the file does not have until it is corrected (close-out item 5)', async () => {
+    const { resolve, user } = open();
+    const page = screen.getByRole('textbox', { name: 'Page' });
+    await user.type(page, '11'); // Maglio has 10 pages
+    expect(page).toHaveAttribute('aria-invalid', 'true');
+    await user.keyboard('{Enter}');
+    expect(resolve).not.toHaveBeenCalled();
+    await user.clear(page);
+    await user.type(page, '10');
+    expect(page).not.toHaveAttribute('aria-invalid');
+    await user.keyboard('{Enter}');
+    expect(resolve).toHaveBeenCalledWith('[kb_maglio_pdf_1a2b3c4d_page_10]');
   });
 
   it('a slide deck takes a slide number', async () => {

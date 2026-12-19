@@ -58,7 +58,7 @@ from engine.errors import ConfigError
 from engine.events import MemorySink
 from engine.llm.client import LLMClient
 from engine.llm.usage import UsageLedger
-from engine.retrieval.extract import SUPPORTED_EXTS
+from engine.retrieval.extract import SUPPORTED_EXTS, locator_extent
 from engine.revision import interactive_llm_settings
 
 logger = logging.getLogger(__name__)
@@ -174,6 +174,11 @@ class BibliographyJob:
         record_id = kb_source_id(ctx.source.id, ctx.file.filename)
         try:
             async with ctx.download() as path, self._resolver_factory(settings, llm) as resolver:
+                extent = await ctx.run_sync(locator_extent, path)
+                async with ctx.session() as session:
+                    await SqlAlchemySourceRepository(session).set_locator_count(
+                        ctx.project_id, ctx.source.id, extent[1] if extent else None
+                    )
                 return await resolver.resolve_file(path, id=record_id)
         except UnreadableDocument as exc:
             raise PermanentSourceJobError("the file could not be read") from exc

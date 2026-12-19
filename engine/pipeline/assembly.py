@@ -221,6 +221,9 @@ async def assemble_outputs(
                 items(cite)
     if items.invalid:
         sink.emit("references", f"Unreadable bibliographic record ignored for: {', '.join(sorted(items.invalid.values()))}", level="warning")
+    if index.bad_locators:
+        wrong = ", ".join(sorted(set(index.bad_locators.values())))
+        sink.emit("references", f"{len(index.bad_locators)} citation(s) name a page or slide their source does not have and cite the source without it: {wrong}", level="warning")
     if items.without_record:
         names = ", ".join(sorted(items.without_record.values()))
         sink.emit("references", f"{len(items.without_record)} cited source(s) have no bibliographic record and are listed by file name: {names}", level="warning")
