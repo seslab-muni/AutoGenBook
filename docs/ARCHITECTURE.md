@@ -35,6 +35,7 @@ Each pipeline orchestrates prompt loading, retrieval, section generation, and ou
 
 - Book assembly uses `book_builder.build_latex_document`; paper/scientist use `_build_paper_latex`. (`book_builder.py:build_latex_document`, `autogenbook/pipelines/paper_pipeline.py:_build_paper_latex`, `autogenbook/pipelines/scientist_pipeline.py:_build_paper_latex`)
 - PDF compilation uses `lualatex` via `book_builder.compile_pdf`. (`book_builder.py:compile_pdf`)
+- The engine (`engine/`, what the web stack runs) converts the assembled Markdown with pandoc and builds the PDF with LuaLaTeX in a temporary directory. Document text never runs TeX or Lua: the reader takes no raw LaTeX or YAML metadata (`-raw_tex-raw_attribute-yaml_metadata_block`), `engine/assemble/filters/tex_guard.lua` lets math through only when every control sequence and environment in it is on an allowlist of ordinary mathematics (anything else - `\input`, `\directlua`, `\begin{input}`, `^^` escapes, unknown macros - is set as literal code), and LuaLaTeX runs with `-no-shell-escape` in an environment holding no API keys. The worker and engine processes are non-dumpable (`engine/process.py:hide_environment`), so LuaLaTeX/LibreOffice children cannot read their `/proc/<pid>/environ`. (`engine/assemble/latex.py:markdown_to_latex`, `compile_pdf`, `tex_env`)
 - Markdown export uses `latex2markdown` via `book_builder.export_markdown`. (`book_builder.py:export_markdown`)
 
 ### Audit and logging

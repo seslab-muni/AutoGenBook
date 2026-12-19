@@ -17,7 +17,7 @@ from engine.assemble.audit import AuditReport, Finding, audit_sections
 from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, cited_keys, resolve_numeric
 from engine.assemble.citeproc import CiteprocError, render_document
 from engine.assemble.figures import FIGURES_DIR, FigureRenderer
-from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pandoc_available
+from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pandoc_available, pandoc_env
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
 from engine.assemble.records import SourceItems
 from engine.assemble.styles import CitationStyle
@@ -86,7 +86,7 @@ def write_csl_references(out_dir: Path, items: list[dict]) -> list[Path]:
     atomic_write_text(csl_path, json.dumps(items, ensure_ascii=False, indent=1) + "\n")
     try:
         proc = subprocess.run(["pandoc", "-f", "csljson", "-t", "biblatex", str(csl_path)],
-                              capture_output=True, text=True, timeout=120, check=False)
+                              capture_output=True, text=True, timeout=120, check=False, env=pandoc_env())
     except (OSError, subprocess.TimeoutExpired):
         proc = None
     if proc is None or proc.returncode != 0:

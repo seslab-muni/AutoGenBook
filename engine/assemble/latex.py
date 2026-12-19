@@ -18,6 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+# Sets a formula that could read files or run Lua during the PDF build as literal code.
+TEX_GUARD_FILTER = Path(__file__).resolve().parent / "filters" / "tex_guard.lua"
+# A fenced div with this class becomes `\tableofcontents` (the same filter).
+TOC_CLASS = "tex-toc"
+# The only parent variables a LaTeX build sees: it must never see API keys, which `\directlua`
+# could print into the PDF.
+_TEX_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "TEXMFVAR", "SOURCE_DATE_EPOCH")
 BABEL_LANGUAGES = {
     "cs": "czech",
     "sk": "slovak",
@@ -89,13 +96,14 @@ def markdown_to_latex(
     # names read back from the .aux; the book has no internal cross-references.
     # Implicit figures: an image alone in a paragraph is a figure with its
     # caption (only figures are written that way, see engine.assemble.figures).
-    extensions = "markdown+tex_math_dollars+tex_math_single_backslash+pipe_tables+grid_tables+implicit_figures+link_attributes-auto_identifiers"
-    extensions += "+raw_tex" if raw_tex else "-raw_tex"
+    extensions = "markdown+tex_math_dollars+tex_math_single_backslash+pipe_tables+grid_tables+implicit_figures+link_attributes-auto_identifiers-yaml_metadata_block"
+    extensions += "+raw_tex" if raw_tex else "-raw_tex-raw_attribute"
     args = [
         "pandoc",
         f"--from={extensions}",
         "--to=latex",
         "--standalone",
+        f"--lua-filter={TEX_GUARD_FILTER}",
         f"--template={TEMPLATES_DIR / template}",
         f"--top-level-division={top_level}",
         "--shift-heading-level-by=-1",
@@ -119,13 +127,30 @@ def markdown_to_latex(
         args += ["-M", f"abstract={abstract}"]
     args += list(extra_args or [])
     proc = subprocess.run(
-        args, input=markdown_body, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False
+        args, input=markdown_body, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False,
+        env=pandoc_env(),
     )
     if proc.returncode != 0:
         raise LatexError(f"pandoc failed: {(proc.stderr or proc.stdout).strip()[:1000]}")
     out_tex.parent.mkdir(parents=True, exist_ok=True)
     out_tex.write_text(proc.stdout, encoding="utf-8")
     return out_tex
+
+
+def pandoc_env() -> dict[str, str]:
+    """The environment of a pandoc subprocess: the parent's locale and PATH, none of its secrets
+    (a LuaLaTeX build running next to it must find nothing in its `/proc/<pid>/environ`)."""
+    return {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL") if key in os.environ}
+
+
+def tex_env(work: Path) -> dict[str, str]:
+    """The environment of a LaTeX build in `work`: no secrets, no shell escape, no files
+    written outside `work`. (Reading stays open: luaotfload reads fonts by absolute path; what a
+    document may read is the guard filter's job.)"""
+    env = {key: os.environ[key] for key in _TEX_ENV_KEYS if key in os.environ}
+    env.setdefault("TEXMFVAR", str(work / ".texmf-var"))
+    env.update(HOME=str(work), shell_escape="f", openout_any="p")
+    return env
 
 
 @dataclass
@@ -157,14 +182,13 @@ def compile_pdf(
         shutil.copyfile(tex_path, src)
         for extra in tex_path.parent.glob("*.bib"):
             shutil.copyfile(extra, work / extra.name)
-        env = dict(os.environ)
-        env.setdefault("TEXMFVAR", str(work / ".texmf-var"))
+        env = tex_env(work)
         log_text = ""
 
         def latex_pass() -> None:
             nonlocal log_text
             proc = subprocess.run(
-                [engine, "-interaction=nonstopmode", "-file-line-error", src.name],
+                [engine, "-no-shell-escape", "-interaction=nonstopmode", "-file-line-error", src.name],
                 cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=timeout_s, check=False,
             )

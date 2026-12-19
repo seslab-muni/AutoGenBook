@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Container, Sequence
 
+from engine.assemble.latex import pandoc_env
 from engine.assemble.styles import CitationStyle
 
 if TYPE_CHECKING:
@@ -130,7 +131,7 @@ def render_citations(
             proc = subprocess.run(
                 [pandoc, "-f", "markdown", "-t", "json", "--citeproc", "--csl", str(style.path),
                  "--bibliography", str(bib), "-M", f"lang={csl_locale(language)}"],
-                input=source, capture_output=True, text=True, timeout=timeout, check=False,
+                input=source, capture_output=True, text=True, timeout=timeout, check=False, env=pandoc_env(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CiteprocError(f"pandoc citeproc failed: {exc}") from exc
