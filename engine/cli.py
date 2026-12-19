@@ -106,6 +106,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--presentation-tts-model", default=None, help=f"TTS model (default {DEFAULT_TTS_MODEL})")
     p.add_argument("--presentation-exclude-slides", default="", help="slides to skip for audio, e.g. 2,5,10-12")
     p.add_argument("--disable-general-knowledge-citation", action="store_true")
+    # Issue #185: propose an outline instead of writing the book.
+    p.add_argument("--plan-only", action="store_true", help="book: propose an outline (structure_graph.json, plan.json) and stop")
+    p.add_argument("--plan-node", default=None, help="with --plan-only: propose only this node's sections (its key, e.g. 2-1)")
+    p.add_argument("--plan-hint", default=None, help="with --plan-only: a file with the author's draft or syllabus to build on")
+    p.add_argument("--plan-instruction", default=None, help="with --plan-only: the author's instruction for this proposal")
     return p
 
 

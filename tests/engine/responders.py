@@ -213,6 +213,20 @@ def book_outline(call: Any) -> dict:
     }
 
 
+@register("ChapterPlan")
+def chapter_plan(call: Any) -> dict:
+    prompt = call.prompt
+    total = float(first_match(_TOTAL_PAGES_RE, prompt) or 12)
+    chapters = max(3, min(4, int(first_match(_CHAPTER_HINT_RE, prompt) or 3)))
+    return {
+        "chapters": [
+            {"title": f"Planned chapter {c}", "summary": f"Chapter {c} covers topic {c}.", "n_pages": round(total / chapters, 1)}
+            for c in range(1, chapters + 1)
+        ],
+        "redundancy_notes": [],
+    }
+
+
 @register("BookMetadata")
 def book_metadata(call: Any) -> dict:
     return {
