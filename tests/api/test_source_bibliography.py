@@ -517,7 +517,7 @@ def test_migration_backfills_missing_and_queues_a_job_per_live_source(monkeypatc
 
     reset()
     try:
-        command.upgrade(config, "0027_source_jobs")
+        command.upgrade(config, "0028_run_attempts")
         project, gone_project = uuid.uuid4(), uuid.uuid4()
         files = {name: uuid.uuid4() for name in ("a.pdf", "b.MD", "c.png", "d.pdf", "e.pdf")}
         sources = {name: uuid.uuid4() for name in files}
@@ -548,7 +548,7 @@ def test_migration_backfills_missing_and_queues_a_job_per_live_source(monkeypatc
                     f"VALUES (:id, :pid, :fid, 'pdf', 'ready', now(), {deleted or 'NULL'})"
                 ), {"id": sources[name], "pid": pid, "fid": fid})
 
-        command.upgrade(config, "0028_source_bibliography")
+        command.upgrade(config, "0029_source_bibliography")
         with engine.connect() as conn:
             statuses = set(conn.execute(sa.text("SELECT DISTINCT bib_status FROM project_sources")).scalars())
             jobs = conn.execute(sa.text(
@@ -563,7 +563,7 @@ def test_migration_backfills_missing_and_queues_a_job_per_live_source(monkeypatc
         with pytest.raises(sa.exc.IntegrityError), engine.begin() as conn:
             conn.execute(sa.text("UPDATE project_sources SET bib_status = 'bogus'"))
 
-        command.downgrade(config, "0027_source_jobs")
+        command.downgrade(config, "0028_run_attempts")
         with engine.connect() as conn:
             columns = set(conn.execute(sa.text(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'project_sources'"
