@@ -426,6 +426,7 @@ def assemble_document(
             continue
         if path.suffix.lower() == ".tex":
             doc.legacy_tex = True
+            tex_keys.add(key)
         body = normalize_body(read_section(path), node_title, level, allow_headings=body_headings)
         doc.sections.append((key, body))
         entries.append((key, heading, body))
@@ -451,12 +452,12 @@ def assemble_document(
 
 
 def bibliography_entry(entry: BibliographyEntry) -> str:
-    """One reference-list paragraph; a numbered style's label (`[1]`, `1.`)
-    stays text (`1.` is escaped so Markdown does not read a list item)."""
-    if not entry.label:
-        return entry.markdown
-    label = re.sub(r"^(\d+)([.)])", r"\1\\\2", entry.label)
-    return f"{label} {entry.markdown}"
+    """One reference-list paragraph that Markdown reads as plain text: a
+    leading `1.`/`1)` (a numbered style's label, or a title such as "2.
+    Lecture"), `-`/`+` or `#` is escaped so it does not start a list or a
+    heading."""
+    text = f"{entry.label} {entry.markdown}" if entry.label else entry.markdown
+    return re.sub(r"^(\d+)([.)])|^([-+#])", lambda m: f"{m.group(1)}\\{m.group(2)}" if m.group(1) else f"\\{m.group(3)}", text)
 
 
 def markdown_for_humans(doc: AssembledDocument) -> str:

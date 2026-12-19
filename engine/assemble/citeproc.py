@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Container, Sequence
 
 from engine.assemble.styles import CitationStyle
 
@@ -36,10 +36,14 @@ _LOCALES = {
 # pandoc's citeproc already prints the locale's quotation marks; a `Quoted`
 # element only appears in item fields that carry their own quotes.
 _QUOTES = ("“", "”", "‘", "’")
-LOCATOR_RE = re.compile(r"^[0-9A-Za-z]+(?:\s*[-–,]\s*[0-9A-Za-z]+)*$")
-# Brackets stay bare: `\\[` would read as display math in the LaTeX conversion
-# (tex_math_single_backslash), and `[1, p. 3]` is plain text to every reader.
-_MD_SPECIAL = re.compile(r"([\\`*_<>$])")
+LOCATOR_RE = re.compile(r"^\d+(?:\s*[-–,]\s*\d+)*$")
+# Markdown-special characters of rendered text are escaped. Brackets stay bare
+# (`\\[` would read as display math in the LaTeX conversion, which enables
+# tex_math_single_backslash) except inside a notes style's `^[...]` footnote,
+# where they are written as character references so a `]` in a title cannot
+# close the note.
+_MD_SPECIAL = re.compile(r"([\\`*_<>$~^|]|&(?=#?\w+;))")  # `&` only where it would start an entity
+_BRACKETS = {"[": "&#91;", "]": "&#93;"}
 
 
 class CiteprocError(RuntimeError):
@@ -129,6 +133,7 @@ def render_citations(
         raise CiteprocError(f"pandoc citeproc failed: {proc.stderr.strip()[:500]}")
     result.warnings = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
     writer = _Writer()
+    cluster_writer = _Writer(brackets=style.format == "note")
     rendered: dict[int, Rendered] = {}
     for block in json.loads(proc.stdout).get("blocks", []):
         if block.get("t") != "Div":
@@ -138,7 +143,7 @@ def render_citations(
             result.bibliography = [entry for entry in (_entry(b, original, writer) for b in content) if entry]
         elif ident.startswith("c") and ident[1:].isdigit():
             inlines = [inline for b in content if b.get("t") in ("Para", "Plain") for inline in b["c"]]
-            rendered[int(ident[1:])] = writer.render(inlines)
+            rendered[int(ident[1:])] = cluster_writer.render(inlines)
     result.citations = [rendered.get(i, Rendered("", "")) for i in range(len(clusters))]
     return result
 
@@ -163,6 +168,9 @@ def _entry(block: dict[str, Any], original: dict[str, str], writer: "_Writer") -
 class _Writer:
     """Pandoc JSON inlines -> (Markdown, plain text)."""
 
+    def __init__(self, *, brackets: bool = False) -> None:
+        self.brackets = brackets
+
     def render(self, inlines: list[dict[str, Any]]) -> Rendered:
         md: list[str] = []
         text: list[str] = []
@@ -180,7 +188,10 @@ class _Writer:
         kind = node.get("t")
         c = node.get("c")
         if kind == "Str":
-            return _MD_SPECIAL.sub(r"\\\1", c), c
+            md = _MD_SPECIAL.sub(r"\\\1", c)
+            if self.brackets:
+                md = "".join(_BRACKETS.get(ch, ch) for ch in md)
+            return md, c
         if kind in ("Space", "SoftBreak", "LineBreak"):
             return " ", " "
         if kind in ("Emph", "Strong"):
@@ -201,7 +212,8 @@ class _Writer:
         if kind == "Cite":
             return self._pair(self.render(c[1]))
         if kind == "Code":
-            return f"`{c[1]}`", c[1]
+            fence = "``" if "`" in c[1] else "`"
+            return f"{fence} {c[1]} {fence}" if fence == "``" else f"`{c[1]}`", c[1]
         if kind in ("Span", "Underline", "Strikeout", "Superscript", "Subscript", "SmallCaps", "Note"):
             if kind == "Span":
                 content = c[1]
@@ -257,6 +269,7 @@ def render_document(
     language: str,
     *,
     unresolved_item: Callable[[str], dict[str, Any]] | None = None,
+    raw_tex: Container[str] = (),
     pandoc: str = "pandoc",
 ) -> DocumentCitations:
     """Render the citation markers of `sections` ((key, Markdown) in document
@@ -265,7 +278,9 @@ def render_document(
     Markers of one source in one cluster merge into one citation with the
     pages joined; a marker nobody can resolve is cited through
     `unresolved_item(key)` (default: an item titled with the key) so it stays
-    visible in the text and is reported in `unresolved`."""
+    visible in the text and is reported in `unresolved`. Sections whose keys
+    are in `raw_tex` are LaTeX (legacy `.tex` section files): they get the
+    plain-text rendering, TeX-escaped."""
     from engine.assemble.citations import find_citations, merge_adjacent
 
     out = DocumentCitations()
@@ -302,13 +317,24 @@ def render_document(
     note = style.format == "note"
     for s_index, start, end, c_index in reversed(placed):
         text = texts[s_index]
-        rendered = result.citations[c_index].markdown
-        if note:  # a notes style cites in a footnote attached to the preceding word
+        key = sections[s_index][0]
+        rendered = _tex_escape(result.citations[c_index].text) if key in raw_tex else result.citations[c_index].markdown
+        if note and key in raw_tex:
+            texts[s_index] = text[:start].rstrip(" ") + f"\\footnote{{{rendered}}}" + text[end:]
+        elif note:  # a notes style cites in a footnote attached to the preceding word
             texts[s_index] = _before_footnote(text[:start]) + f"^[{rendered}]" + text[end:]
         else:
             texts[s_index] = text[:start] + rendered + text[end:]
     out.sections = [(key, texts[i]) for i, (key, _text) in enumerate(sections)]
     return out
+
+
+_TEX_SPECIAL = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "&": r"\&", "%": r"\%", "$": r"\$",
+                "#": r"\#", "_": r"\_", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+
+
+def _tex_escape(text: str) -> str:
+    return "".join(_TEX_SPECIAL.get(ch, ch) for ch in text)
 
 
 def _before_footnote(text: str) -> str:

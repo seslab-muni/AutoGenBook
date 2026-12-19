@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from engine.agents.base import Agent
 from engine.agents.models import PaperAbstract, PaperOutline, RelatedWorkPlan, SectionDraft, SectionReview
-from engine.assemble.citations import Reference, document_group
+from engine.assemble.citations import Reference, document_group, resolve_numeric
 from engine.assemble.styles import get_style
 from engine.assemble.markdown import strip_writing_instructions
 from engine.errors import EngineError
@@ -351,6 +352,7 @@ class PaperRun(BookRun):
             template="paper.latex", top_level="section", documentclass="article", group=document_group,
             front_matter=front, tex_front_matter=keywords_only, abstract=abstract or None, toc=False,
             check_numeric_claims=True, citation_style=get_style(self.cfg.citation_style or "ieee", self.language),
+            md_resolve=partial(resolve_numeric, language=self.language),
         )
 
 

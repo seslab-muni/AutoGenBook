@@ -177,7 +177,7 @@ async def assemble_outputs(
             doc.sections, index=index, out_dir=cfg.out_dir, mode=cfg.audit_mode, missing=doc.missing,
             check_numeric_claims=style.check_numeric_claims, figures=run_figures,
         )
-        if doc.citations is not None:
+        if items.without_record:
             severity = "error" if cfg.audit_mode == "strict" else "warning"
             report.findings += [
                 Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
@@ -206,8 +206,6 @@ async def assemble_outputs(
     t0 = time.perf_counter()
     tex_dir = cfg.out_dir if cfg.tex_output else Path(tempfile.mkdtemp(prefix="engine_tex_"))
     tex_path = tex_dir / f"{stem}.tex"
-    if not cfg.tex_output and (cfg.out_dir / "refs.bib").exists():
-        (tex_dir / "refs.bib").write_bytes((cfg.out_dir / "refs.bib").read_bytes())
     try:
         await asyncio.to_thread(
             markdown_to_latex,

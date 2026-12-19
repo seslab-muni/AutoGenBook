@@ -16,6 +16,7 @@ from typing import Any, Mapping
 
 from engine.assemble.citations import CitationIndex, Reference, locator_of
 from engine.assemble.citeproc import CiteItem
+from engine.bibliography.csl import normalize_item
 
 
 def fallback_item(source_id: str, file_name: str) -> dict[str, Any]:
@@ -50,6 +51,7 @@ class SourceItems:
         self.records = records
         self.accessed = accessed
         self.without_record: dict[str, str] = {}  # source_id -> file name
+        self.invalid: dict[str, str] = {}  # source_id -> file name, for a record that is not CSL
 
     @classmethod
     def from_kb_sources(
@@ -78,6 +80,9 @@ class SourceItems:
         cite = CiteItem(source_id, str(loc[1]) if loc else "")
         record = self.records.get(source_id)
         if record is not None:
-            return cite, {**record, "id": source_id}
+            try:  # records from kb_sources.json / bib_records.json are files, not validated input
+                return cite, normalize_item(record, id=source_id)
+            except (TypeError, ValueError, AttributeError):
+                self.invalid.setdefault(source_id, ref.file_name)
         self.without_record.setdefault(source_id, ref.file_name)
         return cite, fallback_item(source_id, ref.file_name)
