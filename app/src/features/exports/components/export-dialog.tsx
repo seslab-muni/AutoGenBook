@@ -31,6 +31,7 @@ import { findArtifact } from '@/features/exports/lib/artifacts';
 import { fileContentUrl } from '@/features/exports/lib/file-url';
 import { useFileText } from '@/features/exports/hooks/use-file-text';
 import { LazyMarkdownView } from '@/features/editor/components/markdown-view-lazy';
+import { withFigureThumbnails } from '@/features/editor/lib/figures';
 import { useRunStream } from '@/features/runs/hooks/use-run-stream';
 import { RUN_KIND_LABELS } from '@/features/runs/lib/run-format';
 import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
@@ -333,7 +334,11 @@ export function ExportDialog({ project }: ExportDialogProps) {
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MarkdownCard artifact={markdownArtifact} bundle={markdownBundle} />
+          <MarkdownCard
+            artifact={markdownArtifact}
+            bundle={markdownBundle}
+            projectId={project.id}
+          />
           <BibCard artifact={bibArtifact} />
           <BuildableFormatCard
             format="latex"
@@ -407,9 +412,11 @@ function FormatCardShell({
 function MarkdownCard({
   artifact,
   bundle,
+  projectId,
 }: {
   artifact: RunArtifact | undefined;
   bundle: RunArtifact | undefined;
+  projectId: string;
 }) {
   const previewQuery = useFileText(artifact?.fileId, {
     maxBytes: MARKDOWN_PREVIEW_BYTES,
@@ -437,7 +444,7 @@ function MarkdownCard({
         {previewQuery.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : (
-          <LazyMarkdownView markdown={previewQuery.data ?? ''} />
+          <LazyMarkdownView markdown={withFigureThumbnails(previewQuery.data ?? '', projectId)} />
         )}
       </div>
     </FormatCardShell>
