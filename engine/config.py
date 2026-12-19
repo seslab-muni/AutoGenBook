@@ -243,7 +243,8 @@ class BibSettings:
 def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None) -> BibSettings:
     """`AUTOGENBOOK_BIB_LOOKUP` (default on), `AUTOGENBOOK_BIB_CONTACT` (default
     empty), `AUTOGENBOOK_BIB_CACHE_DIR` (default `~/.cache/autogenbook/bibliography`
-    when HOME is set), `AUTOGENBOOK_BIB_OPENALEX` (default on),
+    when HOME is set), `AUTOGENBOOK_BIB_OPENALEX` (default on, effective only with
+    `AUTOGENBOOK_OPENALEX_API_KEY`),
     `AUTOGENBOOK_OPENALEX_API_KEY` (default none), `AUTOGENBOOK_BIB_TIMEOUT_S`
     (default 120, minimum 5). `lookup=False` (the
     `--no-bib-lookup` flag) wins."""
@@ -260,7 +261,10 @@ def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None)
     enabled = _env_bool(env, "AUTOGENBOOK_BIB_LOOKUP", True)
     return BibSettings(
         lookup=enabled if lookup is None else (enabled and lookup), contact=contact, cache_dir=cache_dir,
-        openalex=_env_bool(env, "AUTOGENBOOK_BIB_OPENALEX", True),
+        # Keyless OpenAlex shares a small daily budget per IP address: once a server spends it, every
+        # search answers 429 and unresolvable sources (slides, own notes) would fail instead of
+        # ending `missing`. It runs only with a (free) key.
+        openalex=_env_bool(env, "AUTOGENBOOK_BIB_OPENALEX", True) and bool(_env_str(env, "AUTOGENBOOK_OPENALEX_API_KEY")),
         openalex_api_key=_env_str(env, "AUTOGENBOOK_OPENALEX_API_KEY") or None,
         timeout_s=max(5.0, _env_float(env, "AUTOGENBOOK_BIB_TIMEOUT_S", 120.0)),
     )
