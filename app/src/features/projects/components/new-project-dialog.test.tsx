@@ -10,33 +10,29 @@ afterEach(() => {
 });
 
 describe('NewProjectDialog', () => {
-  it(
-    'is reachable from the app header and creates a project',
-    async () => {
-      const user = userEvent.setup();
-      renderRouterApp('/p/book-consensus-quantum-2026');
+  it('is reachable from the app header and creates a project', async () => {
+    const user = userEvent.setup();
+    renderRouterApp('/p/book-consensus-quantum-2026');
 
-      await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
-      await user.click(screen.getByRole('button', { name: /new project/i }));
+    await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
+    await user.click(screen.getByRole('button', { name: /new project/i }));
 
-      const dialog = await screen.findByRole('dialog', { name: /new project/i });
-      const createButton = screen.getByRole('button', { name: /create project/i });
-      expect(createButton).toBeDisabled();
+    const dialog = await screen.findByRole('dialog', { name: /new project/i });
+    const createButton = screen.getByRole('button', { name: /create project/i });
+    expect(createButton).toBeDisabled();
 
-      // Title and topic are all a project needs (issue #185).
-      await user.type(screen.getByLabelText(/^title$/i), 'Applied Category Theory');
-      expect(createButton).toBeDisabled();
-      await user.type(screen.getByLabelText(/^topic$/i), 'Monoidal categories and string diagrams');
+    // Title and topic are all a project needs (issue #185).
+    await user.type(screen.getByLabelText(/^title$/i), 'Applied Category Theory');
+    expect(createButton).toBeDisabled();
+    await user.type(screen.getByLabelText(/^topic$/i), 'Monoidal categories and string diagrams');
 
-      expect(createButton).toBeEnabled();
-      await user.click(createButton);
+    expect(createButton).toBeEnabled();
+    await user.click(createButton);
 
-      // A new project opens on the outline composer.
-      expect(
-        await screen.findByRole('textbox', { name: 'Outline' }, { timeout: 8000 }),
-      ).toBeInTheDocument();
-      expect(dialog).not.toBeInTheDocument();
-    }, // suite's parallel jsdom load that can occasionally edge past the 5s default. // outline pane (issue #19) now renders the fixture's whole 9-node tree — under the full // Longer timeout: this mounts /p/book-consensus-quantum-2026's full studio shell, whose
-    10000,
-  );
+    // A new project opens on the outline composer.
+    expect(
+      await screen.findByRole('textbox', { name: 'Outline' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+    expect(dialog).not.toBeInTheDocument();
+  }, 10000); // suite's parallel jsdom load that can occasionally edge past the 5s default. // outline pane (issue #19) now renders the fixture's whole 9-node tree — under the full // Longer timeout: this mounts /p/book-consensus-quantum-2026's full studio shell, whose
 });

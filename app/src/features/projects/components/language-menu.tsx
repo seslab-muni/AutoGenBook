@@ -33,7 +33,7 @@ export function LanguageMenu({
         <Button
           variant="ghost"
           size="xs"
-          aria-label={name ? `Language: ${name}` : 'Language'}
+          aria-label={language && name ? `${language} ${name}` : 'Language'}
           title={name ?? undefined}
           className="h-5 gap-1 px-1.5 font-mono text-[11px] uppercase"
         >

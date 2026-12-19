@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowRightLeft,
   Check,
@@ -21,7 +22,7 @@ import {
   type DraftChoices,
   type DraftRow,
 } from '@/features/outline/draft';
-import { useOutlineImport } from '@/features/outline/hooks/use-outline-import';
+import { reparseDraft } from '@/features/outline/hooks/use-outline-import';
 import type { OutlineEditor } from '@/features/outline/hooks/use-outline-editor';
 import { cn } from '@/lib/utils';
 import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
@@ -83,6 +84,7 @@ function DraftItem({
             title="Pages"
           >
             {row.targetPages}
+            <span className="sr-only"> pages</span>
           </span>
         ) : null}
         {row.state !== 'matched' ? (
@@ -90,8 +92,8 @@ function DraftItem({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={kept ? `Leave out ${row.title}` : `Keep ${row.title}`}
-                aria-pressed={!kept}
+                aria-label={`Keep ${row.title}`}
+                aria-pressed={kept}
                 className="rounded p-0.5 text-muted-foreground opacity-60 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
                 onClick={() => onToggle(row.key, !kept)}
               >
@@ -154,19 +156,22 @@ export function OutlineDraftTree({
   const draft = useProjectDraft(projectId);
   const patch = useOutlineDraftStore((state) => state.patch);
   const reset = useOutlineDraftStore((state) => state.reset);
-  const { refresh } = useOutlineImport(projectId);
+  const [applying, setApplying] = useState(false);
   const rows = draft.rows ?? [];
   const counts = draftCounts(rows);
   const merge = draft.merge ?? removesContent(rows, flat);
   const going = countRemoved(rows, draft.choices, merge);
 
   async function apply() {
+    if (applying) return;
+    setApplying(true);
     const outcome = await editor.applyDraft(draftBody(rows, draft.choices, merge), draft.etag);
+    setApplying(false);
     if (outcome === 'applied') {
       reset(projectId);
       onApplied();
     } else if (outcome === 'stale') {
-      refresh();
+      reparseDraft(projectId);
     }
   }
 
@@ -180,7 +185,7 @@ export function OutlineDraftTree({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={merge ? 'Merge: removed sections stay' : 'Replace: removed sections go'}
+                aria-label="Keep removed sections"
                 aria-pressed={merge}
                 onClick={() => patch(projectId, { merge: !merge, choices: {} })}
               >
@@ -215,9 +220,9 @@ export function OutlineDraftTree({
             <Button
               type="button"
               size="sm"
-              aria-label="Apply"
+              aria-label={`Apply: ${counts.added} new, ${counts.changed} changed, ${going} removed`}
               onClick={() => void apply()}
-              disabled={disabled || draft.pending}
+              disabled={disabled || draft.pending || applying}
             >
               <Check className="size-3.5" />
               <span aria-hidden="true" className="font-mono text-[11px] tabular-nums">

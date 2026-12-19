@@ -70,7 +70,7 @@ test.describe('accessibility', () => {
       page.getByRole('list', { name: 'Draft outline' }).getByText('Keyboard'),
     ).toBeVisible();
     await expectNoSeriousViolations(page, 'studio with an outline draft');
-    await page.getByRole('button', { name: 'Apply' }).click();
+    await page.getByRole('button', { name: /^Apply/ }).click();
     await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
 
     // A selected section, so axe also sees the editor header, the margin and its empty state (the

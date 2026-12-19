@@ -30,26 +30,32 @@ export function included(row: DraftRow, choices: DraftChoices, merge: boolean): 
   return choices[row.key] ?? (row.state === 'removed' ? merge : true);
 }
 
-/** The `PUT /outline` body that applies the draft: matched and kept nodes by id, the rest new. */
+/**
+ * The `PUT /outline` body that applies the draft: matched and kept nodes by id, the rest new. A
+ * row left out takes only itself away: what is kept below it (an existing section moved under a
+ * new chapter, a removed section the user keeps) moves up into its place, never out of the outline.
+ */
 export function draftBody(
   rows: readonly DraftRow[],
   choices: DraftChoices,
   merge: boolean,
 ): OutlineTreeReplace {
-  return rows
-    .filter((row) => included(row, choices, merge))
-    .map((row) => {
-      const children = draftBody(row.children, choices, merge);
-      if (row.state === 'removed')
-        return { ...(row.id ? { id: row.id } : {}), title: row.title, children };
-      return {
+  return rows.flatMap((row): OutlineTreeReplace => {
+    const children = draftBody(row.children, choices, merge);
+    if (!included(row, choices, merge)) return children;
+    if (row.state === 'removed') {
+      return [{ ...(row.id ? { id: row.id } : {}), title: row.title, children }];
+    }
+    return [
+      {
         ...(row.id ? { id: row.id } : {}),
         title: row.title,
         ...(row.summary ? { summary: row.summary } : {}),
         ...(row.targetPages != null ? { targetPages: row.targetPages } : {}),
         children,
-      };
-    });
+      },
+    ];
+  });
 }
 
 export interface DraftCounts {

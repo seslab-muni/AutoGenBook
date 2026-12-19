@@ -42,3 +42,27 @@ async def test_language_is_editable_and_reaches_the_spec(authed_client: AsyncCli
     structure = await authed_client.get(f"/api/v1/projects/{project['id']}/spec", params={"format": "json"})
     assert structure.json()["language"] == "de"
     assert (await authed_client.patch(f"/api/v1/projects/{project['id']}", json={"language": "xx"})).status_code == 422
+
+
+async def test_a_deleted_projects_language_is_not_a_default(authed_client: AsyncClient) -> None:
+    old = await _create(authed_client, title="Kniha", topic="Cokoli", language="de")
+    assert (await authed_client.delete(f"/api/v1/projects/{old['id']}")).status_code == 204
+    project = await _create(authed_client, title="Service science", topic="An introduction to service systems for students")
+    assert project["language"] == "en"
+
+
+async def test_a_project_without_a_language_renders_the_spec_as_before(
+    authed_client: AsyncClient, session_factory
+) -> None:
+    from sqlalchemy import update
+
+    from api.infrastructure.db.models import ProjectRecord
+
+    project = await _create(authed_client, title="Legacy", topic="A project from before languages")
+    async with session_factory() as session:
+        await session.execute(update(ProjectRecord).where(ProjectRecord.title == "Legacy").values(language=None))
+        await session.commit()
+    spec = await authed_client.get(f"/api/v1/projects/{project['id']}/spec")
+    assert "Language:" not in spec.text
+    structure = await authed_client.get(f"/api/v1/projects/{project['id']}/spec", params={"format": "json"})
+    assert "language" not in structure.json()

@@ -63,13 +63,23 @@ export function OutlineComposer({ projectId, hasOutline }: OutlineComposerProps)
     >
       <div className="flex w-full max-w-2xl flex-1 flex-col gap-3">
         <div className="flex items-center justify-end gap-1">
-          {draft.pending ? (
-            <Loader2 aria-label="Reading" className="size-4 animate-spin text-muted-foreground" />
-          ) : null}
+          <span role="status" className="flex items-center">
+            {draft.pending ? (
+              <>
+                <Loader2 aria-hidden="true" className="size-4 animate-spin text-muted-foreground" />
+                <span className="sr-only">Reading</span>
+              </>
+            ) : null}
+          </span>
           {draft.warnings.map((warning) => (
             <Tooltip key={warning}>
               <TooltipTrigger asChild>
-                <span role="img" aria-label={WARNINGS[warning]} className="text-warning-foreground">
+                <span
+                  role="img"
+                  tabIndex={0}
+                  aria-label={WARNINGS[warning]}
+                  className="rounded text-warning-foreground outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50"
+                >
                   {warning === 'depth_clamped' ? (
                     <Layers className="size-4" />
                   ) : (

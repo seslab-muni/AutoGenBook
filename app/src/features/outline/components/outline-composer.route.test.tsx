@@ -29,13 +29,13 @@ describe('outline composer (issue #185)', () => {
     const projectId = await createProject();
     renderRouterApp(`/p/${projectId}`);
     const composer = await screen.findByRole('textbox', { name: 'Outline' }, LONG);
-    expect(await screen.findByRole('button', { name: /^Language: / }, LONG)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^[a-z]{2} / }, LONG)).toBeInTheDocument();
 
     fireEvent.change(composer, { target: { value: '1. Foundations\n  1.1 Services\n2. Value' } });
     const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
     expect(within(draft).getByText('Services')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
     await waitFor(() => expect(nodes(projectId)).toHaveLength(3), LONG);
     const services = nodes(projectId).find((node) => node.title === 'Services');
     expect(nodes(projectId).find((node) => node.id === services?.parentId)?.title).toBe(
@@ -55,7 +55,7 @@ describe('outline composer (issue #185)', () => {
     const composer = await screen.findByRole('textbox', { name: 'Outline' }, LONG);
     fireEvent.change(composer, { target: { value: '- Keep\n- Old' } });
     await screen.findByRole('list', { name: 'Draft outline' }, LONG);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
     await waitFor(() => expect(nodes(projectId)).toHaveLength(2), LONG);
     const old = nodes(projectId).find((node) => node.title === 'Old');
     if (old) db.outlineNodes.set(old.id, { ...old, contentMarkdown: 'Written text.' });
@@ -70,9 +70,12 @@ describe('outline composer (issue #185)', () => {
       'removed',
     );
     // A removed section holds text: merging (it stays) is the default.
-    expect(screen.getByRole('button', { name: /^Merge/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Keep removed sections' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
     await waitFor(
       () =>
         expect(

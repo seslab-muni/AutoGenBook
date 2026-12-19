@@ -18,6 +18,10 @@ export interface ProjectDraft {
   merge: boolean | null;
   pending: boolean;
   error: string | null;
+  /** Bumped by every new input and by a reset: a parse answers only if it is still current. */
+  ticket: number;
+  /** What the draft was parsed from: parsed again when Apply finds the outline changed. */
+  input: { text: string } | { fileId: string } | null;
 }
 
 export const EMPTY_DRAFT: ProjectDraft = {
@@ -30,6 +34,8 @@ export const EMPTY_DRAFT: ProjectDraft = {
   merge: null,
   pending: false,
   error: null,
+  ticket: 0,
+  input: null,
 };
 
 interface OutlineDraftState {
@@ -42,10 +48,18 @@ export const useOutlineDraftStore = create<OutlineDraftState>()((set) => ({
   drafts: {},
   patch: (projectId, patch) =>
     set((state) => ({
-      drafts: { ...state.drafts, [projectId]: { ...(state.drafts[projectId] ?? EMPTY_DRAFT), ...patch } },
+      drafts: {
+        ...state.drafts,
+        [projectId]: { ...(state.drafts[projectId] ?? EMPTY_DRAFT), ...patch },
+      },
     })),
   reset: (projectId) =>
-    set((state) => ({ drafts: { ...state.drafts, [projectId]: EMPTY_DRAFT } })),
+    set((state) => ({
+      drafts: {
+        ...state.drafts,
+        [projectId]: { ...EMPTY_DRAFT, ticket: (state.drafts[projectId]?.ticket ?? 0) + 1 },
+      },
+    })),
 }));
 
 export function useProjectDraft(projectId: string): ProjectDraft {

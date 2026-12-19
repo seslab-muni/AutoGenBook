@@ -49,9 +49,13 @@ function splitAuthors(raw: string): string[] {
     .filter(Boolean);
 }
 
-/** `title` and `topic` non-empty — the fields the API requires. */
+/** `title` and `topic` non-empty and at least one author (creation fills one in; Settings keeps it). */
 export function isProjectFormValid(values: ProjectFormValues): boolean {
-  return values.title.trim() !== '' && values.topic.trim() !== '';
+  return (
+    values.title.trim() !== '' &&
+    values.topic.trim() !== '' &&
+    splitAuthors(values.authors).length > 0
+  );
 }
 
 function sharedFields(values: ProjectFormValues) {
