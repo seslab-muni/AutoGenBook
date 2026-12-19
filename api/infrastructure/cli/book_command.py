@@ -115,6 +115,10 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "HTTP_PROXY",
     "NO_PROXY",
     "SSL_CERT_FILE",
+    # Native thread-pool sizes (OpenMP, OpenBLAS) a deployment sets for its CPU quota; when
+    # none is set the engine uses one thread (`engine/process.py:limit_native_threads`).
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
     "PATH",
     "HOME",
     "LANG",
