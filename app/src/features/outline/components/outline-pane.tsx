@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronsDownUp,
   ChevronsUpDown,
@@ -25,6 +25,7 @@ import {
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { projectKeys } from '@/api/queries/keys';
 import { outline, useUnlockAllOutlineMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -184,6 +185,7 @@ export function OutlinePane({
   const collapseAllAction = useOutlineStore((state) => state.collapseAll);
 
   const draft = useProjectDraft(projectId);
+  const queryClient = useQueryClient();
   const patchDraft = useOutlineDraftStore((state) => state.patch);
   const [unlockAllOpen, setUnlockAllOpen] = useState(false);
   const [filterInput, setFilterInput] = useState('');
@@ -615,7 +617,11 @@ export function OutlinePane({
           <ToolbarIcon
             label="Import"
             tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Import'}
-            onClick={() => patchDraft(projectId, { open: true })}
+            onClick={() => {
+              patchDraft(projectId, { open: true });
+              // The draft is diffed against the outline as it is now: refresh what this tab shows.
+              void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+            }}
             disabled={structuralEditsDisabled}
           >
             <FileInput className="size-3.5" />
