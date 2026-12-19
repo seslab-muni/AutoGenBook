@@ -74,7 +74,9 @@ export function ExportDialog({ project }: ExportDialogProps) {
     enabled: open,
   });
   const succeededRuns = useMemo(
-    () => (runsPage?.items ?? []).filter((run) => run.status === 'succeeded'),
+    // An outline proposal (`plan` run, issue #185) writes no book: nothing to export from it.
+    () =>
+      (runsPage?.items ?? []).filter((run) => run.status === 'succeeded' && run.kind !== 'plan'),
     [runsPage],
   );
 

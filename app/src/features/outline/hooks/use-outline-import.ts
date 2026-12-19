@@ -3,6 +3,11 @@ import { useCallback, useEffect, useRef } from 'react';
 import { ApiError, apiClient, unwrap } from '@/api/client';
 import { uploadFile } from '@/api/upload';
 import { keyDraft } from '@/features/outline/draft';
+import {
+  abandonProposal,
+  proposalActive,
+  readProposal,
+} from '@/features/outline/hooks/use-outline-proposal';
 import { useOutlineDraftStore } from '@/stores/outline-draft-store';
 
 const PARSE_DEBOUNCE_MS = 350;
@@ -56,10 +61,12 @@ async function parse(projectId: string, input: ParseInput, ticket: number): Prom
   }
 }
 
-/** Parse the draft's input again (Apply found that the outline changed since). */
+/** Diff the draft again (Apply found that the outline changed since): parse its input again, or
+ * read its proposal again. */
 export function reparseDraft(projectId: string): void {
-  const input = useOutlineDraftStore.getState().drafts[projectId]?.input;
-  if (input) void parse(projectId, input, nextTicket(projectId));
+  const draft = useOutlineDraftStore.getState().drafts[projectId];
+  if (draft?.input) void parse(projectId, draft.input, nextTicket(projectId));
+  else if (draft?.proposal) void readProposal(projectId, { force: true });
 }
 
 /**
@@ -83,6 +90,8 @@ export function useOutlineImport(projectId: string) {
   const setText = useCallback(
     (text: string) => {
       patch(projectId, { text });
+      // Typing takes the draft back from a proposal still being made.
+      if (proposalActive(projectId)) abandonProposal(projectId);
       if (timer.current) clearTimeout(timer.current);
       const ticket = nextTicket(projectId);
       if (!text.trim()) {

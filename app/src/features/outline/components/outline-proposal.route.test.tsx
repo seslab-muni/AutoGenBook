@@ -64,4 +64,25 @@ describe('outline proposals (issue #185)', () => {
       expect(nodes(projectId).filter((node) => node.parentId === inference?.id)).toHaveLength(2);
     }, LONG);
   }, 30000);
+
+  it('Stop keeps what the author typed and offers nothing to apply', async () => {
+    const projectId = await createProject();
+    renderRouterApp(`/p/${projectId}`);
+    const composer = await screen.findByRole('textbox', { name: 'Outline' }, LONG);
+    fireEvent.change(composer, { target: { value: 'Week 1: Basics' } });
+    await screen.findByRole('list', { name: 'Draft outline' }, LONG);
+    fireEvent.click(screen.getByRole('button', { name: 'Propose an outline' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the proposal' }, LONG));
+    await waitFor(
+      () =>
+        expect([...db.runs.values()].find((run) => run.kind === 'plan')?.status).toBe('cancelled'),
+      LONG,
+    );
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Stop the proposal' })).toBeNull(),
+      LONG,
+    );
+    expect(screen.getByRole('textbox', { name: 'Outline' })).toHaveValue('Week 1: Basics');
+    expect(nodes(projectId)).toHaveLength(0);
+  }, 30000);
 });

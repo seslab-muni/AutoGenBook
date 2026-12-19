@@ -223,7 +223,7 @@ export function OutlineDraftTree({
               type="button"
               size="sm"
               onClick={() => void apply()}
-              disabled={disabled || draft.pending || applying}
+              disabled={disabled || draft.pending || applying || counts.total === 0}
             >
               <Check aria-hidden="true" className="size-3.5" />
               {/* The name is "Apply" plus the counts it shows (label in name, WCAG 2.5.3). */}
@@ -239,6 +239,20 @@ export function OutlineDraftTree({
           <TooltipContent>Apply</TooltipContent>
         </Tooltip>
       </div>
+      <p role="status" className="sr-only">
+        {draft.proposal
+          ? draft.pending
+            ? 'Proposing'
+            : draft.proposal.status === 'succeeded'
+              ? 'Proposal ready'
+              : ''
+          : ''}
+      </p>
+      {draft.error ? (
+        <p role="alert" className="border-b px-3 py-1.5 text-xs text-destructive">
+          {draft.error}
+        </p>
+      ) : null}
       <ul
         aria-label="Draft outline"
         aria-busy={draft.pending || undefined}
