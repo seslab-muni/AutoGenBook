@@ -188,3 +188,23 @@ def test_urllib_catalog_keeps_every_model_without_model_info(monkeypatch: pytest
     models = UrllibModelCatalog(settings=None)._fetch_sync("https://gw.example/v1", None)  # type: ignore[arg-type]
 
     assert [m.id for m in models] == [e["id"] for e in _MODELS["data"]]
+
+
+def test_urllib_catalog_keeps_the_last_hidden_set_when_model_info_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A timeout/5xx/bad JSON from `/model/info` must not let embedding ids back into a list
+    # that `CachingModelCatalog` then keeps for its whole TTL.
+    info = {"data": [{"model_name": "qwen3-embedding-4b", "model_info": {"mode": "embedding"}}]}
+    catalog = UrllibModelCatalog(settings=None)  # type: ignore[arg-type]
+    monkeypatch.setattr(model_catalog.urllib.request, "urlopen", _fake_urlopen({"/v1/models": _MODELS, "/v1/model/info": info}))
+    catalog._fetch_sync("https://gw.example/v1", "key")
+
+    def flaky(request, timeout=None):  # noqa: ARG001
+        if request.full_url.endswith("/model/info"):
+            raise TimeoutError("timed out")
+        return io.BytesIO(json.dumps(_MODELS).encode())
+
+    monkeypatch.setattr(model_catalog.urllib.request, "urlopen", flaky)
+
+    models = catalog._fetch_sync("https://gw.example/v1", "key")
+
+    assert "qwen3-embedding-4b" not in [m.id for m in models] and "glm-5.3" in [m.id for m in models]

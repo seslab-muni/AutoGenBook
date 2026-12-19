@@ -283,9 +283,9 @@ def build_command(
         env["AUTOGENBOOK_BOOK_AUTHOR"] = author.strip()
 
     if llm_api_key:
-        # Deliberately NOT touched here: AUTOGENBOOK_EMBED_API_KEY / AUTOGENBOOK_RERANK_API_KEY.
-        # A configured dedicated retrieval key stays in force; when none is set the engine
-        # falls back to the main key, i.e. the user key injected below.
+        # Deliberately NOT touched here: AUTOGENBOOK_EMBED_API_KEY / AUTOGENBOOK_RERANK_API_KEY /
+        # AUTOGENBOOK_VISION_API_KEY. A configured dedicated key stays in force; when none is set
+        # the engine falls back to the main key, i.e. the user key injected below.
         # Both names, because both CLI generations read them (`openrouter_llm.py` and
         # `engine/config.py`, `OPENROUTER_API_KEY` taking precedence) - setting only one
         # would let the deployment key in the other win. `OPENAI_API_KEY` is dropped so a

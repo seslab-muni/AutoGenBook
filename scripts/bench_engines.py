@@ -111,6 +111,7 @@ class RunRecord:
     usage: dict[str, Any] = field(default_factory=dict)
     quality: dict[str, Any] = field(default_factory=dict)
     fake_llm_requests: int | None = None
+    model: str | None = None  # the writer's model id, so a judge never grades its own text
 
 
 # ------------------------------------------------------------------ running
@@ -208,6 +209,7 @@ def run_one(
         exit_code=exit_code,
         wall_s=round(wall, 2),
         concurrency=concurrency,
+        model=options.llm_model,
         stage_counts=stage_counts,
         usage=collect_usage(out_dir),
         quality=quality_metrics(out_dir),
@@ -222,6 +224,8 @@ def reuse_run(work_dir: Path) -> RunRecord | None:
     if not path.exists():
         return None
     record = RunRecord(**json.loads(path.read_text(encoding="utf-8")))
+    if record.exit_code != 0:  # a failed run is run again, not silently left out of judging
+        return None
     record.usage = collect_usage(work_dir / "out")
     record.quality = quality_metrics(work_dir / "out")
     return record
@@ -619,7 +623,7 @@ def _judge_client() -> Any:
 
 
 def _ask_json(client: Any, model: str, prompt: str) -> dict[str, Any]:
-    """One judge call; a transient failure or unparsable reply is retried twice, then `{}`."""
+    """One judge call; a failure or a reply without a JSON object is retried twice, then `{}`."""
     for attempt in range(3):
         try:
             resp = client.chat.completions.create(
@@ -633,9 +637,11 @@ def _ask_json(client: Any, model: str, prompt: str) -> dict[str, Any]:
         text = resp.choices[0].message.content or ""
         match = re.search(r"\{.*\}", text, re.DOTALL)
         try:
-            return json.loads(match.group(0)) if match else {}
+            verdict = json.loads(match.group(0)) if match else None
         except ValueError:
-            continue
+            verdict = None
+        if isinstance(verdict, dict):
+            return verdict
     return {}
 
 
@@ -649,7 +655,7 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
     pairs = _pair_sections(_section_samples(old), _section_samples(new))
     random.Random(seed).shuffle(pairs)
     pairs = pairs[:samples]
-    wins = ties = losses = 0
+    wins = ties = losses = failed = 0
     criteria: dict[str, dict[str, int]] = {}
     for old_s, new_s in pairs:
         for order in ("new_first", "old_first"):
@@ -660,6 +666,9 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
                 a=a["text"][:12000], b=b["text"][:12000], schema=json.dumps(JUDGE_SCHEMA),
             )
             verdict = _ask_json(client, model, prompt)
+            if not verdict:  # no answer is not a tie: counted apart, out of the win rate
+                failed += 1
+                continue
 
             def who(value: Any) -> str:
                 if value == "tie" or value not in {"A", "B"}:
@@ -684,6 +693,7 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
         "new_wins": wins,
         "old_wins": losses,
         "ties": ties,
+        "failed": failed,
         "new_win_rate": round(rate, 3) if rate is not None else None,
         "new_win_rate_ci95": wilson(rate, n) if rate is not None else None,
         "criteria": criteria,
@@ -706,8 +716,11 @@ def language_audit(run: RunRecord, *, samples: int, model: str, language: str, s
         if not audit:
             continue
         words += len(_WORD_RE.findall(text))
-        for err in audit.get("errors") or []:
-            kind = str((err or {}).get("type") or "other")
+        errs = audit.get("errors")
+        for err in errs if isinstance(errs, list) else []:
+            if not isinstance(err, dict):
+                continue
+            kind = str(err.get("type") or "other")
             errors[kind] = errors.get(kind, 0) + 1
             if len(examples) < 6:
                 examples.append(f"{kind}: {str(err.get('quote'))[:80]} -> {str(err.get('fix'))[:80]}")
@@ -766,7 +779,7 @@ def render_report(runs: list[RunRecord], judgements: list[dict[str, Any]], notes
             "",
             f"## Blind pairwise judge: {new} vs {old} ({j['judge_model']}, both orders)",
             "",
-            f"- pairs: {j['pairs']}, judgements: {j['judgements']}",
+            f"- pairs: {j['pairs']}, judgements: {j['judgements']}, without an answer: {j.get('failed', 0)}",
             f"- {new} wins {j['new_wins']}, {old} wins {j['old_wins']}, ties {j['ties']}",
             f"- {new} win rate: {j['new_win_rate']} (95 % CI {j['new_win_rate_ci95']})",
             "",
@@ -890,7 +903,9 @@ def main(argv: list[str] | None = None) -> int:
                 runs.append(record)
         judgements: list[dict[str, Any]] = []
         judges = resolve_judge_model(args.judge_model, os.environ)
-        model_of = lambda r: r.label.split("@")[0]  # noqa: E731
+        def model_of(run: RunRecord) -> str:
+            return run.model or run.label.split("@")[0]
+
         if args.judge:
             finished = [r for r in runs if r.exit_code == 0]
             if args.models:

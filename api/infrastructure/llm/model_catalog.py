@@ -31,10 +31,11 @@ _DEFAULT_TIMEOUT_S = 10.0
 # without restarting the API.
 _DEFAULT_CACHE_TTL_S = 300.0
 
-# LiteLLM `model_info.mode` values of models that cannot serve chat completions.
-_NON_CHAT_MODES = frozenset(
-    {"embedding", "rerank", "audio_transcription", "audio_speech", "image_generation", "moderation", "evaluation"}
-)
+# LiteLLM `model_info.mode` values of models that serve chat; an id with any other mode
+# (embedding, rerank, audio_transcription, ...) is left out of the picker.
+_CHAT_MODES = frozenset({"chat", "completion", "responses"})
+# `/model/info` is an optional refinement of the list: it must not double the picker's wait.
+_MODEL_INFO_TIMEOUT_S = 3.0
 
 
 class ModelCatalogError(Exception):
@@ -49,6 +50,9 @@ class UrllibModelCatalog:
     def __init__(self, settings: Settings, *, timeout_s: float = _DEFAULT_TIMEOUT_S) -> None:
         self._settings = settings
         self._timeout_s = timeout_s
+        # The last non-chat id set a `/model/info` call returned: a failed lookup reuses it
+        # instead of letting embedding/rerank ids back into a list that is then cached.
+        self._hidden: set[str] = set()
 
     async def list_models(self) -> list[LlmModelInfo]:
         base_url = resolved_llm_base_url(self._settings).rstrip("/")
@@ -57,13 +61,13 @@ class UrllibModelCatalog:
         # synchronous I/O in this codebase is (e.g. `GenerationService`'s filesystem writes).
         return await run_in_threadpool(self._fetch_sync, base_url, api_key)
 
-    def _get_json(self, url: str, api_key: str | None) -> object:
+    def _get_json(self, url: str, api_key: str | None, timeout_s: float | None = None) -> object:
         headers = {"Accept": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         request = urllib.request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout_s) as response:
+            with urllib.request.urlopen(request, timeout=timeout_s or self._timeout_s) as response:
                 raw = response.read()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             # `urllib.error.HTTPError` (a non-2xx status) is a `URLError` subclass, so a 401/404/
@@ -95,21 +99,25 @@ class UrllibModelCatalog:
     def _non_chat_ids(self, base_url: str, api_key: str | None) -> set[str]:
         """Ids a LiteLLM gateway (e-INFRA's) declares as embedding, rerank, transcription, ...
         models: `/models` lists them alongside the chat models, but none can write a book. Any
-        other endpoint (OpenRouter, LM Studio) has no `/model/info`; nothing is hidden then."""
+        other endpoint (OpenRouter, LM Studio) has no `/model/info`; nothing is hidden then. A
+        failed lookup (timeout, 5xx, bad JSON) keeps the previous successful answer."""
         try:
-            payload = self._get_json(base_url + "/model/info", api_key)
+            payload = self._get_json(base_url + "/model/info", api_key, _MODEL_INFO_TIMEOUT_S)
         except ModelCatalogError:
-            return set()
+            return self._hidden
         entries = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            return self._hidden
         hidden: set[str] = set()
-        for entry in entries if isinstance(entries, list) else []:
+        for entry in entries:
             if not isinstance(entry, dict):
                 continue
             info = entry.get("model_info")
             mode = info.get("mode") if isinstance(info, dict) else None
             name = entry.get("model_name")
-            if isinstance(name, str) and isinstance(mode, str) and mode in _NON_CHAT_MODES:
+            if isinstance(name, str) and isinstance(mode, str) and mode not in _CHAT_MODES:
                 hidden.add(name)
+        self._hidden = hidden
         return hidden
 
 
