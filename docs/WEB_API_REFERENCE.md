@@ -455,7 +455,7 @@ Status codes: `204`; `404`.
 
 Source: `api/application/outline.py:OutlineService`, `api/application/outline_import.py`, `api/domain/outline.py`, `api/presentation/routers/outline.py`, `engine/outline/`
 
-Every `OutlineNode` (flat, tree, single, create/update/replace responses, and the outline embedded in `Project`) also carries two derived badge counts (issue #182), computed from `node_comments` with one grouped query per request: `openCommentCount` (root `comment` threads whose status is `open` or `orphaned`, i.e. not resolved) and `pendingSuggestionCount` (`suggestion` rows that are `running` or `pending`). Soft-deleted rows are never counted. Reviewer issues (`kind=review`) are in neither count.
+Every `OutlineNode` (flat, tree, single, create/update/replace responses) also carries two derived badge counts (issue #182), computed from `node_comments` with one grouped query per request: `openCommentCount` (root `comment` threads whose status is `open` or `orphaned`, i.e. not resolved) and `pendingSuggestionCount` (`suggestion` rows that are `running` or `pending`). Soft-deleted rows are never counted. Reviewer issues (`kind=review`) are in neither count.
 
 Every `OutlineNode` also carries `reviewSummary` (read-only, nullable): the section's latest reviewer verdict written by the graph import, `{okToKeep: bool, issueCount: int, suggestedEdits: string[], retrievalQueries: string[], runId: string|null, reviewedAt: ISO string}`; `null` = never reviewed. It is replaced wholesale by every new review of the node (it is a property of the latest review, with no card lifecycle) and is where the frontend reads the per-section verdict; the individual issues are `kind=review` cards.
 

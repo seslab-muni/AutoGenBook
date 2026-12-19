@@ -988,8 +988,55 @@ async def test_enqueue_keeps_working_once_the_statement_is_prepared(
     sources = [await _attach(authed_client, project_id, f"paper-{i}.pdf") for i in range(12)]
     async with session_factory() as session:
         queue = SqlAlchemySourceJobQueue(session)
+        first: dict[str, uuid.UUID] = {}
         for source in sources:
-            _job, created = await queue.enqueue(
+            job, created = await queue.enqueue(
                 project_id=uuid.UUID(project_id), source_id=uuid.UUID(source["id"]), kind="other", max_attempts=3
             )
             assert created
+            first[source["id"]] = job.id
+        for source in sources:  # the conflict path, prepared too: the active job is returned
+            job, created = await queue.enqueue(
+                project_id=uuid.UUID(project_id), source_id=uuid.UUID(source["id"]), kind="other", max_attempts=3
+            )
+            assert not created and job.id == first[source["id"]]
+
+
+@requires_postgres
+def test_the_arbiter_predicate_is_the_migrated_index_predicate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`SOURCE_JOB_ACTIVE_SQL` must stay the predicate of `uq_source_jobs_source_kind_active` as
+    the migrations create it, or every enqueue fails at runtime."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    from api.infrastructure.db.models import SOURCE_JOB_ACTIVE_SQL
+
+    url = TEST_DATABASE_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "api" / "infrastructure" / "db" / "alembic"))
+    try:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+        command.upgrade(config, "head")
+        predicate = (
+            "SELECT pg_get_expr(indpred, indrelid) FROM pg_index "
+            "JOIN pg_class ON pg_class.oid = indexrelid WHERE relname = :name"
+        )
+        with engine.begin() as conn:
+            live = conn.execute(sa.text(predicate), {"name": "uq_source_jobs_source_kind_active"}).scalar_one()
+            # The constant, normalised by Postgres the same way: a partial index on a copy of the table.
+            conn.execute(sa.text("CREATE TABLE arbiter_probe (LIKE source_jobs)"))
+            conn.execute(sa.text(f"CREATE INDEX arbiter_probe_ix ON arbiter_probe (source_id) WHERE {SOURCE_JOB_ACTIVE_SQL}"))
+            mine = conn.execute(sa.text(predicate), {"name": "arbiter_probe_ix"}).scalar_one()
+        assert mine == live
+    finally:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+        engine.dispose()
+        get_settings.cache_clear()
