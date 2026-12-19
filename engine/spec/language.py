@@ -150,18 +150,23 @@ _NON_PROSE_RE = re.compile(
     re.DOTALL,
 )
 _LETTERS_RE = re.compile(r"[^\W\d_]+")
-# Lines that are often in a source's language inside a document in another one: block
-# quotes, table rows, indented code, and list items (reference lists, source titles).
-_NON_PROSE_LINE_RE = re.compile(r"^\s*(?:>|\|)|^(?: {4}|\t)|^\s*(?:[-*+]|\d+[.)])\s")
+# Lines that are never the document's own prose: block quotes, table rows, indented code,
+# and list items that cite a source (reference entries, usually titles in the source's
+# language). Plain list items are the document's prose unless running text says enough.
+_NEVER_PROSE_LINE_RE = re.compile(r"^\s*(?:>|\|)|^(?: {4}|\t)|^\s*(?:[-*+]|\d+[.)])\s.*\[[^\]\n]+\]")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 PROSE_MIN_WORDS = 8  # below this a stopword profile cannot tell languages apart
 
 
 def _prose(text: str) -> str:
-    """The running prose of `text`: non-prose spans removed, and non-prose lines too
-    unless that leaves too few words to judge (a text that is all list items)."""
-    stripped = _NON_PROSE_RE.sub(" ", text or "")
-    paragraphs = "\n".join(line for line in stripped.splitlines() if not _NON_PROSE_LINE_RE.match(line))
-    return paragraphs if len(_LETTERS_RE.findall(paragraphs)) >= PROSE_MIN_WORDS else stripped
+    """The prose `text` is judged by: quotes, tables, indented code and cited list
+    items left out, then non-prose spans; plain list items too when the running text
+    alone has enough words (an all-bullet section is judged by its bullets)."""
+    lines = [line for line in (text or "").splitlines() if not _NEVER_PROSE_LINE_RE.match(line)]
+    running = _NON_PROSE_RE.sub(" ", "\n".join(line for line in lines if not _LIST_ITEM_RE.match(line)))
+    if len(_LETTERS_RE.findall(running)) >= PROSE_MIN_WORDS:
+        return running
+    return _NON_PROSE_RE.sub(" ", "\n".join(lines))
 
 
 def prose_language(text: str) -> str | None:

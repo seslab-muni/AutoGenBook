@@ -60,6 +60,21 @@ def test_tables_quotes_lists_and_indented_code_in_a_source_language_do_not_count
     assert [language_mismatch(t, "cs") for t in (table, refs, quote, code)] == [None] * 4
 
 
+@pytest.mark.parametrize("text", [
+    "Tabulka shrnuje rozdíly.\n\n| Model | Training data | Use in the classroom |\n|---|---|---|\n| GPT | web text and books from the internet | writing and feedback |\n\nRozdíly jsou zásadní.",
+    "Premisa zní:\n\n> The model is only as good as the data it was trained on, and the way it is used in the classroom is what matters.",
+    "Hlavní zdroje:\n\n1. The Evolution of the Service-Dominant Logic and Its Impact on the Theory of Marketing [@vargo2008]\n"
+    "2. A Survey of the Use of Large Language Models in the Education of the Future [kb_b]",
+])
+def test_a_short_czech_lead_in_to_english_source_material_is_not_flagged(text: str) -> None:
+    assert language_mismatch(text, "cs") is None
+
+
+def test_an_all_bullet_english_section_is_still_caught() -> None:
+    bullets = "- The model predicts the next token in the sequence\n- It is trained on a large amount of text from the web\n- It can sound convincing even when it is wrong"
+    assert language_mismatch(bullets, "cs") == "en"
+
+
 def test_a_language_without_a_profile_is_only_told_from_english() -> None:
     slovenian = "Veliki jezikovni modeli so nevronske mreže, ki so naučene na ogromnih zbirkah besedil, zato lahko zvenijo prepričljivo in so za učitelje zelo uporabni pri pripravi gradiv za pouk."
     assert language_mismatch(slovenian, "sl") is None  # reads as Czech, which says nothing for Slovenian
