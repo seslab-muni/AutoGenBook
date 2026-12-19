@@ -350,6 +350,19 @@ Decided design, all behind a `Retriever` protocol:
   restores sub-headings, shifted one level below the node heading and capped at `######`.
   Slides keep the older ATX-only rule (`lead_ins=False`): headings become standalone `**label**`
   lines and `slide_body` drops rules.
+- **Typography and citation-marker repair (issue #200).** `clean_body` (and the copilot's
+  `engine.revise` output) also repairs citation markers models mangle - `[**key**]`, `[*key*]`,
+  `` [`key`] ``, `**[key]**`, a marker glued to the previous word (`word[key]`), which the citation
+  grammar rightly does not read as markers, so they were lost - and applies
+  `engine.polish.typography.normalize` for the section's language: plain characters for U+2011,
+  U+202F, zero-width and soft hyphens; `„…“` (cs, sk, de) or `“…”` (en) for straight quotes; a
+  spaced hyphen becomes an en dash; ascending numeric ranges (`1939-1945`, at most four digits)
+  get an en dash; `...` becomes `…`; doubled spaces collapse; in Czech and Slovak `k/s/z/v` are
+  vocalised before the matching consonants (`ke kořenům`, `ze standardní`, `ve fázi`). Code, math,
+  citations, figures (`![…](…)`, `[fig:<id>]`), links, URLs, HTML, headings and table rows are
+  masked (`engine.polish.protect`) and come back byte for byte; the rules are idempotent.
+  Non-breaking spaces after one-letter words are set at typesetting time by `luavlna` in the
+  LaTeX templates, so the Markdown carries no invisible characters.
 
 ### 4.7 Events
 
@@ -552,7 +565,8 @@ comparison table:
 - Wall-clock time, number of LLM requests, prompt/completion tokens, cost.
 - Deterministic quality metrics: page-budget adherence per section, share of citation tokens that
   resolve, unknown-citation count, duplicated-paragraph rate across sections, heading structure
-  matching the outline.
+  matching the outline, and `language_findings_per_1k_words`: what the deterministic typography
+  layer (`engine.polish.typography.findings`) would still change in the final sections.
 - LLM-as-judge rubric (pairwise, blind, both orders) on a sample of sections: grounding,
   coherence with neighbours, pedagogy, adherence to the section summary.
 

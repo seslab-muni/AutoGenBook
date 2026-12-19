@@ -8,10 +8,11 @@ import re
 from typing import Any, Iterable
 
 from engine.agents.models import Glossary
-from engine.assemble.citations import CitationIndex, find_citations
+from engine.assemble.citations import CODE_RE, KEY_CHARS, KEY_PREFIXES, CitationIndex, find_citations
 from engine.assemble.markdown import normalize_body, strip_writing_instructions
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT
+from engine.polish.typography import normalize as normalize_typography
 
 # Page budget: a page is 40 typeset lines of ~90 characters. A Markdown
 # paragraph is one source line, so a non-blank line counts ceil(len/90).
@@ -133,15 +134,81 @@ def unwrap_fence(body: str) -> str:
     return match.group(1).strip() if match else text
 
 
-def clean_body(body: str, title: str, graph: DocGraph, key: str, index: CitationIndex, *, allow_headings: bool = False, lead_ins: bool = True) -> str:
-    """Normalise a model-written body: unwrap a whole-body code fence, drop a
-    repeated title heading, flatten (or, with `allow_headings`, re-level) body
-    headings (`lead_ins=False`, slides: ATX headings only), and rewrite `\\cite{}` and `\\footnote{Source: RID:...}` into
-    `[cite_key]` markers."""
+def clean_body(
+    body: str,
+    title: str,
+    graph: DocGraph,
+    key: str,
+    index: CitationIndex,
+    *,
+    language: str | None,
+    allow_headings: bool = False,
+    lead_ins: bool = True,
+) -> str:
+    """Normalise a model-written body: unwrap a whole-body code fence, repair
+    malformed citation markers, rewrite `\\cite{}` and `\\footnote{Source:
+    RID:...}` into `[cite_key]` markers, drop a repeated title heading, flatten
+    (or, with `allow_headings`, re-level) body headings (`lead_ins=False`,
+    slides: ATX headings only), and apply the typography of `language`
+    (`engine.polish.typography`)."""
     text = unwrap_fence(body)
+    text = repair_citation_markers(text, index)
     text = single_key_citations(text, index)
     level = min(6, graph.depth(key) + 1)
-    return normalize_body(text, title, level, allow_headings=allow_headings, lead_ins=lead_ins)
+    text = normalize_body(text, title, level, allow_headings=allow_headings, lead_ins=lead_ins)
+    return normalize_typography(text, language, index)
+
+
+_KEY_LIST = rf"[{KEY_CHARS}]+(?:\s*[,;]\s*[{KEY_CHARS}]+)*"
+# `[**key**]`, `[*key*]`, `**[key]**`, `*[key]*`, and a bracket glued
+# to the word before it (`word[key]`): forms models write that the citation
+# grammar (`engine.assemble.citations`) rightly does not read as markers.
+_WRAPPED_MARKER_RE = re.compile(
+    rf"(?:(?P<outer>\*\*|\*)\[(?P<a>{_KEY_LIST})\](?P=outer)"
+    rf"|\[(?P<inner>\*\*|\*)(?P<b>{_KEY_LIST})(?P=inner)\]"
+    rf"|(?<=\w)\[(?P<c>{_KEY_LIST})\](?![(\[]))"
+)
+
+
+# `[`key`]`: the key in a code span inside the brackets (fenced blocks excluded).
+_CODE_QUOTED_MARKER_RE = re.compile(rf"\[`(?P<b>{_KEY_LIST})`\]")
+_FENCE_RE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
+
+
+def _citation_tokens(body: str, index: CitationIndex) -> bool:
+    tokens = [t.strip() for t in re.split(r"[,;]", body) if t.strip()]
+    return bool(tokens) and all(index.known(t) or t.startswith(KEY_PREFIXES) for t in tokens)
+
+
+def repair_citation_markers(text: str, index: CitationIndex) -> str:
+    """Rewrite emphasised, code-quoted or glued citation markers outside code
+    into plain `[key]` markers preceded by a space. Only bodies whose every
+    token is a citation key (known to `index`, or with a key prefix) are
+    touched; `a[i]` or `**[note]**` stay as they are."""
+    text = _repair_outside(_FENCE_RE, _CODE_QUOTED_MARKER_RE, text, index)
+    return _repair_outside(CODE_RE, _WRAPPED_MARKER_RE, text, index)
+
+
+def _repair_outside(code_re: re.Pattern[str], marker_re: re.Pattern[str], text: str, index: CitationIndex) -> str:
+    out: list[str] = []
+    pos = 0
+    for code in [*code_re.finditer(text), None]:
+        end = code.start() if code is not None else len(text)
+        out.append(marker_re.sub(lambda m: _repair(m, index), text[pos:end]))
+        if code is not None:
+            out.append(code.group())
+            pos = code.end()
+    return "".join(out)
+
+
+def _repair(match: re.Match[str], index: CitationIndex) -> str:
+    groups = match.groupdict()
+    body = groups.get("a") or groups.get("b") or groups.get("c") or ""
+    if not _citation_tokens(body, index):
+        return match.group()
+    before = match.string[match.start() - 1] if match.start() > 0 else ""
+    space = " " if before and not before.isspace() and before not in "([" else ""
+    return f"{space}[{body}]"
 
 
 def single_key_citations(text: str, index: CitationIndex) -> str:

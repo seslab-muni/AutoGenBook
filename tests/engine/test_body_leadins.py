@@ -203,5 +203,5 @@ def test_clean_body_lead_ins_off_for_slides() -> None:
     g = DocGraph.new({"title": "B"})
     g.add_node("1", "book", {"title": "S"})
     index = CitationIndex.from_kb_sources({"chunks": []})
-    assert clean_body("**Takeaway**\nShort statement.", "S", g, "1", index, lead_ins=False) == "**Takeaway**\nShort statement."
-    assert clean_body("**Takeaway**\nShort statement.", "S", g, "1", index) == "**Takeaway.** Short statement."
+    assert clean_body("**Takeaway**\nShort statement.", "S", g, "1", index, language="en", lead_ins=False) == "**Takeaway**\nShort statement."
+    assert clean_body("**Takeaway**\nShort statement.", "S", g, "1", index, language="en") == "**Takeaway.** Short statement."

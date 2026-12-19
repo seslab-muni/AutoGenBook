@@ -70,7 +70,17 @@ from engine.errors import (
 from engine.events import EventSink
 from engine.llm.client import LLMClient
 from engine.llm.usage import UsageLedger
-from engine.pipeline.text import equation_guidance, invalid_citations, lines_to_words, single_key_citations, strip_citations, target_lines, unwrap_fence
+from engine.pipeline.text import (
+    equation_guidance,
+    invalid_citations,
+    lines_to_words,
+    repair_citation_markers,
+    single_key_citations,
+    strip_citations,
+    target_lines,
+    unwrap_fence,
+)
+from engine.polish.typography import normalize as normalize_typography
 from engine.retrieval.context import format_context
 from engine.retrieval.kb import HybridRetriever, KnowledgeBase
 from engine.spec.language import detect_language, language_name, normalize_language
@@ -297,19 +307,22 @@ async def _retrieve(request: ReviseRequest, range_text: str | None, sink: EventS
     return text or "(none)", index
 
 
-def _check_citations(new: str, reference: str, index: CitationIndex | None, sink: EventSink) -> tuple[str, list[str]]:
-    """With a knowledge base: `\\cite{}` forms become `[key]` markers and keys
-    the model invented (not in the KB and not already in `reference`, the whole
+def _clean_model_text(new: str, reference: str, index: CitationIndex | None, language: str, sink: EventSink) -> tuple[str, list[str]]:
+    """The model's text with malformed citation markers repaired and the
+    typography of `language` applied (`engine.polish.typography`). With a
+    knowledge base, `\\cite{}` forms also become `[key]` markers and keys the
+    model invented (not in the KB and not already in `reference`, the whole
     original section) are removed."""
+    new = repair_citation_markers(new, index or CitationIndex())
     if index is None:
-        return new, []
+        return normalize_typography(new, language), []
     new = single_key_citations(new, index)
     known = set(invalid_citations(reference, index))
     bad = [k for k in invalid_citations(new, index) if k not in known]
     if bad:
         sink.emit("revise", f"Removed {len(bad)} citation(s) of unknown keys: {', '.join(bad[:10])}", level="warning")
         new = strip_citations(new, bad, index)
-    return new, bad
+    return normalize_typography(new, language, index), bad
 
 
 # -------------------------------------------------------- output post-processing
@@ -575,7 +588,7 @@ async def _revise(request: ReviseRequest, sink: EventSink, llm: LLMClient, ledge
         model_body = _unfence(revision.body_markdown, original, request.instruction)
         if not model_body.strip():
             raise ReviseError("the model returned an empty section")
-        new_text, dropped = _check_citations(_match_newlines(model_body, original), original, index, sink)
+        new_text, dropped = _clean_model_text(_match_newlines(model_body, original), original, index, language, sink)
         replacement = _with_edge_whitespace(new_text, original)
         summary, changes = revision.summary, revision.changes_made
         if len(replacement.strip()) < SHRINK_WARNING * len(original.strip()) and not request.params.shorter:
@@ -609,7 +622,7 @@ async def _revise(request: ReviseRequest, sink: EventSink, llm: LLMClient, ledge
                     and inside in removed and removed.replace(inside, "", 1).strip(" \t\r\n") == ""):
                 raise ReviseError("internal error: text outside the removed range changed")
         else:
-            new_range, dropped = _check_citations(_match_newlines(model_range, original), original, index, sink)
+            new_range, dropped = _clean_model_text(_match_newlines(model_range, original), original, index, language, sink)
             replacement = before + _with_edge_whitespace(new_range, inside) + after
             kept_before, kept_after = before, after
             # Outside the range nothing may differ: true by construction, verified anyway.

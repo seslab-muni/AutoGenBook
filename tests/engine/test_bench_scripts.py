@@ -46,6 +46,16 @@ def test_quality_metrics_units(tmp_path) -> None:
     assert lo < 0.5 < hi
 
 
+def test_quality_metrics_language_findings(tmp_path) -> None:
+    bench = _load("bench_engines")
+    out = tmp_path / "out"
+    (out / "sections").mkdir(parents=True)
+    graph = {"graph": {"language": "cs"}, "nodes": {"book": {"title": "B"}, "1": {"title": "S", "n_pages": 1}}, "edges": [["book", "1"]]}
+    (out / "structure_graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    (out / "sections" / "1.md").write_text('Jde k kořenům a "citace" - konec. ' + "slovo " * 94, encoding="utf-8")
+    assert bench.quality_metrics(out)["language_findings_per_1k_words"] == 30.0
+
+
 def test_bench_retrieval_old_baseline_on_one_kb(tmp_path) -> None:
     bench = _load("bench_retrieval")
     code = bench.main(["--retriever", "old", "--kb", "input/bench/en_book", "--out", str(tmp_path)])

@@ -923,7 +923,7 @@ class BookRun:
         retrieved = await self._retrieve(key, self._queries(key))
         values = self.writer_values(key, retrieved.text or "(none)")
         draft = await self.agents["writer"].run(self.ctx.llm, values, node_key=key)
-        body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, allow_headings=self.cfg.body_headings)
+        body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
         if not body.strip():
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
@@ -983,7 +983,7 @@ class BookRun:
             }
             revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
             text.offer(
-                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, allow_headings=self.cfg.body_headings),
+                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
                 revision.summary,
             )
             review = await self._review_body(key, text.body, text.context)
@@ -1014,7 +1014,7 @@ class BookRun:
                 "section_body": body,
             }
             adjusted = await self.agents["length"].run(self.ctx.llm, values, node_key=key)
-            candidate = clean_body(adjusted.body_markdown, str(node.get("title", "")), self.graph, key, self.index, allow_headings=self.cfg.body_headings)
+            candidate = clean_body(adjusted.body_markdown, str(node.get("title", "")), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
             if not (abs(effective_lines(candidate) - target) < abs(actual - target) and text.offer(candidate)):
                 break
 
@@ -1216,7 +1216,7 @@ class BookRun:
         }
         revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
         text.offer(
-            clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, allow_headings=self.cfg.body_headings),
+            clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
             revision.summary,
         )
 

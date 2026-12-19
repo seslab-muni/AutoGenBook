@@ -938,3 +938,12 @@ async def test_retrieval_cache_loads_once_keeps_two_and_does_not_share_settings(
     await revision.load_revision_retrieval(works[2])
     assert len(revision._RETRIEVAL_CACHE) == 2
     revision._RETRIEVAL_CACHE.clear()
+
+
+def test_model_text_gets_citation_repair_and_typography() -> None:
+    from engine.revision import _clean_model_text
+
+    raw = 'Jde k kořenům[**kb_a_ab12cd34_page_1_0**] a‑b "citace".'
+    text, dropped = _clean_model_text(raw, raw, None, "cs", MemorySink())
+    assert text == "Jde ke kořenům [kb_a_ab12cd34_page_1_0] a-b „citace“."
+    assert dropped == []
