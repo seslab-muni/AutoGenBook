@@ -18,7 +18,7 @@ export interface CitableSource {
   search: string;
   /** A slide deck: a number given is a slide, not a page. */
   slides: boolean;
-  /** How many pages (slides) the file has; null when unknown. */
+  /** How many pages (slides) the file has: 0 for a file without pages; null when unknown. */
   locatorCount: number | null;
 }
 
@@ -47,6 +47,7 @@ export function CitationPicker({
   const search = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const rangeId = useId();
 
   const shown = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -75,9 +76,10 @@ export function CitationPicker({
   }, [request]);
 
   const choose = (source: CitableSource | undefined) => {
-    if (!source || outOfRange(source)) return;
+    const paged = source?.locatorCount !== 0;
+    if (!source || (paged && outOfRange(source))) return;
     const locator =
-      Number.isInteger(number) && number > 0
+      paged && Number.isInteger(number) && number > 0
         ? { kind: source.slides ? ('slide' as const) : ('page' as const), number }
         : undefined;
     request.resolve(sourceMarker(source.kbSourceId, locator));
@@ -136,15 +138,27 @@ export function CitationPicker({
         />
         <Input
           aria-label={current?.slides ? 'Slide' : 'Page'}
-          placeholder={current?.slides ? terms.slide : terms.page}
-          title={current?.locatorCount != null ? `1–${current.locatorCount}` : undefined}
+          placeholder={
+            current?.locatorCount
+              ? `1–${current.locatorCount}`
+              : current?.slides
+                ? terms.slide
+                : terms.page
+          }
+          aria-describedby={current?.locatorCount ? rangeId : undefined}
           aria-invalid={outOfRange(current) || undefined}
+          disabled={current?.locatorCount === 0}
           inputMode="numeric"
-          value={page}
-          className="h-8 w-16 text-sm aria-[invalid=true]:border-destructive"
+          value={current?.locatorCount === 0 ? '' : page}
+          className="h-8 w-20 text-sm aria-[invalid=true]:border-destructive"
           onChange={(event) => setPage(event.target.value.replace(/\D/g, ''))}
         />
       </div>
+      {current?.locatorCount ? (
+        <span id={rangeId} className="sr-only">
+          {current.slides ? terms.slide : terms.page} 1–{current.locatorCount}
+        </span>
+      ) : null}
       <ul id={listId} role="listbox" aria-label="Sources" className="flex flex-col">
         {shown.map((source) => (
           <li

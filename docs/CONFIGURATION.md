@@ -94,7 +94,7 @@ name the work's authors; `missing`). A book cites only `verified` and `manual` r
 by its file name, named in a `references` warning and reported by the audit as `SOURCE_RECORD_UNCONFIRMED` (an
 error in `--audit-mode strict`) until it is confirmed (issue #241). A source marker naming a page (slide) its
 file does not have (`[kb_<id>_page_400]` of a 180-page PDF) is never dropped: the source is cited without the
-locator and a `references` warning names the marker. Run it on one file
+locator, a `references` warning names the marker and the audit reports `CITE_LOCATOR_OUT_OF_RANGE` (an error in strict mode). Run it on one file
 with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>] [--no-bib-lookup] [--no-llm]`
 (prints the result JSON; exit 0 with a record, 3 when `missing`). The LLM step uses the mini model
 (`AUTOGENBOOK_LLM_MINI_MODEL`) of the configured LLM endpoint.

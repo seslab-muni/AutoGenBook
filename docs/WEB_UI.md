@@ -212,7 +212,8 @@ replaces). Typing `[@` in the Write view, pressing Ctrl+Alt+K (⌥⌘K) or the e
 "Insert citation" opens `CitationPicker` (`wysiwyg/citation-picker.tsx`) at the caret: the
 section's sources searched by author, title, year or file name, arrows and Enter (or a click) to
 cite one, a small field for a page (a slide for a deck; placeholder in the book language's term,
-refused - `aria-invalid`, nothing inserted - when the file has fewer pages, `Source.locatorCount`);
+refused - `aria-invalid`, nothing inserted - when the file has fewer pages, its placeholder and
+description the range, disabled for a file without pages; `Source.locatorCount`);
 the citation atom replaces the typed `[@`
 (`source_marker`'s `[kb_<id>]` / `[kb_<id>_page_12]`, a space added when it would be glued to a
 word), Escape leaves the typed characters. The drawer's Citations view

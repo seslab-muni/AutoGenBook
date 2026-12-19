@@ -274,6 +274,15 @@ async def test_the_job_records_how_many_pages_the_file_has(
     assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
     assert (await _source(authed_client, project_id, source["id"]))["locatorCount"] == 3
 
+    # A format without pages records 0 (the picker takes no page); an unreadable PDF stays unknown.
+    notes = await _attach(authed_client, project_id, "notes.md", b"# Notes\n\nText.")
+    broken = await _attach(authed_client, project_id, "broken.pdf", b"%PDF-1.7 not really")
+    runner = _runner(session_factory, file_storage, registry)
+    while await runner.run_next(asyncio.Event()):
+        pass
+    assert (await _source(authed_client, project_id, notes["id"]))["locatorCount"] == 0
+    assert (await _source(authed_client, project_id, broken["id"]))["locatorCount"] is None
+
 
 async def test_nothing_found_stores_missing_with_a_resolution_time(
     authed_client: AsyncClient, session_factory, file_storage, registry, resolver

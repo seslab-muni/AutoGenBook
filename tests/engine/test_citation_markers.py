@@ -102,7 +102,7 @@ def test_a_page_the_source_does_not_have_is_cited_without_it(tmp_path: Path) -> 
     beyond, pageless = f"kb_{PDF}_page_40", f"kb_{NOTES}_page_2"
     assert invalid_citations(f"A [{beyond}], B [{pageless}].", index) == []
     assert index.lookup(beyond).loc == "" and index.lookup(pageless).loc == ""
-    assert index.bad_locators == {
+    assert index.locator_problems(f"A [{beyond}], B [{pageless}], C [kb_{PDF}_page_3_1].") == {
         beyond: "report.pdf page 40 (has 12 pages)", pageless: "notes.md page 2 (has no pages)",
     }
     out = resolve_numeric(f"A [{beyond}]. B [kb_{PDF}_page_3_1].", Numbering(index, document_group(index)), "1-1", language="en")

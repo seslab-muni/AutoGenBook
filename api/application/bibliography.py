@@ -64,6 +64,7 @@ from engine.revision import interactive_llm_settings
 logger = logging.getLogger(__name__)
 
 KIND = "bibliography"
+_PAGED = frozenset({".pdf", ".pptx"})
 # The resolver's LLM step is one short extraction call.
 _LLM_TIMEOUT_S = 120.0
 _MAX_LEGACY_AUTHORS_CHARS = 2000
@@ -175,10 +176,11 @@ class BibliographyJob:
         try:
             async with ctx.download() as path, self._resolver_factory(settings, llm) as resolver:
                 extent = await ctx.run_sync(locator_extent, path)
+                # 0 for formats without pages (DOCX, Markdown, text); None when a paged file
+                # could not be read.
+                count = extent[1] if extent else (None if path.suffix.lower() in _PAGED else 0)
                 async with ctx.session() as session:
-                    await SqlAlchemySourceRepository(session).set_locator_count(
-                        ctx.project_id, ctx.source.id, extent[1] if extent else None
-                    )
+                    await SqlAlchemySourceRepository(session).set_locator_count(ctx.project_id, ctx.source.id, count)
                 return await resolver.resolve_file(path, id=record_id)
         except UnreadableDocument as exc:
             raise PermanentSourceJobError("the file could not be read") from exc

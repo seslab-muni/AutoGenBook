@@ -29,6 +29,14 @@ const SOURCES: CitableSource[] = [
     slides: true,
     locatorCount: 6,
   },
+  {
+    kbSourceId: 'notes_md_3f4a5b6c',
+    label: 'Lecture notes',
+    detail: '',
+    search: 'lecture notes notes.md',
+    slides: false,
+    locatorCount: 0,
+  },
 ];
 
 function open() {
@@ -68,6 +76,20 @@ describe('CitationPicker', () => {
     expect(page).not.toHaveAttribute('aria-invalid');
     await user.keyboard('{Enter}');
     expect(resolve).toHaveBeenCalledWith('[kb_maglio_pdf_1a2b3c4d_page_10]');
+  });
+
+  it('refuses page 0, shows the range, and takes no page for a file without pages', async () => {
+    const { resolve, user } = open();
+    const page = screen.getByRole('textbox', { name: 'Page' });
+    expect(page).toHaveAttribute('placeholder', '1–10');
+    expect(page).toHaveAccessibleDescription('p. 1–10');
+    await user.type(page, '0');
+    expect(page).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(page);
+    await user.type(screen.getByRole('combobox', { name: 'Source' }), 'notes');
+    expect(screen.getByRole('textbox', { name: 'Page' })).toBeDisabled();
+    await user.keyboard('{Enter}');
+    expect(resolve).toHaveBeenCalledWith('[kb_notes_md_3f4a5b6c]');
   });
 
   it('a slide deck takes a slide number', async () => {
