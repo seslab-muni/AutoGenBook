@@ -196,13 +196,19 @@ bracket (`[a; b]`) or separated only by spaces on one line (`[a] [b]`) are one c
 view (`wysiwyg/parse.ts`). A chip reads as the cluster's rendered text (`[1, 2]`,
 `(Vargo & Akaka, 2009, p. 3)`); a cluster the rendering lacks (just typed) reads as its sources'
 names and pages until the rendering is asked for again, 1.2 s after the section's saved version
-changes or its text holds clusters the rendering lacks. Resting the pointer on a chip for 200 ms,
+changes. Resting the pointer on a chip for 200 ms,
 focusing it (the read-only view's chips are buttons; unresolved ones are `aria-disabled` but still
 focusable) or moving the Write view's selection onto a citation atom (the atom fires
 `citation-select`, `wysiwyg/citation-events.ts`) opens `CitationPopover`: a fixed-position
 `role="tooltip"` the chip is `aria-describedby`, with each cited work's entry in the style and the
 locator and passage (`ragCitations` snippet) of each key; it never takes focus and closes on
-Escape, scroll, or when the pointer/focus/selection leaves. The drawer's Citations view
+Escape, scroll, or when the pointer/focus/selection leaves (it follows a chip a new rendering
+replaces). Typing `[@` in the Write view, pressing Ctrl+Alt+K (⌥⌘K) or the editor menu's
+"Insert citation" opens `CitationPicker` (`wysiwyg/citation-picker.tsx`) at the caret: the
+section's sources searched by author, title, year or file name, arrows and Enter (or a click) to
+cite one, a small field for a page (a slide for a deck); the citation atom replaces the typed `[@`
+(`source_marker`'s `[kb_<id>]` / `[kb_<id>_page_12]`, a space added when it would be glued to a
+word), Escape leaves the typed characters. The drawer's Citations view
 (`bibliography-panel.tsx`) lists the bibliography of this section (the works its clusters cite) or
 of the whole book, in the style's order, with the style picker (`GET /citation-styles`; a change
 `PATCH`es the project and every chip re-renders at once) and a download icon whose tooltip says

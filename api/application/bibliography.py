@@ -21,6 +21,9 @@ decides when it runs, with which settings, and what is stored:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import logging
 import os
 import time
@@ -37,7 +40,7 @@ from api.application.source_jobs import (
 )
 from api.core.errors import NotFound, ServiceUnavailable, TooManyRequests, ValidationFailed
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
-from api.domain.models import BibStatus, File, Source
+from api.domain.models import BibStatus, File, Source, attempts_left
 from api.infrastructure.cli.book_command import kb_source_id
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
@@ -49,7 +52,7 @@ from engine.bibliography import (
     UnreadableDocument,
     from_bibtex,
 )
-from engine.bibliography.csl import item_year
+from engine.bibliography.csl import item_year, normalize_item
 from engine.config import BibSettings, bib_settings_from_env, is_openrouter
 from engine.errors import ConfigError
 from engine.events import MemorySink
@@ -102,6 +105,9 @@ def legacy_fields(record: Mapping[str, Any]) -> dict[str, str]:
     return fields
 
 
+UNANSWERED = "bibliographic services did not answer"
+
+
 class BibliographyJob:
     """The `bibliography` source-job kind (`api.application.source_jobs`)."""
 
@@ -136,9 +142,15 @@ class BibliographyJob:
                 await llm.aclose()
         if result.record is not None and not result.record.get("title"):
             result.record, result.status, result.source = None, "missing", None
+        note = None
         if result.record is None and result.lookup_errors:
+            # A service that is down, rate-limited or out of budget proves nothing about the file:
+            # retried with backoff while attempts remain; the last one leaves the source `missing`
+            # (so the user is asked for the record) with the reason kept on the job.
             logger.info("bibliography job %s: lookups failed: %s", ctx.job.id, result.lookup_errors)
-            raise SourceJobError("bibliographic services did not answer")
+            if attempts_left(ctx.job.attempts, ctx.job.max_attempts):
+                raise SourceJobError(UNANSWERED)
+            note = UNANSWERED
         async with ctx.session() as session:
             stored = await SqlAlchemySourceRepository(session).store_resolved_bibliography(
                 ctx.project_id,
@@ -153,6 +165,7 @@ class BibliographyJob:
             "source": result.source,
             "stored": stored,
             "identifiers": result.identifiers,
+            **({"note": note} if note else {}),
         }
 
     async def _resolve(
@@ -249,6 +262,33 @@ async def lookup(
             )
         raise NotFound("no bibliographic record was found for this identifier", code="bib_record_not_found")
     return result
+
+
+# A record an identifier lookup returned and the user saved unchanged stays `verified` (its
+# `bibSource` the identifier kind): the lookup hands out a token over the record it returned, and
+# `PATCH` checks the saved record against it. BibTeX entries are the user's own (`manual`).
+LOOKUP_SOURCES = frozenset({"doi", "isbn", "arxiv"})
+
+
+def _record_mac(secret: str, record_id: str, source: str, item: Mapping[str, Any]) -> str:
+    canonical = json.dumps(normalize_item(item, id=record_id), sort_keys=True, ensure_ascii=False)
+    message = "\0".join(("bib-lookup", record_id, source, canonical)).encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def lookup_token(secret: str, record_id: str, item: Mapping[str, Any], source: str | None) -> str | None:
+    """The token a verified lookup result carries (None for anything else)."""
+    if source not in LOOKUP_SOURCES:
+        return None
+    return f"{source}.{_record_mac(secret, record_id, source, item)}"
+
+
+def verified_lookup_source(secret: str, record_id: str, item: Mapping[str, Any], token: str) -> str | None:
+    """The identifier kind when `item` is exactly the record `token` was issued for."""
+    source, _, mac = token.partition(".")
+    if source not in LOOKUP_SOURCES or not mac:
+        return None
+    return source if hmac.compare_digest(mac, _record_mac(secret, record_id, source, item)) else None
 
 
 class LookupLimiter:

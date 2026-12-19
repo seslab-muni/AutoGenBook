@@ -1,0 +1,160 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { sourceMarker } from '@/features/editor/lib/citation-keys';
+
+import type { CitationAnchor } from './citation-insert';
+
+/** A source the section can cite, as the picker lists and searches it. */
+export interface CitableSource {
+  kbSourceId: string;
+  /** The short reference ("Maglio et al. (2009)") or, without a record, the file name. */
+  label: string;
+  /** The title, shown under the label. */
+  detail: string;
+  /** Authors, title, year and file name, lower-cased: what the search matches. */
+  search: string;
+  /** A slide deck: a number given is a slide, not a page. */
+  slides: boolean;
+}
+
+export interface CitationRequest extends CitationAnchor {
+  resolve: (marker: string | null) => void;
+}
+
+const MAX_SHOWN = 8;
+const WIDTH = 384;
+
+/**
+ * The citation picker (`[@` or Ctrl/Cmd+Alt+K in the Write view): type to search the section's
+ * sources by author, title or year, arrows and Enter to choose; the small field takes an optional
+ * page (slide). Escape cancels; focus returns to the text either way (the caller focuses it).
+ */
+export function CitationPicker({
+  request,
+  sources,
+}: {
+  request: CitationRequest;
+  sources: readonly CitableSource[];
+}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState('');
+  const [active, setActive] = useState(0);
+  const search = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const listId = useId();
+
+  const shown = useMemo(() => {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return sources
+      .filter((source) => terms.every((term) => source.search.includes(term)))
+      .slice(0, MAX_SHOWN);
+  }, [query, sources]);
+  const current = shown[Math.min(active, shown.length - 1)];
+
+  useEffect(() => {
+    search.current?.focus();
+    // A press anywhere else cancels, like Escape (the typed `[@` stays).
+    const onPointerDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) request.resolve(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [request]);
+
+  const choose = (source: CitableSource | undefined) => {
+    if (!source) return;
+    const number = Number.parseInt(page, 10);
+    const locator =
+      Number.isInteger(number) && number > 0
+        ? { kind: source.slides ? ('slide' as const) : ('page' as const), number }
+        : undefined;
+    request.resolve(sourceMarker(source.kbSourceId, locator));
+  };
+
+  return (
+    <div
+      ref={root}
+      role="dialog"
+      aria-label="Cite a source"
+      // A press on the picker's own padding keeps the focus where it is (it would cancel otherwise).
+      onMouseDown={(event) => {
+        if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+      }}
+      onBlur={(event) => {
+        // Focus leaving the picker (Tab out, a click elsewhere) cancels it.
+        if (!root.current?.contains(event.relatedTarget as Node | null)) request.resolve(null);
+      }}
+      className="fixed z-50 flex flex-col gap-1.5 rounded-md border bg-popover p-2 font-sans text-popover-foreground shadow-md"
+      style={{
+        width: WIDTH,
+        maxWidth: 'calc(100vw - 2rem)',
+        left: Math.max(8, Math.min(request.x, window.innerWidth - WIDTH - 8)),
+        top: request.y + 8,
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          request.resolve(null);
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          setActive((index) => (shown.length ? (index + step + shown.length) % shown.length : 0));
+        } else if (event.key === 'Enter') {
+          event.preventDefault();
+          choose(current);
+        }
+      }}
+    >
+      <div className="flex gap-1.5">
+        <Input
+          ref={search}
+          role="combobox"
+          aria-label="Source"
+          aria-expanded
+          aria-controls={listId}
+          aria-activedescendant={current ? `${listId}-${current.kbSourceId}` : undefined}
+          value={query}
+          spellCheck={false}
+          className="h-8 flex-1 text-sm"
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+        />
+        <Input
+          aria-label={current?.slides ? 'Slide' : 'Page'}
+          placeholder={current?.slides ? 'slide' : 'p.'}
+          inputMode="numeric"
+          value={page}
+          className="h-8 w-16 text-sm"
+          onChange={(event) => setPage(event.target.value.replace(/\D/g, ''))}
+        />
+      </div>
+      <ul id={listId} role="listbox" aria-label="Sources" className="flex flex-col">
+        {shown.map((source) => (
+          <li
+            key={source.kbSourceId}
+            id={`${listId}-${source.kbSourceId}`}
+            role="option"
+            aria-selected={source === current}
+            className={cn(
+              'cursor-pointer rounded px-2 py-1 text-sm',
+              source === current && 'bg-accent text-accent-foreground',
+            )}
+            // (mousedown keeps the focus in the search field; click chooses, also a screen reader's)
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(source)}
+          >
+            <div className="truncate">{source.label}</div>
+            {source.detail ? (
+              <div className="truncate text-xs text-muted-foreground">{source.detail}</div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -282,6 +282,7 @@ async def test_reenqueue_after_a_terminal_job_creates_a_new_one(
         "attempts": 0,
         "maxAttempts": 3,
         "error": None,
+        "note": None,
         "availableAt": None,
         "updatedAt": None,
     }

@@ -111,6 +111,9 @@ export function indexLabel(source: Pick<Source, 'status' | 'jobs' | 'chunksCount
 export function recordLabel(source: Pick<Source, 'bibStatus' | 'jobs'>): string {
   const state = recordState(source);
   const label = RECORD_STATE_PRESENTATION[state].label;
-  const error = bibliographyJob(source)?.error;
-  return state === 'failed' && error ? `${label}: ${error}` : label;
+  const job = bibliographyJob(source);
+  if (state === 'failed' && job?.error) return `${label}: ${job.error}`;
+  // The lookup ran out of attempts while the services did not answer: no record, and why.
+  if (state === 'missing' && job?.note) return `${label}: ${job.note}`;
+  return label;
 }

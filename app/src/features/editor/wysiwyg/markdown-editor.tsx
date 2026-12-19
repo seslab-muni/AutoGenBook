@@ -22,6 +22,8 @@ import type { EditorSelection } from '@/stores/editor-selection-store';
 import { EditorController, type ControllerProps } from './controller';
 import type { HighlightInput } from './editor-highlights';
 import { FigureCaptionPopover, type CaptionRequest } from './figure-caption-popover';
+import type { CitationAnchor } from './citation-insert';
+import { CitationPicker, type CitableSource, type CitationRequest } from './citation-picker';
 import { LinkPopover, type LinkRequest } from './link-popover';
 import { AtomHost, type BlockAtomRecord } from './node-views';
 
@@ -37,6 +39,8 @@ export interface MarkdownEditorHandle {
   insertFigure: (key: string, caption: string) => boolean;
   /** Puts a reference to a figure at the caret; false when it cannot (in code, read-only). */
   insertFigureReference: (key: string) => boolean;
+  /** Open the citation picker at the selection (what Ctrl/Cmd+Alt+K does); false when it cannot. */
+  cite: () => boolean;
 }
 
 export interface MarkdownEditorProps {
@@ -57,6 +61,8 @@ export interface MarkdownEditorProps {
   onRefused?: () => void;
   /** Ask for a link target (Ctrl+K); `null` cancels, an empty string removes the link. */
   requestLink?: (current: string | null) => Promise<string | null> | string | null;
+  /** The sources the section can cite: `[@` and Ctrl/Cmd+Alt+K pick one. Empty: no picker. */
+  citableSources?: readonly CitableSource[];
   onReady?: (handle: MarkdownEditorHandle | null) => void;
   /**
    * The document level of the section's heading 1: its body's headings sit below the section's own
@@ -176,6 +182,34 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       },
     });
   }, []);
+  const [citationRequest, setCitationRequest] = useState<CitationRequest | null>(null);
+
+  const openCitation = useRef<CitationRequest | null>(null);
+  const [citationSeq, setCitationSeq] = useState(0); // a fresh picker (empty search) per request
+
+  /** The citation picker, next to the caret; settles once, with a marker or `null`. */
+  const askForCitation = useCallback(
+    (anchor: CitationAnchor) =>
+      new Promise<string | null>((resolve) => {
+        // A picker already open settles as cancelled first: no promise is left hanging.
+        openCitation.current?.resolve(null);
+        let settled = false;
+        const request: CitationRequest = {
+          ...anchor,
+          resolve: (marker) => {
+            if (settled) return;
+            settled = true;
+            if (openCitation.current === request) openCitation.current = null;
+            setCitationRequest((current) => (current === request ? null : current));
+            resolve(marker);
+          },
+        };
+        openCitation.current = request;
+        setCitationSeq((n) => n + 1);
+        setCitationRequest(request);
+      }),
+    [],
+  );
 
   /** The link shortcut's prompt: a small form next to the selection (`LinkPopover`). */
   const askForLink = useCallback((current: string | null) => {
@@ -223,6 +257,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     onEditInSource: (range) => p.onEditInSource?.(range),
     onRefused: () => p.onRefused?.(),
     requestLink: p.requestLink ?? askForLink,
+    requestCitation: p.citableSources?.length ? askForCitation : undefined,
     firstHeadingLevel: p.firstHeadingLevel ?? 1,
     placeholder: p.placeholder ?? 'Start writing…',
     ariaLabel: p.ariaLabel ?? 'Section text',
@@ -258,6 +293,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       locateTop: (start) => controller.locateTop(start),
       insertFigure: (key, caption) => controller.insertFigure(key, caption),
       insertFigureReference: (key) => controller.insertFigureReference(key),
+      cite: () => controller.cite(),
     });
     return () => {
       readyRef.current?.(null);
@@ -277,6 +313,13 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       <div ref={containerRef} className={props.className} />
       {linkRequest ? <LinkPopover request={linkRequest} /> : null}
       {captionRequest ? <FigureCaptionPopover request={captionRequest} /> : null}
+      {citationRequest ? (
+        <CitationPicker
+          key={citationSeq}
+          request={citationRequest}
+          sources={props.citableSources ?? []}
+        />
+      ) : null}
       <AtomPortals
         host={host}
         citations={props.citations ?? NO_CITATIONS}

@@ -787,6 +787,11 @@ function advanceSourceJobs(projectId: string) {
   }
 }
 
+/** The mock's stand-in for the API's signed lookup token: the identifier kind and the record. */
+function mockLookupToken(record: object, kind: string): string {
+  return `${kind}.${JSON.stringify(record)}`;
+}
+
 /** What the mock's lookup knows: a few identifiers, and any BibTeX entry with a title. */
 const LOOKUP_RECORDS: Record<string, CslItem> = {
   'doi:10.1145/357172.357176': {
@@ -872,7 +877,7 @@ const sourceHandlers = [
     const source = db.sources.get(params.sourceId as string);
     if (!source || source.projectId !== params.projectId)
       return notFound('Source', new URL(request.url).pathname);
-    const { bibRecord, ...body } = (await request.json()) as SourceUpdate;
+    const { bibRecord, bibLookupToken, ...body } = (await request.json()) as SourceUpdate;
     // `SourceUpdate.type` is `SourceType | null | undefined` on the wire
     // (only present when the caller actually wants to change it) - fall
     // back to the existing value so the map never stores a `null` type.
@@ -882,15 +887,20 @@ const sourceHandlers = [
       type: body.type ?? source.type,
       ownWork: body.ownWork ?? source.ownWork ?? false,
     };
-    // A record makes the source `manual` (`user`); `null` clears it back to `missing`.
+    // A record makes the source `manual` (`user`), or keeps it `verified` when it is exactly what
+    // a lookup returned (its token); `null` clears it back to `missing`.
     if (bibRecord !== undefined) {
+      const record = bibRecord ? { ...bibRecord, id: source.kbSourceId } : null;
+      const kind = bibLookupToken?.split('.')[0];
+      const lookedUp =
+        record && kind && bibLookupToken === mockLookupToken(record, kind) ? kind : null;
       Object.assign(
         updated,
-        bibRecord
+        record
           ? {
-              bibRecord: { ...bibRecord, id: source.kbSourceId },
-              bibStatus: 'manual',
-              bibSource: 'user',
+              bibRecord: record,
+              bibStatus: lookedUp ? 'verified' : 'manual',
+              bibSource: lookedUp ?? 'user',
               bibResolvedAt: new Date().toISOString(),
             }
           : { bibRecord: null, bibStatus: 'missing', bibSource: null, bibResolvedAt: null },
@@ -945,10 +955,12 @@ const sourceHandlers = [
         return kind === 'bibtex'
           ? problemResponse(422, 'Not a BibTeX entry', path)
           : problemResponse(404, `No record for this ${kind}`, path);
+      const found = { ...record, id: source.kbSourceId };
       return HttpResponse.json({
-        record: { ...record, id: source.kbSourceId },
+        record: found,
         status: kind === 'bibtex' ? 'manual' : 'verified',
         source: kind,
+        lookupToken: kind === 'bibtex' ? null : mockLookupToken(found, kind),
       });
     },
   ),

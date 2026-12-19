@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
-from api.application.bibliography import LookupLimiter, LookupResolver
+from api.application.bibliography import LookupLimiter, LookupResolver, lookup_token
 from api.application.source_job_kinds import default_registry
 from api.application.source_jobs import SourceJobRegistry
 from api.application.sources import SourceService
@@ -129,8 +129,9 @@ async def update_source(
     source_id: uuid.UUID,
     body: SourceUpdate,
     service: SourceService = Depends(get_source_service),
+    settings: Settings = Depends(get_settings),
 ) -> Source:
-    changes = body.model_dump(exclude_unset=True, exclude={"bib_record"})
+    changes = body.model_dump(exclude_unset=True, exclude={"bib_record", "bib_lookup_token"})
     if "bib_record" in body.model_fields_set:
         changes["bib_record"] = body.bib_record.as_csl() if body.bib_record is not None else None
     if "type" in changes:
@@ -141,7 +142,10 @@ async def update_source(
         changes["source_type"] = changes.pop("type")
     if changes.get("own_work", False) is None:
         del changes["own_work"]
-    source, file = await service.update(project_id, source_id, changes)
+    source, file = await service.update(
+        project_id, source_id, changes,
+        lookup_token=body.bib_lookup_token, lookup_secret=settings.auth_jwt_secret,
+    )
     return source_to_schema(source, file)
 
 
@@ -203,6 +207,7 @@ async def lookup_source_bibliography(
     resolver: Resolver = Depends(get_bib_resolver),
     limiter: LookupLimiter = Depends(get_lookup_limiter),
     user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
 ) -> BibliographyLookupResult:
     """The record for one DOI, ISBN, arXiv id or BibTeX entry, with the
     source's `kbSourceId` as its `id`. Nothing is stored: `PATCH` the record
@@ -214,6 +219,12 @@ async def lookup_source_bibliography(
     result = await service.lookup_bibliography(
         project_id, source_id, resolver, doi=body.doi, isbn=body.isbn, arxiv=body.arxiv, bibtex=body.bibtex
     )
+    token = (
+        lookup_token(settings.auth_jwt_secret, result.record["id"], result.record, result.source)
+        if result.status == "verified"
+        else None
+    )
     return BibliographyLookupResult(
-        record=CslItem.model_validate(result.record), status=result.status, source=result.source
+        record=CslItem.model_validate(result.record), status=result.status, source=result.source,
+        lookup_token=token,
     )

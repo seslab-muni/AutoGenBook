@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -124,6 +125,16 @@ async def _source(client: AsyncClient, project_id: str, source_id: str) -> dict:
     response = await client.get(f"/api/v1/projects/{project_id}/sources/{source_id}")
     assert response.status_code == 200, response.text
     return response.json()
+
+
+async def _make_due(session_factory, job_id: uuid.UUID) -> None:
+    """Skip a retry's backoff."""
+    async with session_factory() as session:
+        await session.execute(
+            update(SourceJobRecord).where(SourceJobRecord.id == job_id)
+            .values(available_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+        )
+        await session.commit()
 
 
 async def _job(session_factory, source_id: str) -> SourceJobRecord:
@@ -265,6 +276,32 @@ async def test_failed_lookups_without_a_record_are_retried(
     assert (job.status, job.attempts, job.error) == ("queued", 1, "bibliographic services did not answer")
     assert "doi.org" not in (job.error or "")
     assert (await _source(authed_client, project_id, source["id"]))["bibResolvedAt"] is None
+
+
+async def test_services_that_never_answer_leave_the_source_missing_with_the_reason(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
+) -> None:
+    """The case seen end to end: a slide deck with no identifier while the title-search service
+    answers 429 (keyless OpenAlex out of budget). Retried with backoff within the attempt cap,
+    then the source is `missing` (needs a record) with the reason on the job - never `failed`."""
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id, filename="workshop.pptx")
+    resolver.outcome = lambda _p, _id: ResolveResult(
+        None, "missing", lookup_errors=["openalex-search: HTTP 429 from api.openalex.org"]
+    )
+    runner = _runner(session_factory, file_storage, registry)
+    job = await _job(session_factory, source["id"])
+    for attempt in range(1, job.max_attempts + 1):
+        await _make_due(session_factory, job.id)
+        assert await runner.run_next(asyncio.Event()) is True
+        job = await _job(session_factory, source["id"])
+        if attempt < job.max_attempts:
+            assert (job.status, job.attempts) == ("queued", attempt)
+    assert (job.status, job.attempts) == ("succeeded", job.max_attempts)
+    listed = await _source(authed_client, project_id, source["id"])
+    assert listed["bibStatus"] == "missing"
+    [bib_job] = [j for j in listed["jobs"] if j["kind"] == "bibliography"]
+    assert (bib_job["status"], bib_job["note"]) == ("succeeded", "bibliographic services did not answer")
 
 
 async def test_an_unreadable_file_fails_the_job_at_once(
@@ -505,6 +542,48 @@ async def test_lookup_returns_a_record_without_storing_it(
     assert (body["status"], body["source"]) == ("verified", "doi")
     assert body["record"]["id"] == source["kbSourceId"] and body["record"]["title"] == RECORD["title"]
     assert (await _source(authed_client, project_id, source["id"]))["bibStatus"] == "missing"
+
+
+async def test_a_looked_up_record_saved_unchanged_stays_verified(
+    authed_client: AsyncClient, lookup_resolver
+) -> None:
+    """Quick fill from a DOI, saved as is: `verified` from `doi`. Any edit, a
+    forged token or a token of another source makes it the user's (`manual`)."""
+    lookup_resolver(responses={
+        "https://doi.org/10.1007/s11747-007-0058-9": httpx.Response(200, json={**RECORD, "id": "ignored"}),
+    })
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    base = f"/api/v1/projects/{project_id}/sources/{source['id']}"
+    found = (await authed_client.post(f"{base}/bibliography/lookup", json={"doi": "10.1007/s11747-007-0058-9"})).json()
+    assert found["lookupToken"]
+
+    async def save(record: dict, token: str | None) -> dict:
+        response = await authed_client.patch(base, json={"bibRecord": record, "bibLookupToken": token})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    saved = await save(found["record"], found["lookupToken"])
+    assert (saved["bibStatus"], saved["bibSource"]) == ("verified", "doi")
+    edited = await save({**found["record"], "title": found["record"]["title"] + " (2nd ed.)"}, found["lookupToken"])
+    assert (edited["bibStatus"], edited["bibSource"]) == ("manual", "user")
+    for malformed in ("doi.é", "doi." + "g" * 64, "url." + "0" * 64):
+        bad = await authed_client.patch(base, json={"bibRecord": found["record"], "bibLookupToken": malformed})
+        assert bad.status_code == 422, bad.text
+    forged = await save(found["record"], "doi." + "0" * 64)
+    assert (forged["bibStatus"], forged["bibSource"]) == ("manual", "user")
+    renamed = await save(found["record"], "isbn." + found["lookupToken"].split(".", 1)[1])
+    assert renamed["bibStatus"] == "manual"
+    other = await _attach(authed_client, project_id, filename="other.pdf")
+    elsewhere = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/sources/{other['id']}",
+        json={"bibRecord": found["record"], "bibLookupToken": found["lookupToken"]},
+    )
+    assert elsewhere.json()["bibStatus"] == "manual"  # the token names the record of one source
+    bibtex = (await authed_client.post(
+        f"{base}/bibliography/lookup", json={"bibtex": "@book{x, title={A Book}, author={Doe, Jane}, year={2020}}"}
+    )).json()
+    assert bibtex["lookupToken"] is None
 
 
 async def test_lookup_errors(authed_client: AsyncClient, lookup_resolver) -> None:

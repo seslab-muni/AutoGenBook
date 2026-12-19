@@ -104,6 +104,17 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
     ),
   ).toHaveCount(0);
 
+  // --- Cite a source while writing: `[@` opens the picker, Enter inserts the chosen source ---
+  await writeView.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [@');
+  const picker = page.getByRole('dialog', { name: 'Cite a source' });
+  await expect(picker).toBeVisible();
+  await page.keyboard.type('sample');
+  await page.keyboard.press('Enter');
+  await expect(picker).toHaveCount(0);
+  await expect(writeView.locator('[data-cite-signature^="kb_"]').last()).toBeVisible();
+
   // --- Build a PDF export and download it ---
   await page.getByRole('button', { name: /Export/ }).click();
   const pdfCard = page.getByTestId('export-card-pdf');
