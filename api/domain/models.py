@@ -517,8 +517,9 @@ class Run:
     # detail page, never in the failure toast.
     error_detail: str | None = None
     # Claims of this row by a worker, counted by `SqlAlchemyRunQueue.claim`
-    # and refunded by a graceful `release`; a claim beyond
-    # `RUN_MAX_ATTEMPTS` fails the run (issue #179, `attempts_left`).
+    # and refunded by a graceful `release`; once `RUN_MAX_ATTEMPTS` claims
+    # ended with the worker gone, the next claim fails the run (issue #179,
+    # `attempts_left`).
     attempts: int = 0
     # Derived, never persisted - see `Project.owner_name`'s docstring; joined
     # in by `SqlAlchemyRunRepository`.

@@ -135,3 +135,86 @@ async def test_a_run_under_the_cap_runs_normally_after_its_worker_died(
         finished = await service.execute(claimed)
 
     assert finished.status == RunStatus.succeeded
+
+
+async def test_a_run_cancelled_before_its_worker_died_ends_cancelled_on_the_next_claim(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    async with session_factory() as session:
+        run = await _seed_queued(session, tmp_path / "run")
+        await SqlAlchemyRunQueue(session).claim("worker-1")
+        await SqlAlchemyRunRepository(session).request_cancel(run.id)
+        await session.execute(
+            update(RunRecord)
+            .where(RunRecord.id == run.id)
+            .values(heartbeat_at=datetime.now(timezone.utc) - timedelta(seconds=600))
+        )
+        await session.commit()
+        assert await SqlAlchemyRunQueue(session).requeue_stale(older_than_s=300) == 1
+
+        claimed = await SqlAlchemyRunQueue(session).claim("worker-2")
+        service = _make_service(session, InMemoryFileStorage(), _settings(), worker_id="worker-2")
+        finished = await service.execute(claimed)
+
+    assert finished.status == RunStatus.cancelled
+    assert not (tmp_path / "run").exists()  # the CLI was not started again
+
+
+async def test_a_crash_looping_regenerate_run_restores_the_base_work_dir_at_the_cap(
+    app, authed_client, session_factory: async_sessionmaker[AsyncSession], file_storage, tmp_path: Path
+) -> None:
+    """Each claim of a regenerate run prepares the base work dir again
+    (deletes the section, rewrites the graph); the backups of the first
+    claim must survive the later ones, and the run failed at the cap must
+    restore them and the node's status."""
+    from api.core.settings import get_settings
+    from tests.api.test_regenerate_and_export import (
+        _create_node,
+        _create_project,
+        _drive_generation,
+        _get_node,
+        _run_full,
+    )
+    from tests.api.test_regenerate_and_export import _settings as regen_settings
+
+    settings = regen_settings(tmp_path, run_max_attempts=2)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    node = await _create_node(authed_client, project["id"], "Chapter A")
+    base_run = await _run_full(authed_client, project["id"], session_factory, file_storage, settings)
+    node_before = await _get_node(authed_client, project["id"], node["id"])
+    out_dir = Path(settings.runs_dir) / base_run["id"] / "out"
+    section = out_dir / "sections" / f"{node_before['cliKey']}.md"
+    graph = out_dir / "structure_graph.json"
+    section_before, graph_before = section.read_text(encoding="utf-8"), graph.read_text(encoding="utf-8")
+
+    response = await authed_client.post(
+        f"/api/v1/projects/{project['id']}/outline/{node['id']}/regenerate",
+        json={"promptModifier": "add worked examples"},
+    )
+    assert response.status_code == 202, response.text
+    regen_id = uuid.UUID(response.json()["id"])
+
+    for attempt in range(1, 3):
+        async with session_factory() as session:
+            claimed = await SqlAlchemyRunQueue(session).claim(f"worker-{attempt}")
+            assert claimed is not None and claimed.id == regen_id
+            service = _make_service(session, InMemoryFileStorage(), settings, worker_id=f"worker-{attempt}")
+            await service._prepare_regenerate(claimed)
+            section.write_text(f"half-written by attempt {attempt}", encoding="utf-8")  # then OOM-killed
+            await session.execute(
+                update(RunRecord)
+                .where(RunRecord.id == regen_id)
+                .values(heartbeat_at=datetime.now(timezone.utc) - timedelta(seconds=600))
+            )
+            await session.commit()
+            assert await SqlAlchemyRunQueue(session).requeue_stale(older_than_s=300) == 1
+
+    finished = await _drive_generation(str(regen_id), session_factory, file_storage, settings)
+
+    assert finished.status == RunStatus.failed
+    assert finished.error == "the worker stopped 2 times while running this run (out of memory?)"
+    assert section.read_text(encoding="utf-8") == section_before
+    assert graph.read_text(encoding="utf-8") == graph_before
+    assert not any((out_dir / "regen_history").iterdir())
+    assert (await _get_node(authed_client, project["id"], node["id"]))["status"] == node_before["status"]

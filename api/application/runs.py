@@ -80,6 +80,16 @@ _DRAIN_POLL_INTERVAL_S = 1.0
 # linear backoff before giving up and tearing down the still-running CLI
 # subprocess (issue #48), rather than dying on the very first hiccup.
 _DRAIN_MAX_CONSECUTIVE_FAILURES = 5
+# `regen_history/<this>` names the run that took the regenerate backups next to it.
+_REGEN_OWNER_FILENAME = "owner"
+
+
+def _read_text_or_none(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
 
 # Matches an absolute filesystem path (`/app/runs/<uuid>/out/...`, a MinIO/S3
 # endpoint URL's path component, ...) or an `http(s)://` URL - the shapes a
@@ -1089,6 +1099,11 @@ class GenerationService:
         self._cli_started = False
         if project is None:
             return await self._fail(run, "project no longer exists")
+        if run.cancel_requested:
+            # Cancelled while running, then its worker died and
+            # `requeue_stale` handed it back: finish the cancel instead of
+            # starting the CLI again.
+            return await self._end(run, RunStatus.cancelled, "run was cancelled", project)
         lost_attempts = run.attempts - 1  # this claim counted one already
         if not attempts_left(lost_attempts, self._settings.run_max_attempts):
             # Every earlier claim ended with its worker gone (a stale
@@ -1374,7 +1389,9 @@ class GenerationService:
         # it, instead of permanently missing a section and carrying a
         # leftover prompt-modifier trailer into every later `export`/
         # `regenerate` on the same work dir (issue #58).
-        await run_in_threadpool(self._backup_before_regenerate_sync, out_dir, graph_path, cli_key)
+        await run_in_threadpool(
+            self._backup_before_regenerate_sync, out_dir, graph_path, cli_key, str(run.id)
+        )
 
         # `content_file_path` still points at the file just deleted above -
         # clear it so `subprocess_runner`'s graph-watcher (seeded from
@@ -1446,22 +1463,36 @@ class GenerationService:
         return graph_data, digest.hexdigest()
 
     @staticmethod
-    def _backup_before_regenerate_sync(out_dir: Path, graph_path: Path, cli_key: str) -> None:
+    def _backup_before_regenerate_sync(
+        out_dir: Path, graph_path: Path, cli_key: str, run_id: str
+    ) -> None:
+        """Back up the graph and the target section once per run: the
+        backups are tagged with the run id (`regen_history/owner`), so a run
+        re-claimed after its worker died (issue #179) keeps the backups of
+        its first attempt - the work dir as it was before this run touched
+        it - instead of backing up its own half-finished changes."""
         history_dir = out_dir / "regen_history"
-        history_dir.mkdir(parents=True, exist_ok=True)
-        # The graph is always backed up (there's always a `structure_graph.
-        # json` by the time this runs - `_prepare_regenerate` already
-        # checked `graph_path.is_file()`), even though it isn't rewritten
-        # until later in the same call, so the backup is guaranteed to be
-        # this attempt's pre-mutation state.
-        shutil.copyfile(graph_path, history_dir / "structure_graph.json.prev")
+        owner = history_dir / _REGEN_OWNER_FILENAME
         section_path = out_dir / "sections" / f"{cli_key}.md"
+        if _read_text_or_none(owner) != run_id:
+            history_dir.mkdir(parents=True, exist_ok=True)
+            # The graph is always backed up (there's always a `structure_graph.
+            # json` by the time this runs - `_prepare_regenerate` already
+            # checked `graph_path.is_file()`), even though it isn't rewritten
+            # until later in the same call, so the backup is guaranteed to be
+            # the pre-mutation state.
+            shutil.copyfile(graph_path, history_dir / "structure_graph.json.prev")
+            section_backup = history_dir / f"{cli_key}.md.prev"
+            if section_path.is_file():
+                shutil.copyfile(section_path, section_backup)
+            elif section_backup.is_file():
+                section_backup.unlink()  # another run's: the section did not exist before this one
+            owner.write_text(run_id, encoding="utf-8")
         if section_path.is_file():
-            shutil.copyfile(section_path, history_dir / f"{cli_key}.md.prev")
             section_path.unlink()
 
     @staticmethod
-    def _rollback_regenerate_sync(out_dir: Path, cli_key: str) -> None:
+    def _rollback_regenerate_sync(out_dir: Path, cli_key: str, run_id: str) -> None:
         """Undo `_backup_before_regenerate_sync`'s mutations: restore
         `structure_graph.json` and the target section's Markdown from their
         pre-attempt backups (or, if a section didn't exist before this
@@ -1470,6 +1501,9 @@ class GenerationService:
         the backups so a *later* regenerate attempt on this node doesn't
         find and restore this one's stale snapshot instead of its own."""
         history_dir = out_dir / "regen_history"
+        owner = history_dir / _REGEN_OWNER_FILENAME
+        if _read_text_or_none(owner) != run_id:
+            return  # this run never got to touch the work dir
         graph_backup = history_dir / "structure_graph.json.prev"
         section_backup = history_dir / f"{cli_key}.md.prev"
         graph_path = out_dir / "structure_graph.json"
@@ -1485,17 +1519,29 @@ class GenerationService:
             section_backup.unlink()
         elif section_path.is_file():
             section_path.unlink()
+        owner.unlink()
 
     async def _rollback_regenerate(self, run: Run) -> None:
-        if run.kind != RunKind.regenerate_section or not self._regenerate_cli_key:
+        if run.kind != RunKind.regenerate_section:
             return
-        out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
         try:
-            await run_in_threadpool(
-                self._rollback_regenerate_sync, out_dir, self._regenerate_cli_key
-            )
+            # Set by this claim's `_prepare_regenerate`; a run ended before
+            # that (cancelled or out of attempts at claim time) may still
+            # hold backups from an earlier claim, so look the key up.
+            cli_key = self._regenerate_cli_key or await self._target_cli_key(run)
+            if not cli_key:
+                return
+            out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
+            await run_in_threadpool(self._rollback_regenerate_sync, out_dir, cli_key, str(run.id))
         except Exception:  # noqa: BLE001 - rollback is best-effort
             logger.exception("run %s: failed to roll back regenerate changes", run.id)
+
+    async def _target_cli_key(self, run: Run) -> str | None:
+        if run.target_node_id is None:
+            return None
+        flat_nodes = await self._outline.list(run.project_id)
+        node = {n.id: n for n in assign_positions(flat_nodes)}.get(run.target_node_id)
+        return node.cli_key if node is not None else None
 
     @staticmethod
     def _write_json_sync(path: Path, data: dict[str, Any]) -> None:
@@ -1769,7 +1815,13 @@ class GenerationService:
         return await self._persist_terminal_outcome(run)
 
     async def _fail(self, run: Run, message: str, project: Project | None = None) -> Run:
-        run.status = RunStatus.failed
+        return await self._end(run, RunStatus.failed, message, project)
+
+    async def _end(
+        self, run: Run, status: RunStatus, message: str, project: Project | None = None
+    ) -> Run:
+        """End a run without a CLI outcome to read (`_finalize` reads one)."""
+        run.status = status
         run.error = message
         run.finished_at = datetime.now(timezone.utc)
         if self._cli_started:
