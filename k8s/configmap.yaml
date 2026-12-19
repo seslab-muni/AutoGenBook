@@ -20,6 +20,7 @@ data:
   # Copilot revisions run inside the api pod (issue #182; docs/OPERATIONS.md). The pod has 2Gi,
   # so the KB index loaded for retrieval is capped (bytes) and big sections are revised by selection.
   REVISION_MAX_PER_USER: "3"
+  BIB_LOOKUP_PER_MINUTE: "20"
   REVISION_TIMEOUT_S: "300"
   REVISION_MAX_KB_BYTES: "268435456"
   REVISION_MAX_SECTION_CHARS: "60000"

@@ -300,8 +300,9 @@ export interface paths {
         put?: never;
         /**
          * Confirm Source Bibliography
-         * @description Accept a `suggested` record as is: `bibStatus` becomes `manual`. 409
-         *     for any other status.
+         * @description Accept the `suggested` record the user saw (`bibResolvedAt` as read)
+         *     as is: `bibStatus` becomes `manual`. 409 `bib_not_suggested` for any
+         *     other status, `bib_changed` when it was re-resolved since.
          */
         post: operations["sources-confirm_source_bibliography"];
         delete?: never;
@@ -845,6 +846,17 @@ export interface components {
          * @enum {string}
          */
         BibStatus: "verified" | "suggested" | "manual" | "missing";
+        /**
+         * BibliographyConfirm
+         * @description The `bibResolvedAt` of the suggestion the user is confirming, as read.
+         */
+        BibliographyConfirm: {
+            /**
+             * Bibresolvedat
+             * Format: date-time
+             */
+            bibResolvedAt: string;
+        };
         /**
          * BibliographyLookup
          * @description Exactly one identifier or a BibTeX entry.
@@ -3256,7 +3268,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BibliographyConfirm"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

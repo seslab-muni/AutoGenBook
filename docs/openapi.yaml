@@ -759,10 +759,12 @@ paths:
       tags:
       - sources
       summary: Confirm Source Bibliography
-      description: 'Accept a `suggested` record as is: `bibStatus` becomes `manual`.
-        409
+      description: 'Accept the `suggested` record the user saw (`bibResolvedAt` as
+        read)
 
-        for any other status.'
+        as is: `bibStatus` becomes `manual`. 409 `bib_not_suggested` for any
+
+        other status, `bib_changed` when it was re-resolved since.'
       operationId: sources-confirm_source_bibliography
       security:
       - cookieAuth: []
@@ -781,6 +783,12 @@ paths:
           type: string
           format: uuid
           title: Source Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BibliographyConfirm'
       responses:
         '200':
           description: Successful Response
@@ -2162,6 +2170,18 @@ components:
         `manual` entered or confirmed by a user (never overwritten by a job),
 
         `missing` none yet.'
+    BibliographyConfirm:
+      properties:
+        bibResolvedAt:
+          type: string
+          format: date-time
+          title: Bibresolvedat
+      type: object
+      required:
+      - bibResolvedAt
+      title: BibliographyConfirm
+      description: The `bibResolvedAt` of the suggestion the user is confirming, as
+        read.
     BibliographyLookup:
       properties:
         doi:
