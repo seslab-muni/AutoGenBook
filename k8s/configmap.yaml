@@ -67,6 +67,14 @@ data:
   AUTOGENBOOK_LLM_MINI_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_LLM_REASONING_EFFORT: "none"
   AUTOGENBOOK_FORCE_MINI_MODEL: "0"
+  # Copy-edit pass (engine.polish, issue #200), measured on Czech writer output: gemma4 had
+  # 93% good edits and none harmful at ~3k tokens per 1,000 words (no reasoning: leave its
+  # effort empty); deepseek-v4.1-flash finds about twice as many errors at ~6x the tokens, so
+  # it serves the editor's on-demand proofread, at effort "low" with the token cap.
+  AUTOGENBOOK_POLISH_MODEL: "gemma4"
+  AUTOGENBOOK_POLISH_REASONING_EFFORT: ""
+  AUTOGENBOOK_PROOFREAD_MODEL: "deepseek-v4.1-flash"
+  AUTOGENBOOK_PROOFREAD_REASONING_EFFORT: "low"
   # Parallel LLM requests per run (engine default 4). Prod's five workers share one gateway
   # key with a ~4 parallel-request limit (LLM_USER_KEY_CONCURRENCY above), so one per run;
   # users who store their own key get LLM_USER_KEY_CONCURRENCY instead.
