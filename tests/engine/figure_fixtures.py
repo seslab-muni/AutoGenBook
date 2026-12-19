@@ -182,3 +182,26 @@ def make_long_pdf(path: Path, pages: int) -> Path:
             pdf.savefig(fig)
             plt.close(fig)
     return path
+
+
+def make_chart_pptx(path: Path) -> Path:
+    """Two slides: a title slide, and a native (vector) bar chart with a
+    caption - content only a renderer can turn into a picture."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    presentation = Presentation()
+    presentation.slides.add_slide(presentation.slide_layouts[0]).shapes.title.text = "Service growth"
+    slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    slide.shapes.title.text = "Employment by sector"
+    data = CategoryChartData()
+    data.categories = ["1990", "2000", "2010", "2020"]
+    data.add_series("Services", (55, 61, 68, 72))
+    data.add_series("Industry", (30, 27, 24, 21))
+    slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1.6), Inches(8), Inches(4.4), data)
+    box = slide.shapes.add_textbox(Inches(1), Inches(6.2), Inches(8), Inches(0.5))
+    box.text_frame.text = "Figure 5: Employment shares by sector, 1990-2020."
+    presentation.save(str(path))
+    return path

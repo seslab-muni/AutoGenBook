@@ -315,6 +315,7 @@ def _figure_regions(
     for region in _merge_satellites(regions, lines):
         if region.n_images == 0 and region.n_paths < 4:
             continue  # a lone box or underline
+        _absorb_labels(region, lines, running)  # a merged drawing reaches labels its parts did not
         box = region.box
         if box.width < options.min_width or box.height < options.min_height or box.area < options.min_area_share * width * height:
             continue

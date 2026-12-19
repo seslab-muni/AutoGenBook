@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import figure_fixtures as fx
+from helpers import requires_libreoffice
 from engine.figures.captions import mentions, parse_caption
 from engine.figures.filters import Judged, judge
 from engine.figures.layout import Box, Graphic, TextLine, find_regions, paragraph_lines
@@ -160,7 +161,8 @@ def test_pdf_vector_chart_and_raster_photo_with_captions(kb: Path, tmp_path: Pat
         assert (tmp_path / record.asset).is_file()
 
 
-def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path) -> None:
+def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", "")  # the embedded-picture path
     result = _mine(kb, "deck.pptx", tmp_path)
     by_reason = {(f.number, f.exclude_reason) for f in result.figures}
     assert {(1, "repeated"), (2, "repeated"), (3, "repeated")} <= by_reason
@@ -170,7 +172,8 @@ def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path
     assert photo.context.count("Slide 2") == 1
 
 
-def test_docx_picture_with_following_caption(kb: Path, tmp_path: Path) -> None:
+def test_docx_picture_with_following_caption(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", "")  # the embedded-picture path
     [figure] = _mine(kb, "notes.docx", tmp_path).figures
     assert (figure.locator, figure.number, figure.label, figure.caption) == ("figure", 1, "Figure 4", "A service blueprint drawn on a whiteboard.")
     assert "Figure 4 shows one" in figure.context and not figure.excluded
@@ -297,3 +300,28 @@ def test_file_outside_the_root_gets_a_consistent_identity(kb: Path, tmp_path: Pa
     result = mine_source(kb / "service-blueprint.png", tmp_path, tmp_path / "out")
     assert result.rel_path == "service-blueprint.png"
     assert result.source_id == source_id_from_path(kb / "service-blueprint.png", kb)
+
+
+# ------------------------------------------------------------ LibreOffice
+@requires_libreoffice
+def test_pptx_chart_is_rendered_through_libreoffice(tmp_path: Path) -> None:
+    deck = fx.make_chart_pptx(tmp_path / "chart.pptx")
+    result = mine_source(deck, tmp_path, tmp_path / "out")
+    [chart] = result.kept
+    assert (chart.locator, chart.number, chart.origin, chart.label) == ("slide", 2, "rendered", "Figure 5")
+
+
+def test_without_libreoffice_only_embedded_pictures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", "")
+    deck = fx.make_chart_pptx(tmp_path / "chart.pptx")
+    assert mine_source(deck, tmp_path, tmp_path / "out").figures == []
+
+
+def test_a_failing_libreoffice_falls_back_to_pictures(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = tmp_path / "soffice"
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", str(fake))
+    result = mine_source(kb / "deck.pptx", kb, tmp_path / "out")
+    assert [f.label for f in result.kept] == ["Figure 3"]
+    assert any("only embedded pictures" in w for w in result.warnings)

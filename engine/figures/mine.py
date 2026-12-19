@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,7 +47,12 @@ class MineOptions:
     office_render: bool = True  # render PPTX/DOCX through LibreOffice when it is installed
 
     def tag(self) -> str:
-        return f"{MINER_VERSION}:dpi={self.dpi}:max={self.max_figures}:office={int(self.office_render)}"
+        """Cache key part: whether Office files are actually rendered matters
+        (a result mined without LibreOffice must not stand in for one with it)."""
+        from engine.figures.render_office import soffice
+
+        rendered = self.office_render and soffice() is not None
+        return f"{MINER_VERSION}:dpi={self.dpi}:max={self.max_figures}:office={int(rendered)}"
 
 
 @dataclass
@@ -228,16 +234,18 @@ def _mine(path: Path, sha: str, source_id: str, rel_path: str, out_dir: Path, op
     ext = path.suffix.lower()
     warn: Callable[[str], None] = result.warnings.append
     pages = 0
+    paged = ext in PDF_EXTS or ext == ".pptx"
     try:
         if ext in PDF_EXTS:
             pages = _mine_pdf(path, options, keep)
         elif ext in OFFICE_EXTS:
-            pages = _mine_office(path, options, keep, warn)
+            pages, rendered = _mine_office(path, options, keep, warn)
+            paged = paged or rendered
         elif ext in IMAGE_EXTS:
             _mine_image(path, keep)
     except _Enough:
         warn(f"stopped after {budget} figure candidates; the rest of the file was not mined")
-    judge(judged, pages=pages if ext != ".docx" else 0)
+    judge(judged, pages=pages if paged else 0)
     for record, verdict in zip(result.figures, judged):
         if verdict.reason:
             record.excluded, record.exclude_reason = True, verdict.reason
@@ -245,13 +253,15 @@ def _mine(path: Path, sha: str, source_id: str, rel_path: str, out_dir: Path, op
     return result
 
 
-def _mine_pdf(path: Path, options: MineOptions, keep: Callable[[_Candidate], None]) -> int:
+def _mine_pdf(path: Path, options: MineOptions, keep: Callable[[_Candidate], None], *, locator: LocatorKind = "page", origin: str | None = None) -> int:
+    """PDF figures; `locator`/`origin` name them for a document rendered from
+    PPTX ("slide", "rendered") or DOCX ("page", "rendered")."""
     from engine.figures.pdf import PdfMineOptions, mine_pdf
 
     def on_figure(figure: Any) -> None:
         page_area = max(1.0, figure.page_area)
         keep(_Candidate(
-            locator="page", number=figure.page, image=figure.image, origin=figure.origin,
+            locator=locator, number=figure.page, image=figure.image, origin=origin or figure.origin,
             area_share=figure.box.area / page_area, bbox=figure.box.as_list(), caption=figure.caption,
             context=figure.context, confidence=figure.confidence,
         ))
@@ -259,10 +269,24 @@ def _mine_pdf(path: Path, options: MineOptions, keep: Callable[[_Candidate], Non
     return mine_pdf(path, PdfMineOptions(dpi=options.dpi), on_figure=on_figure)
 
 
-def _mine_office(path: Path, options: MineOptions, keep: Callable[[_Candidate], None], warn: Callable[[str], None]) -> int:
-    from engine.figures.office import OfficePicture, mine_docx, mine_pptx
+def _mine_office(path: Path, options: MineOptions, keep: Callable[[_Candidate], None], warn: Callable[[str], None]) -> tuple[int, bool]:
+    """(page or slide count, whether it was rendered). Rendered through
+    LibreOffice when it is installed (charts, SmartArt and drawings included),
+    else the embedded pictures only."""
+    from engine.figures.office import OfficePicture, check_package, mine_docx, mine_pptx
+    from engine.figures.render_office import OfficeRenderError, render_to_pdf, soffice
 
     is_pptx = path.suffix.lower() == ".pptx"
+    binary = soffice() if options.office_render else None
+    if binary is not None:
+        check_package(path)
+        with tempfile.TemporaryDirectory(prefix="engine-figures-office-") as tmp:
+            try:
+                pdf = render_to_pdf(path, Path(tmp), binary=binary)
+            except OfficeRenderError as exc:
+                warn(f"{exc}; only embedded pictures are mined")
+            else:
+                return _mine_pdf(pdf, options, keep, locator="slide" if is_pptx else "page", origin="rendered"), True
 
     def on_picture(picture: OfficePicture) -> None:
         keep(_Candidate(
@@ -271,7 +295,7 @@ def _mine_office(path: Path, options: MineOptions, keep: Callable[[_Candidate], 
             confidence=0.8 if picture.caption is not None else 0.55,
         ))
 
-    return (mine_pptx if is_pptx else mine_docx)(path, on_picture=on_picture, warn=warn)
+    return (mine_pptx if is_pptx else mine_docx)(path, on_picture=on_picture, warn=warn), False
 
 
 def _mine_image(path: Path, keep: Callable[[_Candidate], None]) -> None:
