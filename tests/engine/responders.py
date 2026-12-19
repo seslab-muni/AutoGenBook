@@ -255,7 +255,21 @@ def section_draft(call: Any) -> dict:
     cites = [k for k in found if not k.startswith("web_")][:2] + [k for k in found if k.startswith("web_")][:1]
     words = target_words(prompt)
     body = filler_paragraphs(f"{_section_title(prompt)} ({key})", words, cite=cites, seed=f"draft:{key}")
-    return {"body_markdown": body, "summary": f"Section {key} explains {_section_title(prompt)}.", "key_terms": ["fake term"], "citations_used": cites}
+    figures = _offered_figures(call.user)[:1]
+    for figure_id in figures:
+        # Like a model: refer to the figure in the prose, place it after that paragraph.
+        first, _, rest = body.partition("\n\n")
+        body = f"{first} The trend is visible in [fig:{figure_id}].\n\n![The figure for this section](fig:{figure_id})\n\n{rest}".strip()
+    return {
+        "body_markdown": body, "summary": f"Section {key} explains {_section_title(prompt)}.", "key_terms": ["fake term"],
+        "citations_used": cites, "figures_used": figures,
+    }
+
+
+def _offered_figures(user: str) -> list[str]:
+    """Figure ids listed in the writer prompt's figure block."""
+    block = user.split("Figures you may place", 1)[1] if "Figures you may place" in user else ""
+    return re.findall(r"^\[fig:([A-Za-z0-9_]+)\]", block, re.MULTILINE)
 
 
 def _tail_quote_of(body: str, paragraph: int) -> str:

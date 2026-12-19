@@ -51,6 +51,7 @@ REFERENCE = Agent("paper/reference", BibEntry, "paper.reference", role="mini", t
 
 class PaperRun(BookRun):
     doc_type = "paper"
+    supports_figures = False
     optional_kinds = BookRun.optional_kinds | {"related_work", "abstract", "references"}
     agents = {**BookRun.agents, "outline": PAPER_OUTLINE, "writer": PAPER_WRITER, "reviewer": PAPER_REVIEWER}
 

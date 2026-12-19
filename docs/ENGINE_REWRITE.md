@@ -129,13 +129,15 @@ then uploads `sections/<key>.md` and `section_reviews/<key>*.json` for that node
 | `sections/<key>.md` | section body; word count and citation tokens `[cite_key]` are extracted from it |
 | `section_reviews/<key>.json`, `<key>_revised.json` | `issues[] {severity, type, description, required_fix}`. Additive fields (issue #182, the importer ignores them): `quote`, `start`, `end`, `replace_from`, `replace_to` (section 4.9) |
 | `kb_sources.json` | `cite_keys{}` and `rids{}` mapping to `{source_path, loc, excerpt}`; `chunks[].source_path` (parent directory = source id, used for per-source chunk counts); `sources{}` (#174): every KB file by engine `source_id`, also one without chunks, `{source_path, pages?|slides?}` |
+| `kb_figures.json` | (issue #187) `version` 1, `figures[]`: a figure record (`id`, `source_id`, `rel_path`, `locator`, `number`, `label`, `caption`, `description`, `kind`, `excluded`, `credit_key`, `width`, `height`, `sha256`, `phash`, ...) plus `asset_path`, `source_path` and `credit` (section 4.10). Sections place figures with `![caption](fig:<id>)` and refer to them with `[fig:<id>]`. |
 | `run_meta.json` | `finished_at` (ISO, must be after the run started), `token_totals{}` and `cost_totals_usd{}` (values summed), `error` (failure text). `status` is ignored. |
 | `regen_history/` | written by the API for rollback; the engine must not touch it |
 | `logs/cli_stdout.log` | written by the API |
 
 Artifact upload walks `out/` (skipping `.kb_cache/` and `*.bak`) and classifies `sections/*.md`,
 `section_reviews/*.json`, `logs/*`, the known top-level JSON files, `*.bib`, `*.md`, `*.tex`,
-`*.pdf`. The final book is found **by extension**, so its file name is free. The `**Author:**` line
+`*.pdf`. When the book places figures, `figures/<figure id>.<png|jpg>` holds their images (the
+Markdown and the LaTeX source refer to them there) and `<name>.zip` bundles the Markdown with them. The final book is found **by extension**, so its file name is free. The `**Author:**` line
 of the final `.md` is rewritten by the API.
 
 `llm_usage.jsonl`, `context_memory.json`, `agent_logs/`, `audit_report.json` and
@@ -569,6 +571,30 @@ Measured on 32 PDFs of the PA194 sources (every mined figure looked at by hand):
 15 of them not figures (covers and logos on inner pages, page-wide text boxes, a few ruled tables
 kept as figures); 93 of the 94 captioned figures the text layer has were found. Mining a 180-page,
 photo-heavy book takes about 10 s.
+
+**Vision** (`describe.py`, optional): `AUTOGENBOOK_VISION_MODEL` names a model that accepts
+images; each kept figure is sent once (a 1024 px JPEG with its caption and context) for a `kind`
+and a short description, cached by image hash and model. Decorative or useless pictures are set
+aside. Without a vision model, or with one that refuses images, figures keep their caption text.
+
+**Placement** (book mode; `--no-figures` / `AUTOGENBOOK_FIGURES=0` turn it off): the `kb.figures`
+task (after `kb.embed`) collects the figures of every KB source (`engine/figures/kb.py`: the API's
+`.figures/` sidecar when it matches the file, else mined), describes them, gives each a credit key
+and writes `kb_figures.json`. A section's writer is offered up to one figure per 1.5 pages (at most
+3, plus one spare) by `engine/figures/select.py`: figures on the same or an adjacent page/slide as
+the section's retrieved passages (language-free, so English sources serve a Czech book), refined
+by embedding similarity; only figures with a caption, description or context; never a figure
+reserved for or placed in another section. The writer places `![caption](fig:<id>)` as a
+paragraph and refers to it with `[fig:<id>]`; `engine/figures/markers.py:check_figures` keeps
+only offered ids, one placement each, and references to placed figures, after every stage that
+rewrites the text (revise, length, consistency patches keep only what was placed).
+
+**Assembly** (`engine/assemble/figures.py`): figures are numbered per chapter in a book ("3.2"),
+labelled per language ("Obrázek 3.2", "Figure 3.2"; references "obr. 3.2", "Fig. 3.2") and
+credited "Zdroj: [<credit key>]" - an ordinary citation marker that the citation step then
+resolves, so the credit follows the reference style. Figures of a source the user marked as their
+own work get no credit. LaTeX gets pandoc figures (captions without LaTeX's own label, floats kept
+within their section by `placeins`).
 
 ## 5. Testing strategy
 

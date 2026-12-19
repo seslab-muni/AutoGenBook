@@ -120,8 +120,8 @@ class CitationIndex:
                                     url=str(entry.get("url") or source), doi=str(entry.get("doi") or ""),
                                     loc=str(entry.get("loc") or ""), excerpt=str(entry.get("excerpt") or ""), verified=True))
                 continue
-            index.add(Reference(key=key, source_path=source,
-                                loc=str(entry.get("loc") or ""), excerpt=str(entry.get("excerpt") or "")))
+            index.add(Reference(key=key, source_path=source, loc=str(entry.get("loc") or ""),
+                                excerpt=str(entry.get("excerpt") or ""), rid=str(entry.get("rid") or "")))
         web_rids = {}
         for key, ref in index.by_key.items():
             if ref.kind == "web":

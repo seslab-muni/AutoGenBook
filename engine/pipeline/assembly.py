@@ -12,8 +12,10 @@ from typing import Callable
 from engine.assemble.audit import AuditReport, audit_sections
 from engine.assemble.bibtex import write_bib
 from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, resolve_numeric
+from engine.assemble.figures import FIGURES_DIR, FigureRenderer
 from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
+from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.graph.doc_graph import DocGraph
 from engine.pipeline.context import RunContext
 from engine.util.fs import atomic_write_text, read_json, safe_filename
@@ -68,6 +70,29 @@ def load_citation_index(ctx: RunContext, extra: list[Reference] | None = None) -
     return index
 
 
+def _clear_figures(out_dir: Path) -> None:
+    """Figures of an earlier assembly that the text no longer places must not
+    linger in `out/figures/` (every file in `out/` is uploaded)."""
+    import shutil
+
+    shutil.rmtree(out_dir / FIGURES_DIR, ignore_errors=True)
+
+
+def _markdown_bundle(md_path: Path, figures: list[Path]) -> Path:
+    """`<name>.zip`: the Markdown document with its `figures/` folder, the
+    one download that shows the pictures."""
+    import zipfile
+
+    bundle = md_path.with_suffix(".zip")
+    tmp = bundle.with_name(f".{bundle.name}.tmp")
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(md_path, md_path.name)
+        for path in figures:
+            archive.write(path, f"{FIGURES_DIR}/{path.name}")
+    tmp.replace(bundle)
+    return bundle
+
+
 def _duration(seconds: float) -> str:
     seconds = max(0, int(round(seconds)))
     minutes, sec = divmod(seconds, 60)
@@ -92,17 +117,36 @@ async def assemble_outputs(
     sink = ctx.sink
     style = style or AssemblyStyle()
     outcome = AssemblyOutcome()
-    index = load_citation_index(ctx, extra_refs)
+    run_figures = RunFigures.load(cfg.out_dir) if (cfg.out_dir / KB_FIGURES).is_file() else None
+    credits = [
+        Reference(key=key, kind="kb", source_path=e["source_path"], loc=e["loc"], excerpt=e["excerpt"], rid=e["rid"])
+        for key, e in (run_figures.credit_references().items() if run_figures is not None else [])
+    ]
+    # Figure credits that cite no real chunk live in kb_sources.json only after
+    # `kb.figures` ran; a run that rebuilt the KB without it still resolves them.
+    index = load_citation_index(ctx, [*credits, *(extra_refs or [])])
 
     def numbering() -> Numbering:
         return Numbering(index, style.group(index) if style.group else None)
 
+    def figure_renderer(mode: str) -> FigureRenderer | None:
+        if run_figures is None:
+            return None
+        return FigureRenderer(run_figures, language, mode=mode, per_chapter=style.top_level == "chapter")  # type: ignore[arg-type]
+
     t0 = time.perf_counter()
+    md_figures = figure_renderer("markdown")
     doc = assemble_document(
         graph, cfg.out_dir, index=index, language=language, author=author, front_matter=style.front_matter,
         numbering=numbering(), resolve=style.md_resolve, bibliography=style.md_bibliography,
-        body_headings=cfg.body_headings,
+        body_headings=cfg.body_headings, figures=md_figures,
     )
+    placed_figures: list[Path] = []
+    if md_figures is not None:
+        _clear_figures(cfg.out_dir)
+        placed_figures = md_figures.copy_assets(cfg.out_dir)
+        for key, figure_id in md_figures.missing:
+            sink.emit("markdown", f"Section '{graph.title(key)}' ({key}) places figure {figure_id}, which no source has; left out", level="warning", node_key=key)
     outcome.document = doc
     for key in doc.missing:
         sink.emit("markdown", f"Section '{graph.title(key)}' ({key}) has no content; left empty in the document", level="warning", node_key=key)
@@ -111,6 +155,10 @@ async def assemble_outputs(
         md_path = cfg.out_dir / f"{stem}.md"
         atomic_write_text(md_path, markdown_for_humans(doc))
         outcome.outputs.append(md_path)
+        if placed_figures:
+            outcome.outputs.append(_markdown_bundle(md_path, placed_figures))
+        else:
+            md_path.with_suffix(".zip").unlink(missing_ok=True)  # a bundle from an earlier assembly
         sink.emit("markdown", f"Markdown document written: {md_path.name} ({len(doc.sections)} sections, {len(doc.numbering.numbers)} references) in {_duration(time.perf_counter() - t0)}")
     if doc.numbering.numbers and (cfg.tex_output or cfg.pdf_output or cfg.mode == "paper"):
         style.bib_writer(cfg.out_dir / "refs.bib", doc.numbering)
@@ -119,7 +167,7 @@ async def assemble_outputs(
     if cfg.audit_enabled:
         report = audit_sections(
             doc.sections, index=index, out_dir=cfg.out_dir, mode=cfg.audit_mode, missing=doc.missing,
-            check_numeric_claims=style.check_numeric_claims,
+            check_numeric_claims=style.check_numeric_claims, figures=run_figures,
         )
         report.dump(cfg.out_dir / "audit_report.json")
         outcome.audit = report
@@ -131,12 +179,15 @@ async def assemble_outputs(
     if not (cfg.tex_output or cfg.pdf_output):
         return outcome
     tex_doc = doc
-    if style.tex_resolve is not None or style.tex_bibliography is not style.md_bibliography or style.tex_front_matter is not None:
+    if (
+        style.tex_resolve is not None or style.tex_bibliography is not style.md_bibliography
+        or style.tex_front_matter is not None or run_figures is not None
+    ):
         tex_doc = assemble_document(
             graph, cfg.out_dir, index=index, language=language, author=author,
             front_matter=style.front_matter if style.tex_front_matter is None else style.tex_front_matter,
             numbering=numbering(), resolve=style.tex_resolve or style.md_resolve, bibliography=style.tex_bibliography,
-            body_headings=cfg.body_headings,
+            body_headings=cfg.body_headings, figures=figure_renderer("latex"),
         )
     t0 = time.perf_counter()
     tex_dir = cfg.out_dir if cfg.tex_output else Path(tempfile.mkdtemp(prefix="engine_tex_"))

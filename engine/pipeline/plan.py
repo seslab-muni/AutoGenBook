@@ -23,7 +23,7 @@ from typing import Sequence
 # written) before the next one starts.
 STAGES = ("draft", "review", "revise", "length", "polish")
 # Later stages first, so a started section is finished before a new one starts.
-PRIORITY = {"kb.build": 100, "kb.embed": 90, "outline": 95, "subdivide": 94, "glossary": 80,
+PRIORITY = {"kb.build": 100, "kb.embed": 90, "kb.figures": 85, "outline": 95, "subdivide": 94, "glossary": 80,
             "length": 40, "revise": 30, "review": 20, "draft": 10, "consistency": 5, "polish": 50}
 
 
@@ -58,27 +58,32 @@ def task_id(kind: str, key: str | None = None) -> str:
     return f"{kind}:{key}" if key else kind
 
 
-def plan_kb(*, has_kb: bool, need_dense: bool) -> list[TaskSpec]:
+def plan_kb(*, has_kb: bool, need_dense: bool, figures: bool = False) -> list[TaskSpec]:
+    """`kb.build`, then `kb.embed` (dense) and `kb.figures` (mining, after the
+    embeddings so figure texts share their backend)."""
     tasks: list[TaskSpec] = []
     if has_kb:
         tasks.append(TaskSpec("kb.build", "kb.build", priority=PRIORITY["kb.build"]))
         if need_dense:
             tasks.append(TaskSpec("kb.embed", "kb.embed", ("kb.build",), priority=PRIORITY["kb.embed"]))
+        if figures:
+            tasks.append(TaskSpec("kb.figures", "kb.figures", (tasks[-1].id,), priority=PRIORITY["kb.figures"]))
     return tasks
 
 
-def plan_structure(*, has_kb: bool, need_dense: bool, from_txt: bool) -> list[TaskSpec]:
-    tasks = plan_kb(has_kb=has_kb, need_dense=need_dense)
+def plan_structure(*, has_kb: bool, need_dense: bool, from_txt: bool, figures: bool = False) -> list[TaskSpec]:
+    tasks = plan_kb(has_kb=has_kb, need_dense=need_dense, figures=figures)
     deps = ("kb.build",) if has_kb else ()
-    tasks.append(TaskSpec("outline" if from_txt else "structure", "outline" if from_txt else "structure", deps, priority=PRIORITY["outline"]))
-    tasks.append(TaskSpec("subdivide", "subdivide", (tasks[-1].id,) + deps, priority=PRIORITY["subdivide"]))
+    outline = TaskSpec("outline" if from_txt else "structure", "outline" if from_txt else "structure", deps, priority=PRIORITY["outline"])
+    tasks.append(outline)
+    tasks.append(TaskSpec("subdivide", "subdivide", (outline.id,) + deps, priority=PRIORITY["subdivide"]))
     return tasks
 
 
-def plan_subdivision_resume(*, has_kb: bool, need_dense: bool) -> list[TaskSpec]:
+def plan_subdivision_resume(*, has_kb: bool, need_dense: bool, figures: bool = False) -> list[TaskSpec]:
     """A resumed structure whose subdivision was interrupted: KB, then
     subdivide (the outline exists)."""
-    tasks = plan_kb(has_kb=has_kb, need_dense=need_dense)
+    tasks = plan_kb(has_kb=has_kb, need_dense=need_dense, figures=figures)
     deps = ("kb.build",) if has_kb else ()
     tasks.append(TaskSpec("subdivide", "subdivide", deps, priority=PRIORITY["subdivide"]))
     return tasks
