@@ -14,10 +14,13 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from engine.assemble.audit import AuditReport, Finding, audit_sections
-from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, resolve_numeric
+from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, cited_keys, resolve_numeric
+from engine.assemble.citeproc import CiteprocError, render_document
 from engine.assemble.figures import FIGURES_DIR, FigureRenderer
-from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex
+from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pandoc_available
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
+from engine.assemble.records import SourceItems
+from engine.assemble.styles import CitationStyle
 from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.graph.doc_graph import DocGraph
 from engine.pipeline.context import RunContext
@@ -73,6 +76,24 @@ def load_citation_index(ctx: RunContext, extra: list[Reference] | None = None) -
         if ref.rid:
             index.rid_to_key[ref.rid] = ref.key
     return index
+
+
+def write_csl_references(out_dir: Path, items: list[dict]) -> list[Path]:
+    """`references.csl.json` (the cited items) and `refs.bib` converted from it
+    by pandoc; returns the files written (no `refs.bib` if pandoc fails)."""
+    csl_path = out_dir / "references.csl.json"
+    bib_path = out_dir / "refs.bib"
+    atomic_write_text(csl_path, json.dumps(items, ensure_ascii=False, indent=1) + "\n")
+    try:
+        proc = subprocess.run(["pandoc", "-f", "csljson", "-t", "biblatex", str(csl_path)],
+                              capture_output=True, text=True, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        proc = None
+    if proc is None or proc.returncode != 0:
+        bib_path.unlink(missing_ok=True)
+        return [csl_path]
+    atomic_write_text(bib_path, proc.stdout)
+    return [csl_path, bib_path]
 
 
 def _clear_figures(out_dir: Path) -> None:
@@ -142,13 +163,32 @@ async def assemble_outputs(
             return None
         return FigureRenderer(run_figures, language, mode=mode, per_chapter=style.top_level == "chapter")  # type: ignore[arg-type]
 
+    items = SourceItems.from_kb_sources(index, read_json(ctx.paths.kb_sources), date.today(), fallback=records)
+    citeproc = None
+    if style.citation_style is not None:
+        if pandoc_available():
+            citeproc = partial(render_document, index=index, item_for=items, style=style.citation_style, language=language)
+        else:
+            sink.emit("markdown", f"pandoc is not installed: citation style '{style.citation_style.id}' not applied, references numbered instead", level="warning")
+
+    def assemble(figures: FigureRenderer | None, **overrides: Any) -> AssembledDocument:
+        nonlocal citeproc
+        kwargs: dict[str, Any] = dict(
+            index=index, language=language, author=author, front_matter=style.front_matter, numbering=numbering(),
+            resolve=style.md_resolve, bibliography=style.md_bibliography, body_headings=cfg.body_headings, figures=figures,
+        )
+        kwargs.update(overrides)
+        if citeproc is not None:
+            try:
+                return assemble_document(graph, cfg.out_dir, citeproc=citeproc, **kwargs)
+            except CiteprocError as exc:
+                sink.emit("markdown", f"Citation style '{style.citation_style.id}' could not be applied ({exc}); references numbered instead", level="warning")  # type: ignore[union-attr]
+                citeproc = None
+        return assemble_document(graph, cfg.out_dir, **kwargs)
+
     t0 = time.perf_counter()
     md_figures = figure_renderer("markdown")
-    doc = assemble_document(
-        graph, cfg.out_dir, index=index, language=language, author=author, front_matter=style.front_matter,
-        numbering=numbering(), resolve=style.md_resolve, bibliography=style.md_bibliography,
-        body_headings=cfg.body_headings, figures=md_figures,
-    )
+    doc = assemble(md_figures)
     placed_figures: list[Path] = []
     if md_figures is not None:
         _clear_figures(cfg.out_dir)
@@ -167,10 +207,22 @@ async def assemble_outputs(
             outcome.outputs.append(_markdown_bundle(md_path, placed_figures))
         else:
             md_path.with_suffix(".zip").unlink(missing_ok=True)  # a bundle from an earlier assembly
-        sink.emit("markdown", f"Markdown document written: {md_path.name} ({len(doc.sections)} sections, {len(doc.numbering.numbers)} references) in {_duration(time.perf_counter() - t0)}")
-    if doc.numbering.numbers and (cfg.tex_output or cfg.pdf_output or cfg.mode == "paper"):
-        style.bib_writer(cfg.out_dir / "refs.bib", doc.numbering)
-        outcome.outputs.append(cfg.out_dir / "refs.bib")
+        sink.emit("markdown", f"Markdown document written: {md_path.name} ({len(doc.sections)} sections, {doc.reference_count} references) in {_duration(time.perf_counter() - t0)}")
+    if doc.citations is None:
+        # The fallback numbering never asks for items: look the cited sources up for the warning and the audit.
+        for _key, body in doc.sections:
+            for cite in cited_keys(body, index):
+                items(cite)
+    if items.invalid:
+        sink.emit("references", f"Unreadable bibliographic record ignored for: {', '.join(sorted(items.invalid.values()))}", level="warning")
+    if items.without_record:
+        names = ", ".join(sorted(items.without_record.values()))
+        sink.emit("references", f"{len(items.without_record)} cited source(s) have no bibliographic record and are listed by file name: {names}", level="warning")
+    if doc.citations is not None and doc.citations.bibliography:
+        outcome.outputs += await asyncio.to_thread(write_csl_references, cfg.out_dir, doc.citations.items)
+    else:  # never serve a reference list from an earlier assembly
+        for name in ("references.csl.json", "refs.bib"):
+            (cfg.out_dir / name).unlink(missing_ok=True)
 
     if cfg.audit_enabled:
         report = audit_sections(
@@ -194,14 +246,13 @@ async def assemble_outputs(
         return outcome
     tex_doc = doc
     if (
-        style.tex_resolve is not None or style.tex_bibliography is not style.md_bibliography
+        (citeproc is None and (style.tex_resolve is not None or style.tex_bibliography is not style.md_bibliography))
         or style.tex_front_matter is not None or run_figures is not None
     ):
-        tex_doc = assemble_document(
-            graph, cfg.out_dir, index=index, language=language, author=author,
+        tex_doc = assemble(
+            figure_renderer("latex"),
             front_matter=style.front_matter if style.tex_front_matter is None else style.tex_front_matter,
-            numbering=numbering(), resolve=style.tex_resolve or style.md_resolve, bibliography=style.tex_bibliography,
-            body_headings=cfg.body_headings, figures=figure_renderer("latex"),
+            resolve=style.tex_resolve or style.md_resolve, bibliography=style.tex_bibliography,
         )
     t0 = time.perf_counter()
     tex_dir = cfg.out_dir if cfg.tex_output else Path(tempfile.mkdtemp(prefix="engine_tex_"))

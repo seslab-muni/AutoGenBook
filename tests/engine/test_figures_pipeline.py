@@ -5,6 +5,7 @@ step, and written to the Markdown, its zip bundle and the LaTeX source."""
 from __future__ import annotations
 
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -109,7 +110,8 @@ def test_book_run_places_numbers_and_credits_figures(figure_run) -> None:
     md = md_path.read_text(encoding="utf-8")
     assert "](fig:" not in md and "[fig:" not in md  # every marker rendered
     assert "*Figure 1.1:" in md or "*Figure 2.1:" in md
-    assert "Source: [" in md and "Fig. " in md
+    # The credit is a citation in the document's style (ISO 690 numeric: "(1, p. 2)"; "[1, p. 2]" without pandoc).
+    assert re.search(r"Source: [(\[]\d+, p\.", md) and "Fig. " in md
     for figure_id in all_placed:
         assert (out / "figures").glob(f"{figure_id}.*")
     with zipfile.ZipFile(md_path.with_suffix(".zip")) as bundle:

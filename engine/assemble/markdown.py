@@ -399,16 +399,20 @@ def assemble_document(
     bibliography: "Callable[[Numbering, str], list[str]] | None" = bibliography_lines,
     body_headings: bool = False,
     figures: "FigureRenderer | None" = None,
+    citeproc: "Callable[..., DocumentCitations] | None" = None,
 ) -> AssembledDocument:
-    """`resolve` renders a section's citation markers (numbered by default),
-    `bibliography` the closing reference list (None: no list, e.g. footnotes
-    or a BibTeX-driven LaTeX build). `figures` renders figure markers first,
-    so figure credits are numbered by `resolve` like any other citation."""
+    """`figures` renders figure markers first, so figure credits are cited
+    like any other source. `citeproc`, when given, then renders every
+    section's citation markers and the reference list in the document's
+    citation style in one pass (`engine/assemble/citeproc.py`); otherwise
+    `resolve` renders a section's markers (numbered by default) and
+    `bibliography` the closing reference list (None: no list)."""
     numbering = numbering if numbering is not None else Numbering(index)
     title = str(graph.nodes.get(ROOT, {}).get("title") or graph.attrs.get("title") or "Book")
     doc = AssembledDocument(title=title, author=author, language=language, body_markdown="", numbering=numbering)
     chapters = {key: i for i, key in enumerate(graph.children.get(ROOT, []), start=1)}
     entries: list[tuple[str, str, str | None]] = []  # (key, heading line, body or None for inner nodes)
+    tex_keys: set[str] = set()  # sections read from legacy .tex files
     for key in graph.dfs():
         if key == ROOT:
             continue
@@ -436,15 +440,23 @@ def assemble_document(
             return next((chapters[k] for k in chain if k in chapters), 0)
 
         figures.number_sections([(key, chapter_of(key), body) for key, body in doc.sections])
+    bodies = [(key, figures.render(body, key) if figures is not None else body) for key, _heading, body in entries if body]
+    references: list[str] = []
+    if citeproc is not None:
+        doc.citations = citeproc(bodies, raw_tex=tex_keys)
+        rendered = dict(doc.citations.sections)
+        references = [bibliography_entry(entry) for entry in doc.citations.bibliography]
+    else:
+        rendered = {key: resolve(body, numbering, key) for key, body in bodies}  # document order: numbering follows it
+        if numbering.numbers and bibliography is not None:
+            references = bibliography(numbering, language)
     parts: list[str] = list(front_matter or [])
     for key, heading, body in entries:
         if heading:
             parts.append(heading)
         if body:
-            if figures is not None:
-                body = figures.render(body, key)
-            parts.append(resolve(body, numbering, key))
-    if numbering.numbers and bibliography is not None:
+            parts.append(rendered[key])
+    if references:
         parts.append(f"## {references_title(language)} {{.unnumbered}}")
         parts.extend(references)
     doc.body_markdown = "\n\n".join(p for p in parts if p is not None) + "\n"
