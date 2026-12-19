@@ -2,7 +2,7 @@
 
 ## High-level overview
 
-This document describes the original CLI (`main.py`, `autogenbook/`). The web stack and production run the rewritten engine (`run_engine.py`, `engine/`, `CLI_ENTRYPOINT`), with the same argv/stdout/`out/` contract; its architecture is in `docs/ENGINE_REWRITE.md`.
+This document describes the original CLI (`main.py`, `autogenbook/`). Production (`k8s/configmap.yaml`) and the `docker-compose.engine.yml` overlay run the rewritten engine instead (`run_engine.py`, `engine/`, via `CLI_ENTRYPOINT`, which defaults to `main.py`), with the same argv/stdout/`out/` contract; its architecture is in `docs/ENGINE_REWRITE.md`.
 
 The CLI (`main.py`) parses arguments, creates a `RunContext`, and dispatches to a mode-specific pipeline via the orchestrator. (`main.py:parse_args`, `main.py:main`, `autogenbook/state.py:RunContext`, `autogenbook/orchestrator.py:run`)
 
