@@ -8,7 +8,8 @@ from pydantic import AfterValidator, Field
 
 from api.domain.models import File as FileDomain
 from api.domain.models import Source as SourceDomain
-from api.domain.models import SourceStatus, SourceType
+from api.domain.models import SourceJob as SourceJobDomain
+from api.domain.models import SourceJobStatus, SourceStatus, SourceType
 from api.presentation.schemas.common import BaseSchema
 
 # A citation year a source might reasonably carry - four digits, and not
@@ -49,6 +50,25 @@ class SourceUpdate(BaseSchema):
     description: str | None = None
 
 
+class SourceJobCreate(BaseSchema):
+    kind: str = Field(min_length=1, max_length=64)
+
+
+class SourceJob(BaseSchema):
+    """An upload-time job of one kind on a source. `error` is the last failed
+    attempt's message; it stays set while a retry is queued, which becomes due
+    at `availableAt`."""
+
+    id: uuid.UUID
+    kind: str
+    status: SourceJobStatus
+    attempts: int
+    max_attempts: int
+    error: str | None = None
+    available_at: datetime
+    updated_at: datetime
+
+
 class Source(BaseSchema):
     id: uuid.UUID
     file_id: uuid.UUID
@@ -63,6 +83,20 @@ class Source(BaseSchema):
     doi: str | None = None
     url: str | None = None
     description: str | None = None
+    jobs: list[SourceJob]
+
+
+def source_job_to_schema(job: SourceJobDomain) -> SourceJob:
+    return SourceJob(
+        id=job.id,
+        kind=job.kind,
+        status=job.status,
+        attempts=job.attempts,
+        max_attempts=job.max_attempts,
+        error=job.error,
+        available_at=job.available_at,
+        updated_at=job.updated_at,
+    )
 
 
 def source_to_schema(source: SourceDomain, file: FileDomain) -> Source:
@@ -80,4 +114,5 @@ def source_to_schema(source: SourceDomain, file: FileDomain) -> Source:
         doi=source.doi,
         url=source.url,
         description=source.description,
+        jobs=[source_job_to_schema(job) for job in source.jobs],
     )

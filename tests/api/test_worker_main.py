@@ -18,6 +18,10 @@ import pytest
 import api.worker.__main__ as worker_main
 from api.core.settings import Settings
 from api.domain.models import Run, RunKind, RunOptions, RunStatus
+from api.application.source_jobs import SourceJobRegistry
+from api.infrastructure.queue.source_jobs import StaleRecovery
+
+_REGISTRY = SourceJobRegistry()
 
 
 def _settings(**overrides) -> Settings:
@@ -175,6 +179,32 @@ def _patch_service(monkeypatch: pytest.MonkeyPatch, fake_service: _FakeGeneratio
     monkeypatch.setattr(worker_main, "GenerationService", lambda **kwargs: fake_service)
 
 
+class _FakeSourceJobQueue:
+    def __init__(self) -> None:
+        self.recover_calls: list[tuple[float, float]] = []
+
+        self.unknown_calls: list[tuple[tuple[str, ...], float]] = []
+        self.prune_calls: list[float] = []
+
+    async def recover_stale(self, older_than_s: float, *, backoff_base_s: float) -> StaleRecovery:
+        self.recover_calls.append((older_than_s, backoff_base_s))
+        return StaleRecovery()
+
+    async def cancel_unknown_kinds(self, known_kinds, older_than_s: float) -> int:
+        self.unknown_calls.append((tuple(known_kinds), older_than_s))
+        return 0
+
+    async def prune_finished(self, older_than_s: float) -> int:
+        self.prune_calls.append(older_than_s)
+        return 0
+
+
+def _patch_source_job_queue(monkeypatch: pytest.MonkeyPatch) -> _FakeSourceJobQueue:
+    fake = _FakeSourceJobQueue()
+    monkeypatch.setattr(worker_main, "SqlAlchemySourceJobQueue", lambda session: fake)
+    return fake
+
+
 # --------------------------------------------------------------------------
 # _claim_and_execute
 # --------------------------------------------------------------------------
@@ -276,91 +306,19 @@ async def test_worker_slot_stops_immediately_when_stop_event_already_set(
     stop_event = asyncio.Event()
     stop_event.set()
 
-    await worker_main._worker_slot(
-        0, _fake_engine(), _fake_session_factory, None, _settings(), stop_event
-    )
+    await worker_main._worker_slot(0, _fake_session_factory, None, _settings(), stop_event)
 
     assert calls == []
 
 
-async def test_worker_slot_zero_sweeps_stale_runs_and_work_dirs_when_idle(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake_queue = _FakeRunQueue(claim_return=None, requeue_return=2)
-    _patch_queue(monkeypatch, fake_queue)
-
-    sweep_calls: list[float] = []
-
-    async def _fake_sweep(run_repository, retention_days):
-        sweep_calls.append(retention_days)
-        return 1
-
-    monkeypatch.setattr(worker_main, "sweep_stale_work_dirs", _fake_sweep)
-
-    stop_event = asyncio.Event()
-
-    async def _fake_claim_and_execute(*args, **kwargs):
-        # Nothing queued this cycle, and stop right after so the slot's
-        # `while` loop only runs once.
-        stop_event.set()
-        return False
-
-    monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
-
-    await worker_main._worker_slot(
-        0, _fake_engine(), _fake_session_factory, None, _settings(), stop_event
-    )
-
-    assert fake_queue.requeue_calls == [300]
-    assert sweep_calls == [30]
-
-
-async def test_worker_slot_zero_sweeps_orphaned_work_dirs_when_idle(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """issue #57: the orphan-work-dir sweep (finds directories under
-    `RUNS_DIR` no `runs` row references at all, regardless of status) runs
-    on the same idle cycle as `sweep_stale_work_dirs`, on slot 0 only."""
-    fake_queue = _FakeRunQueue(claim_return=None)
-    _patch_queue(monkeypatch, fake_queue)
-
-    orphan_calls: list[str] = []
-
-    async def _fake_orphan_sweep(run_repository, runs_dir):
-        orphan_calls.append(runs_dir)
-        return 1
-
-    monkeypatch.setattr(worker_main, "sweep_orphaned_work_dirs", _fake_orphan_sweep)
-
-    stop_event = asyncio.Event()
-
-    async def _fake_claim_and_execute(*args, **kwargs):
-        stop_event.set()
-        return False
-
-    monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
-
-    await worker_main._worker_slot(
-        0, _fake_engine(), _fake_session_factory, None, _settings(runs_dir="/app/runs"), stop_event
-    )
-
-    assert orphan_calls == ["/app/runs"]
-
-
-async def test_worker_slot_nonzero_never_sweeps(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_queue = _FakeRunQueue(claim_return=None)
-    _patch_queue(monkeypatch, fake_queue)
+async def test_worker_slot_never_sweeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Housekeeping has its own loop (`_housekeeping_loop`), so an idle slot
+    only polls."""
 
     async def _fail_if_called(*args, **kwargs):
-        raise AssertionError("sweep_stale_work_dirs must only run on slot 0")
+        raise AssertionError("a run slot must not run the housekeeping sweeps")
 
-    monkeypatch.setattr(worker_main, "sweep_stale_work_dirs", _fail_if_called)
-
-    async def _fail_if_orphan_sweep_called(*args, **kwargs):
-        raise AssertionError("sweep_orphaned_work_dirs must only run on slot 0")
-
-    monkeypatch.setattr(worker_main, "sweep_orphaned_work_dirs", _fail_if_orphan_sweep_called)
-
+    monkeypatch.setattr(worker_main, "_run_housekeeping_sweeps", _fail_if_called)
     stop_event = asyncio.Event()
 
     async def _fake_claim_and_execute(*args, **kwargs):
@@ -369,61 +327,12 @@ async def test_worker_slot_nonzero_never_sweeps(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
 
-    # Slot 1 (not the designated sweeper slot 0).
-    await worker_main._worker_slot(
-        1, _fake_engine(), _fake_session_factory, None, _settings(), stop_event
-    )
-
-    assert fake_queue.requeue_calls == []
-
-
-async def test_worker_slot_survives_requeue_stale_exception(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake_queue = _FakeRunQueue(claim_return=None)
-    fake_queue.requeue_exception = RuntimeError("db hiccup")
-    _patch_queue(monkeypatch, fake_queue)
-
-    sweep_calls: list[int] = []
-
-    async def _fake_sweep(run_repository, retention_days):
-        sweep_calls.append(1)
-        return 0
-
-    monkeypatch.setattr(worker_main, "sweep_stale_work_dirs", _fake_sweep)
-
-    stop_event = asyncio.Event()
-
-    async def _fake_claim_and_execute(*args, **kwargs):
-        stop_event.set()
-        return False
-
-    monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
-
-    # Must not raise even though `requeue_stale` blew up - and the work-dir
-    # sweep (its own try/except inside `_run_housekeeping_sweeps`, on its
-    # own independent session) still runs afterward, since each sweep is
-    # deliberately kept on a separate transaction from the others (issue
-    # #134 review: sharing one transaction meant a failure here would abort
-    # it, silently failing every sweep after it too, not just this one).
-    await worker_main._worker_slot(
-        0, _fake_engine(), _fake_session_factory, None, _settings(), stop_event
-    )
-
-    assert sweep_calls == [1]
+    await worker_main._worker_slot(0, _fake_session_factory, None, _settings(), stop_event)
 
 
 async def test_worker_slot_claims_repeatedly_until_stop_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_queue = _FakeRunQueue(claim_return=None)
-    _patch_queue(monkeypatch, fake_queue)
-
-    async def _fail_if_called(*args, **kwargs):
-        raise AssertionError("sweep_stale_work_dirs should never run: claimed=True every cycle")
-
-    monkeypatch.setattr(worker_main, "sweep_stale_work_dirs", _fail_if_called)
-
     stop_event = asyncio.Event()
     call_count = 0
 
@@ -432,17 +341,213 @@ async def test_worker_slot_claims_repeatedly_until_stop_event(
         call_count += 1
         if call_count >= 3:
             stop_event.set()
-        return True  # claimed a run each time -> no stale sweep in between
+        return True
 
     monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
 
-    await worker_main._worker_slot(
-        0, _fake_engine(), _fake_session_factory, None, _settings(), stop_event
-    )
+    await worker_main._worker_slot(0, _fake_session_factory, None, _settings(), stop_event)
 
     assert call_count == 3
-    # `claimed=True` every cycle, so the slot-0 sweep never had a reason to run.
-    assert fake_queue.requeue_calls == []
+
+
+# --------------------------------------------------------------------------
+# _source_job_slot: a stray CancelledError must not end the loop (or main())
+# --------------------------------------------------------------------------
+
+
+class _ScriptedRunner:
+    def __init__(self, outcomes: list) -> None:
+        self.outcomes = outcomes
+        self.calls = 0
+
+    async def run_next(self, stop_event: asyncio.Event) -> bool:
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        if outcome == "stop":
+            stop_event.set()
+            return False
+        return outcome
+
+
+async def test_source_job_slot_survives_a_stray_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = _ScriptedRunner([asyncio.CancelledError(), RuntimeError("db"), True, "stop"])
+    monkeypatch.setattr(worker_main, "SourceJobRunner", lambda *args, **kwargs: runner)
+
+    await worker_main._source_job_slot(
+        0, _fake_session_factory, None, _settings(), _REGISTRY, asyncio.Event()
+    )
+
+    assert runner.calls == 4
+
+
+async def test_source_job_slot_reraises_cancellation_while_stopping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop_event = asyncio.Event()
+
+    class _CancelledWhileStopping:
+        async def run_next(self, stop: asyncio.Event) -> bool:
+            stop.set()
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(
+        worker_main, "SourceJobRunner", lambda *args, **kwargs: _CancelledWhileStopping()
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await worker_main._source_job_slot(
+            0, _fake_session_factory, None, _settings(), _REGISTRY, stop_event
+        )
+
+
+async def test_source_job_slot_can_still_be_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = asyncio.Event()
+
+    class _Blocking:
+        async def run_next(self, stop: asyncio.Event) -> bool:
+            started.set()
+            await asyncio.Event().wait()
+            return True
+
+    monkeypatch.setattr(worker_main, "SourceJobRunner", lambda *args, **kwargs: _Blocking())
+    task = asyncio.create_task(
+        worker_main._source_job_slot(
+            0, _fake_session_factory, None, _settings(), _REGISTRY, asyncio.Event()
+        )
+    )
+    await asyncio.wait_for(started.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)
+
+
+async def test_worker_slot_survives_a_stray_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop_event = asyncio.Event()
+    calls = 0
+
+    async def _fake_claim_and_execute(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise asyncio.CancelledError()
+        stop_event.set()
+        return True
+
+    monkeypatch.setattr(worker_main, "_claim_and_execute", _fake_claim_and_execute)
+    await worker_main._worker_slot(0, _fake_session_factory, None, _settings(), stop_event)
+    assert calls == 2
+
+
+# --------------------------------------------------------------------------
+# _housekeeping_loop
+# --------------------------------------------------------------------------
+
+
+async def test_housekeeping_loop_sweeps_every_cycle_until_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop_event = asyncio.Event()
+    cycles = 0
+
+    async def _fake_sweeps(engine, session_factory, settings, registry):
+        nonlocal cycles
+        cycles += 1
+        if cycles == 2:
+            stop_event.set()
+
+    monkeypatch.setattr(worker_main, "_run_housekeeping_sweeps", _fake_sweeps)
+
+    await worker_main._housekeeping_loop(
+        _fake_engine(), _fake_session_factory, _settings(), _REGISTRY, stop_event
+    )
+
+    assert cycles == 2
+
+
+async def test_housekeeping_loop_survives_a_failing_cycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop_event = asyncio.Event()
+    cycles = 0
+
+    async def _flaky_sweeps(engine, session_factory, settings, registry):
+        nonlocal cycles
+        cycles += 1
+        if cycles == 1:
+            raise RuntimeError("lock connection refused")
+        stop_event.set()
+
+    monkeypatch.setattr(worker_main, "_run_housekeeping_sweeps", _flaky_sweeps)
+
+    await worker_main._housekeeping_loop(
+        _fake_engine(), _fake_session_factory, _settings(), _REGISTRY, stop_event
+    )
+
+    assert cycles == 2
+
+
+async def test_housekeeping_sweeps_requeue_stale_runs_and_sweep_work_dirs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_queue = _FakeRunQueue(claim_return=None, requeue_return=2)
+    _patch_queue(monkeypatch, fake_queue)
+    fake_jobs = _patch_source_job_queue(monkeypatch)
+    sweep_calls: list[float] = []
+    orphan_calls: list[str] = []
+
+    async def _fake_sweep(run_repository, retention_days):
+        sweep_calls.append(retention_days)
+        return 1
+
+    async def _fake_orphan_sweep(run_repository, runs_dir):
+        orphan_calls.append(runs_dir)
+        return 1
+
+    monkeypatch.setattr(worker_main, "sweep_stale_work_dirs", _fake_sweep)
+    monkeypatch.setattr(worker_main, "sweep_orphaned_work_dirs", _fake_orphan_sweep)
+
+    await worker_main._run_housekeeping_sweeps(
+        _fake_engine(), _fake_session_factory, _settings(runs_dir="/app/runs"), _REGISTRY
+    )
+
+    assert fake_queue.requeue_calls == [300]
+    assert fake_jobs.recover_calls == [(120.0, 30.0)]
+    assert fake_jobs.unknown_calls == [((), 24 * 3600)]
+    assert fake_jobs.prune_calls == [30 * 86400]
+    assert sweep_calls == [30]
+    assert orphan_calls == ["/app/runs"]
+
+
+async def test_housekeeping_sweeps_survive_requeue_stale_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_queue = _FakeRunQueue(claim_return=None)
+    fake_queue.requeue_exception = RuntimeError("db hiccup")
+    _patch_queue(monkeypatch, fake_queue)
+    fake_jobs = _patch_source_job_queue(monkeypatch)
+    sweep_calls: list[int] = []
+
+    async def _fake_sweep(run_repository, retention_days):
+        sweep_calls.append(1)
+        return 0
+
+    monkeypatch.setattr(worker_main, "sweep_stale_work_dirs", _fake_sweep)
+    monkeypatch.setattr(worker_main, "sweep_orphaned_work_dirs", _fake_sweep)
+
+    # Must not raise even though `requeue_stale` blew up - and the later
+    # sweeps (each on its own independent session) still run, since each
+    # sweep is deliberately kept on a separate transaction from the others
+    # (issue #134 review: sharing one transaction meant a failure here would
+    # abort it, silently failing every sweep after it too, not just this one).
+    await worker_main._run_housekeeping_sweeps(_fake_engine(), _fake_session_factory, _settings(), _REGISTRY)
+
+    assert len(fake_jobs.recover_calls) == 1
+    assert sweep_calls == [1, 1]
 
 
 # --------------------------------------------------------------------------
@@ -458,6 +563,7 @@ async def test_housekeeping_sweeps_skip_when_advisory_lock_not_acquired(
     the unlock (it never acquired anything to release)."""
     fake_queue = _FakeRunQueue(claim_return=None, requeue_return=5)
     _patch_queue(monkeypatch, fake_queue)
+    _patch_source_job_queue(monkeypatch)
 
     async def _fail_if_called(*args, **kwargs):
         raise AssertionError("sweeps must not run when another replica holds the lock")
@@ -467,7 +573,7 @@ async def test_housekeeping_sweeps_skip_when_advisory_lock_not_acquired(
 
     engine = _fake_engine("postgresql", lock_acquired=False)
 
-    await worker_main._run_housekeeping_sweeps(0, engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     assert fake_queue.requeue_calls == []
@@ -481,6 +587,7 @@ async def test_housekeeping_sweeps_run_and_unlock_when_lock_acquired(
 ) -> None:
     fake_queue = _FakeRunQueue(claim_return=None, requeue_return=3)
     _patch_queue(monkeypatch, fake_queue)
+    _patch_source_job_queue(monkeypatch)
 
     stale_calls: list[float] = []
     orphan_calls: list[str] = []
@@ -498,7 +605,7 @@ async def test_housekeeping_sweeps_run_and_unlock_when_lock_acquired(
 
     engine = _fake_engine("postgresql", lock_acquired=True)
 
-    await worker_main._run_housekeeping_sweeps(0, engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     assert fake_queue.requeue_calls == [300]
@@ -518,6 +625,7 @@ async def test_housekeeping_sweeps_still_unlock_when_a_sweep_raises(
     fake_queue = _FakeRunQueue(claim_return=None)
     fake_queue.requeue_exception = RuntimeError("db hiccup")
     _patch_queue(monkeypatch, fake_queue)
+    _patch_source_job_queue(monkeypatch)
 
     orphan_calls: list[str] = []
 
@@ -533,7 +641,7 @@ async def test_housekeeping_sweeps_still_unlock_when_a_sweep_raises(
 
     engine = _fake_engine("postgresql", lock_acquired=True)
 
-    await worker_main._run_housekeeping_sweeps(0, engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     # Both the requeue and the stale-dir sweep blew up, but the orphan sweep
@@ -549,6 +657,7 @@ async def test_housekeeping_sweeps_skip_the_lock_entirely_on_sqlite(
 ) -> None:
     fake_queue = _FakeRunQueue(claim_return=None, requeue_return=1)
     _patch_queue(monkeypatch, fake_queue)
+    _patch_source_job_queue(monkeypatch)
 
     async def _fake_sweep(run_repository, retention_days):
         return 0
@@ -558,7 +667,7 @@ async def test_housekeeping_sweeps_skip_the_lock_entirely_on_sqlite(
 
     engine = _fake_engine("sqlite")
 
-    await worker_main._run_housekeeping_sweeps(0, engine, _fake_session_factory, _settings())
+    await worker_main._run_housekeeping_sweeps(engine, _fake_session_factory, _settings(), _REGISTRY)
 
     conn = engine._connection
     assert fake_queue.requeue_calls == [300]
@@ -576,6 +685,7 @@ async def test_housekeeping_sweeps_skip_the_lock_entirely_on_sqlite(
 async def test_main_stops_gracefully_on_sigterm(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_queue = _FakeRunQueue(claim_return=None)
     _patch_queue(monkeypatch, fake_queue)
+    _patch_source_job_queue(monkeypatch)
 
     async def _fake_sweep(*args, **kwargs):
         return 0

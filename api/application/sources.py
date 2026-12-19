@@ -5,12 +5,14 @@ from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from typing import Any
 
+from api.application.source_jobs import SourceJobRegistry
 from api.core.errors import Conflict, NotFound, ValidationFailed
-from api.domain.models import File, Source, SourceScope, SourceStatus, SourceType
+from api.domain.models import File, Source, SourceJob, SourceScope, SourceStatus, SourceType
 from api.domain.ports import (
     FileRepository,
     OutlineRepository,
     ProjectRepository,
+    SourceJobRepository,
     SourceRepository,
 )
 
@@ -37,11 +39,18 @@ class SourceService:
         project_repository: ProjectRepository,
         file_repository: FileRepository,
         source_repository: SourceRepository,
+        source_job_repository: SourceJobRepository,
+        job_registry: SourceJobRegistry,
+        *,
+        max_job_attempts: int,
         outline_repository: OutlineRepository | None = None,
     ) -> None:
         self._projects = project_repository
         self._files = file_repository
         self._sources = source_repository
+        self._jobs = source_job_repository
+        self._registry = job_registry
+        self._max_job_attempts = max_job_attempts
         self._outline = outline_repository
 
     async def _require_project(self, project_id: uuid.UUID) -> None:
@@ -93,21 +102,53 @@ class SourceService:
             created_at=datetime.now(timezone.utc),
             deleted_at=None,
         )
-        source = await self._sources.add(source)
+        # The source and its upload-time jobs commit together.
+        source = await self._sources.add(source, commit=False)
+        for handler in self._registry.applicable(source, file):
+            job, _created = await self._enqueue(source, handler.kind, commit=False)
+            source.jobs.append(job)
+        await self._jobs.commit()
         return source, file
 
+    async def enqueue_job(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, kind: str
+    ) -> tuple[SourceJob, bool]:
+        """Queue `kind` for the source again, or return its active job; the
+        flag says whether a new job was queued."""
+        source, file = await self.get(project_id, source_id)
+        handler = self._registry.get(kind)
+        if handler is None:
+            raise ValidationFailed(f"unknown source job kind '{kind}'")
+        if not handler.applies_to(source, file):
+            raise ValidationFailed(f"source job kind '{kind}' does not apply to '{file.filename}'")
+        return await self._enqueue(source, kind, commit=True)
+
+    async def _enqueue(
+        self, source: Source, kind: str, *, commit: bool
+    ) -> tuple[SourceJob, bool]:
+        return await self._jobs.enqueue(
+            project_id=source.project_id,
+            source_id=source.id,
+            kind=kind,
+            max_attempts=self._max_job_attempts,
+            commit=commit,
+        )
+
     async def _pair_with_files(self, sources: list[Source]) -> list[tuple[Source, File]]:
-        # One batched `SELECT ... WHERE id IN (...)` instead of one `SELECT`
-        # per source (issue #51) - `list_for_embed` in particular runs on
-        # every `GET/POST/PATCH /projects/{id}` and on `duplicate`.
+        # One batched `SELECT ... WHERE id IN (...)` each for the files and
+        # the latest jobs instead of one per source (issue #51) -
+        # `list_for_embed` in particular runs on every `GET/POST/PATCH
+        # /projects/{id}` and on `duplicate`.
         files_by_id = await self._files.get_many(
             [source.file_id for source in sources if source.file_id is not None]
         )
+        jobs_by_source = await self._jobs.latest_for_sources([source.id for source in sources])
         pairs = []
         for source in sources:
             file = files_by_id.get(source.file_id) if source.file_id is not None else None
             if file is None:
                 raise NotFound(f"file {source.file_id} does not exist")
+            source.jobs = jobs_by_source.get(source.id, [])
             pairs.append((source, file))
         return pairs
 
@@ -130,8 +171,8 @@ class SourceService:
         source = await self._sources.get(project_id, source_id)
         if source is None:
             raise NotFound(f"source {source_id} does not exist")
-        file = await self._require_file(source.file_id)
-        return source, file
+        [pair] = await self._pair_with_files([source])
+        return pair
 
     async def update(
         self, project_id: uuid.UUID, source_id: uuid.UUID, changes: dict[str, Any]
@@ -139,8 +180,9 @@ class SourceService:
         source, file = await self.get(project_id, source_id)
         for field_name, value in changes.items():
             setattr(source, field_name, value)
-        source = await self._sources.update(source)
-        return source, file
+        updated = await self._sources.update(source)
+        updated.jobs = source.jobs
+        return updated, file
 
     async def remove(self, project_id: uuid.UUID, source_id: uuid.UUID) -> None:
         # Soft delete: the row stays around (for audit, and so `is_referenced`
@@ -157,6 +199,7 @@ class SourceService:
         source.deleted_at = datetime.now(timezone.utc)
         source.file_id = None
         await self._sources.update(source)
+        await self._jobs.cancel_for_source(source_id)
         await self._prune_from_outline(project_id, source_id)
 
     async def _prune_from_outline(self, project_id: uuid.UUID, source_id: uuid.UUID) -> None:

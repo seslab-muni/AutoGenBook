@@ -46,7 +46,7 @@ class SqlAlchemySourceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add(self, source: Source) -> Source:
+    async def add(self, source: Source, *, commit: bool = True) -> Source:
         record = SourceRecord(
             id=source.id,
             project_id=source.project_id,
@@ -63,7 +63,10 @@ class SqlAlchemySourceRepository:
             deleted_at=source.deleted_at,
         )
         self._session.add(record)
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
         await self._session.refresh(record)
         return _to_domain(record)
 

@@ -702,6 +702,58 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/sources/{source_id}/jobs:
+    post:
+      tags:
+      - sources
+      summary: Enqueue Source Job
+      description: 'Queue the source''s `kind` job again (e.g. after it failed): 202.
+        If one
+
+        is already queued or running, that job is returned instead: 200.'
+      operationId: sources-enqueue_source_job
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Source Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceJobCreate'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceJob'
+        '200':
+          description: A job of this kind was already queued or running; it is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceJob'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/outline:
     get:
       tags:
@@ -4236,6 +4288,11 @@ components:
           - type: string
           - type: 'null'
           title: Description
+        jobs:
+          items:
+            $ref: '#/components/schemas/SourceJob'
+          type: array
+          title: Jobs
       type: object
       required:
       - id
@@ -4245,6 +4302,7 @@ components:
       - type
       - status
       - uploadDate
+      - jobs
       title: Source
     SourceCreate:
       properties:
@@ -4286,6 +4344,72 @@ components:
       required:
       - fileId
       title: SourceCreate
+    SourceJob:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          type: string
+          title: Kind
+        status:
+          $ref: '#/components/schemas/SourceJobStatus'
+        attempts:
+          type: integer
+          title: Attempts
+        maxAttempts:
+          type: integer
+          title: Maxattempts
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        availableAt:
+          type: string
+          format: date-time
+          title: Availableat
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+      type: object
+      required:
+      - id
+      - kind
+      - status
+      - attempts
+      - maxAttempts
+      - availableAt
+      - updatedAt
+      title: SourceJob
+      description: 'An upload-time job of one kind on a source. `error` is the last
+        failed
+
+        attempt''s message; it stays set while a retry is queued, which becomes due
+
+        at `availableAt`.'
+    SourceJobCreate:
+      properties:
+        kind:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Kind
+      type: object
+      required:
+      - kind
+      title: SourceJobCreate
+    SourceJobStatus:
+      type: string
+      enum:
+      - queued
+      - running
+      - succeeded
+      - failed
+      - cancelled
+      title: SourceJobStatus
     SourceScope:
       type: string
       enum:

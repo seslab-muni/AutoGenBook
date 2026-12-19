@@ -237,6 +237,89 @@ class SourceRecord(Base):
     )
 
 
+_SOURCE_JOB_ACTIVE = "status IN ('queued', 'running')"
+
+
+class SourceJobRecord(Base):
+    """Upload-time background work on one source (`api.application.
+    source_jobs`), claimed by the worker's source-job loop with `FOR UPDATE
+    SKIP LOCKED` (`SqlAlchemySourceJobQueue`). `kind` is a plain string
+    (handlers are registered in code); `status` is constrained by a CHECK."""
+
+    __tablename__ = "source_jobs"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')",
+            name="ck_source_jobs_status",
+        ),
+        # One active job per (source, kind): enqueue is an `INSERT ... ON
+        # CONFLICT DO NOTHING` against this index.
+        sa.Index(
+            "uq_source_jobs_source_kind_active",
+            "source_id",
+            "kind",
+            unique=True,
+            postgresql_where=sa.text(_SOURCE_JOB_ACTIVE),
+            sqlite_where=sa.text(_SOURCE_JOB_ACTIVE),
+        ),
+        # The claim query: queued rows whose backoff has elapsed, oldest first.
+        sa.Index(
+            "ix_source_jobs_claim",
+            "available_at",
+            postgresql_where=sa.text("status = 'queued'"),
+            sqlite_where=sa.text("status = 'queued'"),
+        ),
+        # The stale-lease sweep.
+        sa.Index(
+            "ix_source_jobs_running_heartbeat",
+            "heartbeat_at",
+            postgresql_where=sa.text("status = 'running'"),
+            sqlite_where=sa.text("status = 'running'"),
+        ),
+        # Latest job per kind for a page of sources (and the FK cascade).
+        sa.Index("ix_source_jobs_source_kind_created", "source_id", "kind", "created_at"),
+        sa.Index("ix_source_jobs_project_id", "project_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("project_sources.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    status: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    payload: Mapped[dict] = mapped_column(
+        _jsonb(), nullable=False, default=dict, server_default="{}"
+    )
+    result: Mapped[dict | None] = mapped_column(_jsonb(), nullable=True)
+    error: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(
+        sa.Integer, nullable=False, default=0, server_default="0"
+    )
+    max_attempts: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    locked_by: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    available_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+
+
 class OutlineNodeRecord(Base):
     __tablename__ = "outline_nodes"
     __table_args__ = (

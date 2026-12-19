@@ -243,6 +243,7 @@ function seedProject(seed: SeedProject): void {
       doi: file.doi ?? null,
       url: null,
       description: null,
+      jobs: [],
     };
     db.sources.set(source.id, source);
   }

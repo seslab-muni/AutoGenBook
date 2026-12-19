@@ -22,6 +22,7 @@ from api.domain.models import (
     RunKind,
     RunStatus,
     Source,
+    SourceJob,
     User,
 )
 
@@ -95,7 +96,9 @@ class FileRepository(Protocol):
 
 
 class SourceRepository(Protocol):
-    async def add(self, source: Source) -> Source: ...
+    # `commit=False` flushes but leaves the transaction open (the source and
+    # its upload-time jobs are committed together).
+    async def add(self, source: Source, *, commit: bool = True) -> Source: ...
 
     async def get(self, project_id: uuid.UUID, source_id: uuid.UUID) -> Source | None: ...
 
@@ -115,6 +118,33 @@ class SourceRepository(Protocol):
     # for audit purposes and to keep the file's `is_referenced` check honest
     # about what's still attached. Project deletion still hard-deletes every
     # row (soft-deleted or not) via the ORM cascade on `ProjectRecord`.
+
+
+class SourceJobRepository(Protocol):
+    """The API side of the source-job queue (issue #175); the worker side
+    (claim, heartbeat, complete, fail, release, recover_stale) lives on the
+    same implementation, `SqlAlchemySourceJobQueue`."""
+
+    async def enqueue(
+        self,
+        *,
+        project_id: uuid.UUID,
+        source_id: uuid.UUID,
+        kind: str,
+        max_attempts: int,
+        payload: dict[str, Any] | None = None,
+        commit: bool = True,
+    ) -> tuple[SourceJob, bool]:
+        """The job, and whether it was queued now (False: an active one existed)."""
+        ...
+
+    async def cancel_for_source(self, source_id: uuid.UUID) -> int: ...
+
+    async def latest_for_sources(
+        self, source_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, list[SourceJob]]: ...
+
+    async def commit(self) -> None: ...
 
 
 class OutlineRepository(Protocol):

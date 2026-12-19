@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.application.runs import GenerationService, sweep_orphaned_work_dirs, sweep_stale_work_dirs
+from api.application.source_jobs import SourceJobRegistry, SourceJobRunner, default_registry
 from api.core.db import get_engine, get_sessionmaker
 from api.core.settings import get_settings
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
@@ -24,6 +25,7 @@ from api.infrastructure.db.run_repository import (
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from api.infrastructure.queue.postgres import SqlAlchemyRunQueue
+from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
 from api.infrastructure.storage.s3 import S3FileStorage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -91,11 +93,13 @@ def _dialect_name(bind) -> str:
     return dialect.name if dialect is not None else "postgresql"
 
 
-async def _run_housekeeping_sweeps(slot: int, engine: AsyncEngine, session_factory, settings) -> None:
-    """Requeue stale runs and sweep stale/orphaned work directories - issue
-    #134 phase 3: with `replicas: 5` (`WORKER_CONCURRENCY=1` each), every
-    pod's own slot 0 used to run this every cycle, all five racing the same
-    rows/directories. Each sweep already tolerates that on its own
+async def _run_housekeeping_sweeps(
+    engine: AsyncEngine, session_factory, settings, registry: SourceJobRegistry
+) -> None:
+    """Requeue stale runs, recover stale source jobs and sweep stale/orphaned
+    work directories - issue #134 phase 3: with `replicas: 5`
+    (`WORKER_CONCURRENCY=1` each), every pod used to run this every cycle,
+    all five racing the same rows/directories. Each sweep already tolerates that on its own
     (`requeue_stale` is a guarded `UPDATE`, both `rmtree` calls pass
     `ignore_errors=True`), so this was wasted work, not a correctness bug -
     a `pg_try_advisory_lock`/`pg_advisory_unlock` pair (Postgres only;
@@ -106,7 +110,7 @@ async def _run_housekeeping_sweeps(slot: int, engine: AsyncEngine, session_facto
 
     The lock is held on its own dedicated Core `Connection`
     (`engine.connect()`), obtained once and kept open for this whole call -
-    deliberately *not* one of the ORM `AsyncSession`s the three sweeps use
+    deliberately *not* one of the ORM `AsyncSession`s the sweeps use
     below. A first version of this held the lock on an `AsyncSession` and
     called it "session-scoped" to distinguish it from `pg_advisory_xact_
     lock`, but an ORM `Session.commit()` (which `requeue_stale` calls
@@ -141,7 +145,32 @@ async def _run_housekeeping_sweeps(slot: int, engine: AsyncEngine, session_facto
                 if requeued:
                     logger.info("requeued %s stale run(s)", requeued)
             except Exception:  # noqa: BLE001
-                logger.exception("worker slot %s: error while requeuing stale runs", slot)
+                logger.exception("housekeeping: error while requeuing stale runs")
+
+            try:
+                async with session_factory() as session:
+                    queue = SqlAlchemySourceJobQueue(session)
+                    recovered = await queue.recover_stale(
+                        settings.source_job_stale_s,
+                        backoff_base_s=settings.source_job_backoff_base_s,
+                    )
+                    unknown = await queue.cancel_unknown_kinds(
+                        registry.kinds, settings.source_job_unknown_kind_cancel_h * 3600
+                    )
+                    pruned = await queue.prune_finished(
+                        settings.source_job_retention_days * 86400
+                    )
+                if recovered.requeued or recovered.failed or unknown or pruned:
+                    logger.info(
+                        "source jobs: %s stale requeued, %s failed at the attempt cap, "
+                        "%s of unknown kinds cancelled, %s old pruned",
+                        recovered.requeued,
+                        recovered.failed,
+                        unknown,
+                        pruned,
+                    )
+            except Exception:  # noqa: BLE001
+                logger.exception("housekeeping: error while sweeping source jobs")
 
             try:
                 async with session_factory() as session:
@@ -151,7 +180,7 @@ async def _run_housekeeping_sweeps(slot: int, engine: AsyncEngine, session_facto
                 if removed:
                     logger.info("removed %s stale work dir(s)", removed)
             except Exception:  # noqa: BLE001
-                logger.exception("worker slot %s: error while sweeping stale work dirs", slot)
+                logger.exception("housekeeping: error while sweeping stale work dirs")
 
             try:
                 async with session_factory() as session:
@@ -161,7 +190,7 @@ async def _run_housekeeping_sweeps(slot: int, engine: AsyncEngine, session_facto
                 if orphaned:
                     logger.info("removed %s orphaned work dir(s)", orphaned)
             except Exception:  # noqa: BLE001
-                logger.exception("worker slot %s: error while sweeping orphaned work dirs", slot)
+                logger.exception("housekeeping: error while sweeping orphaned work dirs")
         finally:
             if is_postgres:
                 try:
@@ -174,44 +203,107 @@ async def _run_housekeeping_sweeps(slot: int, engine: AsyncEngine, session_facto
                     # the Postgres side regardless (issue #134 review), so a
                     # failure to unlock explicitly here is not a permanent
                     # leak - just noisier than a clean release.
-                    logger.exception(
-                        "worker slot %s: failed to release housekeeping advisory lock", slot
-                    )
+                    logger.exception("housekeeping: failed to release the advisory lock")
+
+
+async def _wait_or_stop(stop_event: asyncio.Event, timeout_s: float) -> None:
+    try:
+        await asyncio.wait_for(stop_event.wait(), timeout=timeout_s)
+    except asyncio.TimeoutError:
+        pass
+
+
+def _cancellation_is_real(stop_event: asyncio.Event) -> bool:
+    """For an `except asyncio.CancelledError` in a loop: True when the loop
+    itself is being stopped or cancelled (re-raise), False for a stray
+    CancelledError leaked out of the work it ran (log it and keep the loop -
+    and with it `main()`'s `gather` and every other slot - alive)."""
+    task = asyncio.current_task()
+    return stop_event.is_set() or (task is not None and task.cancelling() > 0)
 
 
 async def _worker_slot(
-    slot: int, engine: AsyncEngine, session_factory, storage, settings, stop_event: asyncio.Event
+    slot: int, session_factory, storage, settings, stop_event: asyncio.Event
 ) -> None:
     worker_id = f"{WORKER_ID}:{slot}"
     while not stop_event.is_set():
         try:
             claimed = await _claim_and_execute(session_factory, storage, settings, worker_id, stop_event)
+        except asyncio.CancelledError:
+            if _cancellation_is_real(stop_event):
+                raise
+            logger.exception("worker slot %s: stray cancellation", slot)
+            claimed = False
         except Exception:  # noqa: BLE001 - a claim/DB hiccup shouldn't kill the slot
             logger.exception("worker slot %s: error while polling/claiming", slot)
             claimed = False
-
-        # Only slot 0 of any given replica *attempts* the sweep - and, of
-        # every replica's slot 0 attempting it, the advisory lock inside
-        # `_run_housekeeping_sweeps` lets only one actually run it.
-        if slot == 0 and not claimed:
-            try:
-                await _run_housekeeping_sweeps(slot, engine, session_factory, settings)
-            except Exception:  # noqa: BLE001 - a lock/DB hiccup shouldn't kill the slot
-                logger.exception("worker slot %s: error while running housekeeping sweeps", slot)
-
         if not claimed and not stop_event.is_set():
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=settings.worker_poll_interval_s)
-            except asyncio.TimeoutError:
-                pass
+            await _wait_or_stop(stop_event, settings.worker_poll_interval_s)
+
+
+async def _source_job_slot(
+    slot: int,
+    session_factory,
+    storage,
+    settings,
+    registry: SourceJobRegistry,
+    stop_event: asyncio.Event,
+) -> None:
+    """Issue #175: runs upload-time source jobs, independently of the run
+    slots. On shutdown the job in flight is handed back to the queue without
+    using up its attempt (`SourceJobRunner`)."""
+    runner = SourceJobRunner(
+        session_factory, storage, settings, registry, worker_id=f"{WORKER_ID}:jobs:{slot}"
+    )
+    while not stop_event.is_set():
+        try:
+            claimed = await runner.run_next(stop_event)
+        except asyncio.CancelledError:
+            if _cancellation_is_real(stop_event):
+                raise
+            logger.exception("source job slot %s: stray cancellation", slot)
+            claimed = False
+        except Exception:  # noqa: BLE001 - a claim/DB hiccup shouldn't kill the loop
+            logger.exception("source job slot %s: error while polling/running", slot)
+            claimed = False
+        if not claimed and not stop_event.is_set():
+            await _wait_or_stop(stop_event, settings.source_job_poll_interval_s)
+
+
+async def _housekeeping_loop(
+    engine: AsyncEngine,
+    session_factory,
+    settings,
+    registry: SourceJobRegistry,
+    stop_event: asyncio.Event,
+) -> None:
+    """One per replica, every poll interval, whether or not its slots are busy
+    (a replica whose only slot runs a six-hour book still recovers a lost
+    source job); the advisory lock inside `_run_housekeeping_sweeps` lets one
+    replica at a time actually sweep."""
+    while not stop_event.is_set():
+        try:
+            await _run_housekeeping_sweeps(engine, session_factory, settings, registry)
+        except asyncio.CancelledError:
+            if _cancellation_is_real(stop_event):
+                raise
+            logger.exception("housekeeping: stray cancellation")
+        except Exception:  # noqa: BLE001 - a lock/DB hiccup shouldn't kill the loop
+            logger.exception("housekeeping: error while running the sweeps")
+        await _wait_or_stop(stop_event, settings.worker_poll_interval_s)
 
 
 async def main() -> None:
     settings = get_settings()
+    registry = default_registry()
+    source_job_concurrency = settings.source_job_concurrency if registry.kinds else 0
     logger.info(
-        "worker starting: id=%s concurrency=%s poll_interval=%ss",
+        "worker starting: id=%s concurrency=%s source_job_concurrency=%s (kinds: %s) "
+        "poll_interval=%ss",
         WORKER_ID,
         settings.worker_concurrency,
+        source_job_concurrency,
+        ", ".join(registry.kinds) or "none",
         settings.worker_poll_interval_s,
     )
 
@@ -227,11 +319,16 @@ async def main() -> None:
         except NotImplementedError:  # pragma: no cover - non-POSIX fallback
             pass
 
-    slots = [
-        _worker_slot(slot, engine, session_factory, storage, settings, stop_event)
+    tasks = [
+        _worker_slot(slot, session_factory, storage, settings, stop_event)
         for slot in range(max(1, settings.worker_concurrency))
     ]
-    await asyncio.gather(*slots)
+    tasks += [
+        _source_job_slot(slot, session_factory, storage, settings, registry, stop_event)
+        for slot in range(source_job_concurrency)
+    ]
+    tasks.append(_housekeeping_loop(engine, session_factory, settings, registry, stop_event))
+    await asyncio.gather(*tasks)
     logger.info("worker stopped")
 
 
