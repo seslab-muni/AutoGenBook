@@ -11,9 +11,12 @@ const KEY_PREFIXES = ['kb_', 'web_', 'RID:', 'ref_', 'doi:', 'rw_'] as const;
 const KEY = '[A-Za-z0-9_.:\\-]+';
 
 const PANDOC = String.raw`\[@([^\]]+)\]`;
-const LATEX = String.raw`\\cite\{([^}]+)\}`;
+// `\cite{a,b}`, `\citep`/`\citet`, starred, with an optional `[...]` note (engine `_LATEX_CITE_RE`).
+const LATEX = String.raw`\\cite[pt]?\*?(?:\[[^\]]*\])?\{([^{}]*)\}`;
+// `\footnote{Source: key}` / `Zdroj:` (engine `_FOOTNOTE_RE`); only its prefixed keys cite.
+const FOOTNOTE = String.raw`\\footnote\{\s*(?:[Ss][Oo][Uu][Rr][Cc][Ee]|[Zz][Dd][Rr][Oo][Jj])\s*:\s*([^{}]*)\}`;
 const ENGINE = String.raw`(?<![!\p{L}\p{N}_\]\\])\[(${KEY}(?:\s*[,;]\s*${KEY})*)\](?![(\[])`;
-const CITE_PATTERN = new RegExp(`${PANDOC}|${LATEX}|${ENGINE}`, 'gu');
+const CITE_PATTERN = new RegExp(`${PANDOC}|${LATEX}|${FOOTNOTE}|${ENGINE}`, 'gu');
 
 function splitKeys(raw: string): string[] {
   return raw
@@ -42,8 +45,11 @@ export function findCitations(
 ): CitationMatch[] {
   const out: CitationMatch[] = [];
   for (const match of value.matchAll(CITE_PATTERN)) {
-    const [whole, pandoc, latex, engine] = match;
-    const keys = splitKeys(pandoc ?? latex ?? engine ?? '');
+    const [whole, pandoc, latex, footnote, engine] = match;
+    const keys =
+      footnote !== undefined
+        ? splitKeys(footnote).filter(isEngineKey)
+        : splitKeys(pandoc ?? latex ?? engine ?? '');
     if (keys.length === 0 || (engine !== undefined && !keys.every(isEngineKey))) continue;
     if (escapedAt(match.index)) continue;
     out.push({ index: match.index, length: whole.length, keys });

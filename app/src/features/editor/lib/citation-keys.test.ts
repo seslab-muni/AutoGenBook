@@ -122,3 +122,16 @@ describe('describeCitation', () => {
     });
   });
 });
+
+describe('legacy LaTeX and footnote citations read like the engine', () => {
+  it('finds \\citep, \\citet, starred and noted \\cite, and footnote sources', () => {
+    const text =
+      'A \\citep{kb_a_1234abcd_page_2_1} B \\citet*[p.~3]{kb_b_1234abcd_chunk_1, kb_c_1234abcd} ' +
+      'C\\footnote{Source: kb_d_1234abcd_page_1_1} D\\footnote{Zdroj: nothing here}';
+    expect(findCitations(text).map((m) => m.keys)).toEqual([
+      ['kb_a_1234abcd_page_2_1'],
+      ['kb_b_1234abcd_chunk_1', 'kb_c_1234abcd'],
+      ['kb_d_1234abcd_page_1_1'],
+    ]);
+  });
+});

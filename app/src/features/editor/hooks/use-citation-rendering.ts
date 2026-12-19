@@ -16,12 +16,11 @@ export interface CitationRenderingState {
 
 /**
  * The project's citations in its style. The API renders what is saved, so the rendering is asked
- * for again (debounced) when the section's saved version changes or its text holds clusters the
- * rendering does not have yet; until then those chips read as their sources' names.
+ * for again (debounced) when the section's saved version changes; a cluster typed since then reads
+ * as its sources' names until it is saved.
  */
 export function useCitationRendering(
   projectId: string,
-  signatures: readonly string[],
   savedVersion: string,
 ): CitationRenderingState {
   const { data: project } = useQuery(projects.detail(projectId));
@@ -33,8 +32,7 @@ export function useCitationRendering(
   const { data, refetch } = query;
   const rendering = useMemo(() => toRendering(data), [data]);
 
-  const missing = data ? signatures.filter((signature) => !(signature in data.clusters)) : [];
-  const trigger = `${savedVersion}\n${missing.join('\n')}`;
+  const trigger = savedVersion;
   const loaded = data !== undefined;
   const lastTrigger = useRef(trigger);
   useEffect(() => {

@@ -21,7 +21,7 @@ export const citations = {
    */
   preview: (projectId: string, style: string | null) =>
     queryOptions({
-      queryKey: [...projectKeys.detail(projectId), 'citations', style],
+      queryKey: [...projectKeys.citations(projectId), style],
       queryFn: () =>
         unwrap(
           apiClient.GET('/api/v1/projects/{project_id}/citations', {

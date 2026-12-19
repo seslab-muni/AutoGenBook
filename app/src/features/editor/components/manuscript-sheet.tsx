@@ -310,7 +310,6 @@ export function ManuscriptSheet({
   );
   const { rendering, payload: citationPayload } = useCitationRendering(
     projectId,
-    signatures,
     liveNode.updatedAt,
   );
   const bibliography = useMemo(

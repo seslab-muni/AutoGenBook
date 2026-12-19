@@ -47,8 +47,12 @@ describe('Citations in the project style (issue #176, routed, MSW-backed)', () =
     // The project has no style of its own: the API renders the language default (numeric).
     await waitFor(async () => expect(await chip()).toHaveTextContent('[1, 2]'), LONG);
 
-    await user.hover(await chip());
-    const tooltip = await screen.findByRole('tooltip');
+    // Hovered until it shows: a refetch may replace the chip element under the pointer meanwhile.
+    const tooltip = await waitFor(async () => {
+      await user.unhover(await chip());
+      await user.hover(await chip());
+      return await screen.findByRole('tooltip', {}, { timeout: 1000 });
+    }, LONG);
     expect(tooltip).toHaveTextContent('The Byzantine Generals Problem');
     expect(tooltip).toHaveTextContent('Practical Byzantine Fault Tolerance and Proactive Recovery');
     expect(tooltip).toHaveTextContent('p. 3');
@@ -56,7 +60,7 @@ describe('Citations in the project style (issue #176, routed, MSW-backed)', () =
     expect(await chip()).toHaveAttribute('aria-describedby', tooltip.id);
 
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull(), LONG);
   }, 20000);
 
   it('re-renders every chip when the style changes, and the PDF hint is an icon', async () => {
@@ -67,7 +71,7 @@ describe('Citations in the project style (issue #176, routed, MSW-backed)', () =
     await user.click(screen.getByRole('button', { name: /^\d+ sources?$/ }));
     await user.click(await screen.findByRole('radio', { name: /^Citations/ }));
     const list = await screen.findByRole('list', { name: 'Bibliography' });
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2), LONG);
     expect(screen.getByRole('img', { name: /next run/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('combobox', { name: 'Citation style' }));

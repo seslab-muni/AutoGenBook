@@ -101,3 +101,28 @@ def test_the_preview_clusters_are_what_the_book_assembly_writes(tmp_path: Path, 
     _in_order(markdown, [bibliography_entry(entry) for entry in preview.bibliography])
     assert any("wilkes" in entry.text.lower() for entry in preview.bibliography)
     assert any("analytical_engine.md" in entry.text for entry in preview.bibliography), [e.text for e in preview.bibliography]
+
+
+@requires_pinned_pandoc
+def test_figure_credits_number_the_same_in_the_preview(tmp_path: Path) -> None:
+    """Figure credits are citations placed at assembly: the preview places them too, so a
+    numbered style numbers the sources and lists the bibliography exactly like the book."""
+    import figure_fixtures as fx
+
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fx.make_image(work / "kb" / "src1" / "service-blueprint.png")
+    run = api_run(work, FakeLLM(), output_format="markdown", citation_style="iso690-numeric-en")
+    assert run.exit_code == 0, run.text
+    [book] = [p for p in run.out_dir.glob("*.md") if p.name != "README.md"]
+    markdown = book.read_text(encoding="utf-8")
+    assert "Source: (" in markdown  # a credited figure
+
+    nodes = _nodes(run.out_dir)
+    prepared = prepare_preview(_project(), "iso690-numeric-en", nodes, [], run.out_dir, date.today())
+    preview = render_preview(prepared)
+    entries = [bibliography_entry(entry) for entry in preview.bibliography]
+    references = markdown.split("## References")[1]
+    _in_order(references, entries)
+    assert len(entries) == references.count("\n\n") or len(entries) == len([l for l in references.splitlines() if l.strip()])

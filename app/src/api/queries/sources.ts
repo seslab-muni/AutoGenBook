@@ -141,12 +141,14 @@ function sourcePath(projectId: string, sourceId: string) {
   return { params: { path: { project_id: projectId, source_id: sourceId } } };
 }
 
-/** Stores a source's updated copy and refetches the list (its row and the rail's counts). */
+/** Stores a source's updated copy and refetches the list (its row and the rail's counts) and the
+ * citations rendered from its record. */
 function useSourceChanged(projectId: string) {
   const queryClient = useQueryClient();
   return (source: Source) => {
     queryClient.setQueryData(projectKeys.source(projectId, source.id), source);
     void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
+    void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
   };
 }
 

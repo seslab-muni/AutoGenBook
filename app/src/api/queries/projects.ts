@@ -49,6 +49,8 @@ export function useUpdateProjectMutation(projectId: string) {
     onSuccess: (project: Project) => {
       queryClient.setQueryData(projectKeys.detail(projectId), project);
       void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
+      // The language and the style shape the rendered citations.
+      void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
     },
   });
 }

@@ -23,7 +23,8 @@ async def test_the_style_list_is_the_engines(authed_client: AsyncClient) -> None
     response = await authed_client.get("/api/v1/citation-styles")
     assert response.status_code == 200
     styles = response.json()
-    assert [style["id"] for style in styles] == [style.id for style in available_styles()]
+    assert [style["id"] for style in styles] == [s.id for s in available_styles() if s.format != "note"]
+    assert "chicago-notes-bibliography" not in [style["id"] for style in styles]  # notes styles are not offered
     by_id = {style["id"]: style for style in styles}
     assert by_id["apa"]["format"] == "author-date"
     assert by_id["ieee"]["format"] == "numeric"

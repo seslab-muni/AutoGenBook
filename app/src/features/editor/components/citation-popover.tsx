@@ -47,6 +47,14 @@ export function CitationPopover({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  // A new rendering replaces the Write view's chip elements: follow the chip to its replacement
+  // (same cluster), or show nothing when it is gone.
+  const live =
+    anchor && !anchor.isConnected
+      ? (root?.querySelector<HTMLElement>(
+          `[data-cite-signature="${CSS.escape(anchor.getAttribute('data-cite-signature') ?? '')}"]`,
+        ) ?? null)
+      : anchor;
 
   useEffect(() => {
     if (!root) return undefined;
@@ -95,7 +103,8 @@ export function CitationPopover({
   }, [root]);
 
   useEffect(() => {
-    if (!anchor) return undefined;
+    if (!live) return undefined;
+    const anchor = live;
     anchor.setAttribute('aria-describedby', id);
     const close = () => setAnchor(null);
     const onKey = (event: KeyboardEvent) => {
@@ -112,12 +121,12 @@ export function CitationPopover({
       window.removeEventListener('resize', close);
       setPosition(null);
     };
-  }, [anchor, id]);
+  }, [live, id]);
 
   // Below the chip, or above it when there is no room; kept inside the viewport.
   useLayoutEffect(() => {
-    if (!anchor || !popoverRef.current) return;
-    const rect = anchor.getBoundingClientRect();
+    if (!live || !popoverRef.current) return;
+    const rect = live.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = popoverRef.current;
     const below = rect.bottom + GAP;
     const top =
@@ -126,10 +135,10 @@ export function CitationPopover({
         : below;
     const left = Math.max(MARGIN, Math.min(rect.left, window.innerWidth - width - MARGIN));
     setPosition({ top, left });
-  }, [anchor]);
+  }, [live]);
 
-  if (!anchor) return null;
-  const signature = anchor.getAttribute('data-cite-signature') ?? '';
+  if (!live) return null;
+  const signature = live.getAttribute('data-cite-signature') ?? '';
   const references = clusterReferences(signature, citationsById, sourceNames, rendering);
 
   return createPortal(

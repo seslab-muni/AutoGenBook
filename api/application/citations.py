@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import asyncio
+import subprocess
 import threading
 import uuid
 from collections import OrderedDict
@@ -34,11 +36,20 @@ from api.domain.models import BibStatus, File, OutlineNode, Project, Source
 from api.domain.outline import build_tree, flatten
 from api.domain.ports import OutlineRepository, ProjectRepository, RunRepository
 from api.infrastructure.cli.book_command import OUT_DIRNAME, kb_source_id, staged_source_path
-from engine.assemble.citations import CitationIndex, add_unindexed_sources, find_citations
-from engine.assemble.citeproc import BibliographyEntry, CiteItem, CiteprocError, Rendered, render_document
+from engine.assemble.citations import CitationIndex, Reference, add_unindexed_sources, find_citations
+from engine.assemble.figures import FigureRenderer
+from engine.assemble.citeproc import (
+    RENDERER_VERSION,
+    BibliographyEntry,
+    CiteItem,
+    CiteprocError,
+    Rendered,
+    render_document,
+)
 from engine.assemble.latex import pandoc_available
 from engine.assemble.records import SourceItems
 from engine.assemble.styles import CitationStyle, UnknownStyle, get_style
+from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.spec.language import detect_language, normalize_language
 
 K = TypeVar("K", bound=Hashable)
@@ -76,7 +87,10 @@ class _Lru(Generic[K, V]):
 _renderings: _Lru[str, "CitationPreview"] = _Lru(64)
 # Run files by (path, mtime_ns, size): `kb_sources.json` holds every chunk's excerpt.
 _run_files: _Lru[tuple[str, int, int], dict[str, Any] | None] = _Lru(8)
-_render_slots = threading.BoundedSemaphore(RENDER_CONCURRENCY)
+_render_slots: asyncio.Semaphore | None = None  # created on first use, inside the event loop
+_in_flight: dict[str, "asyncio.Future[CitationPreview]"] = {}
+# The preview waits at most this long for pandoc (a run's assembly allows more).
+PREVIEW_TIMEOUT_S = 20.0
 
 
 @dataclass(frozen=True)
@@ -132,9 +146,40 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     return data
 
 
+@lru_cache(maxsize=1)
+def _pandoc_version() -> str:
+    try:
+        out = subprocess.run(["pandoc", "--version"], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.splitlines()[0] if out else ""
+
+
 @lru_cache(maxsize=None)
 def _file_digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _chapter_numbers(nodes: list[OutlineNode]) -> dict[str, int]:
+    """Node id -> the 1-based position of its top-level ancestor (figure numbers are per chapter)."""
+    by_id = {node.id: node for node in nodes}
+    roots = [node.id for node in nodes if node.parent_id is None]
+    out: dict[str, int] = {}
+    for node in nodes:
+        top = node
+        while top.parent_id is not None and top.parent_id in by_id:
+            top = by_id[top.parent_id]
+        out[str(node.id)] = roots.index(top.id) + 1 if top.id in roots else 0
+    return out
+
+
+def _run_figures(out_dir: Path | None) -> RunFigures | None:
+    if out_dir is None or not (out_dir / KB_FIGURES).is_file():
+        return None
+    try:
+        return RunFigures.load(out_dir)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _graph_language(out_dir: Path | None) -> str | None:
@@ -156,6 +201,7 @@ def prepare_preview(
     digest the result; no pandoc. The language is the project's, else the
     latest run's (`out_dir`), else the one the content is written in."""
     sections = [(str(node.id), node.content_markdown) for node in nodes if node.content_markdown.strip()]
+    chapters = _chapter_numbers(nodes)
     language = (
         normalize_language(project.language or "")
         or _graph_language(out_dir)
@@ -168,6 +214,16 @@ def prepare_preview(
 
     kb_data = _read_json(out_dir / "kb_sources.json") if out_dir is not None else None
     index = CitationIndex.from_kb_sources(kb_data)
+    figures = _run_figures(out_dir)
+    if figures is not None:
+        # As the book's assembly does: figures are placed (and credited) before the citations
+        # are rendered, so a credit takes its number in document order like in the PDF.
+        for key, entry in figures.credit_references().items():
+            index.add(Reference(key=key, kind="kb", source_path=entry["source_path"], loc=entry["loc"],
+                                excerpt=entry["excerpt"], rid=entry["rid"]))
+        renderer = FigureRenderer(figures, language, mode="markdown", per_chapter=True)
+        renderer.number_sections([(key, chapters.get(key, 0), text) for key, text in sections])
+        sections = [(key, renderer.render(text, key)) for key, text in sections]
     project_sources: dict[str, PreviewSource] = {}
     paths: dict[str, str] = {}
     records: dict[str, Any] = {}
@@ -192,6 +248,7 @@ def prepare_preview(
     digest = hashlib.sha256(
         json.dumps(
             {
+                "renderer": [RENDERER_VERSION, _pandoc_version()],
                 "style": [style.id, _file_digest(style.path)],
                 "language": language,
                 "sections": sections,
@@ -210,14 +267,14 @@ def prepare_preview(
 
 
 def render_preview(prepared: PreparedPreview) -> CitationPreview:
-    """Render a prepared preview through the engine (one pandoc call)."""
-    with _render_slots:
-        try:
-            document = render_document(
-                prepared.sections, prepared.index, prepared.item_for, prepared.style, prepared.language
-            )
-        except CiteprocError as exc:
-            raise ServiceUnavailable(f"citations could not be rendered: {exc}", code="citeproc_failed") from None
+    """Render a prepared preview through the engine (one pandoc call; blocking)."""
+    try:
+        document = render_document(
+            prepared.sections, prepared.index, prepared.item_for, prepared.style, prepared.language,
+            timeout=PREVIEW_TIMEOUT_S,
+        )
+    except CiteprocError as exc:
+        raise ServiceUnavailable(f"citations could not be rendered: {exc}", code="citeproc_failed") from None
     return CitationPreview(
         style=prepared.style,
         language=prepared.language,
@@ -266,9 +323,33 @@ class CitationPreviewService:
             return cached
         if not pandoc_available():
             raise ServiceUnavailable("pandoc is not installed on this server", code="pandoc_missing")
-        preview = await run_in_threadpool(render_preview, prepared)
+        return await _render_once(prepared)
+
+
+async def _render_once(prepared: PreparedPreview) -> CitationPreview:
+    """One render per digest at a time (identical concurrent requests share
+    it), at most `RENDER_CONCURRENCY` pandoc processes; waiting requests hold
+    no worker thread."""
+    global _render_slots
+    pending = _in_flight.get(prepared.digest)
+    if pending is not None:
+        return await asyncio.shield(pending)
+    future: asyncio.Future[CitationPreview] = asyncio.get_running_loop().create_future()
+    _in_flight[prepared.digest] = future
+    try:
+        if _render_slots is None:
+            _render_slots = asyncio.Semaphore(RENDER_CONCURRENCY)
+        async with _render_slots:
+            preview = await run_in_threadpool(render_preview, prepared)
         _renderings.put(prepared.digest, preview)
+        future.set_result(preview)
         return preview
+    except BaseException as exc:
+        future.set_exception(exc)
+        future.exception()  # retrieved: no "never retrieved" warning when nobody else waited
+        raise
+    finally:
+        _in_flight.pop(prepared.digest, None)
 
 
 def _etag_values(header: str) -> set[str]:

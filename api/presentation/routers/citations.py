@@ -40,7 +40,13 @@ def get_citation_preview_service(session: AsyncSession = Depends(get_session)) -
 @router.get("/citation-styles", response_model=list[CitationStyle])
 async def list_citation_styles() -> list[CitationStyle]:
     """The CSL styles shipped with the engine (`engine/styles/`)."""
-    return [CitationStyle(id=style.id, title=style.title, format=style.format) for style in available_styles()]
+    # Notes styles are left out: a book in the app cites in the text (the preview shows one rendering
+    # per citation, where a notes style prints later notes short or as "Ibid.").
+    return [
+        CitationStyle(id=style.id, title=style.title, format=style.format)
+        for style in available_styles()
+        if style.format != "note"
+    ]
 
 
 def _to_schema(preview: CitationPreview) -> ProjectCitations:
