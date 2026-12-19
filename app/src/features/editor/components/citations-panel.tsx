@@ -26,7 +26,7 @@ export function CitationsPanel({ citations, onOpenSource }: CitationsPanelProps)
     );
   }
 
-  const sorted = [...citations].sort((a, b) => b.relevanceScore - a.relevanceScore);
+  const sorted = [...citations].sort((a, b) => (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0));
 
   return (
     <ul className="custom-scrollbar flex flex-col gap-2 overflow-auto p-3">
@@ -36,16 +36,18 @@ export function CitationsPanel({ citations, onOpenSource }: CitationsPanelProps)
             <button
               type="button"
               disabled={!onOpenSource}
-              onClick={onOpenSource ? () => onOpenSource(citation.sourceDoc) : undefined}
+              onClick={onOpenSource ? () => onOpenSource(citation.sourceDoc ?? '') : undefined}
               className="flex min-w-0 items-center gap-1.5 truncate font-medium text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
               title={citation.sourceDoc}
             >
               <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{citation.authorYear ?? citation.sourceDoc}</span>
+              <span className="truncate">{citation.sourceDoc}</span>
             </button>
-            <Badge variant="secondary" className="shrink-0 font-mono">
-              {Math.round(citation.relevanceScore * 100)}%
-            </Badge>
+            {citation.relevanceScore != null ? (
+              <Badge variant="secondary" className="shrink-0 font-mono">
+                {Math.round(citation.relevanceScore * 100)}%
+              </Badge>
+            ) : null}
           </div>
           <p className="mt-1.5 line-clamp-3 text-muted-foreground italic">
             "{citation.sectionSnippet}"

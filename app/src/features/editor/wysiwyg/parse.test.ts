@@ -58,6 +58,9 @@ describe('parseDocument: the source is kept byte for byte', () => {
     'thematic breaks': 'a\n\n---\n\n***\n\n___\n',
     'entities and escapes': 'a &amp; b &lt; \\*c\\* \\\\ &#128512;\n',
     citations: 'See [@a; @b] and \\cite{c,d} and [@e].\n',
+    'escaped engine citation': 'Literal \\[kb_r_1a2b3c4d_page_3_1\\] and [web_x].\n',
+    'engine citations':
+      'A [kb_r_1a2b3c4d_page_3_1] [kb_r_1a2b3c4d_page_7] and [kb_r_1a2b3c4d; web_x], not [1] or [sic].\n',
     'inline code with backticks': 'use `` a`b `` and `x`\n',
     'images and autolinks': '![alt](a.png) <https://x.y> https://bare.example/path\n',
     callout: '> **Theorem 1** Statement $x$.\n> More.\n',
@@ -125,6 +128,27 @@ describe('parseDocument: what is editable and what is an atom', () => {
     const atom = parsed.segments[0]!.node;
     expect(atom.attrs['kind']).toBe('math');
     expect(atom.attrs['source']).toBe('$$x^2$$');
+  });
+
+  it('reads engine markers as citation atoms and leaves other brackets as text', () => {
+    const text = 'a [kb_r_1a2b3c4d_page_3_1] [web_x; kb_r_1a2b3c4d] b [1] c [sic] d\n';
+    const paragraph = parseDocument(text).segments[0]!.node;
+    const sources: string[] = [];
+    paragraph.descendants((n) => {
+      if (n.type.name === 'atom_inline') sources.push(n.attrs['source'] as string);
+      return true;
+    });
+    expect(sources).toEqual(['[kb_r_1a2b3c4d_page_3_1]', '[web_x; kb_r_1a2b3c4d]']);
+  });
+
+  it('keeps an escaped marker literal: an atom with its exact source, never a citation', () => {
+    const paragraph = parseDocument('a \\[kb_r_1a2b3c4d_page_3_1] b\n').segments[0]!.node;
+    const atoms: [string, string][] = [];
+    paragraph.descendants((n) => {
+      if (n.type.name === 'atom_inline') atoms.push([n.attrs['kind'], n.attrs['source']]);
+      return true;
+    });
+    expect(atoms).toEqual([['raw', '\\[kb_r_1a2b3c4d_page_3_1]']]);
   });
 
   it('keeps inline math, citations, html, footnote references and images as inline atoms with their exact source', () => {

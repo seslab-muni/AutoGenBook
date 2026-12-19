@@ -204,6 +204,9 @@ describe('serializeVerified escapes as little as it can, and as much as it must'
     expect(out(p(text('costs $5 and $6')))).toBe('costs \\$5 and \\$6');
     expect(out(p(text('costs $5')))).toBe('costs $5');
     expect(out(p(text('as in [@lamport_1982] ok')))).toBe('as in [@lamport_1982] ok');
+    expect(out(p(text('as in [kb_r_1a2b3c4d_page_3_1] ok')))).toBe(
+      'as in [kb_r_1a2b3c4d_page_3_1] ok',
+    );
     expect(out(p(text('$x^2$')))).toBe('$x^2$');
   });
 

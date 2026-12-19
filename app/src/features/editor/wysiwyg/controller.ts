@@ -3,6 +3,7 @@ import { EditorView } from 'prosemirror-view';
 
 import type { TextRange } from '@/features/editor/lib/anchors';
 import { selectionInfo } from '@/features/editor/lib/selection-info';
+import type { SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import {
   highlightIdsAtPoint,
@@ -41,6 +42,7 @@ export interface ControllerProps {
   onFlush: () => void;
   readOnly: boolean;
   citations: readonly RagCitation[];
+  sourceNames: SourceNames;
   onCitationClick?: ((key: string) => void) | undefined;
   /** Located anchors (UTF-16 offsets over the draft). */
   highlights: readonly HighlightInput[];
@@ -228,7 +230,7 @@ export class EditorController {
           onEditInSource: (pos) => this.editInSource(pos),
           onCitation: (label) => {
             const key = label.split(', ')[0];
-            if (key && this.host.citations.has(key)) this.host.onCitationClick?.(key);
+            if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
           },
           requestLink: (current) => this.props.requestLink(current),
         },
@@ -245,7 +247,10 @@ export class EditorController {
     this.core = new EditorCore(props.value, plugins);
     host.onEditInSource = (pos) => this.editInSource(pos);
     host.onCitationClick = props.onCitationClick;
-    host.setCitations(new Map(props.citations.map((citation) => [citation.id, citation])));
+    host.setCitations(
+      new Map(props.citations.map((citation) => [citation.id, citation])),
+      props.sourceNames,
+    );
 
     this.view = new EditorView(container, {
       state: this.core.state,
@@ -373,8 +378,11 @@ export class EditorController {
     const previous = this.props;
     this.props = next;
     this.host.onCitationClick = next.onCitationClick;
-    if (next.citations !== previous.citations) {
-      this.host.setCitations(new Map(next.citations.map((citation) => [citation.id, citation])));
+    if (next.citations !== previous.citations || next.sourceNames !== previous.sourceNames) {
+      this.host.setCitations(
+        new Map(next.citations.map((citation) => [citation.id, citation])),
+        next.sourceNames,
+      );
     }
     if (next.readOnly !== previous.readOnly)
       this.view.setProps({ editable: () => !this.props.readOnly });

@@ -859,3 +859,45 @@ async def test_drain_loop_failure_kills_orphaned_subprocess_instead_of_leaving_i
     # still be running many seconds from now - torn down promptly instead,
     # this returns quickly.
     assert elapsed < 10
+
+
+async def test_kb_source_id_matches_what_the_engine_computes_from_the_staged_file(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """`Source.kbSourceId` must be the engine's `source_id` of the file the
+    worker stages: stage real sources with `_download_sources`, build the
+    engine's knowledge base over the run's KB dir, and compare."""
+    from engine.retrieval.extract import ExtractOptions
+    from engine.retrieval.kb import KnowledgeBase
+
+    from api.presentation.schemas.sources import source_to_schema
+
+    names = ["notes.md", "Příliš žluťoučký kůň - a very long file name that overflows the id.md"]
+    storage = InMemoryFileStorage()
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        expected: dict[str, str] = {}
+        for name in names:
+            body = f"# {name}\n\nSome text about {name} that the engine chunks.\n".encode()
+            file = File(
+                id=uuid.uuid4(), storage_key=f"uploads/{uuid.uuid4()}/{name}", filename=name,
+                content_type="text/markdown", size_bytes=len(body), sha256="0" * 64,
+                kind=FileKind.upload, kb_eligible=True,
+            )
+            await storage.put(file.storage_key, io.BytesIO(body), "text/markdown", len(body))
+            await SqlAlchemyFileRepository(session).add(file)
+            source = await SqlAlchemySourceRepository(session).add(Source(
+                id=uuid.uuid4(), project_id=project.id, file_id=file.id, source_type=SourceType.md,
+                authors=None, year=None, doi=None, url=None, description=None, chunks_count=None,
+                status=SourceStatus.ready, created_at=datetime.now(timezone.utc), deleted_at=None,
+            ))
+            expected[str(source.id)] = source_to_schema(source, file).kb_source_id
+        run = await SqlAlchemyRunRepository(session).add(_make_run(project.id, tmp_path / "run"))
+        await _make_service(session, storage, _settings())._download_sources(run)
+
+    kb = KnowledgeBase.build(
+        tmp_path / "run" / book_command.KB_DIRNAME, cache_dir=None,
+        extract_options=ExtractOptions(cache_dir=tmp_path / "extract-cache"),
+    )
+    engine_ids = {Path(chunk.rel_path).parts[0]: chunk.source_id for chunk in kb.chunks}
+    assert engine_ids == expected

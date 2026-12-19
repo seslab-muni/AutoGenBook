@@ -34,10 +34,12 @@ its own process, its own globals, and its own stdout stream that
 from __future__ import annotations
 
 import os
-from pathlib import Path
+import uuid
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from api.domain.models import RunOptions
+from engine.retrieval.ids import source_id_from_path
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from api.core.settings import Settings
@@ -129,6 +131,19 @@ INPUT_FILENAME = "book_input.txt"
 BOOK_STRUCTURE_FILENAME = "book_structure.json"
 OUT_DIRNAME = "out"
 KB_DIRNAME = "kb"
+
+
+def staged_source_path(source_id: uuid.UUID, filename: str) -> PurePosixPath:
+    """Where a run stages a project source, relative to `KB_DIRNAME`: one
+    directory per source, so two uploads of the same file name never collide."""
+    return PurePosixPath(str(source_id), filename)
+
+
+def kb_source_id(source_id: uuid.UUID, filename: str) -> str:
+    """The engine's KB `source_id` of a staged project source - the
+    `kb_<source_id>` prefix of every citation key of that source (the engine
+    derives it from the path relative to the KB root)."""
+    return source_id_from_path(Path(staged_source_path(source_id, filename)))
 
 
 def build_command(

@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CitationsPanel } from '@/features/editor/components/citations-panel';
-import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { countBySource, type RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EffectiveSourceScope } from '@/features/outline/source-scope';
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
 
@@ -60,12 +60,9 @@ export function SourcesDrawer({
   onChangeScope,
   onClose,
 }: SourcesDrawerProps) {
-  // `ragCitations` is what the last run recorded for this section (one entry per cited passage),
-  // keyed by file name — not a live count of occurrences in the current text.
-  const citedBy = new Map<string, number>();
-  for (const citation of citations) {
-    citedBy.set(citation.sourceDoc, (citedBy.get(citation.sourceDoc) ?? 0) + 1);
-  }
+  // `ragCitations` is what the last run recorded for this section (one entry per cited key) — not
+  // a live count of occurrences in the current text.
+  const citedBy = countBySource(citations);
   const empty = sources.length === 0 && failedSources.length === 0;
 
   return (
@@ -143,7 +140,7 @@ export function SourcesDrawer({
         >
           {[...sources, ...failedSources].map((source) => {
             const failed = source.status === 'error';
-            const cited = citedBy.get(source.name) ?? 0;
+            const cited = citedBy.get(source.kbSourceId) ?? 0;
             return (
               <li key={source.id} className="flex items-start gap-2 rounded-lg border p-2">
                 <SourceTypeTile type={source.type} />

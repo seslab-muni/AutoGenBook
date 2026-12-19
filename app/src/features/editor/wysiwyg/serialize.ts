@@ -1,6 +1,6 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 
-import { findCitations } from '@/features/editor/lib/remark-plugins';
+import { findCitations } from '@/features/editor/lib/citation-keys';
 
 import type { InlineMap, InlineToken } from './inline-map';
 import { marksKey, parseDocument, type TextblockInfo } from './parse';

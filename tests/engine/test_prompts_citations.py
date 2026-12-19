@@ -117,17 +117,8 @@ def test_resolver_accepts_all_three_forms_and_skips_code_and_links() -> None:
     assert "[3] unknown" in out
     assert numbering.unknown == {"kb_missing_key": ["1-1"]}
     lines = bibliography_lines(numbering, "en")
-    assert lines[0].startswith("[1] *a.pdf*, page 2, chunk 1") and "Unresolved reference" in lines[2]
+    assert lines[0] == "[1] *a.pdf*, p. 2 (local knowledge-base source)." and "Unresolved reference" in lines[2]
     assert "Nedohledaný zdroj" in bibliography_lines(numbering, "cs")[2]
-
-
-def test_find_citations_matches_the_api_token_regex() -> None:
-    import re
-
-    api_re = re.compile(r"\[([A-Za-z0-9_.:-]+)\]")  # api/application/graph_import.py
-    text = "A [kb_a_pdf_1_page_2_1] and [web_tavily_x]."
-    ours = [k for m in find_citations(text, _index()) for k in m.keys]
-    assert ours == api_re.findall(text)
 
 
 def test_body_normalisation() -> None:

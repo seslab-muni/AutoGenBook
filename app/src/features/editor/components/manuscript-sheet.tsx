@@ -32,6 +32,7 @@ import { SourcesDrawer, type SourcesDrawerView } from '@/features/editor/compone
 import { SectionEditor } from '@/features/editor/components/section-editor';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
+import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { useDebouncedMutation } from '@/features/editor/hooks/use-debounced-mutation';
 import { useSectionComments } from '@/features/editor/hooks/use-section-comments';
 import {
@@ -58,7 +59,6 @@ import { useSuggestionStreams } from '@/features/editor/margin/suggestion-progre
 import { parseReviewSummary } from '@/features/editor/lib/card-payloads';
 import { useMarginStore } from '@/features/editor/margin/margin-store';
 import { SelectionLayer } from '@/features/editor/margin/selection-layer';
-import { parseRagCitations } from '@/features/editor/lib/rag-citation';
 import { isUnsavedStatus } from '@/features/editor/lib/save-status';
 import { characterCount, wordCount } from '@/features/editor/lib/word-count';
 import { findSectionArtifact } from '@/features/exports/lib/artifacts';
@@ -69,6 +69,7 @@ import { useRightColumn } from '@/components/layout/use-right-pane';
 import { useEditorStore, useEditorView } from '@/stores/editor-store';
 
 const SOURCES_DRAWER_ID = 'editor-sources-drawer';
+const NO_CITATIONS: readonly RagCitation[] = [];
 
 interface ManuscriptSheetProps {
   projectId: string;
@@ -279,7 +280,7 @@ export function ManuscriptSheet({
       .catch(() => toast.error('Could not copy to clipboard'));
   }
 
-  const citations = useMemo(() => parseRagCitations(node.ragCitations), [node.ragCitations]);
+  const citations = node.ragCitations ?? NO_CITATIONS;
   const effectiveSources = useEffectiveSources(projectId, node.id, flatNodes);
   // Non-leaf nodes (chapters/parts with children) never get LLM-generated content — only leaf
   // sections do (book_builder.py's generate_contents walks leaves only) — so the empty-state
@@ -939,6 +940,7 @@ export function ManuscriptSheet({
                     editable={writeEditable}
                     markdown={draft}
                     citations={citations}
+                    sourceNames={effectiveSources.sourceNames}
                     anchorMarks={writeMarks}
                     focusedAnchorId={focusedId}
                     highlights={section.highlights}

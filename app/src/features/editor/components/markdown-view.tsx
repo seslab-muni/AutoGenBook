@@ -11,6 +11,7 @@ import { Callout } from '@/features/editor/components/callout';
 import { CitationChip } from '@/features/editor/components/citation-chip';
 import { resolveImageSrc } from '@/features/editor/lib/resolve-image-src';
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
+import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import {
   rehypeAnchorSource,
@@ -62,12 +63,13 @@ function withoutNode<P extends ExtraProps>(props: P): Omit<P, 'node'> {
  */
 const MarkdownContext = createContext<{
   citationsById: Map<string, RagCitation>;
+  sourceNames: SourceNames;
   onCitationClick: ((citeKey: string) => void) | undefined;
-}>({ citationsById: new Map(), onCitationClick: undefined });
+}>({ citationsById: new Map(), sourceNames: NO_SOURCE_NAMES, onCitationClick: undefined });
 
 /**
- * `remarkCitations` annotates `[@key]`/`\cite{key}` spans with a `citekey` hast property that
- * isn't part of the DOM `span` type, hence the extra field here.
+ * `remarkCitations` annotates citation spans with a `citekey` hast property that isn't part of the
+ * DOM `span` type, hence the extra field here.
  */
 type CitationSpanProps = React.ComponentProps<'span'> &
   ExtraProps & {
@@ -80,13 +82,14 @@ type CitationSpanProps = React.ComponentProps<'span'> &
   };
 
 function CitationSpan(spanProps: CitationSpanProps) {
-  const { citationsById, onCitationClick } = useContext(MarkdownContext);
+  const { citationsById, sourceNames, onCitationClick } = useContext(MarkdownContext);
   const { citekey, children, ...rest } = withoutNode(spanProps);
   if (typeof citekey !== 'string') return <span {...rest}>{children}</span>;
   const chip = (
     <CitationChip
       citeKey={citekey}
       citation={citationsById.get(citekey)}
+      sourceNames={sourceNames}
       onClick={onCitationClick}
     />
   );
@@ -276,8 +279,10 @@ export const InlineMarkdown = memo(function InlineMarkdown({ markdown }: { markd
 interface MarkdownViewProps {
   /** Pandoc-style Markdown, as written by the CLI's Markdown-first path (`book_builder.py`). */
   markdown: string;
-  /** Looked up by citekey (matched against `RagCitation.id`) to label/resolve `[@key]`/`\cite{key}` chips. */
+  /** Looked up by citekey (matched against `RagCitation.id`) to label/resolve citation chips. */
   citations?: readonly RagCitation[];
+  /** `Source.kbSourceId` -> file name: a chip names its source through the key's source id. */
+  sourceNames?: SourceNames;
   /** Called with a citekey when its chip is clicked; omit to render chips as inert labels. */
   onCitationClick?: (citeKey: string) => void;
   /** Comment/suggestion/review ranges to highlight, in UTF-16 offsets over `markdown` (issue #182). */
@@ -309,6 +314,7 @@ const NO_MARKS: readonly AnchorMark[] = [];
 export const MarkdownView = memo(function MarkdownView({
   markdown,
   citations,
+  sourceNames = NO_SOURCE_NAMES,
   onCitationClick,
   anchorMarks = NO_MARKS,
   focusedAnchorId = null,
@@ -322,8 +328,8 @@ export const MarkdownView = memo(function MarkdownView({
     return map;
   }, [citations]);
   const context = useMemo(
-    () => ({ citationsById, onCitationClick }),
-    [citationsById, onCitationClick],
+    () => ({ citationsById, sourceNames, onCitationClick }),
+    [citationsById, sourceNames, onCitationClick],
   );
 
   const custom = useMemo(() => supportsCustomHighlights(), []);

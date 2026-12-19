@@ -1,5 +1,7 @@
 import { CodePointIndex, makeAnchor } from '@/features/editor/lib/anchors';
 import { db, type ProjectRow } from './db';
+import { fakeKbSourceId } from './kb-source-id';
+import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type {
   AudienceLevel,
   AuthUser,
@@ -99,8 +101,7 @@ interface SeedOutlineNode {
   subPrompt?: string;
   contentMarkdown: string;
   contentLatex: string;
-  /** `OutlineNode.ragCitations` is untyped freeform JSON in the API's own schema; fixtures still model realistic entries. */
-  ragCitations: Record<string, unknown>[];
+  ragCitations: RagCitation[];
   /** Issue #113 — keep this leaf's content as-is across full runs. Defaults to `false`. */
   contentLocked?: boolean;
   children?: SeedOutlineNode[];
@@ -214,6 +215,7 @@ function seedProject(seed: SeedProject): void {
   };
   db.projects.set(seed.id, projectRow);
 
+  const kbSourceIdByName = new Map<string, string>();
   for (const file of seed.files) {
     const fileDto: FileDto = {
       id: file.id,
@@ -242,13 +244,26 @@ function seedProject(seed: SeedProject): void {
       doi: file.doi ?? null,
       url: null,
       description: null,
+      kbSourceId: fakeKbSourceId(`${file.id}-source`, file.filename),
       jobs: [],
     };
     db.sources.set(source.id, source);
+    kbSourceIdByName.set(source.name, source.kbSourceId);
   }
 
   const flatOutline = flattenOutline(seed.outline, seed.id, null, 1, '', '', seed.updatedAt);
   for (const node of flatOutline) {
+    // A recorded citation's id is the engine key it was cited with: `kb_<kbSourceId>_page_<n>_<j>`.
+    node.ragCitations = (node.ragCitations ?? []).map((citation, index) => {
+      const kbSourceId = kbSourceIdByName.get(citation.sourceDoc ?? '');
+      return kbSourceId
+        ? {
+            ...citation,
+            id: `kb_${kbSourceId}_page_${citation.pageNumber ?? 1}_${index + 1}`,
+            kbSourceId,
+          }
+        : citation;
+    });
     db.outlineNodes.set(node.id, node);
   }
 
@@ -491,7 +506,6 @@ const CONSENSUS_QUANTUM: SeedProject = {
           sectionSnippet:
             'A set of generals of the Byzantine army camped outside an enemy city must decide upon a common battle plan...',
           relevanceScore: 0.98,
-          authorYear: 'Lamport et al., 1982',
         },
       ],
       children: [
@@ -521,7 +535,6 @@ const CONSENSUS_QUANTUM: SeedProject = {
               sectionSnippet:
                 'Safety means that the service satisfies its state-machine specification, behaving as a centralized implementation...',
               relevanceScore: 0.94,
-              authorYear: 'Castro & Liskov, 2002',
             },
           ],
         },
@@ -549,7 +562,6 @@ const CONSENSUS_QUANTUM: SeedProject = {
               sectionSnippet:
                 'The system can tolerate up to f faulty nodes in a system with 3f+1 replicas because 2f+1 replicas intersect in at least one correct node...',
               relevanceScore: 0.99,
-              authorYear: 'Castro & Liskov, 2002',
             },
           ],
         },
@@ -579,7 +591,6 @@ const CONSENSUS_QUANTUM: SeedProject = {
           sectionSnippet:
             'Stabilizer operators correspond to measurements of commuting observables on a lattice of data qubits...',
           relevanceScore: 0.96,
-          authorYear: 'Fowler et al., 2012',
         },
       ],
       children: [
@@ -607,7 +618,6 @@ const CONSENSUS_QUANTUM: SeedProject = {
               sectionSnippet:
                 'Topological error correction decodes syndromes by finding the minimum-weight matching of boundary defect pairs...',
               relevanceScore: 0.99,
-              authorYear: 'Fowler et al., 2012',
             },
           ],
         },
@@ -767,7 +777,6 @@ const REINFORCEMENT_LEARNING: SeedProject = {
           sectionSnippet:
             'The Bellman optimality equations are non-linear systems of equations whose unique solution is the optimal value function...',
           relevanceScore: 0.99,
-          authorYear: 'Sutton & Barto, 2018',
         },
       ],
       children: [
@@ -900,7 +909,6 @@ const GEOMETRIC_DEEP_LEARNING: SeedProject = {
           sectionSnippet:
             'Geometric Deep Learning is an attempt to geometrize deep learning by applying symmetry and invariance principles...',
           relevanceScore: 0.99,
-          authorYear: 'Bronstein et al., 2021',
         },
       ],
       children: [

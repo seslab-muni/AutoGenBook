@@ -9,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { suggestCiteKey } from '@/features/sources/lib/source-format';
+import { sourceMarker } from '@/features/editor/lib/citation-keys';
 
 interface SourceActionsMenuProps {
   source: Source;
@@ -18,14 +18,13 @@ interface SourceActionsMenuProps {
 }
 
 export function SourceActionsMenu({ source, onEdit, onDetach }: SourceActionsMenuProps) {
-  function handleCopyCiteKey() {
-    const key = suggestCiteKey(source.name);
-    void navigator.clipboard.writeText(`\\cite{${key}}`).then(() => {
-      toast.success('Copied \\cite{} key', {
-        description:
-          'A suggested key — the run assigns the real citation key once it indexes this source.',
-      });
-    });
+  // The marker that cites this source as a whole: pasted into a section, it renders as the
+  // source's chip and the engine numbers it with the source's other citations.
+  function handleCopyCitation() {
+    navigator.clipboard
+      .writeText(sourceMarker(source.kbSourceId))
+      .then(() => toast.success('Citation copied'))
+      .catch(() => toast.error('Could not copy to clipboard'));
   }
 
   return (
@@ -45,9 +44,9 @@ export function SourceActionsMenu({ source, onEdit, onDetach }: SourceActionsMen
           <Pencil />
           Edit metadata
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={handleCopyCiteKey}>
+        <DropdownMenuItem onSelect={handleCopyCitation}>
           <Copy />
-          Copy \cite{'{}'} key
+          Copy citation
         </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onSelect={onDetach}>
           <Trash2 />

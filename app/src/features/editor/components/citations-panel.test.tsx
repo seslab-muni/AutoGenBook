@@ -19,7 +19,6 @@ const CITATIONS: RagCitation[] = [
     pageNumber: 4,
     sectionSnippet: 'A set of generals of the Byzantine army...',
     relevanceScore: 0.98,
-    authorYear: 'Lamport et al., 1982',
   },
 ];
 
@@ -37,7 +36,7 @@ describe('CitationsPanel', () => {
   it('sorts citations by relevanceScore, highest first', () => {
     render(<CitationsPanel citations={CITATIONS} />);
     const rows = screen.getAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('Lamport et al., 1982');
+    expect(rows[0]).toHaveTextContent('Lamport_1982_ByzantineGenerals.pdf');
     expect(rows[1]).toHaveTextContent('Low_Relevance.pdf');
   });
 
@@ -52,7 +51,7 @@ describe('CitationsPanel', () => {
     const onOpenSource = vi.fn();
     render(<CitationsPanel citations={CITATIONS} onOpenSource={onOpenSource} />);
 
-    await user.click(screen.getByText('Lamport et al., 1982'));
+    await user.click(screen.getByText('Lamport_1982_ByzantineGenerals.pdf'));
     expect(onOpenSource).toHaveBeenCalledWith('Lamport_1982_ByzantineGenerals.pdf');
   });
 });

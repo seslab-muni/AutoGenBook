@@ -1,7 +1,9 @@
+import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 
 import { sources as sourcesQueries } from '@/api/queries/sources';
 import type { OutlineNode, Source } from '@/api/types';
+import type { SourceNames } from '@/features/editor/lib/citation-keys';
 import { resolveSourceScope, type EffectiveSourceScope } from '@/features/outline/source-scope';
 
 /** The API's maximum page size, used for every page after the shared first one. */
@@ -20,7 +22,12 @@ export interface EffectiveSources {
   /** Re-fetches whichever pages failed. */
   retry: () => void;
   scopeFrom: OutlineNode | undefined;
+  /** Every project source's name by `kbSourceId` (in scope or not), for labelling citations. */
+  sourceNames: SourceNames;
 }
+
+const FIELD = '\u0000';
+const ROW = '\u0001';
 
 /**
  * The project sources a section effectively retrieves from: its resolved scope (own selection,
@@ -53,6 +60,15 @@ export function useEffectiveSources(
   const inScope = wanted ? all.filter((source) => wanted.has(source.id)) : all;
 
   const error = first.isError || extra.some((query) => query.isError);
+  // A new map only when a source is added, removed or renamed (the chips re-label on a new map).
+  const namesKey = all.map((source) => `${source.kbSourceId}${FIELD}${source.name}`).join(ROW);
+  const sourceNames = useMemo<SourceNames>(
+    () =>
+      new Map(
+        namesKey ? namesKey.split(ROW).map((row) => row.split(FIELD) as [string, string]) : [],
+      ),
+    [namesKey],
+  );
 
   return {
     scope,
@@ -65,5 +81,6 @@ export function useEffectiveSources(
       for (const query of extra) if (query.isError) void query.refetch();
     },
     scopeFrom,
+    sourceNames,
   };
 }

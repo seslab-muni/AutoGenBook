@@ -357,7 +357,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
             <SourceRow
               key={source.id}
               source={source}
-              citationCount={citationCounts[source.name] ?? 0}
+              citationCount={citationCounts.get(source.kbSourceId) ?? 0}
               usedIn={usedInBySource.get(source.id) ?? []}
               selected={selectedIds.has(source.id)}
               onSelectedChange={(selected) => setSelected(source.id, selected)}

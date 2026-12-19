@@ -341,8 +341,59 @@ async def test_import_graph_parses_rag_citations_from_kb_sources(
     assert len(citations) == 1
     assert citations[0]["id"] == "kb1"
     assert citations[0]["sourceDoc"] == "notes.md"
-    assert citations[0]["pageNumber"] == "3"
+    assert citations[0]["pageNumber"] == 3
     assert citations[0]["sectionSnippet"] == "Some excerpt text"
+
+
+async def test_import_graph_reads_engine_markers_including_source_level_ones(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """Chunk keys, a source-level marker (`engine.retrieval.ids.source_marker`)
+    and `[a; b]` all import; unknown keys, code and links do not."""
+    from engine.retrieval.ids import make_cite_key, source_id_from_path, source_marker
+
+    sid = source_id_from_path(Path("0b5e/report.pdf"))
+    chunk_key = make_cite_key(sid, "page 3", 1)
+    slide_sid = source_id_from_path(Path("77aa/deck.pptx"))
+    slide_key = make_cite_key(slide_sid, "slide 2", 1)
+    marker = source_marker(sid, page=9)
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        outline_repo = SqlAlchemyOutlineRepository(session)
+        await outline_repo.add(_make_node(project.id, None, 0))
+
+        work_dir = tmp_path / "run"
+        out_dir = work_dir / "out"
+        (out_dir / "sections").mkdir(parents=True)
+        (out_dir / "sections" / "1.md").write_text(
+            f"Claim [{chunk_key}]. Figure {marker}. Both [{chunk_key}; {slide_key}]. "
+            f"Unknown [kb_{sid}_page_3_7] [kb_{sid}_page_13], `[{slide_key}]`, [{chunk_key}](http://x).\n",
+            encoding="utf-8",
+        )
+        _write_structure_graph(out_dir, nodes={"book": {}, "1": {"title": "Node 0"}}, edges=[["book", "1"]])
+        chunks = [
+            {"source_path": "/work/kb/0b5e/report.pdf", "loc": "page 3, chunk 1",
+             "rid": f"RID:kb:{sid}:page_3:1", "cite_key": chunk_key, "excerpt": "report text"},
+            {"source_path": "/work/kb/77aa/deck.pptx", "loc": "slide 2, chunk 1",
+             "rid": f"RID:kb:{slide_sid}:slide_2:1", "cite_key": slide_key, "excerpt": "deck text"},
+        ]
+        (out_dir / "kb_sources.json").write_text(
+            json.dumps({
+                "cite_keys": {}, "rids": {}, "page_keys": {}, "chunks": chunks,
+                "sources": {sid: {"source_path": "/work/kb/0b5e/report.pdf", "pages": 12}},
+            }),
+            encoding="utf-8",
+        )
+
+        await import_graph(project, work_dir, outline_repo, SqlAlchemySourceRepository(session))
+        flat = await outline_repo.list(project.id)
+
+    by_id = {c["id"]: c for c in flat[0].rag_citations}
+    assert list(by_id) == [chunk_key, marker[1:-1], slide_key]
+    assert by_id[chunk_key]["pageNumber"] == 3 and by_id[chunk_key]["sourceDoc"] == "report.pdf"
+    assert by_id[marker[1:-1]]["pageNumber"] == 9 and by_id[marker[1:-1]]["sourceDoc"] == "report.pdf"
+    assert by_id[slide_key]["pageNumber"] is None and by_id[slide_key]["sourceDoc"] == "deck.pptx"
+    assert [c["kbSourceId"] for c in by_id.values()] == [sid, sid, slide_sid]
 
 
 async def test_import_graph_updates_source_chunk_counts_and_status(

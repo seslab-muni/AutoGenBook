@@ -584,6 +584,29 @@ def _merge_lists(blocks: list[Block]) -> list[Block]:
     return out
 
 
+def locator_extent(path: Path) -> tuple[str, int] | None:
+    """How far a document's locators go: `("page", n)` for a PDF, `("slide", n)`
+    for a PPTX, None for formats without pages (or a file that cannot be read)."""
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".pdf":
+            import pypdfium2 as pdfium
+
+            with PDFIUM_LOCK:
+                pdf = pdfium.PdfDocument(str(path))
+                try:
+                    return "page", len(pdf)
+                finally:
+                    pdf.close()
+        if suffix == ".pptx":
+            from pptx import Presentation
+
+            return "slide", len(Presentation(str(path)).slides)
+    except Exception:  # noqa: BLE001 - an unreadable file simply has no known extent
+        return None
+    return None
+
+
 def list_kb_files(kb_dir: Path) -> list[Path]:
     return sorted(p for p in kb_dir.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS and not p.name.startswith("."))
 

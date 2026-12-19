@@ -7,9 +7,7 @@ import { MarkdownView } from './markdown-view';
 
 const MD =
   'The first paragraph has some words in it, see [@castro1999] for more.\n\nSecond paragraph, with more words to read.';
-const CITATIONS: RagCitation[] = [
-  { id: 'castro1999', sourceDoc: 'c.pdf', relevanceScore: 1, authorYear: 'Castro 1999' },
-];
+const CITATIONS: RagCitation[] = [{ id: 'castro1999', sourceDoc: 'c.pdf', relevanceScore: 1 }];
 
 class FakeHighlight {
   priority = 0;

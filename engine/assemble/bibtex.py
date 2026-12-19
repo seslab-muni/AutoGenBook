@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from engine.assemble.citations import Numbering, Reference
+from engine.assemble.citations import Numbering, Reference, format_locators, group_locators
 
 _SPECIAL = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
 
@@ -33,7 +33,9 @@ def format_entry(kind: str, key: str, fields: list[tuple[str, str]]) -> str:
     return f"@{kind}{{{bib_key(key)},\n{body}\n}}"
 
 
-def entry(key: str, ref: Reference | None) -> str:
+def entry(key: str, ref: Reference | None, locators: str | None = None) -> str:
+    """`locators` (the pages a grouped source entry was cited at) replaces the
+    single passage's loc and RID."""
     fields: list[tuple[str, str]] = []
     if ref is None:
         kind = "misc"
@@ -55,6 +57,11 @@ def entry(key: str, ref: Reference | None) -> str:
     else:
         kind = "misc"
         name = ref.file_name or key
+        if locators is not None:
+            fields = [("title", name), ("howpublished", "Local knowledge-base source")]
+            if locators:
+                fields.append(("note", locators))
+            return format_entry(kind, key, fields)
         loc = f" ({ref.loc})" if ref.loc else ""
         fields = [("title", f"{name}{loc}"), ("howpublished", "Local knowledge-base source")]
         note = "; ".join(p for p in (f"RID={ref.rid}" if ref.rid else "", f"loc={ref.loc}" if ref.loc else "") if p)
@@ -64,6 +71,11 @@ def entry(key: str, ref: Reference | None) -> str:
 
 
 def write_bib(path: Path, numbering: Numbering) -> Path:
-    entries = [entry(key, ref) for _n, key, ref in numbering.ordered()]
+    """`refs.bib` of the numbered references; an entry that groups several
+    keys of one source lists the pages they cite instead of one passage."""
+    entries = [
+        entry(key, ref, format_locators(group_locators(numbering, key)) if ref is not None and numbering.members.get(key, [key]) != [key] else None)
+        for _n, key, ref in numbering.ordered()
+    ]
     path.write_text("\n\n".join(entries) + ("\n" if entries else ""), encoding="utf-8")
     return path

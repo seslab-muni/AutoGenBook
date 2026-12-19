@@ -24,9 +24,9 @@ Bibliography = Callable[[Numbering, str], list[str]]
 
 @dataclass
 class AssemblyStyle:
-    """How a document type renders citations and LaTeX. The defaults are the
-    book's: numbered references per cited passage, a bibliography section, the
-    `book.latex` template with chapters."""
+    """How a document type renders citations and LaTeX. The defaults:
+    numbered references `[n]` (one per cited key unless `group` merges them),
+    a bibliography section, the `book.latex` template with chapters."""
 
     template: str = "book.latex"
     top_level: str = "chapter"

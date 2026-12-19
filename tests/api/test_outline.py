@@ -1060,3 +1060,31 @@ async def test_outline_repository_update_raises_not_found_when_row_vanishes(
     async with session_factory() as session:
         with pytest.raises(NotFound):
             await SqlAlchemyOutlineRepository(session).update(baseline, fields=("title",))
+
+
+async def test_rag_citations_of_old_rows_are_coerced_not_a_500(
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Rows imported before #174 hold `pageNumber` as a string; the response
+    always carries an int (or null)."""
+    project = await _create_project(authed_client)
+    node = await _create_node(authed_client, project["id"], title="Chapter 1")
+    async with session_factory() as session:
+        record = await session.get(OutlineNodeRecord, uuid.UUID(node["id"]))
+        assert record is not None
+        record.rag_citations = [
+            {"id": "kb_a_ab12cd34_page_3_1", "sourceDoc": "a.pdf", "sectionSnippet": "s", "pageNumber": "3", "relevanceScore": None},
+            {"id": "kb_a_ab12cd34_chunk_1", "sourceDoc": "a.pdf", "sectionSnippet": "s", "pageNumber": None, "relevanceScore": None},
+            # Old or odd rows: nulls, a page that `isdigit` but is no int, no kbSourceId, a RID key.
+            {"id": "RID:kb:b_cd34ab12:page_2:1", "sourceDoc": None, "sectionSnippet": None, "pageNumber": "³", "relevanceScore": "high"},
+            {"id": "web_x", "pageNumber": True},
+        ]
+        await session.commit()
+
+    for url in (f"/api/v1/projects/{project['id']}/outline/{node['id']}", f"/api/v1/projects/{project['id']}/outline"):
+        response = await authed_client.get(url)
+        assert response.status_code == 200
+    citations = response.json()["items"][0]["ragCitations"]
+    assert [c["pageNumber"] for c in citations] == [3, None, None, None]
+    assert [c["kbSourceId"] for c in citations] == ["a_ab12cd34", "a_ab12cd34", "b_cd34ab12", None]
+    assert citations[2]["sourceDoc"] == "" and citations[2]["relevanceScore"] is None

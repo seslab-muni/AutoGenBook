@@ -2,61 +2,26 @@ import { toString as mdastToString } from 'mdast-util-to-string';
 import type { Blockquote, Paragraph, PhrasingContent, Root, Text } from 'mdast';
 import { visit } from 'unist-util-visit';
 
+import { findCitations } from './citation-keys';
 import { alignValueToSource } from './source-map';
 
 /**
- * Remark plugin: turns pandoc-style `[@key]` / `[@key1; @key2]` citation
- * markers and legacy `\cite{key}` / `\cite{key1,key2}` tokens (the format the
- * CLI actually writes into Markdown-first section files — see
- * `prompts/book/book_section_writer_user_md.md`) into a `span` carrying a
- * plain `citekey` attribute per key, rendered as a `<CitationChip>` by
- * `MarkdownView`'s `span` component override (a real `citekey`-less `span`
- * stays a plain `<span>` — this reuses the tag rather than inventing one so
- * `react-markdown`'s `Components` type, keyed by `JSX.IntrinsicElements`,
- * stays satisfied). Runs on plain `text` nodes only, so it never touches
- * math nodes (`remark-math` has already split those into `math`/`inlineMath`
- * node types by the time this plugin sees the tree).
+ * Remark plugin: turns every citation marker (`findCitations`: the engine's `[kb_…]`-style keys,
+ * pandoc-style `[@key]` and legacy `\cite{key}`) into a `span` carrying a plain `citekey` attribute
+ * per key, rendered as a `<CitationChip>` by `MarkdownView`'s `span` component override (a real
+ * `citekey`-less `span` stays a plain `<span>` — this reuses the tag rather than inventing one so
+ * `react-markdown`'s `Components` type, keyed by `JSX.IntrinsicElements`, stays satisfied). Runs
+ * on plain `text` nodes only, so it never touches math nodes (`remark-math` has already split
+ * those into `math`/`inlineMath` node types by the time this plugin sees the tree), links or
+ * footnote references.
  */
-const CITE_PATTERN = /\[@([^\]]+)\]|\\cite\{([^}]+)\}/g;
-
-export function splitKeys(raw: string): string[] {
-  return raw
-    .split(/[,;]/)
-    .map((part) => part.replace(/^@/, '').trim())
-    .filter(Boolean);
-}
-
-/** One citation token in a text: its extent and the keys it lists (`[@a; @b]` is one token, two keys). */
-export interface CitationMatch {
-  index: number;
-  length: number;
-  keys: string[];
-}
-
-/** Every `[@key]` / `\cite{key}` token in `value`, as `remarkCitations` reads them. */
-export function findCitations(value: string): CitationMatch[] {
-  const out: CitationMatch[] = [];
-  const pattern = new RegExp(CITE_PATTERN.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(value)) !== null) {
-    out.push({
-      index: match.index,
-      length: match[0].length,
-      keys: splitKeys(match[1] ?? match[2] ?? ''),
-    });
-  }
-  return out;
-}
-
 export function remarkCitations() {
   return (tree: Root, file: { value?: unknown }) => {
     const source = typeof file.value === 'string' ? file.value : '';
     visit(tree, 'text', (node: Text, index, parent) => {
       if (!parent || index === undefined) return;
       const value = node.value;
-      CITE_PATTERN.lastIndex = 0;
-      if (!CITE_PATTERN.test(value)) return;
-      CITE_PATTERN.lastIndex = 0;
+      if (findCitations(value).length === 0) return;
 
       // Source offsets of each piece, by aligning the text with its source slice (escapes,
       // entities and block-quote prefixes make them differ); pieces stay unpositioned only when
@@ -67,6 +32,12 @@ export function remarkCitations() {
         origin != null && endOffset != null && source
           ? alignValueToSource(value, source.slice(origin, endOffset))
           : null;
+      // `\[kb_…]`: the escape is gone from the text, the source still has it.
+      const citations = findCitations(
+        value,
+        (i) => map != null && origin != null && source.charCodeAt(origin + map[i]! - 1) === 92,
+      );
+      if (citations.length === 0) return;
       const placed = <T extends PhrasingContent>(piece: T, from: number, to: number): T => {
         if (!map || origin == null || !node.position || to <= from) return piece;
         const { start, end } = node.position;
@@ -82,8 +53,7 @@ export function remarkCitations() {
       };
       const replacement: PhrasingContent[] = [];
       let lastEnd = 0;
-      let match: RegExpExecArray | null;
-      while ((match = CITE_PATTERN.exec(value)) !== null) {
+      for (const match of citations) {
         if (match.index > lastEnd) {
           replacement.push(
             placed(
@@ -93,8 +63,7 @@ export function remarkCitations() {
             ),
           );
         }
-        const keys = splitKeys(match[1] ?? match[2] ?? '');
-        for (const key of keys) {
+        for (const key of match.keys) {
           replacement.push(
             placed(
               {
@@ -106,11 +75,11 @@ export function remarkCitations() {
                 },
               } as unknown as PhrasingContent,
               match.index,
-              match.index + match[0].length,
+              match.index + match.length,
             ),
           );
         }
-        lastEnd = match.index + match[0].length;
+        lastEnd = match.index + match.length;
       }
       if (lastEnd < value.length) {
         replacement.push(

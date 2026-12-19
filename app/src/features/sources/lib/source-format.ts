@@ -60,16 +60,3 @@ export function formatDate(iso: string): string {
     day: 'numeric',
   });
 }
-
-/** Display-only convenience key, not the CLI's real per-chunk `cite_key` (assigned at run time
- * from retrieval `rid`s — see `autogenbook/citations/ledger.py`). Lets users paste a placeholder
- * into `additionalRequirements`/notes before a run has produced real citations. */
-export function suggestCiteKey(sourceName: string): string {
-  const withoutExtension = sourceName.replace(/\.[^./]+$/, '');
-  return (
-    withoutExtension
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .toLowerCase() || 'source'
-  );
-}

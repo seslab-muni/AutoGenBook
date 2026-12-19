@@ -1,6 +1,16 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorView, NodeView } from 'prosemirror-view';
 
+import {
+  CHIP_CLASS,
+  CHIP_RESOLVED,
+  CHIP_UNRESOLVED,
+} from '@/features/editor/lib/citation-chip-classes';
+import {
+  describeCitation,
+  NO_SOURCE_NAMES,
+  type SourceNames,
+} from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { resolveImageSrc } from '@/features/editor/lib/resolve-image-src';
 
@@ -31,6 +41,7 @@ export class AtomHost {
   private nextId = 0;
   private readonly listeners = new Set<() => void>();
   citations = new Map<string, RagCitation>();
+  sourceNames: SourceNames = NO_SOURCE_NAMES;
   onCitationClick: ((key: string) => void) | undefined;
   /** Opens the Source view on the atom at editor position `pos`. */
   onEditInSource: ((pos: number) => void) | undefined;
@@ -63,10 +74,16 @@ export class AtomHost {
     if (this.blocks.delete(target)) this.bump();
   }
 
-  /** A new citation list: chips are re-labelled in place. */
-  setCitations(citations: Map<string, RagCitation>) {
+  /** A new citation list or set of source names: chips are re-labelled in place. */
+  setCitations(citations: Map<string, RagCitation>, sourceNames: SourceNames) {
     this.citations = citations;
+    this.sourceNames = sourceNames;
     for (const [el, keys] of this.chips) fillChips(el, keys, this);
+  }
+
+  /** The chip of `key` names a known source or passage (and opens it on a click). */
+  resolves(key: string): boolean {
+    return describeCitation(key, this.citations.get(key), this.sourceNames).resolved;
   }
 
   registerChips(el: HTMLElement, keys: string[]) {
@@ -78,24 +95,23 @@ export class AtomHost {
   }
 }
 
-const CHIP_CLASS =
-  'not-prose mx-0.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 align-baseline text-[11px] font-medium whitespace-nowrap';
-const CHIP_RESOLVED =
-  'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer';
-const CHIP_UNRESOLVED =
-  'cursor-default border-dashed border-muted-foreground/40 text-muted-foreground';
-
 function fillChips(container: HTMLElement, keys: string[], host: AtomHost) {
   container.textContent = '';
   for (const key of keys) {
-    const citation = host.citations.get(key);
+    const { label, title, resolved } = describeCitation(
+      key,
+      host.citations.get(key),
+      host.sourceNames,
+    );
     const chip = document.createElement('span');
-    chip.className = `${CHIP_CLASS} ${citation ? CHIP_RESOLVED : CHIP_UNRESOLVED}`;
+    chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}`;
     chip.setAttribute('data-testid', `citation-chip-${key}`);
     chip.setAttribute('data-citekey', key);
-    chip.title =
-      citation?.sectionSnippet ?? `Citation "${key}" not found in this section's sources`;
-    chip.textContent = citation?.authorYear ?? citation?.sourceDoc ?? key;
+    chip.title = title;
+    const text = document.createElement('span');
+    text.className = 'truncate';
+    text.textContent = label;
+    chip.append(text);
     container.append(chip);
   }
 }
@@ -148,7 +164,7 @@ class AtomInlineView implements NodeView {
     this.dom.addEventListener('click', (event) => {
       const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-citekey]');
       const key = chip?.getAttribute('data-citekey');
-      if (key && this.host.citations.has(key)) this.host.onCitationClick?.(key);
+      if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
     });
     this.render();
   }

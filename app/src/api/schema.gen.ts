@@ -1169,9 +1169,7 @@ export interface components {
             /** Contentlatex */
             contentLatex: string;
             /** Ragcitations */
-            ragCitations?: {
-                [key: string]: unknown;
-            }[];
+            ragCitations?: components["schemas"]["RagCitation"][];
             /** Reviewerscore */
             reviewerScore?: number | null;
             /** Reviewernotes */
@@ -1273,9 +1271,7 @@ export interface components {
             /** Contentlatex */
             contentLatex: string;
             /** Ragcitations */
-            ragCitations?: {
-                [key: string]: unknown;
-            }[];
+            ragCitations?: components["schemas"]["RagCitation"][];
             /** Reviewerscore */
             reviewerScore?: number | null;
             /** Reviewernotes */
@@ -1655,6 +1651,31 @@ export interface components {
             llmModel?: string | null;
         };
         /**
+         * RagCitation
+         * @description One citation key a section's text cites, as the last run's graph import
+         *     recorded it (`graph_import._extract_citations`). Read-only.
+         */
+        RagCitation: {
+            /** Id */
+            id: string;
+            /**
+             * Sourcedoc
+             * @default
+             */
+            sourceDoc?: string;
+            /**
+             * Sectionsnippet
+             * @default
+             */
+            sectionSnippet?: string;
+            /** Pagenumber */
+            pageNumber?: number | null;
+            /** Relevancescore */
+            relevanceScore?: number | null;
+            /** Kbsourceid */
+            kbSourceId?: string | null;
+        };
+        /**
          * RegenerateRequestIn
          * @description Request body of `POST /projects/{id}/outline/{nodeId}/regenerate`.
          */
@@ -2020,6 +2041,8 @@ export interface components {
             url?: string | null;
             /** Description */
             description?: string | null;
+            /** Kbsourceid */
+            kbSourceId: string;
             /** Jobs */
             jobs: components["schemas"]["SourceJob"][];
         };

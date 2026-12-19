@@ -226,17 +226,26 @@ def test_large_pdf_stays_within_bounded_memory(kb: Path, tmp_path: Path) -> None
     """A 60-page document with a figure on every page is mined page by page
     (issue #178): peak memory must stay flat, whatever the page count."""
     big = fx.make_long_pdf(tmp_path / "big.pdf", 60)
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "engine.figures", str(big), "--out", str(tmp_path / "out"), "--max-figures", "400"],
-        cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
+    # ru_maxrss survives exec, so a child forked straight from this (large)
+    # test process would report the test process's memory: measure the miner
+    # as the child of a small launcher instead.
+    launcher = (
+        "import json, os, subprocess, sys\n"
+        "p = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE)\n"
+        "out = p.stdout.read()\n"
+        "_pid, status, usage = os.wait4(p.pid, 0)\n"
+        "print(json.dumps({'code': os.waitstatus_to_exitcode(status), 'rss_kb': usage.ru_maxrss, 'out': out.decode()}))\n"
     )
-    _pid, status, usage = os.wait4(proc.pid, 0)
-    proc.returncode = os.waitstatus_to_exitcode(status)
-    out = proc.stdout.read().decode() if proc.stdout else ""
-    assert proc.returncode == 0, proc.stderr.read().decode() if proc.stderr else ""
-    summary = json.loads(out.strip().splitlines()[-1])
+    proc = subprocess.run(
+        [sys.executable, "-c", launcher, sys.executable, "-m", "engine.figures", str(big), "--out", str(tmp_path / "out"), "--max-figures", "400"],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=600, env={**os.environ, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
+    )
+    assert proc.returncode == 0, proc.stderr
+    measured = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert measured["code"] == 0, proc.stderr
+    summary = json.loads(measured["out"].strip().splitlines()[-1])
     assert summary["kept"] == 60
-    peak_mb = usage.ru_maxrss / 1024  # kilobytes on Linux
+    peak_mb = measured["rss_kb"] / 1024  # kilobytes on Linux
     assert peak_mb < 500, f"peak RSS {peak_mb:.0f} MB"
 
 

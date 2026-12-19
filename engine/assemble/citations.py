@@ -1,13 +1,17 @@
 """One citation resolver for every output.
 
-Section Markdown carries `[cite_key]` markers (what the API's
-`graph_import._CITATION_TOKEN_RE` imports). For compatibility the resolver
+Section Markdown carries `[cite_key]` markers (the API's `graph_import`
+reads them with this module too). For compatibility the resolver
 also accepts `\\cite{a,b}` (old writer prompts) and `\\footnote{Source:
 RID:...}`. The final document gets numbered references `[n]` in order of
 first appearance and a bibliography; LaTeX is produced from that same
 Markdown, so both outputs share the numbering. Unknown keys are numbered too,
 listed as unresolved in the bibliography and reported by the audit - never
 silently dropped.
+
+Besides the chunk keys of `kb_sources.json`, a source-level marker
+(`engine.retrieval.ids.source_marker`: `[kb_<source_id>_page_<n>]`) is a known
+citation of that source whenever the source is in the index.
 """
 
 from __future__ import annotations
@@ -16,6 +20,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
+
+from engine.retrieval.ids import kb_source_of, parse_kb_key
 
 KEY_CHARS = r"A-Za-z0-9_.:\-"
 _BRACKET_RE = re.compile(
@@ -42,27 +48,52 @@ class Reference:
     venue: str = ""
     rid: str = ""
     verified: bool | None = None
+    source_id: str = ""  # the KB source a kb reference belongs to
 
     @property
     def file_name(self) -> str:
         return Path(self.source_path.replace("\\", "/")).name if self.source_path else ""
 
 
+def _kb_source_id(key: str, rid: str) -> str:
+    """The KB source of a passage: from its RID, else from its `kb_` key."""
+    return kb_source_of(rid) or kb_source_of(key) or ""
+
+
 class CitationIndex:
     def __init__(self) -> None:
         self.by_key: dict[str, Reference] = {}
         self.rid_to_key: dict[str, str] = {}
+        self.sources: dict[str, str] = {}  # KB source_id -> source_path
+        # KB source_id -> {"page" | "slide": how many}; from `kb_sources.json:sources`,
+        # else the highest page/slide its chunks reach.
+        self.extents: dict[str, dict[str, int]] = {}
+        self._source_refs: dict[str, Reference] = {}
 
     def add(self, ref: Reference) -> None:
+        if ref.kind == "kb" and not ref.source_id:
+            ref.source_id = _kb_source_id(ref.key, ref.rid)
         self.by_key.setdefault(ref.key, ref)
         if ref.rid:
             self.rid_to_key.setdefault(ref.rid, ref.key)
+        if ref.kind == "kb" and ref.source_id and ref.source_path:
+            self.sources.setdefault(ref.source_id, ref.source_path)
+
+    def add_source(self, source_id: str, source_path: str, extent: dict[str, int] | None = None) -> None:
+        """A KB file, cited or not, with its page/slide count when it has one."""
+        self.sources[source_id] = source_path
+        if extent:
+            self.extents[source_id] = dict(extent)
 
     @classmethod
     def from_kb_sources(cls, data: dict[str, Any] | None) -> "CitationIndex":
         index = cls()
         if not data:
             return index
+        for source_id, entry in (data.get("sources") or {}).items():
+            extent = {kind: int(entry[f"{kind}s"]) for kind in ("page", "slide") if isinstance(entry.get(f"{kind}s"), int)}
+            index.add_source(str(source_id), str(entry.get("source_path") or ""), extent)
+        recorded = set(index.extents)
         for chunk in data.get("chunks") or []:
             key = str(chunk.get("cite_key") or "")
             if not key:
@@ -74,6 +105,11 @@ class CitationIndex:
                     rid=str(chunk.get("rid") or ""),
                 )
             )
+        for ref in list(index.by_key.values()):
+            loc = locator_of(ref)
+            if loc is not None and ref.source_id and ref.source_id not in recorded:
+                kinds = index.extents.setdefault(ref.source_id, {})
+                kinds[loc[0]] = max(kinds.get(loc[0], 0), loc[1])
         for key, entry in (data.get("cite_keys") or {}).items():
             if key in index.by_key:
                 continue
@@ -121,7 +157,23 @@ class CitationIndex:
         return token
 
     def lookup(self, token: str) -> Reference | None:
-        return self.by_key.get(self.canonical(token))
+        key = self.canonical(token)
+        ref = self.by_key.get(key)
+        return ref if ref is not None else self._source_reference(key)
+
+    def _source_reference(self, key: str) -> Reference | None:
+        """A source-level marker (`source_marker`) of a source this index knows."""
+        if key in self._source_refs:
+            return self._source_refs[key]
+        parsed = parse_kb_key(key)
+        if parsed is None or not parsed.source_level or parsed.source_id not in self.sources:
+            return None
+        if parsed.kind in ("page", "slide") and not 1 <= (parsed.number or 0) <= self.extents.get(parsed.source_id, {}).get(parsed.kind, 0):
+            return None  # a page or slide the source does not have
+        ref = Reference(key=key, kind="kb", source_path=self.sources[parsed.source_id], loc=parsed.loc,
+                        source_id=parsed.source_id)
+        self._source_refs[key] = ref
+        return ref
 
     def known(self, token: str) -> bool:
         return self.lookup(token) is not None
@@ -243,23 +295,74 @@ class Numbering:
 
 
 def document_group(index: CitationIndex) -> "Callable[[str], str]":
-    """Group KB passages by their source document (`kb_<source_id>`)."""
+    """Group KB passages (and source-level markers) by their source document
+    (`kb_<source_id>`)."""
 
     def group(key: str) -> str:
         ref = index.lookup(key)
-        rid = ref.rid if ref is not None else (key if key.startswith("RID:") else "")
-        if rid.startswith("RID:kb:"):
-            parts = rid.split(":")
-            if len(parts) >= 5:
-                return f"kb_{parts[2]}"
-        return key
+        if ref is not None:
+            source_id = ref.source_id
+        else:  # an unknown RID still names its source
+            source_id = _kb_source_id("", key)
+        return f"kb_{source_id}" if source_id else key
 
     return group
 
 
-def resolve_numeric(text: str, numbering: Numbering, node_key: str | None = None) -> str:
+Locator = tuple[str, int]  # ("page" | "slide", number)
+_LOC_RE = re.compile(r"\b(page|slide) (\d+)\b")
+_LOCATOR_LABELS = {  # kind -> (singular, plural)
+    "en": {"page": ("p.", "pp."), "slide": ("slide", "slides")},
+    "cs": {"page": ("s.", "s."), "slide": ("snímek", "snímky")},
+    "sk": {"page": ("s.", "s."), "slide": ("snímka", "snímky")},
+}
+
+
+def locator_of(ref: Reference | None) -> Locator | None:
+    """The page or slide a KB reference points at, from its `loc`
+    (`"page 3, chunk 1"`, a source marker's `"page 3"`)."""
+    if ref is None or ref.kind != "kb":
+        return None
+    match = _LOC_RE.match(ref.loc)
+    return (match.group(1), int(match.group(2))) if match else None
+
+
+def _number_list(numbers: list[int]) -> str:
+    """`3, 7, 12`; consecutive runs as ranges (`3–5`)."""
+    runs: list[list[int]] = []
+    for n in sorted(set(numbers)):
+        if runs and n == runs[-1][-1] + 1:
+            runs[-1].append(n)
+        else:
+            runs.append([n])
+    return ", ".join(str(run[0]) if len(run) == 1 else f"{run[0]}–{run[-1]}" for run in runs)
+
+
+def format_locators(locators: Iterable[Locator], language: str = "en") -> str:
+    """`p. 3`, `pp. 3, 7`, `slides 2–4` (pages first), "" for none."""
+    labels = _LOCATOR_LABELS.get(language, _LOCATOR_LABELS["en"])
+    by_kind: dict[str, list[int]] = {}
+    for kind, number in locators:
+        by_kind.setdefault(kind, []).append(number)
+    parts = []
+    for kind in ("page", "slide"):
+        numbers = by_kind.get(kind)
+        if numbers:
+            singular, plural = labels[kind]
+            parts.append(f"{singular if len(set(numbers)) == 1 else plural} {_number_list(numbers)}")
+    return ", ".join(parts)
+
+
+def group_locators(numbering: "Numbering", group: str) -> list[Locator]:
+    found = (locator_of(numbering.index.lookup(key)) for key in numbering.members.get(group, []))
+    return [loc for loc in found if loc is not None]
+
+
+def resolve_numeric(text: str, numbering: Numbering, node_key: str | None = None, language: str | None = None) -> str:
     """Replace every citation marker with `[n]` / `[n, m]` (a footnote-form
-    source becomes a plain bracket reference as well)."""
+    source becomes a plain bracket reference as well). With a `language`, the
+    page or slide each KB key carries is kept as a locator: `[2, p. 3]`,
+    `[2, pp. 3, 7]`, `[1, p. 3; 2]`."""
     # `[a] [b]` (one bracket per key in section files) reads as `[1, 2]`.
     matches = merge_adjacent(text, find_citations(text, numbering.index))
     if not matches:
@@ -268,12 +371,17 @@ def resolve_numeric(text: str, numbering: Numbering, node_key: str | None = None
     pos = 0
     for match in matches:
         parts.append(text[pos : match.start])
-        numbers: list[int] = []
+        cited: dict[int, list[Locator]] = {}
         for key in match.keys:
-            n = numbering.number(key, node_key)
-            if n not in numbers:
-                numbers.append(n)
-        rendered = "[" + ", ".join(str(n) for n in numbers) + "]"
+            locators = cited.setdefault(numbering.number(key, node_key), [])
+            loc = locator_of(numbering.index.lookup(key)) if language is not None else None
+            if loc is not None and loc not in locators:
+                locators.append(loc)
+        if any(cited.values()):
+            body = "; ".join(f"{n}, {format_locators(locs, language or 'en')}" if locs else str(n) for n, locs in cited.items())
+        else:
+            body = ", ".join(str(n) for n in cited)
+        rendered = f"[{body}]"
         if match.form == "footnote" and parts and parts[-1] and not parts[-1].endswith((" ", "\n")):
             rendered = " " + rendered
         parts.append(rendered)
@@ -305,7 +413,7 @@ def references_title(language: str) -> str:
     return REFERENCES_TITLE.get(language, "References")
 
 
-def format_reference(ref: Reference | None, key: str, language: str = "en") -> str:
+def format_reference(ref: Reference | None, key: str, language: str = "en", locators: str = "") -> str:
     if ref is None:
         label = _UNRESOLVED.get(language, "Unresolved reference")
         return f"{label}: `{key}`."
@@ -319,10 +427,15 @@ def format_reference(ref: Reference | None, key: str, language: str = "en") -> s
             text += f". <{ref.url}>"
         return text.rstrip(".") + "."
     name = ref.file_name or ref.title or key
-    loc = f", {ref.loc}" if ref.loc else ""
+    loc = f", {locators}" if locators else ""
     local = _LOCAL_SOURCE.get(language, "local knowledge-base source")
     return f"*{name}*{loc} ({local})."
 
 
 def bibliography_lines(numbering: Numbering, language: str) -> list[str]:
-    return [f"[{n}] {format_reference(ref, key, language)}" for n, key, ref in numbering.ordered()]
+    """One entry per numbered unit; a KB entry lists the pages (slides) its
+    cited keys point at: `[2] *report.pdf*, pp. 3, 7 (local knowledge-base source).`"""
+    return [
+        f"[{n}] {format_reference(ref, key, language, format_locators(group_locators(numbering, key), language))}"
+        for n, key, ref in numbering.ordered()
+    ]

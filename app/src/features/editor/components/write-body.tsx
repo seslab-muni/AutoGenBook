@@ -8,6 +8,7 @@ import type {
   MarkdownEditorProps,
 } from '@/features/editor/wysiwyg/markdown-editor';
 import type { AnchorMark } from '@/features/editor/lib/rehype-anchor-source';
+import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 
 type EditorModule = typeof import('@/features/editor/wysiwyg/markdown-editor');
@@ -31,6 +32,7 @@ interface WriteBodyProps {
   editable: boolean;
   markdown: string;
   citations: readonly RagCitation[];
+  sourceNames?: SourceNames;
   anchorMarks: readonly AnchorMark[];
   focusedAnchorId: string | null;
   highlights: readonly HighlightInput[];
@@ -40,6 +42,7 @@ interface WriteBodyProps {
     MarkdownEditorProps,
     | 'value'
     | 'citations'
+    | 'sourceNames'
     | 'highlights'
     | 'focusedAnchorId'
     | 'onCitationClick'
@@ -64,6 +67,7 @@ export function WriteBody({
   editable,
   markdown,
   citations,
+  sourceNames = NO_SOURCE_NAMES,
   anchorMarks,
   focusedAnchorId,
   highlights,
@@ -111,6 +115,7 @@ export function WriteBody({
         initialInput={replay}
         value={markdown}
         citations={citations}
+        sourceNames={sourceNames}
         highlights={highlights}
         focusedAnchorId={focusedAnchorId}
         onCitationClick={onCitationClick}
@@ -130,6 +135,7 @@ export function WriteBody({
       <LazyMarkdownView
         markdown={markdown}
         citations={citations}
+        sourceNames={sourceNames}
         anchorMarks={anchorMarks}
         focusedAnchorId={focusedAnchorId}
         sourceMap
