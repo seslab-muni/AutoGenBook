@@ -66,7 +66,7 @@ def _looks_like_traceback_line(message: str) -> bool:
     )
 
 
-def _redact_paths(message: str) -> str:
+def redact_paths(message: str) -> str:
     return _ABS_PATH_RE.sub(_PATH_REDACTED, message)
 
 
@@ -265,7 +265,7 @@ def run(
                 stage, level, message = parse_line(raw_line)
                 if level != "error" and _looks_like_traceback_line(message):
                     level = "error"
-                emit(level, stage, _redact_paths(message))
+                emit(level, stage, redact_paths(message))
         except Exception as exc:  # noqa: BLE001 - any decode/read error must not
             # silently kill this thread: with `errors="replace"` above a bad
             # byte no longer raises here, but this is the last line of

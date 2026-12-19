@@ -47,6 +47,7 @@ from api.application.source_jobs import (
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.domain.models import File, Source
 from api.infrastructure.cli.book_command import engine_env
+from api.infrastructure.cli.subprocess_runner import redact_paths
 from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
@@ -57,6 +58,7 @@ KIND = "figures"
 THUMB_SIDE = 320
 _UNSUPPORTED_EXIT = 2  # `engine.figures` exit code for a file it cannot mine
 _STDERR_LOG_CHARS = 2000
+_REASON_CHARS = 200  # of the miner's last stderr line, in the job's error
 _STDOUT_KEEP_BYTES = 64 * 1024  # the summary is the last line
 
 
@@ -205,7 +207,8 @@ class FiguresJob:
                 raise PermanentSourceJobError("figures cannot be mined from this file")
             if "MemoryError" in error_text or process.returncode == -signal.SIGKILL:
                 raise PermanentSourceJobError("the file needs more memory than figure mining may use")
-            raise SourceJobError("figure mining failed")
+            reason = _last_line(error_text)
+            raise SourceJobError(f"figure mining failed: {reason}" if reason else "figure mining failed")
         return _summary(stdout, ctx)
 
     async def _upload(
@@ -248,6 +251,16 @@ def thumbnail_jpeg(path: Path, side: int = THUMB_SIDE) -> bytes:
     buffer = io.BytesIO()
     picture.save(buffer, format="JPEG", quality=80, optimize=True)
     return buffer.getvalue()
+
+
+def _last_line(text: str) -> str:
+    """The last non-empty line (a traceback's exception, a native library's
+    complaint) without file-system paths, short enough for a job's error."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    line = redact_paths(lines[-1])
+    return line if len(line) <= _REASON_CHARS else line[: _REASON_CHARS - 1] + "…"
 
 
 def _tail(path: Path, size: int) -> str:
