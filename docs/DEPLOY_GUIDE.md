@@ -540,16 +540,15 @@ does. If a node cannot pull from Docker Hub (rate limit, egress), mirror the pin
 Harbor first and point the two manifests at the copies:
 
 ```bash
-docker pull pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
-docker pull pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
-docker tag pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f cerit.io/conerzyo/silo:RELEASE.2026-12-16T00-00-00Z
-docker tag pgsty/mc@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080 cerit.io/conerzyo/mc:RELEASE.2026-12-16T00-00-00Z
-docker push cerit.io/conerzyo/silo:RELEASE.2026-12-16T00-00-00Z
-docker push cerit.io/conerzyo/mc:RELEASE.2026-12-16T00-00-00Z
+docker buildx imagetools create -t cerit.io/conerzyo/silo:RELEASE.2026-12-16T00-00-00Z \
+    pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+docker buildx imagetools create -t cerit.io/conerzyo/mc:RELEASE.2026-12-16T00-00-00Z \
+    pgsty/mc@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
 ```
 
-(`docker pull` of a multi-arch index by digest fetches this machine's platform; the push then
-carries that one platform, which is amd64 for the CERIT nodes.)
+`imagetools create` copies the whole multi-platform index (and its attestations) registry to
+registry, so the digest stays the same: in the manifests only `pgsty/` becomes
+`cerit.io/conerzyo/`, the `@sha256:` pins stay as they are.
 
 `scripts/deploy.py` only rolls the `api`/`worker`/`web` Deployments, so this change reaches a stage
 with a manual `kubectl apply -f k8s/minio.yaml` (a `Recreate` rollout: the object store is briefly
