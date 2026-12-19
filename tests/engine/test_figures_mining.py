@@ -414,8 +414,11 @@ def test_the_rendered_frame_leaves_the_caption_out() -> None:
     from engine.figures.pdf import _clear_of_caption
 
     frame = Box(50, 100, 450, 300)
-    assert _clear_of_caption(frame, Box(60, 296, 440, 320)) == Box(50, 100, 450, 295)  # below, overlapping
-    assert _clear_of_caption(frame, Box(60, 90, 440, 104)) == Box(50, 105, 450, 300)  # above
+    assert _clear_of_caption(frame, Box(60, 296, 440, 320)) == Box(50, 100, 450, 293.5)  # below, overlapping
+    assert _clear_of_caption(frame, Box(60, 90, 440, 104)) == Box(50, 106.5, 450, 300)  # above
+    # Close-out item 4a: a caption just below the frame (its accents and anti-aliasing reach above
+    # its text box) is kept clear too - it left a faint sliver of its first line at the edge.
+    assert _clear_of_caption(frame, Box(60, 301, 440, 320)) == Box(50, 100, 450, 298.5)
     assert _clear_of_caption(frame, Box(60, 310, 440, 330)) == frame  # clear already
     assert _clear_of_caption(frame, None) == frame
     assert _clear_of_caption(frame, Box(60, 150, 440, 330)) == frame  # would cut most of the drawing: left alone
