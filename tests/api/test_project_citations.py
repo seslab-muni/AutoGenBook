@@ -307,3 +307,51 @@ async def test_a_source_without_a_record_is_cited_by_its_file_name(authed_client
     assert "lecture-3-slides.pdf" in body["clusters"][f"kb_{a['kbSourceId']}_page_4_1"]["text"]
     [entry] = body["bibliography"]
     assert entry["status"] == "missing" and "lecture-3-slides.pdf" in entry["text"]
+
+
+async def test_figure_credits_of_the_latest_run_resolve_through_the_source_marker(
+    authed_client: AsyncClient, fake_renderer: FakeRenderer, session_factory, tmp_path: Path
+) -> None:
+    """Issue #187: a run placed figures from a PDF page and from an image source (no text, so
+    not in the text index); the preview renders their credits as source markers. The image
+    figure's stored credit key is the pre-seam form (`..._chunk_0`): it is rebuilt on load."""
+    project = await _project(authed_client)
+    a = await _source(authed_client, project["id"], "a.pdf", MAGLIO_2008)
+    nodes = await _outline(authed_client, project["id"])
+    sid = a["kbSourceId"]
+    image_sid = "pic_png_1a2b3c4d"
+    await _write(
+        authed_client, project["id"], nodes["1.1"],
+        f"See [fig:fig_{sid}_page_3_1].\n\n![A chart](fig:fig_{sid}_page_3_1)\n\n![A photo](fig:fig_{image_sid}_image_1)",
+    )
+    run = await authed_client.post(f"/api/v1/projects/{project['id']}/runs", json={})
+    async with session_factory() as session:
+        await session.execute(
+            update(RunRecord).where(RunRecord.id == uuid.UUID(run.json()["id"])).values(work_dir=str(tmp_path))
+        )
+        await session.execute(
+            update(ProjectRecord).where(ProjectRecord.id == uuid.UUID(project["id"])).values(last_run_id=uuid.UUID(run.json()["id"]))
+        )
+        await session.commit()
+    out = tmp_path / "out"
+    (out / "assets").mkdir(parents=True)
+    (out / "assets" / "a.png").write_bytes(b"\x89PNG")
+    (out / "kb_sources.json").write_text(json.dumps({"sources": {sid: {"source_path": f"{a['id']}/a.pdf", "pages": 12}}}), encoding="utf-8")
+
+    def figure(fid: str, source_id: str, locator: str, number: int | None, credit_key: str) -> dict[str, Any]:
+        return {
+            "id": fid, "source_id": source_id, "rel_path": "x", "locator": locator, "number": number, "index": 1,
+            "asset": "a.png", "width": 800, "height": 600, "sha256": "0" * 64, "phash": "0" * 16, "origin": "vector",
+            "caption": "c", "credit_key": credit_key, "asset_path": "assets/a.png", "source_path": "kb/x", "credit": True,
+        }
+
+    (out / "kb_figures.json").write_text(json.dumps({"version": 1, "figures": [
+        figure(f"fig_{sid}_page_3_1", sid, "page", 3, f"kb_{sid}_page_3"),
+        figure(f"fig_{image_sid}_image_1", image_sid, "image", None, f"kb_{image_sid}_chunk_0"),
+    ]}), encoding="utf-8")
+
+    response = await authed_client.get(_url(project["id"]))
+    assert response.status_code == 200, response.text
+    clusters = response.json()["clusters"]
+    assert f"kb_{sid}_page_3" in clusters and f"kb_{image_sid}" in clusters
+    assert not response.json().get("unresolved")

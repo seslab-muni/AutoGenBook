@@ -93,6 +93,10 @@ class RunFigures:
             return cls()
         work_dir = out_dir.resolve().parent
         figures = [RunFigure.from_json(f, out_dir) for f in data.get("figures") or []]
+        for figure in figures:
+            # Files written before credits went through the source-marker seam stored chunk keys.
+            record = figure.record
+            record.credit_key = make_credit_key(record.source_id, record.locator, record.number)
         # Only images inside the run's work directory, and only images, are ever copied out.
         return cls({f.id: f for f in figures if f.asset_path.is_relative_to(work_dir) and f.asset_path.suffix.lower() in IMAGE_SUFFIXES})
 
