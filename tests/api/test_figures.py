@@ -611,3 +611,79 @@ def test_migrations_have_a_single_head() -> None:
 
     config = Config(str(REPO_ROOT / "api" / "alembic.ini"))
     assert len(ScriptDirectory.from_config(config).get_heads()) == 1
+
+
+_PG_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite://")
+
+
+@pytest.mark.skipif(not _PG_URL.startswith("postgresql"), reason="the migrations run on Postgres only")
+def test_migration_0036_queues_figures_for_sources_that_never_had_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Close-out item 4e: every live, mineable source without any `figures` job gets one queued
+    job; a second upgrade (idempotence) queues nothing more; the downgrade removes only the
+    unstarted backfill jobs."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    url = _PG_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "api" / "infrastructure" / "db" / "alembic"))
+
+    def reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+
+    reset()
+    try:
+        command.upgrade(config, "0035_source_locator_count")
+        project, gone = uuid.uuid4(), uuid.uuid4()
+        rows = {  # name: (file, deleted source, deleted project, has a figures job)
+            "old.pdf": (False, False, False), "deck.pptx": (False, False, False), "pic.png": (False, False, False),
+            "notes.md": (False, False, False), "mined.pdf": (False, False, True), "removed.pdf": (True, False, False),
+            "gone.pdf": (False, True, False),
+        }
+        ids = {name: uuid.uuid4() for name in rows}
+        with engine.begin() as conn:
+            for pid, deleted in ((project, None), (gone, "now()")):
+                conn.execute(sa.text(
+                    "INSERT INTO projects (id, title, subtitle, authors, topic, target_audience, total_pages_budget, "
+                    "equation_frequency_level, do_consider_outline, do_consider_previous_sections, output_format, "
+                    "max_outline_levels, llm_model, deleted_at) VALUES (:id, 't', 's', '[]', 'x', 'graduate', 10, 1, "
+                    f"true, true, 'markdown', 3, 'm', {deleted or 'NULL'})"
+                ), {"id": pid})
+            for name, (removed, in_gone, mined) in rows.items():
+                fid = uuid.uuid4()
+                conn.execute(sa.text(
+                    "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, kb_eligible, created_at) "
+                    "VALUES (:id, :key, :name, 'application/pdf', 1, :sha, 'upload', true, now())"
+                ), {"id": fid, "key": f"k/{name}", "name": name, "sha": "0" * 64})
+                conn.execute(sa.text(
+                    "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at, deleted_at) "
+                    f"VALUES (:id, :pid, :fid, 'pdf', 'ready', now(), {'now()' if removed else 'NULL'})"
+                ), {"id": ids[name], "pid": gone if in_gone else project, "fid": fid})
+                if mined:
+                    conn.execute(sa.text(
+                        "INSERT INTO source_jobs (id, project_id, source_id, kind, status, max_attempts) "
+                        "VALUES (:id, :pid, :sid, 'figures', 'succeeded', 3)"
+                    ), {"id": uuid.uuid4(), "pid": project, "sid": ids[name]})
+
+        def queued() -> set[uuid.UUID]:
+            with engine.connect() as conn:
+                return set(conn.execute(sa.text(
+                    "SELECT source_id FROM source_jobs WHERE kind = 'figures' AND status = 'queued'"
+                )).scalars())
+
+        command.upgrade(config, "0036_backfill_figures_jobs")
+        assert queued() == {ids["old.pdf"], ids["deck.pptx"], ids["pic.png"]}
+        command.downgrade(config, "0035_source_locator_count")
+        assert queued() == set()
+        command.upgrade(config, "head")
+        assert queued() == {ids["old.pdf"], ids["deck.pptx"], ids["pic.png"]}
+    finally:
+        reset()
+        engine.dispose()
+        get_settings.cache_clear()
