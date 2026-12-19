@@ -43,6 +43,8 @@ SAFE_DISPLAY = [
     r"$$\begin{aligned} a &= b \\ c &= d \end{aligned}$$",
     r"$$f(x) = \begin{cases} 1 & x > 0 \\ 0 & \text{jinak} \end{cases}$$",
     r"$$\mathbb{R}^n \xrightarrow{f} \mathbb{R}, \quad \binom{n}{k}, \sum_{i=1}^{n} \alpha_i$$",
+    r"$$\begin{aligned} a &= b\\c &= d \end{aligned}$$",
+    r"$$x \not\in A, \begin{array}{c|c} a & b \\ \hline c & d \end{array}$$",
 ]
 
 

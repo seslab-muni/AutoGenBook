@@ -53,6 +53,11 @@ local COMMANDS = set_of([[
   vphantom mathstrut strut
   ldots cdots vdots ddots dots dotsc dotsb dotsm dotsi dotso colon
   tag notag nonumber color textcolor
+  not hline cline lbrace rbrace smash intercal textsc pmb genfrac mathclap mathllap mathrlap
+  coloneq xleftrightarrow leqq geqq nrightarrow nleftarrow nLeftarrow nRightarrow
+  twoheadrightarrow twoheadleftarrow lhd rhd unlhd unrhd ncong bigstar lessgtr gtrless
+  subsetneqq supsetneqq varpropto Subset Supset Cap Cup eth mho Bbbk circledast circledcirc
+  boxplus boxminus boxtimes lozenge blacklozenge blacktriangle vartriangle
   begin end
 ]])
 
@@ -66,6 +71,8 @@ local function unsafe(tex)
   if tex:find("^^", 1, true) then
     return true
   end
+  -- `\\` is a line break, not the start of a control sequence (`a \\b` is not `\b`).
+  tex = tex:gsub("\\\\", " ")
   local environments = 0
   for name in tex:gmatch("\\(%a+)") do
     if not COMMANDS[name] then

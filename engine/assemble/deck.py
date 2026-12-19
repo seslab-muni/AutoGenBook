@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from engine.assemble.latex import TEX_GUARD_FILTER, TOC_CLASS, LatexError, babel_language, pandoc_available
+from engine.assemble.latex import TEX_GUARD_FILTER, TOC_CLASS, LatexError, babel_language, pandoc_available, pandoc_env
 
 TITLE_MARKER = "<!-- _class: title -->"
 MAX_TEXT_LINES = 10
@@ -303,7 +303,7 @@ def deck_to_beamer(deck: str, out_tex: Path, *, settings: DeckSettings, language
         args += ["-V", f"header-includes={footline}"]
     proc = subprocess.run(
         args, input=beamer_markdown(deck, settings), capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=600, check=False,
+        timeout=600, check=False, env=pandoc_env(),
     )
     if proc.returncode != 0:
         raise LatexError(f"pandoc failed: {(proc.stderr or proc.stdout).strip()[:1000]}")

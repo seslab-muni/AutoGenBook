@@ -127,13 +127,20 @@ def markdown_to_latex(
         args += ["-M", f"abstract={abstract}"]
     args += list(extra_args or [])
     proc = subprocess.run(
-        args, input=markdown_body, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False
+        args, input=markdown_body, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False,
+        env=pandoc_env(),
     )
     if proc.returncode != 0:
         raise LatexError(f"pandoc failed: {(proc.stderr or proc.stdout).strip()[:1000]}")
     out_tex.parent.mkdir(parents=True, exist_ok=True)
     out_tex.write_text(proc.stdout, encoding="utf-8")
     return out_tex
+
+
+def pandoc_env() -> dict[str, str]:
+    """The environment of a pandoc subprocess: the parent's locale and PATH, none of its secrets
+    (a LuaLaTeX build running next to it must find nothing in its `/proc/<pid>/environ`)."""
+    return {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL") if key in os.environ}
 
 
 def tex_env(work: Path) -> dict[str, str]:
