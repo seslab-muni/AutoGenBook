@@ -84,6 +84,7 @@ must honour every item in 3.1 to 3.5. Anything not listed here is free to change
 | `--no-tex --no-pdf` / `--export-tex --no-pdf` / `--export-tex` | output format markdown / latex / pdf |
 | `--resume` | retries, per-node regenerate, exports |
 | `--rebuild-kb`, `--enable-web-rag`, `--audit-book [--audit-book-mode off|strict]`, `--legacy-tex`, `--fail-fast-schema` | per-run options |
+| `--plan-only [--plan-node KEY] [--plan-hint FILE] [--plan-instruction TEXT]` | outline proposals (issue #185, run kind `plan`): KB, then chapters (from the spec, the hint and each source's heading map) and each chapter's sections, or only `KEY`'s sections in the `-j` structure; writes `structure_graph.json` and `plan.json` (the proposal as a draft tree, rewritten as sections arrive) and no sections |
 
 The process is started with `cwd = repo root`, stderr merged into stdout, in its own session;
 cancel is SIGTERM then SIGKILL after 15 s; the run timeout is SIGKILL after 6 h. Exit code 0 is

@@ -12,7 +12,10 @@ from api.application.revision_apply import content_hash
 from api.core.errors import PreconditionFailed
 from api.domain.models import OutlineNode as OutlineNodeDomain
 from api.domain.outline import OutlineTree
-from api.presentation.deps import get_outline_import_service, get_outline_service
+from api.application.runs import RunService
+from api.domain.models import User
+from api.presentation.deps import current_user, get_outline_import_service, get_outline_service, get_run_service
+from api.presentation.schemas.runs import Run, run_to_schema
 from api.presentation.schemas.common import Page
 from api.presentation.schemas.outline import (
     OutlineDraft,
@@ -22,6 +25,8 @@ from api.presentation.schemas.outline import (
     OutlineNodeTree,
     OutlineNodeUpdate,
     OutlineParseRequest,
+    OutlineProposal,
+    OutlineProposalRequest,
     OutlineTreeReplaceNode,
 )
 from engine.outline import MergedNode
@@ -198,6 +203,48 @@ async def parse_outline(
     return OutlineDraft(
         nodes=[draft_to_schema(node) for node in draft.nodes],
         warnings=draft.warnings,  # type: ignore[arg-type]
+    )
+
+
+@router.post("/proposals", response_model=Run, status_code=status.HTTP_202_ACCEPTED)
+async def propose_outline(
+    project_id: uuid.UUID,
+    body: OutlineProposalRequest,
+    user: User = Depends(current_user),
+    runs: RunService = Depends(get_run_service),
+) -> Run:
+    """Queue an outline proposal (issue #185): a `plan` run - chapters from
+    the topic, the author's draft and what the sources cover, then each
+    chapter's sections; or, with `nodeId`, that node's sections. Replaces the
+    project's unfinished proposal; 409 while another run is active. Cancel it
+    with `POST /runs/{runId}/cancel`."""
+    run = await runs.propose(
+        project_id,
+        node_id=body.node_id,
+        hint=body.hint,
+        instruction=body.instruction,
+        started_by=user.id,
+    )
+    return await run_to_schema(run, queue_position=await runs.queue_position(run))
+
+
+@router.get("/proposals/{run_id}", response_model=OutlineProposal)
+async def get_outline_proposal(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    response: Response,
+    runs: RunService = Depends(get_run_service),
+    service: OutlineImportService = Depends(get_outline_import_service),
+) -> OutlineProposal:
+    """The proposal so far as a draft diffed against the current outline;
+    `ETag` is the outline version it was diffed against (`If-Match` when
+    applying it)."""
+    proposal = await service.proposal(project_id, await runs.get(run_id))
+    response.headers["ETag"] = _etag(proposal.version)
+    return OutlineProposal(
+        status=proposal.status,
+        error=proposal.error,
+        nodes=[draft_to_schema(node) for node in proposal.nodes],
     )
 
 

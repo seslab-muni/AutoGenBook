@@ -26,6 +26,7 @@ from engine.agents.base import Agent
 from engine.agents.models import (
     BookMetadata,
     BookOutline,
+    ChapterPlan,
     ConsistencyReport,
     Glossary,
     LengthAdjustment,
@@ -52,7 +53,17 @@ from engine.pipeline.assembly import AssemblyStyle, assemble_outputs
 from engine.pipeline.context import RunContext
 from engine.pipeline.records import cited_sources_without_record, resolve_records, resolver_factory
 from engine.pipeline.passes import LeafText, run_pass
-from engine.pipeline.plan import STAGES, GenerationPlan, LeafStatus, TaskSpec, plan_generation, plan_structure, plan_subdivision_resume
+from engine.pipeline.plan import (
+    PRIORITY,
+    STAGES,
+    GenerationPlan,
+    LeafStatus,
+    TaskSpec,
+    plan_generation,
+    plan_kb,
+    plan_structure,
+    plan_subdivision_resume,
+)
 from engine.pipeline.resume import decide_resume
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, WorkStore, fingerprint
@@ -71,6 +82,7 @@ from engine.pipeline.text import (
     target_lines,
     word_count,
 )
+from engine.outline.sources import draft_from_graph, sources_map
 from engine.retrieval.dense import VectorCache
 from engine.retrieval.scope import make_source_filter, resolve_kb_sources
 from engine.retrieval.service import RetrievalService
@@ -84,6 +96,7 @@ from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_t
 OUTLINE = Agent("book/outline", BookOutline, "book.outline")
 METADATA = Agent("book/metadata", BookMetadata, "book.metadata")
 SUBDIVIDE = Agent("book/subdivide", SubdivisionPlan, "book.subdivide")
+PLAN = Agent("book/plan", ChapterPlan, "book.plan")
 GLOSSARY = Agent("book/glossary", Glossary, "book.glossary")
 WRITER = Agent("book/writer", SectionDraft, "book.writer")
 REVIEWER = Agent("book/reviewer", SectionReview, "book.reviewer", temperature=0.1)
@@ -123,7 +136,7 @@ class BookRun:
     # never fail at all (`task_late_stage`).
     optional_kinds: frozenset[str] = frozenset({"glossary", "consistency", "kb.figures"})
     agents = {
-        "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "glossary": GLOSSARY, "writer": WRITER,
+        "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER,
         "reviewer": REVIEWER, "reviser": REVISER, "length": LENGTH, "consistency": CONSISTENCY,
     }
 
@@ -169,6 +182,8 @@ class BookRun:
         self.input_text = cfg.input_path.read_text(encoding="utf-8", errors="replace")
         self.input_sha = sha256_file(cfg.input_path)
         self.spec = self.parse_spec(self.input_text)
+        if cfg.plan is not None:
+            return await self.run_plan()
         decision = decide_resume(cfg, self.input_sha, self.sink)
         has_kb = cfg.kb_dir is not None
         need_dense = has_kb and cfg.retrieval.dense != "none"
@@ -264,6 +279,145 @@ class BookRun:
             outcome.error = assembly.export_failed
         return outcome
 
+    # ============================================================= plan only
+    async def run_plan(self) -> PipelineOutcome:
+        """`--plan-only` (issue #185): build the knowledge base, propose the
+        outline (or one node's sections) and stop - no sections are written.
+        The proposal is `structure_graph.json` plus `plan.json`, the same tree
+        as a draft, rewritten as each chapter's sections arrive."""
+        self.clear_work()
+        has_kb = self.cfg.kb_dir is not None
+        for spec in plan_kb(has_kb=has_kb, need_dense=False):
+            self._add(spec)
+        self._add(TaskSpec("plan", "plan", ("kb.build",) if has_kb else (), priority=PRIORITY["outline"]))
+        result = await self.scheduler.run()
+        outcome = PipelineOutcome(run_kind="plan")
+        outcome.stats = {"failed_tasks": sorted(result.failed), "skipped_tasks": sorted(result.skipped)}
+        if result.ok and self.graph is not None:
+            outcome.outputs = [self.paths.graph, self.plan_path]
+        else:
+            outcome.exit_code = EXIT_FAILURE
+            outcome.error = self._failure_message(result)
+        return outcome
+
+    @property
+    def plan_path(self) -> Path:
+        return self.cfg.out_dir / "plan.json"
+
+    def _write_plan(self) -> None:
+        assert self.graph is not None
+        plan = self.cfg.plan
+        atomic_write_json(
+            self.plan_path,
+            {
+                "nodes": [node.to_json() for node in draft_from_graph(self.graph)],
+                # A one-node proposal names its node: only that node's sections are the proposal.
+                "node": plan.node_key if plan is not None else None,
+            },
+        )
+
+    async def task_plan(self) -> None:
+        plan = self.cfg.plan
+        assert plan is not None
+        t0 = time.perf_counter()
+        self.language = self.resolve_language(None, self.input_text)
+        if plan.node_key:
+            raw = read_json(self.cfg.json_path)
+            if not isinstance(raw, dict):
+                raise EngineError(f"cannot read the structure JSON {self.cfg.json_path}")
+            structure = normalize_structure(raw)
+            self._set_graph(graph_from_structure(structure, doc_type=self.doc_type), structure.language)
+            assert self.graph is not None
+            if plan.node_key not in self.graph.nodes:
+                raise EngineError(f"--plan-node {plan.node_key} is not in the structure")
+            if any(
+                self.graph.nodes[key].get("content_locked")
+                for key in self.graph.dfs(plan.node_key)
+            ):
+                raise EngineError(f"--plan-node {plan.node_key} holds content-locked sections")
+            self._write_plan()
+            await self._plan_sections([plan.node_key], plan.instruction)
+        else:
+            await self._plan_chapters(plan.hint_path, plan.instruction)
+            assert self.graph is not None
+            chapters = list(self.graph.children.get(ROOT, []))
+            await self._plan_sections(chapters, "")
+        self.sink.emit("json", f"Proposal ready: {len(self.graph.nodes) - 1} nodes; duration {_duration(time.perf_counter() - t0)}")  # type: ignore[union-attr]
+
+    async def _plan_chapters(self, hint_path: Path | None, instruction: str) -> None:
+        spec = self.spec
+        total = float(spec.total_pages or 20.0)
+        hint = ""
+        if hint_path is not None and hint_path.is_file():
+            hint = hint_path.read_text(encoding="utf-8", errors="replace")[:20000]
+        chunks = self.retrieval.kb.chunks if self.retrieval.kb is not None else []
+        self.sink.emit("json", f"Planning the chapters from the topic{', the author draft' if hint.strip() else ''} and {len({c.doc for c in chunks})} source(s)")
+        out = await self.agents["plan"].run(
+            self.ctx.llm,
+            {
+                "language_name": language_name(self.language),
+                "spec_text": self.input_text.strip()[:30000],
+                "total_pages": f"{total:g}",
+                "chapter_hint": max(3, min(12, int(round(total / 4)))),
+                "sources_map": sources_map(chunks),
+                "kb_overview": await self.kb_overview(f"{spec.title}\n{spec.summary}"),
+                "author_draft": hint.strip() or "(none)",
+                "instruction": instruction or "(none)",
+            },
+        )
+        chapters = [c for c in out.chapters if c.title.strip()]
+        if not chapters:
+            raise EngineError("the planner proposed no chapters")
+        pages = _scale([max(0.1, float(c.n_pages or 1.0)) for c in chapters], total)
+        raw = {
+            "title": spec.title or "Untitled",
+            "summary": spec.summary,
+            "n_pages": total,
+            "target_readers": spec.target_readers,
+            "additional_requirements": spec.additional_requirements,
+            "max_depth": 2,
+            "max_output_pages": 1.5,
+            "language": self.language,
+            "childs": [
+                {"title": c.title.strip(), "summary": c.summary.strip(), "n_pages": p, "needsSubdivision": True}
+                for c, p in zip(chapters, pages)
+            ],
+        }
+        structure = normalize_structure(raw)
+        self._set_graph(graph_from_structure(structure, doc_type=self.doc_type), structure.language)
+        self._write_plan()
+        for note in out.redundancy_notes[:10]:
+            self.sink.emit("json", f"Redundancy check: {_short(note, 200)}")
+        self.sink.emit("json", f"Proposed {len(chapters)} chapters")
+
+    async def _plan_sections(self, keys: list[str], instruction: str) -> None:
+        """Sections for each of `keys`, in parallel, each from its own
+        retrieval (the subdivision agent); a chapter whose planning fails
+        keeps no sections and the run goes on."""
+        graph = self.graph
+        assert graph is not None
+        max_pages = float(graph.attrs.get("max_output_pages", 1.5) or 1.5)
+        outlines = {key: outline_text(graph, focus=key) for key in keys}
+        summaries = {key: str(graph.nodes[key].get("summary", "")) for key in keys}
+
+        async def one(key: str) -> None:
+            node = graph.nodes[key]
+            if instruction:
+                node["summary"] = f"{summaries[key]}\n\nAuthor's instruction: {instruction}".strip()
+            try:
+                await self._subdivide_node(key, max_pages, outlines[key])
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - one chapter must not sink the proposal
+                self.raise_if_fail_fast(exc)
+                self.sink.emit("subdivide", f"Could not plan the sections of '{graph.title(key)}' ({str(exc)[:200]})", level="warning", node_key=key)
+            finally:
+                node["summary"] = summaries[key]
+                graph.save(self.paths.graph)
+                self._write_plan()
+
+        await asyncio.gather(*(one(key) for key in keys))
+
     # ----------------------------------------------------------- overrides
     def parse_spec(self, text: str) -> BookSpec:
         return parse_book_txt(text)
@@ -337,7 +491,7 @@ class BookRun:
         runner = self._runner(spec)
         self.scheduler.add(
             Task(spec.id, spec.kind, runner, set(spec.deps), spec.node_key, spec.priority, spec.order,
-                 critical=spec.kind in {"outline", "structure"}, optional=spec.kind in self.optional_kinds)
+                 critical=spec.kind in {"outline", "structure", "plan"}, optional=spec.kind in self.optional_kinds)
         )
 
     def _runner(self, spec: TaskSpec):  # noqa: ANN202
@@ -349,6 +503,7 @@ class BookRun:
             "outline": self.task_outline,
             "structure": self.task_structure,
             "subdivide": self.task_subdivide,
+            "plan": self.task_plan,
             "glossary": self.task_glossary,
             "consistency": self.task_consistency,
         }

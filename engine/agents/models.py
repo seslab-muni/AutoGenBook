@@ -43,6 +43,20 @@ class BookOutline(BaseModel):
     redundancy_notes: list[str] = Field(default_factory=list, description="Overlaps found and removed while planning")
 
 
+class ChapterSketch(BaseModel):
+    title: str
+    summary: str = ""
+    n_pages: float = 1.0
+
+
+class ChapterPlan(BaseModel):
+    """The chapters of a proposed outline (issue #185); sections are planned
+    per chapter afterwards, each with its own retrieval."""
+
+    chapters: list[ChapterSketch] = Field(default_factory=list)
+    redundancy_notes: list[str] = Field(default_factory=list, description="Overlaps found and removed while planning")
+
+
 class BookMetadata(BaseModel):
     title: str
     summary: str = ""

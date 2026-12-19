@@ -421,6 +421,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/outline/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Outline
+         * @description Queue an outline proposal (issue #185): a `plan` run - chapters from
+         *     the topic, the author's draft and what the sources cover, then each
+         *     chapter's sections; or, with `nodeId`, that node's sections. Replaces the
+         *     project's unfinished proposal; 409 while another run is active. Cancel it
+         *     with `POST /runs/{runId}/cancel`.
+         */
+        post: operations["outline-propose_outline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/outline/proposals/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outline Proposal
+         * @description The proposal so far as a draft diffed against the current outline;
+         *     `ETag` is the outline version it was diffed against (`If-Match` when
+         *     applying it).
+         */
+        get: operations["outline-get_outline_proposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outline/fit-budget": {
         parameters: {
             query?: never;
@@ -1692,6 +1738,34 @@ export interface components {
             fileId?: string | null;
         };
         /**
+         * OutlineProposal
+         * @description A proposal so far, diffed against the current outline like a parsed
+         *     import (`OutlineDraftNode`); empty `nodes` until the first chapters land.
+         *     Poll until `status` is terminal; apply with `PUT /outline` + `If-Match`.
+         */
+        OutlineProposal: {
+            status: components["schemas"]["RunStatus"];
+            /** Error */
+            error?: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["OutlineDraftNode"][];
+        };
+        /**
+         * OutlineProposalRequest
+         * @description Issue #185. Without `nodeId` the whole outline is proposed; with it,
+         *     that node's sections. `hint`: the author's draft or syllabus to build on
+         *     (a whole-outline proposal builds on the current outline when there is
+         *     none); `instruction`: what the author wants of this proposal.
+         */
+        OutlineProposalRequest: {
+            /** Nodeid */
+            nodeId?: string | null;
+            /** Hint */
+            hint?: string | null;
+            /** Instruction */
+            instruction?: string | null;
+        };
+        /**
          * OutlineTreeReplaceNode
          * @description One node of a full outline replacement, nested (issue #185). With
          *     `id` (a live or soft-deleted node of this project) the node is kept -
@@ -2252,7 +2326,7 @@ export interface components {
          * RunKind
          * @enum {string}
          */
-        RunKind: "full" | "regenerate_section" | "export";
+        RunKind: "full" | "regenerate_section" | "export" | "plan";
         /**
          * RunOptionsIn
          * @description Request body of `POST /projects/{id}/runs`. `output_format` defaults
@@ -3668,6 +3742,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutlineDraft"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-propose_outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutlineProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-get_outline_proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineProposal"];
                 };
             };
             /** @description Validation Error */

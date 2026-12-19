@@ -68,6 +68,12 @@ def _format_pages(value: float) -> str:
     return str(int(number)) if number.is_integer() else f"{number:.1f}"
 
 
+def render_outline(outline_tree: list[OutlineTree]) -> str:
+    """The outline alone, as the spec's headings - what a whole-outline
+    proposal (issue #185) builds on when the author gave no other draft."""
+    return SpecRenderer._render_nodes(outline_tree)
+
+
 class SpecRenderer:
     """Deterministic TXT rendering of a project (+ optional outline) for the
     CLI's `--use-txt` book-mode input."""

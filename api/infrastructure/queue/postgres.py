@@ -68,7 +68,9 @@ class SqlAlchemyRunQueue:
                 RunRecord.status == RunStatus.queued,
                 RunRecord.project_id.not_in(running_project_ids),
             )
-            .order_by(RunRecord.queued_at)
+            # A `plan` run (issue #185) is an author waiting for a proposal:
+            # it goes before longer work queued earlier by other projects.
+            .order_by((RunRecord.kind != RunKind.plan), RunRecord.queued_at)
             .limit(1)
         )
         if _dialect_name(self._session) == "postgresql":

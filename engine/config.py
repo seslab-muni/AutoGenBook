@@ -335,6 +335,17 @@ class PresentationSettings:
 
 
 @dataclass(frozen=True)
+class PlanSettings:
+    """`--plan-only` (issue #185): propose an outline instead of writing a
+    book. Without `node_key` the whole outline (chapters, then each chapter's
+    sections); with it only that node's sections, in the structure `-j` gives."""
+
+    node_key: str | None = None
+    hint_path: Path | None = None
+    instruction: str = ""
+
+
+@dataclass(frozen=True)
 class RunConfig:
     mode: str
     input_path: Path
@@ -369,6 +380,7 @@ class RunConfig:
     presentation: PresentationSettings = field(default_factory=PresentationSettings)
     polish: PolishSettings = field(default_factory=PolishSettings)
     bib: BibSettings = field(default_factory=BibSettings)
+    plan: PlanSettings | None = None
     args: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -485,6 +497,18 @@ class RunConfig:
             disable_general_knowledge_citation=bool(args.disable_general_knowledge_citation),
         )
 
+        plan: PlanSettings | None = None
+        if getattr(args, "plan_only", False):
+            if mode != "book":
+                raise ConfigError("--plan-only is a book-mode option")
+            plan = PlanSettings(
+                node_key=(args.plan_node or "").strip() or None,
+                hint_path=Path(args.plan_hint).expanduser().resolve() if args.plan_hint else None,
+                instruction=(args.plan_instruction or "").strip(),
+            )
+            if plan.node_key and not args.use_json:
+                raise ConfigError("--plan-node needs the current structure: pass -j and --use-json")
+
         language = (args.language or "").strip().lower() or None
         author = _env_str(env, "AUTOGENBOOK_BOOK_AUTHOR") or None
 
@@ -520,6 +544,7 @@ class RunConfig:
             presentation=presentation,
             polish=polish_settings_from_env(env, enabled=not getattr(args, "no_polish", False)),
             bib=bib_settings_from_env(env, lookup=not getattr(args, "no_bib_lookup", False)),
+            plan=plan,
             args=serial,
         )
 
@@ -528,7 +553,9 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
+            if f.name == "plan":
+                out[f.name] = None if value is None else {k.name: _json_safe(getattr(value, k.name)) for k in fields(value)}
+            elif f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
                 out[f.name] = {
                     k.name: _json_safe(getattr(value, k.name))
                     for k in fields(value)
