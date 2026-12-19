@@ -177,7 +177,7 @@ Source: `api/application/files.py:FileService.delete`
 
 ## Projects
 
-A project is a book/paper spec: metadata, its sources, and its outline, all addressable through their own sub-resources below. `ProjectSummary` (the list shape) omits `sources`/`outline` and instead reports counts; `Project` (the detail shape) embeds both in full.
+A project is a book/paper spec: metadata, its sources, and its outline, all addressable through their own sub-resources below. `ProjectSummary` (the list shape) omits `sources`/`outline` and instead reports counts; `Project` (the detail shape) embeds `sources` in full but not the outline (issue #240: every node's text made it ~2 MB on a big book, and the studio reads `GET /outline` anyway).
 
 Shared fields (both `ProjectCreate`/`ProjectUpdate` and the `Project`/`ProjectSummary` responses): `title`, `subtitle` (default `""`), `authors: string[]` (on create, default `[the creator's display name]`), `topic`, `language` (issue #185: the book's output language, one of `cs|sk|en|de|pl|fr|es|it|pt|nl|hu|uk` (`engine.spec.language.LANGUAGE_NAMES`); on create, default the creator's most recent live project's language, else the language `title` + `topic` are written in (`engine.spec.language.detect_language`); rendered into the engine's spec as `Language:` and `book_structure.json`'s `language`; `null` only on projects from before it, which leaves the engine to detect it - `Project` only), `targetAudience` (`undergraduate|graduate|phd_researcher|industry_practitioner`, default `graduate`), `totalPagesBudget` (5–2000, default 350), `equationFrequencyLevel` (1–5, default 4), `doConsiderOutline`/`doConsiderPreviousSections` (booleans, default `true`), `outputFormat` (`markdown|latex|pdf`, default `markdown`), `maxOutlineLevels` (1–5, default 3), `additionalRequirements` (nullable string).
 
@@ -199,7 +199,7 @@ Body: the shared fields above, plus two wizard-only conveniences popped off befo
 - `sources: SourceCreate[]` — attached atomically with creation; if any entry fails (unknown `fileId`, not KB-eligible, duplicate), the just-created project is deleted and the error is re-raised so the client never sees a half-populated project.
 - `outline: OutlineTreeReplaceNode[]` — authored atomically via `OutlineService.replace`.
 
-Returns the full `Project` (with `sources`/`outline` embedded).
+Returns the full `Project` (with `sources` embedded; read the outline from `GET .../outline`).
 
 Status codes: `201`; `422` on validation failure (including a source that isn't KB-eligible); `409` if a source's file is already attached to the project.
 
@@ -207,7 +207,7 @@ Source: `api/presentation/routers/projects.py:create_project`
 
 #### `GET /api/v1/projects/{projectId}`
 
-Returns the full `Project`, with `outline` embedded as a tree (`OutlineNodeTree`, nested `children`) and `sources` as the full `Source` list.
+Returns the full `Project`, with `sources` as the full `Source` list; the outline is `GET /projects/{projectId}/outline` (issue #240).
 
 Status codes: `200`; `404` if the id doesn't exist.
 

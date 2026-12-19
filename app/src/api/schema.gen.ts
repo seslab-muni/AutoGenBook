@@ -2023,8 +2023,6 @@ export interface components {
             citationStyle?: string | null;
             /** Sources */
             sources?: components["schemas"]["Source"][];
-            /** Outline */
-            outline?: components["schemas"]["OutlineNodeTree"][];
             /** Lastrunid */
             lastRunId?: string | null;
             /**

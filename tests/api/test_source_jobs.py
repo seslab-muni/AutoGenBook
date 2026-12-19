@@ -973,3 +973,23 @@ async def test_concurrent_enqueues_of_one_kind_yield_one_active_job(
     assert [created for _job, created in results].count(True) == 1
     statuses = [row.status for row in await _jobs(session_factory, source["id"])]
     assert sorted(statuses) == ["queued", "succeeded"]
+
+
+@requires_postgres
+async def test_enqueue_keeps_working_once_the_statement_is_prepared(
+    authed_client: AsyncClient, session_factory
+) -> None:
+    """Found measuring #240: from its 5th run on one connection psycopg prepares the enqueue,
+    Postgres plans it generically, and an `ON CONFLICT ... WHERE status IN ($1, $2)` arbiter can
+    no longer be matched to the partial unique index - every later enqueue on that connection
+    failed ("no unique or exclusion constraint matching the ON CONFLICT specification"), e.g. a
+    project created with 100 sources. The predicate is literal SQL now."""
+    project_id = await _project(authed_client)
+    sources = [await _attach(authed_client, project_id, f"paper-{i}.pdf") for i in range(12)]
+    async with session_factory() as session:
+        queue = SqlAlchemySourceJobQueue(session)
+        for source in sources:
+            _job, created = await queue.enqueue(
+                project_id=uuid.UUID(project_id), source_id=uuid.UUID(source["id"]), kind="other", max_attempts=3
+            )
+            assert created

@@ -18,10 +18,8 @@ from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_repository import SqlAlchemyRunRepository
 from api.presentation.deps import current_user, get_outline_service
-from api.presentation.routers.outline import tree_to_schema
 from api.presentation.routers.sources import get_source_service
 from api.presentation.schemas.common import Page, PageParams
-from api.presentation.schemas.outline import OutlineNodeTree
 from api.presentation.schemas.projects import (
     Project,
     ProjectCreate,
@@ -46,17 +44,9 @@ def get_project_service(
     )
 
 
-async def _outline_tree(
-    project_id: uuid.UUID, outline_service: OutlineService
-) -> list[OutlineNodeTree]:
-    tree, _total = await outline_service.list(project_id, format="tree")
-    return [tree_to_schema(entry) for entry in tree]
-
-
 async def _to_schema(
     project: ProjectDomain,
     source_service: SourceService,
-    outline: list[OutlineNodeTree],
 ) -> Project:
     rows = await source_service.list_for_embed(project.id)
     return Project(
@@ -79,7 +69,6 @@ async def _to_schema(
         language=project.language,  # type: ignore[arg-type]
         citation_style=project.citation_style,
         sources=[source_to_schema(source, file) for source, file in rows],
-        outline=outline,
         last_run_id=project.last_run_id,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -126,7 +115,6 @@ async def create_project(
 ) -> Project:
     payload = body.model_dump(exclude={"sources", "outline"})
     project = await service.create(owner_id=user.id, owner_name=user.display_name, **payload)
-    outline: list[OutlineNodeTree] = []
     try:
         # Best-effort atomicity: if a source fails validation (unknown file,
         # not KB-eligible, duplicate) or the wizard outline fails validation
@@ -140,11 +128,10 @@ async def create_project(
         if wizard_outline is not None:
             tree = [entry.model_dump(exclude_unset=True) for entry in wizard_outline]
             await outline_service.replace(project.id, tree)
-            outline = await _outline_tree(project.id, outline_service)
     except Exception:
         await service.delete(project.id)
         raise
-    return await _to_schema(project, source_service, outline)
+    return await _to_schema(project, source_service)
 
 
 @router.get("/{project_id}", response_model=Project)
@@ -152,11 +139,9 @@ async def get_project(
     project_id: uuid.UUID,
     service: ProjectService = Depends(get_project_service),
     source_service: SourceService = Depends(get_source_service),
-    outline_service: OutlineService = Depends(get_outline_service),
 ) -> Project:
     project = await service.get(project_id)
-    outline = await _outline_tree(project_id, outline_service)
-    return await _to_schema(project, source_service, outline)
+    return await _to_schema(project, source_service)
 
 
 @router.patch("/{project_id}", response_model=Project)
@@ -165,12 +150,10 @@ async def update_project(
     body: ProjectUpdate,
     service: ProjectService = Depends(get_project_service),
     source_service: SourceService = Depends(get_source_service),
-    outline_service: OutlineService = Depends(get_outline_service),
 ) -> Project:
     changes = body.model_dump(exclude_unset=True)
     project = await service.update(project_id, changes)
-    outline = await _outline_tree(project_id, outline_service)
-    return await _to_schema(project, source_service, outline)
+    return await _to_schema(project, source_service)
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -209,8 +192,7 @@ async def duplicate_project(
         )
         source_id_map[source.id] = copy.id
     await outline_service.duplicate_from(project_id, project.id, source_id_map=source_id_map)
-    outline = await _outline_tree(project.id, outline_service)
-    return await _to_schema(project, source_service, outline)
+    return await _to_schema(project, source_service)
 
 
 @router.get(

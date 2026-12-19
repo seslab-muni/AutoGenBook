@@ -10,7 +10,7 @@ from pydantic import ConfigDict, Field
 from api.domain.models import OutputFormat, TargetAudience
 from api.presentation.schemas.citations import CitationStyleId
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
-from api.presentation.schemas.outline import OutlineNodeTree, OutlineTreeReplace
+from api.presentation.schemas.outline import OutlineTreeReplace
 from api.presentation.schemas.sources import Source, SourceCreate
 
 
@@ -97,7 +97,6 @@ class Project(BaseSchema):
     # Issue #176: null = the engine's default style for `language`.
     citation_style: str | None = None
     sources: list[Source] = Field(default_factory=list)
-    outline: list[OutlineNodeTree] = Field(default_factory=list)
     last_run_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime

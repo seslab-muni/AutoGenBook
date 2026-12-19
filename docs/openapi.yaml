@@ -4603,11 +4603,6 @@ components:
             $ref: '#/components/schemas/Source'
           type: array
           title: Sources
-        outline:
-          items:
-            $ref: '#/components/schemas/OutlineNodeTree'
-          type: array
-          title: Outline
         lastRunId:
           anyOf:
           - type: string

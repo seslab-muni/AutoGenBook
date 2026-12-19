@@ -37,7 +37,7 @@ from api.domain.models import (
     SourceJobStatus,
     attempts_left,
 )
-from api.infrastructure.db.models import ProjectRecord, SourceJobRecord, SourceRecord
+from api.infrastructure.db.models import SOURCE_JOB_ACTIVE_SQL, ProjectRecord, SourceJobRecord, SourceRecord
 from api.infrastructure.queue.lease import held, refunded_attempts, stale
 
 # Longest wait between two attempts, whatever the base and attempt number.
@@ -165,7 +165,12 @@ class SqlAlchemySourceJobQueue:
                 )
                 .on_conflict_do_nothing(
                     index_elements=["source_id", "kind"],
-                    index_where=_ACTIVE_PREDICATE,
+                    # The index's own predicate as literal SQL, never bind parameters: Postgres
+                    # infers the arbiter index while planning, and a generic plan (psycopg
+                    # prepares a statement from its 5th run on a connection) cannot prove
+                    # `status IN ($1, $2)` implies the index predicate - every enqueue on that
+                    # connection then fails with "no unique or exclusion constraint matching".
+                    index_where=sa.text(SOURCE_JOB_ACTIVE_SQL),
                 )
                 .returning(SourceJobRecord.id)
             )

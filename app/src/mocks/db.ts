@@ -181,7 +181,7 @@ class MockDatabase {
   getProject(id: string): Project | undefined {
     const row = this.projects.get(id);
     if (!row) return undefined;
-    return { ...row, sources: this.sourcesForProject(id), outline: this.outlineTreeForProject(id) };
+    return { ...row, sources: this.sourcesForProject(id) };
   }
 
   getProjectSummary(id: string): ProjectSummary | undefined {
