@@ -389,11 +389,13 @@ async def test_import_graph_reads_engine_markers_including_source_level_ones(
         flat = await outline_repo.list(project.id)
 
     by_id = {c["id"]: c for c in flat[0].rag_citations}
-    assert list(by_id) == [chunk_key, marker[1:-1], slide_key]
+    # A page past the source's end is still a citation of the source, without the page.
+    assert list(by_id) == [chunk_key, marker[1:-1], slide_key, f"kb_{sid}_page_13"]
+    assert by_id[f"kb_{sid}_page_13"]["pageNumber"] is None
     assert by_id[chunk_key]["pageNumber"] == 3 and by_id[chunk_key]["sourceDoc"] == "report.pdf"
     assert by_id[marker[1:-1]]["pageNumber"] == 9 and by_id[marker[1:-1]]["sourceDoc"] == "report.pdf"
     assert by_id[slide_key]["pageNumber"] is None and by_id[slide_key]["sourceDoc"] == "deck.pptx"
-    assert [c["kbSourceId"] for c in by_id.values()] == [sid, sid, slide_sid]
+    assert [c["kbSourceId"] for c in by_id.values()] == [sid, sid, slide_sid, sid]
 
 
 async def test_import_graph_updates_source_chunk_counts_and_status(
