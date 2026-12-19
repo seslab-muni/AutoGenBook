@@ -144,10 +144,10 @@ class FigureSelector:
         # Sections are offered figures concurrently: availability is checked
         # again after the awaits above, right before reserving.
         ranked = sorted((s, i) for i, s in scores.items() if i in free and s >= MIN_SCORE and self._available(i, node_key, s))
-        chosen = [Offer(self.run.figures[i], round(s, 3)) for s, i in reversed(ranked)][:limit]
-        for offer in chosen:
-            self.reserved[offer.figure.id] = (node_key, offer.score)
-        return chosen
+        best = list(reversed(ranked))[:limit]
+        for score, figure_id in best:
+            self.reserved[figure_id] = (node_key, score)
+        return [Offer(self.run.figures[i], round(s, 3)) for s, i in best]
 
 
 def describe_offers(offers: Sequence[Offer]) -> str:

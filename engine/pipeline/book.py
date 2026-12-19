@@ -1265,6 +1265,9 @@ class BookRun:
             await self._finish_leaf(key, text)
         else:
             self.work.save(key, stage, self._fp(key), text.to_work())
+            if self.selector is not None:
+                # A pass may have dropped a figure: it is free for other sections again.
+                self.selector.release(key, keep=set(placed_ids(text.body)))
 
     async def _run_pass(self, key: str, name: str, text: LeafText, apply: Any) -> BaseException | None:
         """The one place a late pass runs (see `passes.run_pass`); a failure

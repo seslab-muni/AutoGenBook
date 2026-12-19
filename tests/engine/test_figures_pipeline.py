@@ -42,6 +42,14 @@ def test_references_to_figures_placed_elsewhere_survive() -> None:
     assert result.body == "Compare [fig:other] with this." and not result.removed
 
 
+def test_a_placement_saved_by_another_section_wins() -> None:
+    """Two concurrent drafts were both offered FIG; the first saved one placed it.
+    The later text loses its placement but keeps its references (issue #187)."""
+    body = f"As [fig:{FIG}] shows.\n\n![c](fig:{FIG})"
+    result = check_figures(body, {FIG} - {FIG}, placed_elsewhere={FIG})
+    assert result.removed == [FIG] and placed_ids(result.body) == [] and f"[fig:{FIG}]" in result.body
+
+
 def test_markers_do_not_look_like_citations() -> None:
     from engine.assemble.citations import CitationIndex, find_citations
 
