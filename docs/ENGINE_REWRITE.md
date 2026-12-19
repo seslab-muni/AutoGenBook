@@ -566,8 +566,9 @@ image per figure and prints a one-line JSON summary. PyMuPDF is not used (AGPL).
 - **PPTX/DOCX**: rendered to PDF by LibreOffice when it is installed (`render_office.py`;
   headless, own process group killed whole on timeout, scrubbed environment, hardened private
   profile; the Docker image ships it) and mined like a PDF,
-  so charts, SmartArt and drawn diagrams are found (`origin` "rendered", PPTX figures keep `slide_N`
-  locators). Without LibreOffice, or when it fails, `office.py` takes the embedded raster pictures
+  so charts, SmartArt and drawn diagrams are found (`origin` "rendered"; PPTX keeps `slide_N`,
+  DOCX `figure_N` locators; never cached when rendering failed). Without LibreOffice, or when it
+  fails, `office.py` takes the embedded raster pictures
   (cropped as shown) with the nearest caption-like text box (PPTX) or the following caption
   paragraph (DOCX). Uncaptioned regions that are mostly text on light cards or boxes (slide
   layouts, sidebars) are not figures.
