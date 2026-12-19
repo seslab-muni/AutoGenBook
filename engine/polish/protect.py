@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from enum import Enum
 
 from engine.assemble.citations import CODE_RE, CitationIndex, find_citations
+from engine.figures.markers import PLACEMENT_RE
+from engine.figures.markers import REFERENCE_RE as FIGURE_REFERENCE_RE
 
 # `$$...$$` first, then `$...$` the way pandoc reads it: the opening `$` is not
 # followed by a space, the closing one is not preceded by a space nor followed
@@ -49,9 +51,13 @@ _CODE_RES = (
 _HSPACE = r"(?:[^\S\n]|[\u200b\u2060\ufeff\u00ad])"
 _LAYOUT_LINE_RE = re.compile(rf"^{_HSPACE}*(?:=+|-+(?:{_HSPACE}+-+)*){_HSPACE}*$", re.MULTILINE)
 _BLOCK_SPLIT_RE = re.compile(rf"\n{_HSPACE}*\n")
+# Figures: the figures module's own grammar (a caption may hold brackets, e.g. a
+# citation), then any other image.
 _FIGURE_RES = (
-    re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)(?:\{[^}\n]*\})?"),  # image / `![caption](fig:<id>)`
-    re.compile(r"\[fig:[^\]\s]+\]"),  # figure reference `[fig:<id>]`
+    PLACEMENT_RE,
+    FIGURE_REFERENCE_RE,
+    re.compile(r"!\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]\([^)\n]*\)(?:\{[^}\n]*\})?"),
+    re.compile(r"\[fig:[^\]\s]+\]"),  # a malformed reference (glued, odd id) is still not prose
 )
 _LINK_RES = (
     re.compile(r"\[[^\]\n]+\]\([^)\n]+\)"),  # inline link

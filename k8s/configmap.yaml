@@ -80,16 +80,16 @@ data:
   AUTOGENBOOK_LLM_MINI_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_LLM_REASONING_EFFORT: "none"
   AUTOGENBOOK_FORCE_MINI_MODEL: "0"
-  # Copy-edit pass (engine.polish, issue #200). scripts/bench_polish.py on 6 Czech writer
-  # sections (62 hand-annotated errors, judge kimi-k3.1-pro): glm-5.3 at effort "low" - 92% good
-  # edits, none harmful, 29% of the errors, ~4k tokens and ~12 s per 1,000 words - beat gemma4
-  # (52% good, 21%) and the gemma4+glm-5.3 union (4% harmful). glm-5.3 must run at "low": at its
-  # default it spends the whole output budget on reasoning. deepseek-v4.1-flash finds about twice
-  # as many errors at several times the time, so it serves the editor's on-demand proofread.
-  AUTOGENBOOK_POLISH_MODEL: "glm-5.3"
-  AUTOGENBOOK_POLISH_REASONING_EFFORT: "low"
+  # Copy-edit pass (engine.polish, issue #200), measured with scripts/bench_polish.py on Czech
+  # sections of both writers (75 hand-annotated errors; judge kimi-k3.1-pro). deepseek-v4.1-flash at
+  # effort "none" is the one editor that is net-positive on the prod writer's (qwen3.8-flash-next)
+  # text: 4 good edits to 1 harmful there, 17 to 3 on gpt-oss-120b text; ~29% of the errors found,
+  # ~4.5k tokens and ~3 s per 1,000 words. glm-5.3 ("low") was clean on gpt-oss text but broke
+  # even on qwen's; gemma4 found fewer. The editor's on-demand proofread uses the same model.
+  AUTOGENBOOK_POLISH_MODEL: "deepseek-v4.1-flash"
+  AUTOGENBOOK_POLISH_REASONING_EFFORT: "none"
   AUTOGENBOOK_PROOFREAD_MODEL: "deepseek-v4.1-flash"
-  AUTOGENBOOK_PROOFREAD_REASONING_EFFORT: "low"
+  AUTOGENBOOK_PROOFREAD_REASONING_EFFORT: "none"
   # Figure descriptions (engine/figures/describe.py). qwen4.0-35b read every fact of a test
   # chart, is the fastest model on the gateway (~200 tok/s) and needs no reasoning (issue #184);
   # gpt-oss-120b and glm-5.3 take no images.
