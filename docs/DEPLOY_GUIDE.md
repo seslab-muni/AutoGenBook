@@ -528,6 +528,29 @@ mirror needed while it stays public): same on-disk format, S3 API, `MINIO_*` var
 `minio/minio:RELEASE.2024-08-29T01-40-52Z` (the image prod ran) as UID 1000: objects written by
 MinIO read back, new ones write, `mc mb --ignore-existing` succeeds.
 
+No data migration: SILO serves the existing `minio-data` PVC as it is (format and metadata are
+MinIO's). Provenance: `pgsty/silo` is AGPL-3.0 like MinIO (a GitHub fork of `minio/minio`, kept by
+the Pigsty organisation, releases every few weeks since September 2026); its images carry BuildKit
+SLSA provenance naming the `pgsty/silo` GitHub Actions build, but no cosign signature, so the
+manifests pin the digest. We run it unmodified as an internal service, which AGPL-3.0 allows
+without further obligations (section 13 applies to modified versions offered to users).
+
+Registry path: the manifests pull from Docker Hub, as `k8s/db.yaml`'s `postgres:16-alpine` already
+does. If a node cannot pull from Docker Hub (rate limit, egress), mirror the pinned digests into
+Harbor first and point the two manifests at the copies:
+
+```bash
+docker pull pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+docker pull pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
+docker tag pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f cerit.io/conerzyo/silo:RELEASE.2026-12-16T00-00-00Z
+docker tag pgsty/mc@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080 cerit.io/conerzyo/mc:RELEASE.2026-12-16T00-00-00Z
+docker push cerit.io/conerzyo/silo:RELEASE.2026-12-16T00-00-00Z
+docker push cerit.io/conerzyo/mc:RELEASE.2026-12-16T00-00-00Z
+```
+
+(`docker pull` of a multi-arch index by digest fetches this machine's platform; the push then
+carries that one platform, which is amd64 for the CERIT nodes.)
+
 `scripts/deploy.py` only rolls the `api`/`worker`/`web` Deployments, so this change reaches a stage
 with a manual `kubectl apply -f k8s/minio.yaml` (a `Recreate` rollout: the object store is briefly
 unavailable while the pod restarts; the PVC data is untouched). Run it when no generation is
