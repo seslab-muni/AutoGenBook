@@ -852,7 +852,15 @@ async def test_replace_outline_404_when_project_missing(authed_client: AsyncClie
     assert response.status_code == 404
 
 
-async def test_project_response_embeds_outline_tree(authed_client: AsyncClient) -> None:
+async def _tree(client: AsyncClient, project_id: str) -> list[dict]:
+    response = await client.get(f"/api/v1/projects/{project_id}/outline", params={"format": "tree"})
+    assert response.status_code == 200
+    return response.json()["items"]
+
+
+async def test_project_response_does_not_embed_the_outline(authed_client: AsyncClient) -> None:
+    """Issue #240: the outline (with every section's text) is read from
+    `/outline` once; the project detail no longer repeats it."""
     project = await _create_project(authed_client)
     chapter = await _create_node(authed_client, project["id"], title="Chapter 1")
     await _create_node(authed_client, project["id"], title="Section 1.1", parentId=chapter["id"])
@@ -860,10 +868,7 @@ async def test_project_response_embeds_outline_tree(authed_client: AsyncClient) 
     response = await authed_client.get(f"/api/v1/projects/{project['id']}")
 
     assert response.status_code == 200
-    body = response.json()
-    assert len(body["outline"]) == 1
-    assert body["outline"][0]["title"] == "Chapter 1"
-    assert len(body["outline"][0]["children"]) == 1
+    assert "outline" not in response.json()
 
 
 async def test_project_summary_outline_node_count_is_real(authed_client: AsyncClient) -> None:
@@ -892,11 +897,11 @@ async def test_create_project_with_wizard_outline(authed_client: AsyncClient) ->
     response = await authed_client.post("/api/v1/projects", json=payload)
 
     assert response.status_code == 201
-    body = response.json()
-    assert len(body["outline"]) == 1
-    assert body["outline"][0]["title"] == "Chapter 1"
-    assert body["outline"][0]["cliKey"] == "1"
-    assert body["outline"][0]["children"][0]["cliKey"] == "1-1"
+    tree = await _tree(authed_client, response.json()["id"])
+    assert len(tree) == 1
+    assert tree[0]["title"] == "Chapter 1"
+    assert tree[0]["cliKey"] == "1"
+    assert tree[0]["children"][0]["cliKey"] == "1-1"
 
 
 async def test_duplicate_project_deep_copies_outline_with_new_ids(
@@ -913,8 +918,9 @@ async def test_duplicate_project_deep_copies_outline_with_new_ids(
     assert response.status_code == 201
     duplicate = response.json()
     assert duplicate["id"] != project["id"]
-    assert len(duplicate["outline"]) == 1
-    dup_chapter = duplicate["outline"][0]
+    dup_tree = await _tree(authed_client, duplicate["id"])
+    assert len(dup_tree) == 1
+    dup_chapter = dup_tree[0]
     assert dup_chapter["title"] == "Chapter 1"
     assert dup_chapter["id"] != chapter["id"]
     assert dup_chapter["cliKey"] == "1"
@@ -925,8 +931,7 @@ async def test_duplicate_project_deep_copies_outline_with_new_ids(
     assert dup_section["cliKey"] == "1-1"
 
     # Original project's outline is untouched.
-    original_response = await authed_client.get(f"/api/v1/projects/{project['id']}")
-    assert len(original_response.json()["outline"]) == 1
+    assert len(await _tree(authed_client, project["id"])) == 1
 
 
 async def _start_active_run(session_factory: async_sessionmaker[AsyncSession], project_id: str) -> None:

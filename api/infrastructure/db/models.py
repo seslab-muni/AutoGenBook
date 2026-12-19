@@ -265,7 +265,7 @@ class SourceRecord(Base):
     )
 
 
-_SOURCE_JOB_ACTIVE = "status IN ('queued', 'running')"
+SOURCE_JOB_ACTIVE_SQL = "status IN ('queued', 'running')"
 
 
 class SourceJobRecord(Base):
@@ -287,8 +287,8 @@ class SourceJobRecord(Base):
             "source_id",
             "kind",
             unique=True,
-            postgresql_where=sa.text(_SOURCE_JOB_ACTIVE),
-            sqlite_where=sa.text(_SOURCE_JOB_ACTIVE),
+            postgresql_where=sa.text(SOURCE_JOB_ACTIVE_SQL),
+            sqlite_where=sa.text(SOURCE_JOB_ACTIVE_SQL),
         ),
         # The claim query: queued rows whose backoff has elapsed, oldest first.
         sa.Index(
