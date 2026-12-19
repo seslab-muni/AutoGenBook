@@ -564,7 +564,8 @@ image per figure and prints a one-line JSON summary. PyMuPDF is not used (AGPL).
   px; PNG for line art, JPEG for photographs). One page is open at a time and only the region is
   rendered (#178): peak memory is flat in the page count (~100 MB for 30 and for 300 pages).
 - **PPTX/DOCX**: rendered to PDF by LibreOffice when it is installed (`render_office.py`;
-  headless, private profile, memory limit, timeout; the Docker image ships it) and mined like a PDF,
+  headless, own process group killed whole on timeout, scrubbed environment, hardened private
+  profile; the Docker image ships it) and mined like a PDF,
   so charts, SmartArt and drawn diagrams are found (`origin` "rendered", PPTX figures keep `slide_N`
   locators). Without LibreOffice, or when it fails, `office.py` takes the embedded raster pictures
   (cropped as shown) with the nearest caption-like text box (PPTX) or the following caption

@@ -325,3 +325,53 @@ def test_a_failing_libreoffice_falls_back_to_pictures(kb: Path, tmp_path: Path, 
     result = mine_source(kb / "deck.pptx", kb, tmp_path / "out")
     assert [f.label for f in result.kept] == ["Figure 3"]
     assert any("only embedded pictures" in w for w in result.warnings)
+
+
+@requires_libreoffice
+def test_docx_rendered_keeps_figure_locators(kb: Path, tmp_path: Path) -> None:
+    result = mine_source(kb / "notes.docx", kb, tmp_path / "out")
+    assert result.rendered is True
+    assert [(f.locator, f.number, f.label) for f in result.kept] == [("figure", 1, "Figure 4")]
+
+
+def _fake_soffice(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "fake-soffice"
+    script.write_text("#!/bin/sh\n" + body)
+    script.chmod(0o755)
+    return script
+
+
+def test_libreoffice_gets_a_scrubbed_environment_and_a_hardened_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.figures.render_office import OfficeRenderError, render_to_pdf
+
+    record = tmp_path / "seen"
+    script = _fake_soffice(tmp_path, f'env > "{record}.env"; cat "$HOME/user/registrymodifications.xcu" > "{record}.xcu"; exit 1\n')
+    monkeypatch.setenv("AUTOGENBOOK_LLM_API_KEY", "secret-key")
+    with pytest.raises(OfficeRenderError):
+        render_to_pdf(tmp_path / "x.pptx", tmp_path / "out", binary=str(script))
+    env = (tmp_path / "seen.env").read_text()
+    assert "secret-key" not in env and "AUTOGENBOOK" not in env
+    assert "DisableMacrosExecution" in (tmp_path / "seen.xcu").read_text()
+
+
+def test_a_timeout_kills_the_whole_libreoffice_process_tree(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from engine.figures.render_office import OfficeRenderError, render_to_pdf
+
+    pid_file = tmp_path / "child.pid"
+    script = _fake_soffice(tmp_path, f'sleep 60 & echo $! > "{pid_file}"; wait\n')
+    with pytest.raises(OfficeRenderError, match="did not finish"):
+        render_to_pdf(tmp_path / "x.pptx", tmp_path / "out", binary=str(script), timeout_s=1)
+    child = int(pid_file.read_text())
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
+
+
+def test_a_failed_rendering_is_not_cached(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", str(_fake_soffice(tmp_path, "exit 1\n")))
+    result = _mine(kb, "deck.pptx", tmp_path / "out", cache_dir=tmp_path / "cache")
+    assert result.rendered is False
+    assert not (tmp_path / "cache").exists() or not list((tmp_path / "cache").iterdir())
