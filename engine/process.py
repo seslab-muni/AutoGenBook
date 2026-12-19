@@ -12,13 +12,14 @@ _PR_SET_DUMPABLE = 4
 
 def start_engine_process() -> None:
     """What every engine entry point (`python -m engine`, `run_engine.py`,
-    `python -m engine.figures`) does first, before anything imports numpy."""
+    `python -m engine.figures`, `python -m engine.outline`) does first, before
+    anything imports numpy."""
     limit_native_threads()
     hide_environment()
 
 
 def limit_native_threads() -> None:
-    """Default `OMP_NUM_THREADS` to 1 unless the deployment set it.
+    """Default `OMP_NUM_THREADS` to 1 unless the deployment set a thread count.
 
     OpenBLAS (numpy's BLAS, which also falls back to this variable when
     `OPENBLAS_NUM_THREADS` is unset) and OpenMP size their pools by the host's
@@ -29,7 +30,8 @@ def limit_native_threads() -> None:
     from several Python threads at once: more native threads buy nothing there
     and oversubscribe the quota. Children (LibreOffice, tesseract) inherit the
     value. Must run before numpy is first imported."""
-    if not os.environ.get("OMP_NUM_THREADS", "").strip():
+    value = os.environ.get("OMP_NUM_THREADS", "").strip()
+    if not (value.isdigit() and int(value) >= 1):  # unset, or a value the libraries ignore
         os.environ["OMP_NUM_THREADS"] = "1"
 
 

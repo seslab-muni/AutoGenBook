@@ -298,28 +298,25 @@ def _stub_engine(tmp_path: Path, body: str) -> str:
     return str(script)
 
 
-_REASON_LONG = 500
-
-
 @pytest.mark.parametrize(
     ("body", "overrides", "error", "attempts_left"),
     [
         ("exit 2", {}, "figures cannot be mined from this file", False),
         ("echo MemoryError >&2; exit 1", {}, "the file needs more memory than figure mining may use", False),
         ("exit 1", {}, "figure mining failed", True),
-        (  # the miner's last stderr line is the reason, without paths
-            "echo 'Traceback (most recent call last):' >&2; echo 'ValueError: cannot read /tmp/figures-x/kb/a.pdf' >&2; exit 1",
+        (  # a traceback names its exception, never its text (URLs, paths, file contents)
+            "echo 'Traceback (most recent call last):' >&2; echo 'httpx.ConnectError: https://x.invalid/?key=s3cret' >&2; exit 1",
             {},
-            "figure mining failed: ValueError: cannot read <path>",
+            "figure mining failed (httpx.ConnectError)",
             True,
         ),
-        (
+        (  # numpy's OpenBLAS could not allocate its thread pool under the limit (issue #256)
             "echo 'OpenBLAS error: Memory allocation still failed after 10 retries, giving up.' >&2; exit 1",
             {},
-            "figure mining failed: OpenBLAS error: Memory allocation still failed after 10 retries, giving up.",
-            True,
+            "the file needs more memory than figure mining may use",
+            False,
         ),
-        (f"printf '%0{_REASON_LONG}d' 0 >&2; exit 1", {}, "figure mining failed: " + "0" * 199 + "…", True),
+        ("echo 'something native went wrong' >&2; exit 1", {}, "figure mining failed", True),
         ("sleep 30", {"figures_mine_timeout_s": 0.5}, "figure mining took longer than 0.5 s", False),
         ("kill -SEGV $$", {}, "figure mining failed", True),
     ],
