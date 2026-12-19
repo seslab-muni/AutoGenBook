@@ -301,3 +301,11 @@ async def test_nodes_added_one_by_one_keep_the_outline_adding_up(authed_client: 
     chapter = _by_title((await _outline(authed_client, project_id))[0])
     assert a1["targetPages"] == chapter["A"]["targetPages"]  # a first child takes the whole chapter
     assert round(chapter["A1"]["targetPages"] + a2["targetPages"], 1) == chapter["A"]["targetPages"]
+
+
+async def test_making_room_for_a_new_chapter_rescales_the_chapters_sections(authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client, totalPagesBudget=100)
+    await _put(authed_client, project_id, [{"title": "A", "children": [{"title": "A1"}, {"title": "A2"}]}])
+    await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "B"})
+    pages = {i["title"]: i["targetPages"] for i in (await _outline(authed_client, project_id))[0]}
+    assert pages == {"A": 50, "A1": 25, "A2": 25, "B": 50}

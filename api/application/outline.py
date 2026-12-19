@@ -41,6 +41,35 @@ def _preorder(nodes: list[DraftNode]) -> list[DraftNode]:
     return out
 
 
+def _resize_subtrees(
+    flat: Sequence[OutlineNode], nodes: Sequence[OutlineNode], pages: Sequence[float]
+) -> list[OutlineNode]:
+    """`nodes` with their new page budgets, and every descendant rescaled in
+    proportion (`engine.outline.fit`) so each subtree still adds up."""
+    now = datetime.now(timezone.utc)
+    by_parent: dict[uuid.UUID | None, list[OutlineNode]] = {}
+    for node in flat:
+        by_parent.setdefault(node.parent_id, []).append(node)
+    for siblings in by_parent.values():
+        siblings.sort(key=lambda n: n.order_index)
+    changed: list[OutlineNode] = []
+
+    def resize(node: OutlineNode, new_pages: float) -> None:
+        if new_pages != node.target_pages:
+            changed.append(
+                dataclass_replace(node, target_pages=new_pages, word_budget=word_budget_for(new_pages), updated_at=now)
+            )
+        children = by_parent.get(node.id, [])
+        if children:
+            drafts = fit([DraftNode(title=c.title, n_pages=c.target_pages) for c in children], new_pages)
+            for child, draft in zip(children, drafts):
+                resize(child, float(draft.n_pages or child.target_pages))
+
+    for node, new_pages in zip(nodes, pages):
+        resize(node, float(new_pages))
+    return changed
+
+
 def _word_count(markdown: str) -> int:
     return len(markdown.split())
 
@@ -301,12 +330,7 @@ class OutlineService:
                 [n.target_pages for n in ordered],
             )
             if sibling_pages is not None:
-                now_ = datetime.now(timezone.utc)
-                resized = [
-                    dataclass_replace(n, target_pages=p, word_budget=word_budget_for(p), updated_at=now_)
-                    for n, p in zip(ordered, sibling_pages)
-                    if p != n.target_pages
-                ]
+                resized = _resize_subtrees(flat, ordered, sibling_pages)
         resolved_target_pages = target_pages
         resolved_equation_density = (
             equation_density_level

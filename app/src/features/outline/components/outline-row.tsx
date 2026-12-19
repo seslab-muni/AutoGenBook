@@ -566,8 +566,13 @@ function OutlineRowComponent({
         </ContextMenuTrigger>
         <ContextMenuContent
           onCloseAutoFocus={(event) => {
-            // Rename and Add sub-section open a title field: focus stays there, not on this row.
-            if (editingId !== null) event.preventDefault();
+            // Rename and Add sub-section open a title field: focus goes there, not back to this row.
+            if (editingId === null) return;
+            event.preventDefault();
+            rowRef.current
+              ?.closest('[role="tree"]')
+              ?.querySelector<HTMLInputElement>('input[aria-label="Title"]')
+              ?.focus();
           }}
         >
           {canAddChild ? (
