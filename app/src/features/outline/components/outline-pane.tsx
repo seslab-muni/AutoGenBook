@@ -583,10 +583,20 @@ export function OutlinePane({
               <LockOpen className="size-3.5" />
             </ToolbarIcon>
           ) : null}
-          <ToolbarIcon label="Undo" onClick={editor.undo} disabled={!editor.canUndo}>
+          <ToolbarIcon
+            label="Undo outline edit"
+            tooltip="Undo (Ctrl+Z)"
+            onClick={editor.undo}
+            disabled={!editor.canUndo}
+          >
             <Undo2 className="size-3.5" />
           </ToolbarIcon>
-          <ToolbarIcon label="Redo" onClick={editor.redo} disabled={!editor.canRedo}>
+          <ToolbarIcon
+            label="Redo outline edit"
+            tooltip="Redo (Ctrl+Shift+Z)"
+            onClick={editor.redo}
+            disabled={!editor.canRedo}
+          >
             <Redo2 className="size-3.5" />
           </ToolbarIcon>
           {tree.length > 0 ? (
