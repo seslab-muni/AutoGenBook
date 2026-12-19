@@ -1311,7 +1311,7 @@ class RevisionService:
             book_title=project.title,
             target_readers=getattr(project.target_audience, "value", str(project.target_audience)),
             document_kind="book",
-            language=None,
+            language=project.language,  # None: detected from the text
             target_pages=node.target_pages,
             equation_density=density if isinstance(density, int) and 1 <= density <= 5 else None,
             math_level=getattr(node.math_level, "value", str(node.math_level or "")),
