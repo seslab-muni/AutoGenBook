@@ -16,7 +16,7 @@ spec:
       containers:
       - name: mc
         # SILO's build of the MinIO client (issue #188).
-        image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z
+        image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
         securityContext:
           runAsUser: 1000
           allowPrivilegeEscalation: false

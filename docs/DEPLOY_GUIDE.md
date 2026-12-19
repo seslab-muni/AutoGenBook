@@ -450,7 +450,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: minio
-        image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
+        image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
         args: ["server", "/data", "--console-address", ":9001"]
         securityContext:
           runAsUser: 1000
@@ -498,7 +498,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: mc
-        image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z
+        image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
         securityContext:
           runAsUser: 1000
           allowPrivilegeEscalation: false
@@ -521,8 +521,9 @@ spec:
 **Image source (December 2026, issue #188).** MinIO withdrew its images in September 2026 (issue
 #141) and archived the community edition; the frozen 2024 server and the Bitnami build Compose
 used then carried dozens of critical and high CVEs. Both Compose and the manifests now run
-[SILO](https://github.com/pgsty/minio) (`pgsty/silo`, `pgsty/mc` on Docker Hub), the maintained
-community fork: same on-disk format, S3 API, `MINIO_*` variables, `server` command and
+[SILO](https://github.com/pgsty/silo) (`pgsty/silo`, `pgsty/mc` on Docker Hub), the maintained
+community fork, pinned by tag and digest and pulled from Docker Hub like `postgres` (no Harbor
+mirror needed while it stays public): same on-disk format, S3 API, `MINIO_*` variables, `server` command and
 `/minio/health/live` probe. It was checked against a volume written by
 `minio/minio:RELEASE.2024-08-29T01-40-52Z` (the image prod ran) as UID 1000: objects written by
 MinIO read back, new ones write, `mc mb --ignore-existing` succeeds.
