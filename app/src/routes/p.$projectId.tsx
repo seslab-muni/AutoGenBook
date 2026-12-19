@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectSettingsDialog } from '@/features/projects/components/project-settings-dialog';
 import { ExportDialog } from '@/features/exports/components/export-dialog';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
+import { useSourceJobsWatch } from '@/features/sources/hooks/use-source-jobs-watch';
 import { RunsPanel } from '@/features/runs/components/runs-panel';
 import { AccountDialog } from '@/features/account/components/account-dialog';
 import { StartRunDialog } from '@/features/runs/components/start-run-dialog';
@@ -73,6 +74,7 @@ function ProjectLayout() {
   // subscription and outline/header wiring stay alive across the whole project layout,
   // not just while a particular pane happens to be mounted.
   const { runningRun, queuedRuns } = useProjectRuns(projectId);
+  useSourceJobsWatch(projectId, current.sources ?? []);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

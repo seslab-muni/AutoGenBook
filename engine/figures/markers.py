@@ -36,6 +36,7 @@ class FigureCheck:
     placed: list[str] = field(default_factory=list)  # in order of placement
     referenced: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)  # ids whose markers were dropped
+    inserted: list[str] = field(default_factory=list)  # ids given a reference they lacked
 
 
 def code_spans(text: str) -> list[tuple[int, int]]:
@@ -146,12 +147,53 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
     placed = placed_ids(joined)
     joined, gone = remove_references(joined, set(placed) | set(placed_elsewhere))
     removed += gone
+    joined, inserted = _refer_to_placed(joined)
     joined = re.sub(r"\x01(\d+)\x01", lambda m: protected[int(m.group(1))], joined)
     body_out = re.sub(r"\n{3,}", "\n\n", joined).strip()
     return FigureCheck(
         body=body_out, placed=placed, referenced=list(dict.fromkeys(references(body_out))),
-        removed=list(dict.fromkeys(removed)),
+        removed=list(dict.fromkeys(removed)), inserted=inserted,
     )
+
+
+# The paragraph's one closing mark (not an ellipsis written as dots, not `:::`).
+_PROSE_END_RE = re.compile(r"(?<![.:…])(?P<end>[.!?…:;])\s*$")
+# A last line that is not running prose: a heading, quote, table row, fence, display math,
+# a pandoc div, a horizontal rule or a setext underline.
+_BLOCK_LINE_RE = re.compile(r"^\s*(?:#|>|\||\+[-=+]|```|~~~|\$\$|:::|([-*_])(?:\s*\1){2,}\s*$|=+\s*$)")
+
+
+def _prose_line(line: str) -> bool:
+    return bool(line.strip()) and not _BLOCK_LINE_RE.match(line) and not line.rstrip().endswith("\x01")
+
+
+def _refer_to_placed(text: str) -> tuple[str, list[str]]:
+    """Every placed figure is referred to in the prose: a placement the text never
+    names gets `([fig:<id>])` at the end of the paragraph that introduces it - the
+    prose paragraph right before it - inside its final punctuation ("... a celý
+    proces (obr. 1.2)."). Only a paragraph whose last line is running prose takes
+    it (never a heading, quote, table, code or math block, rule); a figure with no
+    such paragraph right before it is left as it is. Code and math are protected
+    placeholders (`\x01n\x01`) when this runs."""
+    referenced = set(references(text))
+    parts = re.split(r"(\n[ \t]*\n)", text)
+    inserted: list[str] = []
+    for i in range(2, len(parts), 2):
+        match = PLACEMENT_RE.fullmatch(parts[i].strip())
+        if match is None or match.group("id") in referenced:
+            continue
+        before = parts[i - 2]
+        body = before.rstrip()
+        lines = body.split("\n")
+        if not _prose_line(lines[-1]) or not _prose_line(lines[0]) or PLACEMENT_RE.fullmatch(body.strip()):
+            continue
+        figure_id = match.group("id")
+        end = _PROSE_END_RE.search(body)
+        cut = end.start("end") if end else len(body)
+        parts[i - 2] = f"{body[:cut]} ([fig:{figure_id}]){body[cut:]}" + before[len(body):]
+        referenced.add(figure_id)
+        inserted.append(figure_id)
+    return "".join(parts), inserted
 
 
 def sub_outside(pattern: re.Pattern[str], repl, text: str, spans: list[tuple[int, int]]) -> str:  # noqa: ANN001

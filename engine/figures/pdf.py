@@ -29,6 +29,7 @@ MAX_PAGE_SIDE = 14_400.0  # points: the largest page the PDF specification allow
 MAX_REGIONS_PER_PAGE = 300  # more separate drawings than this: outlined text or confetti, not figures
 _BAND = 0.06  # header/footer band as a share of the page height
 _CAPTION_GAP = 48.0  # points between a region and its caption line
+_CAPTION_CLEARANCE = 2.5  # points kept clear above (below) a caption's text box
 _CONTEXT_CHARS = 400
 
 
@@ -354,13 +355,17 @@ def _figure_regions(
 def _clear_of_caption(frame: Box, caption_box: Box | None) -> Box:
     """`frame` without the caption's lines: a caption set close under (or over)
     its drawing, or overlapping the drawing's last labels, would otherwise be
-    rendered half into the picture and printed again as its caption."""
-    if caption_box is None or not frame.intersects(caption_box):
+    rendered half into the picture and printed again as its caption. The text
+    box pdfium reports starts at the glyphs' nominal top; accents, ascenders
+    and anti-aliasing reach `_CAPTION_CLEARANCE` beyond it, so the crop stops
+    that far short - a frame merely that close to the caption is trimmed too
+    (otherwise a faint sliver of the caption's first line stays at the edge)."""
+    if caption_box is None or not frame.expand(_CAPTION_CLEARANCE).intersects(caption_box):
         return frame
     if caption_box.top > frame.top + frame.height / 2:  # below the drawing
-        trimmed = Box(frame.x0, frame.top, frame.x1, min(frame.bottom, caption_box.top - 1.0))
+        trimmed = Box(frame.x0, frame.top, frame.x1, min(frame.bottom, caption_box.top - _CAPTION_CLEARANCE))
     else:
-        trimmed = Box(frame.x0, max(frame.top, caption_box.bottom + 1.0), frame.x1, frame.bottom)
+        trimmed = Box(frame.x0, max(frame.top, caption_box.bottom + _CAPTION_CLEARANCE), frame.x1, frame.bottom)
     return trimmed if trimmed.height >= 0.5 * frame.height else frame
 
 

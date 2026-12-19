@@ -1,3 +1,4 @@
+import { figureImageUrl } from '@/api/queries/figures';
 import type { OutlineNode, Project } from '@/api/types';
 
 /**
@@ -16,6 +17,20 @@ const LONE_PLACEMENT = new RegExp(
 const REFERENCE_PATTERN = new RegExp(`(?<![!\\w])\\[fig:(${ID})\\](?!\\()`, 'g');
 const SENTENCE_START = /(?:^|[.!?]\s+|\n\s*|^\s*[-*+]\s+)$/;
 const FIG_URL = new RegExp(`^fig:(${ID})$`);
+
+/** An image of an exported Markdown file: `](figures/<key>.<ext>)` (the bundle's `figures/` folder). */
+const EXPORTED_FIGURE = new RegExp(`\\]\\(figures/(${ID})\\.(?:png|jpe?g|webp|gif)\\)`, 'g');
+
+/**
+ * Exported Markdown with its `figures/...` images pointing at the project's figure thumbnails, so a
+ * preview shows the pictures the bundle carries (the files themselves are only in the zip).
+ */
+export function withFigureThumbnails(markdown: string, projectId: string): string {
+  return markdown.replace(
+    EXPORTED_FIGURE,
+    (_match, key: string) => `](${figureImageUrl(projectId, key, 'thumb')})`,
+  );
+}
 
 /** The figure key of a `fig:<key>` image URL, or null. */
 export function figureKeyOfUrl(url: string): string | null {

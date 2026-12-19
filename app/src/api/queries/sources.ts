@@ -22,7 +22,7 @@ export const SOURCE_JOBS_POLL_MAX_MS = 30_000;
 export const SOURCE_JOBS_STALL_MS = 5 * 60_000;
 
 /** The active jobs' ids, states and last updates: changes whenever any of them moves on. */
-function activeJobsSignature(page: Page<Source> | undefined): string {
+export function activeJobsSignature(page: Page<Source> | undefined): string {
   return (page?.items ?? [])
     .flatMap((source) => source.jobs)
     .filter((job) => job.status === 'queued' || job.status === 'running')
