@@ -1,0 +1,184 @@
+"""Small generated documents for the figure-mining tests: no binary fixtures in
+the repository, every file is built from code (matplotlib for PDF pages,
+python-pptx, python-docx, Pillow)."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+A4 = (8.27, 11.69)
+BODY = (
+    "Service systems combine people, technology and information. As Figure 1 shows, the share of services "
+    "in employment has grown for decades while manufacturing declined. The text around a figure is ordinary "
+    "running prose set in one column, several lines long, so the miner can tell it from labels."
+)
+
+
+def logo_png(colour: tuple[int, int, int] = (200, 30, 30), size: int = 120) -> bytes:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (size, size), "white")
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([8, 8, size - 8, size - 8], fill=colour)
+    draw.rectangle([size // 3, size // 3, 2 * size // 3, 2 * size // 3], fill="white")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def photo_png(width: int = 480, height: int = 320, seed: int = 7) -> bytes:
+    """A photograph-like picture: smooth gradients plus noise (thousands of colours)."""
+    import numpy as np
+    from PIL import Image
+
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:height, 0:width]
+    base = np.stack([x / width * 255, y / height * 255, (x + y) / (width + height) * 255], axis=-1)
+    noisy = np.clip(base + rng.normal(0, 18, base.shape), 0, 255).astype("uint8")
+    buffer = io.BytesIO()
+    Image.fromarray(noisy, "RGB").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _paragraph(fig, top: float, text: str = BODY, size: float = 10.0) -> float:
+    import textwrap
+
+    for line in textwrap.wrap(text, 95):
+        fig.text(0.1, top, line, fontsize=size, va="top")
+        top -= 0.018
+    return top
+
+
+def _logo(fig) -> None:
+    import numpy as np
+    from PIL import Image
+
+    logo = np.asarray(Image.open(io.BytesIO(logo_png())))
+    ax = fig.add_axes([0.82, 0.86, 0.08, 0.06])
+    ax.imshow(logo)
+    ax.axis("off")
+
+
+def make_pdf(path: Path) -> Path:
+    """Four A4 pages:
+
+    1. title, a paragraph and the logo (top right; the logo is on every page);
+    2. a paragraph, a vector line chart, "Figure 1: ..." below it;
+    3. a raster photograph with "Figure 2: ..." below it;
+    4. a boxed paragraph (a frame around text, not a figure).
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.patches import Rectangle
+    from PIL import Image
+
+    plt.rcParams["pdf.fonttype"] = 42
+    with PdfPages(path) as pdf:
+        fig = plt.figure(figsize=A4)
+        fig.text(0.1, 0.9, "Services and the economy", fontsize=20, va="top")
+        _paragraph(fig, 0.8)
+        _logo(fig)
+        pdf.savefig(fig)
+        plt.close(fig)
+
+        fig = plt.figure(figsize=A4)
+        _logo(fig)
+        top = _paragraph(fig, 0.82)
+        ax = fig.add_axes([0.15, top - 0.36, 0.7, 0.3])
+        years = np.arange(1950, 2021)
+        ax.plot(years, 30 + (years - 1950) * 0.6, label="Services")
+        ax.plot(years, 45 - (years - 1950) * 0.3, label="Manufacturing")
+        ax.set_xlabel("Year")
+        ax.set_ylabel("Share of employment (%)")
+        ax.legend()
+        fig.text(0.1, top - 0.42, "Figure 1: Growth of service employment, 1950-2020.", fontsize=9, va="top")
+        _paragraph(fig, top - 0.47, "The chart makes the long trend visible. " * 4)
+        pdf.savefig(fig)
+        plt.close(fig)
+
+        fig = plt.figure(figsize=A4)
+        _logo(fig)
+        top = _paragraph(fig, 0.82, "A photograph documents a service encounter in a bank branch. " * 3)
+        ax = fig.add_axes([0.2, top - 0.33, 0.6, 0.28])
+        ax.imshow(np.asarray(Image.open(io.BytesIO(photo_png()))))
+        ax.axis("off")
+        fig.text(0.1, top - 0.36, "Figure 2: A service encounter at a bank counter.", fontsize=9, va="top")
+        pdf.savefig(fig)
+        plt.close(fig)
+
+        fig = plt.figure(figsize=A4)
+        _logo(fig)
+        fig.add_artist(Rectangle((0.08, 0.55), 0.84, 0.3, transform=fig.transFigure, fill=False, linewidth=1.0))
+        _paragraph(fig, 0.83, "Key point. " + BODY + " " + BODY)
+        pdf.savefig(fig)
+        plt.close(fig)
+    return path
+
+
+def make_pptx(path: Path) -> Path:
+    """Three slides with the logo picture on each; slide 2 has a large
+    picture and a caption text box."""
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+
+    presentation = Presentation()
+    layout = presentation.slide_layouts[5]  # title only
+    for number in range(1, 4):
+        slide = presentation.slides.add_slide(layout)
+        slide.shapes.title.text = f"Slide {number}: service design"
+        slide.shapes.add_picture(io.BytesIO(logo_png()), Inches(9.0), Inches(0.1), width=Inches(0.6))
+        if number == 2:
+            slide.shapes.add_picture(io.BytesIO(photo_png()), Inches(1.5), Inches(1.8), width=Inches(6.0))
+            box = slide.shapes.add_textbox(Inches(1.5), Inches(6.0), Inches(6.0), Inches(0.5))
+            box.text_frame.text = "Figure 3: Customers queueing at a service desk."
+            box.text_frame.paragraphs[0].runs[0].font.size = Pt(12)
+    presentation.save(str(path))
+    return path
+
+
+def make_docx(path: Path) -> Path:
+    from docx import Document
+    from docx.shared import Inches
+
+    document = Document()
+    document.add_paragraph("Service blueprints map the front and back stage of a service. Figure 4 shows one.")
+    document.add_picture(io.BytesIO(photo_png(seed=11)), width=Inches(4.0))
+    document.add_paragraph("Figure 4: A service blueprint drawn on a whiteboard.")
+    document.add_paragraph("The blueprint is discussed in the workshop.")
+    document.save(str(path))
+    return path
+
+
+def make_image(path: Path) -> Path:
+    path.write_bytes(photo_png(seed=3))
+    return path
+
+
+def make_long_pdf(path: Path, pages: int) -> Path:
+    """`pages` pages, each with a paragraph and a captioned line chart whose
+    position shifts from page to page (identical objects at one place on many
+    pages would be page furniture, not figures)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.backends.backend_pdf import PdfPages
+
+    plt.rcParams["pdf.fonttype"] = 42
+    x = np.linspace(0, 10, 50)
+    with PdfPages(path) as pdf:
+        for n in range(pages):
+            fig = plt.figure(figsize=A4)
+            top = _paragraph(fig, 0.9 - (n % 25) * 0.01)
+            ax = fig.add_axes([0.15 + (n % 7) * 0.01, top - 0.35, 0.6, 0.28])
+            ax.plot(x, np.sin(x + n))
+            fig.text(0.1, top - 0.41, f"Figure {n + 1}: Signal number {n + 1}.", fontsize=9, va="top")
+            pdf.savefig(fig)
+            plt.close(fig)
+    return path
