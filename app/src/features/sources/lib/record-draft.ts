@@ -235,7 +235,12 @@ export function draftFromRecord(
 export type DraftField = 'year' | 'title' | 'authors' | RecordField;
 
 /** The form's fields in the order it shows them, so the first error found can take focus. */
-export const DRAFT_FIELD_ORDER: readonly DraftField[] = ['year', 'title', 'authors', ...RECORD_FIELDS];
+export const DRAFT_FIELD_ORDER: readonly DraftField[] = [
+  'year',
+  'title',
+  'authors',
+  ...RECORD_FIELDS,
+];
 
 export type DraftErrors = Partial<Record<DraftField, string>>;
 

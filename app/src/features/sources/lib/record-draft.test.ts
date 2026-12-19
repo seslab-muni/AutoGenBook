@@ -104,11 +104,20 @@ describe('record drafts', () => {
     const draft = draftFromRecord({
       type: 'book',
       title: 'T',
-      issued: { 'date-parts': [[2019, 5, 17], [2020, 1]], season: 2 },
+      issued: {
+        'date-parts': [
+          [2019, 5, 17],
+          [2020, 1],
+        ],
+        season: 2,
+      },
     });
     draft.year = '2018';
     expect(recordFromDraft(draft).issued).toEqual({
-      'date-parts': [[2018, 5, 17], [2020, 1]],
+      'date-parts': [
+        [2018, 5, 17],
+        [2020, 1],
+      ],
       season: 2,
     });
   });
@@ -141,7 +150,10 @@ describe('record drafts', () => {
     draft.authors = [{ ...emptyName(), given: 'Plato' }];
     const saved = recordFromDraft(draft);
     expect(saved.author).toEqual([{ family: 'Plato' }]);
-    expect(draftFromRecord(saved).authors[0]).toMatchObject({ organisation: false, family: 'Plato' });
+    expect(draftFromRecord(saved).authors[0]).toMatchObject({
+      organisation: false,
+      family: 'Plato',
+    });
   });
 
   it('bounds text variables and authors like the API, first error in form order', () => {
@@ -161,11 +173,16 @@ describe('record drafts', () => {
   it("reads the API's 422 into the fields it names", () => {
     expect(
       errorsFromValidation([
-        { loc: ['body', 'bibRecord'], msg: 'Value error, `publisher` is longer than 2000 characters' },
+        {
+          loc: ['body', 'bibRecord'],
+          msg: 'Value error, `publisher` is longer than 2000 characters',
+        },
         { loc: ['body', 'bibRecord'], msg: 'Value error, at most 200 names per role' },
       ]),
     ).toEqual({ publisher: 'At most 2000 characters', authors: 'At most 200 authors' });
-    expect(errorsFromValidation([{ msg: 'Value error, `ISSN` is longer than 2000 characters' }])).toBeNull();
+    expect(
+      errorsFromValidation([{ msg: 'Value error, `ISSN` is longer than 2000 characters' }]),
+    ).toBeNull();
     expect(errorsFromValidation('Validation Failed')).toBeNull();
   });
 

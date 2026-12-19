@@ -323,7 +323,7 @@ describe('SourcesDialog', () => {
     expect(within(dialog).getByLabelText('Author 1 given names')).toHaveValue('Miguel');
   });
 
-  it("marks the field a 422 names and moves focus to it", async () => {
+  it('marks the field a 422 names and moves focus to it', async () => {
     server.use(
       http.patch('*/api/v1/projects/:projectId/sources/:sourceId', () =>
         HttpResponse.json(
@@ -331,7 +331,8 @@ describe('SourcesDialog', () => {
             type: 'about:blank',
             title: 'Validation Failed',
             status: 422,
-            instance: '/api/v1/projects/book-consensus-quantum-2026/sources/file-castro-liskov-pbft-source',
+            instance:
+              '/api/v1/projects/book-consensus-quantum-2026/sources/file-castro-liskov-pbft-source',
             detail: [
               {
                 type: 'value_error',

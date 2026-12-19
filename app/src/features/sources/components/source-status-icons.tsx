@@ -82,7 +82,11 @@ export function RecordStatusIcon({
 }
 
 /** `RecordStatusIcon` with its wording in a tooltip, for where nothing else shows it. */
-export function RecordStatusTooltipIcon({ source }: { source: Pick<Source, 'bibStatus' | 'jobs'> }) {
+export function RecordStatusTooltipIcon({
+  source,
+}: {
+  source: Pick<Source, 'bibStatus' | 'jobs'>;
+}) {
   return (
     <TooltipIcon label={recordLabel(source)}>
       <RecordStatusIcon source={source} />

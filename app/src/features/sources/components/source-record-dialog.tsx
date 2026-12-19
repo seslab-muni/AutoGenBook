@@ -85,7 +85,9 @@ function confirmError(error: unknown): string {
 function saveError(error: unknown): string {
   if (error instanceof ApiError) {
     const detail = error.problem?.detail;
-    return typeof detail === 'string' && detail ? detail : (error.problem?.title ?? 'Could not save');
+    return typeof detail === 'string' && detail
+      ? detail
+      : (error.problem?.title ?? 'Could not save');
   }
   return 'Could not save';
 }

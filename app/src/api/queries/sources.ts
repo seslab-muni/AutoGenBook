@@ -37,9 +37,9 @@ function activeJobsSignature(page: Page<Source> | undefined): string {
  * longer none does, and stopping after `SOURCE_JOBS_STALL_MS` without a change. It is not part of
  * `sources.list`, so the list's other readers (the editor, the outline's scope picker) never poll.
  */
-export function useSourceJobsPolling(): (query: { state: { data: Page<Source> | undefined } }) =>
-  | number
-  | false {
+export function useSourceJobsPolling(): (query: {
+  state: { data: Page<Source> | undefined };
+}) => number | false {
   const seen = useRef<{ signature: string; since: number }>({ signature: '', since: 0 });
   return useCallback((query) => {
     const signature = activeJobsSignature(query.state.data);

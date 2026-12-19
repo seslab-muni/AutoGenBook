@@ -48,9 +48,14 @@ the API. A `suggested` record shows as the form with **Confirm** (`POST
 which makes it `manual`); the footer's re-lookup icon re-queues the
 `bibliography` job (hidden for `manual` records, which no job overwrites). The
 dialog follows the live source, so a lookup that finishes while it is open
-replaces an untouched form. While any source has a queued or running job, the
-source list refetches every 2 s (`sources.list`'s `refetchInterval`) and stops
-when none is active.
+replaces an untouched form. While the Sources table is open and any source has
+a queued or running job, it refetches the list (`useSourceJobsPolling`, the
+table's own `refetchInterval`): every 2 s while jobs move, backing off to 30 s
+while none changes its status or `updatedAt`, and stopping after 5 minutes
+without a change or once none is active. The list's other readers (the editor,
+the outline's scope picker) never poll. A save the API rejects with a 422 about
+a text or name bound marks that field and moves focus to it; the form also
+checks those bounds itself (`MAX_CSL_TEXT_CHARS`, `MAX_CSL_NAMES`).
 
 **Account dialog (per-user LLM key).** The header's account menu has an
 “Account settings” item opening `features/account/components/account-dialog.tsx`:

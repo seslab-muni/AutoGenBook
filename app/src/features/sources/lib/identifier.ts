@@ -17,8 +17,7 @@ export const IDENTIFIER_LABELS: Record<IdentifierKind, string> = {
 
 const BIBTEX = /^@[a-z]+\s*[{(]/i;
 // A DOI on its own, as `doi:…`, or as a (dx./www.)doi.org link, with or without its scheme.
-const DOI =
-  /^(?:doi:\s*|(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)$/i;
+const DOI = /^(?:doi:\s*|(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)$/i;
 // `2101.00001`, `2101.00001v2`, `arXiv:…`, an (export.)arxiv.org abs/pdf link, or an old-style
 // `math.GT/0309136` / `hep-th/9901001`.
 const ARXIV =
