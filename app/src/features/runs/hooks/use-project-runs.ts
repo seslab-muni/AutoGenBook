@@ -46,7 +46,9 @@ export function useProjectRuns(projectId: string): UseProjectRunsResult {
     },
   });
 
-  const items = query.data?.items ?? [];
+  // Outline proposals (`plan` runs, issue #185) are the outline's own business: they neither lock
+  // the outline nor count as the project's run (`use-outline-proposal.ts` follows them).
+  const items = (query.data?.items ?? []).filter((run) => run.kind !== 'plan');
   const runningRun = items.find((run) => run.status === 'running');
   // `runs.list` sorts newest-queued-first (`RunRepository.list`'s `queued_at.desc()`); reversed
   // here so `queuedRuns[0]` is the run actually next in line, matching its `queuePosition`.

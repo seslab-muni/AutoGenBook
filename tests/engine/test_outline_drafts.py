@@ -331,10 +331,12 @@ def test_distribute_fills_only_missing_budgets_by_leaf_count() -> None:
     assert nodes[1].n_pages is None  # input untouched
 
 
-def test_distribute_rolls_up_stated_children_and_floors_overbooked_siblings() -> None:
+def test_distribute_rolls_up_stated_children_and_averages_overbooked_siblings() -> None:
+    # A and B already use up the 10 pages: C gets their average per leaf
+    # (25 pages over 3 leaves), and nothing stated is rewritten.
     nodes = parse_text("- A\n  - A1 (3 pages)\n  - A2 (2 pages)\n- B (20 pages)\n- C").nodes
     a, b, c = distribute(nodes, 10)
-    assert (a.n_pages, b.n_pages, c.n_pages) == (5.0, 20.0, 0.5)
+    assert (a.n_pages, b.n_pages, c.n_pages) == (5.0, 20.0, 8.3)
     assert [n.n_pages for n in walk(distribute(parse_text("- X\n  - Y\n- Z").nodes, None))] == [1.0, 1.0, 1.0]
 
 

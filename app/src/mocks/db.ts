@@ -53,6 +53,8 @@ class MockDatabase {
   outlineNodes = new Map<string, OutlineNode & { projectId: string }>();
   /** Soft-deleted outline rows (issue #185): `PUT /outline` revives one by id. */
   deletedOutlineNodes = new Map<string, OutlineNode & { projectId: string }>();
+  /** How often each outline proposal's draft was read (the mock plan run finishes on the 2nd). */
+  proposalReads = new Map<string, number>();
   /** Each project's outline version (the `ETag` of `GET/PUT /outline`, issue #185). */
   outlineVersions = new Map<string, number>();
 
@@ -85,6 +87,7 @@ class MockDatabase {
     this.outlineNodes.clear();
     this.deletedOutlineNodes.clear();
     this.outlineVersions.clear();
+    this.proposalReads.clear();
     this.comments.clear();
     this.runs.clear();
     this.runEvents.clear();

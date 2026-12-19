@@ -1386,6 +1386,112 @@ const outlineHandlers = [
     );
   }),
 
+  // Issue #185: outline proposals. A stand-in for the `plan` run: the first read shows the chapters
+  // still being planned, the second the finished proposal (two sections per chapter, or two new
+  // sections under the proposed node).
+  http.post('*/api/v1/projects/:projectId/outline/proposals', async ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const project = db.projects.get(projectId);
+    if (!project) return notFound('Project', new URL(request.url).pathname);
+    const body = (await request.json()) as { nodeId?: string; hint?: string };
+    const runId = db.nextId();
+    const run: Run = {
+      id: runId,
+      projectId,
+      kind: 'plan',
+      status: 'running',
+      options: {
+        outline: body.nodeId ? 'project' : 'generate',
+        outputFormat: 'markdown',
+        allowSubdivision: true,
+        enableWebRag: false,
+        auditBook: false,
+        auditBookMode: 'warn',
+        legacyTex: false,
+        rebuildKb: false,
+        failFastSchema: false,
+        resume: false,
+        exportTexOnly: false,
+        llmModel: project.llmModel,
+      },
+      baseRunId: null,
+      targetNodeId: body.nodeId ?? null,
+      exitCode: null,
+      error: null,
+      totalTokens: null,
+      totalCostUsd: null,
+      resumable: true,
+      retryable: false,
+      queuedAt: db.now(),
+      startedAt: db.now(),
+      finishedAt: null,
+      startedById: MOCK_USER.id,
+    } as Run;
+    db.runs.set(runId, run);
+    db.proposalReads.set(runId, 0);
+    return HttpResponse.json({ ...run, queuePosition: null }, { status: 202 });
+  }),
+
+  http.get('*/api/v1/projects/:projectId/outline/proposals/:runId', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const run = db.runs.get(params.runId as string);
+    if (!run || run.kind !== 'plan' || run.projectId !== projectId) {
+      return notFound('Proposal', new URL(request.url).pathname);
+    }
+    const reads = (db.proposalReads.get(run.id) ?? 0) + 1;
+    db.proposalReads.set(run.id, reads);
+    const done = run.status === 'cancelled' ? false : reads >= 2;
+    if (done && run.status === 'running')
+      db.runs.set(run.id, { ...run, status: 'succeeded', finishedAt: db.now() });
+    const existing = db.outlineFlatForProject(projectId);
+    const section = (title: string, index: number): OutlineDraftNode => ({
+      id: null,
+      title: `${title}: part ${index}`,
+      summary: '',
+      targetPages: 1,
+      state: 'added',
+      renamedFrom: null,
+      moved: false,
+      children: [],
+    });
+    let nodes: OutlineDraftNode[];
+    if (run.targetNodeId) {
+      nodes = existing
+        .filter((node) => node.parentId === null)
+        .map((node) => ({
+          id: node.id,
+          title: node.title,
+          summary: node.summary,
+          targetPages: node.targetPages,
+          state: 'matched',
+          renamedFrom: null,
+          moved: false,
+          children:
+            node.id === run.targetNodeId && done
+              ? [section(node.title, 1), section(node.title, 2)]
+              : [],
+        }));
+    } else {
+      nodes = ['Foundations', 'Methods', 'Applications'].map((title) => ({
+        id: null,
+        title,
+        summary: `About ${title}.`,
+        targetPages: 2,
+        state: 'added',
+        renamedFrom: null,
+        moved: false,
+        children: done ? [section(title, 1), section(title, 2)] : [],
+      }));
+    }
+    const status = db.runs.get(run.id)?.status ?? run.status;
+    return HttpResponse.json(
+      { status, error: null, nodes: status === 'cancelled' ? [] : nodes },
+      {
+        headers: { ETag: db.outlineEtag(projectId) },
+      },
+    );
+  }),
+
   // Issue #185: a proportional stand-in for `engine.outline.fit` (the top level sums to the budget).
   http.post('*/api/v1/projects/:projectId/outline/fit-budget', ({ params, request }) => {
     const projectId = params.projectId as string;

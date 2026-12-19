@@ -85,6 +85,16 @@ outline is re-parsed instead of applied) and is undoable with Ctrl+Z like any st
 Matched nodes keep their content and comments. Draft state lives in
 `stores/outline-draft-store.ts`; the pure diff helpers in `features/outline/draft.ts`.
 
+**Outline proposals (issue #185).** The composer's sparkles button asks the engine for an outline
+(`POST .../outline/proposals`, a `plan` run): chapters planned from the topic, whatever the composer
+holds (a draft or a syllabus to build on) and each source's own headings, then each chapter's
+sections from passages retrieved for it. A row's sparkles button (or **Propose sections** in its
+context menu) asks for that one node's sections. The proposal streams into the same draft view an
+import uses (`hooks/use-outline-proposal.ts` reads `GET .../outline/proposals/{runId}` every 1.5 s):
+chapters first, filling in with sections; the button becomes Stop while it runs, Discard cancels
+it, and Apply works as for an import. Proposals are `plan` runs, which `useProjectRuns` leaves out:
+they neither lock the outline nor show as the project's run.
+
 **Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
 `outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
 expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+↑/↓ move the row

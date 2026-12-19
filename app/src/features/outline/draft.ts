@@ -14,12 +14,15 @@ export interface DraftRow extends Omit<OutlineDraftNode, 'children'> {
 /** Rows the user flipped: `true` keeps a row, `false` leaves it out. */
 export type DraftChoices = Readonly<Record<string, boolean>>;
 
-export function keyDraft(nodes: readonly OutlineDraftNode[]): DraftRow[] {
-  return nodes.map((node) => ({
-    ...node,
-    key: node.id ?? crypto.randomUUID(),
-    children: keyDraft(node.children ?? []),
-  }));
+/**
+ * Rows with stable keys: an existing node's id, else its place and title, so a draft read again (a
+ * proposal filling in) keeps the user's choices and the rows' focus.
+ */
+export function keyDraft(nodes: readonly OutlineDraftNode[], parentKey = ''): DraftRow[] {
+  return nodes.map((node, index) => {
+    const key = node.id ?? `new:${parentKey}/${index}:${node.title}`;
+    return { ...node, key, children: keyDraft(node.children ?? [], key) };
+  });
 }
 
 /**

@@ -14,8 +14,7 @@ from engine.outline.model import DraftNode, leaf_count
 
 UNIT = 10  # tenths of a page
 MIN_PAGES = 0.1
-# A node without a stated budget never gets less than this per leaf below it,
-# even when the stated budgets of its siblings already use up the total.
+# A node without a stated budget never gets less than this per leaf below it.
 FLOOR_PER_LEAF = 0.5
 
 
@@ -62,8 +61,17 @@ def _fill(siblings: list[DraftNode], budget: float | None) -> None:
         if budget is None:
             shares = weights
         else:
-            stated = sum(node.n_pages or 0.0 for node in siblings if node.n_pages is not None)
-            shares = scale(weights, max(budget - stated, FLOOR_PER_LEAF * sum(weights)))
+            given = [node for node in siblings if node.n_pages is not None]
+            stated = sum(node.n_pages or 0.0 for node in given)
+            if budget - stated >= FLOOR_PER_LEAF * sum(weights) or not given:
+                shares = scale(weights, max(budget - stated, FLOOR_PER_LEAF * sum(weights)))
+            else:
+                # The stated siblings already use up the budget (a merge that
+                # kept removed sections): nothing is rewritten, the new nodes
+                # get the stated siblings' average per leaf, and the overrun
+                # stays visible for an explicit fit (as in `place_new_node`).
+                per_leaf = stated / sum(leaf_count(node) for node in given)
+                shares = [max(FLOOR_PER_LEAF * w, round(per_leaf * w, 1)) for w in weights]
         for node, share in zip(missing, shares):
             node.n_pages = share
     for node in siblings:
