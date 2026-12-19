@@ -329,6 +329,14 @@ def main(argv: list[str] | None = None) -> int:
         childs = [c for c in (book_json.get("childs") or []) if isinstance(c, dict)]
         if childs:
             add_children("book", childs)
+            if os.environ.get("FAKE_CLI_SUBDIVIDE") == "1":
+                # Like the engine's subdivision: the first leaf gets two sub-sections of its
+                # own, which the API imports into the outline (issue #237).
+                parents = {parent for parent, _ in edges}
+                leaf = next(key for key in nodes if key != "book" and key not in parents)
+                for i in (1, 2):
+                    nodes[f"{leaf}-{i}"] = {"title": f"{nodes[leaf]['title']} - part {i}", "summary": ""}
+                    edges.append([leaf, f"{leaf}-{i}"])
         else:
             chapters = book_json.get("chapters") or [
                 {"key": "ch1", "title": "Chapter One"},

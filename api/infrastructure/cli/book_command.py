@@ -146,6 +146,10 @@ INPUT_FILENAME = "book_input.txt"
 BOOK_STRUCTURE_FILENAME = "book_structure.json"
 # Issue #185: the author's draft a `plan` run builds on, next to the spec.
 PLAN_HINT_FILENAME = "plan_hint.txt"
+# Issue #237: sha256 of the spec rendered from the outline as a succeeded full run left it -
+# including the sub-sections the engine created, which `book_input.txt` (what the engine was
+# given) lacks. Regenerate compares the current outline against this.
+IMPORTED_SPEC_FILENAME = "imported_spec.sha256"
 OUT_DIRNAME = "out"
 KB_DIRNAME = "kb"
 
