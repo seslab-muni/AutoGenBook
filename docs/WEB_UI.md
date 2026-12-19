@@ -16,6 +16,47 @@ Playwright e2e/a11y suite).
 | `/p/$projectId` | `routes/p.$projectId.index.tsx` | The studio: outline pane (left), editor pane (center), the margin workspace (right: comments, review issues and the copilot's suggestions). Dialogs for sources, export, settings, and starting a run are mounted here, each gated by `useUiStore`'s `activeModal`. |
 | `/p/$projectId/runs/$runId` | `routes/p.$projectId.runs.$runId.tsx` → `features/runs` | Run detail: live status, event log, artifacts, cost summary. Header actions include Cancel (while active), Regenerate again (for a `regenerate_section` run), and Resume (issue #124 — only when `run.retryable`; the only place this action appears). |
 
+**Sources dialog and bibliographic records (issue #175).** The header's Sources
+action opens `features/sources/components/sources-dialog.tsx`: a rail (upload,
+then Type / Status / Record filters with counts) and a table of the project's
+sources. Each row carries two state icons, each with an accessible name and a
+tooltip, coloured with the theme's `*-text` tokens (`lib/source-status.ts`):
+
+- *Status* - the knowledge-base state: indexed (green check, chunk count in the
+  tooltip), processing (amber spinner, an upload-time job other than the record
+  lookup is queued or running), indexed on the next run (amber ring, `status:
+  ready`), not indexed (red).
+- *Reference* - the record's state in front of a one-line summary ("Lamport et
+  al. (1982)", the full record in the tooltip): verified (green, from a DOI/ISBN/
+  arXiv lookup), confirmed (green, entered or confirmed by a user), to confirm
+  (amber, a title-search or LLM suggestion), no record (amber), looking up
+  (spinner, a `bibliography` job is queued or running), lookup failed (red, the
+  job's error in the tooltip). The Record filter "Needs attention" keeps the
+  amber/red ones.
+
+Clicking the reference cell (or the row menu's "Bibliographic record") opens
+`source-record-dialog.tsx`, loaded lazily: one quick-fill box that recognises a
+pasted DOI, ISBN (checksum), arXiv id or BibTeX entry (`lib/identifier.ts`) and
+fills the form from `POST .../bibliography/lookup` (its 404/422/503 shown
+inline), and the CSL-JSON form (`lib/record-draft.ts`) - type, title, year,
+authors as person (family/given) or organisation (literal) rows, and the
+variables the type usually carries (journal/volume/issue/pages, publisher/place/
+ISBN, website/URL/accessed, ...; any other variable with a value shows too, and
+variables the form does not show are kept). Type and title are required, as in
+the API. A `suggested` record shows as the form with **Confirm** (`POST
+.../bibliography/confirm`) until it is edited, then **Save** (`PATCH bibRecord`,
+which makes it `manual`); the footer's re-lookup icon re-queues the
+`bibliography` job (hidden for `manual` records, which no job overwrites). The
+dialog follows the live source, so a lookup that finishes while it is open
+replaces an untouched form. While the Sources table is open and any source has
+a queued or running job, it refetches the list (`useSourceJobsPolling`, the
+table's own `refetchInterval`): every 2 s while jobs move, backing off to 30 s
+while none changes its status or `updatedAt`, and stopping after 5 minutes
+without a change or once none is active. The list's other readers (the editor,
+the outline's scope picker) never poll. A save the API rejects with a 422 about
+a text or name bound marks that field and moves focus to it; the form also
+checks those bounds itself (`MAX_CSL_TEXT_CHARS`, `MAX_CSL_NAMES`).
+
 **Account dialog (per-user LLM key).** The header's account menu has an
 “Account settings” item opening `features/account/components/account-dialog.tsx`:
 a status line (“No key set” / “Key set, ends in ••••1234, updated <date>”), a

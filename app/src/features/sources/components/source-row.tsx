@@ -2,10 +2,16 @@ import { Sparkles } from 'lucide-react';
 
 import type { OutlineNode, Source } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SourceActionsMenu } from '@/features/sources/components/source-actions-menu';
-import { SourceStatusDot } from '@/features/sources/components/source-status-dot';
+import {
+  IndexStatusIcon,
+  RecordStatusIcon,
+} from '@/features/sources/components/source-status-icons';
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
+import { referenceSummary, referenceText } from '@/features/sources/lib/csl';
 import { formatBytes, formatDate } from '@/features/sources/lib/source-format';
+import { recordLabel } from '@/features/sources/lib/source-status';
 
 /** Keeps the narrow "Used in" column to one line; the cell's `title` lists every node. */
 const MAX_USED_IN_CHIPS = 3;
@@ -17,7 +23,7 @@ interface SourceRowProps {
   usedIn: readonly OutlineNode[];
   selected: boolean;
   onSelectedChange: (selected: boolean) => void;
-  onEdit: () => void;
+  onEditRecord: () => void;
   onDetach: () => void;
 }
 
@@ -28,12 +34,10 @@ export function SourceRow({
   usedIn,
   selected,
   onSelectedChange,
-  onEdit,
+  onEditRecord,
   onDetach,
 }: SourceRowProps) {
-  const authorsLabel = source.authors
-    ? `${source.authors}${source.year ? ` (${source.year})` : ''}`
-    : '—';
+  const summary = referenceSummary(source);
 
   return (
     <tr
@@ -55,10 +59,23 @@ export function SourceRow({
           </span>
         </div>
       </td>
-      <td className="overflow-hidden py-1.5 pr-3 text-[11px] text-muted-foreground">
-        <span className="block truncate" title={authorsLabel}>
-          {authorsLabel}
-        </span>
+      <td className="overflow-hidden py-1.5 pr-3">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={onEditRecord}
+              className="flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-[11px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <RecordStatusIcon source={source} className="size-3.5" />
+              {summary ? <span className="truncate">{summary}</span> : null}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm">
+            <p className="font-semibold">{recordLabel(source)}</p>
+            {source.bibRecord ? <p>{referenceText(source.bibRecord)}</p> : null}
+          </TooltipContent>
+        </Tooltip>
       </td>
       <td className="py-1.5 pr-3 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground">
         {formatBytes(source.sizeBytes)}
@@ -67,7 +84,7 @@ export function SourceRow({
         {formatDate(source.uploadDate)}
       </td>
       <td className="py-1.5 pr-3">
-        <SourceStatusDot source={source} />
+        <IndexStatusIcon source={source} />
       </td>
       <td className="overflow-hidden py-1.5 pr-3">
         {usedIn.length > 0 ? (
@@ -100,7 +117,7 @@ export function SourceRow({
         </span>
       </td>
       <td className="py-1.5 pr-2 text-right">
-        <SourceActionsMenu source={source} onEdit={onEdit} onDetach={onDetach} />
+        <SourceActionsMenu source={source} onEditRecord={onEditRecord} onDetach={onDetach} />
       </td>
     </tr>
   );

@@ -5,6 +5,8 @@ import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type {
   AudienceLevel,
   AuthUser,
+  BibStatus,
+  CslItem,
   Comment,
   FileDto,
   MathLevel,
@@ -86,6 +88,8 @@ interface SeedFile {
   doi?: string;
   chunksCount: number;
   createdAt: string;
+  /** The source's bibliographic record (issue #175); a source without one is `missing`. */
+  bib?: { status: Exclude<BibStatus, 'missing'>; source: string; record: CslItem };
 }
 
 interface SeedOutlineNode {
@@ -245,7 +249,12 @@ function seedProject(seed: SeedProject): void {
       url: null,
       description: null,
       kbSourceId: fakeKbSourceId(`${file.id}-source`, file.filename),
-      bibStatus: 'missing',
+      bibStatus: file.bib?.status ?? 'missing',
+      bibSource: file.bib?.source ?? null,
+      bibRecord: file.bib
+        ? { ...file.bib.record, id: fakeKbSourceId(`${file.id}-source`, file.filename) }
+        : null,
+      bibResolvedAt: file.bib ? file.createdAt : null,
       jobs: [],
     };
     db.sources.set(source.id, source);
@@ -428,6 +437,25 @@ const CONSENSUS_QUANTUM: SeedProject = {
       authors: 'Leslie Lamport, Robert Shostak',
       year: '1982',
       createdAt: '2026-08-10T09:05:00Z',
+      bib: {
+        status: 'verified',
+        source: 'doi',
+        record: {
+          type: 'article-journal',
+          title: 'The Byzantine Generals Problem',
+          author: [
+            { family: 'Lamport', given: 'Leslie' },
+            { family: 'Shostak', given: 'Robert' },
+            { family: 'Pease', given: 'Marshall' },
+          ],
+          issued: { 'date-parts': [[1982, 7]] },
+          'container-title': 'ACM Transactions on Programming Languages and Systems',
+          volume: '4',
+          issue: '3',
+          page: '382-401',
+          DOI: '10.1145/357172.357176',
+        },
+      },
     },
     {
       id: 'file-quantum-consensus-report',
@@ -448,6 +476,16 @@ const CONSENSUS_QUANTUM: SeedProject = {
       authors: 'MIT CSAIL Group',
       year: '2025',
       createdAt: '2026-08-12T09:05:00Z',
+      bib: {
+        status: 'manual',
+        source: 'user',
+        record: {
+          type: 'speech',
+          title: 'Distributed Systems (6.824) lecture slides',
+          author: [{ literal: 'MIT CSAIL' }],
+          issued: { 'date-parts': [[2025]] },
+        },
+      },
     },
     {
       id: 'file-bft-surface-code-specs',
@@ -476,6 +514,24 @@ const CONSENSUS_QUANTUM: SeedProject = {
       authors: 'Miguel Castro, Barbara Liskov',
       year: '2002',
       createdAt: '2026-08-16T09:05:00Z',
+      bib: {
+        status: 'suggested',
+        source: 'crossref-search',
+        record: {
+          type: 'article-journal',
+          title: 'Practical Byzantine Fault Tolerance and Proactive Recovery',
+          author: [
+            { family: 'Castro', given: 'Miguel' },
+            { family: 'Liskov', given: 'Barbara' },
+          ],
+          issued: { 'date-parts': [[2002]] },
+          'container-title': 'ACM Transactions on Computer Systems',
+          volume: '20',
+          issue: '4',
+          page: '398-461',
+          DOI: '10.1145/571637.571640',
+        },
+      },
     },
   ],
   outline: [
@@ -712,6 +768,23 @@ const REINFORCEMENT_LEARNING: SeedProject = {
       authors: 'Richard S. Sutton, Andrew G. Barto',
       year: '2018',
       createdAt: '2026-07-19T09:05:00Z',
+      bib: {
+        status: 'verified',
+        source: 'isbn',
+        record: {
+          type: 'book',
+          title: 'Reinforcement Learning: An Introduction',
+          author: [
+            { family: 'Sutton', given: 'Richard S.' },
+            { family: 'Barto', given: 'Andrew G.' },
+          ],
+          issued: { 'date-parts': [[2018]] },
+          edition: '2',
+          publisher: 'MIT Press',
+          'publisher-place': 'Cambridge, MA',
+          ISBN: '9780262039246',
+        },
+      },
     },
     {
       id: 'file-marl-coordination',

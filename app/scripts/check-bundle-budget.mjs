@@ -10,7 +10,9 @@
 // the measured size rounded up to the next 16 kB: React 19.3's react-dom adds 16 kB, lucide-react
 // 3.5 kB; the eager budget was 300 kB on the entry chunk alone, which Vite 8.2 split into 13 eager
 // chunks (312.5 kB together) and Vite 8.4 emits as one. The outline composer, its draft view and
-// the language menu (issue #185) took the total to 1186.8 kB in CI: 1200 kB. Both are overridable
+// the language menu (issue #185) took the total to 1186.8 kB in CI: 1200 kB. The sources' record
+// state icons and the lazily loaded bibliographic record editor (issue #175) took it to 1200.6 kB:
+// 1216 kB. Both are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
@@ -29,7 +31,7 @@ import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
 const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 336) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1200) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1216) * 1024;
 
 function sumLeafGzip(node, nodeParts) {
   if (node.uid !== undefined) {
