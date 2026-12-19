@@ -56,6 +56,12 @@ describe('figures in the Write view (issue #187)', () => {
     ).toEqual(['citation', 'figref', 'figref', 'citation']);
   });
 
+  it('keeps citations on either side of a reference apart', () => {
+    expect(
+      atoms('A [kb_s_page_1_1] [fig:a] [kb_s_page_2_1] b.\n').map((atom) => atom.kind),
+    ).toEqual(['citation', 'figref', 'citation']);
+  });
+
   it('keeps an image with text around it, and an ordinary picture, as before', () => {
     expect(atoms('Look ![x](fig:a) here.\n\n![y](pic.png)\n').map((atom) => atom.kind)).toEqual([
       'image',
@@ -123,6 +129,17 @@ describe('figures in the Write view (issue #187)', () => {
     type(h.view, '.');
     expect(lastChange(h.props)).toBe('See. [fig:k] here.\n');
     expect(label()).toBe('^k');
+  });
+
+  it('leaves the flag of a reference in a list item as parsed', () => {
+    const h = open('Intro.\n\n- x [fig:a]\n- [fig:b] item\n');
+    select(h.view, posOf(h.view, 'Intro', 5));
+    type(h.view, '!');
+    const labels: string[] = [];
+    h.view.state.doc.descendants((node) => {
+      if (node.attrs['kind'] === 'figref') labels.push(node.attrs['label'] as string);
+    });
+    expect(labels).toEqual(['a', 'b']);
   });
 
   it('places a new figure after a selected one', () => {

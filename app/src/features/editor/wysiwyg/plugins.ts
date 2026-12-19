@@ -356,8 +356,11 @@ function figureReferenceCase(): Plugin {
       state.doc.descendants((node, pos) => {
         if (node.type.name !== 'atom_inline' || node.attrs['kind'] !== 'figref') return;
         const $pos = state.doc.resolve(pos);
+        // Only a top-level paragraph's text is the source's own text from its start; in a list
+        // item, a quote or a heading the source has markup before it, so the parsed flag stands.
+        if ($pos.depth !== 1 || $pos.parent.type.name !== 'paragraph') return;
         const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', (leaf) =>
-          String(leaf.attrs['source'] ?? ''),
+          leaf.type.name === 'hard_break' ? '\n' : String(leaf.attrs['source'] ?? ''),
         );
         const { key } = parseFigrefLabel(node.attrs['label'] as string);
         const label = figrefLabel(key, startsSentence(before));

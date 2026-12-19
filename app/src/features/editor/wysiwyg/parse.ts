@@ -293,12 +293,15 @@ class InlineBuilder {
       // Adjacent markers (`[a] [b]`) are one atom, as they are one citation cluster for the engine;
       // figure references (`[fig:key]`) are atoms of their own.
       const references = findFigureReferences(line);
-      // Citations are found with the references blanked out, as the engine renders figures first:
+      // Citations are found with the references blanked out (not with spaces, which would join the
+      // citations on either side into one cluster), as the engine renders figures first:
       // `[kb_x][fig:a]` is a citation and a reference, not one unknown bracket run.
       let cited = line;
       for (const ref of references) {
         cited =
-          cited.slice(0, ref.index) + ' '.repeat(ref.length) + cited.slice(ref.index + ref.length);
+          cited.slice(0, ref.index) +
+          '\u0001'.repeat(ref.length) +
+          cited.slice(ref.index + ref.length);
       }
       const found = [
         ...mergeAdjacent(cited, findCitations(cited), escaped).map((cite) => ({
