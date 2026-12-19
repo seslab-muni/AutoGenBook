@@ -2128,19 +2128,25 @@ class GenerationService:
                 comment_repository=self._comments,
                 run_id=run.id,
             )
-            if run.options.outline == "project":
-                # Issue #237: what regenerate compares the outline against from now on.
-                imported = _spec_sha256(project, build_tree(await self._outline.list(project.id)))
-                await run_in_threadpool(
-                    (Path(run.work_dir) / book_command.IMPORTED_SPEC_FILENAME).write_text,
-                    imported + "\n",
-                    "utf-8",
-                )
             project.last_run_id = run.id
             project.updated_at = datetime.now(timezone.utc)
             await self._projects.update(project, fields=("last_run_id",))
         except Exception:  # noqa: BLE001 - graph sync-back is best-effort
             logger.exception("run %s: failed to import structure_graph.json", run.id)
+            return
+        if run.options.outline != "project":
+            return
+        # Issue #237: what regenerate compares the outline against from now on (without it,
+        # the spec the engine was given - so a regenerate after subdivision gets a 409).
+        try:
+            imported = _spec_sha256(project, build_tree(await self._outline.list(project.id)))
+            await run_in_threadpool(
+                (Path(run.work_dir) / book_command.IMPORTED_SPEC_FILENAME).write_text,
+                imported + "\n",
+                "utf-8",
+            )
+        except Exception:  # noqa: BLE001 - regenerate then falls back to the input hash
+            logger.exception("run %s: failed to record the imported outline", run.id)
 
     async def _import_target_node(self, run: Run, project: Project) -> None:
         if run.target_node_id is None:

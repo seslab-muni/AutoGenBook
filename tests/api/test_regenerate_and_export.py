@@ -424,9 +424,54 @@ async def test_regenerate_after_a_run_that_subdivided(
     assert response.status_code == 202, response.text
     await _drive_generation(response.json()["id"], session_factory, file_storage, settings)
 
+    # A summary edit changes what the engine would be given: refused as before.
+    response = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{parts[1]['id']}", json={"summary": "Changed."}
+    )
+    assert response.status_code == 200, response.text
+    response = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{parts[1]['id']}/regenerate", json={}
+    )
+    assert response.status_code == 409
+    response = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/outline/{parts[1]['id']}", json={"summary": ""}
+    )
+    assert response.status_code == 200, response.text
+
     await _create_node(authed_client, project_id, "Chapter C (added later)")
     response = await authed_client.post(
         f"/api/v1/projects/{project_id}/outline/{parts[1]['id']}/regenerate", json={}
+    )
+    assert response.status_code == 409
+
+
+async def test_regenerate_without_a_recorded_import_falls_back_to_the_input_hash(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """A work directory from before #237 has no `imported_spec.sha256`: the check uses the
+    spec the engine was given, so the imported sub-sections still count as drift."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    monkeypatch.setenv("FAKE_CLI_SUBDIVIDE", "1")
+    monkeypatch.setattr(book_command, "ENV_ALLOWLIST", book_command.ENV_ALLOWLIST + ("FAKE_CLI_SUBDIVIDE",))
+
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node_a = await _create_node(authed_client, project_id, "Chapter A")
+    await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    work_dirs = list(Path(tmp_path).rglob(book_command.IMPORTED_SPEC_FILENAME))
+    assert len(work_dirs) == 1, work_dirs
+    work_dirs[0].unlink()
+
+    nodes = (await authed_client.get(f"/api/v1/projects/{project_id}/outline")).json()["items"]
+    part = next(n for n in nodes if n["parentId"] == node_a["id"])
+    response = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{part['id']}/regenerate", json={}
     )
     assert response.status_code == 409
 
