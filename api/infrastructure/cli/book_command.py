@@ -61,6 +61,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     # per-replica parallelism/reasoning-effort settings were silently ignored.
     "AUTOGENBOOK_CONCURRENCY",
     "AUTOGENBOOK_LLM_REASONING_EFFORT",
+    # How long a request keeps retrying a throttled/unavailable endpoint (engine/llm/retry.py).
+    "AUTOGENBOOK_LLM_RETRY_BUDGET_S",
     # Engine (engine/) setting: sub-headings inside section bodies, off by default.
     "AUTOGENBOOK_BODY_HEADINGS",
     # Engine (engine/) retrieval settings. A dedicated embedding/rerank key (valid only for
@@ -83,6 +85,9 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "OPENROUTER_HTTP_REFERER",
     "OPENROUTER_X_TITLE",
     "OPENROUTER_MAX_RETRIES",
+    # Per-request LLM timeout. Missing here before #181, so the ConfigMap's 900 s never reached
+    # the engine subprocess, which used its 300 s default.
+    "OPENROUTER_REQUEST_TIMEOUT_S",
     "OPENROUTER_PRICING_DISABLE",
     "OPENROUTER_PRICING_FUZZY",
     "OPENROUTER_PRICING_TIMEOUT",

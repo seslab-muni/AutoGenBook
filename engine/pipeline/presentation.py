@@ -37,6 +37,7 @@ from engine.media.audio import join_mp3, join_wav, srt
 from engine.media.tts import Clip, TTSProvider, make_provider
 from engine.pipeline.assembly import AssemblyOutcome, load_citation_index
 from engine.pipeline.book import BookRun, _short
+from engine.pipeline.passes import LeafText
 from engine.pipeline.plan import PRIORITY, GenerationPlan, LeafStatus, TaskSpec
 from engine.pipeline.state import WorkStore, fingerprint
 from engine.pipeline.text import clean_body, outline_text
@@ -273,7 +274,7 @@ class PresentationRun(BookRun):
             self.sink.emit("generate", f"Slide '{title}': {dropped} line(s) over the {MAX_TEXT_LINES}-line limit dropped", level="warning", node_key=key)
         if not body.strip():
             raise EngineError(f"the slide writer returned an empty slide for {key}")
-        await self._finish_leaf(key, body, draft.summary, [])
+        await self._finish_leaf(key, LeafText(body, summary=draft.summary))
 
     # ------------------------------------------------------------ narration
     def _frame_text(self, key: str) -> str | None:

@@ -105,12 +105,15 @@ class RemoteReranker:
             raise RerankUnavailable(f"rerank endpoint at {self.base_url} unusable: {last_error}")
         raise RerankFailed(f"rerank request failed: {last_error}")
 
+    # Reranking is optional per query (the fused order is the fallback), so a
+    # throttled rerank endpoint gets the plain retry count, not the time budget
+    # that keeps a section's own requests waiting.
     async def _rerank(self, query: str, docs: Sequence[str]) -> list[float]:
         data = await self.llm.post_json(
             f"{self.base_url}/rerank",
             {"model": self.model, "query": query, "documents": list(docs), "top_n": len(docs)},
             label="rerank", kind="rerank", model=self.model, api_key=self.api_key,
-            limited=self.limited,
+            limited=self.limited, retry_budget_s=0.0,
         )
         scores = [0.0] * len(docs)
         for result in data["results"]:
@@ -122,7 +125,7 @@ class RemoteReranker:
             f"{self.base_url}/score",
             {"model": self.model, "text_1": query, "text_2": list(docs)},
             label="rerank.score", kind="score", model=self.model, api_key=self.api_key,
-            limited=self.limited,
+            limited=self.limited, retry_budget_s=0.0,
         )
         scores = [0.0] * len(docs)
         for result in data["data"]:

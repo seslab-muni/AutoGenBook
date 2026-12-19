@@ -322,7 +322,7 @@ class _SpyLimiter:
 
         return cm()
 
-    def on_throttle(self) -> None:
+    def on_throttle(self, gateway_limit: int | None = None) -> None:
         self.throttles += 1
 
     def on_success(self) -> None:
@@ -441,3 +441,192 @@ async def test_parallel_embed_cancellation_cancels_every_batch(tmp_path: Path) -
     assert sorted(cancelled) == sorted(started) == ["0", "1", "2"]
     assert [t for t in asyncio.all_tasks() if t is not asyncio.current_task()] == []
     await client.aclose()
+
+
+# ------------------------------------------------- retry budget and ceiling (#181)
+EINFRA_429 = (
+    "litellm.RateLimitError: Limit type: max_parallel_requests. Current limit: 4, Remaining: 0. "
+    "Limit resets at: 2026-10-07 16:02:48 UTC"
+)
+
+
+def _timed(client: LLMClient, monkeypatch) -> list[float]:
+    """Sleeps advance the client's budget clock instead of waiting."""
+    now = [0.0]
+    sleeps: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        now[0] += delay
+        await real_sleep(0)
+
+    monkeypatch.setattr("engine.llm.client.asyncio.sleep", fake_sleep)
+    client._clock = lambda: now[0]
+    return sleeps
+
+
+@pytest.mark.parametrize("status", [429, 502, 503])
+async def test_unavailable_endpoint_is_retried_for_the_budget_not_the_count(tmp_path: Path, monkeypatch, status: int) -> None:
+    fake = FakeLLM(faults=[Fault(status=status, times=8)])
+    client = _client(fake, tmp_path, max_retries=1, retry_budget_s=600.0)
+    sleeps = _timed(client, monkeypatch)
+    result = await client.complete_text(MESSAGES, label="x")
+    assert result.text and len(fake.calls) == 9
+    assert all(0 < s <= 60 for s in sleeps)
+    await client.aclose()
+
+
+async def test_retry_budget_bounds_a_throttle_storm(tmp_path: Path, monkeypatch) -> None:
+    fake = FakeLLM(faults=[Fault(status=429, times=None)])
+    client = _client(fake, tmp_path, max_retries=1, retry_budget_s=120.0)
+    sleeps = _timed(client, monkeypatch)
+    with pytest.raises(openai.RateLimitError):
+        await client.complete_text(MESSAGES, label="x")
+    assert sum(sleeps) <= 120.0  # no wait that would end past the budget is started
+    assert len(fake.calls) == len(sleeps) + 1 >= 4
+    await client.aclose()
+
+
+async def test_timeouts_keep_the_retry_count(tmp_path: Path, monkeypatch) -> None:
+    fake = FakeLLM(faults=[Fault(status=0, timeout=True, times=None)])
+    client = _client(fake, tmp_path, max_retries=2, retry_budget_s=600.0)
+    _timed(client, monkeypatch)
+    with pytest.raises(openai.APITimeoutError):
+        await client.complete_text(MESSAGES, label="x")
+    assert len(fake.calls) == 3
+    await client.aclose()
+
+
+async def test_gateway_limit_in_the_body_caps_the_ceiling(tmp_path: Path, monkeypatch) -> None:
+    fake = FakeLLM(faults=[Fault(status=429, times=1, message=EINFRA_429)])
+    client = _client(fake, tmp_path)
+    sleeps = _timed(client, monkeypatch)
+    await client.complete_text(MESSAGES, label="x")
+    assert client.limiter.gateway_cap == 3 and client.limiter.ceiling == 3 and client.limiter.limit <= 3
+    assert len(sleeps) == 1  # the reset time lies in the past: plain backoff, not an immediate retry
+    assert any("ceiling 4 -> 3" in e["message"] for e in client.sink.events)
+    await client.aclose()
+
+
+def test_litellm_body_hints() -> None:
+    import datetime
+
+    from engine.llm.retry import gateway_parallel_limit, is_unavailable
+
+    class E(Exception):
+        status_code = 429
+
+    exc = E(f"Error code: 429 - {{'error': {{'message': '{EINFRA_429}'}}}}")
+    reset = datetime.datetime(2026, 10, 7, 16, 2, 48, tzinfo=datetime.timezone.utc).timestamp()
+    assert retry_after_seconds(exc, now=reset - 30) == pytest.approx(30)
+    assert retry_after_seconds(exc, now=reset - 9999) == 120  # capped
+    assert retry_after_seconds(exc, now=reset + 5) is None  # already passed: no hint
+    assert gateway_parallel_limit(exc) == 4
+    assert gateway_parallel_limit(E("Limit type: rpm. Current limit: 60")) is None  # not a parallel limit
+    assert is_unavailable(exc)
+
+
+def _limiter(max_limit: int = 4, **kw):
+    now = [0.0]
+    changes: list[tuple[int, int, str]] = []
+    params = {"cooldown_s": 10, "recover_after": 1, "probe_window_s": 60, "probe_after_s": 600, "probe_max_s": 3600}
+    params.update(kw)
+    limiter = AdaptiveLimiter(max_limit, clock=lambda: now[0], on_change=lambda o, n, r: changes.append((o, n, r)), **params)
+    return limiter, now, changes
+
+
+def _climb(limiter: AdaptiveLimiter, now: list[float], until: float) -> None:
+    """Successes every 5 s from now until `until`."""
+    while now[0] < until:
+        now[0] += 5
+        limiter.on_success()
+
+
+def test_limiter_learns_a_ceiling_it_was_throttled_at_right_after_climbing() -> None:
+    limiter, now, _ = _limiter()
+    limiter.on_throttle()  # at 4, the first time: halve only
+    assert (limiter.limit, limiter.ceiling) == (2, 4)
+    _climb(limiter, now, 30)
+    assert limiter.limit == 4
+    limiter.on_throttle()  # within the probe window of reaching 4
+    assert (limiter.limit, limiter.ceiling) == (2, 3)
+    _climb(limiter, now, 400)
+    assert limiter.limit == 3  # recovers up to the ceiling, not beyond: no oscillation
+
+
+def test_limiter_ceiling_after_a_second_throttle_at_the_same_level() -> None:
+    limiter, now, _ = _limiter(8)
+    limiter.on_throttle()
+    _climb(limiter, now, 200)  # back at 8, long ago
+    assert limiter.limit == 8
+    now[0] += 120
+    limiter.on_throttle()  # second time at 8, not right after climbing
+    assert limiter.ceiling == 7
+
+
+def test_limiter_probes_a_learned_ceiling_after_a_quiet_period_and_backs_off() -> None:
+    limiter, now, changes = _limiter()
+    limiter.on_throttle()
+    _climb(limiter, now, 30)
+    limiter.on_throttle()
+    assert limiter.ceiling == 3
+    _climb(limiter, now, now[0] + 650)  # 600 s without a throttle: probe 4
+    assert limiter.ceiling == 4 and limiter.limit == 4 and (3, 4, "probe") in changes
+    limiter.on_throttle()  # the probe fails right away
+    assert limiter.ceiling == 3
+    _climb(limiter, now, now[0] + 650)
+    assert limiter.ceiling == 3  # the next probe waits twice as long
+    _climb(limiter, now, now[0] + 600)
+    assert limiter.ceiling == 4
+
+
+def test_limiter_never_probes_past_the_gateway_cap() -> None:
+    limiter, now, _ = _limiter()
+    limiter.on_throttle(gateway_limit=4)
+    assert limiter.ceiling == 3 and limiter.limit == 2
+    _climb(limiter, now, 10_000)
+    assert limiter.limit == 3 and limiter.ceiling == 3
+
+
+def test_limiter_recovers_fully_after_a_one_off_burst() -> None:
+    limiter, now, _ = _limiter()
+    limiter.on_throttle()
+    limiter.on_throttle()  # same burst
+    assert limiter.limit == 2
+    _climb(limiter, now, 100)
+    assert limiter.limit == 4 and limiter.ceiling == 4
+
+
+def test_limiter_ignores_a_straggler_answered_after_the_cut() -> None:
+    """A 429 for a request sent before the cut arrives at the halved level:
+    it halves again but never lowers the ceiling; only the level that was
+    throttled twice is given up, one step."""
+    limiter, now, _ = _limiter()
+    for _burst in range(3):
+        limiter.on_throttle()
+        now[0] += 2
+        limiter.on_throttle()  # the straggler, > 1 s later, at the halved level
+        _climb(limiter, now, now[0] + 100)
+    assert limiter.ceiling == 3 and limiter.limit == 3
+
+
+def test_gateway_cap_within_the_burst_window_clamps_the_limit() -> None:
+    limiter, now, _ = _limiter(8)
+    limiter.on_throttle()  # 503: 8 -> 4
+    now[0] += 0.5
+    limiter.on_throttle(gateway_limit=2)  # same burst, but it names the gateway's limit
+    assert limiter.ceiling == 1 and limiter.limit == 1
+
+
+def test_a_probe_that_holds_resets_the_probe_interval() -> None:
+    limiter, now, _ = _limiter()
+    limiter.on_throttle()
+    _climb(limiter, now, 30)
+    limiter.on_throttle()  # ceiling 3
+    _climb(limiter, now, now[0] + 650)  # probe 4
+    limiter.on_throttle()  # failed probe: next one after 1200 s
+    _climb(limiter, now, now[0] + 1250)
+    assert limiter.ceiling == 4  # the second probe
+    _climb(limiter, now, now[0] + 120)  # it holds
+    assert limiter._probe_after_s == 600

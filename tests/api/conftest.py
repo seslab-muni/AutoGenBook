@@ -170,6 +170,7 @@ async def revision_runner(
             "OPENROUTER_API_KEY": "sk-deployment-test-key",
             "OPENROUTER_PRICING_DISABLE": "1",
             "OPENROUTER_MAX_RETRIES": "0",
+            "AUTOGENBOOK_LLM_RETRY_BUDGET_S": "0",
         },
         hostname="testhost",
         poll_interval_s=0.05,

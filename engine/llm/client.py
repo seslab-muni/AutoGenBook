@@ -6,9 +6,13 @@
   format-related message later) is downgraded and the request re-sent; the
   chosen level is cached so later calls pay nothing. A reply that does not
   validate gets exactly one repair call.
-- Retries on transient errors only (timeouts, connection errors, 408/409/425/
-  429/5xx) with jittered exponential backoff that honours `Retry-After`.
-- Adaptive concurrency (`AdaptiveLimiter`): 429/503 halve the in-flight limit.
+- Retries on transient errors only, with jittered exponential backoff that
+  honours `Retry-After` (or the reset time of a LiteLLM-style 429 body): every
+  transient error (timeouts, connection errors, 408/409/425/429/5xx) a
+  bounded number of times, a throttled or unavailable endpoint (429/502/503)
+  beyond that for a wall-clock budget (`engine/llm/retry.py`).
+- Adaptive concurrency (`AdaptiveLimiter`): 429/503 halve the in-flight limit,
+  and a level the endpoint keeps refusing becomes the ceiling.
 - Streaming (`complete_text(stream=True, on_delta=...)`).
 - Every HTTP request, successful or not, is one ledger line.
 
@@ -35,7 +39,15 @@ from engine.errors import EngineError, SchemaError
 from engine.events import EventSink
 from engine.llm.limiter import AdaptiveLimiter
 from engine.llm.pricing import Pricing
-from engine.llm.retry import THROTTLE_STATUS, backoff_seconds, is_transient, retry_after_seconds, status_of
+from engine.llm.retry import (
+    THROTTLE_STATUS,
+    backoff_seconds,
+    gateway_parallel_limit,
+    is_transient,
+    is_unavailable,
+    retry_after_seconds,
+    status_of,
+)
 from engine.llm.structured import Level, extract_json, json_schema_for, looks_unrelated_to_format, names_response_format, schema_instructions
 from engine.llm.usage import UsageEntry, UsageLedger
 
@@ -89,6 +101,7 @@ class LLMClient:
         timeout = httpx.Timeout(settings.timeout_s, connect=min(30.0, settings.timeout_s))
         self.http = httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=True)
         self.limiter = AdaptiveLimiter(concurrency, on_change=self._on_limit_change)
+        self._clock: Callable[[], float] = time.monotonic  # the retry budget's clock (tests replace it)
         self.pricing = Pricing(
             base_url=settings.base_url,
             enabled=settings.is_openrouter and not settings.pricing_disabled,
@@ -124,6 +137,10 @@ class LLMClient:
     def _on_limit_change(self, old: int, new: int, reason: str) -> None:
         if reason == "throttled":
             self.sink.emit("info", f"LLM endpoint is throttling (429/503): concurrency {old} -> {new}", level="warning")
+        elif reason == "ceiling":
+            self.sink.emit("info", f"LLM endpoint does not sustain {old} parallel requests: concurrency ceiling {old} -> {new}", level="warning")
+        elif reason == "probe":
+            self.sink.emit("info", f"LLM concurrency ceiling raised for a probe: {old} -> {new}")
         else:
             self.sink.emit("info", f"LLM concurrency recovered: {old} -> {new}")
 
@@ -167,11 +184,20 @@ class LLMClient:
         response_format: str | None = None,
         usage_of: Callable[[T], tuple[int, int, int, Any]] = lambda _r: (0, 0, 0, None),
         limited: bool = True,
+        retry_budget_s: float | None = None,
     ) -> T:
         """One logical request with transient retries and a ledger entry per
         attempt. `limited=False` (media such as TTS) bypasses the adaptive
-        LLM limiter: those requests do not compete for chat concurrency."""
+        LLM limiter: those requests do not compete for chat concurrency.
+
+        A transient error is retried `settings.max_retries` times; a
+        throttled/unavailable endpoint beyond that for as long as
+        `retry_budget_s` (default `settings.retry_budget_s`) since its first
+        such reply - a wait that would end past the budget is not started."""
+        budget = self.settings.retry_budget_s if retry_budget_s is None else retry_budget_s
         attempt = 0
+        failures = 0
+        unavailable_since: float | None = None
         while True:
             attempt += 1
             started = time.perf_counter()
@@ -194,16 +220,32 @@ class LLMClient:
                     )
                 )
                 if status in THROTTLE_STATUS and limited:
-                    self.limiter.on_throttle()
-                if is_transient(exc) and attempt <= self.settings.max_retries:
-                    delay = backoff_seconds(attempt - 1, retry_after=retry_after_seconds(exc))
-                    self.sink.emit(
-                        "info", f"{label}: transient error ({status or type(exc).__name__}); retry {attempt}/{self.settings.max_retries} in {delay:.1f}s",
-                        level="debug", node_key=node_key,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                raise
+                    self.limiter.on_throttle(gateway_parallel_limit(exc))
+                if not is_transient(exc):
+                    raise
+                failures += 1
+                # The server's hint is a lower bound: a gateway that keeps answering
+                # `Retry-After: 0` for the whole budget is not hammered.
+                delay = backoff_seconds(failures - 1)
+                hint = retry_after_seconds(exc)
+                if hint is not None:
+                    delay = max(delay, backoff_seconds(0, retry_after=hint))
+                what = status or type(exc).__name__
+                unavailable = is_unavailable(exc)
+                if unavailable and unavailable_since is None:
+                    unavailable_since = self._clock()
+                if failures <= self.settings.max_retries:
+                    note = f"transient error ({what}); retry {failures}/{self.settings.max_retries} in {delay:.1f}s"
+                elif unavailable and unavailable_since is not None:
+                    left = budget - (self._clock() - unavailable_since)
+                    if delay > left:
+                        raise
+                    note = f"endpoint unavailable ({what}); retry in {delay:.1f}s, {left:.0f}s of the retry budget left"
+                else:
+                    raise
+                self.sink.emit("info", f"{label}: {note}", level="debug", node_key=node_key)
+                await asyncio.sleep(delay)
+                continue
             prompt, completion, total, provider_cost = usage_of(result)
             if kind == "tts":  # priced per character/second, not per token: provider-reported or unknown
                 cost, source = (float(provider_cost), "provider") if provider_cost is not None else (None, None)
@@ -524,7 +566,7 @@ class LLMClient:
 
     async def post_json(
         self, url: str, payload: dict[str, Any], *, label: str, kind: str, model: str, api_key: str | None = None,
-        limited: bool = True,
+        limited: bool = True, retry_budget_s: float | None = None,
     ) -> Any:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
@@ -537,7 +579,8 @@ class LLMClient:
             usage = (data or {}).get("usage") if isinstance(data, dict) else None
             return _usage_numbers(usage) if isinstance(usage, dict) else (0, 0, 0, None)
 
-        return await self._call(fn, label=label, kind=kind, model=model, usage_of=usage_of, limited=limited)
+        return await self._call(fn, label=label, kind=kind, model=model, usage_of=usage_of, limited=limited,
+                                retry_budget_s=retry_budget_s)
 
     async def post_bytes(
         self, url: str, payload: dict[str, Any], *, label: str, kind: str, model: str, api_key: str | None = None,
