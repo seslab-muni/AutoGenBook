@@ -138,8 +138,9 @@ Artifact upload walks `out/` (skipping `.kb_cache/` and `*.bak`) and classifies 
 `*.pdf`. The final book is found **by extension**, so its file name is free. The `**Author:**` line
 of the final `.md` is rewritten by the API.
 
-`llm_usage.jsonl`, `context_memory.json`, `agent_logs/` and `audit_report.json` are uploaded but
-never parsed. Their formats are ours to change.
+`llm_usage.jsonl`, `context_memory.json`, `agent_logs/`, `audit_report.json` and
+`section_polish/<key>.json` (the copy-edit log, section 4.6) are uploaded but never parsed. Their
+formats are ours to change.
 
 ### 3.5 Run kinds and resume semantics
 
@@ -365,6 +366,35 @@ Decided design, all behind a `Retriever` protocol:
   masked (`engine.polish.protect`) and come back byte for byte; the rules are idempotent.
   Non-breaking spaces after one-letter words are set at typesetting time by `luavlna` in the
   LaTeX templates, so the Markdown carries no invisible characters.
+- **Copy-edit pass (`polish`, issue #200).** `polish` is the last per-section stage (`STAGES`,
+  after `length`; book and paper - slides are not copy-edited), so it runs through the late-pass
+  seam (`engine/pipeline/passes.py`): a failure keeps the text and is reported in
+  `stats.passes_skipped`, and a resumed run polishes a section whose `length` stage finished. Like
+  every later stage it outranks new drafts, so a started section is finished and written before
+  the next one starts; it is a no-op with `--no-polish` / `AUTOGENBOOK_POLISH=0`. It sends the section's paragraphs, with every
+  protected span masked as `⟦n⟧`, in chunks of about 350 words to the copy-editor model(s)
+  (`AUTOGENBOOK_POLISH_MODEL`, default the mini model). The model returns minimal edits
+  (`{p, find, replace, type}`, schema `CopyEdits`); `engine/polish/edits.py` accepts an edit only
+  if it names one unique place in its paragraph, keeps the masked tokens whole, Markdown markup
+  (list markers, escapes and strike-through included), line breaks, numbers with their sign,
+  separators and unit, number words and negations (English and Czech words, contractions,
+  negative prefixes), is at most 20 words and, when long, similar to what
+  it replaces; the accepted edits of a section may change at most 10% of it (or 200 characters),
+  and every protected span must come back byte for byte. With several models the union of their
+  accepted edits applies (an overlapping edit of a later model is rejected). Applied and rejected
+  edits with reasons are logged per pass in `section_polish/<key>.json` (`{"passes": [{"stage":
+  "section" | "consistency", "models", "applied": [{start, end, removed, added, kind,
+  paragraph}], "rejected": [...], "failed_chunks": [...]}]}`), and `run_meta.json:stats.polish`
+  sums them. A consistency patch is polished again. English text names its spelling variant in
+  every prompt, the writer's included: `British English` unless the spec's or `--language`'s tag
+  is `en-US`. The editor's on-demand proofread is `engine.proofread` (in-process, like
+  `engine.revise`): typography hunks plus copy-edit hunks over the section or a range, one hunk
+  per correction with its `kind`; a range that cuts a formula or code span is widened to the whole
+  span for masking; its English variant (like `engine.revise`'s) is the tag's or, without a
+  region in the tag, the text's own. `scripts/bench_polish.py` measures a configuration on `input/bench/polish/` (62
+  hand-annotated errors in 6 Czech sections): good and harmful edit rates (judge model), gold
+  recall, tokens and time. Recall of the default in-run editor is about 30%: the pass reduces
+  errors, it does not remove them all.
 
 ### 4.7 Events
 
@@ -589,7 +619,7 @@ no phase changes `api/` or `app/`.
    already exercises graph reading, citation resolution and pandoc.
 3. **Retrieval**: structure-aware extraction and chunking, lemmatised BM25 plus e-INFRA embeddings
    with reranking, scopes, `kb_sources.json`; must beat the old KB on the retrieval eval.
-4. **Book pipeline**: outline, subdivide, glossary, draft, review/revise, length, consistency,
+4. **Book pipeline**: outline, subdivide, glossary, draft, review/revise, length, polish, consistency,
    scheduler, resume rules. Contract tests go green. First benchmark run.
 5. **Parity and switch**: fix gaps found by the benchmark; concurrency sweep on e-INFRA; run the
    API's e2e suite against the new engine via `CLI_ENTRYPOINT=run_engine.py`; deploy to the

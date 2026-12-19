@@ -279,9 +279,12 @@ class LLMClient:
         on_delta: Callable[[str], None] | None = None,
         base_url: str | None = None,
         api_key: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> ChatResult:
         """`base_url`/`api_key` send the request to another endpoint than the
-        chat one (a dedicated vision endpoint); None means the chat endpoint."""
+        chat one (a dedicated vision endpoint); None means the chat endpoint.
+        `reasoning_effort` overrides the settings' value for this call (None:
+        the settings' value)."""
         model = model or self.settings.resolve(role)
         client = self.openai_for(base_url, api_key)
         rf_label = (response_format or {}).get("type") if response_format else None
@@ -299,8 +302,9 @@ class LLMClient:
             extra_body: dict[str, Any] = {}
             if self.settings.is_openrouter:
                 extra_body["usage"] = {"include": True}
-            if self.settings.reasoning_effort and model not in self._no_reasoning_effort:
-                extra_body["reasoning_effort"] = self.settings.reasoning_effort
+            effort = reasoning_effort or self.settings.reasoning_effort
+            if effort and model not in self._no_reasoning_effort:
+                extra_body["reasoning_effort"] = effort
             if extra_body:
                 kwargs["extra_body"] = extra_body
             try:
@@ -387,7 +391,11 @@ class LLMClient:
         temperature: float | None = None,
         base_url: str | None = None,
         api_key: str | None = None,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> M:
+        """A reply validated against `output`. `max_tokens` caps each completion
+        (reasoning included); `reasoning_effort` overrides the settings' value."""
         model = model or self.settings.resolve(role)
         name = output.__name__
         schema = json_schema_for(output)
@@ -414,6 +422,7 @@ class LLMClient:
                     result = await self.complete_text(
                         msgs, label=label, model=model, node_key=node_key, temperature=temperature,
                         response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
+                        max_tokens=max_tokens, reasoning_effort=reasoning_effort,
                     )
                     break
                 except (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError) as exc:
@@ -469,6 +478,7 @@ class LLMClient:
         fixed = await self.complete_text(
             repair, label=f"{label}.repair", model=model, node_key=node_key, temperature=temperature,
             response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
+            max_tokens=max_tokens, reasoning_effort=reasoning_effort,
         )
         try:
             return output.model_validate(extract_json(fixed.text))

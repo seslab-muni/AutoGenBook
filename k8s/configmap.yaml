@@ -67,6 +67,16 @@ data:
   AUTOGENBOOK_LLM_MINI_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_LLM_REASONING_EFFORT: "none"
   AUTOGENBOOK_FORCE_MINI_MODEL: "0"
+  # Copy-edit pass (engine.polish, issue #200). scripts/bench_polish.py on 6 Czech writer
+  # sections (62 hand-annotated errors, judge kimi-k3.1-pro): glm-5.3 at effort "low" - 92% good
+  # edits, none harmful, 29% of the errors, ~4k tokens and ~12 s per 1,000 words - beat gemma4
+  # (52% good, 21%) and the gemma4+glm-5.3 union (4% harmful). glm-5.3 must run at "low": at its
+  # default it spends the whole output budget on reasoning. deepseek-v4.1-flash finds about twice
+  # as many errors at several times the time, so it serves the editor's on-demand proofread.
+  AUTOGENBOOK_POLISH_MODEL: "glm-5.3"
+  AUTOGENBOOK_POLISH_REASONING_EFFORT: "low"
+  AUTOGENBOOK_PROOFREAD_MODEL: "deepseek-v4.1-flash"
+  AUTOGENBOOK_PROOFREAD_REASONING_EFFORT: "low"
   # Parallel LLM requests per run (engine default 4). Prod's five workers share one gateway
   # key with a ~4 parallel-request limit (LLM_USER_KEY_CONCURRENCY above), so one per run;
   # users who store their own key get LLM_USER_KEY_CONCURRENCY instead.

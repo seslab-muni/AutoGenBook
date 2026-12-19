@@ -18,10 +18,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Sequence
 
-STAGES = ("draft", "review", "revise", "length")
+# `polish` (issue #200): the copy-edit pass; a no-op when it is off (`PolishSettings.enabled`).
+# Like every later stage it outranks new drafts, so a started section is finished (and its file
+# written) before the next one starts.
+STAGES = ("draft", "review", "revise", "length", "polish")
 # Later stages first, so a started section is finished before a new one starts.
 PRIORITY = {"kb.build": 100, "kb.embed": 90, "outline": 95, "subdivide": 94, "glossary": 80,
-            "length": 40, "revise": 30, "review": 20, "draft": 10, "consistency": 5}
+            "length": 40, "revise": 30, "review": 20, "draft": 10, "consistency": 5, "polish": 50}
 
 
 @dataclass(frozen=True)

@@ -179,6 +179,35 @@ class RangeRevision(BaseModel):
     changes_made: list[str] = Field(default_factory=list)
 
 
+EDIT_KINDS = ("grammar", "spelling", "punctuation", "wording", "terminology")
+
+
+class CopyEdit(BaseModel):
+    """One minimal correction proposed by the copy-editor (`engine.polish`):
+    `find` is copied verbatim from paragraph `p`, `replace` is its corrected
+    form. The engine validates every edit before applying it."""
+
+    p: int = Field(description="The number of the paragraph the edit is in")
+    find: str = Field(description="Exact text copied from that paragraph, 1-12 words, unique in the paragraph")
+    replace: str = Field(description="The corrected text")
+    type: str = Field("wording", description="grammar | spelling | punctuation | wording | terminology")
+
+    @field_validator("find", "replace", mode="before")
+    @classmethod
+    def _text(cls, value: Any) -> str:
+        return value if isinstance(value, str) else ""
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def _kind(cls, value: Any) -> str:
+        kind = str(value or "").strip().lower()
+        return kind if kind in EDIT_KINDS else "wording"
+
+
+class CopyEdits(BaseModel):
+    edits: list[CopyEdit] = Field(default_factory=list)
+
+
 class LengthAdjustment(BaseModel):
     body_markdown: str
 

@@ -107,3 +107,13 @@ def test_judge_model_precedence() -> None:
     assert module.resolve_judge_model(None, {**env, "AUTOGENBOOK_JUDGE_MODEL": " "}) == "mini"
     assert module.resolve_judge_model(None, {"AUTOGENBOOK_LLM_MODEL": "main"}) == "main"
     assert module.resolve_judge_model(None, {}) == "openai/gpt-5-mini"
+
+
+def test_bench_polish_harness_against_the_fake_llm(tmp_path) -> None:
+    bench = _load("bench_polish")
+    assert bench.main(["--models", "fake", "--fake-llm", "--judge", "fake", "--only", "cs_ml", "cs_os", "--out", str(tmp_path)]) == 0
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    row = report["results"][0]
+    assert row["sections"] == 2 and row["gold"] == 24 and row["typography_per_1k_after"] == 0.0
+    assert row["gold_recall"] > 0  # the typography gold in cs_os is caught deterministically
+    assert "| fake |" in (tmp_path / "report.md").read_text(encoding="utf-8")

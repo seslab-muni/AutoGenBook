@@ -73,8 +73,41 @@ ISO_639_2 = {
 _NOT_LANGUAGES = frozenset({"any", "all", "tbd", "und", "mul", "zxx", "mis", "n/a", "the", "not", "yes", "own", "auto"})
 
 
-def language_name(code: str) -> str:
+def language_name(code: str, variant: str | None = None) -> str:
+    """The language as prompts name it. English names its spelling variant
+    (`english_variant`): "British English" unless the variant is `US`."""
+    if code == "en":
+        return "American English" if variant == "US" else "British English"
     return LANGUAGE_NAMES.get(code, code)
+
+
+_US_RE = re.compile(r"^(?:en[-_ ]?us\b|american\b|us english\b|english \(us\)|english \(united states\))", re.IGNORECASE)
+
+
+def english_variant(raw: str | None) -> str:
+    """`US` for an American English language tag or label (`en-US`,
+    `American English`), else `GB` (the default spelling)."""
+    return "US" if raw and _US_RE.search(raw.strip()) else "GB"
+
+
+_US_FORMS_RE = re.compile(r"\b\w{3,}(?:iz(?:ation|ed|es|ing)|yz(?:ed|es|ing))\b|\b(?:color|behavior|favor|labor|center)s?\b", re.IGNORECASE)
+_GB_FORMS_RE = re.compile(r"\b\w{3,}(?:is(?:ation|ed|ing)|ys(?:ed|ing))\b|\b(?:colour|behaviour|favour|labour|centre)s?\b", re.IGNORECASE)
+
+
+def english_variant_of_text(text: str) -> str:
+    """The spelling variant an English text already uses: `US` when American
+    forms outnumber British ones, else `GB`. (`-ised`/`-ising` also end
+    unrelated words - promised, rising - so they count half.)"""
+    us = len(_US_FORMS_RE.findall(text))
+    gb = sum(0.5 if re.search(r"is(?:ed|ing)$", m.group().lower()) else 1.0 for m in _GB_FORMS_RE.finditer(text))
+    return "US" if us > gb else "GB"
+
+
+def text_variant(raw: str | None, text: str) -> str:
+    """A tag with a region (`en-US`, `en_GB`) decides; otherwise the text's own spelling."""
+    if raw and re.search(r"[-_ ](?:us|gb|uk)\b|american|british", raw.strip(), re.IGNORECASE):
+        return english_variant(raw)
+    return english_variant_of_text(text)
 
 
 # Stopword profiles: detection must be instant (simplemma's langdetect loads a

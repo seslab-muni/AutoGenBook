@@ -37,6 +37,7 @@ event loop that first uses it and is not thread-safe.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import logging
 import re
@@ -45,7 +46,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Mapping
+from typing import TYPE_CHECKING, Any, AsyncIterator, Literal, Mapping
 
 import httpx
 import openai
@@ -83,7 +84,7 @@ from engine.pipeline.text import (
 from engine.polish.typography import normalize as normalize_typography
 from engine.retrieval.context import format_context
 from engine.retrieval.kb import HybridRetriever, KnowledgeBase
-from engine.spec.language import detect_language, language_name, normalize_language
+from engine.spec.language import detect_language, language_name, normalize_language, text_variant
 from engine.util.anchors import resolve_anchor_detailed
 from engine.util.textdiff import DiffCancelled, Hunk, apply_hunks, diff_hunks_detailed
 
@@ -174,12 +175,16 @@ class ReviseResult:
     dropped_citations: list[str] = field(default_factory=list)
     model: str = ""
     warnings: list[str] = field(default_factory=list)
+    hunk_kinds: list[str] = field(default_factory=list)  # proofread: one kind per hunk (`engine.proofread`)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "replacement_markdown": self.replacement_markdown,
             "original_markdown": self.original_markdown,
-            "hunks": [h.to_dict() for h in self.hunks],
+            "hunks": [
+                {**h.to_dict(), "kind": self.hunk_kinds[i]} if i < len(self.hunk_kinds) else h.to_dict()
+                for i, h in enumerate(self.hunks)
+            ],
             "summary": self.summary,
             "changes_made": list(self.changes_made),
             "usage": self.usage,
@@ -497,23 +502,18 @@ async def revise(
     the fake LLM here). With a `pool` the HTTP client, limiter and capability
     probe are shared with other calls; the transport then belongs to the pool
     (`ReviseClientPool(transport=...)`), so giving both is an error."""
-    if pool is not None and transport is not None:
-        raise InputError("give the transport to the ReviseClientPool, not to revise()")
     _validate(request)
     ledger = UsageLedger(None)
-    lease = None
-    if pool is not None:
-        lease = pool._acquire(request.llm, sink)
-        llm = lease.base.fork(ledger, sink, request.llm)
-    else:
-        llm = LLMClient(request.llm, ledger=ledger, sink=sink, concurrency=2, transport=transport)
     stop = threading.Event()
     try:
-        return await _revise(request, sink, llm, ledger, stop)
+        async with interactive_client(request.llm, sink, ledger, transport=transport, pool=pool) as llm:
+            try:
+                return await _revise(request, sink, llm, ledger, stop)
+            except asyncio.CancelledError:
+                stop.set()
+                sink.emit("revise", "Revision cancelled", level="warning", payload={"phase": "cancelled", "usage": ledger.totals()})
+                raise
     except asyncio.CancelledError:
-        stop.set()
-        usage = ledger.totals()
-        sink.emit("revise", "Revision cancelled", level="warning", payload={"phase": "cancelled", "usage": usage})
         raise
     except Exception as exc:
         typed = _typed(exc, ledger.totals())
@@ -522,6 +522,30 @@ async def revise(
         raise typed from exc
     finally:
         stop.set()
+
+
+@contextlib.asynccontextmanager
+async def interactive_client(
+    settings: LLMSettings,
+    sink: EventSink,
+    ledger: UsageLedger,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+    pool: "ReviseClientPool | None" = None,
+) -> AsyncIterator[LLMClient]:
+    """The LLM client of one interactive call (`revise`, `proofread`): a fork
+    of the pool's shared client, or a client of its own. Closed on exit."""
+    if pool is not None and transport is not None:
+        raise InputError("give the transport to the ReviseClientPool, not to the call")
+    lease = None
+    if pool is not None:
+        lease = pool._acquire(settings, sink)
+        llm = lease.base.fork(ledger, sink, settings)
+    else:
+        llm = LLMClient(settings, ledger=ledger, sink=sink, concurrency=2, transport=transport)
+    try:
+        yield llm
+    finally:
         try:
             await asyncio.shield(llm.aclose())
         except Exception:  # noqa: BLE001 - closing must never mask the result
@@ -566,7 +590,7 @@ async def _revise(request: ReviseRequest, sink: EventSink, llm: LLMClient, ledge
     boundary, marker = _delimited_values(request, context)
     values: dict[str, Any] = {
         "boundary": boundary,
-        "language_name": language_name(language),
+        "language_name": language_name(language, text_variant(brief.language, original)),
         "document_kind": brief.document_kind,
         "book_title": _one_line(brief.book_title) or "(untitled)",
         "target_readers": _one_line(brief.target_readers) or "(not specified)",
@@ -687,6 +711,10 @@ class _Lease:
     sink: EventSink
 
 
+if TYPE_CHECKING:
+    from engine.proofread import ProofreadRequest
+
+
 class ReviseClientPool:
     """Shares the HTTP client, adaptive limiter and per-model structured-output
     probe between `revise` calls to the same endpoint (one base client per
@@ -744,6 +772,11 @@ class ReviseClientPool:
 
     async def revise(self, request: ReviseRequest, sink: EventSink) -> ReviseResult:
         return await revise(request, sink, pool=self)
+
+    async def proofread(self, request: "ProofreadRequest", sink: EventSink) -> ReviseResult:
+        from engine.proofread import proofread
+
+        return await proofread(request, sink, pool=self)
 
     async def aclose(self) -> None:
         clients, self._clients, self._active = list(self._clients.values()), OrderedDict(), {}

@@ -43,7 +43,6 @@ from engine.pipeline.state import WorkStore, fingerprint
 from engine.pipeline.text import clean_body, outline_text
 from engine.runner import PipelineOutcome
 from engine.spec.book_txt import BookSpec
-from engine.spec.language import language_name
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.spec.presentation import (
     DECK_ATTRS,
@@ -71,6 +70,9 @@ _MARKUP_RE = re.compile(r"[*_`#>|]+")
 class PresentationRun(BookRun):
     doc_type = "presentation"
     agents = {**BookRun.agents, "subdivide": PRES_SUBDIVIDE, "writer": SLIDE_WRITER}
+    # Slides are short bullet text with narration fingerprinted on it: not
+    # copy-edited in v1 (the typography of `clean_body` still applies).
+    polishes = False
 
     def __init__(self, ctx) -> None:  # noqa: ANN001
         super().__init__(ctx)
@@ -110,7 +112,7 @@ class PresentationRun(BookRun):
         else:
             kb = await self.kb_overview(f"{spec.title}\n{spec.summary}\n{spec.must_include}")
             out = await PRES_OUTLINE.run(self.ctx.llm, {
-                "language_name": language_name(language), "spec_text": self.input_text.strip()[:30000],
+                "language_name": self.language_label(language), "spec_text": self.input_text.strip()[:30000],
                 "target_slides": target, "duration": f"{duration:g}", "kb_overview": kb,
             })
             slides = []
@@ -249,7 +251,7 @@ class PresentationRun(BookRun):
         retrieved = await self._retrieve(key, self._queries(key))
         attrs = graph.attrs
         values = {
-            "language_name": language_name(self.language),
+            "language_name": self.language_label(),
             "presentation_title": graph.nodes[ROOT].get("title", ""),
             "presentation_summary": _short(str(graph.nodes[ROOT].get("summary", "")), 1200) or "(none)",
             "audience": attrs.get("audience") or attrs.get("target_readers") or "(not specified)",
@@ -313,7 +315,7 @@ class PresentationRun(BookRun):
         assert self.graph is not None
         index = self.frame_index(key)
         values = {
-            "language_name": language_name(self.language),
+            "language_name": self.language_label(),
             "presentation_title": self.graph.nodes[ROOT].get("title", ""),
             "audience": self.graph.attrs.get("audience") or "(not specified)",
             "slide_index": index,

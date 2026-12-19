@@ -71,6 +71,13 @@ class Paths:
     def section(self, key: str) -> Path:
         return self.sections / f"{key}.md"
 
+    @property
+    def polish_reports(self) -> Path:
+        return self.out_dir / "section_polish"
+
+    def polish_report(self, key: str) -> Path:
+        return self.polish_reports / f"{key}.json"
+
     def review(self, key: str, *, revised: bool = False) -> Path:
         return self.reviews / (f"{key}_revised.json" if revised else f"{key}.json")
 

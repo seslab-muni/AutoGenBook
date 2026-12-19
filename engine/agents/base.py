@@ -29,8 +29,17 @@ class Agent(Generic[Out]):
     def messages(self, values: Mapping[str, Any]) -> list[dict[str, str]]:
         return render(self.prompt_id, values)
 
-    async def run(self, llm: LLMClient, values: Mapping[str, Any], *, node_key: str | None = None, model: str | None = None) -> Out:
+    async def run(
+        self,
+        llm: LLMClient,
+        values: Mapping[str, Any],
+        *,
+        node_key: str | None = None,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> Out:
         return await llm.structured(
             self.messages(values), self.output, label=self.label, role=self.role, model=model,
-            node_key=node_key, temperature=self.temperature,
+            node_key=node_key, temperature=self.temperature, max_tokens=max_tokens, reasoning_effort=reasoning_effort,
         )
