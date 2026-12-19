@@ -1584,7 +1584,8 @@ class BookRun:
         would copy into the prose and a reader never sees: its findings and instructions
         name the section by its title instead. A number is taken for a key when it is one
         (`3-2-1`, `3–2–1`, `3.2.1`) and reads as a reference: in brackets, after a word like
-        "section", or three levels deep - `1-2 sentences` stays a range."""
+        "section", or three levels deep with dashes - `1-2 sentences` stays a range, `Python 3.2.1`
+        a version."""
         assert self.graph is not None
         graph = self.graph
 
@@ -1592,7 +1593,9 @@ class BookRun:
             key = re.sub(r"[–.]", "-", match.group("key"))
             bracketed = bool(match.group("open")) and bool(match.group("close"))
             named = _SECTION_WORD_RE.search(match.string[max(0, match.start() - 80) : match.start()])
-            if key not in graph.nodes or not (bracketed or named or key.count("-") >= 2):
+            # A dotted number (`3.2.1`) is also a version or a figure number: only as a reference.
+            deep = key.count("-") >= 2 and "." not in match.group("key")
+            if key not in graph.nodes or not (bracketed or named or deep):
                 return match.group(0)
             return f'"{graph.title(key)}"'
 

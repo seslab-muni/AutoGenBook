@@ -32,6 +32,7 @@ class _Run:
         ("Add 1-2 sentences of context.", "Add 1-2 sentences of context."),
         ("Use 2-3 examples.", "Use 2-3 examples."),
         ("It costs 1.5 pages.", "It costs 1.5 pages."),
+        ("Python 3.2.1 is old.", "Python 3.2.1 is old."),
         ("Section 9-9 does not exist.", "Section 9-9 does not exist."),
     ],
 )
