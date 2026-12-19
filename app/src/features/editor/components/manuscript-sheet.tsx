@@ -3,7 +3,16 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
 import { useTheme } from 'next-themes';
-import { Copy, Download, ExternalLink, Info, Lock, MoreHorizontal, Sparkles } from 'lucide-react';
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  Info,
+  Lock,
+  MoreHorizontal,
+  Sparkles,
+  SpellCheck2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type { EditorView } from '@codemirror/view';
 
@@ -805,6 +814,20 @@ export function ManuscriptSheet({
             }
           >
             <Sparkles />
+          </HeaderIconButton>
+          <HeaderIconButton
+            label="Proofread"
+            tooltip={
+              nodeIsLeaf
+                ? anchorsEnabled
+                  ? 'Proofread this section'
+                  : 'This section holds LaTeX: proofreading works on Markdown'
+                : 'Proofread every section of this chapter'
+            }
+            disabled={nodeIsLeaf && !anchorsEnabled}
+            onClick={() => void copilot.proofreadNode()}
+          >
+            <SpellCheck2 />
           </HeaderIconButton>
           {!outlineOpen ? (
             <SectionJumpSelect

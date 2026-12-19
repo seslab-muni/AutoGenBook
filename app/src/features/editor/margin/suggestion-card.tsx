@@ -172,21 +172,30 @@ export function SuggestionDiffQuote(props: MarginCardPartProps) {
 
 type StepState = 'done' | 'current' | 'todo';
 
-const STEPS = [
+const REVISE_STEPS = [
   { stage: 'retrieve', label: 'Retrieve' },
   { stage: 'revise', label: 'Revise' },
   { stage: 'diff', label: 'Compare' },
 ] as const;
+/** A proofread reads no sources: it checks the text, then compares. */
+const PROOFREAD_STEPS = [
+  { stage: 'revise', label: 'Proofread' },
+  { stage: 'diff', label: 'Compare' },
+] as const;
+type Steps = typeof REVISE_STEPS | typeof PROOFREAD_STEPS;
 
-function stepStates(events: readonly { stage: string; payload?: unknown }[]): StepState[] {
+function stepStates(
+  steps: Steps,
+  events: readonly { stage: string; payload?: unknown }[],
+): StepState[] {
   const done = new Set<string>();
   for (const event of events) {
     const phase = (event.payload as { phase?: unknown } | null | undefined)?.phase;
     if (phase === 'done') done.add(event.stage);
   }
   // The first step that has not finished is the one under way.
-  const current = STEPS.findIndex((step) => !done.has(step.stage));
-  return STEPS.map((step, i) =>
+  const current = steps.findIndex((step) => !done.has(step.stage));
+  return steps.map((step, i) =>
     done.has(step.stage) ? 'done' : i === current ? 'current' : 'todo',
   );
 }
@@ -196,20 +205,28 @@ const STAGE_LINES: Record<string, string> = {
   revise: 'Revising the text…',
   diff: 'Comparing it with the original…',
 };
+const PROOFREAD_LINES: Record<string, string> = {
+  ...STAGE_LINES,
+  revise: 'Proofreading the text…',
+};
 
 function RunningProgress({ suggestion }: { suggestion: Comment }) {
   const events = useSuggestionProgress((state) => state.events[suggestion.id]);
+  const proofread = suggestionPayload(suggestion).verb === 'proofread';
+  const steps = proofread ? PROOFREAD_STEPS : REVISE_STEPS;
   const list = events ?? [];
-  const states = stepStates(list);
+  const states = stepStates(steps, list);
   const last = list[list.length - 1];
-  const line = last ? (STAGE_LINES[last.stage] ?? last.message) : 'Starting…';
+  const line = last
+    ? ((proofread ? PROOFREAD_LINES : STAGE_LINES)[last.stage] ?? last.message)
+    : 'Starting…';
   const warning = [...list]
     .reverse()
     .find((event) => event.level === 'warning' || event.level === 'error');
   return (
     <div className="flex flex-col gap-1.5">
       <ol className="flex items-center gap-2 text-[11px]" aria-label="Progress">
-        {STEPS.map((step, i) => {
+        {steps.map((step, i) => {
           const state = states[i]!;
           const Icon = state === 'done' ? CircleCheck : state === 'current' ? CircleDot : Circle;
           return (
@@ -389,7 +406,40 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
           ? 'The section was edited since this was suggested. Accepting may be refused; try again to get a fresh suggestion.'
           : null;
 
-  const tryAgain = (
+  const proofread = payload.verb === 'proofread';
+
+  async function proofreadAgain() {
+    if (!ctx.startRevision || working || blocked) return;
+    const anchor = payload.scope === 'range' ? ctx.serverAnchor(suggestion.anchor) : null;
+    if (payload.scope === 'range' && !anchor) return;
+    setSending(true);
+    setFailure(null);
+    try {
+      await ctx.startRevision({
+        verb: 'proofread',
+        scope: anchor ? 'range' : 'section',
+        ...(anchor ? { anchor } : {}),
+      });
+      if (status === 'pending') await actions.rejectSuggestion(suggestion);
+      else if (canDismiss) await actions.dismissSuggestion(suggestion);
+    } catch (error) {
+      setFailure(describeStartError(error, 'proofread'));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const tryAgain = proofread ? (
+    <Button
+      type="button"
+      variant="outline"
+      size="xs"
+      disabled={!idle || !!blocked || orphanedRange}
+      onClick={() => void proofreadAgain()}
+    >
+      Try again
+    </Button>
+  ) : (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
@@ -501,7 +551,12 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
               Removed unknown citations: {payload.droppedCitations.join(', ')}
             </p>
           ) : null}
-          {nothingChanged ? (
+          {nothingChanged && proofread ? (
+            <p className="flex items-center gap-1.5 text-xs text-foreground">
+              <CircleCheck className="size-3.5 text-success" aria-hidden="true" />
+              Nothing to correct
+            </p>
+          ) : nothingChanged ? (
             <p className="rounded-md bg-muted p-2 text-xs text-foreground">
               The copilot found nothing to change. Reject this, or try again with a different
               request.
@@ -542,9 +597,9 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
               disabled={!idle}
               onClick={() => void run(() => actions.rejectSuggestion(suggestion), true)}
             >
-              Reject
+              {nothingChanged && proofread ? 'Dismiss' : 'Reject'}
             </Button>
-            {tryAgain}
+            {nothingChanged && proofread ? null : tryAgain}
           </div>
           {partial && linked ? (
             <p className="text-[11px] text-muted-foreground">

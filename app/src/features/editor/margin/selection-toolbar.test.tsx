@@ -36,6 +36,7 @@ describe('SelectionToolbar', () => {
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Comment',
       'Prompt…',
+      'Proofread',
       'Add proof',
       'More rigorous',
       'Shorter',
@@ -43,6 +44,8 @@ describe('SelectionToolbar', () => {
     ]);
     await userEvent.click(screen.getByRole('button', { name: 'Shorter' }));
     expect(onChip).toHaveBeenCalledWith('Shorter');
+    await userEvent.click(screen.getByRole('button', { name: 'Proofread' }));
+    expect(onChip).toHaveBeenCalledWith('Proofread');
     await userEvent.click(screen.getByRole('button', { name: 'Prompt…' }));
     expect(onPrompt).toHaveBeenCalled();
   });

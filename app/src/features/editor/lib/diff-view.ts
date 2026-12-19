@@ -18,6 +18,8 @@ export interface DiffBlock {
   /** Characters removed and added, for a size hint. */
   removedLength: number;
   addedLength: number;
+  /** A proofread's kind of correction (`Hunk.kind`); null for a revision. */
+  kind: string | null;
 }
 
 export interface DiffOptions {
@@ -108,6 +110,7 @@ export function buildDiffBlocks(
       segments,
       cutBefore: from > floor,
       cutAfter: to < ceiling,
+      kind: hunk.kind ?? null,
       removedLength: hunk.removed.length,
       addedLength: hunk.added.length,
     });
@@ -135,6 +138,7 @@ export function buildHunkBlocks(hunks: readonly Hunk[], only?: readonly number[]
       segments,
       cutBefore: false,
       cutAfter: false,
+      kind: hunk.kind ?? null,
       removedLength: hunk.removed.length,
       addedLength: hunk.added.length,
     });
