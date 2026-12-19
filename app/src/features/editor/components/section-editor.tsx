@@ -16,9 +16,10 @@ import type { TextRange } from '@/features/editor/lib/anchors';
 import type { EditorSelection } from '@/stores/editor-selection-store';
 
 /**
- * CommonMark with its list/quote continuation keys - what `markdown()` from `@codemirror/lang-markdown`
- * gives, without its HTML support: `markdown()` pulls the HTML, CSS and JavaScript grammars in
- * (~60 kB gzipped) for raw HTML blocks and tag completion, which a section never needs.
+ * CommonMark with its list/quote continuation keys and paste-URL-as-link - what `markdown()` from
+ * `@codemirror/lang-markdown` gives by default, minus raw-HTML highlighting and heading-section
+ * folding: `markdown()` pulls the HTML, CSS and JavaScript grammars in (~80 kB gzipped) for HTML
+ * nested in Markdown, which a section never needs, and the fold gutter is off here anyway.
  */
 const MARKDOWN = new LanguageSupport(commonmarkLanguage, [
   Prec.high(keymap.of(markdownKeymap)),
