@@ -285,7 +285,7 @@ def test_llm_model_from_options_overrides_parent_env(
 # Engine settings set deployment-wide (`k8s/stages/*.toml`, ConfigMap) used to be dropped here because
 # they were missing from the allowlist.
 @pytest.mark.parametrize(
-    "key", ["AUTOGENBOOK_CONCURRENCY", "AUTOGENBOOK_LLM_REASONING_EFFORT", "AUTOGENBOOK_VISION_MODEL"]
+    "key", ["AUTOGENBOOK_CONCURRENCY", "AUTOGENBOOK_LLM_REASONING_EFFORT", "AUTOGENBOOK_VISION_MODEL", "AUTOGENBOOK_LLM_FALLBACK_MODEL"]
 )
 def test_engine_tuning_vars_are_forwarded(settings: Settings, work_dir: Path, monkeypatch, key):
     assert key in ENV_ALLOWLIST

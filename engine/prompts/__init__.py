@@ -159,6 +159,11 @@ def render(prompt_id: str, values: Mapping[str, Any], *, root: str = str(PROMPTS
     return messages
 
 
+def render_block(block_id: str, values: Mapping[str, Any], *, root: str = str(PROMPTS_DIR)) -> str:
+    """One shared block on its own (e.g. `common/language_retry`), placeholders filled."""
+    return _render_block(load_prompt(block_id, root), {k: _stringify(v) for k, v in values.items()}, root)
+
+
 def _render_block(block: Prompt, values: Mapping[str, str], root: str) -> str:
     parts = [_render_block(load_prompt(b, root), values, root) for b in block.compose]
     own = "\n\n".join(p for p in (block.system, block.user) if p)

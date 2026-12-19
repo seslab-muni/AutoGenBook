@@ -117,6 +117,9 @@ class LLMSettings:
     # (gpt-oss-120b on e-INFRA spends ~1500 hidden reasoning tokens per call
     # at its default effort). None = not sent; the model's default applies.
     reasoning_effort: str | None = None
+    # Writes an agent's answer when the main model keeps answering in another language
+    # than the document's (engine/agents/base.py language guard). None = no fallback.
+    fallback_model: str | None = None
     # Figure descriptions (`engine.figures.describe`): a model that accepts
     # images. None = off: figures keep only their caption text. The endpoint
     # and key default to the chat endpoint's.
@@ -214,6 +217,7 @@ def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None
         pricing_timeout_s=_env_float(env, "OPENROUTER_PRICING_TIMEOUT", 30.0),
         pricing_cache_path=pricing_cache_path,
         reasoning_effort=reasoning_effort,
+        fallback_model=_env_str(env, "AUTOGENBOOK_LLM_FALLBACK_MODEL") or None,
         vision_model=_env_str(env, "AUTOGENBOOK_VISION_MODEL") or None,
         vision_base_url=_normalize_base_url(_env_str(env, "AUTOGENBOOK_VISION_BASE_URL")) or None,
         vision_api_key=_env_str(env, "AUTOGENBOOK_VISION_API_KEY") or None,

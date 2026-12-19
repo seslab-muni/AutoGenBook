@@ -63,6 +63,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     # per-replica parallelism/reasoning-effort settings were silently ignored.
     "AUTOGENBOOK_CONCURRENCY",
     "AUTOGENBOOK_LLM_REASONING_EFFORT",
+    # The model that writes an answer the main model keeps giving in the wrong language.
+    "AUTOGENBOOK_LLM_FALLBACK_MODEL",
     # How long a request keeps retrying a throttled/unavailable endpoint (engine/llm/retry.py).
     "AUTOGENBOOK_LLM_RETRY_BUDGET_S",
     # Engine (engine/) setting: sub-headings inside section bodies, off by default.

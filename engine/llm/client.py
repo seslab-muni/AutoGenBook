@@ -85,6 +85,11 @@ def _usage_numbers(usage: Any) -> tuple[int, int, int, Any]:
     return prompt, completion, total, data.get("cost")
 
 
+# Language guard outcomes (engine/agents/base.py): `kept` counts mismatches only warned
+# about (agents that do not enforce the language).
+LANGUAGE_STATS = {"checked": 0, "mismatches": 0, "fixed_by_retry": 0, "fixed_by_fallback": 0, "failed": 0, "kept": 0}
+
+
 class LLMClient:
     def __init__(
         self,
@@ -119,6 +124,8 @@ class LLMClient:
         self._no_temperature: set[str] = set()
         self._no_stream_options: set[str] = set()
         self._no_reasoning_effort: set[str] = set()
+        # Language guard outcomes (engine/agents/base.py), reported in run_meta.json `stats.language`.
+        self.language_stats: dict[str, int] = dict(LANGUAGE_STATS)
 
     _shared = False
 

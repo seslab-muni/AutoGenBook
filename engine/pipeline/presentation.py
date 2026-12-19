@@ -55,10 +55,10 @@ from engine.spec.presentation import (
 )
 from engine.util.fs import atomic_write_json, atomic_write_text, read_json, safe_filename
 
-PRES_OUTLINE = Agent("presentation/outline", PresentationOutline, "presentation.outline")
-PRES_SUBDIVIDE = Agent("presentation/subdivide", SubdivisionPlan, "presentation.subdivide")
-SLIDE_WRITER = Agent("presentation/slide_writer", SlideDraft, "presentation.slide_writer")
-NARRATOR = Agent("presentation/narration", SlideNarration, "presentation.narration", temperature=0.7)
+PRES_OUTLINE = Agent("presentation/outline", PresentationOutline, "presentation.outline", text_fields=("title", "summary"))
+PRES_SUBDIVIDE = Agent("presentation/subdivide", SubdivisionPlan, "presentation.subdivide", text_fields=("title", "summary"))
+SLIDE_WRITER = Agent("presentation/slide_writer", SlideDraft, "presentation.slide_writer", text_fields=("body_markdown",))
+NARRATOR = Agent("presentation/narration", SlideNarration, "presentation.narration", temperature=0.7, text_fields=("narration",))
 
 SOURCES_TITLE = {"cs": "Zdroje", "sk": "Zdroje", "de": "Quellen", "pl": "Źródła", "fr": "Sources", "es": "Fuentes"}
 _GENERAL_KNOWLEDGE_RE = re.compile(
