@@ -505,7 +505,10 @@ def test_migration_backfills_missing_and_queues_a_job_per_live_source(monkeypatc
     monkeypatch.setenv("DATABASE_URL", url)
     get_settings.cache_clear()
     engine = sa.create_engine(url)
-    config = Config(str(repo / "api" / "alembic.ini"))
+    # No ini file: alembic's env.py would `fileConfig` it, which disables every
+    # existing logger for the rest of the test session.
+    config = Config()
+    config.set_main_option("script_location", str(repo / "api" / "infrastructure" / "db" / "alembic"))
 
     def reset() -> None:
         with engine.begin() as conn:
