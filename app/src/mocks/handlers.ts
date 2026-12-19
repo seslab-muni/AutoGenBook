@@ -675,7 +675,7 @@ const projectHandlers = [
       db.sources.set(id, { ...src, id, projectId: row.id });
     }
     insertOutlineTree(
-      treeToReplace(source.outline ?? []),
+      treeToReplace(db.outlineTreeForProject(source.id)),
       row.id,
       null,
       1,
