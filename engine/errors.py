@@ -40,6 +40,12 @@ class SchemaError(EngineError):
         self.detail = detail
 
 
+class LanguageMismatch(EngineError):
+    """An agent kept writing document text in another language than the
+    document's: after a sharpened retry and on the fallback model, when one is
+    configured (`engine/agents/base.py`)."""
+
+
 class AuditBlocked(EngineError):
     exit_code = EXIT_AUDIT
 

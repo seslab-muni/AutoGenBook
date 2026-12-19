@@ -99,6 +99,11 @@ class RunContext:
         self._llm: LLMClient | None = None
 
     @property
+    def language_stats(self) -> dict[str, int]:
+        """The language guard's counts (`engine/agents/base.py`); empty when no LLM call was made."""
+        return dict(self._llm.language_stats) if self._llm is not None else {}
+
+    @property
     def llm(self) -> LLMClient:
         """Created on first use, so a run that needs no model (an export)
         never requires an API key."""

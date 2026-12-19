@@ -88,8 +88,8 @@ from engine.spec.language import detect_language, language_name, normalize_langu
 from engine.util.anchors import resolve_anchor_detailed
 from engine.util.textdiff import DiffCancelled, Hunk, apply_hunks, diff_hunks_detailed
 
-SECTION_REVISER = Agent("book/copilot_reviser", SectionRevision, "copilot.revise")
-RANGE_REVISER = Agent("book/copilot_range", RangeRevision, "copilot.revise_range")
+SECTION_REVISER = Agent("book/copilot_reviser", SectionRevision, "copilot.revise", text_fields=("body_markdown",))
+RANGE_REVISER = Agent("book/copilot_range", RangeRevision, "copilot.revise_range", text_fields=("replacement_markdown",))
 Scope = Literal["section", "range"]
 ACCEPTED_ANCHOR_LEVELS = ("stored", "exact", "whitespace")
 MIN_OVERLAP = 24  # a replacement starting/ending with this much of the surrounding text echoes it

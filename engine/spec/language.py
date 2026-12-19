@@ -23,7 +23,7 @@ LANGUAGE_NAMES = {
 _ALIASES = {
     "czech": "cs", "čeština": "cs", "cestina": "cs", "cz": "cs", "česky": "cs",
     "slovak": "sk", "slovenčina": "sk", "slovencina": "sk",
-    "english": "en", "angličtina": "en", "anglictina": "en",
+    "english": "en", "angličtina": "en", "anglictina": "en", "british english": "en", "american english": "en",
     "german": "de", "deutsch": "de", "němčina": "de",
     "polish": "pl", "french": "fr", "spanish": "es", "italian": "it",
     "portuguese": "pt", "dutch": "nl", "hungarian": "hu", "ukrainian": "uk",
@@ -139,3 +139,58 @@ def detect_language(text: str, default: str = "en") -> str:
         elif chars & _SK_ONLY and not chars & _CS_ONLY:
             best = "sk"
     return best if scores[best] >= 0.05 else default
+
+
+# Spans that are not the document's own prose: fenced and inline code, display and
+# inline math, Markdown links/images and bracketed citation markers, URLs, and quoted
+# text (a source's title or term keeps its language).
+_NON_PROSE_RE = re.compile(
+    r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|\$[^$\n]+\$|!?\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]*\]|https?://\S+"
+    r"|„[^“\n]*“|“[^”\n]*”|\"[^\"\n]*\"|«[^»\n]*»",
+    re.DOTALL,
+)
+_LETTERS_RE = re.compile(r"[^\W\d_]+")
+PROSE_MIN_WORDS = 8  # below this a stopword profile cannot tell languages apart
+
+
+def prose_language(text: str) -> str | None:
+    """The language of the prose in `text` among the stopword profiles, or None
+    when it cannot be told with confidence: fewer than `PROSE_MIN_WORDS` words
+    of prose, no profile reaching 6 % of the words, or a runner-up within half
+    of the winner, or fewer than 3 distinct stopwords of the winner (real prose
+    uses many; a repeated token is no evidence). Czech and Slovak share most stopwords, so their letters
+    decide between them (`ěřů` vs `äôľĺŕ`); without either the Czech/Slovak
+    winner stands."""
+    prose = _NON_PROSE_RE.sub(" ", text or "")
+    tokens = _LETTERS_RE.findall(prose[:20000].casefold())
+    if len(tokens) < PROSE_MIN_WORDS:
+        return None
+    scores = {lang: sum(1 for t in tokens if t in words) / len(tokens) for lang, words in _PROFILES.items()}
+    ranked = sorted(scores, key=lambda lang: scores[lang], reverse=True)
+    best = ranked[0]
+    runner_up = next(lang for lang in ranked[1:] if {lang, best} != {"cs", "sk"})
+    if scores[best] < 0.06 or scores[runner_up] * 2 > scores[best] or len(set(tokens) & _PROFILES[best]) < 3:
+        return None
+    if best in {"cs", "sk"}:
+        chars = set(prose.casefold())
+        if chars & _CS_ONLY and not chars & _SK_ONLY:
+            return "cs"
+        if chars & _SK_ONLY and not chars & _CS_ONLY:
+            return "sk"
+    return best
+
+
+def language_mismatch(text: str, expected: str) -> str | None:
+    """The language `text` is confidently written in when that is not
+    `expected`, else None (it matches, or the text is too short or mixed to
+    tell). Czech vs Slovak counts as a mismatch only when the letters of the
+    other language are present and the expected language's are not."""
+    detected = prose_language(text)
+    if detected is None or detected == expected:
+        return None
+    if {detected, expected} == {"cs", "sk"}:
+        chars = set(_NON_PROSE_RE.sub(" ", text or "").casefold())
+        own, other = (_CS_ONLY, _SK_ONLY) if expected == "cs" else (_SK_ONLY, _CS_ONLY)
+        if not (chars & other) or chars & own:
+            return None
+    return detected

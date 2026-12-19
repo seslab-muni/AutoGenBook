@@ -119,6 +119,10 @@ class LLMClient:
         self._no_temperature: set[str] = set()
         self._no_stream_options: set[str] = set()
         self._no_reasoning_effort: set[str] = set()
+        # Language guard outcomes (engine/agents/base.py), reported in run_meta.json `stats.language`.
+        self.language_stats: dict[str, int] = {
+            "checked": 0, "mismatches": 0, "fixed_by_retry": 0, "fixed_by_fallback": 0, "failed": 0,
+        }
 
     _shared = False
 

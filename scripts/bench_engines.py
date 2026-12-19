@@ -65,6 +65,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from engine.spec.language import language_mismatch, normalize_language  # noqa: E402
+
 from engine.polish.typography import findings as typography_findings  # noqa: E402
 
 ENTRYPOINTS = {
@@ -416,12 +418,15 @@ def quality_metrics(out_dir: Path) -> dict[str, Any]:
     words = 0
     paragraphs: list[tuple[str, set[tuple[str, ...]]]] = []
     present = 0
+    language = normalize_language(str((graph.get("graph") or {}).get("language") or ""))
+    wrong_language = 0
     for key in leaves:
         node = nodes.get(key) or {}
         text = section_text(out_dir, key, node)
         if text is None:
             continue
         present += 1
+        wrong_language += bool(language and language_mismatch(text, language))
         if is_deck:
             lines = sum(1 for line in text.splitlines() if line.strip())
             deviations.append(max(0, lines - SLIDE_LINES) / SLIDE_LINES)
@@ -470,6 +475,8 @@ def quality_metrics(out_dir: Path) -> dict[str, Any]:
         "citation_resolution_rate": round(cites_resolved / cites_total, 3) if cites_total else None,
         "unknown_citations": len(unknown),
         "duplicated_paragraph_rate": round(duplicated / len(paragraphs), 3) if paragraphs else 0.0,
+        # Sections not written in the document's language (engine.spec.language.language_mismatch).
+        "wrong_language_sections": wrong_language if language else None,
         "heading_structure_match": heading_match,
         # What the deterministic typography layer (engine.polish.typography) would
         # still change, per 1,000 words of the final sections: 0 when it ran.
@@ -761,15 +768,15 @@ def render_report(runs: list[RunRecord], judgements: list[dict[str, Any]], notes
         )
     lines += [
         "",
-        "| run | length budget met¹ | mean abs dev | citations | resolved | unknown | dup. paragraphs | headings vs outline |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| run | length budget met¹ | mean abs dev | citations | resolved | unknown | dup. paragraphs | headings vs outline | wrong language |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in runs:
         q = r.quality
         lines.append(
             f"| {r.label} | {q.get('page_budget_in_range')} | {q.get('page_budget_mean_abs_dev')} | {q.get('citations')} | "
             f"{q.get('citation_resolution_rate')} | {q.get('unknown_citations')} | {q.get('duplicated_paragraph_rate')} | "
-            f"{q.get('heading_structure_match')} |"
+            f"{q.get('heading_structure_match')} | {q.get('wrong_language_sections')} |"
         )
     lines += ["", "¹ Books and papers: share of sections within ±25 % of `n_pages` x 40 typeset lines. "
               "Presentations: share of slides with at most 10 non-empty lines (the old engine's slide limit)."]

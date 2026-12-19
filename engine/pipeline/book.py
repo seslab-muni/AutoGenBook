@@ -93,15 +93,15 @@ from engine.spec.models import graph_from_structure, normalize_structure
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_text, read_json, sha256_file
 
-OUTLINE = Agent("book/outline", BookOutline, "book.outline")
-METADATA = Agent("book/metadata", BookMetadata, "book.metadata")
-SUBDIVIDE = Agent("book/subdivide", SubdivisionPlan, "book.subdivide")
-PLAN = Agent("book/plan", ChapterPlan, "book.plan")
-GLOSSARY = Agent("book/glossary", Glossary, "book.glossary")
-WRITER = Agent("book/writer", SectionDraft, "book.writer")
+OUTLINE = Agent("book/outline", BookOutline, "book.outline", text_fields=("title", "summary"))
+METADATA = Agent("book/metadata", BookMetadata, "book.metadata", text_fields=("title", "summary"))
+SUBDIVIDE = Agent("book/subdivide", SubdivisionPlan, "book.subdivide", text_fields=("title", "summary"))
+PLAN = Agent("book/plan", ChapterPlan, "book.plan", text_fields=("title", "summary"))
+GLOSSARY = Agent("book/glossary", Glossary, "book.glossary", text_fields=("definition", "note"))
+WRITER = Agent("book/writer", SectionDraft, "book.writer", text_fields=("body_markdown",))
 REVIEWER = Agent("book/reviewer", SectionReview, "book.reviewer", temperature=0.1)
-REVISER = Agent("book/reviser", SectionRevision, "book.reviser")
-LENGTH = Agent("book/length", LengthAdjustment, "book.length")
+REVISER = Agent("book/reviser", SectionRevision, "book.reviser", text_fields=("body_markdown",))
+LENGTH = Agent("book/length", LengthAdjustment, "book.length", text_fields=("body_markdown",))
 CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", temperature=0.1)
 
 MAX_REVISION_ROUNDS = 2

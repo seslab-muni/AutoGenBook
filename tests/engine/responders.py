@@ -78,14 +78,55 @@ def target_words(prompt: str, default: int = 300) -> int:
     return int(value) if value else default
 
 
-def filler_paragraphs(topic: str, words: int, *, cite: list[str], seed: str) -> str:
-    """Deterministic prose of about `words` words, split into paragraphs of
-    ~90 words, citing `cite` keys with the `[cite_key]` marker."""
-    vocabulary = (
+_OUTPUT_LANGUAGE_RE = re.compile(r"Output language: ([^.\n]+)\.")
+_VOCABULARY = {
+    "en": (
         "the approach relies on careful reasoning about each concept and shows how it connects "
         "to practice while explaining assumptions limitations and consequences for readers who "
         "want a precise yet accessible account of the material presented in this part"
-    ).split()
+    ),
+    "cs": (
+        "tento přístup stojí na pečlivém promýšlení každého pojmu a ukazuje jak souvisí s praxí "
+        "a zároveň vysvětluje předpoklady omezení i důsledky pro čtenáře kteří chtějí přesný a "
+        "přitom srozumitelný výklad látky v této části"
+    ),
+}
+_LEAD = {"en": "Fake generated content for {topic}, part {n}:", "cs": "Ukázkový text pro {topic}, část {n}:"}
+
+
+# Outline-level strings of the fake, per output language.
+_TEXT = {
+    "en": {
+        "chapter": "Chapter {c} of {book}", "chapter_summary": "Chapter {c} explains topic {c} step by step.",
+        "section": "Topic {c}.{s}", "section_summary": "Section {s} of chapter {c}: aspect {s} of topic {c}.",
+        "book_summary": "A fake book about {book}.",
+        "metadata_summary": "A fake summary of the whole book written by the metadata agent.",
+        "part": "{title}, part {i}", "part_summary": "Part {i} of {title}.",
+        "terms": ["a term used consistently in the fake book", "the method discussed in the book"],
+    },
+    "cs": {
+        "chapter": "Kapitola {c} knihy {book}", "chapter_summary": "Kapitola {c} vysvětluje téma {c} krok za krokem a ukazuje, jak se na ně dívat v praxi.",
+        "section": "Téma {c}.{s}", "section_summary": "Oddíl {s} kapitoly {c} se věnuje tomu, jak se aspekt {s} tématu {c} projevuje v praxi.",
+        "book_summary": "Ukázková kniha o tom, jak je téma {book} pro čtenáře důležité a co z něj plyne pro praxi.",
+        "metadata_summary": "Ukázkové shrnutí celé knihy, které napsal agent pro metadata, aby bylo jasné, o čem kniha je.",
+        "part": "{title}, část {i}", "part_summary": "Část {i} oddílu {title} se věnuje tomu, co je v této části podstatné a jak to souvisí s praxí.",
+        "terms": ["pojem, který se v ukázkové knize používá stále stejně a který je pro výklad klíčový",
+                  "metoda, o které se v knize mluví a na které stojí její výklad"],
+    },
+}
+
+
+def output_language(prompt: str) -> str:
+    """`cs` when the prompt's closing line asks for Czech, else `en` (the fake writes those two)."""
+    match = _OUTPUT_LANGUAGE_RE.search(prompt)
+    return "cs" if match and match.group(1).strip() == "Czech" else "en"
+
+
+def filler_paragraphs(topic: str, words: int, *, cite: list[str], seed: str, language: str = "en") -> str:
+    """Deterministic prose of about `words` words in `language` (`en` or `cs`),
+    split into paragraphs of ~90 words, citing `cite` keys with the
+    `[cite_key]` marker."""
+    vocabulary = _VOCABULARY[language].split()
     paragraphs: list[str] = []
     produced = 0
     index = 0
@@ -94,7 +135,7 @@ def filler_paragraphs(topic: str, words: int, *, cite: list[str], seed: str) -> 
         rng = stable_int(seed, index)
         body = [vocabulary[(rng + j * 7) % len(vocabulary)] for j in range(max(n - 12, 4))]
         sentence = " ".join(body)
-        lead = f"Fake generated content for {topic}, part {index + 1}:"
+        lead = _LEAD[language].format(topic=topic, n=index + 1)
         text = f"{lead} {sentence}."
         if cite and index < len(cite):
             text = text[:-1] + f" [{cite[index]}]."
@@ -195,19 +236,21 @@ def book_outline(call: Any) -> dict:
     total = float(first_match(_TOTAL_PAGES_RE, prompt) or 12)
     chapters = max(3, min(4, int(first_match(_CHAPTER_HINT_RE, prompt) or 3)))
     per_chapter = round(total / chapters, 1)
+    text, book = _TEXT[output_language(prompt)], _spec_title(prompt)
     out = []
     for c in range(1, chapters + 1):
         out.append({
-            "title": f"Chapter {c} of {_spec_title(prompt)}",
-            "summary": f"Chapter {c} explains topic {c} step by step.",
+            "title": text["chapter"].format(c=c, book=book),
+            "summary": text["chapter_summary"].format(c=c),
             "n_pages": per_chapter,
             "sections": [
-                {"title": f"Topic {c}.{s}", "summary": f"Section {s} of chapter {c}: aspect {s} of topic {c}.", "n_pages": round(per_chapter / 2, 1)}
+                {"title": text["section"].format(c=c, s=s), "summary": text["section_summary"].format(c=c, s=s),
+                 "n_pages": round(per_chapter / 2, 1)}
                 for s in (1, 2)
             ],
         })
     return {
-        "title": _spec_title(prompt), "summary": f"A fake book about {_spec_title(prompt)}.",
+        "title": book, "summary": text["book_summary"].format(book=book),
         "target_readers": "students", "additional_requirements": "", "equation_frequency_level": 2,
         "chapters": out, "redundancy_notes": ["Merged two overlapping introductory sections."],
     }
@@ -230,7 +273,7 @@ def chapter_plan(call: Any) -> dict:
 @register("BookMetadata")
 def book_metadata(call: Any) -> dict:
     return {
-        "title": _spec_title(call.prompt), "summary": "A fake summary of the whole book written by the metadata agent.",
+        "title": _spec_title(call.prompt), "summary": _TEXT[output_language(call.prompt)]["metadata_summary"],
         "target_readers": "teachers", "additional_requirements": "", "equation_frequency_level": 1,
     }
 
@@ -241,17 +284,20 @@ def subdivision_plan(call: Any) -> dict:
     pages = float(first_match(_PART_PAGES_RE, prompt) or 2)
     count = int(first_match(_SUGGESTED_RE, prompt) or 2)
     title = first_match(_PART_TITLE_RE, prompt) or "Part"
+    text = _TEXT[output_language(prompt)]
     return {"sections": [
-        {"title": f"{title}, part {i}", "summary": f"Part {i} of {title}.", "n_pages": round(pages / count, 1)}
+        {"title": text["part"].format(title=title, i=i), "summary": text["part_summary"].format(title=title, i=i),
+         "n_pages": round(pages / count, 1)}
         for i in range(1, count + 1)
     ]}
 
 
 @register("Glossary")
 def glossary(call: Any) -> dict:
+    first, second = _TEXT[output_language(call.prompt)]["terms"]
     return {
-        "terms": [{"term": "fake term", "definition": "a term used consistently in the fake book", "note": ""},
-                  {"term": "approach", "definition": "the method discussed in the book", "note": ""}],
+        "terms": [{"term": "fake term", "definition": first, "note": ""},
+                  {"term": "approach", "definition": second, "note": ""}],
         "notation": [{"symbol": "x", "meaning": "a variable"}],
         "audience": "Readers new to the topic.", "tone": "Clear and precise.", "conventions": ["Use SI units."],
     }
@@ -268,7 +314,7 @@ def section_draft(call: Any) -> dict:
     found = cite_keys_in(call.user)
     cites = [k for k in found if not k.startswith("web_")][:2] + [k for k in found if k.startswith("web_")][:1]
     words = target_words(prompt)
-    body = filler_paragraphs(f"{_section_title(prompt)} ({key})", words, cite=cites, seed=f"draft:{key}")
+    body = filler_paragraphs(f"{_section_title(prompt)} ({key})", words, cite=cites, seed=f"draft:{key}", language=output_language(prompt))
     figures = _offered_figures(call.user)[:1]
     for figure_id in figures:
         # Like a model: refer to the figure in the prose, place it after that paragraph.
@@ -399,7 +445,8 @@ def length_adjustment(call: Any) -> dict:
     words = int(first_match(re.compile(r"to about (\d+) words"), prompt) or 300)
     bodies = _BODY_RE.findall(prompt)
     cites = cite_keys_in(call.user) or re.findall(r"\[(kb_[^\]\s;]+)\]", bodies[-1] if bodies else "")[:2]
-    return {"body_markdown": filler_paragraphs(f"section {key} (length adjusted)", words, cite=cites[:2], seed=f"len:{key}")}
+    return {"body_markdown": filler_paragraphs(f"section {key} (length adjusted)", words, cite=cites[:2], seed=f"len:{key}",
+                                               language=output_language(prompt))}
 
 
 @register("ConsistencyReport")

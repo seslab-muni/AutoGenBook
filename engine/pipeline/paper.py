@@ -40,11 +40,11 @@ from engine.spec.models import graph_from_structure, normalize_structure
 from engine.spec.paper import RELATED_WORK_TITLE, PaperSpec, normalize_paper_structure, paper_to_book_structure, parse_paper_txt
 from engine.util.fs import atomic_write_json, atomic_write_text, read_json
 
-PAPER_OUTLINE = Agent("paper/outline", PaperOutline, "paper.outline")
-PAPER_WRITER = Agent("paper/writer", SectionDraft, "paper.writer")
+PAPER_OUTLINE = Agent("paper/outline", PaperOutline, "paper.outline", text_fields=("title", "summary", "abstract_draft", "contributions"))
+PAPER_WRITER = Agent("paper/writer", SectionDraft, "paper.writer", text_fields=("body_markdown",))
 PAPER_REVIEWER = Agent("paper/reviewer", SectionReview, "paper.reviewer", temperature=0.1)
-RELATED_WORK = Agent("paper/related_work", RelatedWorkPlan, "paper.related_work")
-ABSTRACT = Agent("paper/abstract", PaperAbstract, "paper.abstract")
+RELATED_WORK = Agent("paper/related_work", RelatedWorkPlan, "paper.related_work", text_fields=("summary", "positioning_statement", "gaps"))
+ABSTRACT = Agent("paper/abstract", PaperAbstract, "paper.abstract", text_fields=("abstract",))
 
 
 class PaperRun(BookRun):
