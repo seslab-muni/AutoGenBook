@@ -19,6 +19,16 @@ describe('Studio editor header and status bar (routed, MSW-backed)', () => {
     expect(screen.getByRole('radio', { name: 'Source', checked: false })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Chapter options' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Copilot' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: 'Proofread' })).not.toHaveAttribute('aria-disabled');
+  }, 15000);
+
+  it('proofreads the section from the header: a proofread card appears in the margin', async () => {
+    const user = userEvent.setup();
+    renderRouterApp(ROUTE);
+
+    await user.click(await screen.findByRole('button', { name: 'Proofread' }, LONG));
+    const progress = await screen.findByRole('list', { name: 'Progress' }, LONG);
+    expect(within(progress).getByText(/Proofread/)).toBeInTheDocument();
   }, 15000);
 
   it('opens Chapter options as a popover from the header chip', async () => {

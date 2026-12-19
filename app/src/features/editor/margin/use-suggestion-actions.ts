@@ -4,7 +4,11 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 
 import { projectKeys } from '@/api/queries/keys';
-import { useDeleteCommentMutation, useResolveCommentMutation } from '@/api/queries/comments';
+import {
+  bumpNodeCount,
+  useDeleteCommentMutation,
+  useResolveCommentMutation,
+} from '@/api/queries/comments';
 import { baseContentHash } from '@/api/queries/outline';
 import {
   useAcceptSuggestionMutation,
@@ -288,8 +292,15 @@ export function useSuggestionActions(ctx: MarginCardContext) {
     [cancel, transition],
   );
   const dismissSuggestion = useCallback(
-    (suggestion: Comment) => transition(() => remove.mutateAsync(suggestion.id)),
-    [remove, transition],
+    (suggestion: Comment) =>
+      transition(async () => {
+        await remove.mutateAsync(suggestion.id);
+        // A pending card leaves the badge at once, as a rejected one does.
+        if (suggestion.status === 'pending' || suggestion.status === 'running') {
+          bumpNodeCount(queryClient, ctx.projectId, ctx.nodeId, 'pendingSuggestionCount', -1);
+        }
+      }),
+    [remove, transition, queryClient, ctx.projectId, ctx.nodeId],
   );
 
   return {

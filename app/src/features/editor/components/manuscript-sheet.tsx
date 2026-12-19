@@ -1,15 +1,25 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
 import { useTheme } from 'next-themes';
-import { Copy, Download, ExternalLink, Info, Lock, MoreHorizontal, Sparkles } from 'lucide-react';
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  Info,
+  Lock,
+  MoreHorizontal,
+  Sparkles,
+  SpellCheck2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type { EditorView } from '@codemirror/view';
 
 import { auth } from '@/api/queries/auth';
 import { ApiError } from '@/api/client';
 import { outline as outlineQueries, useUpdateOutlineNodeMutation } from '@/api/queries/outline';
+import { proofreadKey } from '@/api/queries/revisions';
 import { runs as runQueries } from '@/api/queries/runs';
 import type { OutlineNode, OutlineNodeUpdate } from '@/api/types';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
@@ -606,6 +616,7 @@ export function ManuscriptSheet({
       anchorFromUnitRange(draftRef.current, range.start, range.end),
     [],
   );
+  const proofreading = useIsMutating({ mutationKey: proofreadKey(projectId) }) > 0;
   const copilot = useCopilot({
     projectId,
     nodeId: node.id,
@@ -805,6 +816,20 @@ export function ManuscriptSheet({
             }
           >
             <Sparkles />
+          </HeaderIconButton>
+          <HeaderIconButton
+            label="Proofread"
+            tooltip={
+              nodeIsLeaf
+                ? anchorsEnabled
+                  ? 'Proofread this section'
+                  : 'This section holds LaTeX: proofreading works on Markdown'
+                : 'Proofread every section of this chapter'
+            }
+            disabled={(nodeIsLeaf && !anchorsEnabled) || proofreading}
+            onClick={() => void copilot.proofreadNode()}
+          >
+            <SpellCheck2 />
           </HeaderIconButton>
           {!outlineOpen ? (
             <SectionJumpSelect

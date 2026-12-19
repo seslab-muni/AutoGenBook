@@ -45,7 +45,7 @@ describe('Margin workspace (routed, MSW-backed) — comments in the Source view'
       within(bar)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Comment', 'Prompt…', 'Add proof', 'More rigorous', 'Shorter', 'Cite']);
+    ).toEqual(['Comment', 'Prompt…', 'Proofread', 'Add proof', 'More rigorous', 'Shorter', 'Cite']);
 
     await user.click(within(bar).getByRole('button', { name: 'Comment' }));
     const composer = await screen.findByRole('textbox', { name: 'New comment' });

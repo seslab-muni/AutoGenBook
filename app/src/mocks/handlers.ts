@@ -2076,7 +2076,163 @@ function driveFakeRevision(
   }, 3 * step);
 }
 
+/**
+ * The mock proofread: typography of the text (or the range) as the engine's deterministic layer
+ * does it for a few rules - a spaced hyphen as a dash, straight double quotes, doubled spaces - one
+ * hunk per correction, kind `typography`. Text without any of them has nothing to correct.
+ */
+export function fakeProofread(original: string, range: { start: number; end: number } | null) {
+  const from = range?.start ?? 0;
+  const to = range?.end ?? original.length;
+  const hunks: { start: number; end: number; removed: string; added: string; kind: string }[] = [];
+  const rules: [RegExp, (m: RegExpExecArray) => string][] = [
+    [/(?<=\S) - (?=\S)/g, () => ' – '],
+    [/"([^"\n]{1,200})"/g, (m) => `“${m[1]}”`],
+    [/(?<=\S) {2,}(?=\S)/g, () => ' '],
+  ];
+  for (const [pattern, replace] of rules) {
+    pattern.lastIndex = from;
+    for (
+      let m = pattern.exec(original);
+      m && m.index + m[0].length <= to;
+      m = pattern.exec(original)
+    ) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (!hunks.some((h) => h.start < end && start < h.end)) {
+        hunks.push({ start, end, removed: m[0], added: replace(m), kind: 'typography' });
+      }
+    }
+  }
+  hunks.sort((a, b) => a.start - b.start);
+  let replacement = original;
+  for (const hunk of [...hunks].reverse()) {
+    replacement = replacement.slice(0, hunk.start) + hunk.added + replacement.slice(hunk.end);
+  }
+  return { hunks, replacement };
+}
+
+function driveFakeProofread(
+  id: string,
+  original: string,
+  range: { start: number; end: number } | null,
+): void {
+  const step = mockRevisionConfig.stepMs;
+  const running = () => db.comments.get(id)?.status === 'running';
+  const progress = (stage: string, message: string, payload: Record<string, unknown>) => {
+    if (running()) db.publishSuggestionProgress(id, stage, message, payload);
+  };
+  progress('revise', 'Proofreading', { phase: 'start' });
+  scheduleFakeRunStep(() => {
+    if (!running()) return;
+    const proofread = fakeProofread(original, range);
+    progress('revise', 'Proofread ready', { phase: 'done', hunks: proofread.hunks.length });
+    progress('diff', `${proofread.hunks.length} changes`, {
+      phase: 'done',
+      hunks: proofread.hunks.length,
+    });
+    const row = setSuggestion(id, (current) => ({
+      ...current,
+      status: 'pending',
+      updatedAt: db.now(),
+      payload: {
+        ...current.payload,
+        originalMarkdown: original,
+        replacementMarkdown: proofread.replacement,
+        hunks: proofread.hunks,
+        anchor: current.anchor,
+        summary: '',
+        changesMade: [],
+        warnings: [],
+        droppedCitations: [],
+        usage: { totalTokens: 600, costUsd: 0.001 },
+        finishedAt: db.now(),
+      },
+    }));
+    db.publishSuggestionTerminal(id, 'done', { status: 'pending', suggestion: row });
+  }, 2 * step);
+}
+
 const revisionHandlers = [
+  http.post(
+    '*/api/v1/projects/:projectId/outline/:nodeId/proofread',
+    async ({ params, request }) => {
+      const instance = new URL(request.url).pathname;
+      const node = projectNode(params.projectId as string, params.nodeId as string);
+      if (!node) return notFound('Outline node', instance);
+      const keyRequired = llmKeyRequiredProblem(request);
+      if (keyRequired) return keyRequired;
+      const all = [...db.outlineNodes.values()].filter((n) => n.projectId === node.projectId);
+      const leaves: OutlineNode[] = [];
+      const collect = (current: OutlineNode) => {
+        const kids = all
+          .filter((n) => n.parentId === current.id)
+          .sort((a, b) => a.orderIndex - b.orderIndex);
+        if (kids.length === 0) leaves.push(current);
+        kids.forEach(collect);
+      };
+      collect(node);
+      const busy = (leaf: OutlineNode) =>
+        [...db.comments.values()].some(
+          (row) => row.nodeId === leaf.id && row.kind === 'suggestion' && row.status === 'running',
+        );
+      const blocked = (leaf: OutlineNode): [string, string] | null =>
+        leaf.contentMarkdown.trim() === ''
+          ? ['This section has no text to proofread.', 'section_empty']
+          : leaf.status === 'drafting'
+            ? ['A run is generating this section.', 'node_generating']
+            : busy(leaf)
+              ? ['A revision of this section is already running.', 'revision_in_progress']
+              : null;
+      const targets = leaves.filter((leaf) => blocked(leaf) === null);
+      const ownReason = leaves.length === 1 && leaves[0]!.id === node.id ? blocked(node) : null;
+      if (ownReason) return problemResponse(409, 'Conflict', instance, ownReason[0], ownReason[1]);
+      if (targets.length === 0)
+        return problemResponse(
+          409,
+          'Conflict',
+          instance,
+          'There is no section text to proofread here.',
+          'section_empty',
+        );
+      const suggestions: Comment[] = [];
+      for (const leaf of targets) {
+        const now = db.now();
+        const id = db.nextId();
+        const row: Comment = {
+          id,
+          projectId: node.projectId,
+          nodeId: leaf.id,
+          kind: 'suggestion',
+          authorId: MOCK_USER.id,
+          authorName: MOCK_USER.displayName,
+          anchor: null,
+          status: 'running',
+          threadId: id,
+          parentId: null,
+          bodyMarkdown: '',
+          payload: {
+            verb: 'proofread',
+            scope: 'section',
+            instruction: '',
+            params: allParams(undefined),
+            threadId: null,
+            baseContentHash: await sha256Hex(leaf.contentMarkdown),
+            model: 'mock-model',
+            startedAt: now,
+          },
+          createdAt: now,
+          updatedAt: now,
+          editedAt: null,
+        };
+        db.comments.set(id, row);
+        driveFakeProofread(id, leaf.contentMarkdown, null);
+        suggestions.push(row);
+      }
+      return HttpResponse.json({ suggestions }, { status: 202 });
+    },
+  ),
+
   http.post(
     '*/api/v1/projects/:projectId/outline/:nodeId/revisions',
     async ({ params, request }) => {
@@ -2093,6 +2249,16 @@ const revisionHandlers = [
       if (instruction.length > MAX_INSTRUCTION_CHARS) return invalid('instruction is too long');
       const badAnchor = anchorProblem(body.anchor);
       if (badAnchor) return invalid(badAnchor);
+      const proofread = verb === 'proofread';
+      if (proofread && body.threadId) return invalid('a proofread takes no threadId');
+      if (
+        proofread &&
+        (instruction ||
+          Object.values(allParams(body.params)).some((value) =>
+            Array.isArray(value) ? value.length > 0 : value === true,
+          ))
+      )
+        return invalid('a proofread takes no instruction or parameters');
       if (verb === 'rewrite') {
         const extras =
           scope === 'range' ||
@@ -2121,6 +2287,7 @@ const revisionHandlers = [
       const addressCount = full.addressCommentIds.length + (threadRow?.kind === 'comment' ? 1 : 0);
       if (fixCount > 25 || addressCount > 25) return invalid('at most 25 ids per list');
       if (
+        !proofread &&
         instruction.trim() === '' &&
         !body.threadId &&
         !Object.values(full).some((v) => (Array.isArray(v) ? v.length > 0 : v === true))
@@ -2160,7 +2327,7 @@ const revisionHandlers = [
         return conflict('A run is generating this section.', 'node_generating');
       if (node.contentMarkdown.trim() === '')
         return conflict('This section has no text to revise.', 'section_empty');
-      if (scope === 'section' && node.contentMarkdown.length > MAX_SECTION_CHARS)
+      if (!proofread && scope === 'section' && node.contentMarkdown.length > MAX_SECTION_CHARS)
         return conflict(
           'This section is too long to revise at once; select a passage.',
           'section_too_large',
@@ -2215,6 +2382,10 @@ const revisionHandlers = [
         editedAt: null,
       };
       db.comments.set(id, row);
+      if (proofread) {
+        driveFakeProofread(id, node.contentMarkdown, range);
+        return HttpResponse.json({ kind: 'suggestion', suggestion: row }, { status: 202 });
+      }
       // A thread's own text is what the copilot is asked to act on when nothing else was said.
       driveFakeRevision(id, node.contentMarkdown, range, {
         instruction: instruction || thread?.bodyMarkdown || '',

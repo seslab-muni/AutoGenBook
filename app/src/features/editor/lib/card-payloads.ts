@@ -92,6 +92,8 @@ export interface Hunk {
   end: number;
   removed: string;
   added: string;
+  /** A proofread's kind of correction (`typography`, `grammar`, ...); absent/null for a revision. */
+  kind?: string | null;
 }
 
 export interface SuggestionError {
@@ -111,7 +113,7 @@ export interface SuggestionParams {
 }
 
 export interface SuggestionPayload {
-  verb: 'revise' | 'rewrite';
+  verb: 'revise' | 'rewrite' | 'proofread';
   scope: 'section' | 'range';
   instruction: string;
   params: SuggestionParams;
@@ -176,7 +178,14 @@ function parseHunks(value: unknown): Hunk[] {
     const start = raw['start'];
     const end = raw['end'];
     if (typeof start !== 'number' || typeof end !== 'number' || end < start) continue;
-    hunks.push({ start, end, removed: str(raw['removed']), added: str(raw['added']) });
+    const kind = raw['kind'];
+    hunks.push({
+      start,
+      end,
+      removed: str(raw['removed']),
+      added: str(raw['added']),
+      ...(typeof kind === 'string' && kind ? { kind } : {}),
+    });
   }
   return hunks;
 }
@@ -188,7 +197,8 @@ export function suggestionPayload(comment: Pick<Comment, 'payload'>): Suggestion
   const replacement = payload['replacementMarkdown'];
   const applied = payload['appliedHunks'];
   return {
-    verb: payload['verb'] === 'rewrite' ? 'rewrite' : 'revise',
+    verb:
+      payload['verb'] === 'rewrite' || payload['verb'] === 'proofread' ? payload['verb'] : 'revise',
     scope: payload['scope'] === 'range' ? 'range' : 'section',
     instruction: str(payload['instruction']),
     params: parseParams(payload['params']),

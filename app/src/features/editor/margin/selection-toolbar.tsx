@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 export const COMMENT_SHORTCUT = 'Ctrl+Alt+M';
 export const PROMPT_SHORTCUT = 'Ctrl+Alt+P';
 
-const QUICK_CHIPS = ['Add proof', 'More rigorous', 'Shorter', 'Cite'] as const;
+const QUICK_CHIPS = ['Proofread', 'Add proof', 'More rigorous', 'Shorter', 'Cite'] as const;
 
 interface SelectionToolbarProps {
   /** Selection rectangle relative to the toolbar's positioned parent. */

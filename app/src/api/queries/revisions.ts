@@ -74,6 +74,37 @@ export function currentStatus(
     ?.items.find((item) => item.id === suggestionId)?.status;
 }
 
+/** The mutation key of a project's proofread requests (`useIsMutating` shows it is busy). */
+export const proofreadKey = (projectId: string) => ['proofread', projectId] as const;
+
+/**
+ * `POST .../outline/{nodeId}/proofread`: one `running` proofread suggestion per section with text under
+ * the node (the node itself when it is a section). Each goes into its section's threads at once, so its
+ * card appears and the section's badge counts it.
+ */
+export function useProofreadMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: proofreadKey(projectId),
+    meta: { handlesErrors: true },
+    mutationFn: async (nodeId: string): Promise<Comment[]> =>
+      (
+        await unwrap(
+          apiClient.POST('/api/v1/projects/{project_id}/outline/{node_id}/proofread', {
+            params: { path: { project_id: projectId, node_id: nodeId } },
+          }),
+        )
+      ).suggestions,
+    onSuccess: (suggestions) => {
+      for (const suggestion of suggestions) {
+        putSuggestion(queryClient, projectId, suggestion.nodeId, suggestion);
+        bumpNodeCount(queryClient, projectId, suggestion.nodeId, 'pendingSuggestionCount', 1);
+      }
+    },
+    onSettled: (_data, _error, nodeId) => invalidateAfterWrite(queryClient, projectId, nodeId),
+  });
+}
+
 /**
  * `POST .../revisions`. A revise answers with its new `running` suggestion, which goes into the
  * node's threads at once (its card appears and the row badge counts it); a rewrite answers with the

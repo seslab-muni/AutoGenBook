@@ -799,3 +799,120 @@ describe('suggestion inside a comment thread', () => {
     });
   });
 });
+
+describe('suggestion card: proofread', () => {
+  function proofreadRow(
+    hunks: Array<{ start: number; end: number; removed: string; added: string; kind: string }>,
+  ) {
+    const original = nodeRow().contentMarkdown;
+    let replacement = original;
+    for (const hunk of [...hunks].sort((a, b) => b.start - a.start)) {
+      replacement = replacement.slice(0, hunk.start) + hunk.added + replacement.slice(hunk.end);
+    }
+    return makeSuggestion(
+      { status: 'pending' },
+      {
+        verb: 'proofread',
+        instruction: '',
+        originalMarkdown: original,
+        replacementMarkdown: replacement,
+        hunks,
+        summary: '',
+        changesMade: [],
+        warnings: [],
+        droppedCitations: [],
+      },
+    );
+  }
+
+  it('labels each change with its kind of correction', () => {
+    const original = nodeRow().contentMarkdown;
+    const first = original.indexOf(' ');
+    const second = original.indexOf(' ', first + 20);
+    renderSuggestion(
+      proofreadRow([
+        { start: first, end: first + 1, removed: ' ', added: '  ', kind: 'typography' },
+        { start: second, end: second + 1, removed: ' ', added: ', ', kind: 'punctuation' },
+      ]),
+    );
+    expect(screen.getByRole('group', { name: 'Typography 1 of 2' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Punctuation 2 of 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows a finished proofread with nothing to correct as such, dismissible', () => {
+    renderSuggestion(proofreadRow([]));
+    expect(screen.getByText('Nothing to correct')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /accept/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('asks again as a proofread', async () => {
+    const original = nodeRow().contentMarkdown;
+    const at = original.indexOf(' ');
+    const startRevision = vi.fn(() =>
+      Promise.resolve({ kind: 'suggestion', suggestion: makeSuggestion() } as never),
+    );
+    renderSuggestion(
+      proofreadRow([{ start: at, end: at + 1, removed: ' ', added: '  ', kind: 'typography' }]),
+      {
+        ctx: { startRevision },
+      },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(startRevision).toHaveBeenCalledWith({ verb: 'proofread', scope: 'section' }),
+    );
+  });
+
+  it('a range proofread is accepted change by change too', () => {
+    const original = nodeRow().contentMarkdown;
+    const first = original.indexOf(' ');
+    const second = original.indexOf(' ', first + 20);
+    const row = proofreadRow([
+      { start: first, end: first + 1, removed: ' ', added: '  ', kind: 'typography' },
+      { start: second, end: second + 1, removed: ' ', added: ', ', kind: 'punctuation' },
+    ]);
+    row.payload = { ...row.payload, scope: 'range', anchor: { start: 0, end: second + 5 } };
+    row.anchor = {
+      quote: original.slice(0, second + 5),
+      prefix: '',
+      suffix: '',
+      start: 0,
+      end: second + 5,
+    };
+    renderSuggestion(row);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  });
+
+  it('says when a proofread is waiting for a free slot', () => {
+    const row = makeSuggestion({ status: 'running' }, { verb: 'proofread', instruction: '' });
+    useSuggestionProgress.setState({
+      events: {
+        [row.id]: [
+          {
+            seq: 1,
+            ts: new Date().toISOString(),
+            stage: 'revise',
+            level: 'info',
+            message: 'Waiting for a free proofreading slot',
+            payload: { phase: 'queued' },
+          },
+        ],
+      },
+    });
+    renderSuggestion(row);
+    expect(screen.getByText('Waiting for a free proofreading slot')).toBeInTheDocument();
+  });
+
+  it('shows the proofread steps while it works', () => {
+    renderSuggestion(makeSuggestion({ status: 'running' }, { verb: 'proofread', instruction: '' }));
+    const steps = screen.getByRole('list', { name: 'Progress' });
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(['Proofread (in progress)', 'Compare']);
+  });
+});

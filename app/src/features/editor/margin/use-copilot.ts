@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
-import { useStartRevisionMutation } from '@/api/queries/revisions';
+import { useProofreadMutation, useStartRevisionMutation } from '@/api/queries/revisions';
 import type { Comment, CommentAnchorIn, RevisionCreate, StartedRevision } from '@/api/types';
 import { useRightColumn } from '@/components/layout/use-right-pane';
 import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
@@ -30,6 +30,8 @@ export const CHIP_PARAMS = {
   Cite: { citeSources: true },
 } as const;
 export type QuickChip = keyof typeof CHIP_PARAMS;
+/** The selection toolbar's chip that proofreads the selection (no parameter). */
+export const PROOFREAD_CHIP = 'Proofread';
 
 interface UseCopilotOptions {
   projectId: string;
@@ -73,6 +75,7 @@ function threadAnchor(
 export function useCopilot(options: UseCopilotOptions) {
   const queryClient = useQueryClient();
   const start = useStartRevisionMutation(options.projectId, options.nodeId);
+  const proofread = useProofreadMutation(options.projectId);
   const navigate = useNavigate();
   const { revealMargin } = useRightColumn();
   const revealCard = useMarginStore((state) => state.revealCard);
@@ -82,6 +85,7 @@ export function useCopilot(options: UseCopilotOptions) {
   const latest = useRef({
     ...options,
     startMutation: start.mutateAsync,
+    proofreadMutation: proofread.mutateAsync,
     navigate,
     revealMargin,
     revealCard,
@@ -93,6 +97,7 @@ export function useCopilot(options: UseCopilotOptions) {
     latest.current = {
       ...options,
       startMutation: start.mutateAsync,
+      proofreadMutation: proofread.mutateAsync,
       navigate,
       revealMargin,
       revealCard,
@@ -189,13 +194,47 @@ export function useCopilot(options: UseCopilotOptions) {
       l.revealCard(DRAFT_ID);
     };
 
+    /**
+     * Proofreads the open node: a section, or every section of a chapter. The cards of the open
+     * section appear in its margin; the other sections' badges count theirs. One at a time.
+     */
+    const proofreadNode = async (): Promise<void> => {
+      if (quickBusy.current) return;
+      quickBusy.current = true;
+      const l = latest.current;
+      try {
+        await l.flushEdits();
+        const cards = await l.proofreadMutation(l.nodeId);
+        const own = cards.find((card) => card.nodeId === l.nodeId);
+        if (own) {
+          l.revealMargin();
+          l.revealCard(own.threadId);
+        } else if (cards.length > 0) {
+          // A chapter: its sections' cards are elsewhere; their outline badges count them.
+          toast.success(
+            `Proofreading ${cards.length} ${cards.length === 1 ? 'section' : 'sections'}`,
+          );
+        }
+      } catch (error) {
+        if (handleLlmKeyRequired(error)) return;
+        toast.error(describeStartError(error, 'proofread').message);
+      } finally {
+        quickBusy.current = false;
+      }
+    };
+
     return {
       startRevision,
       openPrompt,
+      proofreadNode,
       /** Selection toolbar chip: sends at once, range scope, that one parameter. */
       runChip: (chip: string, anchor: Parameters<typeof toServerAnchor>[0]) => {
-        const params = CHIP_PARAMS[chip as QuickChip];
         const server = latest.current.serverAnchor(anchor);
+        if (chip === PROOFREAD_CHIP) {
+          if (server) void quick({ verb: 'proofread', scope: 'range', anchor: server });
+          return;
+        }
+        const params = CHIP_PARAMS[chip as QuickChip];
         if (!params || !server) return;
         void quick({ verb: 'revise', scope: 'range', anchor: server, instruction: '', params });
       },

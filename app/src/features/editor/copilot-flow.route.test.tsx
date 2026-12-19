@@ -199,6 +199,28 @@ describe('copilot entry points (routed, MSW-backed)', () => {
     await screen.findByRole('region', { name: /^Suggestion by/ }, LONG);
   }, 30000);
 
+  it('the Proofread chip proofreads the selected range, with no instruction or parameter', async () => {
+    const user = userEvent.setup();
+    await openSource();
+    selectText(SENTENCE);
+    const io = recordWrites();
+    await user.click(
+      within(await screen.findByRole('toolbar', { name: 'Selection actions' })).getByRole(
+        'button',
+        { name: 'Proofread' },
+      ),
+    );
+    const key = 'POST /api/v1/projects/book-reinforcement-learning/outline/rl-sec-1-1/revisions';
+    await waitFor(() => expect(io.bodies.get(key)).toBeDefined());
+    io.stop();
+    expect(io.bodies.get(key)).toEqual({
+      verb: 'proofread',
+      scope: 'range',
+      anchor: expect.objectContaining({ quote: SENTENCE }),
+    });
+    await screen.findByRole('region', { name: /^Suggestion by/ }, LONG);
+  }, 30000);
+
   it('a comment that mentions @copilot is a prompt: the suggestion arrives in that thread', async () => {
     const user = userEvent.setup();
     await openSource();

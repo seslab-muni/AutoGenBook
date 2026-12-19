@@ -6,6 +6,16 @@ import { buildDiffBlocks, buildHunkBlocks, type DiffBlock } from '@/features/edi
 import type { SuggestionPayload } from '@/features/editor/lib/card-payloads';
 import { cn } from '@/lib/utils';
 
+/** A proofread hunk's kind as its change label ("Spelling 2 of 7"). */
+const KIND_LABELS: Record<string, string> = {
+  typography: 'Typography',
+  grammar: 'Grammar',
+  spelling: 'Spelling',
+  punctuation: 'Punctuation',
+  wording: 'Wording',
+  terminology: 'Terminology',
+};
+
 /** Changes shown before "Show all N changes". */
 export const COLLAPSED_CHANGES = 3;
 /** A change this long (removed + added characters) is clamped until the reader asks for more. */
@@ -39,7 +49,7 @@ function Block({
 }) {
   const long = block.removedLength + block.addedLength > LONG_CHANGE;
   const [open, setOpen] = useState(!long);
-  const label = `Change ${position} of ${total}`;
+  const label = `${(block.kind && KIND_LABELS[block.kind]) || 'Change'} ${position} of ${total}`;
   return (
     <div
       role="group"
@@ -135,7 +145,12 @@ export function SuggestionDiff({
   );
   if (blocks.length === 0) return null;
   const shown = expanded ? blocks : blocks.slice(0, COLLAPSED_CHANGES);
-  const pickable = !readOnly && payload.scope === 'section' && blocks.length > 1 && !!onToggle;
+  // A proofread's hunks are single corrections: pickable whatever the scope.
+  const pickable =
+    !readOnly &&
+    (payload.scope === 'section' || payload.verb === 'proofread') &&
+    blocks.length > 1 &&
+    !!onToggle;
   return (
     <div className="mb-2 flex flex-col gap-1.5" aria-label="Proposed changes">
       {shown.map((block, i) => (
