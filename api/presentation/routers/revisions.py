@@ -20,6 +20,7 @@ from api.presentation.routers.comments import to_schema as comment_to_schema
 from api.presentation.routers.outline import to_schema as node_to_schema
 from api.presentation.routers.outline import with_hash
 from api.presentation.schemas.revisions import (
+    ProofreadStarted,
     RevisionCreate,
     RevisionStarted,
     RunStarted,
@@ -84,6 +85,26 @@ async def create_revision(
         )
     assert started.suggestion is not None
     return SuggestionStarted(suggestion=comment_to_schema(started.suggestion))
+
+
+@router.post(
+    "/projects/{project_id}/outline/{node_id}/proofread",
+    response_model=ProofreadStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def proofread_node(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    user: User = Depends(current_user),
+    service: RevisionService = Depends(get_revision_service),
+) -> ProofreadStarted:
+    """Proofread a section, or every section under a chapter: one `running`
+    `proofread` suggestion per section that has text, is not being generated
+    and has no revision running (409 `section_empty` when there is none - for a
+    single section the specific reason - and 429 `too_many_proofreads` beyond
+    `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`."""
+    created = await service.proofread_chapter(project_id, node_id, user)
+    return ProofreadStarted(suggestions=[comment_to_schema(c) for c in created])
 
 
 @router.post("/suggestions/{suggestion_id}/accept", response_model=SuggestionAccepted)

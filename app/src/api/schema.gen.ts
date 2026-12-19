@@ -552,6 +552,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/outline/{node_id}/proofread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Proofread Node
+         * @description Proofread a section, or every section under a chapter: one `running`
+         *     `proofread` suggestion per section that has text, is not being generated
+         *     and has no revision running (409 `section_empty` when there is none - for a
+         *     single section the specific reason - and 429 `too_many_proofreads` beyond
+         *     `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`.
+         */
+        post: operations["revisions-proofread_node"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions/{suggestion_id}/accept": {
         parameters: {
             query?: never;
@@ -1897,6 +1921,15 @@ export interface components {
             language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
         };
         /**
+         * ProofreadStarted
+         * @description `POST /projects/{id}/outline/{nodeId}/proofread`: one `running`
+         *     proofread suggestion per section with text under the node.
+         */
+        ProofreadStarted: {
+            /** Suggestions */
+            suggestions: components["schemas"]["Comment"][];
+        };
+        /**
          * RagCitation
          * @description One citation key a section's text cites, as the last run's graph import
          *     recorded it (`graph_import._extract_citations`). Read-only.
@@ -1934,9 +1967,11 @@ export interface components {
          * @description `POST /projects/{id}/outline/{nodeId}/revisions`.
          *
          *     `verb: "revise"` starts an in-process copilot job and answers with the
-         *     `running` suggestion. `verb: "rewrite"` starts a regenerate run of the
-         *     section (instruction = its prompt modifier; no scope/anchor/params/threadId)
-         *     and answers with the run.
+         *     `running` suggestion. `verb: "proofread"` starts a proofread of the section
+         *     or the selected range (no instruction or params): typography and validated
+         *     copy-edits, one hunk per correction with its `kind`. `verb: "rewrite"`
+         *     starts a regenerate run of the section (instruction = its prompt modifier;
+         *     no scope/anchor/params/threadId) and answers with the run.
          */
         RevisionCreate: {
             /**
@@ -1944,7 +1979,7 @@ export interface components {
              * @default revise
              * @enum {string}
              */
-            verb?: "revise" | "rewrite";
+            verb?: "revise" | "rewrite" | "proofread";
             /**
              * Scope
              * @default section
@@ -3892,6 +3927,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionStarted"] | components["schemas"]["RunStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "revisions-proofread_node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProofreadStarted"];
                 };
             };
             /** @description Validation Error */

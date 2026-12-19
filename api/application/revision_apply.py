@@ -151,8 +151,11 @@ def apply_revision(
     except KeyError as exc:
         raise MalformedSuggestion("the suggestion is incomplete") from exc
     hunks = hunks_of(payload)
+    # A proofread's hunks are single corrections over the whole section, so any
+    # subset applies (and locates itself) whatever its scope.
+    by_hunks = scope == "section" or payload.get("verb") == "proofread"
     if hunk_indexes is not None:
-        if scope != "section":
+        if not by_hunks:
             raise MalformedSuggestion("hunkIndexes apply to section suggestions only")
         if any(not 0 <= i < len(hunks) for i in hunk_indexes):
             raise MalformedSuggestion("hunkIndexes out of range")
@@ -168,7 +171,7 @@ def apply_revision(
         except (ValueError, IndexError, TypeError) as exc:
             raise MalformedSuggestion("the suggestion's changes do not apply to its text") from exc
 
-    if scope == "range":
+    if not by_hunks:
         if anchor is None:
             raise StaleSuggestion("the selected range is gone")
         resolved, level = resolve_anchor_detailed(current, anchor)

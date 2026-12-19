@@ -1555,6 +1555,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/outline/{node_id}/proofread:
+    post:
+      tags:
+      - revisions
+      summary: Proofread Node
+      description: 'Proofread a section, or every section under a chapter: one `running`
+
+        `proofread` suggestion per section that has text, is not being generated
+
+        and has no revision running (409 `section_empty` when there is none - for
+        a
+
+        single section the specific reason - and 429 `too_many_proofreads` beyond
+
+        `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`.'
+      operationId: revisions-proofread_node
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProofreadStarted'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/suggestions/{suggestion_id}/accept:
     post:
       tags:
@@ -4344,6 +4390,20 @@ components:
       additionalProperties: false
       type: object
       title: ProjectUpdate
+    ProofreadStarted:
+      properties:
+        suggestions:
+          items:
+            $ref: '#/components/schemas/Comment'
+          type: array
+          title: Suggestions
+      type: object
+      required:
+      - suggestions
+      title: ProofreadStarted
+      description: '`POST /projects/{id}/outline/{nodeId}/proofread`: one `running`
+
+        proofread suggestion per section with text under the node.'
     RagCitation:
       properties:
         id:
@@ -4398,6 +4458,7 @@ components:
           enum:
           - revise
           - rewrite
+          - proofread
           title: Verb
           default: revise
         scope:
@@ -4432,11 +4493,15 @@ components:
 
         `verb: "revise"` starts an in-process copilot job and answers with the
 
-        `running` suggestion. `verb: "rewrite"` starts a regenerate run of the
+        `running` suggestion. `verb: "proofread"` starts a proofread of the section
 
-        section (instruction = its prompt modifier; no scope/anchor/params/threadId)
+        or the selected range (no instruction or params): typography and validated
 
-        and answers with the run.'
+        copy-edits, one hunk per correction with its `kind`. `verb: "rewrite"`
+
+        starts a regenerate run of the section (instruction = its prompt modifier;
+
+        no scope/anchor/params/threadId) and answers with the run.'
     RevisionParams:
       properties:
         moreProofs:

@@ -33,13 +33,15 @@ class RevisionCreate(BaseSchema):
     """`POST /projects/{id}/outline/{nodeId}/revisions`.
 
     `verb: "revise"` starts an in-process copilot job and answers with the
-    `running` suggestion. `verb: "rewrite"` starts a regenerate run of the
-    section (instruction = its prompt modifier; no scope/anchor/params/threadId)
-    and answers with the run."""
+    `running` suggestion. `verb: "proofread"` starts a proofread of the section
+    or the selected range (no instruction or params): typography and validated
+    copy-edits, one hunk per correction with its `kind`. `verb: "rewrite"`
+    starts a regenerate run of the section (instruction = its prompt modifier;
+    no scope/anchor/params/threadId) and answers with the run."""
 
     model_config = ConfigDict(extra="forbid")
 
-    verb: Literal["revise", "rewrite"] = "revise"
+    verb: Literal["revise", "rewrite", "proofread"] = "revise"
     scope: Literal["section", "range"] = "section"
     # The selected range (`scope: "range"`); optional when `threadId` names a
     # thread that has one. Offsets are Unicode code points; the server resolves it.
@@ -63,6 +65,13 @@ class RunStarted(BaseSchema):
 
 
 RevisionStarted = Annotated[Union[SuggestionStarted, RunStarted], Field(discriminator="kind")]
+
+
+class ProofreadStarted(BaseSchema):
+    """`POST /projects/{id}/outline/{nodeId}/proofread`: one `running`
+    proofread suggestion per section with text under the node."""
+
+    suggestions: list[Comment]
 
 
 class SuggestionAccept(BaseSchema):

@@ -36,6 +36,11 @@ class SqlAlchemyRevisionRepository:
     async def rollback(self) -> None:
         await self._session.rollback()
 
+    def savepoint(self):  # noqa: ANN201 - AsyncSessionTransaction
+        """A nested transaction: `async with repo.savepoint():` rolls back only
+        its own writes when it raises."""
+        return self._session.begin_nested()
+
     # ----------------------------------------------------------------- clock
     # Liveness is judged against the database clock, never against the API
     # processes' clocks (replicas may disagree). SQLite (tests, no replicas)

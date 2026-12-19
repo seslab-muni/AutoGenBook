@@ -467,8 +467,14 @@ class SqlAlchemyCommentRepository:
         return bool(result.rowcount)
 
     async def count_running_suggestions(
-        self, *, node_id: uuid.UUID | None = None, author_id: uuid.UUID | None = None
+        self,
+        *,
+        node_id: uuid.UUID | None = None,
+        author_id: uuid.UUID | None = None,
+        proofreads: bool | None = None,
     ) -> int:
+        """Running suggestions, optionally of one node / author; `proofreads`
+        True counts only proofreads, False only the others, None all."""
         statement = select(func.count()).select_from(NodeCommentRecord).where(
             NodeCommentRecord.kind == CommentKind.SUGGESTION.value,
             NodeCommentRecord.status == CommentStatus.RUNNING.value,
@@ -478,6 +484,9 @@ class SqlAlchemyCommentRepository:
             statement = statement.where(NodeCommentRecord.node_id == node_id)
         if author_id is not None:
             statement = statement.where(NodeCommentRecord.author_id == author_id)
+        if proofreads is not None:
+            verb = NodeCommentRecord.payload["verb"].as_string()
+            statement = statement.where(verb == "proofread" if proofreads else verb.is_distinct_from("proofread"))
         return int(await self._session.scalar(statement) or 0)
 
     async def soft_delete_thread(self, thread_id: uuid.UUID) -> None:

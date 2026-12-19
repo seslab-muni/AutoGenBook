@@ -81,6 +81,8 @@ from engine.errors import (
     ReviseUnusableOutput,
 )
 from engine.util.anchors import make_anchor
+from engine.config import PolishSettings, polish_settings_from_env
+from engine.proofread import ProofreadRequest
 from engine.revision import (
     ReviseClientPool,
     ReviseParams,
@@ -128,7 +130,7 @@ from api.infrastructure.db.revision_repository import SqlAlchemyRevisionReposito
 
 logger = logging.getLogger("api.application.revisions")
 
-Verb = Literal["revise", "rewrite"]
+Verb = Literal["revise", "rewrite", "proofread"]
 Scope = Literal["section", "range"]
 
 MAX_THREADS_PER_REVISION = 25
@@ -248,7 +250,7 @@ class RevisionJob:
     comment_id: uuid.UUID
     project_id: uuid.UUID
     node_id: uuid.UUID
-    request: ReviseRequest
+    request: ReviseRequest | ProofreadRequest
     base_payload: dict[str, Any]  # the request echo (verb, scope, instruction, params, ...)
     retrieval_dir: Path | None = None
     kb_sources: tuple[str, ...] | None = None
@@ -280,6 +282,9 @@ class RevisionRunner:
             sweep_interval_s if sweep_interval_s is not None else max(1.0, settings.revision_stale_s / 3)
         )
         self._pool: ReviseClientPool | None = None
+        self._proofread_slots: asyncio.Semaphore | None = None
+        self._queued: set[uuid.UUID] = set()  # proofreads waiting for a slot
+        self._polish: PolishSettings | None = None
         self._tasks: dict[uuid.UUID, asyncio.Task] = {}
         self._reasons: dict[uuid.UUID, str] = {}
         self._records: set[asyncio.Future] = set()
@@ -405,6 +410,30 @@ class RevisionRunner:
         except ConfigError:
             return interactive_llm_settings(self._env, model=model, api_key=api_key)
 
+    def proofread_settings(self, base: LLMSettings) -> tuple[LLMSettings, tuple[str, ...], str | None]:
+        """The proofread's LLM settings (`base`'s endpoint and key, the
+        deployment's proofread model - `AUTOGENBOOK_PROOFREAD_MODEL`, else the
+        project's model - a longer per-request timeout), its models and its
+        reasoning effort. A malformed environment value falls back to defaults."""
+        polish = self.polish_settings()
+        models = polish.proofread_models or (base.model,)
+        settings = dataclasses.replace(base, model=models[0], mini_model=models[0], timeout_s=max(base.timeout_s, 240.0))
+        return settings, models, polish.proofread_reasoning_effort
+
+    def polish_settings(self) -> PolishSettings:
+        """The environment's copy-edit settings, read once per process. A
+        malformed value is logged once; then only the model lists are kept
+        (they cannot be malformed) and everything else is the default."""
+        if self._polish is None:
+            env = os.environ if self._env is None else self._env
+            try:
+                self._polish = polish_settings_from_env(env)
+            except (ConfigError, ValueError) as exc:
+                logger.warning("ignoring malformed polish settings (defaults apply): %s", exc)
+                keep = ("AUTOGENBOOK_POLISH_MODEL", "AUTOGENBOOK_PROOFREAD_MODEL")
+                self._polish = polish_settings_from_env({k: v for k, v in env.items() if k in keep})
+        return self._polish
+
     # ------------------------------------------------------------- jobs
     def spawn(self, job: RevisionJob) -> asyncio.Task:
         task = asyncio.create_task(self._run(job), name=f"revision-{job.comment_id}")
@@ -454,7 +483,7 @@ class RevisionRunner:
         )
         try:
             try:
-                await asyncio.wait({work}, timeout=self._settings.revision_timeout_s)
+                await asyncio.wait({work}, timeout=self._timeout(job))
             except asyncio.CancelledError:
                 outcome = (
                     self._reasons.setdefault(comment_id, "cancelled"),
@@ -568,8 +597,31 @@ class RevisionRunner:
         except Exception:  # noqa: BLE001
             logger.exception("recording the outcome of revision %s failed", comment_id)
 
+    def _timeout(self, job: RevisionJob) -> float | None:
+        """The job's outer wall-clock limit. A proofread has none: it may queue
+        for a slot, and `_work` limits it once it holds one."""
+        if isinstance(job.request, ProofreadRequest):
+            return None
+        return self._settings.revision_timeout_s
+
     async def _work(self, job: RevisionJob, sink: DbEventSink):
         request = job.request
+        if isinstance(request, ProofreadRequest):
+            if self._proofread_slots is None:
+                self._proofread_slots = asyncio.Semaphore(self._settings.proofread_concurrency)
+            if self._proofread_slots.locked():
+                sink.emit("revise", "Waiting for a free proofreading slot", payload={"phase": "queued"})
+            self._queued.add(job.comment_id)
+            try:
+                await self._proofread_slots.acquire()
+            finally:
+                self._queued.discard(job.comment_id)
+            try:
+                return await asyncio.wait_for(
+                    self.pool.proofread(request, sink), timeout=self._settings.proofread_timeout_s
+                )
+            finally:
+                self._proofread_slots.release()
         if job.retrieval_dir is not None:
             try:
                 retrieval = await load_revision_retrieval(
@@ -613,7 +665,13 @@ class RevisionRunner:
         last_beat = 0.0
         loop = asyncio.get_running_loop()
         while not work.done():
-            await asyncio.sleep(self._poll_interval_s)
+            # A proofread waiting for a slot only needs its heartbeat (and to
+            # notice a cancel): it polls at a fraction of the heartbeat period,
+            # so a queued chapter costs the database little.
+            queued = job.comment_id in self._queued
+            await asyncio.sleep(
+                max(self._poll_interval_s, self._settings.revision_heartbeat_s / 3) if queued else self._poll_interval_s
+            )
             try:
                 beat = loop.time() - last_beat >= self._settings.revision_heartbeat_s
                 await self._flush(job, sink, heartbeat=beat)
@@ -638,7 +696,7 @@ class RevisionRunner:
             **job.base_payload,
             "originalMarkdown": result.original_markdown,
             "replacementMarkdown": result.replacement_markdown,
-            "hunks": [h.to_dict() for h in result.hunks],
+            "hunks": result.to_dict()["hunks"],
             "summary": result.summary,
             "changesMade": list(result.changes_made),
             "warnings": [*job.extra_warnings, *result.warnings],
@@ -839,10 +897,13 @@ class RevisionService:
                 params=params, thread_id=thread_id,
             )
 
+        proofreading = verb == "proofread"
         # ---- validation (cheap, no side effects)
+        if proofreading and (instruction or params.has_any or thread_id is not None):
+            raise ValidationFailed("a proofread takes no instruction, parameters or threadId")
         if params.shorter and params.longer:
             raise ValidationFailed("params.shorter and params.longer cannot both be set")
-        if not (instruction or params.has_any or thread_id is not None):
+        if not (proofreading or instruction or params.has_any or thread_id is not None):
             raise ValidationFailed("give an instruction or at least one parameter")
         if node.status == NodeStatus.DRAFTING:
             raise Conflict(
@@ -852,7 +913,7 @@ class RevisionService:
         content = node.content_markdown or ""
         if not content.strip():
             raise Conflict("this section has no text to revise yet", code="section_empty")
-        if scope == "section" and len(content) > self._settings.revision_max_section_chars:
+        if scope == "section" and not proofreading and len(content) > self._settings.revision_max_section_chars:
             raise Conflict(
                 f"this section is too long to revise as a whole "
                 f"({len(content)} > {self._settings.revision_max_section_chars} characters); "
@@ -890,10 +951,17 @@ class RevisionService:
         elif anchor is not None:
             raise ValidationFailed("an anchor is only meaningful for scope 'range'")
 
-        await self._check_caps(node, user)
+        await self._check_caps(node, user, proofreads=1 if proofreading else 0)
         llm = await self._llm_settings(project, user)
-
         flat = await self._outline.list(project_id)
+        if proofreading:
+            request, model = self._proofread_request(project, node, flat, llm, content, scope, resolved_anchor)
+            created = await self._create_job(
+                project_id, node, user, request, verb=verb, scope=scope, content=content, model=model,
+                resolved_anchor=resolved_anchor, thread_root=thread_root,
+            )
+            return StartedRevision(kind="suggestion", suggestion=created)
+
         brief = self._brief(project, node, flat)
         retrieval_dir, retrieval_warnings = await self._retrieval_dir(project)
         kb_sources = self._effective_kb_sources(node, flat)
@@ -919,27 +987,87 @@ class RevisionService:
             llm=llm,
         )
 
-        # ---- create the card and the job row in one transaction
+        created = await self._create_job(
+            project_id, node, user, request, verb="revise", scope=scope, content=content, model=llm.model,
+            resolved_anchor=resolved_anchor, thread_root=thread_root, params=params, instruction=instruction,
+            retrieval_dir=retrieval_dir, kb_sources=kb_sources, extra_warnings=retrieval_warnings,
+        )
+        return StartedRevision(kind="suggestion", suggestion=created)
+
+    def _proofread_request(
+        self, project: Project, node: OutlineNode, flat: list[OutlineNode], llm: LLMSettings, content: str,
+        scope: Scope, anchor: dict[str, Any] | None,
+    ) -> tuple[ProofreadRequest, str]:
+        settings, models, effort = self._runner.proofread_settings(llm)
+        polish = self._runner.polish_settings()
+        brief = self._brief(project, node, flat)
+        request = ProofreadRequest(
+            body_markdown=content, scope=scope, anchor=anchor, language=brief.language, glossary=brief.glossary,
+            llm=settings, models=models, reasoning_effort=effort, max_tokens=polish.max_tokens,
+            chunk_words=polish.chunk_words,
+        )
+        return request, ", ".join(models)
+
+    async def _create_job(self, *args: Any, **kwargs: Any) -> NodeComment:
+        """Create the `running` suggestion card and its job row in one
+        transaction, then start the job (see `_add_job`)."""
+        try:
+            created, job = await self._add_job(*args, **kwargs)
+            await self._revisions.commit()
+        except IntegrityError as exc:
+            await self._revisions.rollback()
+            if _is_running_index_violation(exc):
+                raise Conflict(
+                    "a revision of this section is already running", code="revision_in_progress"
+                ) from exc
+            raise
+        except BaseException:
+            await self._revisions.rollback()
+            raise
+        self._runner.spawn(job)
+        return created
+
+    async def _add_job(
+        self,
+        project_id: uuid.UUID,
+        node: OutlineNode,
+        user: User,
+        request: ReviseRequest | ProofreadRequest,
+        *,
+        verb: Literal["revise", "proofread"],
+        scope: Scope,
+        content: str,
+        model: str,
+        resolved_anchor: dict[str, Any] | None,
+        thread_root: NodeComment | None,
+        params: RevisionParamsData | None = None,
+        instruction: str = "",
+        retrieval_dir: Path | None = None,
+        kb_sources: tuple[str, ...] | None = None,
+        extra_warnings: tuple[str, ...] = (),
+    ) -> tuple[NodeComment, RevisionJob]:
+        """Add a `running` suggestion card and its job row to the open
+        transaction; the caller commits and spawns the job."""
         comment_id = uuid.uuid4()
         now = _now()
         base_payload = {
-            "verb": "revise",
+            "verb": verb,
             "scope": scope,
             "instruction": instruction,
-            "params": params.to_payload(),
+            "params": (params or RevisionParamsData()).to_payload(),
             "threadId": str(thread_root.id) if thread_root else None,
             "baseContentHash": content_hash(content),
             # Was the selected text the only copy of itself? (decides whether a
             # lone remaining copy may stand in for it later; see
             # `suggestion_anchor_accepted`)
             "anchorUnique": bool(resolved_anchor) and content.count(resolved_anchor["quote"]) == 1,
-            "model": llm.model,
+            "model": model,
             "startedAt": _iso(now),
         }
         row = NodeComment(
             id=comment_id,
             project_id=project_id,
-            node_id=node_id,
+            node_id=node.id,
             kind=CommentKind.SUGGESTION,
             author_id=user.id,
             anchor=resolved_anchor,
@@ -952,33 +1080,87 @@ class RevisionService:
             updated_at=now,
             author_name=user.display_name,
         )
+        created = await self._comments.add(row, commit=False)
+        await self._revisions.add_job(comment_id, self._runner.instance_id)
+        job = RevisionJob(
+            comment_id=comment_id, project_id=project_id, node_id=node.id, request=request, base_payload=base_payload,
+            retrieval_dir=retrieval_dir, kb_sources=kb_sources, extra_warnings=extra_warnings,
+        )
+        return created, job
+
+    async def proofread_chapter(self, project_id: uuid.UUID, node_id: uuid.UUID, user: User) -> list[NodeComment]:
+        """Proofread a section, or every section under a chapter: one
+        `proofread` suggestion per leaf with text that is not being generated
+        and has no revision running. The sections count against
+        `PROOFREAD_MAX_SECTIONS` (not the revision cap); the runner works
+        through them a few at a time (`PROOFREAD_CONCURRENCY`). A section a
+        concurrent request claims in the meantime is skipped, not the chapter."""
+        project, node = await self._node(project_id, node_id)
+        flat = await self._outline.list(project_id)
+        children: dict[uuid.UUID | None, list[OutlineNode]] = {}
+        for n in flat:
+            children.setdefault(n.parent_id, []).append(n)
+        leaves: list[OutlineNode] = []
+
+        def collect(n: OutlineNode) -> None:
+            kids = sorted(children.get(n.id, []), key=lambda c: c.order_index)
+            if not kids:
+                leaves.append(n)
+            for kid in kids:
+                collect(kid)
+
+        collect(node)
+        await self._revisions.lock_user(user.id)
+        targets: list[OutlineNode] = []
+        for leaf in leaves:
+            if not (leaf.content_markdown or "").strip():
+                reason = Conflict("this section has no text to proofread", code="section_empty")
+            elif leaf.status == NodeStatus.DRAFTING:
+                reason = Conflict("this section is being generated by a run; wait for it to finish", code="node_generating")
+            elif await self._comments.count_running_suggestions(node_id=leaf.id):
+                reason = Conflict("a revision of this section is already running", code="revision_in_progress")
+            else:
+                targets.append(leaf)
+                continue
+            if leaf.id == node.id:
+                raise reason  # a section on its own: say why
+        if not targets:
+            raise Conflict("there is no section text to proofread here", code="section_empty")
+        running = await self._comments.count_running_suggestions(author_id=user.id, proofreads=True)
+        if running + len(targets) > self._settings.proofread_max_sections:
+            raise TooManyRequests(
+                f"at most {self._settings.proofread_max_sections} sections can be proofread at once "
+                f"({running} already are, this asks for {len(targets)}); proofread a smaller part",
+                code="too_many_proofreads",
+            )
+        llm = await self._llm_settings(project, user)
+        created: list[NodeComment] = []
+        jobs: list[RevisionJob] = []
         try:
-            created = await self._comments.add(row, commit=False)
-            await self._revisions.add_job(comment_id, self._runner.instance_id)
+            for leaf in targets:
+                content = leaf.content_markdown or ""
+                request, model = self._proofread_request(project, leaf, flat, llm, content, "section", None)
+                try:
+                    async with self._revisions.savepoint():
+                        card, job = await self._add_job(
+                            project_id, leaf, user, request, verb="proofread", scope="section", content=content,
+                            model=model, resolved_anchor=None, thread_root=None,
+                        )
+                except IntegrityError as exc:
+                    if not _is_running_index_violation(exc):
+                        raise
+                    continue  # another request started a revision of this section meanwhile
+                created.append(card)
+                jobs.append(job)
+            if not created:
+                raise Conflict("a revision of every one of these sections is already running", code="revision_in_progress")
             await self._revisions.commit()
-        except IntegrityError as exc:
-            await self._revisions.rollback()
-            if _is_running_index_violation(exc):
-                raise Conflict(
-                    "a revision of this section is already running", code="revision_in_progress"
-                ) from exc
-            raise
         except BaseException:
             await self._revisions.rollback()
             raise
-        self._runner.spawn(
-            RevisionJob(
-                comment_id=comment_id,
-                project_id=project_id,
-                node_id=node_id,
-                request=request,
-                base_payload=base_payload,
-                retrieval_dir=retrieval_dir,
-                kb_sources=kb_sources,
-                extra_warnings=retrieval_warnings,
-            )
-        )
-        return StartedRevision(kind="suggestion", suggestion=created)
+        for job in jobs:
+            self._runner.spawn(job)
+        return created
 
     async def queue_position(self, run: Run) -> int | None:
         return await self._run_service.queue_position(run)
@@ -1087,7 +1269,10 @@ class RevisionService:
             texts.append((head + body)[:MAX_THREAD_CHARS])
         return texts
 
-    async def _check_caps(self, node: OutlineNode, user: User) -> None:
+    async def _check_caps(self, node: OutlineNode, user: User, *, proofreads: int = 0) -> None:
+        """Admission. Revisions count against `REVISION_MAX_PER_USER`;
+        `proofreads` sections to proofread count against
+        `PROOFREAD_MAX_SECTIONS` instead, so the two never block each other."""
         # Per-user admission is serialised on the user's row, held until the
         # suggestion row is committed, so simultaneous starts cannot all pass
         # the count.
@@ -1097,8 +1282,17 @@ class RevisionService:
                 "a revision of this section is already running; cancel it or wait for it",
                 code="revision_in_progress",
             )
+        if proofreads:
+            running = await self._comments.count_running_suggestions(author_id=user.id, proofreads=True)
+            if running + proofreads > self._settings.proofread_max_sections:
+                raise TooManyRequests(
+                    f"at most {self._settings.proofread_max_sections} sections can be proofread at once; "
+                    f"{running} already are",
+                    code="too_many_proofreads",
+                )
+            return
         if (
-            await self._comments.count_running_suggestions(author_id=user.id)
+            await self._comments.count_running_suggestions(author_id=user.id, proofreads=False)
             >= self._settings.revision_max_per_user
         ):
             raise TooManyRequests(
@@ -1174,7 +1368,7 @@ class RevisionService:
             book_title=project.title,
             target_readers=getattr(project.target_audience, "value", str(project.target_audience)),
             document_kind="book",
-            language=None,
+            language=project.language,  # None: detected from the text
             target_pages=node.target_pages,
             equation_density=density if isinstance(density, int) and 1 <= density <= 5 else None,
             math_level=getattr(node.math_level, "value", str(node.math_level or "")),
@@ -1274,8 +1468,8 @@ class RevisionService:
         if hunk_indexes is not None:
             if not hunk_indexes:
                 raise ValidationFailed("hunkIndexes must not be empty")
-            if row.payload.get("scope") != "section":
-                raise ValidationFailed("hunkIndexes apply to section suggestions only")
+            if row.payload.get("scope") != "section" and row.payload.get("verb") != "proofread":
+                raise ValidationFailed("hunkIndexes apply to section suggestions and proofreads only")
             if len(set(hunk_indexes)) != len(hunk_indexes):
                 raise ValidationFailed("hunkIndexes must not repeat an index")
             if any(not 0 <= i < hunk_count for i in hunk_indexes):

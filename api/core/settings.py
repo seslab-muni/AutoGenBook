@@ -203,6 +203,17 @@ class Settings(BaseSettings):
     revision_max_kb_bytes: int = Field(
         default=256 * 1024 * 1024, ge=0, alias="REVISION_MAX_KB_BYTES"
     )
+    # Issue #200: the on-demand proofread runs as a revision job of its own
+    # kind. It reads the section in chunks, so it takes longer than a revision
+    # and has its own wall-clock limit; at most `proofread_concurrency` of an
+    # API process's proofreads talk to the model at once (a chapter queues its
+    # sections behind that).
+    proofread_timeout_s: float = Field(default=900.0, gt=0, alias="PROOFREAD_TIMEOUT_S")
+    proofread_concurrency: int = Field(default=2, ge=1, alias="PROOFREAD_CONCURRENCY")
+    # Sections one user may have queued or running for proofreading at once
+    # (a chapter request adds all of its sections). Revisions have their own
+    # cap (`revision_max_per_user`), so a proofread chapter never blocks them.
+    proofread_max_sections: int = Field(default=20, ge=1, alias="PROOFREAD_MAX_SECTIONS")
     # How long a finished revision's progress events are kept.
     revision_events_keep_s: float = Field(default=300.0, ge=0, alias="REVISION_EVENTS_KEEP_S")
 
