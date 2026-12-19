@@ -425,6 +425,13 @@ class OutlineNodeRecord(Base):
     # Issue #182: latest reviewer verdict of this section (see
     # `OutlineNode.review_summary`); NULL = never reviewed.
     review_summary: Mapped[dict | None] = mapped_column(_jsonb(), nullable=True)
+    # Deprecated (issue #185): the per-node structure lock was never sent to the
+    # engine and nothing reads or writes it any more. Kept in the schema for one
+    # release so old pods and rollbacks still find it; drop it with a migration
+    # in a later release.
+    structure_locked: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=True, server_default=sa.true()
+    )
     # Issue #113: keep this leaf's content as-is across full runs.
     content_locked: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=False, server_default=sa.false()
