@@ -1335,7 +1335,7 @@ class GenerationService:
                 self._settings,
                 author=", ".join(project.authors),
                 llm_api_key=user_llm_key[0] if user_llm_key else None,
-                concurrency=user_llm_key[2] if user_llm_key else None,
+                concurrency=user_llm_key[2] if user_llm_key else await self._shared_key_concurrency(run),
             )
             if user_llm_key is not None:
                 await self._emit_user_key_event(run, user_llm_key[1], user_llm_key[2])
@@ -1413,6 +1413,19 @@ class GenerationService:
                 )
             ],
         )
+
+    async def _shared_key_concurrency(self, run: Run) -> int | None:
+        """`AUTOGENBOOK_CONCURRENCY` for a run on the shared deployment key: the deployment's
+        budget split across the shared-key runs `running` right now (`max(1, N // (others +
+        1))`), since the gateway limits parallel requests per key and every worker replica can
+        run one. None (the CLI's default) when the deployment sets no budget."""
+        budget = self._settings.autogenbook_concurrency
+        if budget is None:
+            return None
+        others = await self._runs.count_running_on_shared_key(
+            exclude_run_id=run.id, user_keys=LlmKeyCipher.from_settings(self._settings) is not None
+        )
+        return max(1, budget // (others + 1))
 
     async def _emit_user_key_event(self, run: Run, last4: str, concurrency: int) -> None:
         """Records (event + log line) that this run executes with its user's own key -
