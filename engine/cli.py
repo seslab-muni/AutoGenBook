@@ -39,7 +39,8 @@ def _citation_style(value: str) -> str:
     if not value:
         return value
     try:
-        return get_style(canonical_style_id(value)).id
+        get_style(canonical_style_id(value))
+        return value
     except UnknownStyle as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 

@@ -43,10 +43,10 @@
    "[1, pp. 3, 7]"
   ],
   "citations_markdown": [
-   "\\[1, p. 3\\]",
-   "\\[2, p. 12\\], \\[3\\]",
-   "\\[4, p. 5\\]",
-   "\\[1, pp. 3, 7\\]"
+   "[1, p. 3]",
+   "[2, p. 12], [3]",
+   "[4, p. 5]",
+   "[1, pp. 3, 7]"
   ],
   "bibliography": [
    [
@@ -153,7 +153,7 @@
   "citations_markdown": [
    "(Vargo a Lusch 2008, s. 3)",
    "(Spohrer 2020a, s. 12; 2020b)",
-   "(Anon. \\[nedatováno\\], s. 5)",
+   "(Anon. [nedatováno], s. 5)",
    "(Vargo a Lusch 2008, s. 3, 7)"
   ],
   "bibliography": [

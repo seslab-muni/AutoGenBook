@@ -69,6 +69,7 @@ def engine_env(tmp_path: Path, **extra: str) -> dict[str, str]:
         "AUTOGENBOOK_LLM_MINI_MODEL": "fake-mini",
         "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": str(tmp_path / "_extract_cache"),
         "AUTOGENBOOK_NONINTERACTIVE": "1",
+        "AUTOGENBOOK_BIB_LOOKUP": "0",  # never doi.org & co from a test
         "HOME": str(tmp_path / "_home"),
     }
     env.update(extra)

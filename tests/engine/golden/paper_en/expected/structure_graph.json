@@ -28,7 +28,7 @@
  "graph": {
   "abstract": "Fake generated content: this paper summarises its sections without new claims.",
   "additional_requirements": "Keep dates and attributions exactly as the sources state them; cite every factual claim.",
-  "citation_style": "bibtex",
+  "citation_style": "",
   "contributions": [
    "a comparison of programming methods of early machines",
    "an argument that conditional branching and stored instructions are the decisive features",

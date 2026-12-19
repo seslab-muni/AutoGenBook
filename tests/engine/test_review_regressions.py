@@ -173,16 +173,6 @@ def test_strip_citations_leaves_code_alone() -> None:
     assert out == "Prose here.\n\n```\nexample[kb_fake_1] = 1\n```\n\nAnd `x[kb_fake_1]` too."
 
 
-def test_paper_reference_formatter_failure_is_not_fatal(tmp_path: Path) -> None:
-    work = make_work_dir(tmp_path, bench="en_paper")
-    fake = FakeLLM(overrides={"BibEntry": lambda call: "no json" if "stored_program" in call.prompt else __import__("responders").respond(call)})
-    run = paper_run(work, fake, "--no-tex", "--no-pdf")
-    assert run.exit_code == 0, run.text
-    references = json.loads((run.out_dir / "references.json").read_text(encoding="utf-8"))
-    assert len(references) == 1 and any("could not be formatted" in line for line in run.lines)
-    assert "stored_program.pdf" in (run.out_dir / "The_Stored-Program_Concept_as_the_Turning_Point_of_Early_Computing.md").read_text(encoding="utf-8")
-
-
 # ------------------------------------------------------ second review round
 async def test_persistently_failing_reranker_is_given_up(tmp_path: Path) -> None:
     from engine.config import LLMSettings
@@ -347,8 +337,8 @@ def test_paper_at_signs_and_legacy_tex_citations(tmp_path: Path) -> None:
     assert run.exit_code == 0, run.text
     [tex_path] = list(run.out_dir.glob("*.tex"))
     tex = tex_path.read_text(encoding="utf-8")
-    assert "@Override" in tex and "\\citet{Override}" not in tex and "\\citep{kb_" in tex
-    # A legacy .tex section citing inside a raw environment keeps \citep there.
+    assert "@Override" in tex and "\\cite" not in tex  # citations are rendered text, `@` stays literal
+    # A legacy .tex section citing inside a raw environment gets the rendered citation there.
     key = next(k for k in json.loads((run.out_dir / "kb_sources.json").read_text(encoding="utf-8"))["cite_keys"] if k.startswith("kb_"))
     (run.out_dir / "sections" / "3.md").unlink()
     (run.out_dir / "sections" / "3.tex").write_text(
@@ -359,7 +349,7 @@ def test_paper_at_signs_and_legacy_tex_citations(tmp_path: Path) -> None:
     export = paper_run(work, FakeLLM(), "--resume", "--no-pdf")
     assert export.exit_code == 0, export.text
     tex = tex_path.read_text(encoding="utf-8")
-    assert "\\begin{tabular}{l}Result \\citep{kb_" in tex and "[@" not in tex
+    assert "\\begin{tabular}{l}Result [" in tex and "\\cite" not in tex and "[@" not in tex
 
 
 # ------------------------------------------------------- third review round
@@ -425,20 +415,45 @@ def test_full_run_rebuilds_the_glossary(tmp_path: Path) -> None:
     assert len(fake.chat_calls("Glossary")) == 1
 
 
-def test_replaced_source_gets_a_new_reference_record(tmp_path: Path) -> None:
-    work = make_work_dir(tmp_path, bench="en_paper")
-    first = paper_run(work, FakeLLM(), "--no-tex", "--no-pdf")
-    assert first.exit_code == 0
-    md = work / "kb" / "mechanical-computing" / "analytical_engine.md"
-    md.write_text(md.read_text(encoding="utf-8") + "\n\nA new closing paragraph about the Analytical Engine.\n", encoding="utf-8")
-    (first.out_dir / "sections" / "3.md").unlink()
-    graph = first.graph()
-    graph["nodes"]["3"]["content_file_path"] = ""
-    (first.out_dir / "structure_graph.json").write_text(json.dumps(graph), encoding="utf-8")
-    fake = FakeLLM()
-    assert paper_run(work, fake, "--resume", "--no-tex", "--no-pdf").exit_code == 0
-    formatted = [c.user for c in fake.chat_calls("BibEntry")]
-    assert len(formatted) == 1 and "analytical_engine.md" in formatted[0]  # only the changed file
+async def test_records_are_resolved_once_per_file_content(tmp_path: Path) -> None:
+    """Bare CLI runs resolve cited sources without a staged record once per
+    file content (`bib_records.json`); a transient failure is retried later."""
+    from engine.bibliography import ResolveResult
+    from engine.events import MemorySink
+    from engine.pipeline.records import CACHE_NAME, resolve_records
+
+    a, b = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    a.write_bytes(b"one")
+    b.write_bytes(b"two")
+    seen: list[str] = []
+
+    class FakeResolver:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def resolve_file(self, path, *, id=None):
+            seen.append(path.name)
+            if path.name == "b.pdf":
+                return ResolveResult(record=None, status="missing", source=None, lookup_errors=["timeout"])
+            return ResolveResult(record={"id": id, "type": "book", "title": "A"}, status="verified", source="isbn")
+
+    sources = {"sa": str(a), "sb": str(b)}
+    records = await resolve_records(sources, out_dir=tmp_path, resolver_factory=FakeResolver, sink=MemorySink())
+    assert records == {"sa": {"id": "sa", "type": "book", "title": "A"}} and sorted(seen) == ["a.pdf", "b.pdf"]
+    assert set(json.loads((tmp_path / CACHE_NAME).read_text(encoding="utf-8"))) == {"sa"}  # b failed transiently
+    seen.clear()
+    assert await resolve_records(sources, out_dir=tmp_path, resolver_factory=FakeResolver, sink=MemorySink()) == records
+    assert seen == ["b.pdf"]
+    a.write_bytes(b"one, revised")  # a replaced file gets a new record
+    seen.clear()
+    await resolve_records(sources, out_dir=tmp_path, resolver_factory=FakeResolver, sink=MemorySink())
+    assert sorted(seen) == ["a.pdf", "b.pdf"]
+    seen.clear()
+    assert await resolve_records(sources, out_dir=tmp_path, resolver_factory=None, sink=MemorySink()) == records
+    assert seen == []  # lookups off: cached records only
 
 
 def test_language_codes_outside_the_table_are_kept() -> None:
@@ -681,7 +696,7 @@ def test_iso_639_3_codes_and_unknown_language_warning(tmp_path: Path) -> None:
 
 
 def test_footnote_after_a_list_marker_keeps_the_list() -> None:
-    from engine.pipeline.paper import _before_footnote
+    from engine.assemble.citeproc import _before_footnote
 
     assert _before_footnote("- ") == "- " and _before_footnote("text ") == "text"
     assert _before_footnote("para.\n\n") == "para.\n\n" and _before_footnote("1. ") == "1. "

@@ -109,8 +109,8 @@ def test_render_document_merges_pages_and_keeps_document_order() -> None:
         ("1.2", "Again [kb_src_vargo_1234abcd_page_3_1], unknown [kb_nothing_page_1_1]. Code `[kb_src_vargo_1234abcd_page_3_1]`."),
     ]
     doc = render_document(sections, CitationIndex(), _item_for, get_style("ieee"), "en")
-    assert doc.sections[0][1] == "Logic \\[1, pp. 3, 7\\]. Book \\[2, p. 12\\]."
-    assert doc.sections[1][1].startswith("Again \\[1, p. 3\\], unknown \\[3\\].")
+    assert doc.sections[0][1] == "Logic [1, pp. 3, 7]. Book [2, p. 12]."
+    assert doc.sections[1][1].startswith("Again [1, p. 3], unknown [3].")
     assert doc.sections[1][1].endswith("`[kb_src_vargo_1234abcd_page_3_1]`.")
     assert doc.clusters["kb_src_vargo_1234abcd_page_3_1|kb_src_vargo_1234abcd_page_7_2"].text == "[1, pp. 3, 7]"
     assert doc.unresolved == {"kb_nothing_page_1_1": ["1.2"]}
