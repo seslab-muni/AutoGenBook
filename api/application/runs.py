@@ -650,10 +650,13 @@ class RunService:
             # hash to what the base run actually saw catches structural
             # drift here, synchronously, instead of only failing once the
             # worker gets to it.
-            outline_tree = build_tree(flat)
-            current_txt = SpecRenderer.render(project, outline_tree, include_outline=True)
-            current_sha256 = hashlib.sha256(current_txt.encode("utf-8")).hexdigest()
-            stored_sha256 = await run_in_threadpool(_read_graph_input_sha256, base_run.work_dir)
+            # The outline the base run's import left (issue #237: with the sub-sections the
+            # engine created) - or, for a work dir from before that was recorded, the spec
+            # the engine was given.
+            current_sha256 = _spec_sha256(project, build_tree(flat))
+            stored_sha256 = await run_in_threadpool(
+                _read_imported_spec_sha256, base_run.work_dir
+            ) or await run_in_threadpool(_read_graph_input_sha256, base_run.work_dir)
             if stored_sha256 and stored_sha256 != current_sha256:
                 raise Conflict(
                     "the outline has changed since the base run; start a full run"
@@ -993,6 +996,21 @@ def build_done_event(run: Run, seq: int) -> RunEvent:
             "errorDetail": run.error_detail,
         },
     )
+
+
+def _spec_sha256(project: Project, outline_tree: list[OutlineTree]) -> str:
+    """sha256 of the spec `_prepare_work_dir` renders for an `outline: project` run."""
+    text = SpecRenderer.render(project, outline_tree, include_outline=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _read_imported_spec_sha256(work_dir: str) -> str | None:
+    path = Path(work_dir) / book_command.IMPORTED_SPEC_FILENAME
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
 
 
 def _read_graph_input_sha256(work_dir: str) -> str | None:
@@ -2110,6 +2128,14 @@ class GenerationService:
                 comment_repository=self._comments,
                 run_id=run.id,
             )
+            if run.options.outline == "project":
+                # Issue #237: what regenerate compares the outline against from now on.
+                imported = _spec_sha256(project, build_tree(await self._outline.list(project.id)))
+                await run_in_threadpool(
+                    (Path(run.work_dir) / book_command.IMPORTED_SPEC_FILENAME).write_text,
+                    imported + "\n",
+                    "utf-8",
+                )
             project.last_run_id = run.id
             project.updated_at = datetime.now(timezone.utc)
             await self._projects.update(project, fields=("last_run_id",))
