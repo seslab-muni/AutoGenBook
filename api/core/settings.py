@@ -210,6 +210,10 @@ class Settings(BaseSettings):
     # sections behind that).
     proofread_timeout_s: float = Field(default=900.0, gt=0, alias="PROOFREAD_TIMEOUT_S")
     proofread_concurrency: int = Field(default=2, ge=1, alias="PROOFREAD_CONCURRENCY")
+    # Sections one user may have queued or running for proofreading at once
+    # (a chapter request adds all of its sections). Revisions have their own
+    # cap (`revision_max_per_user`), so a proofread chapter never blocks them.
+    proofread_max_sections: int = Field(default=20, ge=1, alias="PROOFREAD_MAX_SECTIONS")
     # How long a finished revision's progress events are kept.
     revision_events_keep_s: float = Field(default=300.0, ge=0, alias="REVISION_EVENTS_KEEP_S")
 

@@ -81,7 +81,7 @@ from engine.errors import (
     ReviseUnusableOutput,
 )
 from engine.util.anchors import make_anchor
-from engine.config import polish_settings_from_env
+from engine.config import PolishSettings, polish_settings_from_env
 from engine.proofread import ProofreadRequest
 from engine.revision import (
     ReviseClientPool,
@@ -413,14 +413,22 @@ class RevisionRunner:
         deployment's proofread model - `AUTOGENBOOK_PROOFREAD_MODEL`, else the
         project's model - a longer per-request timeout), its models and its
         reasoning effort. A malformed environment value falls back to defaults."""
-        env = os.environ if self._env is None else self._env
-        try:
-            polish = polish_settings_from_env(env)
-        except ConfigError:
-            polish = polish_settings_from_env({})
+        polish = self.polish_settings()
         models = polish.proofread_models or (base.model,)
         settings = dataclasses.replace(base, model=models[0], mini_model=models[0], timeout_s=max(base.timeout_s, 240.0))
         return settings, models, polish.proofread_reasoning_effort
+
+    def polish_settings(self) -> PolishSettings:
+        """The environment's copy-edit settings; a malformed value is logged
+        and only that part falls back (the proofread model is kept)."""
+        env = dict(os.environ if self._env is None else self._env)
+        try:
+            return polish_settings_from_env(env)
+        except ConfigError as exc:
+            logger.warning("ignoring a malformed polish setting: %s", exc)
+            for name in ("AUTOGENBOOK_POLISH_REASONING_EFFORT", "AUTOGENBOOK_PROOFREAD_REASONING_EFFORT"):
+                env.pop(name, None)
+            return polish_settings_from_env(env)
 
     # ------------------------------------------------------------- jobs
     def spawn(self, job: RevisionJob) -> asyncio.Task:
@@ -487,7 +495,7 @@ class RevisionRunner:
                     code, _message, usage = map_error(asyncio.TimeoutError())
                     message = (
                         f"The revision did not finish within "
-                        f"{int(self._timeout(job))} seconds."
+                        f"{int(self._settings.revision_timeout_s)} seconds."
                     )
                     outcome = (
                         "failed",
@@ -585,9 +593,11 @@ class RevisionRunner:
         except Exception:  # noqa: BLE001
             logger.exception("recording the outcome of revision %s failed", comment_id)
 
-    def _timeout(self, job: RevisionJob) -> float:
+    def _timeout(self, job: RevisionJob) -> float | None:
+        """The job's outer wall-clock limit. A proofread has none: it may queue
+        for a slot, and `_work` limits it once it holds one."""
         if isinstance(job.request, ProofreadRequest):
-            return self._settings.proofread_timeout_s
+            return None
         return self._settings.revision_timeout_s
 
     async def _work(self, job: RevisionJob, sink: DbEventSink):
@@ -595,8 +605,12 @@ class RevisionRunner:
         if isinstance(request, ProofreadRequest):
             if self._proofread_slots is None:
                 self._proofread_slots = asyncio.Semaphore(self._settings.proofread_concurrency)
+            if self._proofread_slots.locked():
+                sink.emit("revise", "Waiting for a free proofreading slot", payload={"phase": "queued"})
             async with self._proofread_slots:
-                return await self.pool.proofread(request, sink)
+                return await asyncio.wait_for(
+                    self.pool.proofread(request, sink), timeout=self._settings.proofread_timeout_s
+                )
         if job.retrieval_dir is not None:
             try:
                 retrieval = await load_revision_retrieval(
@@ -868,8 +882,8 @@ class RevisionService:
 
         proofreading = verb == "proofread"
         # ---- validation (cheap, no side effects)
-        if proofreading and (instruction or params.has_any):
-            raise ValidationFailed("a proofread takes no instruction or parameters")
+        if proofreading and (instruction or params.has_any or thread_id is not None):
+            raise ValidationFailed("a proofread takes no instruction, parameters or threadId")
         if params.shorter and params.longer:
             raise ValidationFailed("params.shorter and params.longer cannot both be set")
         if not (proofreading or instruction or params.has_any or thread_id is not None):
@@ -920,7 +934,7 @@ class RevisionService:
         elif anchor is not None:
             raise ValidationFailed("an anchor is only meaningful for scope 'range'")
 
-        await self._check_caps(node, user)
+        await self._check_caps(node, user, proofreads=1 if proofreading else 0)
         llm = await self._llm_settings(project, user)
         flat = await self._outline.list(project_id)
         if proofreading:
@@ -968,10 +982,12 @@ class RevisionService:
         scope: Scope, anchor: dict[str, Any] | None,
     ) -> tuple[ProofreadRequest, str]:
         settings, models, effort = self._runner.proofread_settings(llm)
+        polish = self._runner.polish_settings()
         brief = self._brief(project, node, flat)
         request = ProofreadRequest(
             body_markdown=content, scope=scope, anchor=anchor, language=brief.language, glossary=brief.glossary,
-            llm=settings, models=models, reasoning_effort=effort,
+            llm=settings, models=models, reasoning_effort=effort, max_tokens=polish.max_tokens,
+            chunk_words=polish.chunk_words,
         )
         return request, ", ".join(models)
 
@@ -1058,9 +1074,10 @@ class RevisionService:
     async def proofread_chapter(self, project_id: uuid.UUID, node_id: uuid.UUID, user: User) -> list[NodeComment]:
         """Proofread a section, or every section under a chapter: one
         `proofread` suggestion per leaf with text that is not being generated
-        and has no revision running. Counts as one revision against the
-        per-user cap; the runner works through the sections a few at a time
-        (`PROOFREAD_CONCURRENCY`)."""
+        and has no revision running. The sections count against
+        `PROOFREAD_MAX_SECTIONS` (not the revision cap); the runner works
+        through them a few at a time (`PROOFREAD_CONCURRENCY`). A section a
+        concurrent request claims in the meantime is skipped, not the chapter."""
         project, node = await self._node(project_id, node_id)
         flat = await self._outline.list(project_id)
         children: dict[uuid.UUID | None, list[OutlineNode]] = {}
@@ -1077,18 +1094,28 @@ class RevisionService:
 
         collect(node)
         await self._revisions.lock_user(user.id)
-        if await self._comments.count_running_suggestions(author_id=user.id) >= self._settings.revision_max_per_user:
-            raise TooManyRequests(
-                f"you already have {self._settings.revision_max_per_user} revisions running; wait for one to finish",
-                code="too_many_revisions",
-            )
-        targets = [
-            leaf for leaf in leaves
-            if (leaf.content_markdown or "").strip() and leaf.status != NodeStatus.DRAFTING
-            and not await self._comments.count_running_suggestions(node_id=leaf.id)
-        ]
+        targets: list[OutlineNode] = []
+        for leaf in leaves:
+            if not (leaf.content_markdown or "").strip():
+                reason = Conflict("this section has no text to proofread", code="section_empty")
+            elif leaf.status == NodeStatus.DRAFTING:
+                reason = Conflict("this section is being generated by a run; wait for it to finish", code="node_generating")
+            elif await self._comments.count_running_suggestions(node_id=leaf.id):
+                reason = Conflict("a revision of this section is already running", code="revision_in_progress")
+            else:
+                targets.append(leaf)
+                continue
+            if leaf.id == node.id:
+                raise reason  # a section on its own: say why
         if not targets:
             raise Conflict("there is no section text to proofread here", code="section_empty")
+        running = await self._comments.count_running_suggestions(author_id=user.id, proofreads=True)
+        if running + len(targets) > self._settings.proofread_max_sections:
+            raise TooManyRequests(
+                f"at most {self._settings.proofread_max_sections} sections can be proofread at once "
+                f"({running} already are, this asks for {len(targets)}); proofread a smaller part",
+                code="too_many_proofreads",
+            )
         llm = await self._llm_settings(project, user)
         created: list[NodeComment] = []
         jobs: list[RevisionJob] = []
@@ -1096,20 +1123,21 @@ class RevisionService:
             for leaf in targets:
                 content = leaf.content_markdown or ""
                 request, model = self._proofread_request(project, leaf, flat, llm, content, "section", None)
-                card, job = await self._add_job(
-                    project_id, leaf, user, request, verb="proofread", scope="section", content=content, model=model,
-                    resolved_anchor=None, thread_root=None,
-                )
+                try:
+                    async with self._revisions.savepoint():
+                        card, job = await self._add_job(
+                            project_id, leaf, user, request, verb="proofread", scope="section", content=content,
+                            model=model, resolved_anchor=None, thread_root=None,
+                        )
+                except IntegrityError as exc:
+                    if not _is_running_index_violation(exc):
+                        raise
+                    continue  # another request started a revision of this section meanwhile
                 created.append(card)
                 jobs.append(job)
+            if not created:
+                raise Conflict("a revision of every one of these sections is already running", code="revision_in_progress")
             await self._revisions.commit()
-        except IntegrityError as exc:
-            await self._revisions.rollback()
-            if _is_running_index_violation(exc):
-                raise Conflict(
-                    "a revision of one of these sections is already running", code="revision_in_progress"
-                ) from exc
-            raise
         except BaseException:
             await self._revisions.rollback()
             raise
@@ -1224,7 +1252,10 @@ class RevisionService:
             texts.append((head + body)[:MAX_THREAD_CHARS])
         return texts
 
-    async def _check_caps(self, node: OutlineNode, user: User) -> None:
+    async def _check_caps(self, node: OutlineNode, user: User, *, proofreads: int = 0) -> None:
+        """Admission. Revisions count against `REVISION_MAX_PER_USER`;
+        `proofreads` sections to proofread count against
+        `PROOFREAD_MAX_SECTIONS` instead, so the two never block each other."""
         # Per-user admission is serialised on the user's row, held until the
         # suggestion row is committed, so simultaneous starts cannot all pass
         # the count.
@@ -1234,8 +1265,17 @@ class RevisionService:
                 "a revision of this section is already running; cancel it or wait for it",
                 code="revision_in_progress",
             )
+        if proofreads:
+            running = await self._comments.count_running_suggestions(author_id=user.id, proofreads=True)
+            if running + proofreads > self._settings.proofread_max_sections:
+                raise TooManyRequests(
+                    f"at most {self._settings.proofread_max_sections} sections can be proofread at once; "
+                    f"{running} already are",
+                    code="too_many_proofreads",
+                )
+            return
         if (
-            await self._comments.count_running_suggestions(author_id=user.id)
+            await self._comments.count_running_suggestions(author_id=user.id, proofreads=False)
             >= self._settings.revision_max_per_user
         ):
             raise TooManyRequests(
@@ -1411,8 +1451,8 @@ class RevisionService:
         if hunk_indexes is not None:
             if not hunk_indexes:
                 raise ValidationFailed("hunkIndexes must not be empty")
-            if row.payload.get("scope") != "section":
-                raise ValidationFailed("hunkIndexes apply to section suggestions only")
+            if row.payload.get("scope") != "section" and row.payload.get("verb") != "proofread":
+                raise ValidationFailed("hunkIndexes apply to section suggestions and proofreads only")
             if len(set(hunk_indexes)) != len(hunk_indexes):
                 raise ValidationFailed("hunkIndexes must not repeat an index")
             if any(not 0 <= i < hunk_count for i in hunk_indexes):

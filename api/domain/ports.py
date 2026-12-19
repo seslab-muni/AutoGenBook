@@ -296,7 +296,11 @@ class CommentRepository(Protocol):
     ) -> bool: ...
 
     async def count_running_suggestions(
-        self, *, node_id: uuid.UUID | None = None, author_id: uuid.UUID | None = None
+        self,
+        *,
+        node_id: uuid.UUID | None = None,
+        author_id: uuid.UUID | None = None,
+        proofreads: bool | None = None,
     ) -> int: ...
 
     async def soft_delete_thread(self, thread_id: uuid.UUID) -> None: ...

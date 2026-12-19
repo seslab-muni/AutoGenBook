@@ -7,6 +7,7 @@ import pytest_asyncio
 from httpx import AsyncClient
 
 from api.application.revisions import RevisionRunner
+from api.core.settings import get_settings
 from fake_llm import FakeLLM
 
 PROJECT = {"title": "Kniha", "subtitle": "S", "authors": ["Ada"], "topic": "plánování", "language": "cs"}
@@ -72,18 +73,23 @@ async def test_range_proofread_and_validation(authed_client: AsyncClient, revisi
     project_id = await _project(authed_client)
     node_id = await _node(authed_client, project_id, "Plánování", content=BODY)
     url = f"/api/v1/projects/{project_id}/outline/{node_id}/revisions"
-    rejected = await authed_client.post(url, json={"verb": "proofread", "instruction": "Make it nicer."})
-    assert rejected.status_code == 422
+    for body in ({"instruction": "Make it nicer."}, {"params": {"shorter": True}}, {"threadId": node_id}):
+        rejected = await authed_client.post(url, json={"verb": "proofread", **body})
+        assert rejected.status_code == 422, body
     quote = "o teh procesech"
     start = BODY.index(quote)
     anchor = {"quote": quote, "prefix": BODY[start - 20 : start], "suffix": BODY[start + len(quote) : start + len(quote) + 20],
               "start": start, "end": start + len(quote)}
     started = await authed_client.post(url, json={"verb": "proofread", "scope": "range", "anchor": anchor})
     assert started.status_code == 202, started.text
-    done = await _finished(authed_client, revision_runner, started.json()["suggestion"]["id"])
-    assert [h["removed"] for h in done["payload"]["hunks"]] and all(
-        start <= h["start"] and h["end"] <= start + len(quote) for h in done["payload"]["hunks"]
-    )
+    card_id = started.json()["suggestion"]["id"]
+    done = await _finished(authed_client, revision_runner, card_id)
+    hunks = done["payload"]["hunks"]
+    assert hunks and all(start <= h["start"] and h["end"] <= start + len(quote) for h in hunks)
+    # a range proofread accepts hunk by hunk like a section one
+    accepted = await authed_client.post(f"/api/v1/suggestions/{card_id}/accept", json={"hunkIndexes": [0]})
+    assert accepted.status_code == 200, accepted.text
+    assert "o the procesech" in accepted.json()["node"]["contentMarkdown"]
 
 
 async def test_chapter_proofread_fans_out_to_its_sections(
@@ -101,9 +107,35 @@ async def test_chapter_proofread_fans_out_to_its_sections(
     assert all(c["status"] == "running" and c["payload"]["verb"] == "proofread" for c in cards)
     for card in cards:
         assert (await _finished(authed_client, revision_runner, card["id"]))["status"] == "pending"
-    # a section with a proofread already running is skipped; nothing left: 409
-    again = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{first}/proofread")
-    assert again.status_code == 202
     empty = await _node(authed_client, project_id, "Bez textu")
     nothing = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{empty}/proofread")
     assert nothing.status_code == 409 and nothing.json()["code"] == "section_empty"
+    await authed_client.patch(f"/api/v1/projects/{project_id}/outline/{second}", json={"status": "drafting"})
+    generating = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{second}/proofread")
+    assert generating.status_code == 409 and generating.json()["code"] == "node_generating"
+
+
+async def test_running_sections_are_skipped_and_proofreads_have_their_own_cap(
+    app, authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM
+) -> None:
+    app.dependency_overrides[get_settings] = lambda: get_settings().model_copy(
+        update={"proofread_max_sections": 3, "revision_max_per_user": 1}
+    )
+    fake_llm.latency_s = 3.0
+    project_id = await _project(authed_client)
+    chapter = await _node(authed_client, project_id, "Kapitola")
+    sections = [await _node(authed_client, project_id, f"Oddíl {i}", parent=chapter, content=BODY) for i in range(4)]
+    one = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{sections[0]}/proofread")
+    assert one.status_code == 202
+    # the running section is skipped; the other three exceed the cap of 3 with the one running
+    over = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{chapter}/proofread")
+    assert over.status_code == 429 and over.json()["code"] == "too_many_proofreads"
+    two = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{sections[1]}/proofread")
+    assert two.status_code == 202
+    # running proofreads do not count against the revision cap
+    other = await _node(authed_client, project_id, "Jinde", content=BODY)
+    revise = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{other}/revisions", json={"instruction": "Add a sentence."}
+    )
+    assert revise.status_code == 202, revise.text
+    await revision_runner.wait_idle(30)

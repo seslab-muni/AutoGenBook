@@ -565,9 +565,9 @@ export interface paths {
          * Proofread Node
          * @description Proofread a section, or every section under a chapter: one `running`
          *     `proofread` suggestion per section that has text, is not being generated
-         *     and has no revision running (409 `section_empty` when there is none, 429
-         *     `too_many_revisions` at the per-user cap; the whole chapter counts once).
-         *     Follow each with `GET /suggestions/{id}/events/stream`.
+         *     and has no revision running (409 `section_empty` when there is none - for a
+         *     single section the specific reason - and 429 `too_many_proofreads` beyond
+         *     `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`.
          */
         post: operations["revisions-proofread_node"];
         delete?: never;

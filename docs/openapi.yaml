@@ -1564,11 +1564,12 @@ paths:
 
         `proofread` suggestion per section that has text, is not being generated
 
-        and has no revision running (409 `section_empty` when there is none, 429
+        and has no revision running (409 `section_empty` when there is none - for
+        a
 
-        `too_many_revisions` at the per-user cap; the whole chapter counts once).
+        single section the specific reason - and 429 `too_many_proofreads` beyond
 
-        Follow each with `GET /suggestions/{id}/events/stream`.'
+        `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`.'
       operationId: revisions-proofread_node
       security:
       - cookieAuth: []
