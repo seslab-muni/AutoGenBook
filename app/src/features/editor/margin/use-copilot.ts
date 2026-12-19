@@ -209,6 +209,11 @@ export function useCopilot(options: UseCopilotOptions) {
         if (own) {
           l.revealMargin();
           l.revealCard(own.threadId);
+        } else {
+          // A chapter: its sections' cards are elsewhere; their outline badges count them.
+          toast.success(
+            `Proofreading ${cards.length} ${cards.length === 1 ? 'section' : 'sections'}`,
+          );
         }
       } catch (error) {
         if (handleLlmKeyRequired(error)) return;

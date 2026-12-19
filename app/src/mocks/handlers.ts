@@ -2176,9 +2176,17 @@ const revisionHandlers = [
         [...db.comments.values()].some(
           (row) => row.nodeId === leaf.id && row.kind === 'suggestion' && row.status === 'running',
         );
-      const targets = leaves.filter(
-        (leaf) => leaf.contentMarkdown.trim() !== '' && leaf.status !== 'drafting' && !busy(leaf),
-      );
+      const blocked = (leaf: OutlineNode): [string, string] | null =>
+        leaf.contentMarkdown.trim() === ''
+          ? ['This section has no text to proofread.', 'section_empty']
+          : leaf.status === 'drafting'
+            ? ['A run is generating this section.', 'node_generating']
+            : busy(leaf)
+              ? ['A revision of this section is already running.', 'revision_in_progress']
+              : null;
+      const targets = leaves.filter((leaf) => blocked(leaf) === null);
+      const ownReason = leaves.length === 1 && leaves[0]!.id === node.id ? blocked(node) : null;
+      if (ownReason) return problemResponse(409, 'Conflict', instance, ownReason[0], ownReason[1]);
       if (targets.length === 0)
         return problemResponse(
           409,
@@ -2242,6 +2250,7 @@ const revisionHandlers = [
       const badAnchor = anchorProblem(body.anchor);
       if (badAnchor) return invalid(badAnchor);
       const proofread = verb === 'proofread';
+      if (proofread && body.threadId) return invalid('a proofread takes no threadId');
       if (
         proofread &&
         (instruction ||

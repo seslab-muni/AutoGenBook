@@ -79,9 +79,13 @@ export function currentStatus(
  * the node (the node itself when it is a section). Each goes into its section's threads at once, so its
  * card appears and the section's badge counts it.
  */
+/** The mutation key of a project's proofread requests (`useIsMutating` shows it is busy). */
+export const proofreadKey = (projectId: string) => ['proofread', projectId] as const;
+
 export function useProofreadMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: proofreadKey(projectId),
     meta: { handlesErrors: true },
     mutationFn: async (nodeId: string): Promise<Comment[]> =>
       (

@@ -866,6 +866,46 @@ describe('suggestion card: proofread', () => {
     );
   });
 
+  it('a range proofread is accepted change by change too', () => {
+    const original = nodeRow().contentMarkdown;
+    const first = original.indexOf(' ');
+    const second = original.indexOf(' ', first + 20);
+    const row = proofreadRow([
+      { start: first, end: first + 1, removed: ' ', added: '  ', kind: 'typography' },
+      { start: second, end: second + 1, removed: ' ', added: ', ', kind: 'punctuation' },
+    ]);
+    row.payload = { ...row.payload, scope: 'range', anchor: { start: 0, end: second + 5 } };
+    row.anchor = {
+      quote: original.slice(0, second + 5),
+      prefix: '',
+      suffix: '',
+      start: 0,
+      end: second + 5,
+    };
+    renderSuggestion(row);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  });
+
+  it('says when a proofread is waiting for a free slot', () => {
+    const row = makeSuggestion({ status: 'running' }, { verb: 'proofread', instruction: '' });
+    useSuggestionProgress.setState({
+      events: {
+        [row.id]: [
+          {
+            seq: 1,
+            ts: new Date().toISOString(),
+            stage: 'revise',
+            level: 'info',
+            message: 'Waiting for a free proofreading slot',
+            payload: { phase: 'queued' },
+          },
+        ],
+      },
+    });
+    renderSuggestion(row);
+    expect(screen.getByText('Waiting for a free proofreading slot')).toBeInTheDocument();
+  });
+
   it('shows the proofread steps while it works', () => {
     renderSuggestion(makeSuggestion({ status: 'running' }, { verb: 'proofread', instruction: '' }));
     const steps = screen.getByRole('list', { name: 'Progress' });

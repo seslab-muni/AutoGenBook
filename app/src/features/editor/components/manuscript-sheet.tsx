@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
 import { useTheme } from 'next-themes';
 import {
@@ -14,6 +14,8 @@ import {
   SpellCheck2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+
+import { proofreadKey } from '@/api/queries/revisions';
 import type { EditorView } from '@codemirror/view';
 
 import { auth } from '@/api/queries/auth';
@@ -615,6 +617,7 @@ export function ManuscriptSheet({
       anchorFromUnitRange(draftRef.current, range.start, range.end),
     [],
   );
+  const proofreading = useIsMutating({ mutationKey: proofreadKey(projectId) }) > 0;
   const copilot = useCopilot({
     projectId,
     nodeId: node.id,
@@ -824,7 +827,7 @@ export function ManuscriptSheet({
                   : 'This section holds LaTeX: proofreading works on Markdown'
                 : 'Proofread every section of this chapter'
             }
-            disabled={nodeIsLeaf && !anchorsEnabled}
+            disabled={(nodeIsLeaf && !anchorsEnabled) || proofreading}
             onClick={() => void copilot.proofreadNode()}
           >
             <SpellCheck2 />

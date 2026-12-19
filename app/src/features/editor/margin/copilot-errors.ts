@@ -25,6 +25,14 @@ const START_MESSAGES: Record<string, string> = {
     'You already have several revisions running. Wait for one to finish or cancel it.',
   section_too_large:
     'This section is too long to revise all at once. Select a passage and revise that instead.',
+  too_many_proofreads:
+    'Too many sections are being proofread already. Wait for some to finish or proofread a smaller part.',
+};
+
+/** The same codes, worded for a proofread. */
+const PROOFREAD_START_MESSAGES: Record<string, string> = {
+  section_empty: 'There is no section text to proofread here.',
+  revision_in_progress: 'This section is being revised or proofread already.',
 };
 
 /** Why a started revision ended: `payload.error.code` of a failed suggestion. */
@@ -101,7 +109,9 @@ export function describeStartError(
   verb: 'revise' | 'rewrite' | 'proofread' = 'revise',
 ): CopilotFailure {
   const code = codeOf(error);
-  const known = code ? START_MESSAGES[code] : undefined;
+  const known = code
+    ? ((verb === 'proofread' ? PROOFREAD_START_MESSAGES[code] : undefined) ?? START_MESSAGES[code])
+    : undefined;
   if (known) return { message: known, code };
   if (
     verb === 'rewrite' &&

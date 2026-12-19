@@ -217,8 +217,11 @@ function RunningProgress({ suggestion }: { suggestion: Comment }) {
   const list = events ?? [];
   const states = stepStates(steps, list);
   const last = list[list.length - 1];
+  const queued = (last?.payload as { phase?: unknown } | null | undefined)?.phase === 'queued';
   const line = last
-    ? ((proofread ? PROOFREAD_LINES : STAGE_LINES)[last.stage] ?? last.message)
+    ? queued
+      ? last.message
+      : ((proofread ? PROOFREAD_LINES : STAGE_LINES)[last.stage] ?? last.message)
     : 'Starting…';
   const warning = [...list]
     .reverse()
@@ -271,6 +274,7 @@ function announcement(suggestion: Comment, payload: SuggestionPayload): string {
     case 'running':
       return 'The copilot is working on a suggestion.';
     case 'pending':
+      if (payload.verb === 'proofread' && payload.hunks.length === 0) return 'Nothing to correct.';
       return `Suggestion ready to review: ${payload.hunks.length} ${payload.hunks.length === 1 ? 'change' : 'changes'}.`;
     case 'failed':
       return 'The suggestion failed.';
@@ -313,8 +317,9 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
     previousStatus.current = status;
   }, [status, thread.id]);
   const total = payload.hunks.length;
-  const partial = payload.scope === 'section' && total > 1 && selected.size < total;
-  const nothingTicked = payload.scope === 'section' && total > 1 && selected.size === 0;
+  const pickable = payload.scope === 'section' || payload.verb === 'proofread';
+  const partial = pickable && total > 1 && selected.size < total;
+  const nothingTicked = pickable && total > 1 && selected.size === 0;
   // The model handed the text back unchanged: there is nothing to accept.
   const nothingChanged = total === 0;
   const linked =
@@ -434,7 +439,12 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
       type="button"
       variant="outline"
       size="xs"
-      disabled={!idle || !!blocked || orphanedRange}
+      disabled={
+        !idle ||
+        !!blocked ||
+        orphanedRange ||
+        (payload.scope === 'range' && !ctx.serverAnchor(suggestion.anchor))
+      }
       onClick={() => void proofreadAgain()}
     >
       Try again
@@ -595,7 +605,16 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
               variant="outline"
               size="xs"
               disabled={!idle}
-              onClick={() => void run(() => actions.rejectSuggestion(suggestion), true)}
+              onClick={() =>
+                void run(
+                  () =>
+                    // Nothing to correct: the card goes away as a dismissed one does elsewhere.
+                    nothingChanged && proofread && canDismiss
+                      ? actions.dismissSuggestion(suggestion)
+                      : actions.rejectSuggestion(suggestion),
+                  true,
+                )
+              }
             >
               {nothingChanged && proofread ? 'Dismiss' : 'Reject'}
             </Button>
@@ -614,8 +633,8 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
           <p className="text-xs text-foreground">
             {status === 'cancelled'
               ? payload.cancelledBy !== null && payload.cancelledBy === ctx.currentUserId
-                ? 'You stopped this revision before it finished.'
-                : 'This revision was cancelled before it finished.'
+                ? `You stopped this ${proofread ? 'proofread' : 'revision'} before it finished.`
+                : `This ${proofread ? 'proofread' : 'revision'} was cancelled before it finished.`
               : describeSuggestionFailure(
                   payload.error?.code ?? null,
                   payload.error?.message ?? '',

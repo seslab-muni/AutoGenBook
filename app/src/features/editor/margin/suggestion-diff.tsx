@@ -145,7 +145,12 @@ export function SuggestionDiff({
   );
   if (blocks.length === 0) return null;
   const shown = expanded ? blocks : blocks.slice(0, COLLAPSED_CHANGES);
-  const pickable = !readOnly && payload.scope === 'section' && blocks.length > 1 && !!onToggle;
+  // A proofread's hunks are single corrections: pickable whatever the scope.
+  const pickable =
+    !readOnly &&
+    (payload.scope === 'section' || payload.verb === 'proofread') &&
+    blocks.length > 1 &&
+    !!onToggle;
   return (
     <div className="mb-2 flex flex-col gap-1.5" aria-label="Proposed changes">
       {shown.map((block, i) => (
