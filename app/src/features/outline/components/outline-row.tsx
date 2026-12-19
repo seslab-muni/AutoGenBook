@@ -71,6 +71,9 @@ interface OutlineRowProps {
   selectedNodeId: string | null;
   /** The one row in the tab order (roving tabindex). */
   tabStopId: string | null;
+  /** Position among the rows rendered at this level, and their count (`aria-posinset/setsize`). */
+  posInSet: number;
+  setSize: number;
   editingId: string | null;
   /** Rows typed but not yet saved (a new row being named): no row actions yet. */
   pendingId: string | null;
@@ -331,6 +334,8 @@ function OutlineRowComponent({
   maxOutlineLevels,
   selectedNodeId,
   tabStopId,
+  posInSet,
+  setSize,
   editingId,
   pendingId,
   dropTarget,
@@ -350,7 +355,6 @@ function OutlineRowComponent({
   const generating = isGenerating?.(node) ?? false;
   const rowRef = useRef<HTMLDivElement>(null);
   const isTabStop = tabStopId === node.id;
-  const titleId = `outline-title-${node.id}`;
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
   const movable = !structuralEditsDisabled && !highlightQuery && !isPending;
@@ -375,270 +379,266 @@ function OutlineRowComponent({
 
   const indent = depth * 16 + 6;
 
-  // The treeitem holds its own line, its brief and its child group (the ARIA tree pattern); it is
-  // named by its title alone, not by everything nested in it.
+  // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
+  // line, actions and brief - named by its content, so its name is what it shows (label in name) -
+  // and its sub-sections follow it.
   return (
-    <div
-      ref={rowRef}
-      role="treeitem"
-      aria-selected={isSelected}
-      aria-level={depth + 1}
-      aria-labelledby={titleId}
-      {...(hasChildren ? { 'aria-expanded': !collapsed } : {})}
-      tabIndex={isTabStop ? 0 : -1}
-      data-node-id={node.id}
-      className="rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
-      onClick={(event) => {
-        // Clicks inside a nested row belong to that row.
-        if ((event.target as HTMLElement).closest('[role="treeitem"]') === event.currentTarget) {
-          actions.onSelect(node.id);
-        }
-      }}
-    >
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div
-            data-row-line=""
-            data-drop={drop ?? undefined}
-            draggable={movable && !isEditing}
-            className={cn(
-              'group relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm',
-              isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
-              drop === 'inside' && 'ring-2 ring-primary/60',
-              drop === 'before' && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
-              drop === 'after' && 'shadow-[inset_0_-2px_0_0_var(--color-primary)]',
-            )}
-            style={{ paddingLeft: `${indent}px` }}
-            onDoubleClick={() => {
-              if (!highlightQuery) actions.onStartEdit(node.id);
-            }}
-            onDragStart={(event) => {
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('text/plain', node.title);
-              actions.onDragStart(node.id);
-            }}
-            onDragOver={(event) => {
-              if (actions.onDragOver(node.id, dropPosition(event))) event.preventDefault();
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              actions.onDrop(node.id, dropPosition(event));
-            }}
-            onDragEnd={() => actions.onDragEnd()}
-          >
-            {movable ? (
-              <GripVertical
-                aria-hidden="true"
-                className="absolute top-1/2 left-0 size-3 -translate-y-1/2 cursor-grab text-muted-foreground/60 opacity-0 group-hover:opacity-100"
-              />
-            ) : null}
-            {hasChildren ? (
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label={collapsed ? 'Expand' : 'Collapse'}
-                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  actions.onToggleCollapse(node.id);
-                }}
-              >
-                {collapsed ? (
-                  <ChevronRight className="size-3.5" />
-                ) : (
-                  <ChevronDown className="size-3.5" />
-                )}
-              </button>
-            ) : (
-              <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-            )}
-
-            <span className="shrink-0 font-mono text-[11px] font-semibold text-foreground/70">
-              {highlightQuery
-                ? highlightMatch(node.sectionNumber, highlightQuery)
-                : node.sectionNumber}
-            </span>
-
-            {isEditing ? (
-              <TitleInput node={node} actions={actions} />
-            ) : (
-              <span
-                id={titleId}
-                title={`${node.sectionNumber} ${node.title}`}
-                className="min-w-0 flex-1 truncate text-sm"
-              >
-                {highlightQuery ? highlightMatch(node.title, highlightQuery) : node.title}
-              </span>
-            )}
-
-            {isPending ? null : (
-              <>
-                <SourceScopePill node={node} flat={flat} />
-                <NodeCountBadges node={node} />
-                {node.contentLocked ? (
-                  <span
-                    title={CONTENT_LOCKED_BADGE_LABEL}
-                    data-content-locked=""
-                    className="inline-flex h-4 shrink-0 items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 text-primary"
-                  >
-                    <span className="sr-only">{CONTENT_LOCKED_BADGE_LABEL}</span>
-                    <Lock aria-hidden="true" className="size-2.5" />
-                  </span>
-                ) : null}
-                {isEditing ? null : (
-                  <PagesInput node={node} tabbable={isTabStop} actions={actions} />
-                )}
-
-                <div
-                  className={cn(
-                    // `opacity-0` alone still leaves the buttons hit-testable — `pointer-events-none`
-                    // keeps them inert until shown. Solid fill and `z-10`: the group sits on top of
-                    // the faded spinner/status badge, which would otherwise swallow its clicks.
-                    'pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded bg-accent px-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100',
-                    isEditing && 'hidden',
-                  )}
-                >
-                  {canAddChild ? (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      title={addChildDisabledMessage ?? 'Add sub-section'}
-                      aria-label="Add sub-section"
-                      disabled={Boolean(addChildDisabledMessage)}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        actions.onAddChild(node.id);
-                      }}
-                    >
-                      <Plus className="size-3.5" />
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    // No `disabled:pointer-events-none`: the title explains why it is disabled.
-                    title={contentLockDisabledMessage ?? contentLockLabel}
-                    aria-label={contentLockLabel}
-                    aria-pressed={node.contentLocked}
-                    disabled={Boolean(contentLockDisabledMessage)}
-                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleContentLock();
-                    }}
-                  >
-                    {node.contentLocked ? (
-                      <LockOpen className="size-3.5" />
-                    ) : (
-                      <Lock className="size-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Delete'}
-                    aria-label="Delete"
-                    disabled={structuralEditsDisabled}
-                    className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      actions.onDelete(node.id);
-                    }}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-
-                {generating ? (
-                  <Loader2
-                    className="size-3 shrink-0 animate-spin text-primary transition-opacity group-hover:opacity-0"
-                    aria-label="Generating"
-                  />
-                ) : null}
-                <StatusBadge
-                  status={node.status}
-                  className="ml-0.5 shrink-0 transition-opacity group-hover:opacity-0"
+    <>
+      <div
+        ref={rowRef}
+        role="treeitem"
+        aria-selected={isSelected}
+        aria-level={depth + 1}
+        aria-setsize={setSize}
+        aria-posinset={posInSet}
+        {...(hasChildren ? { 'aria-expanded': !collapsed } : {})}
+        tabIndex={isTabStop ? 0 : -1}
+        data-node-id={node.id}
+        className="group relative rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
+        onClick={() => actions.onSelect(node.id)}
+      >
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <div
+              data-row-line=""
+              data-drop={drop ?? undefined}
+              draggable={movable && !isEditing}
+              className={cn(
+                'relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm',
+                isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+                drop === 'inside' && 'ring-2 ring-primary/60',
+                drop === 'before' && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
+                drop === 'after' && 'shadow-[inset_0_-2px_0_0_var(--color-primary)]',
+              )}
+              style={{ paddingLeft: `${indent}px` }}
+              onDoubleClick={() => {
+                if (!highlightQuery) actions.onStartEdit(node.id);
+              }}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', node.title);
+                actions.onDragStart(node.id);
+              }}
+              onDragOver={(event) => {
+                if (actions.onDragOver(node.id, dropPosition(event))) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                actions.onDrop(node.id, dropPosition(event));
+              }}
+              onDragEnd={() => actions.onDragEnd()}
+            >
+              {movable ? (
+                <GripVertical
+                  aria-hidden="true"
+                  className="absolute top-1/2 left-0 size-3 -translate-y-1/2 cursor-grab text-muted-foreground/60 opacity-0 group-hover:opacity-100"
                 />
-              </>
-            )}
-          </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent
-          onCloseAutoFocus={(event) => {
-            // Rename and Add sub-section open a title field: focus goes there, not back to this row.
-            if (editingId === null) return;
-            event.preventDefault();
-            rowRef.current
-              ?.closest('[role="tree"]')
-              ?.querySelector<HTMLInputElement>('input[aria-label="Title"]')
-              ?.focus();
-          }}
+              ) : null}
+              {hasChildren ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={collapsed ? 'Expand' : 'Collapse'}
+                  className="flex size-4 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    actions.onToggleCollapse(node.id);
+                  }}
+                >
+                  {collapsed ? (
+                    <ChevronRight className="size-3.5" />
+                  ) : (
+                    <ChevronDown className="size-3.5" />
+                  )}
+                </button>
+              ) : (
+                <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              )}
+
+              <span className="shrink-0 font-mono text-[11px] font-semibold text-foreground/70">
+                {highlightQuery
+                  ? highlightMatch(node.sectionNumber, highlightQuery)
+                  : node.sectionNumber}
+              </span>
+
+              {isEditing ? (
+                <TitleInput node={node} actions={actions} />
+              ) : (
+                <span
+                  title={`${node.sectionNumber} ${node.title}`}
+                  className="min-w-0 flex-1 truncate text-sm"
+                >
+                  {highlightQuery ? highlightMatch(node.title, highlightQuery) : node.title}
+                </span>
+              )}
+
+              {isPending ? null : (
+                <>
+                  <SourceScopePill node={node} flat={flat} />
+                  <NodeCountBadges node={node} />
+                  {node.contentLocked ? (
+                    <span
+                      title={CONTENT_LOCKED_BADGE_LABEL}
+                      data-content-locked=""
+                      className="inline-flex h-4 shrink-0 items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 text-primary"
+                    >
+                      <span className="sr-only">{CONTENT_LOCKED_BADGE_LABEL}</span>
+                      <Lock aria-hidden="true" className="size-2.5" />
+                    </span>
+                  ) : null}
+                  {isEditing ? null : (
+                    <PagesInput node={node} tabbable={isTabStop} actions={actions} />
+                  )}
+
+                  {generating ? (
+                    <Loader2
+                      className="size-3 shrink-0 animate-spin text-primary transition-opacity group-hover:opacity-0"
+                      aria-label="Generating"
+                    />
+                  ) : null}
+                  <StatusBadge
+                    status={node.status}
+                    className="ml-0.5 shrink-0 transition-opacity group-hover:opacity-0"
+                  />
+                </>
+              )}
+            </div>
+          </ContextMenuTrigger>
+          <ContextMenuContent
+            onCloseAutoFocus={(event) => {
+              // Rename and Add sub-section open a title field: focus goes there, not back to this row.
+              if (editingId === null) return;
+              event.preventDefault();
+              rowRef.current
+                ?.closest('[role="tree"]')
+                ?.querySelector<HTMLInputElement>('input[aria-label="Title"]')
+                ?.focus();
+            }}
+          >
+            {canAddChild ? (
+              <ContextMenuItem
+                disabled={Boolean(addChildDisabledMessage)}
+                title={addChildDisabledMessage}
+                onSelect={() => actions.onAddChild(node.id)}
+              >
+                Add sub-section
+              </ContextMenuItem>
+            ) : null}
+            <ContextMenuItem
+              onSelect={() => actions.onStartEdit(node.id)}
+              disabled={Boolean(highlightQuery)}
+            >
+              Rename
+              <ContextMenuShortcut>F2</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={Boolean(contentLockDisabledMessage)}
+              title={contentLockDisabledMessage}
+              onSelect={toggleContentLock}
+            >
+              {contentLockLabel}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            {(
+              [
+                ['up', 'Move up', 'Alt+↑'],
+                ['down', 'Move down', 'Alt+↓'],
+                ['outdent', 'Outdent', 'Alt+←'],
+                ['indent', 'Indent', 'Alt+→'],
+              ] as const
+            ).map(([command, label, keys]) => (
+              <ContextMenuItem
+                key={command}
+                disabled={!movable}
+                title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
+                onSelect={() => actions.onStructural(node.id, command)}
+              >
+                {label}
+                <ContextMenuShortcut>{keys}</ContextMenuShortcut>
+              </ContextMenuItem>
+            ))}
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              variant="destructive"
+              disabled={structuralEditsDisabled}
+              title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
+              onSelect={() => actions.onDelete(node.id)}
+            >
+              Delete
+              <ContextMenuShortcut>Del</ContextMenuShortcut>
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+
+        {/* Outside the row line: shown on hover; keys and the context menu do the same. */}
+        <div
+          className={cn(
+            // `opacity-0` alone still leaves the buttons hit-testable — `pointer-events-none`
+            // keeps them inert until shown. Solid fill and `z-10`: the group sits on top of
+            // the faded spinner/status badge, which would otherwise swallow its clicks.
+            'pointer-events-none absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded bg-accent px-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100',
+            (isEditing || isPending) && 'hidden',
+          )}
         >
           {canAddChild ? (
-            <ContextMenuItem
+            <button
+              type="button"
+              tabIndex={-1}
+              title={addChildDisabledMessage ?? 'Add sub-section'}
+              aria-label="Add sub-section"
               disabled={Boolean(addChildDisabledMessage)}
-              title={addChildDisabledMessage}
-              onSelect={() => actions.onAddChild(node.id)}
+              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+              onClick={(event) => {
+                event.stopPropagation();
+                actions.onAddChild(node.id);
+              }}
             >
-              Add sub-section
-            </ContextMenuItem>
+              <Plus className="size-3.5" />
+            </button>
           ) : null}
-          <ContextMenuItem
-            onSelect={() => actions.onStartEdit(node.id)}
-            disabled={Boolean(highlightQuery)}
-          >
-            Rename
-            <ContextMenuShortcut>F2</ContextMenuShortcut>
-          </ContextMenuItem>
-          <ContextMenuItem
+          <button
+            type="button"
+            tabIndex={-1}
+            // No `disabled:pointer-events-none`: the title explains why it is disabled.
+            title={contentLockDisabledMessage ?? contentLockLabel}
+            aria-label={contentLockLabel}
+            aria-pressed={node.contentLocked}
             disabled={Boolean(contentLockDisabledMessage)}
-            title={contentLockDisabledMessage}
-            onSelect={toggleContentLock}
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleContentLock();
+            }}
           >
-            {contentLockLabel}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          {(
-            [
-              ['up', 'Move up', 'Alt+↑'],
-              ['down', 'Move down', 'Alt+↓'],
-              ['outdent', 'Outdent', 'Alt+←'],
-              ['indent', 'Indent', 'Alt+→'],
-            ] as const
-          ).map(([command, label, keys]) => (
-            <ContextMenuItem
-              key={command}
-              disabled={!movable}
-              title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-              onSelect={() => actions.onStructural(node.id, command)}
-            >
-              {label}
-              <ContextMenuShortcut>{keys}</ContextMenuShortcut>
-            </ContextMenuItem>
-          ))}
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
+            {node.contentLocked ? <LockOpen className="size-3.5" /> : <Lock className="size-3.5" />}
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Delete'}
+            aria-label="Delete"
             disabled={structuralEditsDisabled}
-            title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-            onSelect={() => actions.onDelete(node.id)}
+            className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.onDelete(node.id);
+            }}
           >
-            Delete
-            <ContextMenuShortcut>Del</ContextMenuShortcut>
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
 
-      {isSelected && !isEditing && !isPending && !highlightQuery ? (
-        <BriefInput node={node} indent={indent + 20} tabbable={isTabStop} actions={actions} />
-      ) : null}
-
+        {isSelected && !isEditing && !isPending && !highlightQuery ? (
+          <BriefInput node={node} indent={indent + 20} tabbable={isTabStop} actions={actions} />
+        ) : null}
+      </div>
       {hasChildren && !collapsed ? (
-        <div role="group">
-          {children.map((child) => (
+        <>
+          {children.map((child, index) => (
             <OutlineRow
               key={child.node.id}
+              posInSet={index + 1}
+              setSize={children.length}
               projectId={projectId}
               entry={child}
               flat={flat}
@@ -656,9 +656,9 @@ function OutlineRowComponent({
               actions={actions}
             />
           ))}
-        </div>
+        </>
       ) : null}
-    </div>
+    </>
   );
 }
 

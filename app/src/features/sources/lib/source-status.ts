@@ -19,7 +19,7 @@ export const SOURCE_STATUS_PRESENTATION: Record<SourceStatus, StatusPresentation
   indexed: {
     label: 'Indexed',
     dotClassName: 'bg-success',
-    textClassName: 'text-success',
+    textClassName: 'text-success-text',
     hint: 'Indexed into the knowledge base by the last run.',
   },
   error: {

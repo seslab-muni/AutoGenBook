@@ -220,13 +220,17 @@ export function OutlineDraftTree({
             <Button
               type="button"
               size="sm"
-              aria-label={`Apply: ${counts.added} new, ${counts.changed} changed, ${going} removed`}
               onClick={() => void apply()}
               disabled={disabled || draft.pending || applying}
             >
-              <Check className="size-3.5" />
-              <span aria-hidden="true" className="font-mono text-[11px] tabular-nums">
-                +{counts.added} ~{counts.changed} −{going}
+              <Check aria-hidden="true" className="size-3.5" />
+              {/* The name is "Apply" plus the counts it shows (label in name, WCAG 2.5.3). */}
+              <span className="sr-only">Apply</span>
+              <span className="font-mono text-[11px] tabular-nums">
+                +{counts.added}
+                <span className="sr-only"> new,</span> ~{counts.changed}
+                <span className="sr-only"> changed,</span> −{going}
+                <span className="sr-only"> removed</span>
               </span>
             </Button>
           </TooltipTrigger>

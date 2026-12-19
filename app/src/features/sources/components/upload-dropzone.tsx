@@ -39,7 +39,7 @@ function uploadItemStatusMessage(item: UploadQueueItem): ReactNode {
     );
   }
   if (item.status === 'done') {
-    return <p className="mt-0.5 text-[11px] text-success">Attached.</p>;
+    return <p className="mt-0.5 text-[11px] text-success-text">Attached.</p>;
   }
   if (item.status === 'canceled') {
     return <p className="mt-0.5 text-[11px] text-muted-foreground">Canceled.</p>;

@@ -59,7 +59,7 @@ export function RunEventLog({ events, className, emptyMessage }: RunEventLogProp
           key={event.seq}
           className="flex items-start gap-2 rounded px-1.5 py-0.5 hover:bg-muted/50"
         >
-          <span className="shrink-0 text-muted-foreground/70">
+          <span className="shrink-0 text-muted-foreground">
             {new Date(event.ts).toLocaleTimeString(undefined, {
               hour12: false,
               hour: '2-digit',

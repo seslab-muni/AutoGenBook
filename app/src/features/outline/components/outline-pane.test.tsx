@@ -74,9 +74,7 @@ function renderPane() {
 
 async function findRow(title: string): Promise<HTMLElement> {
   const label = await screen.findByText(title);
-  // The row's own line (its controls and context menu), not the treeitem, which also holds the
-  // rows nested under it.
-  const row = label.closest('[data-row-line]');
+  const row = label.closest('[role="treeitem"]');
   if (!row) throw new Error(`could not find a treeitem row for "${title}"`);
   return row as HTMLElement;
 }
@@ -104,7 +102,7 @@ describe('OutlinePane structural-edit gating (issue #74)', () => {
 
     // The context menu's move/indent/delete items are disabled too, even though this chapter's
     // tree position alone would otherwise allow all of them.
-    fireEvent.contextMenu(rowEl);
+    fireEvent.contextMenu(rowEl.querySelector('[data-row-line]') as HTMLElement);
     expect(await screen.findByRole('menuitem', { name: /^Move up/ })).toHaveAttribute(
       'data-disabled',
       '',
@@ -132,7 +130,7 @@ describe('OutlinePane structural-edit gating (issue #74)', () => {
     expect(row.getByTitle('Add sub-section')).not.toBeDisabled();
     expect(row.getByTitle('Delete')).not.toBeDisabled();
 
-    fireEvent.contextMenu(rowEl);
+    fireEvent.contextMenu(rowEl.querySelector('[data-row-line]') as HTMLElement);
     expect(await screen.findByRole('menuitem', { name: /^Move up/ })).not.toHaveAttribute(
       'data-disabled',
     );

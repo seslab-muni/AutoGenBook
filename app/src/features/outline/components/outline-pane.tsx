@@ -699,9 +699,11 @@ export function OutlinePane({
               description={`No section title or number contains "${filterQuery.trim()}".`}
             />
           ) : (
-            filteredTree.map((entry) => (
+            filteredTree.map((entry, index) => (
               <OutlineRow
                 key={entry.node.id}
+                posInSet={index + 1}
+                setSize={filteredTree.length}
                 projectId={projectId}
                 entry={entry}
                 flat={displayFlat}
