@@ -202,3 +202,9 @@ def test_repaired_markers_are_citations() -> None:
     lost = "as shown[**kb_a_ab12cd34_1**] and word[kb_b_ab12cd34_2]."
     assert cited_keys(lost) == []
     assert cited_keys(repair_citation_markers(lost, KNOWN)) == ["kb_a_ab12cd34_1", "kb_b_ab12cd34_2"]
+
+
+def test_repair_reads_source_level_markers() -> None:
+    index = CitationIndex.from_kb_sources({"sources": {"os_ab12cd34": {"source_path": "os.pdf", "pages": 300}}, "chunks": []})
+    text = "dominantními[**kb_os_ab12cd34_page_210**]. a word[kb_os_ab12cd34_page_5]"
+    assert cited_keys(repair_citation_markers(text, index), index) == ["kb_os_ab12cd34_page_210", "kb_os_ab12cd34_page_5"]
