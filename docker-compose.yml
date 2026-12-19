@@ -284,8 +284,8 @@ services:
   #
   # Runs as the image's root user here: a fresh named volume is root-owned and Compose has no
   # `fsGroup`. Kubernetes runs it as UID 1000. A `minio_data` volume left by the earlier
-  # Bitnami image keeps its data under /bitnami/... and is not read: `docker compose down -v`
-  # (dev data only) before the first start.
+  # Bitnami image is read as it is (the volume root was its data directory; measured in the
+  # pre-prod check, #234: uploads read back byte-identical).
   minio:
     image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
     command: ["server", "/data", "--console-address", ":9001"]

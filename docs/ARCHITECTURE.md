@@ -2,6 +2,8 @@
 
 ## High-level overview
 
+This document describes the original CLI (`main.py`, `autogenbook/`). The web stack and production run the rewritten engine (`run_engine.py`, `engine/`, `CLI_ENTRYPOINT`), with the same argv/stdout/`out/` contract; its architecture is in `docs/ENGINE_REWRITE.md`.
+
 The CLI (`main.py`) parses arguments, creates a `RunContext`, and dispatches to a mode-specific pipeline via the orchestrator. (`main.py:parse_args`, `main.py:main`, `autogenbook/state.py:RunContext`, `autogenbook/orchestrator.py:run`)
 
 Each pipeline orchestrates prompt loading, retrieval, section generation, and output assembly. (`autogenbook/pipelines/*`, `autogenbook/prompts/*_loader.py`, `book_builder.py:generate_contents`, `autogenbook/retrieval/manager.py:RetrievalManager`)
