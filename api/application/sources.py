@@ -5,7 +5,7 @@ from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from typing import Any
 
-from api.application.bibliography import legacy_fields, lookup
+from api.application.bibliography import legacy_fields, lookup, verified_lookup_source
 from api.application.source_jobs import SourceJobRegistry
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.domain.models import (
@@ -201,16 +201,26 @@ class SourceService:
         return pair
 
     async def update(
-        self, project_id: uuid.UUID, source_id: uuid.UUID, changes: dict[str, Any]
+        self,
+        project_id: uuid.UUID,
+        source_id: uuid.UUID,
+        changes: dict[str, Any],
+        *,
+        lookup_token: str | None = None,
+        lookup_secret: str | None = None,
     ) -> tuple[Source, File]:
         """Apply a PATCH. `bib_record` (a CSL-JSON item, or None to clear it)
         sets the record as the user's own (`manual`, source `user`, its `id`
         the source's `kbSourceId`) and mirrors it into the legacy fields,
-        which win over legacy values sent in the same request."""
+        which win over legacy values sent in the same request. A record saved
+        exactly as an identifier lookup returned it (`lookup_token`, checked
+        with `lookup_secret`) stays `verified`, its source the identifier."""
         source, file = await self.get(project_id, source_id)
         changes = dict(changes)
         if "bib_record" in changes:
-            changes.update(self._bib_changes(changes.pop("bib_record"), source, file))
+            changes.update(
+                self._bib_changes(changes.pop("bib_record"), source, file, lookup_token, lookup_secret)
+            )
         for field_name, value in changes.items():
             setattr(source, field_name, value)
         updated = await self._sources.update(source, fields=changes.keys())
@@ -219,16 +229,28 @@ class SourceService:
         return updated, file
 
     @staticmethod
-    def _bib_changes(record: dict[str, Any] | None, source: Source, file: File) -> dict[str, Any]:
+    def _bib_changes(
+        record: dict[str, Any] | None,
+        source: Source,
+        file: File,
+        lookup_token: str | None = None,
+        lookup_secret: str | None = None,
+    ) -> dict[str, Any]:
         if record is None:
             return {"bib_record": None, "bib_status": BibStatus.missing, "bib_source": None, "bib_resolved_at": None}
-        item = normalize_item(record, id=kb_source_id(source.id, file.filename))
+        record_id = kb_source_id(source.id, file.filename)
+        item = normalize_item(record, id=record_id)
         if not item.get("title"):
             raise ValidationFailed("a bibliographic record needs a title")
+        looked_up = (
+            verified_lookup_source(lookup_secret, record_id, item, lookup_token)
+            if lookup_token and lookup_secret
+            else None
+        )
         return {
             "bib_record": item,
-            "bib_status": BibStatus.manual,
-            "bib_source": "user",
+            "bib_status": BibStatus.verified if looked_up else BibStatus.manual,
+            "bib_source": looked_up or "user",
             "bib_resolved_at": datetime.now(timezone.utc),
             **legacy_fields(item),
         }

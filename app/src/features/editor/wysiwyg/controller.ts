@@ -49,6 +49,7 @@ import {
 } from './editor-highlights';
 import { AtomHost, nodeViews } from './node-views';
 import { pastedHeadings } from './formatting';
+import { citeCommand, type RequestCitation } from './citation-insert';
 import { buildPlugins } from './plugins';
 import { schema } from './schema';
 
@@ -75,6 +76,8 @@ export interface ControllerProps {
   /** An edit was refused because it cannot be written as Markdown that reads back as itself. */
   onRefused: () => void;
   requestLink: (current: string | null) => Promise<string | null> | string | null;
+  /** Ask for a source to cite (`[@`, Ctrl/Cmd-Alt-K); absent when there is nothing to cite. */
+  requestCitation?: RequestCitation | undefined;
   /** The document level of the section's heading 1 (`formatting.ts`). */
   firstHeadingLevel: number;
   placeholder: string;
@@ -255,6 +258,7 @@ export class EditorController {
             if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
           },
           requestLink: (current) => this.props.requestLink(current),
+          requestCitation: () => (this.props.readOnly ? undefined : this.props.requestCitation),
           firstHeadingLevel: this.firstHeadingLevel,
         },
         props.placeholder,
@@ -436,6 +440,12 @@ export class EditorController {
     } else if (next.focusedId !== previous.focusedId) {
       this.paintNow();
     }
+  }
+
+  /** The citation picker at the selection (the editor menu's "Insert citation"). */
+  cite(): boolean {
+    const request = this.props.readOnly ? undefined : this.props.requestCitation;
+    return citeCommand(() => request)(this.view.state, (tr) => this.view.dispatch(tr), this.view);
   }
 
   focus() {

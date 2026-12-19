@@ -105,7 +105,7 @@ describe('SourcesDialog', () => {
     expect(screen.queryByText('MIT_6.824_Distributed_Systems_Slides.pptx')).not.toBeInTheDocument();
   });
 
-  it('fills a missing record from a pasted DOI and saves it as confirmed', async () => {
+  it('fills a missing record from a pasted DOI and, saved unchanged, keeps it verified', async () => {
     const user = userEvent.setup();
     openDialog();
 
@@ -132,13 +132,14 @@ describe('SourcesDialog', () => {
       expect(screen.queryByRole('dialog', { name: /Quantum_Syndrome/ })).toBeNull(),
     );
     expect(db.sources.get('file-quantum-syndrome-log-source')).toMatchObject({
-      bibStatus: 'manual',
+      bibStatus: 'verified',
+      bibSource: 'doi',
       bibRecord: { title: 'The Byzantine Generals Problem', DOI: '10.1145/357172.357176' },
     });
     await waitFor(() =>
       expect(
         within(rowOf('Quantum_Syndrome_Defects_RawLog.txt')).getByRole('img', {
-          name: 'Record confirmed',
+          name: 'Record verified',
         }),
       ).toBeInTheDocument(),
     );
@@ -176,6 +177,31 @@ describe('SourcesDialog', () => {
     );
     expect(within(dialog).getByLabelText('Author 1 given names')).toHaveValue('Elena');
     expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it("makes a looked-up record the user's once a field is edited", async () => {
+    const user = userEvent.setup();
+    openDialog();
+    await screen.findByText('BFT_Surface_Code_Syndrome_Specs.md');
+    const source = [...db.sources.values()].find(
+      (s) => s.name === 'BFT_Surface_Code_Syndrome_Specs.md',
+    )!;
+    await user.click(
+      within(rowOf('BFT_Surface_Code_Syndrome_Specs.md')).getByRole('button', { name: /record/i }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /BFT_Surface/ });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'DOI, ISBN, arXiv ID or BibTeX' }),
+      '10.1145/357172.357176{Enter}',
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Title')).toHaveValue('The Byzantine Generals Problem'),
+    );
+    await user.type(within(dialog).getByLabelText('Title'), ' (revised)');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(db.sources.get(source.id)).toMatchObject({ bibStatus: 'manual', bibSource: 'user' }),
+    );
   });
 
   it('confirms a suggested record as it is', async () => {

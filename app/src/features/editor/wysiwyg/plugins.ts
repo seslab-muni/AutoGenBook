@@ -44,6 +44,7 @@ import {
 import { figrefLabel, parseFigrefLabel, startsSentence } from '@/features/editor/lib/figures';
 
 import { isSafeHref } from './safe-href';
+import { citationTrigger, citeCommand, type RequestCitation } from './citation-insert';
 import { schema } from './schema';
 
 /**
@@ -64,6 +65,8 @@ export interface EditorCallbacks {
   onCitation?: (label: string) => void;
   /** Ctrl/Cmd-K: ask for the link target; resolves to `null` when cancelled. */
   requestLink: (current: string | null) => Promise<string | null> | string | null;
+  /** `[@` or Ctrl/Cmd-Alt-K: ask for a source to cite (`citation-insert.ts`); absent: no picker. */
+  requestCitation?: () => RequestCitation | undefined;
   /** The level of the section's heading 1 in the document (see `formatting.ts`); 1 when absent. */
   firstHeadingLevel?: FirstHeadingLevel;
 }
@@ -409,6 +412,7 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
       'Mod-i': wrapMarks(marks['em']!),
       'Mod-e': toggleCode,
       'Mod-k': linkCommand(callbacks),
+      'Mod-Alt-k': citeCommand(() => callbacks.requestCitation?.()),
       ...headings,
       'Mod-Shift-7': toggleList(nodes['ordered_list']!, {
         start: 1,
@@ -435,6 +439,7 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
       'Mod-a': selectAll,
     }),
     tabEscape,
+    citationTrigger(() => callbacks.requestCitation?.()),
     trailingParagraph,
     placeholderPlugin(placeholder),
     figureReferenceCase(),

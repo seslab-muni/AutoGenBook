@@ -119,9 +119,15 @@ export function parseKbKey(key: string): KbKey | null {
   };
 }
 
-/** The marker that cites a whole source (`engine.retrieval.ids.source_marker`). */
-export function sourceMarker(kbSourceId: string): string {
-  return `[kb_${kbSourceId}]`;
+/**
+ * The marker that cites a source, as a whole or at a page or slide
+ * (`engine.retrieval.ids.source_marker`): `[kb_<id>]`, `[kb_<id>_page_12]`, `[kb_<id>_slide_3]`.
+ */
+export function sourceMarker(
+  kbSourceId: string,
+  locator?: { kind: 'page' | 'slide'; number: number },
+): string {
+  return locator ? `[kb_${kbSourceId}_${locator.kind}_${locator.number}]` : `[kb_${kbSourceId}]`;
 }
 
 /** Where in its source a key points: `p. 3` or `slide 2` from the key, else the recorded page. */

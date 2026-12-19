@@ -1078,13 +1078,16 @@ export interface components {
         };
         /**
          * BibliographyLookupResult
-         * @description A record for the source, not stored: `PATCH` it as `bibRecord` to keep it.
+         * @description A record for the source, not stored: `PATCH` it as `bibRecord` (with
+         *     `lookupToken` as `bibLookupToken`) to keep it.
          */
         BibliographyLookupResult: {
             record: components["schemas"]["CslItem"];
             status: components["schemas"]["BibStatus"];
             /** Source */
             source?: string | null;
+            /** Lookuptoken */
+            lookupToken?: string | null;
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
@@ -2705,6 +2708,8 @@ export interface components {
             maxAttempts: number;
             /** Error */
             error?: string | null;
+            /** Note */
+            note?: string | null;
             /**
              * Availableat
              * Format: date-time
@@ -2756,6 +2761,8 @@ export interface components {
             /** Description */
             description?: string | null;
             bibRecord?: components["schemas"]["CslItemInput"] | null;
+            /** Biblookuptoken */
+            bibLookupToken?: string | null;
             /** Ownwork */
             ownWork?: boolean | null;
         };

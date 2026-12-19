@@ -2663,13 +2663,20 @@ components:
           - type: string
           - type: 'null'
           title: Source
+        lookupToken:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lookuptoken
       type: object
       required:
       - record
       - status
       title: BibliographyLookupResult
       description: 'A record for the source, not stored: `PATCH` it as `bibRecord`
-        to keep it.'
+        (with
+
+        `lookupToken` as `bibLookupToken`) to keep it.'
     Body_files-upload_file:
       properties:
         file:
@@ -5792,6 +5799,11 @@ components:
           - type: string
           - type: 'null'
           title: Error
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
         availableAt:
           type: string
           format: date-time
@@ -5905,6 +5917,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/CslItemInput'
           - type: 'null'
+        bibLookupToken:
+          anyOf:
+          - type: string
+            pattern: ^(doi|isbn|arxiv)\.[0-9a-f]{64}$
+          - type: 'null'
+          title: Biblookuptoken
         ownWork:
           anyOf:
           - type: boolean

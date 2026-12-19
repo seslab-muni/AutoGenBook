@@ -9,7 +9,7 @@ import {
   useResolveSourceRecordMutation,
   useUpdateSourceMutation,
 } from '@/api/queries/sources';
-import type { CslType, Source } from '@/api/types';
+import type { CslItem, CslType, Source } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -117,7 +117,15 @@ function IconAction({
 interface QuickFillProps {
   projectId: string;
   sourceId: string;
-  onFilled: (draft: RecordDraft) => void;
+  /** The form from a lookup; `found` is the record as looked up, with its `lookupToken`. */
+  onFilled: (draft: RecordDraft, found: LookedUp) => void;
+}
+
+/** A record an identifier lookup returned: saved unchanged it stays `verified`. */
+interface LookedUp {
+  record: CslItem;
+  token: string | null;
+  draft: RecordDraft;
 }
 
 /** One box for a DOI, ISBN, arXiv id or BibTeX entry: recognised as typed, looked up on Enter. */
@@ -138,7 +146,8 @@ function QuickFill({ projectId, sourceId, onFilled }: QuickFillProps) {
     lookup.mutate(lookupBody(detected), {
       onSuccess: (result) => {
         setText('');
-        onFilled(draftFromRecord(result.record));
+        const draft = draftFromRecord(result.record);
+        onFilled(draft, { record: result.record, token: result.lookupToken ?? null, draft });
       },
       onError: (failure) => setError(lookupError(failure, detected.kind)),
     });
@@ -301,7 +310,7 @@ interface SourceRecordDialogProps {
 /**
  * The source's bibliographic record as a CSL-JSON form (issue #175): a quick fill from an
  * identifier or BibTeX, a suggested record to confirm, a lookup to run again. Saving stores the
- * form as the source's `manual` record.
+ * form as the source's `manual` record, or keeps a looked-up record `verified` when saved unchanged.
  */
 export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordDialogProps) {
   const [initial, setInitial] = useState<RecordDraft>(() =>
@@ -309,6 +318,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
   );
   const [draft, setDraft] = useState<RecordDraft>(initial);
   const [filled, setFilled] = useState(false);
+  const [lookedUp, setLookedUp] = useState<LookedUp | null>(null);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
   const [shownRecord, setShownRecord] = useState(source.bibRecord);
@@ -367,8 +377,12 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
     }
     setSaveFailure(null);
     if (showErrors(validateDraft(draft))) return;
+    // Saved exactly as looked up, the record keeps the lookup's `verified`; any edit makes it the user's.
+    const unchanged = lookedUp?.token && sameRecord(draft, lookedUp.draft);
     update.mutate(
-      { bibRecord: recordFromDraft(draft) },
+      unchanged
+        ? { bibRecord: lookedUp.record, bibLookupToken: lookedUp.token }
+        : { bibRecord: recordFromDraft(draft) },
       {
         onSuccess: onClose,
         onError: (failure) => {
@@ -400,8 +414,9 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
         <QuickFill
           projectId={projectId}
           sourceId={source.id}
-          onFilled={(next) => {
+          onFilled={(next, found) => {
             setDraft(next);
+            setLookedUp(found);
             setFilled(true);
             setErrors({});
           }}

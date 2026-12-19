@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes';
 import {
   Copy,
   Download,
+  BookMarked,
   ExternalLink,
   Info,
   Lock,
@@ -21,13 +22,16 @@ import { ApiError } from '@/api/client';
 import { outline as outlineQueries, useUpdateOutlineNodeMutation } from '@/api/queries/outline';
 import { proofreadKey } from '@/api/queries/revisions';
 import { runs as runQueries } from '@/api/queries/runs';
-import type { OutlineNode, OutlineNodeUpdate } from '@/api/types';
+import type { OutlineNode, OutlineNodeUpdate, Source } from '@/api/types';
+import type { CitableSource } from '@/features/editor/wysiwyg/citation-picker';
+import { referenceSummary, sourceSearchText } from '@/features/sources/lib/csl';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -113,6 +117,28 @@ interface ManuscriptSheetProps {
  * `useUpdateOutlineNodeMutation`) so both the write and source views edit
  * the same in-memory draft.
  */
+const CITE_SHORTCUT =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+    ? '⌥⌘K'
+    : 'Ctrl+Alt+K';
+
+/** A source as the Write view's citation picker lists it. */
+function citableSource(source: Source): CitableSource {
+  const summary = referenceSummary(source);
+  return {
+    kbSourceId: source.kbSourceId,
+    label: summary || source.name,
+    detail:
+      source.bibRecord?.title && source.bibRecord.title !== summary
+        ? source.bibRecord.title
+        : summary
+          ? source.name
+          : '',
+    search: sourceSearchText(source),
+    slides: source.type === 'ppt',
+  };
+}
+
 export function ManuscriptSheet({
   projectId,
   node,
@@ -156,6 +182,7 @@ export function ManuscriptSheet({
   const [cmView, setCmView] = useState<EditorView | null>(null);
   /** The editable Write view, once it exists (the read-only first paint has none). */
   const [editor, setEditor] = useState<MarkdownEditorHandle | null>(null);
+  const citeOnClose = useRef(false);
   /** Where the Source view puts its selection when it opens (from the Write view's selection or an atom). */
   const [sourceSelection, setSourceSelection] = useState<{
     from: number;
@@ -305,6 +332,10 @@ export function ManuscriptSheet({
   const figureEnvironment = useFigureEnvironment(projectId, flatNodes, node.id, draft);
   const sectionSourceIds = useMemo(
     () => new Set(effectiveSources.sources.map((source) => source.id)),
+    [effectiveSources.sources],
+  );
+  const citableSources = useMemo(
+    () => effectiveSources.sources.map(citableSource),
     [effectiveSources.sources],
   );
   // Issue #176: the citations in the project's style, rendered by the API.
@@ -902,7 +933,23 @@ export function ManuscriptSheet({
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(event) => {
+                  // "Insert citation": once the menu has closed, the picker takes the focus (not
+                  // the menu's button, which Radix would focus).
+                  if (!citeOnClose.current) return;
+                  citeOnClose.current = false;
+                  if (editor?.cite()) event.preventDefault();
+                }}
+              >
+                {writeEditable && view === 'write' && editor && citableSources.length > 0 ? (
+                  <DropdownMenuItem onSelect={() => (citeOnClose.current = true)}>
+                    <BookMarked />
+                    Insert citation
+                    <DropdownMenuShortcut>{CITE_SHORTCUT}</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem onSelect={handleCopy}>
                   <Copy />
                   Copy Markdown
@@ -1040,6 +1087,7 @@ export function ManuscriptSheet({
                           onEditInSource: handleEditInSource,
                           onRefused: handleRefused,
                           onReady: setEditor,
+                          citableSources,
                           initialSelection: initialWriteSelection,
                           // The section's heading is `#` x (level + 1) in the assembled document.
                           firstHeadingLevel: node.level + 2,

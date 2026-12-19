@@ -2,7 +2,24 @@ from __future__ import annotations
 
 import os
 
-# Must be set before `api.main`/`api.core.settings` is ever imported (by any
+# The suite runs in a controlled environment, never the developer's: a shell that exported the
+# repo's `.env` (LLM keys, `LLM_KEY_POLICY=required`, `CLI_ENTRYPOINT`, `AUTOGENBOOK_*` engine
+# settings...) would otherwise change what `Settings()` reads and what `build_command` forwards to
+# the CLI. Every variable the API reads, and every one it forwards to the CLI except the system
+# ones, is dropped before anything reads it (importing these modules constructs no `Settings`);
+# the test database and the three values below are set explicitly.
+from api.core.settings import Settings  # noqa: E402
+from api.infrastructure.cli.book_command import ENV_ALLOWLIST  # noqa: E402
+
+_SYSTEM = {"PATH", "HOME", "LANG", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE"}
+_DROP = {(field.alias or name).upper() for name, field in Settings.model_fields.items()} | {
+    name.upper() for name in ENV_ALLOWLIST if name.upper() not in _SYSTEM
+}
+for _name in list(os.environ):
+    if _name.upper() in _DROP or _name.upper().startswith("AUTOGENBOOK_"):
+        del os.environ[_name]
+
+# Must be set before any `Settings()` is constructed (by any
 # fixture or test module below, or by pytest collection of another test file
 # first) - `Settings.auth_jwt_secret` is a required field, so importing
 # anything that constructs a `Settings()` without this would fail collection
@@ -17,7 +34,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite://")
 # real browser/httpx client over that scheme, so every request after login
 # would silently look unauthenticated. This is exactly the "plain-http LAN
 # dev" case `AUTH_COOKIE_SECURE=0` documents.
-os.environ.setdefault("AUTH_COOKIE_SECURE", "0")
+os.environ["AUTH_COOKIE_SECURE"] = "0"
 
 import sys
 import uuid

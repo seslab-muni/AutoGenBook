@@ -169,8 +169,11 @@ class SourceUpdate(BaseSchema):
     url: str | None = None
     description: str | None = None
     # A record makes the source's `bibStatus` `manual` (`bibSource` `user`),
-    # which no job overwrites; `null` clears it back to `missing`.
+    # which no job overwrites; `null` clears it back to `missing`. A record
+    # saved exactly as `bibliography/lookup` returned it, with that result's
+    # `lookupToken`, stays `verified` (`bibSource` the identifier kind).
     bib_record: CslItemInput | None = None
+    bib_lookup_token: str | None = Field(default=None, pattern=r"^(doi|isbn|arxiv)\.[0-9a-f]{64}$")
     # Issue #187: the user made this source's pictures; its figures get no
     # credit line. `null` leaves it unchanged.
     own_work: bool | None = None
@@ -199,11 +202,14 @@ class BibliographyLookup(BaseSchema):
 
 
 class BibliographyLookupResult(BaseSchema):
-    """A record for the source, not stored: `PATCH` it as `bibRecord` to keep it."""
+    """A record for the source, not stored: `PATCH` it as `bibRecord` (with
+    `lookupToken` as `bibLookupToken`) to keep it."""
 
     record: CslItem
     status: BibStatus
     source: str | None = None
+    # Set for a verified identifier lookup: saved unchanged, the record stays `verified`.
+    lookup_token: str | None = None
 
 
 class SourceJobCreate(BaseSchema):
@@ -221,6 +227,9 @@ class SourceJob(BaseSchema):
     attempts: int
     max_attempts: int
     error: str | None = None
+    # Why a job that succeeded left nothing (e.g. the record lookup could not reach the services
+    # on its last attempt: the source stays `missing`).
+    note: str | None = None
     available_at: datetime
     updated_at: datetime
 
@@ -253,6 +262,11 @@ class Source(BaseSchema):
     figures_count: int = 0
 
 
+def _job_note(job: SourceJobDomain) -> str | None:
+    note = (job.result or {}).get("note")
+    return note if isinstance(note, str) else None
+
+
 def source_job_to_schema(job: SourceJobDomain) -> SourceJob:
     return SourceJob(
         id=job.id,
@@ -261,6 +275,7 @@ def source_job_to_schema(job: SourceJobDomain) -> SourceJob:
         attempts=job.attempts,
         max_attempts=job.max_attempts,
         error=job.error,
+        note=_job_note(job),
         available_at=job.available_at,
         updated_at=job.updated_at,
     )
