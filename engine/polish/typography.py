@@ -123,7 +123,7 @@ RULES: tuple[Rule, ...] = (
 _VOCALISED_BEFORE = {"k": "kg", "s": "szšž", "z": "szšž", "v": "vf"}
 # `x, y a z zůstávají`, `A, B a S`: a one-letter word before (optionally with a
 # comma and a conjunction) makes the letter a variable, not a preposition.
-_AFTER_LETTER_RE = re.compile(r"(?<!\w)\w(?:, (?:(?:a|i|nebo|or|and) )?| (?:a|i|nebo|or|and) )$")
+_AFTER_LETTER_RE = re.compile(r"(?<!\w)[^\W\d_](?:, (?:(?:a|i|nebo|or|and) )?| (?:a|i|nebo|or|and) )$")
 _NEXT_WORD_RE = re.compile(r"\w+")
 
 
