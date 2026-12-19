@@ -193,7 +193,9 @@ the CLI subprocess env, regardless of what this variable is set to on the `api`/
 containers. Changing it after projects already exist only affects *new* projects going forward.
 The web UI's model pickers (project settings, start-run dialog) are fed by
 `GET /api/v1/system/models`, which queries the same endpoint `AUTOGENBOOK_LLM_BASE_URL`/
-`OPENROUTER_BASE_URL` points at for its available models. `AUTOGENBOOK_LLM_MINI_MODEL`/
+`OPENROUTER_BASE_URL` points at for its available models (on a LiteLLM gateway such as e-INFRA's,
+without the embedding, rerank and transcription models its `/model/info` declares).
+`AUTOGENBOOK_LLM_MINI_MODEL`/
 `AUTOGENBOOK_FORCE_MINI_MODEL` are unaffected by any of this - they stay a CLI-only,
 deployment-level knob the API/UI don't expose; a user who wants a cheap run simply picks a
 cheap model in the picker instead.

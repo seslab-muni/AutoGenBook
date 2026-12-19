@@ -73,6 +73,9 @@ data:
   # it spends ~2000 hidden reasoning tokens per call (35 s for a 300-word answer); with
   # reasoning_effort "none" it answers the same prompt in 9 s with no reasoning tokens, and
   # "low" sits in between (~130 reasoning tokens, 15 s). The engine accepts "none".
+  # Re-measured December 2026 (issue #184): it beat gpt-oss-120b in 12 of 12 blind judgements
+  # and had the fewest Czech language errors of the five writers compared (2.8 per 1,000
+  # words; qwen4.0-35b 4.7, gpt-oss-120b 5.9, glm-5.3-flash 6.5, inkling-2-mini 8.9).
   AUTOGENBOOK_LLM_MODEL: "qwen3.8-flash-next"
   AUTOGENBOOK_LLM_MINI_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_LLM_REASONING_EFFORT: "none"
@@ -87,6 +90,10 @@ data:
   AUTOGENBOOK_POLISH_REASONING_EFFORT: "low"
   AUTOGENBOOK_PROOFREAD_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_PROOFREAD_REASONING_EFFORT: "low"
+  # Figure descriptions (engine/figures/describe.py). qwen4.0-35b read every fact of a test
+  # chart, is the fastest model on the gateway (~200 tok/s) and needs no reasoning (issue #184);
+  # gpt-oss-120b and glm-5.3 take no images.
+  AUTOGENBOOK_VISION_MODEL: "qwen4.0-35b"
   # Parallel LLM requests per run (engine default 4). Prod's five workers share one gateway
   # key with a ~4 parallel-request limit (LLM_USER_KEY_CONCURRENCY above), so one per run;
   # users who store their own key get LLM_USER_KEY_CONCURRENCY instead.

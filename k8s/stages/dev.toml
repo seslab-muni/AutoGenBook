@@ -17,9 +17,6 @@ worker = 2
 # Additions to / overrides of k8s/configmap.yaml's `data` for this stage. Applied by
 # `--bootstrap` (which also restarts api/worker when the effective config changed).
 [config]
-# CLI_ENTRYPOINT (run_engine.py, the rewritten engine) and the e-INFRA base URL are inherited
-# from k8s/configmap.yaml since prod moved to the new engine.
-AUTOGENBOOK_LLM_MODEL = "gpt-oss-120b"
-AUTOGENBOOK_LLM_MINI_MODEL = "gpt-oss-120b"
-AUTOGENBOOK_LLM_REASONING_EFFORT = "low"
+# CLI_ENTRYPOINT (run_engine.py, the rewritten engine), the e-INFRA base URL and the models
+# are inherited from k8s/configmap.yaml, so dev tries out exactly what prod would run.
 AUTOGENBOOK_CONCURRENCY = "2"

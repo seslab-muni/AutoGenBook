@@ -113,7 +113,7 @@ Source: `api/presentation/routers/system.py:ready`
 
 #### `GET /api/v1/system/models`
 
-Auth required (unlike `health`/`ready` above — this reaches out to the deployment's own configured LLM endpoint on every cache miss). No path/query/body. Queries `GET {baseUrl}/models` on the OpenAI-compatible endpoint the CLI itself would use (`AUTOGENBOOK_LLM_BASE_URL`, then `OPENROUTER_BASE_URL`, then OpenRouter's own default; API key from `AUTOGENBOOK_LLM_API_KEY` then `OPENROUTER_API_KEY`), and returns its model ids/names for the project-settings/start-run pickers. The result is cached in-process for ~5 minutes (`CachingModelCatalog`) so opening either dialog repeatedly doesn't re-hit the network every time; a failed fetch is never cached, so the next call retries immediately.
+Auth required (unlike `health`/`ready` above — this reaches out to the deployment's own configured LLM endpoint on every cache miss). No path/query/body. Queries `GET {baseUrl}/models` on the OpenAI-compatible endpoint the CLI itself would use (`AUTOGENBOOK_LLM_BASE_URL`, then `OPENROUTER_BASE_URL`, then OpenRouter's own default; API key from `AUTOGENBOOK_LLM_API_KEY` then `OPENROUTER_API_KEY`), and returns its model ids/names for the project-settings/start-run pickers. When the endpoint is a LiteLLM gateway (e-INFRA), ids its `GET {baseUrl}/model/info` declares as embedding, rerank, transcription, speech, image-generation, moderation or evaluation models are left out; any other endpoint's list is returned whole. The result is cached in-process for ~5 minutes (`CachingModelCatalog`) so opening either dialog repeatedly doesn't re-hit the network every time; a failed fetch is never cached, so the next call retries immediately.
 
 | Field | Type | Description |
 | --- | --- | --- |

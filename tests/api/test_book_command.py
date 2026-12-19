@@ -282,12 +282,14 @@ def test_llm_model_from_options_overrides_parent_env(
     assert env["AUTOGENBOOK_LLM_MODEL"] == "anthropic/claude-3.5-sonnet"
 
 
-# Engine tuning set deployment-wide (`k8s/stages/*.toml`) used to be dropped here because
-# these two were missing from the allowlist.
-@pytest.mark.parametrize("key", ["AUTOGENBOOK_CONCURRENCY", "AUTOGENBOOK_LLM_REASONING_EFFORT"])
+# Engine settings set deployment-wide (`k8s/stages/*.toml`, ConfigMap) used to be dropped here because
+# they were missing from the allowlist.
+@pytest.mark.parametrize(
+    "key", ["AUTOGENBOOK_CONCURRENCY", "AUTOGENBOOK_LLM_REASONING_EFFORT", "AUTOGENBOOK_VISION_MODEL"]
+)
 def test_engine_tuning_vars_are_forwarded(settings: Settings, work_dir: Path, monkeypatch, key):
     assert key in ENV_ALLOWLIST
-    monkeypatch.setenv(key, "3" if key.endswith("CONCURRENCY") else "low")
+    monkeypatch.setenv(key, {"AUTOGENBOOK_CONCURRENCY": "3", "AUTOGENBOOK_LLM_REASONING_EFFORT": "low"}.get(key, "qwen4.0-35b"))
     options = RunOptions(outline="generate", output_format="markdown")
     _argv, env, _cwd = build_command(work_dir, options, settings)
     assert env[key] == os.environ[key]
