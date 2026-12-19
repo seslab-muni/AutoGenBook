@@ -39,12 +39,10 @@ function fromParsedNodes(nodes: readonly ParsedOutlineNode[]): DraftNode[] {
 function toReplaceNodes(nodes: readonly DraftNode[]): OutlineTreeReplace {
   return nodes
     .filter((node) => node.title.trim().length > 0)
-    .map(
-      (node): OutlineTreeReplaceNode => ({
-        title: node.title.trim(),
-        children: toReplaceNodes(node.children),
-      }),
-    );
+    .map((node): OutlineTreeReplaceNode => ({
+      title: node.title.trim(),
+      children: toReplaceNodes(node.children),
+    }));
 }
 
 function updateNode(

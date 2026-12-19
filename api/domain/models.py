@@ -228,7 +228,6 @@ class OutlineNode:
     rag_citations: list[dict]
     reviewer_score: float | None
     reviewer_notes: str | None
-    structure_locked: bool
     created_at: datetime
     updated_at: datetime
     # Soft delete: set (recursively, for the whole subtree) instead of a SQL
@@ -250,10 +249,8 @@ class OutlineNode:
     source_ids: list[uuid.UUID] = field(default_factory=list)
     # Issue #113: a content-locked leaf is never re-written by a run - its
     # `content_markdown` ships into the run's work dir verbatim and the CLI
-    # keeps it, while still feeding it into the cross-section context. Not
-    # the same thing as `structure_locked` (above), which is about CLI
-    # imports not overwriting API-authored *structure*. Only settable on a
-    # leaf with non-blank content (`OutlineService.update`).
+    # keeps it, while still feeding it into the cross-section context. Only
+    # settable on a leaf with non-blank content (`OutlineService.update`).
     content_locked: bool = False
     # Issue #182: derived, never persisted on the node - filled in by
     # `OutlineService` from one grouped `node_comments` query per request.

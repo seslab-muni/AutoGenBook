@@ -94,7 +94,6 @@ def _make_node(project_id: uuid.UUID, parent_id: uuid.UUID | None, order_index: 
         rag_citations=[],
         reviewer_score=None,
         reviewer_notes=None,
-        structure_locked=True,
         created_at=now,
         updated_at=now,
     )
@@ -289,7 +288,6 @@ async def test_import_graph_inserts_node_the_cli_subdivided(
 
     new_node = by_title["Ch B part 1"]
     assert new_node.parent_id == node_b.id
-    assert new_node.structure_locked is False
     assert new_node.content_markdown == "Content B1\n"
     assert new_node.status == NodeStatus.COMPILED
 

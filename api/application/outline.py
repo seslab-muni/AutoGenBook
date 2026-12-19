@@ -9,7 +9,7 @@ from typing import Any, Sequence
 from api.application.reanchor import reanchor_node_cards
 from api.application.revision_apply import content_hash
 from api.core.errors import Conflict, NotFound, ValidationFailed
-from engine.outline import DraftNode, distribute, fit
+from engine.outline import DraftNode, distribute, fit, place_new_node
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceScope
 from api.domain.outline import (
     OutlineTree,
@@ -39,6 +39,35 @@ def _preorder(nodes: list[DraftNode]) -> list[DraftNode]:
         out.append(node)
         out.extend(_preorder(node.children))
     return out
+
+
+def _resize_subtrees(
+    flat: Sequence[OutlineNode], nodes: Sequence[OutlineNode], pages: Sequence[float]
+) -> list[OutlineNode]:
+    """`nodes` with their new page budgets, and every descendant rescaled in
+    proportion (`engine.outline.fit`) so each subtree still adds up."""
+    now = datetime.now(timezone.utc)
+    by_parent: dict[uuid.UUID | None, list[OutlineNode]] = {}
+    for node in flat:
+        by_parent.setdefault(node.parent_id, []).append(node)
+    for siblings in by_parent.values():
+        siblings.sort(key=lambda n: n.order_index)
+    changed: list[OutlineNode] = []
+
+    def resize(node: OutlineNode, new_pages: float) -> None:
+        if new_pages != node.target_pages:
+            changed.append(
+                dataclass_replace(node, target_pages=new_pages, word_budget=word_budget_for(new_pages), updated_at=now)
+            )
+        children = by_parent.get(node.id, [])
+        if children:
+            drafts = fit([DraftNode(title=c.title, n_pages=c.target_pages) for c in children], new_pages)
+            for child, draft in zip(children, drafts):
+                resize(child, float(draft.n_pages or child.target_pages))
+
+    for node, new_pages in zip(nodes, pages):
+        resize(node, float(new_pages))
+    return changed
 
 
 def _word_count(markdown: str) -> int:
@@ -288,7 +317,21 @@ class OutlineService:
         # `order_index` in one pass, so this value never actually surfaces.
         order_index = max((n.order_index for n in siblings), default=-1) + 1
 
-        resolved_target_pages = target_pages if target_pages is not None else 1
+        resized: list[OutlineNode] = []
+        if target_pages is None:
+            # Issue #185: a new node takes what its parent's budget (the book's
+            # at the top) leaves, or an equal share with its siblings shrinking
+            # to make room, so adding sections one by one keeps the outline
+            # adding up (`engine.outline.place_new_node`).
+            ordered = sorted(siblings, key=lambda n: n.order_index)
+            parent_node = by_id.get(parent_id) if parent_id is not None else None
+            target_pages, sibling_pages = place_new_node(
+                parent_node.target_pages if parent_node else float(project.total_pages_budget),
+                [n.target_pages for n in ordered],
+            )
+            if sibling_pages is not None:
+                resized = _resize_subtrees(flat, ordered, sibling_pages)
+        resolved_target_pages = target_pages
         resolved_equation_density = (
             equation_density_level
             if equation_density_level is not None
@@ -315,10 +358,17 @@ class OutlineService:
             rag_citations=[],
             reviewer_score=None,
             reviewer_notes=None,
-            structure_locked=True,
             created_at=now,
             updated_at=now,
         )
+        if resized:
+            # The project row first (the lock order of every structural write),
+            # then the siblings' budgets, committed together with the insert.
+            await self._outline_repository.bump_version(project_id)
+            for sibling in resized:
+                await self._outline_repository.update(
+                    sibling, fields=("target_pages", "word_budget"), commit=False
+                )
         created = await self._outline_repository.add(node)
 
         if requested_order_index is not None:
@@ -416,7 +466,7 @@ class OutlineService:
         # Write only the columns this request actually changed (plus
         # `updated_at`) rather than the whole row - two concurrent `PATCH
         # /outline/{nodeId}` requests touching different fields (a
-        # debounced content autosave racing a `structureLocked`/`status`
+        # debounced content autosave racing a `status`
         # toggle) would otherwise each silently revert the other's change
         # with their own stale copy of it (issue #56).
         content_changed = (
@@ -596,8 +646,7 @@ class OutlineService:
                         rag_citations=[],
                         reviewer_score=None,
                         reviewer_notes=None,
-                        structure_locked=True,
-                        created_at=now,
+                                    created_at=now,
                         updated_at=now,
                     )
                 draft = DraftNode(title=node.title, n_pages=pages)

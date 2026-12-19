@@ -78,7 +78,6 @@ def _make_node(**overrides) -> OutlineNode:
         rag_citations=[],
         reviewer_score=None,
         reviewer_notes=None,
-        structure_locked=True,
         created_at=now,
         updated_at=now,
         level=1,
@@ -276,7 +275,7 @@ async def test_get_spec_txt_default_returns_plain_text_with_outline(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
     assert "Title: Intro to Widgets" in response.text
-    assert "## Chapter One (1 pages)" in response.text
+    assert "## Chapter One (350 pages)" in response.text  # the whole budget (issue #185)
 
 
 async def test_get_spec_txt_include_outline_false_omits_headings(

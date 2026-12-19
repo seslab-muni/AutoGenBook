@@ -292,7 +292,6 @@ async def _new_node(
         rag_citations=[],
         reviewer_score=None,
         reviewer_notes=None,
-        structure_locked=False,
         created_at=now,
         updated_at=now,
         # Persisted (not left `None` for `assign_positions` to recompute

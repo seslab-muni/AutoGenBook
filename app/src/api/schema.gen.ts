@@ -1180,8 +1180,6 @@ export interface components {
             reviewSummary?: {
                 [key: string]: unknown;
             } | null;
-            /** Structurelocked */
-            structureLocked: boolean;
             /** Contentlocked */
             contentLocked: boolean;
             sourceScope: components["schemas"]["SourceScope"];
@@ -1286,8 +1284,6 @@ export interface components {
             reviewSummary?: {
                 [key: string]: unknown;
             } | null;
-            /** Structurelocked */
-            structureLocked: boolean;
             /** Contentlocked */
             contentLocked: boolean;
             sourceScope: components["schemas"]["SourceScope"];
@@ -1353,8 +1349,6 @@ export interface components {
             reviewerScore?: number | null;
             /** Reviewernotes */
             reviewerNotes?: string | null;
-            /** Structurelocked */
-            structureLocked?: boolean | null;
             /** Contentlocked */
             contentLocked?: boolean | null;
             sourceScope?: components["schemas"]["SourceScope"] | null;

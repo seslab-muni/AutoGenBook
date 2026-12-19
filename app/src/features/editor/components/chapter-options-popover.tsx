@@ -32,7 +32,8 @@ interface ChapterOptionsPopoverProps {
 
 /**
  * The editor header's "Chapter options" chip and its popover: the section's standing generation
- * brief (target pages, equation density, math level, summary, sub-prompt) plus its source scope.
+ * settings (equation density, math level, sub-prompt) plus its source scope. Its page budget and
+ * brief are edited in place on the outline row (issue #185).
  * Every field saves as it changes (sliders and text debounced, buttons immediate) — there is no
  * Save button. Replaces the outline row's Properties sheet (issue #182).
  */
@@ -95,10 +96,8 @@ function ChapterOptionsForm({
   flat: readonly OutlineNode[];
 }) {
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
-  const [targetPages, setTargetPages] = useState(node.targetPages);
   const [equationDensityLevel, setEquationDensityLevel] = useState(node.equationDensityLevel);
   const [subPrompt, setSubPrompt] = useState(node.subPrompt ?? '');
-  const [summary, setSummary] = useState(node.summary);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Fields edited since the last debounced PATCH — merged, so closing the popover mid-debounce
   // still saves everything instead of dropping it.
@@ -127,39 +126,6 @@ function ChapterOptionsForm({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="space-y-0.5">
-        <div className="flex items-baseline justify-between gap-2 text-sm font-medium">
-          <span>Chapter options</span>
-          <span className="text-[11px] font-normal text-muted-foreground">
-            §{node.sectionNumber}
-          </span>
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          Standing instructions every run and rewrite of this section reads.
-        </p>
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs font-medium text-foreground">
-          <span>Target pages</span>
-          <span className="text-muted-foreground">
-            {targetPages}p · ~{Math.round(targetPages * 350)} words
-          </span>
-        </div>
-        <Slider
-          thumbLabels={['Target pages']}
-          min={0.5}
-          max={30}
-          step={0.5}
-          value={[targetPages]}
-          onValueChange={([value]) => {
-            if (value === undefined) return;
-            setTargetPages(value);
-            patchDebounced({ targetPages: value });
-          }}
-        />
-      </div>
-
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-medium text-foreground">
           <span>Equation density</span>
@@ -195,21 +161,6 @@ function ChapterOptionsForm({
             </Button>
           ))}
         </div>
-      </div>
-
-      <div className="space-y-2">
-        <label className="text-xs font-medium text-foreground" htmlFor="node-summary">
-          Summary (CLI brief)
-        </label>
-        <Textarea
-          id="node-summary"
-          rows={3}
-          value={summary}
-          onChange={(event) => {
-            setSummary(event.target.value);
-            patchDebounced({ summary: event.target.value });
-          }}
-        />
       </div>
 
       <div className="space-y-2">

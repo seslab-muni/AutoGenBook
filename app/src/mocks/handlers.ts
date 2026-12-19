@@ -1,6 +1,8 @@
 import { delay, http, HttpResponse, sse } from 'msw';
 
 import { resolveAnchor } from '@/features/editor/lib/anchors';
+import { applyPlacement } from '@/features/outline/commands';
+import { assignPositions } from '@/features/outline/model';
 import { sha256Hex } from '@/lib/content-hash';
 import { claimNextQueued, driveFakeRun, scheduleFakeRunStep } from './fakeRun';
 import { applyHunksTo, fakeRevise } from './fakeRevise';
@@ -348,7 +350,6 @@ function insertOutlineTree(
       ragCitations: [],
       reviewerScore: null,
       reviewerNotes: null,
-      structureLocked: true,
       contentLocked: false,
       sourceScope: 'inherit',
       sourceIds: [],
@@ -444,7 +445,96 @@ function deleteOutlineSubtree(nodeId: string): void {
   for (const child of children) {
     deleteOutlineSubtree(child.id);
   }
+  const node = db.outlineNodes.get(nodeId);
+  if (node) db.deletedOutlineNodes.set(nodeId, node);
   db.outlineNodes.delete(nodeId);
+}
+
+/** Recomputes `level`/`sectionNumber`/`cliKey` of a project's rows from `parentId`/`orderIndex`. */
+function renumberOutline(projectId: string): void {
+  const rows = [...db.outlineNodes.values()].filter((node) => node.projectId === projectId);
+  for (const node of assignPositions(rows)) {
+    db.outlineNodes.set(node.id, { ...node, projectId });
+  }
+}
+
+/** `PUT /outline` (issue #185): keep or revive nodes by id, create the rest, soft-delete the others. */
+function reconcileOutline(
+  body: OutlineTreeReplace,
+  projectId: string,
+  maxOutlineLevels: number,
+  equationDensityLevel: number,
+): { error?: string } {
+  const known = new Map<string, OutlineNode & { projectId: string }>();
+  for (const store of [db.deletedOutlineNodes, db.outlineNodes]) {
+    for (const node of store.values()) if (node.projectId === projectId) known.set(node.id, node);
+  }
+  const next = new Map<string, OutlineNode & { projectId: string }>();
+  function walk(
+    entries: OutlineTreeReplace,
+    parentId: string | null,
+    depth: number,
+  ): string | undefined {
+    if (entries.length && depth > maxOutlineLevels) {
+      return `Outline depth exceeds maxOutlineLevels (${maxOutlineLevels})`;
+    }
+    for (const [orderIndex, entry] of entries.entries()) {
+      if (entry.id && !known.has(entry.id))
+        return `outline node id ${entry.id} is not in this project`;
+      const base = entry.id ? known.get(entry.id) : undefined;
+      const now = db.now();
+      const pages = entry.targetPages ?? base?.targetPages ?? 1;
+      const row: OutlineNode & { projectId: string } = {
+        ...(base ?? {
+          projectId,
+          id: db.nextId(),
+          cliKey: null,
+          summary: '',
+          level: depth,
+          sectionNumber: '',
+          status: 'not_started' as const,
+          actualWords: 0,
+          equationDensityLevel,
+          mathLevel: 'rigorous' as const,
+          subPrompt: null,
+          contentMarkdown: '',
+          contentLatex: '',
+          ragCitations: [],
+          reviewerScore: null,
+          reviewerNotes: null,
+          contentLocked: false,
+          sourceScope: 'inherit' as const,
+          sourceIds: [],
+          createdAt: now,
+        }),
+        parentId,
+        orderIndex,
+        title: entry.title,
+        ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+        targetPages: pages,
+        wordBudget: Math.round(pages * 350),
+        updatedAt: now,
+      };
+      next.set(row.id, row);
+      const error = walk(entry.children ?? [], row.id, depth + 1);
+      if (error) return error;
+    }
+    return undefined;
+  }
+  const error = walk(body, null, 1);
+  if (error) return { error };
+  for (const node of [...db.outlineNodes.values()]) {
+    if (node.projectId === projectId && !next.has(node.id)) {
+      db.deletedOutlineNodes.set(node.id, node);
+      db.outlineNodes.delete(node.id);
+    }
+  }
+  for (const node of next.values()) {
+    db.deletedOutlineNodes.delete(node.id);
+    db.outlineNodes.set(node.id, node);
+  }
+  renumberOutline(projectId);
+  return {};
 }
 
 function outlineDepthOf(nodeId: string | null): number {
@@ -802,7 +892,9 @@ const outlineHandlers = [
       const tree = db.outlineTreeForProject(projectId);
       return HttpResponse.json({ ...paginate(tree, url), total: flat.length });
     }
-    return HttpResponse.json(paginate(flat, url));
+    return HttpResponse.json(paginate(flat, url), {
+      headers: { ETag: db.outlineEtag(projectId) },
+    });
   }),
 
   http.put('*/api/v1/projects/:projectId/outline', async ({ params, request }) => {
@@ -810,11 +902,24 @@ const outlineHandlers = [
     const row = db.projects.get(projectId);
     if (!row) return notFound('Project', new URL(request.url).pathname);
     const body = (await request.json()) as OutlineTreeReplace;
-    for (const [id, node] of db.outlineNodes)
-      if (node.projectId === projectId) db.outlineNodes.delete(id);
-    const result = insertOutlineTree(body, projectId, null, 1, '', '', row.maxOutlineLevels);
+    const ifMatch = request.headers.get('If-Match');
+    if (ifMatch && ifMatch !== db.outlineEtag(projectId)) {
+      return problemResponse(
+        412,
+        'the outline changed since it was loaded',
+        new URL(request.url).pathname,
+      );
+    }
+    const result = reconcileOutline(
+      body,
+      projectId,
+      row.maxOutlineLevels,
+      row.equationFrequencyLevel,
+    );
     if (result.error) return problemResponse(422, result.error, new URL(request.url).pathname);
-    return HttpResponse.json(paginate(db.outlineFlatForProject(projectId), new URL(request.url)));
+    return HttpResponse.json(paginate(db.outlineFlatForProject(projectId), new URL(request.url)), {
+      headers: { ETag: db.bumpOutline(projectId) },
+    });
   }),
 
   http.post('*/api/v1/projects/:projectId/outline', async ({ params, request }) => {
@@ -840,17 +945,34 @@ const outlineHandlers = [
         new URL(request.url).pathname,
       );
     }
+    if (body.id && (db.outlineNodes.has(body.id) || db.deletedOutlineNodes.has(body.id))) {
+      return problemResponse(
+        409,
+        `outline node ${body.id} already exists`,
+        new URL(request.url).pathname,
+      );
+    }
     const siblings = [...db.outlineNodes.values()].filter(
       (n) => n.projectId === projectId && n.parentId === (body.parentId ?? null),
     );
-    const orderIndex = body.orderIndex ?? siblings.length;
+    const orderIndex = Math.min(body.orderIndex ?? siblings.length, siblings.length);
+    for (const sibling of siblings) {
+      if (sibling.orderIndex >= orderIndex) {
+        db.outlineNodes.set(sibling.id, { ...sibling, orderIndex: sibling.orderIndex + 1 });
+      }
+    }
     const parent = body.parentId ? db.outlineNodes.get(body.parentId) : undefined;
     const sectionNumber = parent
       ? `${parent.sectionNumber}.${orderIndex + 1}`
       : `${orderIndex + 1}`;
     const cliKey = parent?.cliKey ? `${parent.cliKey}-${orderIndex + 1}` : `${orderIndex + 1}`;
-    const id = db.nextId();
+    const id = body.id ?? db.nextId();
     const now = db.now();
+    // What the parent's budget leaves (a stand-in for `engine.outline.place_new_node`).
+    const left =
+      (parent?.targetPages ?? row.totalPagesBudget) -
+      siblings.reduce((total, sibling) => total + sibling.targetPages, 0);
+    const pages = body.targetPages ?? (left >= 0.1 ? Math.round(left * 10) / 10 : 1);
     const node: OutlineNode & { projectId: string } = {
       projectId,
       id,
@@ -862,8 +984,8 @@ const outlineHandlers = [
       level: depth,
       sectionNumber,
       status: 'not_started',
-      targetPages: body.targetPages ?? 1,
-      wordBudget: Math.round((body.targetPages ?? 1) * 350),
+      targetPages: pages,
+      wordBudget: Math.round(pages * 350),
       actualWords: 0,
       equationDensityLevel: body.equationDensityLevel ?? row.equationFrequencyLevel,
       mathLevel: body.mathLevel ?? 'rigorous',
@@ -873,7 +995,6 @@ const outlineHandlers = [
       ragCitations: [],
       reviewerScore: null,
       reviewerNotes: null,
-      structureLocked: false,
       contentLocked: false,
       sourceScope: 'inherit',
       sourceIds: [],
@@ -881,7 +1002,11 @@ const outlineHandlers = [
       updatedAt: now,
     };
     db.outlineNodes.set(id, node);
-    return HttpResponse.json(stripProjectId(node), { status: 201 });
+    renumberOutline(projectId);
+    return HttpResponse.json(stripProjectId(db.outlineNodes.get(id) ?? node), {
+      status: 201,
+      headers: { ETag: db.bumpOutline(projectId) },
+    });
   }),
 
   http.get('*/api/v1/projects/:projectId/outline/:nodeId', async ({ params, request }) => {
@@ -972,8 +1097,28 @@ const outlineHandlers = [
     };
     delete (updated as { expectedContentHash?: unknown }).expectedContentHash;
     db.outlineNodes.set(node.id, updated);
+    if (body.parentId !== undefined || body.orderIndex != null) {
+      // The server's move: both sibling groups renumbered contiguously.
+      const rows = [...db.outlineNodes.values()]
+        .filter((row) => row.projectId === node.projectId)
+        .map((row) =>
+          row.id === node.id
+            ? { ...row, parentId: node.parentId, orderIndex: node.orderIndex }
+            : row,
+        );
+      const placed = applyPlacement(rows, node.id, {
+        parentId: updated.parentId,
+        orderIndex: body.orderIndex ?? Number.MAX_SAFE_INTEGER,
+      });
+      for (const row of placed) db.outlineNodes.set(row.id, { ...row, projectId: node.projectId });
+      renumberOutline(node.projectId);
+    }
     if (body.contentMarkdown != null) reanchorComments(node.id, updated.contentMarkdown);
-    return HttpResponse.json(await withContentHash(db.withCommentCounts(stripProjectId(updated))));
+    const saved = db.outlineNodes.get(node.id) ?? updated;
+    const moved = body.parentId !== undefined || body.orderIndex != null;
+    return HttpResponse.json(await withContentHash(db.withCommentCounts(stripProjectId(saved))), {
+      headers: { ETag: moved ? db.bumpOutline(node.projectId) : db.outlineEtag(node.projectId) },
+    });
   }),
 
   http.delete('*/api/v1/projects/:projectId/outline/:nodeId', ({ params, request }) => {
@@ -981,7 +1126,39 @@ const outlineHandlers = [
     if (!node || node.projectId !== params.projectId)
       return notFound('Outline node', new URL(request.url).pathname);
     deleteOutlineSubtree(node.id);
-    return new HttpResponse(null, { status: 204 });
+    return new HttpResponse(null, {
+      status: 204,
+      headers: { ETag: db.bumpOutline(node.projectId) },
+    });
+  }),
+
+  // Issue #185: a proportional stand-in for `engine.outline.fit` (the top level sums to the budget).
+  http.post('*/api/v1/projects/:projectId/outline/fit-budget', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const project = db.projects.get(projectId);
+    if (!project) return notFound('Project', new URL(request.url).pathname);
+    const rows = [...db.outlineNodes.values()].filter((node) => node.projectId === projectId);
+    function fit(parentId: string | null, budget: number) {
+      const siblings = rows.filter((node) => node.parentId === parentId);
+      const sum = siblings.reduce((total, node) => total + node.targetPages, 0) || 1;
+      for (const node of siblings) {
+        const pages = Math.round((node.targetPages / sum) * budget * 10) / 10;
+        db.outlineNodes.set(node.id, {
+          ...node,
+          targetPages: pages,
+          wordBudget: Math.round(pages * 350),
+        });
+        fit(node.id, pages);
+      }
+    }
+    fit(null, project.totalPagesBudget);
+    const flat = db.outlineFlatForProject(projectId);
+    return HttpResponse.json({
+      items: flat,
+      total: flat.length,
+      limit: Math.max(flat.length, 1),
+      offset: 0,
+    });
   }),
 
   // Issue #113: one bulk clear of every content lock; idempotent, returns the whole outline.

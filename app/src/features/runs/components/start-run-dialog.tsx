@@ -306,7 +306,9 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
             <span>
               Allow subdivision
               <span className="mt-0.5 block font-normal text-muted-foreground">
-                Lets the CLI split oversized, unlocked leaf sections (over 1.5 pages) into numbered subsections, which are imported back into the outline. Off: every outline leaf is written as a single section.
+                Lets the CLI split oversized, unlocked leaf sections (over 1.5 pages) into numbered
+                subsections, which are imported back into the outline. Off: every outline leaf is
+                written as a single section.
               </span>
             </span>
           </label>

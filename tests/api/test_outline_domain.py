@@ -34,7 +34,6 @@ def _node(
         rag_citations=[],
         reviewer_score=None,
         reviewer_notes=None,
-        structure_locked=True,
         created_at=_NOW,
         updated_at=_NOW,
     )

@@ -51,6 +51,20 @@ class MockDatabase {
   projects = new Map<string, ProjectRow>();
   sources = new Map<string, Source & { projectId: string }>();
   outlineNodes = new Map<string, OutlineNode & { projectId: string }>();
+  /** Soft-deleted outline rows (issue #185): `PUT /outline` revives one by id. */
+  deletedOutlineNodes = new Map<string, OutlineNode & { projectId: string }>();
+  /** Each project's outline version (the `ETag` of `GET/PUT /outline`, issue #185). */
+  outlineVersions = new Map<string, number>();
+
+  bumpOutline(projectId: string): string {
+    const next = (this.outlineVersions.get(projectId) ?? 0) + 1;
+    this.outlineVersions.set(projectId, next);
+    return `"${next}"`;
+  }
+
+  outlineEtag(projectId: string): string {
+    return `"${this.outlineVersions.get(projectId) ?? 0}"`;
+  }
   comments = new Map<string, Comment>();
   runs = new Map<string, Run>();
   runEvents = new Map<string, RunEvent[]>();
@@ -69,6 +83,8 @@ class MockDatabase {
     this.projects.clear();
     this.sources.clear();
     this.outlineNodes.clear();
+    this.deletedOutlineNodes.clear();
+    this.outlineVersions.clear();
     this.comments.clear();
     this.runs.clear();
     this.runEvents.clear();

@@ -58,7 +58,6 @@ def _domain_node(
         rag_citations=[],
         reviewer_score=None,
         reviewer_notes=None,
-        structure_locked=True,
         created_at=now,
         updated_at=now,
     )
@@ -100,14 +99,14 @@ async def test_create_node_applies_defaults(authed_client: AsyncClient) -> None:
 
     node = await _create_node(authed_client, project["id"], title="Chapter 1")
 
-    assert node["targetPages"] == 1
-    assert node["wordBudget"] == 350
+    assert node["targetPages"] == 350  # the first chapter takes the book's budget (issue #185)
+    assert node["wordBudget"] == 350 * 350
     assert node["equationDensityLevel"] == 2
     assert node["mathLevel"] == "rigorous"
     assert node["status"] == "not_started"
     assert node["actualWords"] == 0
     assert node["contentMarkdown"] == ""
-    assert node["structureLocked"] is True
+    assert "structureLocked" not in node  # removed with the per-node toggle (issue #185)
     assert node["orderIndex"] == 0
 
 
@@ -448,20 +447,6 @@ async def test_patch_explicit_word_budget_alongside_target_pages_is_kept(
     assert body["wordBudget"] == 999
 
 
-async def test_patch_toggles_structure_locked(authed_client: AsyncClient) -> None:
-    project = await _create_project(authed_client)
-    node = await _create_node(authed_client, project["id"], title="Chapter 1")
-    assert node["structureLocked"] is True
-
-    response = await authed_client.patch(
-        f"/api/v1/projects/{project['id']}/outline/{node['id']}",
-        json={"structureLocked": False},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["structureLocked"] is False
-
-
 async def test_move_node_between_parents_updates_positions(authed_client: AsyncClient) -> None:
     project = await _create_project(authed_client)
     project_id = project["id"]
@@ -565,7 +550,7 @@ async def test_concurrent_updates_to_different_fields_do_not_clobber_each_other(
 ) -> None:
     """Regression for issue #56: two concurrent `PATCH /outline/{nodeId}`
     requests touching different fields (a debounced content autosave racing
-    a `structureLocked`/`status` toggle) used to each `list -> replace ->
+    a `status` toggle) used to each `list -> replace ->
     write the whole row` - whichever committed last silently reverted the
     other's change. Simulates the exact interleaving that used to corrupt
     this: both "requests" build their write from the *same* baseline row,
@@ -588,19 +573,19 @@ async def test_concurrent_updates_to_different_fields_do_not_clobber_each_other(
     )
     lock_toggle = dataclass_replace(
         baseline,
-        structure_locked=not baseline.structure_locked,
+        status=NodeStatus.REVIEW_READY,
         updated_at=datetime.now(timezone.utc),
     )
 
     async with session_factory() as session:
         repo = SqlAlchemyOutlineRepository(session)
         await repo.update(autosave, fields=("content_markdown", "actual_words"))
-        await repo.update(lock_toggle, fields=("structure_locked",))
+        await repo.update(lock_toggle, fields=("status",))
         final = await repo.get(node_id)
 
     assert final is not None
     assert final.content_markdown == "draft content"
-    assert final.structure_locked == (not baseline.structure_locked)
+    assert final.status == NodeStatus.REVIEW_READY
 
 
 async def test_delete_node_soft_deletes_subtree(

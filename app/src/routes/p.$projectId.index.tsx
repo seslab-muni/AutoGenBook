@@ -76,6 +76,8 @@ function StudioPage() {
         delete rest.node;
         return nodeId ? { ...rest, node: nodeId } : rest;
       },
+      // Walking the outline with the arrow keys must not fill the browser history.
+      replace: true,
     });
   }
 
@@ -88,6 +90,8 @@ function StudioPage() {
           <OutlinePane
             projectId={projectId}
             maxOutlineLevels={project.maxOutlineLevels}
+            totalPagesBudget={project.totalPagesBudget}
+            equationFrequencyLevel={project.equationFrequencyLevel}
             selectedNodeId={node ?? null}
             onSelectNode={handleSelectNode}
           />

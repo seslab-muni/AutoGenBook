@@ -27,6 +27,31 @@ dialog) and disables the Start buttons; under `optional` it shows a soft hint
 that the shared key will be used. The key is only ever held in the input until
 submitted - the API never returns it.
 
+**Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
+`outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
+expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+↑/↓ move the row
+among its siblings, Alt+→/← indent/outdent it, Delete removes it (no confirmation: the toast's Undo - while the
+delete is still the latest edit - and Ctrl+Z bring it back), Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo. While renaming, Enter saves and
+opens a new sibling below (an empty new row disappears on Enter or Escape), Tab / Shift+Tab indent /
+outdent the row, Backspace in an emptied title removes the row if it has no sub-sections and no
+text; Tab never leaves a focused row trapped (it
+indents only while renaming). Rows can be dragged before, after or into another row. A new row is
+only created on the server once it has a title. Every row shows its page budget as an editable
+number; the selected row shows its brief (`summary`) below the title. The status bar shows the
+top-level page total against the project budget and offers **Fit to budget**
+(`POST .../outline/fit-budget`) whenever the budgets do not add up at any level - nothing is
+rescaled without that click. A section added one at a time takes what its parent's budget leaves,
+or an equal share with its siblings shrinking to make room. The background poll pauses while
+writes are queued or a title is being typed (`outline-activity.ts`). Pure planning lives in `features/outline/commands.ts`; the writes in
+`hooks/use-outline-editor.ts`: optimistic, sent in order through one queue per project, refetched
+once the queue drains. Undo history (`stores/outline-history-store.ts`, this tab only) replays a
+field edit as the opposite PATCH and a structural edit (insert, delete, move, fit) as one
+`PUT /outline` of the previous structure (ids and titles; budgets too for a fit), which keeps or
+revives every node with its content and comments. That `PUT` carries `If-Match` with the version
+this tab's last write returned, so an undo after someone else changed the structure is refused
+(412, "changed elsewhere") and the history is cleared; a structural undo while a run is active is
+refused before it is sent.
+
 **Content locks (issue #113).** In the studio's outline pane a drafted leaf
 section can be *content-locked* from its row's hover action or context menu
 (“Lock content — keep as-is on the next run”) or from the editor header's lock
@@ -44,8 +69,8 @@ and hands to later sections as context. The rule for *when* a node may be
 locked (leaf only, non-blank content) lives in
 `src/features/outline/content-lock.ts`, mirroring the API's 409/422 checks;
 the API contract is in `docs/WEB_API_REFERENCE.md` (`contentLocked`,
-`POST .../outline/unlock-all`). This is distinct from `structureLocked`, which
-only controls whether the CLI may split a node.
+`POST .../outline/unlock-all`). Whether a run may split sections further is a
+per-run choice (Start run's subdivision switch); there is no per-node switch.
 
 **Editor header, Chapter options and status bar (issue #182, phase 1).** Once a
 section is selected, `features/editor/components/manuscript-sheet.tsx` renders

@@ -58,7 +58,6 @@ def to_schema(node: OutlineNodeDomain) -> OutlineNode:
         reviewer_score=node.reviewer_score,
         reviewer_notes=node.reviewer_notes,
         review_summary=node.review_summary,
-        structure_locked=node.structure_locked,
         content_locked=node.content_locked,
         source_scope=node.source_scope,
         source_ids=node.source_ids,
@@ -99,6 +98,12 @@ def _expected_version(if_match: str | None) -> int | None:
     if match is None:
         raise PreconditionFailed("If-Match must be an outline ETag", code="outline_changed")
     return int(match.group(1) or match.group(2))
+
+
+async def _current_etag(service: OutlineService, project_id: uuid.UUID) -> str:
+    """The outline's version after a write, read back after its commit: a
+    client sends it as `If-Match` to undo its own last edit."""
+    return _etag((await service.project(project_id)).outline_version)
 
 
 def draft_to_schema(node: MergedNode) -> OutlineDraftNode:
@@ -159,6 +164,7 @@ async def replace_outline(
 async def create_outline_node(
     project_id: uuid.UUID,
     body: OutlineNodeCreate,
+    response: Response,
     service: OutlineService = Depends(get_outline_service),
 ) -> OutlineNode:
     node = await service.create(
@@ -173,6 +179,7 @@ async def create_outline_node(
         math_level=body.math_level,
         equation_density_level=body.equation_density_level,
     )
+    response.headers["ETag"] = await _current_etag(service, project_id)
     return to_schema(node)
 
 
@@ -231,10 +238,12 @@ async def update_outline_node(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     body: OutlineNodeUpdate,
+    response: Response,
     service: OutlineService = Depends(get_outline_service),
 ) -> OutlineNode:
     changes = body.model_dump(exclude_unset=True)
     node = await service.update(project_id, node_id, changes)
+    response.headers["ETag"] = await _current_etag(service, project_id)
     return with_hash(to_schema(node), node)
 
 
@@ -245,4 +254,7 @@ async def delete_outline_node(
     service: OutlineService = Depends(get_outline_service),
 ) -> Response:
     await service.delete(project_id, node_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"ETag": await _current_etag(service, project_id)},
+    )

@@ -11,28 +11,29 @@ import type {
 } from '@/api/types';
 import { sha256Hex } from '@/lib/content-hash';
 import { assignPositions, descendantIds, nextOrderIndex } from '@/features/outline/model';
+import { isOutlineBusy } from '@/features/outline/outline-activity';
 import { mergeSourceScope } from '@/features/outline/source-scope';
 
 import { COLLABORATION_POLL_MS } from './comments';
 import { projectKeys } from './keys';
 
-type OutlineFlatSnapshot = [readonly unknown[], Page<OutlineNode> | undefined][];
+export type OutlineFlatSnapshot = [readonly unknown[], Page<OutlineNode> | undefined][];
 
 /** Snapshots every cached `outline.flat` page for `projectId` (any `{limit,offset}` params) for rollback. */
-function snapshotFlat(queryClient: QueryClient, projectId: string): OutlineFlatSnapshot {
+export function snapshotFlat(queryClient: QueryClient, projectId: string): OutlineFlatSnapshot {
   return queryClient.getQueriesData<Page<OutlineNode>>({
     queryKey: projectKeys.outlineList(projectId, 'flat'),
   });
 }
 
-function restoreFlat(queryClient: QueryClient, snapshot: OutlineFlatSnapshot): void {
+export function restoreFlat(queryClient: QueryClient, snapshot: OutlineFlatSnapshot): void {
   for (const [key, data] of snapshot) {
     queryClient.setQueryData(key, data);
   }
 }
 
 /** Applies `updateItems` to every cached `outline.flat` page for `projectId`, re-deriving positions. */
-function patchFlat(
+export function patchFlat(
   queryClient: QueryClient,
   projectId: string,
   updateItems: (items: OutlineNode[]) => OutlineNode[],
@@ -71,7 +72,8 @@ export const outline = {
     queryOptions({
       queryKey: [...projectKeys.outlineList(projectId, 'flat'), params],
       // The row badges (open comments, pending suggestions) change when other people act.
-      refetchInterval: COLLABORATION_POLL_MS,
+      // Not while this tab is editing the outline (`outline-activity.ts`).
+      refetchInterval: () => (isOutlineBusy(projectId) ? false : COLLABORATION_POLL_MS),
       queryFn: async () => {
         const page = await unwrap(
           apiClient.GET('/api/v1/projects/{project_id}/outline', {
@@ -170,7 +172,6 @@ export function useCreateOutlineNodeMutation(projectId: string) {
           ragCitations: [],
           reviewerScore: null,
           reviewerNotes: null,
-          structureLocked: true,
           contentLocked: false,
           sourceScope: 'inherit',
           sourceIds: [],
@@ -279,7 +280,6 @@ export function useUpdateOutlineNodeMutation(
           mathLevel: body.mathLevel ?? current.mathLevel,
           contentMarkdown,
           contentLatex: body.contentLatex ?? current.contentLatex,
-          structureLocked: body.structureLocked ?? current.structureLocked,
           contentLocked: contentLockedAfter(current, body, contentMarkdown),
           ...mergeSourceScope(current, body),
           actualWords:
