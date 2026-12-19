@@ -1,6 +1,8 @@
 """Bibliographic records for sources: one CSL-JSON item per source with a
-status (`verified` from an identifier lookup, `suggested` from a title search
-or the LLM, `missing`), resolved from the file itself and free services.
+status (`verified` from an identifier lookup or a title search that agrees on
+title, first author and year, `suggested` from another title-search hit or the
+LLM - cited by file name until the user confirms it - `missing`), resolved from
+the file itself and free services.
 
 Entry points (all async ones on a `Resolver`, which owns the HTTP client)::
 

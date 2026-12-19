@@ -140,8 +140,9 @@ async def assemble_outputs(
     style: AssemblyStyle | None = None,
     records: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> AssemblyOutcome:
-    """`records`: CSL items by KB source id for sources without a staged
-    record (`kb_sources.json` wins where both exist)."""
+    """`records`: record entries (`{"csl", "bib_status"}`) by KB source id
+    for sources without a staged record (`kb_sources.json` wins where both
+    exist)."""
     cfg = ctx.config
     sink = ctx.sink
     style = style or AssemblyStyle()
@@ -220,6 +221,9 @@ async def assemble_outputs(
     if items.without_record:
         names = ", ".join(sorted(items.without_record.values()))
         sink.emit("references", f"{len(items.without_record)} cited source(s) have no bibliographic record and are listed by file name: {names}", level="warning")
+    if items.unconfirmed:
+        names = ", ".join(sorted(items.unconfirmed.values()))
+        sink.emit("references", f"{len(items.unconfirmed)} cited source(s) have a suggested bibliographic record nobody confirmed and are listed by file name until it is: {names}", level="warning")
     if doc.citations is not None and doc.citations.bibliography:
         outcome.outputs += await asyncio.to_thread(write_csl_references, cfg.out_dir, doc.citations.items)
     else:  # never serve a reference list from an earlier assembly
@@ -231,12 +235,15 @@ async def assemble_outputs(
             doc.sections, index=index, out_dir=cfg.out_dir, mode=cfg.audit_mode, missing=doc.missing,
             check_numeric_claims=style.check_numeric_claims, figures=run_figures,
         )
-        if items.without_record:
-            severity = "error" if cfg.audit_mode == "strict" else "warning"
-            report.findings += [
-                Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
-                for name in sorted(items.without_record.values())
-            ]
+        severity = "error" if cfg.audit_mode == "strict" else "warning"
+        report.findings += [
+            Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
+            for name in sorted(items.without_record.values())
+        ]
+        report.findings += [
+            Finding(severity, "SOURCE_RECORD_UNCONFIRMED", f"Cited source '{name}' has a suggested bibliographic record nobody confirmed")
+            for name in sorted(items.unconfirmed.values())
+        ]
         report.dump(cfg.out_dir / "audit_report.json")
         outcome.audit = report
         counts = report.counts_by_severity

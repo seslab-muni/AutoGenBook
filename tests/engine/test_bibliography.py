@@ -432,9 +432,15 @@ REBUILDING_SEARCH = ("https://api.crossref.org/works?query.bibliographic=Rebuild
                      f"&rows=5&{SEARCH_SELECT}")
 
 
-async def test_title_only_report_is_suggested_by_crossref_search(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("venue_line", "status"), [
+    # The DOI record agrees on the full title, the first author and the printed year.
+    ("Proceedings of the 50th Hawaii International Conference on System Sciences | 2017", "verified"),
+    # No year on the first pages: a good match, but only a suggestion (issue #241).
+    ("Proceedings of the Hawaii International Conference on System Sciences", "suggested"),
+])
+async def test_title_only_report_is_found_by_crossref_search(tmp_path: Path, venue_line: str, status: str) -> None:
     pdf = paper_pdf(tmp_path, "evolution.pdf", [
-        (9, "Proceedings of the 50th Hawaii International Conference on System Sciences | 2017"),
+        (9, venue_line),
         (18, "Rebuilding Evolution: A Service Science Perspective"),
         (11, "Jim Spohrer, Mohammad Ali Siddike, Youji Kohda"),
         (10, "URI: http://hdl.handle.net/10125/41354 ISBN: 978-0-9981331-0-2"),
@@ -446,7 +452,7 @@ async def test_title_only_report_is_suggested_by_crossref_search(tmp_path: Path)
     })
     async with resolver(tmp_path, recorder) as r:
         result = await r.resolve_file(pdf)
-    assert (result.status, result.source) == ("suggested", "crossref-search")
+    assert (result.status, result.source) == (status, "crossref-search")
     assert result.record["DOI"] == "10.24251/hicss.2017.201" and result.record["type"] == "paper-conference"
     assert [a["family"] for a in result.record["author"]] == ["Spohrer", "Siddike", "Kohda"]
     assert REBUILDING_SEARCH in recorder.urls
@@ -503,6 +509,30 @@ async def test_llm_extraction_is_suggested_when_lookups_find_nothing(tmp_path: P
     }
     assert [c.schema_name for c in fake.chat_calls()] == ["BibEntry"]
     assert offline.status == "missing"
+
+
+async def test_an_llm_record_without_authors_is_not_suggested(tmp_path: Path) -> None:
+    """Issue #241: "Online Companion. 2018." - a guess that names nobody is
+    worse than the file-name fallback, so the source stays `missing`."""
+    from fake_llm import FakeLLM
+
+    from engine.config import LLMSettings
+    from engine.events import MemorySink
+    from engine.llm.client import LLMClient
+    from engine.llm.usage import UsageLedger
+
+    fake = FakeLLM(overrides={"BibEntry": lambda call: {
+        "entry_type": "book", "title": "Online Companion", "authors": [], "year": "2018",
+        "venue": "", "publisher": "", "url": "", "doi": "",
+    }})
+    llm = LLMClient(LLMSettings(base_url="http://fake.local/v1", api_key="k", model="m", mini_model="mini"),
+                    ledger=UsageLedger(None), sink=MemorySink(), concurrency=1, transport=fake.transport())
+    pdf = paper_pdf(tmp_path, "companion.pdf", [(18, "Online Companion"), (11, "54 methods, 2018")])
+    async with resolver(tmp_path, Recorder(), llm=llm) as r:
+        result = await r.resolve_file(pdf)
+    await llm.aclose()
+    assert (result.status, result.record) == ("missing", None)
+    assert "llm: no usable record in the opening text" in result.notes
 
 
 async def test_kill_switch_makes_no_requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -575,7 +605,7 @@ async def test_reprints_are_rejected_and_openalex_finds_the_original(tmp_path: P
     bib = settings(tmp_path, openalex=True, openalex_api_key="secret-key")
     async with resolver(tmp_path, recorder, bib_settings=bib) as r:
         result = await r.resolve_file(pdf)
-    assert (result.status, result.source) == ("suggested", "openalex-search")
+    assert (result.status, result.source) == ("verified", "openalex-search")  # title, first author and year agree
     assert result.record["DOI"] == "10.1007/bf01405730" and result.record["issued"]["date-parts"][0][0] == 1973
     assert recorder.urls == [crossref, openalex + "&api_key=secret-key", "https://doi.org/10.1007%2Fbf01405730"]
     cached = "".join(p.read_text() for p in (tmp_path / "bibcache").rglob("*.json"))

@@ -777,3 +777,91 @@ def test_migration_backfills_missing_and_queues_a_job_per_live_source(monkeypatc
         reset()
         engine.dispose()
         get_settings.cache_clear()
+
+
+@requires_postgres
+def test_migration_0034_resolves_suggested_records_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """0034 (issue #241): a nameless LLM guess is cleared to `missing`; every
+    live `suggested` source without an active `bibliography` job gets one;
+    `manual`/`verified` rows, removed sources and deleted projects are left alone."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    repo = Path(__file__).resolve().parents[2]
+    url = TEST_DATABASE_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(repo / "api" / "infrastructure" / "db" / "alembic"))
+
+    def reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+
+    named = {"type": "book", "title": "This Is Service Design Doing", "author": [{"family": "Stickdorn"}]}
+    nameless = {"type": "book", "title": "Online Companion", "issued": {"date-parts": [[2018]]}}
+    rows = {  # name: (status, source, record, deleted source, deleted project, active job)
+        "search": ("suggested", "crossref-search", named, False, False, False),
+        "named-llm": ("suggested", "llm", named, False, False, False),
+        "nameless-llm": ("suggested", "llm", nameless, False, False, False),
+        "busy": ("suggested", "crossref-search", named, False, False, True),
+        "manual": ("manual", "user", named, False, False, False),
+        "verified": ("verified", "doi", named, False, False, False),
+        "removed": ("suggested", "crossref-search", named, True, False, False),
+        "gone-project": ("suggested", "crossref-search", named, False, True, False),
+    }
+    ids = {name: uuid.uuid4() for name in rows}
+    reset()
+    try:
+        command.upgrade(config, "0033_source_figures")
+        project, gone_project = uuid.uuid4(), uuid.uuid4()
+        with engine.begin() as conn:
+            for pid, deleted in ((project, None), (gone_project, "now()")):
+                conn.execute(sa.text(
+                    "INSERT INTO projects (id, title, subtitle, authors, topic, target_audience, total_pages_budget, "
+                    "equation_frequency_level, do_consider_outline, do_consider_previous_sections, output_format, "
+                    "max_outline_levels, llm_model, deleted_at) "
+                    "VALUES (:id, 't', 's', '[]', 'x', 'graduate', 10, 1, true, true, 'markdown', 3, 'm', "
+                    f"{deleted or 'NULL'})"
+                ), {"id": pid})
+            for name, (status, source, record, removed, in_gone, busy) in rows.items():
+                fid = uuid.uuid4()
+                conn.execute(sa.text(
+                    "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, kb_eligible, created_at) "
+                    "VALUES (:id, :key, :name, 'application/pdf', 1, :sha, 'upload', true, now())"
+                ), {"id": fid, "key": f"k/{name}", "name": f"{name}.pdf", "sha": "0" * 64})
+                conn.execute(sa.text(
+                    "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at, deleted_at, "
+                    "bib_status, bib_source, bib_record) "
+                    f"VALUES (:id, :pid, :fid, 'pdf', 'ready', now(), {'now()' if removed else 'NULL'}, :status, :source, "
+                    "CAST(:record AS jsonb))"
+                ), {"id": ids[name], "pid": gone_project if in_gone else project, "fid": fid, "status": status,
+                    "source": source, "record": json.dumps(record)})
+                if busy:
+                    conn.execute(sa.text(
+                        "INSERT INTO source_jobs (id, project_id, source_id, kind, status, max_attempts) "
+                        "VALUES (:id, :pid, :sid, 'bibliography', 'running', 3)"
+                    ), {"id": uuid.uuid4(), "pid": project, "sid": ids[name]})
+
+        command.upgrade(config, "0034_resolve_suggested_records")
+        with engine.connect() as conn:
+            queued = set(conn.execute(sa.text(
+                "SELECT source_id FROM source_jobs WHERE kind = 'bibliography' AND status = 'queued'"
+            )).scalars())
+            states = {
+                row.id: (row.bib_status, row.bib_source, row.bib_record)
+                for row in conn.execute(sa.text("SELECT id, bib_status, bib_source, bib_record FROM project_sources"))
+            }
+        assert queued == {ids["search"], ids["named-llm"]}
+        assert states[ids["nameless-llm"]] == ("missing", None, None)
+        assert states[ids["named-llm"]] == ("suggested", "llm", named)
+        assert states[ids["manual"]][0] == "manual" and states[ids["verified"]][0] == "verified"
+        command.downgrade(config, "0033_source_figures")
+        command.upgrade(config, "head")
+    finally:
+        reset()
+        engine.dispose()
+        get_settings.cache_clear()

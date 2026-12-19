@@ -10,13 +10,19 @@ Steps, first hit wins (`resolve_file`):
    Library -> `verified`.
 4. Crossref `query.bibliographic` with the title candidates (metadata title,
    largest-font title of pages 1-2) -> `suggested`; acceptance is strict
-   (`_search_hit_accepted`).
+   (`_search_hit_accepted`), and a hit whose DOI record agrees on the full
+   title, the first author and the year printed on the first pages is
+   `verified` (`_search_hit_confident`).
 5. LLM extraction from the first pages (the paper-mode reference prompt): its
    DOI through step 1, its title (and first author) through step 4.
 6. OpenAlex title search with every title so far (finds what Crossref does
    not index: NeurIPS/ICLR papers, repository copies, DataCite DOIs).
-7. The LLM's record as `suggested`, else `missing` (record None; callers fall
-   back to `record_from_filename`).
+7. The LLM's record as `suggested` when it names authors (editors), else
+   `missing` (record None; callers fall back to `record_from_filename`).
+
+Only `verified` and `manual` records are cited as they are: a book cites a
+`suggested` one by its file name until the user confirms it (issue #241,
+`engine.assemble.records.SourceItems`).
 
 Crossref runs before OpenAlex and before the LLM's record is taken because a
 publisher's deposit is the better record of the same work.
@@ -79,8 +85,9 @@ from engine.util.fs import atomic_write_json, sha256_file
 Status = Literal["verified", "suggested", "manual", "missing"]
 Source = Literal["doi", "isbn", "arxiv", "crossref-search", "openalex-search", "llm", "bibtex"]
 
-RESOLVER_VERSION = 1  # bump when a change should invalidate cached whole-file results
+RESOLVER_VERSION = 2  # bump when a change should invalidate cached whole-file results
 TITLE_MIN_SIMILARITY = 0.9
+CONFIDENT_TITLE_SIMILARITY = 0.97
 PRINTED_TITLE_MIN_SIMILARITY = 0.6
 PRINTED_TITLE_MIN_CHARS = 25
 NAMES_DOCUMENT_SIMILARITY = 0.85
@@ -260,7 +267,7 @@ class Resolver:
         if self.settings.lookup and self.settings.openalex and await self._search(doc, "openalex-search", titles, tried, result):
             return result
         if llm_item is not None:
-            if is_substantive(llm_item) and compact_title(llm_item.get("title", "")) != compact_title(readable_stem(doc.path.name)):
+            if _llm_item_usable(llm_item, doc):
                 self._accept(result, llm_item, "suggested", "llm")
             else:
                 result.notes.append("llm: no usable record in the opening text")
@@ -335,8 +342,9 @@ class Resolver:
                         full = None
                     if full is not None and compact_title(clean_text(full.get("title"))).startswith(compact_title(clean_text(hit.get("title")))):
                         raw = full
-                result.notes.append(f"{source} accepted for title {title[:120]!r}")
-                return self._accept(result, raw, "suggested", source)
+                confident = raw is not hit and _search_hit_confident(title, raw, doc)
+                result.notes.append(f"{source} {'verified' if confident else 'suggested'} for title {title[:120]!r}")
+                return self._accept(result, raw, "verified" if confident else "suggested", source)
         return False
 
     async def _by_llm(self, doc: DocumentText, result: ResolveResult) -> dict[str, Any] | None:
@@ -412,6 +420,34 @@ def _search_hit_accepted(title: str, hit: Mapping[str, Any], doc: DocumentText) 
     year = item_year(hit)
     printed_years = years_in_text(front)
     return year is None or not printed_years or any(abs(year - y) <= 1 for y in printed_years)
+
+
+def _search_hit_confident(title: str, record: Mapping[str, Any], doc: DocumentText) -> bool:
+    """A title-search hit that stands as `verified` without the user's
+    confirmation: on top of `_search_hit_accepted`, the record is the
+    publisher's deposit behind its DOI (the caller passes only that), its full
+    title agrees almost exactly with the query (`CONFIDENT_TITLE_SIMILARITY`),
+    its first author (editor) is named on the first pages themselves - not only
+    in the PDF's Author field - and its year (+-1) is printed there. Anything
+    less stays `suggested`: a search always returns something."""
+    if title_similarity(title, record, main_title=False) < CONFIDENT_TITLE_SIMILARITY:
+        return False
+    front = doc.front_text(2)
+    first = personal_families(record, limit=1)
+    if not first or not name_in_text(first[0], front):
+        return False
+    year = item_year(record)
+    return year is not None and any(abs(year - y) <= 1 for y in years_in_text(front))
+
+
+def _llm_item_usable(item: Mapping[str, Any], doc: DocumentText) -> bool:
+    """The LLM's record is worth suggesting: it names the work's authors
+    (editors) and its title is more than the file name read back. A record
+    without names ("Online Companion. 2018.") is worse than the file-name
+    fallback and would still have to be completed by hand."""
+    if not is_substantive(item) or not any(item.get(var) for var in ("author", "editor")):
+        return False
+    return compact_title(item.get("title", "")) != compact_title(readable_stem(doc.path.name))
 
 
 def _book_isbns(doc: DocumentText) -> list[IsbnHit]:

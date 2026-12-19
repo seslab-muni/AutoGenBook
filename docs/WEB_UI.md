@@ -212,7 +212,8 @@ word), Escape leaves the typed characters. The drawer's Citations view
 (`bibliography-panel.tsx`) lists the bibliography of this section (the works its clusters cite) or
 of the whole book, in the style's order, with the style picker (`GET /citation-styles`; a change
 `PATCH`es the project and every chip re-renders at once) and a download icon whose tooltip says
-PDFs and exports take the style from the next run. An entry whose source has a `missing` or
+PDFs and exports take the style from the next run. A `suggested` record is cited by the file
+name, as in the book, until it is confirmed. An entry whose source has a `missing` or
 `suggested` record carries that record-state icon, which opens the source's record editor
 (`useUiStore.openSourceRecord`).
 

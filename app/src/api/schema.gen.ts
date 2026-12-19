@@ -1030,8 +1030,10 @@ export interface components {
         /**
          * BibStatus
          * @description How a source's bibliographic record (`Source.bib_record`, CSL-JSON)
-         *     came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv),
-         *     `suggested` from a title search or the LLM (awaits confirmation),
+         *     came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv) or a
+         *     title search whose DOI record agrees on title, first author and year,
+         *     `suggested` from another title-search hit or the LLM (awaits
+         *     confirmation; cited by the file name until then),
          *     `manual` entered or confirmed by a user (never overwritten by a job),
          *     `missing` none yet.
          * @enum {string}

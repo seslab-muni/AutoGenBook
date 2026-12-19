@@ -442,7 +442,8 @@ async def test_records_are_resolved_once_per_file_content(tmp_path: Path) -> Non
 
     sources = {"sa": str(a), "sb": str(b)}
     records = await resolve_records(sources, out_dir=tmp_path, resolver_factory=FakeResolver, sink=MemorySink())
-    assert records == {"sa": {"id": "sa", "type": "book", "title": "A"}} and sorted(seen) == ["a.pdf", "b.pdf"]
+    assert records == {"sa": {"csl": {"id": "sa", "type": "book", "title": "A"}, "bib_status": "verified"}}
+    assert sorted(seen) == ["a.pdf", "b.pdf"]
     assert set(json.loads((tmp_path / CACHE_NAME).read_text(encoding="utf-8"))) == {"sa"}  # b failed transiently
     seen.clear()
     assert await resolve_records(sources, out_dir=tmp_path, resolver_factory=FakeResolver, sink=MemorySink()) == records

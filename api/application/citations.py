@@ -47,7 +47,7 @@ from engine.assemble.citeproc import (
     render_document,
 )
 from engine.assemble.latex import pandoc_available
-from engine.assemble.records import SourceItems
+from engine.assemble.records import SourceItems, record_entries
 from engine.assemble.styles import CitationStyle, UnknownStyle, get_style
 from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.spec.language import detect_language, normalize_language
@@ -228,18 +228,19 @@ def prepare_preview(
         sections = [(key, renderer.render(text, key)) for key, text in sections]
     project_sources: dict[str, PreviewSource] = {}
     paths: dict[str, str] = {}
-    records: dict[str, Any] = {}
+    entries: dict[str, dict[str, Any]] = {}
     for source, file in sources:
         sid = kb_source_id(source.id, file.filename)
         project_sources[sid] = PreviewSource(sid, source.id, source.bib_status)
         paths[sid] = str(staged_source_path(source.id, file.filename))
         if source.citable_record is not None:
-            records[sid] = source.citable_record
+            entries[sid] = {"csl": source.citable_record, "bib_status": source.bib_status.value}
     add_unindexed_sources(index, paths, (text for _key, text in sections))
     # A project source cites its current record (the next run stages that
-    # one); a source only the run knew keeps the record the run had.
-    staged = SourceItems.from_kb_sources(index, kb_data, today).records
-    items = SourceItems(index, {sid: r for sid, r in staged.items() if sid not in project_sources} | records, today)
+    # one) - by file name while it is only a suggestion, as the book does; a
+    # source only the run knew keeps the record the run had.
+    staged = record_entries(kb_data)
+    items = SourceItems(index, {sid: e for sid, e in staged.items() if sid not in project_sources} | entries, today)
 
     resolved: dict[str, tuple[CiteItem, dict[str, Any]] | None] = {}
     for _key, text in sections:

@@ -167,7 +167,7 @@ def test_source_items_ignore_a_broken_record() -> None:
 
     index = CitationIndex()
     index.add(Reference(key="kb_rep_pdf_0000aaaa_page_2_1", source_path="/kb/rep.pdf", loc="page 2, chunk 1"))
-    items = SourceItems(index, {"rep_pdf_0000aaaa": {"type": "book", "title": ["not", "text"], "author": "John Smith"}},
+    items = SourceItems(index, {"rep_pdf_0000aaaa": {"csl": {"type": "book", "title": ["not", "text"], "author": "John Smith"}}},
                         date(2026, 1, 1))
     cite, item = items("kb_rep_pdf_0000aaaa_page_2_1")
     assert cite.id == "rep_pdf_0000aaaa" and cite.locator == "2"

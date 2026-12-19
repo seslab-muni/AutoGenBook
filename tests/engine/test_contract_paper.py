@@ -250,3 +250,32 @@ def test_sources_without_a_record_are_reported(tmp_path: Path, mode: str) -> Non
     findings = [f for f in report["findings"] if f["code"] == "SOURCE_WITHOUT_RECORD"]
     assert len(findings) == 2 and {f["severity"] for f in findings} == {"error" if mode == "strict" else "warning"}
     assert any("have no bibliographic record" in line for line in run.lines)
+
+
+@pytest.mark.parametrize(("status", "mode"), [("suggested", "warn"), ("suggested", "strict"), ("manual", "strict"), ("verified", "warn")])
+def test_a_suggested_record_is_cited_by_file_name_until_confirmed(tmp_path: Path, status: str, mode: str) -> None:
+    """Issue #241: a record the resolver only suggested (a title search or the
+    LLM's guess) never reaches the document as an established reference: the
+    source is cited by file name, a warning names it and the audit reports it
+    (an error in strict mode). A confirmed (`manual`) or `verified` record is
+    cited as it is."""
+    from engine.bibliography.sidecar import write_sidecar
+
+    work = make_work_dir(tmp_path, bench="en_paper")
+    record = {"type": "book", "title": "Online Companion", "issued": {"date-parts": [[2018]]}}
+    write_sidecar(work / "kb" / "electronic-computing", record, status, "llm")
+    run = paper_run(work, FakeLLM(), "--audit", "--audit-mode", mode, "--no-tex", "--no-pdf")
+    assert run.exit_code == (4 if mode == "strict" else 0), run.text  # strict: the audit errors block the PDF
+    references = _document(run.out_dir).split("## References")[-1]
+    report = json.loads((run.out_dir / "audit_report.json").read_text(encoding="utf-8"))
+    unconfirmed = [f for f in report["findings"] if f["code"] == "SOURCE_RECORD_UNCONFIRMED"]
+    without = [f["message"] for f in report["findings"] if f["code"] == "SOURCE_WITHOUT_RECORD"]
+    assert len(without) == 1 and "analytical_engine.md" in without[0]
+    if status == "suggested":
+        assert "Online Companion" not in references and "program.pdf" in references
+        assert len(unconfirmed) == 1 and "stored_program.pdf" in unconfirmed[0]["message"]
+        assert unconfirmed[0]["severity"] == ("error" if mode == "strict" else "warning")
+        assert any("suggested bibliographic record nobody confirmed" in line and "stored_program.pdf" in line for line in run.lines)
+    else:
+        assert "Online Companion" in references and "program.pdf" not in references
+        assert unconfirmed == []

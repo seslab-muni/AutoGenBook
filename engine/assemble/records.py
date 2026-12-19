@@ -2,10 +2,13 @@
 
 A KB marker cites its source document: one CSL-JSON item per source, keyed
 by the KB `source_id`, with the passage's page (slide) as the locator. The
-item is the source's bibliographic record when one is known
-(`kb_sources.json` `sources[<source_id>].csl`, from the sidecar the API writes
-or the engine's own resolver), else a minimal item named after the file, so
-citeproc never drops a citation. Web references become `webpage` items.
+item is the source's bibliographic record when one is known and established
+(`kb_sources.json` `sources[<source_id>].csl` with its `bib_status`, from the
+sidecar the API writes or the engine's own resolver), else a minimal item
+named after the file, so citeproc never drops a citation. A `suggested`
+record (a title search or the LLM's guess the user has not confirmed) is not
+established: the book cites the file name until it is confirmed (issue #241).
+Web references become `webpage` items.
 """
 
 from __future__ import annotations
@@ -42,15 +45,33 @@ def web_item(ref: Reference, accessed: date) -> dict[str, Any]:
     return item
 
 
+UNCONFIRMED_STATUSES = frozenset({"suggested"})
+
+
+def record_entries(data: Mapping[str, Any] | None) -> dict[str, Mapping[str, Any]]:
+    """The `kb_sources.json` `sources` entries that carry a record (`csl`,
+    optional `bib_status`), by source id."""
+    return {
+        sid: entry
+        for sid, entry in ((data or {}).get("sources") or {}).items()
+        if isinstance(entry, Mapping) and isinstance(entry.get("csl"), Mapping)
+    }
+
+
 class SourceItems:
     """`item_for` for `render_document`: marker key -> (CiteItem, CSL item).
-    `without_record` collects the KB sources cited without a record."""
+    `entries` are record entries by source id, shaped like `kb_sources.json`'s
+    (`{"csl": item, "bib_status": status}`; no status = the user's own
+    sidecar). `without_record` collects the KB sources cited without a
+    record, `unconfirmed` those whose record awaits the user's confirmation;
+    both are cited by file name."""
 
-    def __init__(self, index: CitationIndex, records: Mapping[str, Mapping[str, Any]], accessed: date) -> None:
+    def __init__(self, index: CitationIndex, entries: Mapping[str, Mapping[str, Any]], accessed: date) -> None:
         self.index = index
-        self.records = records
+        self.entries = entries
         self.accessed = accessed
         self.without_record: dict[str, str] = {}  # source_id -> file name
+        self.unconfirmed: dict[str, str] = {}  # source_id -> file name
         self.invalid: dict[str, str] = {}  # source_id -> file name, for a record that is not CSL
 
     @classmethod
@@ -58,14 +79,9 @@ class SourceItems:
         cls, index: CitationIndex, data: Mapping[str, Any] | None, accessed: date,
         fallback: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> "SourceItems":
-        """Records staged in `kb_sources.json`, else from `fallback` (the engine's own resolver)."""
-        records = dict(fallback or {})
-        records.update({
-            sid: entry["csl"]
-            for sid, entry in ((data or {}).get("sources") or {}).items()
-            if isinstance(entry, Mapping) and isinstance(entry.get("csl"), Mapping)
-        })
-        return cls(index, records, accessed)
+        """Records staged in `kb_sources.json`, else from `fallback` (the
+        engine's own resolver, entries of the same shape)."""
+        return cls(index, {**(fallback or {}), **record_entries(data)}, accessed)
 
     def __call__(self, key: str) -> tuple[CiteItem, dict[str, Any]] | None:
         ref = self.index.lookup(key)
@@ -78,11 +94,14 @@ class SourceItems:
             return None
         loc = locator_of(ref)
         cite = CiteItem(source_id, str(loc[1]) if loc else "")
-        record = self.records.get(source_id)
-        if record is not None:
+        entry = self.entries.get(source_id)
+        if entry is not None and entry.get("bib_status") in UNCONFIRMED_STATUSES:
+            self.unconfirmed.setdefault(source_id, ref.file_name)
+            return cite, fallback_item(source_id, ref.file_name)
+        if entry is not None:
             try:  # records from kb_sources.json / bib_records.json are files, not validated input
-                return cite, normalize_item(record, id=source_id)
-            except (TypeError, ValueError, AttributeError):
+                return cite, normalize_item(entry["csl"], id=source_id)
+            except (TypeError, ValueError, AttributeError, KeyError):
                 self.invalid.setdefault(source_id, ref.file_name)
         self.without_record.setdefault(source_id, ref.file_name)
         return cite, fallback_item(source_id, ref.file_name)
