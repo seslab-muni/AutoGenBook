@@ -42,20 +42,17 @@ describe('outline proposals (issue #185)', () => {
   it("a row's Propose sections fills only that branch", async () => {
     const projectId = await createProject();
     renderRouterApp(`/p/${projectId}`);
-    fireEvent.change(
-      await screen.findByRole('textbox', { name: 'Outline' }, LONG),
-      {
-        target: { value: '- Descriptive\n- Inference' },
-      },
-    );
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Outline' }, LONG), {
+      target: { value: '- Descriptive\n- Inference' },
+    });
     await screen.findByRole('list', { name: 'Draft outline' }, LONG);
     fireEvent.click(await screen.findByRole('button', { name: /^Apply/ }, LONG));
     await waitFor(() => expect(nodes(projectId)).toHaveLength(2), LONG);
 
-    const line = (await screen.findByText('Inference', undefined, LONG)).closest(
-      '[data-row-line]',
+    const row = (await screen.findByText('Inference', undefined, LONG)).closest(
+      '[role="treeitem"]',
     ) as HTMLElement;
-    fireEvent.click(within(line).getByRole('button', { name: 'Propose sections' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Propose sections' }));
     const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
     expect(
       await within(draft).findByText('Inference: part 1', undefined, LONG),
