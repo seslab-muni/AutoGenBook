@@ -64,7 +64,7 @@ test.describe('accessibility', () => {
 
     // The draft an import would make (issue #185), then the outline tree it becomes.
     await page
-      .getByRole('textbox', { name: 'Outline' })
+      .getByRole('textbox', { name: 'Outline', exact: true })
       .fill('1. Accessibility\n  1.1 Keyboard\n2. Contrast');
     await expect(
       page.getByRole('list', { name: 'Draft outline' }).getByText('Keyboard'),

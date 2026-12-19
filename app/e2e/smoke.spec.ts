@@ -40,7 +40,7 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
 
   // --- Author 2 chapters: pasted into the composer, previewed as a draft, applied (issue #185) ---
   const chapterTitles = ['Introduction', 'Findings'];
-  await page.getByRole('textbox', { name: 'Outline' }).fill('1. Introduction\n2. Findings');
+  await page.getByRole('textbox', { name: 'Outline', exact: true }).fill('1. Introduction\n2. Findings');
   const draft = page.getByRole('list', { name: 'Draft outline' });
   await expect(draft.getByText('Findings')).toBeVisible();
   await page.getByRole('button', { name: 'Apply' }).click();
