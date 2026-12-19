@@ -641,7 +641,7 @@ Source: `api/application/runs.py:RunService.create`
 
 #### `GET /api/v1/projects/{projectId}/runs`
 
-Query: `status` (repeatable, e.g. `?status=queued&status=running` — omit for full history), `limit` (default 50, max 200), `offset` (default 0). Returns `Page<Run>`.
+Query: `status` (repeatable, e.g. `?status=queued&status=running` — omit for full history), `kind` (repeatable: `full|regenerate_section|export|plan`, e.g. `?kind=plan&limit=1` for the latest outline proposal), `limit` (default 50, max 200), `offset` (default 0). Returns `Page<Run>`.
 
 Status codes: `200`; `404` if the project doesn't exist.
 

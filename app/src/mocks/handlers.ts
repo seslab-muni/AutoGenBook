@@ -1675,9 +1675,11 @@ const runHandlers = [
     if (!db.projects.has(projectId)) return notFound('Project', new URL(request.url).pathname);
     const url = new URL(request.url);
     const statusFilter = url.searchParams.getAll('status');
+    const kindFilter = url.searchParams.getAll('kind');
     const runs = [...db.runs.values()]
       .filter((run) => run.projectId === projectId)
       .filter((run) => statusFilter.length === 0 || statusFilter.includes(run.status))
+      .filter((run) => kindFilter.length === 0 || kindFilter.includes(run.kind))
       .sort((a, b) => b.queuedAt.localeCompare(a.queuedAt))
       .map(withQueuePosition);
     return HttpResponse.json(paginate(runs, url));

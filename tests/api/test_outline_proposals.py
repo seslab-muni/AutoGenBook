@@ -37,6 +37,18 @@ async def test_a_proposal_is_a_plan_run_that_replaces_the_unfinished_one(authed_
     assert created.status_code == 201
 
 
+async def test_runs_can_be_listed_by_kind(authed_client: AsyncClient) -> None:
+    """Issue #239: the studio restores the latest proposal with `?kind=plan&limit=1`."""
+    project_id = await _project(authed_client)
+    proposal = await authed_client.post(f"/api/v1/projects/{project_id}/outline/proposals", json={})
+    await authed_client.post(f"/api/v1/projects/{project_id}/runs", json={"outline": "generate"})
+    url = f"/api/v1/projects/{project_id}/runs"
+    plans = (await authed_client.get(url, params={"kind": "plan", "limit": 1})).json()
+    assert plans["total"] == 1 and [r["id"] for r in plans["items"]] == [proposal.json()["id"]]
+    assert (await authed_client.get(url)).json()["total"] == 2
+    assert (await authed_client.get(url, params={"kind": "bogus"})).status_code == 422
+
+
 async def test_no_proposal_while_a_book_run_is_active(authed_client: AsyncClient) -> None:
     project_id = await _project(authed_client)
     assert (await authed_client.post(f"/api/v1/projects/{project_id}/runs", json={"outline": "generate"})).status_code == 202

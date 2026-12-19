@@ -181,15 +181,50 @@ export function nextOrderIndex(parentId: string | null, flat: readonly OutlineNo
   return Math.max(...siblings.map((node) => node.orderIndex)) + 1;
 }
 
+const STATUS_ORDER: readonly NodeStatus[] = ['not_started', 'drafting', 'review_ready', 'compiled'];
+const rolledUpCache = new WeakMap<readonly OutlineNode[], Map<string, NodeStatus>>();
+
 /**
- * A row's status: a leaf's own; a chapter's from its sections (the server only tracks leaves) -
- * the status they all share, else `drafting` once any of them has moved past `not_started`.
+ * Every row's status: a leaf's own; a chapter's from its sections (the server only tracks
+ * leaves) - the status they all share; once all are at least `review_ready`, the least advanced
+ * of them; else `drafting` (some under way, or mixed with untouched ones). One pass per outline
+ * array, cached, so each row reads its status in O(1).
  */
+export function rolledUpStatuses(flat: readonly OutlineNode[]): Map<string, NodeStatus> {
+  const cached = rolledUpCache.get(flat);
+  if (cached) return cached;
+  const children = new Map<string, OutlineNode[]>();
+  for (const node of flat) {
+    if (node.parentId === null) continue;
+    const list = children.get(node.parentId);
+    if (list) list.push(node);
+    else children.set(node.parentId, [node]);
+  }
+  const leafStatuses = new Map<string, Set<NodeStatus>>();
+  const collect = (node: OutlineNode): Set<NodeStatus> => {
+    const known = leafStatuses.get(node.id);
+    if (known) return known;
+    const kids = children.get(node.id) ?? [];
+    const statuses = kids.length === 0 ? new Set([node.status]) : new Set<NodeStatus>();
+    for (const kid of kids) for (const status of collect(kid)) statuses.add(status);
+    leafStatuses.set(node.id, statuses);
+    return statuses;
+  };
+  const out = new Map<string, NodeStatus>();
+  for (const node of flat) {
+    const statuses = collect(node);
+    if (statuses.size === 1) out.set(node.id, [...statuses][0]!);
+    else if (!statuses.has('not_started') && !statuses.has('drafting')) {
+      out.set(
+        node.id,
+        STATUS_ORDER.find((status) => statuses.has(status))!,
+      );
+    } else out.set(node.id, 'drafting');
+  }
+  rolledUpCache.set(flat, out);
+  return out;
+}
+
 export function rolledUpStatus(node: OutlineNode, flat: readonly OutlineNode[]): NodeStatus {
-  const descendants = descendantIds(node.id, flat);
-  if (descendants.size === 0) return node.status;
-  const leaves = flat.filter((other) => descendants.has(other.id) && isLeaf(other.id, flat));
-  const statuses = new Set(leaves.map((leaf) => leaf.status));
-  if (statuses.size === 0) return node.status;
-  return statuses.size === 1 ? [...statuses][0]! : 'drafting';
+  return rolledUpStatuses(flat).get(node.id) ?? node.status;
 }

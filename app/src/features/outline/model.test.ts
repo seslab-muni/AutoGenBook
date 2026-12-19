@@ -184,6 +184,8 @@ describe('rolledUpStatus (issue #239)', () => {
     expect(rolledUpStatus(chapter, compiled)).toBe('compiled');
     const mixed = [chapter, leaf('a', 'compiled'), leaf('b', 'not_started')];
     expect(rolledUpStatus(chapter, mixed)).toBe('drafting');
+    const finished = [chapter, leaf('a', 'compiled'), leaf('b', 'review_ready')];
+    expect(rolledUpStatus(chapter, finished)).toBe('review_ready');
     const fresh = [chapter, leaf('a', 'not_started')];
     expect(rolledUpStatus(chapter, fresh)).toBe('not_started');
   });

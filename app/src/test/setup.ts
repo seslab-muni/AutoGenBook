@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { resetFakeRuns } from '@/mocks/fakeRun';
 import { seedDatabase } from '@/mocks/fixtures';
 import { server } from '@/mocks/server';
+import { useOutlineDraftStore } from '@/stores/outline-draft-store';
 
 /**
  * Testing Library's default `waitFor`/`findBy*` budget is 1000ms - comfortable in an idle
@@ -102,6 +103,10 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 beforeEach(() => seedDatabase());
 afterEach(() => {
   server.resetHandlers();
+  // Outline drafts live in a module store and settled proposals in localStorage: neither may leak
+  // into the next test.
+  useOutlineDraftStore.setState({ drafts: {} });
+  window.localStorage.removeItem('autogenbook-settled-proposals');
   // Cancels any `driveFakeRun` timeline this test started but didn't wait out (a test that only
   // asserts a transient "queued"/"drafting" state, or one that failed/timed out mid-`waitFor`) -
   // otherwise its remaining real `setTimeout`s stay armed on the same queue every later test's

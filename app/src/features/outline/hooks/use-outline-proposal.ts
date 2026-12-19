@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 
 import { ApiError, apiClient, unwrap } from '@/api/client';
+import { auth } from '@/api/queries/auth';
 import type { OutlineDraftNode, RunStatus } from '@/api/types';
 import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
 import { keyDraft } from '@/features/outline/draft';
@@ -145,25 +147,33 @@ function proposesChanges(nodes: readonly OutlineDraftNode[]): boolean {
 }
 
 /**
- * After a reload (or in a new tab) the project's latest proposal comes back from the server: a
- * running one is followed again, a finished one is shown for review unless this browser already
- * applied, discarded or replaced it, or the outline already says what it proposes.
+ * After a reload (or in a new tab) the user's latest proposal of the project comes back from the
+ * server: a running one is followed again, a finished (or stopped, with something planned) one is
+ * shown for review unless this browser already applied, discarded or replaced it, or the outline
+ * already says what it proposes. A colleague's proposal is theirs to review (and to stop).
  */
-export async function restoreProposal(projectId: string): Promise<void> {
+export async function restoreProposal(projectId: string, userId: string): Promise<void> {
   if (useOutlineDraftStore.getState().drafts[projectId]) return;
-  let latest: { id: string; status: RunStatus } | undefined;
+  let latest: { id: string; status: RunStatus; startedById?: string | null } | undefined;
   try {
     const page = await unwrap(
       apiClient.GET('/api/v1/projects/{project_id}/runs', {
-        params: { path: { project_id: projectId }, query: { limit: 20 } },
+        params: { path: { project_id: projectId }, query: { kind: ['plan'], limit: 1 } },
       }),
     );
-    latest = page.items.find((run) => run.kind === 'plan');
+    latest = page.items[0];
   } catch {
     return; // nothing to restore is the safe answer
   }
   const store = useOutlineDraftStore.getState();
-  if (!latest || store.drafts[projectId] || settledProposal(projectId) === latest.id) return;
+  if (
+    !latest ||
+    latest.startedById !== userId ||
+    store.drafts[projectId] ||
+    settledProposal(projectId) === latest.id
+  ) {
+    return;
+  }
   if (ACTIVE.includes(latest.status)) {
     store.patch(projectId, {
       open: true,
@@ -172,7 +182,7 @@ export async function restoreProposal(projectId: string): Promise<void> {
     });
     return;
   }
-  if (latest.status !== 'succeeded') return;
+  if (latest.status !== 'succeeded' && latest.status !== 'cancelled') return;
   try {
     let etag: string | null = null;
     const body = await unwrap(
@@ -205,10 +215,11 @@ export function usePollProposal(projectId: string): void {
   const proposal = useOutlineDraftStore((state) => state.drafts[projectId]?.proposal ?? null);
   const runId = proposal?.runId ?? null;
   const active = proposal ? ACTIVE.includes(proposal.status) : false;
+  const userId = useQuery(auth.me()).data?.id ?? null;
 
   useEffect(() => {
-    void restoreProposal(projectId);
-  }, [projectId]);
+    if (userId) void restoreProposal(projectId, userId);
+  }, [projectId, userId]);
 
   useEffect(() => {
     if (!runId || !active) return;

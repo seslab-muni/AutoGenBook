@@ -1062,9 +1062,7 @@ export function ManuscriptSheet({
                     </div>
 
                     {draft.trim().length === 0 && !writeEditable ? (
-                      nodeIsLeaf ? (
-                        <p className="text-center text-sm text-muted-foreground italic">Empty</p>
-                      ) : null
+                      <p className="text-center text-sm text-muted-foreground italic">Empty</p>
                     ) : (
                       <WriteBody
                         editable={writeEditable}

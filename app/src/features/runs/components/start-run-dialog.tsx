@@ -268,7 +268,10 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
             </Select>
           </div>
 
-          <label className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-xs font-medium text-foreground">
+          <label
+            title="Split sections longer than 1.5 pages into subsections"
+            className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-xs font-medium text-foreground"
+          >
             <Checkbox
               checked={allowSubdivision}
               onCheckedChange={(checked) => setAllowSubdivision(checked === true)}
