@@ -2696,8 +2696,7 @@ components:
           title: Contentlatex
         ragCitations:
           items:
-            additionalProperties: true
-            type: object
+            $ref: '#/components/schemas/RagCitation'
           type: array
           title: Ragcitations
         reviewerScore:
@@ -2906,8 +2905,7 @@ components:
           title: Contentlatex
         ragCitations:
           items:
-            additionalProperties: true
-            type: object
+            $ref: '#/components/schemas/RagCitation'
           type: array
           title: Ragcitations
         reviewerScore:
@@ -3692,6 +3690,42 @@ components:
       additionalProperties: false
       type: object
       title: ProjectUpdate
+    RagCitation:
+      properties:
+        id:
+          type: string
+          title: Id
+        sourceDoc:
+          type: string
+          title: Sourcedoc
+          default: ''
+        sectionSnippet:
+          type: string
+          title: Sectionsnippet
+          default: ''
+        pageNumber:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pagenumber
+        relevanceScore:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Relevancescore
+        kbSourceId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kbsourceid
+      type: object
+      required:
+      - id
+      title: RagCitation
+      description: 'One citation key a section''s text cites, as the last run''s graph
+        import
+
+        recorded it (`graph_import._extract_citations`). Read-only.'
     RegenerateRequestIn:
       properties:
         promptModifier:
@@ -4275,6 +4309,9 @@ components:
           - type: string
           - type: 'null'
           title: Description
+        kbSourceId:
+          type: string
+          title: Kbsourceid
         jobs:
           items:
             $ref: '#/components/schemas/SourceJob'
@@ -4289,6 +4326,7 @@ components:
       - type
       - status
       - uploadDate
+      - kbSourceId
       - jobs
       title: Source
     SourceCreate:
