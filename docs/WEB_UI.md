@@ -663,8 +663,21 @@ editable region is a tab stop and a formula/chip/table has an accessible name
 pass even in a list), `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` inline code, `Ctrl+K` link (a small form by the selection: Enter applies, Escape cancels, an empty address removes the link, an
 address with another scheme than `http(s):`, `mailto:`, relative or `#` is refused with a message), `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+S` (save now), `Ctrl+Alt+M` /
 `Ctrl+Alt+P` (the selection layer's, unchanged). Markdown input rules: `#`..`######` + space, `- `/`* `/`+ `,
-`1. `, `> `, ```` ``` ```` + space, `**x**`, `*x*`, `_x_`, `~~x~~`, `` `x` ``; Backspace right after a rule
-undoes it. Paste: plain text is read as Markdown with the app's parser (blocks that begin on a new line stay
+`1. ` (any number, `.` or `)`), `> `, ```` ``` ```` + space, `**x**`, `__x__`, `*x*`, `_x_`, `~~x~~`, `` `x` ``;
+`Backspace` or `Ctrl+Z` right after a rule gives the typed characters back. Nothing converts inside code
+(a code span or block), and `_` never inside a word (`snake_case` stays text). Block shortcuts
+(`wysiwyg/formatting.ts`; each is one undo step and the same shortcut again takes it off): `Ctrl+Alt+1`..`6`
+heading, `Ctrl+Alt+0` paragraph, `Ctrl+Shift+7` numbered list, `Ctrl+Shift+8` bullet list (on the other
+kind of list they switch it; a list made next to one of its kind joins it), `Ctrl+Shift+9` block quote
+(`Cmd` for `Ctrl` on macOS). Keys are matched by character, so `AltGr` (`Ctrl+Alt` on Windows) still types
+`~` or `` ` `` on layouts that put them there. *Headings are relative to the section*: the assembled
+document gives a section of outline level L the heading `#` x (L+1) (`engine/assemble/markdown.py`), so a
+body heading 1 (`# ` or `Ctrl+Alt+1`) is written one level below that, heading 2 the next, capped at
+`######`, and a section at outline level 5 or deeper has none (`#` stays text). Headings are top-level
+blocks only (not in a list or quote; lists and quotes never wrap a heading), the constructs pandoc turns
+into LaTeX sections. With the engine's default (no `--body-headings`) the export still turns body headings
+into bold run-in lead-ins (section 4.6 of `ENGINE_REWRITE.md`); with `AUTOGENBOOK_BODY_HEADINGS=1` they are
+exported at exactly these levels. Paste: plain text is read as Markdown with the app's parser (blocks that begin on a new line stay
 blocks, between the text around the caret; a fragment keeps its edge spaces; in a code block it is
 inserted as it is); HTML goes through the schema (text, paragraphs, headings, lists, quotes, code, bold,
 italic, links with an `http:`, `https:`, `mailto:`, relative or `#` address; other links, scripts, styles,
