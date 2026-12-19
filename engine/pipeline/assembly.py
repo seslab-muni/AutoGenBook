@@ -221,6 +221,12 @@ async def assemble_outputs(
                 items(cite)
     if items.invalid:
         sink.emit("references", f"Unreadable bibliographic record ignored for: {', '.join(sorted(items.invalid.values()))}", level="warning")
+    bad_locators: dict[str, str] = {}
+    for _key, body in doc.sections:
+        bad_locators.update(index.locator_problems(body))
+    if bad_locators:
+        wrong = ", ".join(sorted(set(bad_locators.values())))
+        sink.emit("references", f"{len(bad_locators)} citation(s) name a page or slide their source does not have and cite the source without it: {wrong}", level="warning")
     if items.without_record:
         names = ", ".join(sorted(items.without_record.values()))
         sink.emit("references", f"{len(items.without_record)} cited source(s) have no bibliographic record and are listed by file name: {names}", level="warning")
@@ -242,6 +248,10 @@ async def assemble_outputs(
         report.findings += [
             Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
             for name in sorted(items.without_record.values())
+        ]
+        report.findings += [
+            Finding(severity, "CITE_LOCATOR_OUT_OF_RANGE", f"Citation [{key}] names {problem}; cited without it")
+            for key, problem in sorted(bad_locators.items())
         ]
         report.findings += [
             Finding(severity, "SOURCE_RECORD_UNCONFIRMED", f"Cited source '{name}' has a suggested bibliographic record nobody confirmed")

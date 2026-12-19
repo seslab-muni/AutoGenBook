@@ -1158,6 +1158,11 @@ class BookRun:
         bad = invalid_citations(body, self.index)
         if bad:
             return "these cited keys are NOT in the knowledge base (errors): " + ", ".join(bad[:20])
+        pages = self.index.locator_problems(body)
+        if pages:
+            return "these cited keys name a page or slide their source does not have (errors): " + "; ".join(
+                f"{key} - {problem}" for key, problem in list(pages.items())[:20]
+            )
         keys = cited_keys(body, self.index)
         return f"{len(keys)} distinct cited key(s), all present in the knowledge base" if keys else "the draft cites nothing"
 
@@ -1394,6 +1399,12 @@ class BookRun:
         self.sink.emit("generate", f"{position}/{total} Generated section '{self.graph.title(key)}'", node_key=key)
 
     def _drop_invalid_citations(self, key: str, body: str) -> str:
+        pages = self.index.locator_problems(body)
+        if pages:
+            self.sink.emit(
+                "generate", f"Section {key}: {len(pages)} citation(s) name a page or slide their source does not have; "
+                f"cited without it: {'; '.join(sorted(set(pages.values())))}", level="warning", node_key=key,
+            )
         bad = invalid_citations(body, self.index)
         if not bad:
             return body

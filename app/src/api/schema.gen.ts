@@ -2601,6 +2601,8 @@ export interface components {
              * @default false
              */
             ownWork?: boolean;
+            /** Locatorcount */
+            locatorCount?: number | null;
             /**
              * Figurescount
              * @default 0

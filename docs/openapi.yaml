@@ -5629,6 +5629,11 @@ components:
           type: boolean
           title: Ownwork
           default: false
+        locatorCount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Locatorcount
         figuresCount:
           type: integer
           title: Figurescount

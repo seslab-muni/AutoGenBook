@@ -212,6 +212,8 @@ class Source:
     # Issue #187: the user made this source's pictures, so its figures get no
     # credit line in generated text.
     own_work: bool = False
+    # Pages (PDF) or slides (PPTX) of the file; None when unknown or not paged.
+    locator_count: int | None = None
     # Derived, never persisted on this row: the latest `source_jobs` row per
     # kind, filled in by `SourceService` from one batched query per request.
     jobs: list[SourceJob] = field(default_factory=list)
