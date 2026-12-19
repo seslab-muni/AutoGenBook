@@ -9,6 +9,7 @@ import { applyHunksTo, fakeRevise } from './fakeRevise';
 import { db, mockRevisionConfig, stripProjectId, type ProjectRow } from './db';
 import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
+import { citationHandlers } from './citations';
 import { notFound, problemResponse } from './problem';
 import type {
   OutlineDraftNode,
@@ -2632,6 +2633,7 @@ const streamHandler = sse<Record<'log' | 'stage' | 'section' | 'done', RunEvent>
 
 export const handlers = [
   ...systemHandlers,
+  ...citationHandlers,
   ...authHandlers,
   ...fileHandlers,
   ...projectHandlers,

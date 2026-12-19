@@ -53,10 +53,11 @@ describe('MarkdownView', () => {
     expect(screen.getByText(/def quorum_size/)).toBeInTheDocument();
   });
 
-  it('renders an unresolved citation as a muted, non-interactive chip', () => {
+  it('renders an unresolved citation as a muted, non-interactive chip that stays focusable', () => {
     render(<MarkdownView markdown="See \\cite{unknown_key} for details." citations={[]} />);
     const chip = screen.getByTestId('citation-chip-unknown_key');
-    expect(chip).toBeDisabled();
+    expect(chip).toHaveAttribute('aria-disabled', 'true');
+    expect(chip).not.toBeDisabled();
   });
 
   it('calls onCitationClick with the citekey when a chip is clicked', async () => {
@@ -72,7 +73,7 @@ describe('MarkdownView', () => {
     expect(onCitationClick).toHaveBeenCalledWith('lamport_1982');
   });
 
-  it('renders engine markers as chips named by their source and page, and leaves other brackets alone', () => {
+  it('renders adjacent engine markers as one cluster chip named by their sources, and leaves other brackets alone', () => {
     const sid = 'b7c1_report_pdf_1a2b3c4d';
     render(
       <MarkdownView
@@ -81,11 +82,11 @@ describe('MarkdownView', () => {
         onCitationClick={vi.fn()}
       />,
     );
-    expect(screen.getByTestId(`citation-chip-kb_${sid}_page_3_1`)).toHaveTextContent(
-      'report.pdf, p. 3',
-    );
-    expect(screen.getByTestId(`citation-chip-kb_${sid}_page_7`)).toBeEnabled();
-    expect(document.querySelectorAll('[data-testid^="citation-chip-"]')).toHaveLength(2);
+    // `[a] [b]` is one cluster for the engine, so one chip.
+    const chip = screen.getByTestId(`citation-chip-kb_${sid}_page_3_1|kb_${sid}_page_7`);
+    expect(chip).toHaveTextContent('report.pdf, p. 3; report.pdf, p. 7');
+    expect(chip).not.toHaveAttribute('aria-disabled');
+    expect(document.querySelectorAll('[data-testid^="citation-chip-"]')).toHaveLength(1);
     expect(screen.getByText(/As \[1\] says \[sic\], see/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'x' })).toBeInTheDocument();
   });
