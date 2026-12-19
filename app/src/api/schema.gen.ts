@@ -907,7 +907,10 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BookStructure */
