@@ -14,6 +14,7 @@ const [FIRST, SECOND] = SEED_FIGURES as [SourceFigure, SourceFigure];
 const SOURCE = {
   id: FIRST.sourceId,
   name: 'Lamport_1982_ByzantineGenerals.pdf',
+  kbSourceId: 'lamport_1982_byzantinegenerals_pdf_1a2b3c4d',
   ownWork: false,
 } as Source;
 
@@ -60,9 +61,10 @@ describe('figures in MarkdownView', () => {
       .getByText(/Zrádný poručík/)
       .closest('figcaption')!;
     expect(caption).toHaveTextContent('Obrázek 2.1: Zrádný poručík. Zdroj:');
-    expect(within(caption).getByTestId(`citation-chip-${FIRST.key}`)).toHaveTextContent(
-      SOURCE.name,
-    );
+    // The credit is the engine's credit key, the source at the figure's page (the citation seam).
+    expect(
+      within(caption).getByTestId(`citation-chip-kb_${SOURCE.kbSourceId}_page_${FIRST.number}`),
+    ).toHaveTextContent(SOURCE.name);
     const img = within(figure).getByRole('img', { name: 'Zrádný poručík' });
     expect(img.getAttribute('src')).toContain(
       `/api/v1/projects/p1/figures/${FIRST.key}/image?size=thumb`,

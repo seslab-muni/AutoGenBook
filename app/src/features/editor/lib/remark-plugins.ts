@@ -255,7 +255,6 @@ export function remarkFigures() {
   };
 }
 
-
 const CALLOUT_KEYWORDS = ['Theorem', 'Lemma', 'Definition', 'Proof', 'Example'] as const;
 export type CalloutKind = (typeof CALLOUT_KEYWORDS)[number];
 

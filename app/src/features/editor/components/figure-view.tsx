@@ -45,16 +45,20 @@ function captionText(written: string, figure: SourceFigure): string {
   return printedCaption(written, figure.caption, figure.label).replace(/\.$/, '');
 }
 
-function creditCitation(figure: SourceFigure, source: Source): RagCitation {
-  const where = figure.number != null ? `${figure.locator} ${figure.number}` : '';
-  return {
-    id: figure.key,
-    sourceDoc: source.name,
-    sectionSnippet: where ? `${source.name}, ${where}` : source.name,
-    relevanceScore: 0,
-    pageNumber: figure.locator === 'page' ? (figure.number ?? null) : null,
-  };
+/**
+ * The cite key of a figure's credit, as the engine writes it (`engine.figures.types.make_credit_key`,
+ * the citation seam `source_marker`): the source at the figure's page or slide, else the source
+ * as a whole. The API's citation rendering (`useCitationRendering`) renders it in the project's style.
+ */
+function creditKey(figure: SourceFigure, source: Source): string {
+  const base = `kb_${source.kbSourceId}`;
+  if (figure.number == null) return base;
+  if (figure.locator === 'page') return `${base}_page_${figure.number}`;
+  if (figure.locator === 'slide') return `${base}_slide_${figure.number}`;
+  return base;
 }
+
+const NO_CITATIONS: ReadonlyMap<string, RagCitation> = new Map();
 
 interface FigureBlockProps {
   figureKey: string;
@@ -145,8 +149,9 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
         {' '}
         {words.source}{' '}
         <CitationChip
-          citeKey={figure.key}
-          citation={creditCitation(figure, source)}
+          signature={creditKey(figure, source)}
+          citationsById={NO_CITATIONS}
+          sourceNames={new Map([[source.kbSourceId, source.name]])}
           onClick={undefined}
         />
       </>
