@@ -98,7 +98,7 @@ const REWRITE_PATTERNS: [RegExp, string, 'start-run'?][] = [
 
 export function describeStartError(
   error: unknown,
-  verb: 'revise' | 'rewrite' = 'revise',
+  verb: 'revise' | 'rewrite' | 'proofread' = 'revise',
 ): CopilotFailure {
   const code = codeOf(error);
   const known = code ? START_MESSAGES[code] : undefined;
