@@ -983,7 +983,9 @@ Alembic migrations behind the database, and the API crash-looped until it was re
   other touched Deployments are - with instructions printed for the two possible situations
   (`api`'s new pod died before the migration ran, so `kubectl rollout undo deployment/api` is
   safe; or it ran, so fix forward). Kubernetes keeps the previous `api` ReplicaSet serving until a
-  new pod is ready, so this by itself is not an outage.
+  new pod is ready, so this by itself is not an outage. The old worker pods, however, keep
+  claiming source jobs until their own rollout replaces them, which is why a migration that
+  queues jobs makes them due only after that (`docs/DEVELOPER_GUIDE.md`, Alembic).
 - **Rollback restores what the cluster was actually running.** The pre-run baseline is the
   manifest as committed at the live tag's commit (so a bad resource-limit change bundled in HEAD
   is undone too) with its image line pinned to the tag `kubectl` reported, because that commit's

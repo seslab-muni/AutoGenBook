@@ -10,9 +10,11 @@ project whose file the miner reads and that has never had a `figures` job gets
 one queued job - idempotent (a source with any `figures` job, finished or
 not, is skipped, so running it again queues nothing). The worker mines them
 one at a time (`SOURCE_JOB_CONCURRENCY`), each with its vision-description
-calls, like an upload. The jobs become due one `_SPACING` apart (the claim
-takes the earliest due job first), so uploads made meanwhile are not queued
-behind the whole backlog. Downgrade removes the queued backfill jobs that have
+calls, like an upload. The first job becomes due `_START_DELAY` after the
+upgrade (`api` applies it on start, while the previous workers, which would
+claim it with the old code, are still being replaced), the rest one `_SPACING`
+apart (the claim takes the earliest due job first), so uploads made meanwhile
+are not queued behind the whole backlog. Downgrade removes the queued backfill jobs that have
 not started.
 """
 from __future__ import annotations
@@ -39,6 +41,8 @@ _EXTENSIONS = (".pdf", ".pptx", ".docx", ".png", ".jpg", ".jpeg", ".webp", ".gif
 # `SOURCE_JOB_MAX_ATTEMPTS`' default; the API stores the cap on each job it queues.
 _MAX_ATTEMPTS = 3
 _SPACING = timedelta(seconds=60)
+# Longer than a worker rollout (prod: five replicas one at a time, bounded at 15 minutes).
+_START_DELAY = timedelta(minutes=20)
 
 _sources = sa.table(
     "project_sources",
@@ -92,7 +96,7 @@ def upgrade() -> None:
                     "status": "queued",
                     "payload": _BACKFILL,
                     "max_attempts": _MAX_ATTEMPTS,
-                    "available_at": now + index * _SPACING,
+                    "available_at": now + _START_DELAY + index * _SPACING,
                 }
                 for index, (source_id, project_id) in enumerate(rows)
             ],

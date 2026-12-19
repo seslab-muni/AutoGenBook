@@ -701,10 +701,13 @@ def test_migration_0036_queues_figures_for_sources_that_never_had_them(monkeypat
         command.upgrade(config, "0036_backfill_figures_jobs")
         assert queued() == {ids["old.pdf"], ids["deck.pptx"], ids["pic.png"], ids["notes.md"]}
         with engine.connect() as conn:
+            now = conn.execute(sa.text("SELECT now()")).scalar_one()
             due = sorted(conn.execute(sa.text(
                 "SELECT available_at FROM source_jobs WHERE payload @> '{\"backfill\": \"0036\"}'"
             )).scalars())
-        assert len(due) == 3 and (due[-1] - due[0]).total_seconds() >= 120  # spread one minute apart
+        # Not before the previous workers are gone (a rollout), then one minute apart.
+        assert len(due) == 3 and (due[0] - now).total_seconds() > 19 * 60
+        assert (due[-1] - due[0]).total_seconds() >= 120
         command.downgrade(config, "0035_source_locator_count")
         assert queued() == {ids["notes.md"]}
         with engine.begin() as conn:
