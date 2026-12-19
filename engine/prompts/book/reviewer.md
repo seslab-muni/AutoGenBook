@@ -2,7 +2,7 @@
 id: book/reviewer
 description: Reviews one drafted section and reports issues as structured data.
 compose: [common/policy]
-placeholders: [book_title, target_readers, glossary, neighbours, node_key, section_title, section_summary, target_words, retrieved_context, citation_check, section_body]
+placeholders: [book_title, target_readers, glossary, neighbours, node_key, section_title, section_summary, target_words, retrieved_context, citation_check, figures, section_body]
 ---
 === system ===
 Role: critical reviewer of one section of a scholarly book. Judge the draft against its brief and the evidence; do not rewrite it.
@@ -13,7 +13,7 @@ Check, in this order:
 3. Coherence and terminology: the argument flows, terms match the glossary, the text connects to its neighbours without repeating them.
 4. Language, register and style: the whole text is in the output language, suits the target readers, and follows the prose rules (paragraphs, no filler, no raw LaTeX or HTML).
 5. Length: roughly the target length.
-6. Figures (paragraphs `![caption](fig:...)`): each fits the paragraph before it, its caption says what it shows in this section's terms, and the prose refers to it with `[fig:...]`. Report a misfit as a coherence issue.
+6. Figures (paragraphs `![caption](fig:...)`, listed below with what each shows): each fits the paragraph before it, its caption says what it shows in this section's terms (judge it against the listing, not the excerpts), and the prose refers to it with `[fig:...]`. Report a misfit as a coherence issue whose fix rewords the caption or the prose; ask to remove a figure only when it does not belong in the section.
 
 Report each problem as an issue with `type` (grounding, citation, coverage, coherence, terminology, language, style, length or redundancy), `severity` (minor, major or critical), a precise `description` and the `required_fix`. Set `ok_to_keep` to false when any issue is major or critical. Add up to three `retrieval_queries` (in the language of the sources) that would find evidence the section is missing. Write descriptions and fixes in English.
 For an issue about a specific passage, set `quote` to that passage copied verbatim from the draft (one sentence or less; no paraphrase, no added quotation marks, no ellipsis); leave it empty when the issue concerns the section as a whole. When the fix is a literal replacement (a term, a number, a wrong word), also set `replace_from` (the exact text, inside the quote) and `replace_to` (the exact new text); otherwise leave both empty.
@@ -36,6 +36,9 @@ Retrieved excerpts available to the author:
 {retrieved_context}
 
 Citation check: {citation_check}
+
+Figures the draft places (pictures from the sources, offered to the author; their ids are valid and are not citation keys):
+{figures}
 
 Draft:
 <<<

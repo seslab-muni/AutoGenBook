@@ -128,6 +128,9 @@ def test_book_run_places_numbers_and_credits_figures(figure_run) -> None:
     assert len(all_placed) == len(set(all_placed))  # never one figure twice in a book
     writer_prompts = [c.user for c in fake.chat_calls("SectionDraft")]
     assert any("Figures you may place" in p and "[fig:fig_" in p for p in writer_prompts)
+    # The reviewer judges a placed figure against its listing, not against the excerpts.
+    reviews = [c.user for c in fake.chat_calls("SectionReview")]
+    assert any("Figures the draft places" in p and "[fig:fig_" in p for p in reviews)
     [md_path] = [p for p in out.glob("*.md") if p.name != "README.md"]
     md = md_path.read_text(encoding="utf-8")
     assert "](fig:" not in md and "[fig:" not in md  # every marker rendered

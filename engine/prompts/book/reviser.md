@@ -2,7 +2,7 @@
 id: book/reviser
 description: Revises one section according to a structured review (JSON), or applies consistency fixes.
 compose: [common/policy, common/citations, common/prose]
-placeholders: [document_kind, book_title, target_readers, glossary, neighbours, node_key, section_title, section_summary, target_words, heading_rule, retrieved_context, review_json, section_body]
+placeholders: [document_kind, book_title, target_readers, glossary, neighbours, node_key, section_title, section_summary, target_words, heading_rule, retrieved_context, review_json, figures, section_body]
 ---
 === system ===
 Role: author revising one section of a scholarly {document_kind}. Fix every issue in the review (a JSON object with `issues[]` of `{{type, severity, description, required_fix}}`), most severe first, while keeping everything that was correct and well supported. Do not add material from outside the brief, and do not cite keys that are not in the retrieved excerpts; where evidence is missing, weaken or remove the claim instead.
@@ -30,6 +30,9 @@ Review (JSON):
 ```json
 {review_json}
 ```
+
+Figures the text places (keep each placement and its references unless the review asks to remove it; captions describe only what the listing says):
+{figures}
 
 Current text:
 <<<
