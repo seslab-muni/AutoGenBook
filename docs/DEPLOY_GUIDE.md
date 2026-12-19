@@ -450,7 +450,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: minio
-        image: cerit.io/conerzyo/minio:RELEASE.2024-08-29T01-40-52Z
+        image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
         args: ["server", "/data", "--console-address", ":9001"]
         securityContext:
           runAsUser: 1000
@@ -498,7 +498,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: mc
-        image: cerit.io/conerzyo/mc:RELEASE.2024-08-17T11-33-50Z
+        image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
         securityContext:
           runAsUser: 1000
           allowPrivilegeEscalation: false
@@ -518,27 +518,47 @@ spec:
           mc mb --ignore-existing "local/$S3_BUCKET"
 ```
 
-**Image source (September 2026, issue #141).** MinIO withdrew its `minio/minio` and `minio/mc`
-repositories from Docker Hub and quay.io, so the pinned tags above can no longer be pulled from a
-fresh node. The manifests therefore point at byte-identical copies of the two images that were
-re-tagged from a local Docker cache and pushed to the team's Harbor project:
+**Image source (December 2026, issue #188).** MinIO withdrew its images in September 2026 (issue
+#141) and archived the community edition; the frozen 2024 server and the Bitnami build Compose
+used then carried dozens of critical and high CVEs. Both Compose and the manifests now run
+[SILO](https://github.com/pgsty/silo) (`pgsty/silo`, `pgsty/mc` on Docker Hub), the maintained
+community fork, pinned by tag and digest and pulled from Docker Hub like `postgres` (no Harbor
+mirror needed while it stays public): same on-disk format, S3 API, `MINIO_*` variables, `server` command and
+`/minio/health/live` probe. It was checked against a volume written by
+`minio/minio:RELEASE.2024-08-29T01-40-52Z` (the image prod ran) as UID 1000: objects written by
+MinIO read back, new ones write, `mc mb --ignore-existing` succeeds.
+
+No data migration: SILO serves the existing `minio-data` PVC as it is (format and metadata are
+MinIO's). Provenance: `pgsty/silo` is AGPL-3.0 like MinIO (a GitHub fork of `minio/minio`, kept by
+the Pigsty organisation, releases every few weeks since September 2026); its images carry BuildKit
+SLSA provenance naming the `pgsty/silo` GitHub Actions build, but no cosign signature, so the
+manifests pin the digest. We run it unmodified as an internal service, which AGPL-3.0 allows
+without further obligations (section 13 applies to modified versions offered to users).
+
+Registry path: the manifests pull from Docker Hub, as `k8s/db.yaml`'s `postgres:16-alpine` already
+does. If a node cannot pull from Docker Hub (rate limit, egress), mirror the pinned digests into
+Harbor first and point the two manifests at the copies:
 
 ```bash
-docker tag minio/minio:RELEASE.2024-08-29T01-40-52Z cerit.io/conerzyo/minio:RELEASE.2024-08-29T01-40-52Z
-docker tag minio/mc:RELEASE.2024-08-17T11-33-50Z   cerit.io/conerzyo/mc:RELEASE.2024-08-17T11-33-50Z
-docker push cerit.io/conerzyo/minio:RELEASE.2024-08-29T01-40-52Z
-docker push cerit.io/conerzyo/mc:RELEASE.2024-08-17T11-33-50Z
+docker buildx imagetools create -t cerit.io/conerzyo/silo:RELEASE.2026-12-16T00-00-00Z \
+    pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+docker buildx imagetools create -t cerit.io/conerzyo/mc:RELEASE.2026-12-16T00-00-00Z \
+    pgsty/mc@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
 ```
 
-Like the app images, they are pullable from inside the cluster without `imagePullSecrets` but
-*not* anonymously from the internet, which is why `docker-compose.yml` (local dev and the CI e2e
-job) uses the public `bitnamilegacy/minio` build of the same server instead. `scripts/deploy.py`
-only rolls the `api`/`worker`/`web` Deployments, so this change reaches the cluster with a manual
-`kubectl apply -f k8s/minio.yaml` (a `Recreate` rollout: MinIO is briefly unavailable while the
-pod restarts on the mirrored image; the PVC data is untouched). Longer term, replacing MinIO with
-a maintained S3-compatible store everywhere is tracked in issue #141.
+`imagetools create` copies the whole multi-platform index (and its attestations) registry to
+registry, so the digest stays the same: in the manifests only `pgsty/` becomes
+`cerit.io/conerzyo/`, the `@sha256:` pins stay as they are.
 
-**Status: hit and fixed.** `minio/mc` doesn't set `$HOME` for its non-root UID, so it defaults to
+`scripts/deploy.py` only rolls the `api`/`worker`/`web` Deployments, so this change reaches a stage
+with a manual `kubectl apply -f k8s/minio.yaml` (a `Recreate` rollout: the object store is briefly
+unavailable while the pod restarts; the PVC data is untouched). Run it when no generation is
+writing artifacts, then check `kubectl logs deploy/minio` and the app's file downloads. Take a
+copy of the PVC first if the data matters: objects SILO writes were not tested against the old
+server, so a rollback is not guaranteed to read them. The
+`cerit.io/conerzyo/minio` and `.../mc` mirrors are no longer referenced.
+
+**Status: hit and fixed.** `mc` doesn't set `$HOME` for its non-root UID, so it defaults to
 `/` — unwritable by UID 1000 — and `mc alias set` failed with `Unable to save new mc config.
 mkdir /.mc: permission denied`. The `env: HOME=/tmp` line above is the fix (same class of issue
 as the API image's `ENV HOME=/app` in step 1; `/tmp` is always world-writable, no `chown`

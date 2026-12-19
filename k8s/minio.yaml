@@ -19,8 +19,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: minio
-        # Mirror of the withdrawn upstream image (issue #141); pullable from inside the cluster only.
-        image: cerit.io/conerzyo/minio:RELEASE.2024-08-29T01-40-52Z
+        # SILO, the maintained MinIO fork (issue #188): same data format, API and `server` command.
+        image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
         args: ["server", "/data", "--console-address", ":9001"]
         securityContext:
           runAsUser: 1000

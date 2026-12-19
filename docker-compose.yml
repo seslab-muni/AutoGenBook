@@ -247,24 +247,23 @@ services:
     networks:
       - backend
 
-  # MinIO's own Docker Hub / quay.io repositories (`minio/minio`, `minio/mc`) were withdrawn in
-  # September 2026 (issue #141), so Compose and CI use the Bitnami "legacy" build of the same
-  # server instead - still public on Docker Hub, though frozen at this version. The Kubernetes
-  # manifests (k8s/minio.yaml, k8s/minio-init-job.yaml) keep the original MinIO bits from the
-  # team's private cerit.io mirror, which GitHub Actions and developers without a Harbor login
-  # cannot pull - hence two images for one service.
+  # S3-compatible object store: SILO, the maintained community fork of MinIO (issue #188).
+  # MinIO archived its community edition and stopped publishing images; SILO keeps MinIO's
+  # on-disk format, S3 API, `MINIO_*` variables and `server` command, and reads data written by
+  # the MinIO release we ran before. The same image runs in Kubernetes (k8s/minio.yaml).
   #
-  # Bitnami differences vs the upstream image: the entrypoint starts the server itself (no
-  # `server /data ...` command), data lives under /bitnami/minio/data, and it runs as UID 1001.
-  # An existing `minio_data` volume written by the old root-run image is therefore unwritable
-  # for it - `docker compose down -v` (dev data only) before the first start with this image.
+  # Runs as the image's root user here: a fresh named volume is root-owned and Compose has no
+  # `fsGroup`. Kubernetes runs it as UID 1000. A `minio_data` volume left by the earlier
+  # Bitnami image keeps its data under /bitnami/... and is not read: `docker compose down -v`
+  # (dev data only) before the first start.
   minio:
-    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-autogenbook}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-change-this-secret}
     volumes:
-      - minio_data:/bitnami/minio/data
+      - minio_data:/data
     expose:
       - "9000"
       - "9001"
@@ -277,22 +276,20 @@ services:
       - backend
 
   minio-init:
-    image: bitnamilegacy/minio-client:2025.7.21-debian-12-r3
+    image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
     depends_on:
       minio:
         condition: service_healthy
     environment:
-      # `mc` writes its config under $HOME, which this image leaves at `/` (unwritable for
-      # its UID 1001) - same fix as k8s/minio-init-job.yaml.
+      # `mc` writes its config under $HOME; same setting as k8s/minio-init-job.yaml.
       HOME: /tmp
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-autogenbook}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-change-this-secret}
       S3_BUCKET: ${S3_BUCKET:-autogenbook}
     entrypoint: ["sh", "-c"]
-    # The Bitnami server image starts MinIO once during its setup phase, stops it, and starts it
-    # again for real - so the `minio` healthcheck can pass a few seconds before port 9000 is
-    # reachable for good. Retry the alias handshake instead of failing on the first refusal.
+    # Retry the alias handshake instead of failing on the first refusal (a guard against the
+    # server answering its healthcheck before it accepts signed requests).
     command:
       - >
         for i in $$(seq 1 30); do
