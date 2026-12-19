@@ -18,7 +18,8 @@ import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+from urllib.parse import urlsplit
 
 import openai
 
@@ -28,6 +29,9 @@ from engine.figures.types import FigureRecord
 from engine.llm.client import LLMClient
 from engine.prompts import render
 from engine.util.fs import atomic_write_json
+
+if TYPE_CHECKING:
+    from engine.config import LLMSettings
 
 PROMPT_ID = "figures/describe"
 DESCRIBE_VERSION = "describe-v1"  # bump when the prompt or the output changes meaning
@@ -56,6 +60,19 @@ def image_data_url(path: Path, max_side: int = _MAX_SIDE) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+def _vision_key(settings: "LLMSettings") -> tuple[str | None, str]:
+    """(key for the vision endpoint, why describing is off or ""). The chat
+    key is only ever sent to the chat endpoint's host: a vision endpoint on
+    another host needs its own key."""
+    if not settings.vision_model:
+        return None, "no vision model is configured"
+    if settings.vision_api_key:
+        return settings.vision_api_key, ""
+    if settings.vision_base_url and urlsplit(settings.vision_base_url).netloc.lower() != urlsplit(settings.base_url).netloc.lower():
+        return None, "AUTOGENBOOK_VISION_BASE_URL is on another host than the LLM endpoint but AUTOGENBOOK_VISION_API_KEY is not set"
+    return settings.api_key, ""
+
+
 def _looks_like_no_vision(exc: BaseException) -> bool:
     """The endpoint rejected the image itself: the model has no vision input."""
     if not isinstance(exc, (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError)):
@@ -73,7 +90,8 @@ class FigureDescriber:
         self.cache_dir = cache_dir
         self.concurrency = max(1, concurrency)
         self.warn = warn
-        self._disabled = "" if llm.settings.vision_model else "no vision model is configured"
+        self._any_success = False
+        self._api_key, self._disabled = _vision_key(llm.settings)
 
     @property
     def available(self) -> bool:
@@ -123,13 +141,14 @@ class FigureDescriber:
         settings = self.llm.settings
         return await self.llm.structured(
             messages, FigureDescription, label="figures.describe", role="vision", temperature=0.1,
-            base_url=settings.vision_base_url, api_key=settings.vision_api_key,
+            base_url=settings.vision_base_url, api_key=self._api_key,
         )
 
-    async def describe(self, figures: SourceFigures, *, force: bool = False) -> DescribeOutcome:
+    async def describe(self, figures: SourceFigures, *, force: bool = False, persist: bool = True) -> DescribeOutcome:
         """Describe every kept figure of `figures` that has no description yet
         (all of them with `force`), set aside the ones judged decorative, and
-        rewrite the manifest. Never raises for a model or network failure."""
+        (`persist`) rewrite the manifest, best effort. Never raises for a
+        model, network or file-system failure."""
         outcome = DescribeOutcome()
         if not self.available:
             outcome.disabled = self._disabled
@@ -162,12 +181,14 @@ class FigureDescriber:
                 except Exception as exc:  # noqa: BLE001 - descriptions are an enhancement
                     outcome.failed += 1
                     failures += 1
-                    if _looks_like_no_vision(exc):
+                    if _looks_like_no_vision(exc) and not self._any_success:
+                        # Only before any picture was accepted: later, a rejection is about that image.
                         self._disabled = f"{self.model} does not accept images ({str(exc)[:160]})"
                     elif failures >= _FAILURES_BEFORE_GIVING_UP:
                         self._disabled = f"{failures} failed requests in a row; last: {str(exc)[:160]}"
                     return
             failures = 0
+            self._any_success = True
             self._store(record, description)
             apply(record, description)
             outcome.described += 1
@@ -178,6 +199,9 @@ class FigureDescriber:
             message = f"figure descriptions are off: {self._disabled}; figures keep their caption text"
             outcome.warnings.append(message)
             self.warn(message)
-        if outcome.described or outcome.cached or outcome.set_aside:
-            atomic_write_json(figures.directory / MANIFEST, figures.manifest())
+        if persist and (outcome.described or outcome.cached or outcome.set_aside):
+            try:
+                atomic_write_json(figures.directory / MANIFEST, figures.manifest())
+            except OSError as exc:
+                outcome.warnings.append(f"descriptions not saved next to the figures ({exc})")
         return outcome

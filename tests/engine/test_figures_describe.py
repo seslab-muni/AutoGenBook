@@ -101,3 +101,27 @@ async def test_transient_failures_give_up_after_three(tmp_path: Path) -> None:
     fake = FakeLLM(faults=[Fault(500, times=None)])
     outcome = await FigureDescriber(_llm(fake, tmp_path, max_retries=0), concurrency=1).describe(figures)
     assert outcome.failed == 3 and "failed requests in a row" in outcome.disabled
+
+
+def test_chat_key_never_goes_to_another_host(mined: SourceFigures, tmp_path: Path) -> None:
+    fake = FakeLLM()
+    describer = FigureDescriber(_llm(fake, tmp_path, vision_base_url="http://elsewhere.example/v1"))
+    assert not describer.available and "AUTOGENBOOK_VISION_API_KEY" in describer._disabled  # noqa: SLF001
+    same_host = FigureDescriber(_llm(fake, tmp_path, vision_base_url="http://fake.local/v2"))
+    assert same_host.available
+
+
+async def test_an_image_refused_after_others_were_accepted_is_one_failure(tmp_path: Path) -> None:
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    fx.make_long_pdf(kb / "long.pdf", 3)
+    figures = mine_source(kb / "long.pdf", kb, tmp_path / "figures")
+    calls = {"n": 0}
+
+    def match(call: object) -> bool:
+        calls["n"] += 1
+        return calls["n"] == 2  # the second request is refused: "image too large"
+
+    fake = FakeLLM(faults=[Fault(400, match=match, times=None, message="image too large")])
+    outcome = await FigureDescriber(_llm(fake, tmp_path, max_retries=0), concurrency=1).describe(figures)
+    assert not outcome.disabled and outcome.described == 2 and outcome.failed == 1
