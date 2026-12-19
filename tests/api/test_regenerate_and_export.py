@@ -437,6 +437,11 @@ async def test_regenerate_after_a_run_that_subdivided(
         f"/api/v1/projects/{project_id}/outline/{parts[1]['id']}", json={"summary": ""}
     )
     assert response.status_code == 200, response.text
+    response = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{parts[1]['id']}/regenerate", json={}
+    )
+    assert response.status_code == 202, response.text
+    await _drive_generation(response.json()["id"], session_factory, file_storage, settings)
 
     await _create_node(authed_client, project_id, "Chapter C (added later)")
     response = await authed_client.post(
