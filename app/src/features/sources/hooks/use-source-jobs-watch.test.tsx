@@ -1,0 +1,53 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+
+import { projectKeys } from '@/api/queries/keys';
+import type { Source } from '@/api/types';
+import { server } from '@/mocks/server';
+
+import { useSourceJobsWatch } from './use-source-jobs-watch';
+
+type SourceJob = Source['jobs'][number];
+
+function source(status: SourceJob['status']): Source {
+  return { id: 's1', jobs: [{ id: 'j1', kind: 'figures', status } as SourceJob] } as Source;
+}
+
+describe('useSourceJobsWatch (close-out item 4d)', () => {
+  it('polls the sources while a job runs and refetches the figures when mining ends', async () => {
+    let calls = 0;
+    server.use(
+      http.get('*/api/v1/projects/p1/sources', () => {
+        calls += 1;
+        const status = calls === 1 ? 'running' : 'succeeded';
+        return HttpResponse.json({ items: [source(status)], total: 1, limit: 50, offset: 0 });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    renderHook(() => useSourceJobsWatch('p1', [source('queued')]), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(
+      () => expect(invalidate).toHaveBeenCalledWith({ queryKey: projectKeys.figures('p1') }),
+      { timeout: 8000 },
+    );
+    expect(calls).toBeGreaterThanOrEqual(2);
+  }, 15000);
+
+  it('does not fetch the sources when no job is active', () => {
+    const client = new QueryClient();
+    const fetch = vi.fn();
+    server.use(http.get('*/api/v1/projects/p1/sources', fetch));
+    renderHook(() => useSourceJobsWatch('p1', [source('succeeded')]), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

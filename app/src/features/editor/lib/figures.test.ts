@@ -174,3 +174,15 @@ describe('language', () => {
     expect(documentLanguage(undefined, [])).toBe('en');
   });
 });
+
+describe('withFigureThumbnails (close-out item 4c)', () => {
+  it("points an exported Markdown's figures/ images at the project's figure thumbnails", async () => {
+    const { withFigureThumbnails } = await import('./figures');
+    const md =
+      '![Schema](figures/fig_ab_12_page_4_1.png)\n\n*Obrázek 1.1: Schema.*\n\n![x](https://e.org/a.png)';
+    const out = withFigureThumbnails(md, 'p 1');
+    expect(out).toContain('/api/v1/projects/p%201/figures/fig_ab_12_page_4_1/image?size=thumb)');
+    expect(out).not.toContain('](figures/');
+    expect(out).toContain('](https://e.org/a.png)');
+  });
+});
