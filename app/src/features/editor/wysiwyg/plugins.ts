@@ -14,7 +14,12 @@ import {
   toggleMark,
 } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
-import { InputRule, inputRules, textblockTypeInputRule, undoInputRule } from 'prosemirror-inputrules';
+import {
+  InputRule,
+  inputRules,
+  textblockTypeInputRule,
+  undoInputRule,
+} from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import type { MarkType, Node as PMNode } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
@@ -210,16 +215,24 @@ function inputRulesPlugin(firstHeadingLevel: FirstHeadingLevel): Plugin {
       quote,
       code,
       // **bold**, __bold__, ~~strike~~, `code`, *em*, _em_ - the closing delimiter completes the
-      // rule. (`_` never inside a word: `snake_case` is text, as in Markdown.)
+      // rule. (`_` never inside a word, in any script: `snake_case` is text, as in Markdown.)
       markRule(new RegExp(`(^|[^*])\\*\\*([^*${NOT_ATOM}]+)\\*\\*$`), marks['strong']!),
-      markRule(new RegExp(`(^|[^_\\w])__([^_${NOT_ATOM}]+)__$`), marks['strong']!),
+      markRule(new RegExp(`(^|[^_\\p{L}\\p{N}])__([^_${NOT_ATOM}]+)__$`, 'u'), marks['strong']!),
       markRule(new RegExp(`(^|[^~])~~([^~${NOT_ATOM}]+)~~$`), marks['strike']!),
       markRule(new RegExp(`(^|[^\`])\`([^\`${NOT_ATOM}]+)\`$`), marks['code']!),
       markRule(new RegExp(`(^|[^*])\\*([^*${NOT_ATOM}]+)\\*$`), marks['em']!),
-      markRule(new RegExp(`(^|[^_\\w])_([^_${NOT_ATOM}]+)_$`), marks['em']!),
+      markRule(new RegExp(`(^|[^_\\p{L}\\p{N}])_([^_${NOT_ATOM}]+)_$`, 'u'), marks['em']!),
     ],
   });
 }
+
+/**
+ * Gives back the characters a Markdown conversion that has just happened took (Backspace or undo
+ * right after it). The change joins the conversion's undo step, so the next undo goes on to what was
+ * before it and never brings the conversion back; redo restores the typed characters.
+ */
+const revertInputRule: Command = (state, dispatch) =>
+  undoInputRule(state, dispatch && ((tr) => dispatch(tr.setMeta('appendedTransaction', tr))));
 
 // ---- a place to type after the last block ---------------------------------------------------
 
@@ -340,7 +353,12 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
     liftEmptyBlock,
     splitBlock,
   );
-  const backspace = chainCommands(undoInputRule, deleteSelection, joinBackward, selectNodeBackward);
+  const backspace = chainCommands(
+    revertInputRule,
+    deleteSelection,
+    joinBackward,
+    selectNodeBackward,
+  );
   const del = chainCommands(deleteSelection, joinForward, selectNodeForward);
   const firstHeadingLevel = () => callbacks.firstHeadingLevel?.() ?? 1;
   const headings = Object.fromEntries(
@@ -351,7 +369,7 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
     history(),
     keymap({
       // Right after a Markdown conversion, undo gives the typed characters back (as Backspace).
-      'Mod-z': chainCommands(undoInputRule, undo),
+      'Mod-z': chainCommands(revertInputRule, undo),
       'Mod-y': redo,
       'Mod-Shift-z': redo,
       'Mod-b': wrapMarks(marks['strong']!),

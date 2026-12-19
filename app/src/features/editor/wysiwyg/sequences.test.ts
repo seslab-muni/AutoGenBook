@@ -169,79 +169,82 @@ const pools: [string, readonly Command[]][] = [
   [' (the formatting shortcuts)', shortcuts],
 ];
 
-describe.each(pools)('long random editing sessions keep the source and the editor in agreement%s', (_, pool) => {
-  it('300 sessions of 25 edits (with undo and redo among them): no exception, the source always reads as the editor shows', () => {
-    let steps = 0;
-    let refused = 0;
-    for (let seed = 1; seed <= 300; seed += 1) {
-      // (Documents with single-newline gaps on even seeds, a golden section on every seventh; nothing
-      // is skipped: formulas, citations, backslashes and edge whitespace are all in play.)
-      const start = seed % 7 === 0 ? goldenDocuments[seed % goldenDocuments.length]! : undefined;
-      const session = runSession(
-        seed,
-        25,
-        true,
-        ({ core }, step) => {
-          // The model's text is the model's parts, and reading the WHOLE source again (an independent
-          // parse, the oracle) gives the blocks the editor shows.
-          expect(core.model.text, `seed ${seed} step ${step}`).toBe(core.model.join());
-          const reread = parseDocument(core.text, { trailingParagraph: false });
-          const mine = meanings(core.doc);
-          const theirs = reread.segments
-            .filter((s) => s.src !== '')
-            .map((s) => fingerprintString(s.node));
-          if (JSON.stringify(mine) !== JSON.stringify(theirs)) {
+describe.each(pools)(
+  'long random editing sessions keep the source and the editor in agreement%s',
+  (_, pool) => {
+    it('300 sessions of 25 edits (with undo and redo among them): no exception, the source always reads as the editor shows', () => {
+      let steps = 0;
+      let refused = 0;
+      for (let seed = 1; seed <= 300; seed += 1) {
+        // (Documents with single-newline gaps on even seeds, a golden section on every seventh; nothing
+        // is skipped: formulas, citations, backslashes and edge whitespace are all in play.)
+        const start = seed % 7 === 0 ? goldenDocuments[seed % goldenDocuments.length]! : undefined;
+        const session = runSession(
+          seed,
+          25,
+          true,
+          ({ core }, step) => {
+            // The model's text is the model's parts, and reading the WHOLE source again (an independent
+            // parse, the oracle) gives the blocks the editor shows.
+            expect(core.model.text, `seed ${seed} step ${step}`).toBe(core.model.join());
+            const reread = parseDocument(core.text, { trailingParagraph: false });
+            const mine = meanings(core.doc);
+            const theirs = reread.segments
+              .filter((s) => s.src !== '')
+              .map((s) => fingerprintString(s.node));
+            if (JSON.stringify(mine) !== JSON.stringify(theirs)) {
+              throw new Error(
+                `seed ${seed} step ${step}: ${JSON.stringify(core.text)}\n mine ${JSON.stringify(mine)}\n read ${JSON.stringify(theirs)}`,
+              );
+            }
+          },
+          start,
+          pool,
+        );
+        steps += session.steps;
+        refused += session.refused;
+      }
+      expect(steps).toBeGreaterThan(5000);
+      // Refusals are for edits that have no Markdown form, never routine.
+      expect(refused / steps).toBeLessThan(0.01);
+    }, 120000);
+
+    it('undoing a session edit by edit gives the source back exactly at every step (300 sessions)', () => {
+      for (let seed = 1; seed <= 300; seed += 1) {
+        const session = runSession(
+          seed,
+          25,
+          false,
+          () => {},
+          seed % 7 === 0 ? goldenDocuments[seed % goldenDocuments.length]! : undefined,
+          pool,
+        );
+        const { core, before } = session;
+        for (let k = before.length - 1; k >= 0; k -= 1) {
+          let applied = false;
+          undo(core.state, (tr) => {
+            applied = core.apply(tr).ok;
+          });
+          if (!applied) throw new Error(`seed ${seed}: undo ${k} refused`);
+          // (A list that took the other marker to stay apart from a neighbour may keep it after an undo,
+          // and a backslash escape - the same text written escaped or not - or the space after the
+          // marker of an empty quote line (`>` or `> `) is not remembered for blocks that left the
+          // model's bounded memory or were written more than one way.)
+          const plain = (text: string) =>
+            text
+              .replace(/^(>[> ]*?) +$/gm, '$1')
+              .replace(/^( *)[-*+] /gm, '$1- ')
+              .replace(/^( *\d+)\) /gm, '$1. ')
+              .replace(/\\(?=[!-/:-@[-`{-~])/g, '');
+          if (plain(core.text) !== plain(before[k]!)) {
+            let i = 0;
+            while (i < before[k]!.length && before[k]![i] === core.text[i]) i += 1;
             throw new Error(
-              `seed ${seed} step ${step}: ${JSON.stringify(core.text)}\n mine ${JSON.stringify(mine)}\n read ${JSON.stringify(theirs)}`,
+              `seed ${seed} undo ${k} of ${before.length} differs at ${i}: expected ${JSON.stringify(before[k]!.slice(Math.max(0, i - 25), i + 40))} got ${JSON.stringify(core.text.slice(Math.max(0, i - 25), i + 40))}`,
             );
           }
-        },
-        start,
-        pool,
-      );
-      steps += session.steps;
-      refused += session.refused;
-    }
-    expect(steps).toBeGreaterThan(5000);
-    // Refusals are for edits that have no Markdown form, never routine.
-    expect(refused / steps).toBeLessThan(0.01);
-  }, 120000);
-
-  it('undoing a session edit by edit gives the source back exactly at every step (300 sessions)', () => {
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const session = runSession(
-        seed,
-        25,
-        false,
-        () => {},
-        seed % 7 === 0 ? goldenDocuments[seed % goldenDocuments.length]! : undefined,
-        pool,
-      );
-      const { core, before } = session;
-      for (let k = before.length - 1; k >= 0; k -= 1) {
-        let applied = false;
-        undo(core.state, (tr) => {
-          applied = core.apply(tr).ok;
-        });
-        if (!applied) throw new Error(`seed ${seed}: undo ${k} refused`);
-        // (A list that took the other marker to stay apart from a neighbour may keep it after an undo,
-        // and a backslash escape - the same text written escaped or not - or the space after the
-        // marker of an empty quote line (`>` or `> `) is not remembered for blocks that left the
-        // model's bounded memory or were written more than one way.)
-        const plain = (text: string) =>
-          text
-            .replace(/^(>[> ]*?) +$/gm, '$1')
-            .replace(/^( *)[-*+] /gm, '$1- ')
-            .replace(/^( *\d+)\) /gm, '$1. ')
-            .replace(/\\(?=[!-/:-@[-`{-~])/g, '');
-        if (plain(core.text) !== plain(before[k]!)) {
-          let i = 0;
-          while (i < before[k]!.length && before[k]![i] === core.text[i]) i += 1;
-          throw new Error(
-            `seed ${seed} undo ${k} of ${before.length} differs at ${i}: expected ${JSON.stringify(before[k]!.slice(Math.max(0, i - 25), i + 40))} got ${JSON.stringify(core.text.slice(Math.max(0, i - 25), i + 40))}`,
-          );
         }
       }
-    }
-  }, 60000);
-});
+    }, 60000);
+  },
+);

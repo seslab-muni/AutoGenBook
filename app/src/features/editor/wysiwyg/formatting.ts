@@ -1,8 +1,16 @@
 import { closeHistory } from 'prosemirror-history';
 import { InputRule } from 'prosemirror-inputrules';
-import type { Attrs, NodeType, Node as PMNode, ResolvedPos } from 'prosemirror-model';
+import {
+  Fragment,
+  Slice,
+  type Attrs,
+  type NodeType,
+  type Node as PMNode,
+  type ResolvedPos,
+} from 'prosemirror-model';
 import { liftListItem, wrapInList } from 'prosemirror-schema-list';
 import type { Command, EditorState, Transaction } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 import { canJoin, findWrapping, liftTarget } from 'prosemirror-transform';
 
 import { schema } from './schema';
@@ -32,10 +40,17 @@ export function headingLevel(firstLevel: FirstHeadingLevel, n: number): number |
 const isList = (node: PMNode) =>
   node.type === nodes['bullet_list'] || node.type === nodes['ordered_list'];
 
-/** A shortcut's change is one step of its own in the undo history. */
-const step = (dispatch: ((tr: Transaction) => void) | undefined, tr: Transaction) => {
-  dispatch?.(closeHistory(tr).scrollIntoView());
-};
+/**
+ * A shortcut's change is one step of its own in the undo history: closed before it, and after it
+ * (with the view at hand) so that typing straight after it is a step of its own too.
+ */
+function step(dispatch: (tr: Transaction) => void, tr: Transaction, view: EditorView | undefined) {
+  dispatch(closeHistory(tr).scrollIntoView());
+  if (view && !view.isDestroyed) view.dispatch(closeHistory(view.state.tr));
+}
+
+/** A selection inside code (a code block): no block formatting there. */
+const inCode = (state: EditorState) => !!state.selection.$from.parent.type.spec.code;
 
 /** The top-level textblocks the selection touches, with their positions. */
 function topTextblocks(state: EditorState): { node: PMNode; pos: number }[] {
@@ -55,7 +70,7 @@ function topTextblocks(state: EditorState): { node: PMNode; pos: number }[] {
  * selection has no such block, is in a list or quote, or the section can have no heading.
  */
 export function toggleHeading(n: number, firstLevel: FirstHeadingLevel): Command {
-  return (state, dispatch) => {
+  return (state, dispatch, view) => {
     const { $from, $to } = state.selection;
     if ($from.depth > 1 || $to.depth > 1) return false;
     const blocks = topTextblocks(state).filter(
@@ -80,7 +95,7 @@ export function toggleHeading(n: number, firstLevel: FirstHeadingLevel): Command
         if (off) tr.setNodeMarkup(pos, nodes['paragraph']);
         else tr.setNodeMarkup(pos, nodes['heading'], { level, setext: false });
       }
-      step(dispatch, tr);
+      step(dispatch, tr, view);
     }
     return true;
   };
@@ -108,7 +123,8 @@ function joinNeighbours(tr: Transaction, type: NodeType): Transaction {
     const after = $pos.after(depth);
     // (After first: the position before the list does not move.)
     if (tr.doc.resolve(after).nodeAfter?.type === type && canJoin(tr.doc, after)) tr.join(after);
-    if (tr.doc.resolve(before).nodeBefore?.type === type && canJoin(tr.doc, before)) tr.join(before);
+    if (tr.doc.resolve(before).nodeBefore?.type === type && canJoin(tr.doc, before))
+      tr.join(before);
     break;
   }
   return tr;
@@ -120,7 +136,8 @@ function joinNeighbours(tr: Transaction, type: NodeType): Transaction {
  * paragraphs become a list otherwise; a list that ends up next to one of its kind joins it.
  */
 export function toggleList(type: NodeType, attrs: Attrs): Command {
-  return (state, dispatch) => {
+  return (state, dispatch, view) => {
+    if (inCode(state)) return false;
     const { $from, $to } = state.selection;
     const range = $from.blockRange($to, isList);
     if (range) {
@@ -128,20 +145,20 @@ export function toggleList(type: NodeType, attrs: Attrs): Command {
       if (list.type === type) {
         return liftListItem(nodes['list_item']!)(
           state,
-          dispatch && ((tr) => step(dispatch, tr)),
+          dispatch && ((tr) => step(dispatch, tr, view)),
         );
       }
       if (dispatch) {
         const pos = range.$from.before(range.depth);
         const tr = state.tr.setNodeMarkup(pos, type, { ...attrs, tight: list.attrs['tight'] });
-        step(dispatch, joinNeighbours(tr, type));
+        step(dispatch, joinNeighbours(tr, type), view);
       }
       return true;
     }
     if (holdsHeading(state.doc, $from.pos, $to.pos)) return false;
     return wrapInList(type, attrs)(
       state,
-      dispatch && ((tr) => step(dispatch, joinNeighbours(tr, type))),
+      dispatch && ((tr) => step(dispatch, joinNeighbours(tr, type), view)),
     );
   };
 }
@@ -152,22 +169,54 @@ function quoteRange($from: ResolvedPos, $to: ResolvedPos) {
 }
 
 /** A block quote around the selected blocks, or out of the quote they are in. */
-export const toggleQuote: Command = (state, dispatch) => {
+export const toggleQuote: Command = (state, dispatch, view) => {
+  if (inCode(state)) return false;
   const { $from, $to } = state.selection;
   const quoted = quoteRange($from, $to);
   if (quoted) {
     const target = liftTarget(quoted);
     if (target === null) return false;
-    if (dispatch) step(dispatch, state.tr.lift(quoted, target));
+    if (dispatch) step(dispatch, state.tr.lift(quoted, target), view);
     return true;
   }
   const range = $from.blockRange($to);
   if (!range || holdsHeading(state.doc, $from.pos, $to.pos)) return false;
   const wrapping = findWrapping(range, nodes['blockquote']!);
   if (!wrapping) return false;
-  if (dispatch) step(dispatch, state.tr.wrap(range, wrapping));
+  if (dispatch) step(dispatch, state.tr.wrap(range, wrapping), view);
   return true;
 };
+
+/**
+ * Pasted headings keep their level when the section can have it and move down to its first level
+ * when they are above it (`# Title` from elsewhere is the section's heading 1); without a level left,
+ * and inside a list or quote, they are paragraphs.
+ */
+export function pastedHeadings(slice: Slice, firstLevel: FirstHeadingLevel): Slice {
+  const first = headingLevel(firstLevel, 1);
+  let changed = false;
+  const map = (fragment: Fragment, top: boolean): Fragment => {
+    const out: PMNode[] = [];
+    fragment.forEach((node) => {
+      if (node.type === nodes['heading']) {
+        const level = node.attrs['level'] as number;
+        if (top && first !== null && level >= first) out.push(node);
+        else {
+          changed = true;
+          out.push(
+            top && first !== null
+              ? node.type.create({ level: first, setext: false }, node.content, node.marks)
+              : nodes['paragraph']!.create(null, node.content, node.marks),
+          );
+        }
+      } else if (node.isTextblock || node.isLeaf) out.push(node);
+      else out.push(node.copy(map(node.content, false)));
+    });
+    return Fragment.from(out);
+  };
+  const content = map(slice.content, true);
+  return changed ? new Slice(content, slice.openStart, slice.openEnd) : slice;
+}
 
 // ---- input rules ----------------------------------------------------------------------------
 

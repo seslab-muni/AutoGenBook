@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { Slice } from 'prosemirror-model';
+
+import { markdownSlice } from './clipboard';
 import { mapTracked, trackedFrom } from './editor-highlights';
+import { pastedHeadings } from './formatting';
 import {
   agrees,
   atSource,
@@ -43,8 +47,11 @@ const check = (driver: Driver) => {
 };
 
 /** A key with the platform's Mod (Ctrl here). */
-const mod = (driver: Driver, key: string, extra: { shift?: boolean; alt?: boolean; keyCode?: number } = {}) =>
-  pressKey(driver, key, { ctrl: true, ...extra });
+const mod = (
+  driver: Driver,
+  key: string,
+  extra: { shift?: boolean; alt?: boolean; keyCode?: number } = {},
+) => pressKey(driver, key, { ctrl: true, ...extra });
 
 const blocks = (driver: Driver) => dump(driver.core.doc);
 
@@ -101,6 +108,31 @@ describe('typed Markdown converts as it is typed', () => {
       }
     });
   }
+
+  it('a second Ctrl+Z after the one that undid a conversion goes on, never back to the conversion', () => {
+    const driver = open('Say\n', 'Say', { offset: 3 });
+    typeText(driver, ' **bold*');
+    const typed = driver.core.text;
+    typeText(driver, '*');
+    mod(driver, 'z');
+    expect(driver.core.text).toBe('Say \\*\\*bold\\*\\*\n');
+    mod(driver, 'z');
+    expect(driver.core.text).toBe(typed);
+    expect(blocks(driver)).not.toContain('{strong}');
+    // Redo gives the typed characters again, not the conversion.
+    mod(driver, 'y');
+    expect(driver.core.text).toBe('Say \\*\\*bold\\*\\*\n');
+    check(driver);
+  });
+
+  it('_ inside a word stays text in any script', () => {
+    for (const typed of [' příliš__x__', ' žluť_x_']) {
+      const driver = open('Say\n', 'Say', { offset: 3 });
+      typeText(driver, typed);
+      expect(blocks(driver)).not.toMatch(/\{(strong|em)\}/);
+      check(driver);
+    }
+  });
 
   it('heading levels sit below the section: # is the first level below it, deeper ones follow, capped at ######', () => {
     for (const [typed, level] of [
@@ -261,6 +293,27 @@ describe('keyboard shortcuts', () => {
     check(kinds);
   });
 
+  it('typing straight after a shortcut is an undo step of its own (real grouping delay)', () => {
+    const driver = makeDriver('Intro.\n\nX', { newGroupDelay: 500 });
+    setSelection(driver.core, atSource(driver.core, 8), atSource(driver.core, 9));
+    typeText(driver, 'T');
+    mod(driver, '2', { alt: true });
+    typeText(driver, 'itle');
+    expect(driver.core.text).toBe('Intro.\n\n## Title');
+    mod(driver, 'z');
+    expect(driver.core.text).toBe('Intro.\n\n## T');
+    mod(driver, 'z');
+    expect(driver.core.text).toBe('Intro.\n\nT');
+  });
+
+  it('no list or quote around code', () => {
+    for (const key of ['7', '8', '9']) {
+      const driver = open('```\ncode\n```\n', 'code');
+      expect(mod(driver, key, { shift: true }).handled).toBe(false);
+      expect(driver.core.text).toBe('```\ncode\n```\n');
+    }
+  });
+
   it('no list or quote around a heading', () => {
     for (const key of ['7', '8', '9']) {
       const driver = open('## Title\n', 'Title');
@@ -329,5 +382,32 @@ describe('formatting keeps anchors, citations and formulas', () => {
       check(driver);
     }
     expect(driver.core.text).toBe(text);
+  });
+});
+
+describe('pasted headings', () => {
+  const levels = (slice: Slice) => {
+    const out: string[] = [];
+    slice.content.descendants((node) => {
+      if (node.isTextblock)
+        out.push(
+          node.type.name === 'heading' ? `h${node.attrs['level'] as number}` : node.type.name,
+        );
+      return true;
+    });
+    return out;
+  };
+
+  it('keep a level the section has, move down to its first level otherwise', () => {
+    const slice = markdownSlice('# Top\n\n### Mid\n\n###### Low\n\ntext');
+    expect(levels(pastedHeadings(slice, () => 3))).toEqual(['h3', 'h3', 'h6', 'paragraph']);
+  });
+
+  it('are paragraphs inside a list or quote, and in a section without heading levels', () => {
+    expect(levels(pastedHeadings(markdownSlice('> # Quoted\n\n- # Item'), () => 1))).toEqual([
+      'paragraph',
+      'paragraph',
+    ]);
+    expect(levels(pastedHeadings(markdownSlice('## Any'), () => 7))).toEqual(['paragraph']);
   });
 });

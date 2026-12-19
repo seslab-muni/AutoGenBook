@@ -18,7 +18,10 @@ export interface Driver {
   plugins: Plugin[];
 }
 
-export function makeDriver(text: string, { firstHeadingLevel = 1 } = {}): Driver {
+export function makeDriver(
+  text: string,
+  { firstHeadingLevel = 1, newGroupDelay = -1 } = {},
+): Driver {
   const plugins = buildPlugins(
     {
       onFlush() {},
@@ -28,8 +31,8 @@ export function makeDriver(text: string, { firstHeadingLevel = 1 } = {}): Driver
     },
     'placeholder',
   );
-  // (Every edit is its own undo step.)
-  plugins[1] = history({ newGroupDelay: -1 });
+  // (By default every edit is its own undo step.)
+  plugins[1] = history({ newGroupDelay });
   return { core: new EditorCore(text, plugins), plugins };
 }
 
@@ -92,7 +95,9 @@ export function pressKey(
       return core.state;
     },
     dispatch: (tr: Transaction) => {
-      result = core.apply(tr);
+      // (The edit's result: a shortcut closes the undo step after it with a second, empty one.)
+      const applied = core.apply(tr);
+      result ??= applied;
     },
     composing: false,
     endOfTextblock: () => true,

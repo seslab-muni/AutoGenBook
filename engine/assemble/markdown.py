@@ -304,7 +304,9 @@ def normalize_body(
     lines and rules are turned into run-in bold lead-ins (see
     `_flatten_headings`); with `lead_ins=False` (slides) only ATX headings
     become standalone `**label**` lines. With `allow_headings`, headings are
-    shifted below the node heading (`level`) and nothing else is touched."""
+    re-leveled so the top-most starts right below the node heading (`level`),
+    keeping their relative depth (capped at `######`; a body written for a
+    deeper node moves up), and nothing else is touched."""
     lines = body.split("\n")
     while lines and not lines[0].strip():
         lines.pop(0)
@@ -336,7 +338,7 @@ def normalize_body(
         if match:
             levels.append(len(match.group(1)))
     if levels:
-        shift = max(0, (level + 1) - min(levels))
+        shift = (level + 1) - min(levels)
         if shift:
             in_fence = False
             out = []

@@ -33,6 +33,7 @@ import {
   type TrackedHighlight,
 } from './editor-highlights';
 import { AtomHost, nodeViews } from './node-views';
+import { pastedHeadings } from './formatting';
 import { buildPlugins } from './plugins';
 
 export interface ControllerProps {
@@ -220,6 +221,7 @@ export class EditorController {
   private repaintAfterCompose = false;
   private destroyed = false;
   private readonly custom = supportsCustomHighlights();
+  private readonly firstHeadingLevel = () => this.props.firstHeadingLevel;
 
   constructor(container: HTMLElement, props: ControllerProps, host: AtomHost) {
     this.props = props;
@@ -235,7 +237,7 @@ export class EditorController {
             if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
           },
           requestLink: (current) => this.props.requestLink(current),
-          firstHeadingLevel: () => this.props.firstHeadingLevel,
+          firstHeadingLevel: this.firstHeadingLevel,
         },
         props.placeholder,
       ),
@@ -280,7 +282,8 @@ export class EditorController {
       clipboardTextParser: (text, $context, plain) => parseClipboardText(text, $context, plain),
       clipboardTextSerializer: (slice) => sliceToMarkdown(slice),
       transformPastedHTML: cleanPastedHtml,
-      transformPasted: (slice, view) => containerSafe(slice, view.state.selection.$from),
+      transformPasted: (slice, view) =>
+        pastedHeadings(containerSafe(slice, view.state.selection.$from), this.firstHeadingLevel),
       handlePaste: (view, event) => {
         // Plain text (no HTML): ProseMirror opens the slice as far as it can, which folds a pasted
         // heading into the paragraph at the caret; blocks that began on a new line stay blocks.
@@ -288,7 +291,7 @@ export class EditorController {
         const text = data?.getData('text/plain');
         if (!text || data?.getData('text/html')) return false;
         if (view.state.selection.$from.parent.type.spec.code) return false;
-        return pasteBlocks(view, markdownSlice(text));
+        return pasteBlocks(view, pastedHeadings(markdownSlice(text), this.firstHeadingLevel));
       },
       handleDOMEvents: {
         beforeinput: (view, event) => handleBeforeInput(view, event as InputEvent),
