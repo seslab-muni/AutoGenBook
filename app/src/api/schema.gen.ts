@@ -289,6 +289,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/sources/{source_id}/bibliography/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Source Bibliography
+         * @description Accept a `suggested` record as is: `bibStatus` becomes `manual`. 409
+         *     for any other status.
+         */
+        post: operations["sources-confirm_source_bibliography"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/sources/{source_id}/bibliography/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Source Bibliography
+         * @description The record for one DOI, ISBN, arXiv id or BibTeX entry, with the
+         *     source's `kbSourceId` as its `id`. Nothing is stored: `PATCH` the record
+         *     as `bibRecord` to keep it. 422 for a malformed identifier or entry, 404
+         *     when the service knows none, 503 when lookups are off or the service
+         *     did not answer (a BibTeX entry needs no lookup).
+         */
+        post: operations["sources-lookup_source_bibliography"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outline": {
         parameters: {
             query?: never;
@@ -790,6 +835,40 @@ export interface components {
          * @enum {string}
          */
         ArtifactKind: "markdown" | "tex" | "pdf" | "structure_graph" | "book_structure" | "section" | "section_review" | "kb_sources" | "run_meta" | "llm_usage" | "audit_report" | "log" | "bib" | "other";
+        /**
+         * BibStatus
+         * @description How a source's bibliographic record (`Source.bib_record`, CSL-JSON)
+         *     came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv),
+         *     `suggested` from a title search or the LLM (awaits confirmation),
+         *     `manual` entered or confirmed by a user (never overwritten by a job),
+         *     `missing` none yet.
+         * @enum {string}
+         */
+        BibStatus: "verified" | "suggested" | "manual" | "missing";
+        /**
+         * BibliographyLookup
+         * @description Exactly one identifier or a BibTeX entry.
+         */
+        BibliographyLookup: {
+            /** Doi */
+            doi?: string | null;
+            /** Isbn */
+            isbn?: string | null;
+            /** Arxiv */
+            arxiv?: string | null;
+            /** Bibtex */
+            bibtex?: string | null;
+        };
+        /**
+         * BibliographyLookupResult
+         * @description A record for the source, not stored: `PATCH` it as `bibRecord` to keep it.
+         */
+        BibliographyLookupResult: {
+            record: components["schemas"]["CslItem"];
+            status: components["schemas"]["BibStatus"];
+            /** Source */
+            source?: string | null;
+        };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
             /**
@@ -987,6 +1066,150 @@ export interface components {
         CommentUpdate: {
             /** Bodymarkdown */
             bodyMarkdown: string;
+        };
+        /**
+         * CslDate
+         * @description `{"date-parts": [[2024, 5, 17]]}` (year, month, day; a second part is a
+         *     range end), or a `literal`/`raw` date.
+         */
+        CslDate: {
+            /** Date-Parts */
+            "date-parts"?: number[][] | null;
+            /** Literal */
+            literal?: string | null;
+            /** Raw */
+            raw?: string | null;
+            /** Season */
+            season?: number | string | null;
+            /** Circa */
+            circa?: boolean | number | string | null;
+        };
+        /**
+         * CslItem
+         * @description A CSL-JSON item as stored: `type` and `title` always present, `id` the
+         *     source's `kbSourceId`.
+         */
+        CslItem: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "article" | "article-journal" | "article-magazine" | "article-newspaper" | "bill" | "book" | "broadcast" | "chapter" | "classic" | "collection" | "dataset" | "document" | "entry" | "entry-dictionary" | "entry-encyclopedia" | "event" | "figure" | "graphic" | "hearing" | "interview" | "legal_case" | "legislation" | "manuscript" | "map" | "motion_picture" | "musical_score" | "pamphlet" | "paper-conference" | "patent" | "performance" | "periodical" | "personal_communication" | "post" | "post-weblog" | "regulation" | "report" | "review" | "review-book" | "software" | "song" | "speech" | "standard" | "thesis" | "treaty" | "webpage";
+            /** Title */
+            title: string;
+            /** Author */
+            author?: components["schemas"]["CslName"][] | null;
+            /** Editor */
+            editor?: components["schemas"]["CslName"][] | null;
+            issued?: components["schemas"]["CslDate"] | null;
+            accessed?: components["schemas"]["CslDate"] | null;
+            /** Container-Title */
+            "container-title"?: string | null;
+            /** Collection-Title */
+            "collection-title"?: string | null;
+            /** Publisher */
+            publisher?: string | null;
+            /** Publisher-Place */
+            "publisher-place"?: string | null;
+            /** Volume */
+            volume?: string | null;
+            /** Issue */
+            issue?: string | null;
+            /** Page */
+            page?: string | null;
+            /** Edition */
+            edition?: string | null;
+            /** Number */
+            number?: string | null;
+            /** Genre */
+            genre?: string | null;
+            /** Language */
+            language?: string | null;
+            /** Doi */
+            DOI?: string | null;
+            /** Isbn */
+            ISBN?: string | null;
+            /** Issn */
+            ISSN?: string | null;
+            /** Url */
+            URL?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * CslItemInput
+         * @description A CSL-JSON item a user sends: at most `MAX_CSL_RECORD_BYTES` of JSON,
+         *     `MAX_CSL_NAMES` names per role, `MAX_CSL_TEXT_CHARS` per text variable.
+         *     Unknown CSL variables are dropped when stored.
+         */
+        CslItemInput: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "article" | "article-journal" | "article-magazine" | "article-newspaper" | "bill" | "book" | "broadcast" | "chapter" | "classic" | "collection" | "dataset" | "document" | "entry" | "entry-dictionary" | "entry-encyclopedia" | "event" | "figure" | "graphic" | "hearing" | "interview" | "legal_case" | "legislation" | "manuscript" | "map" | "motion_picture" | "musical_score" | "pamphlet" | "paper-conference" | "patent" | "performance" | "periodical" | "personal_communication" | "post" | "post-weblog" | "regulation" | "report" | "review" | "review-book" | "software" | "song" | "speech" | "standard" | "thesis" | "treaty" | "webpage";
+            /** Title */
+            title: string;
+            /** Author */
+            author?: components["schemas"]["CslName"][] | null;
+            /** Editor */
+            editor?: components["schemas"]["CslName"][] | null;
+            issued?: components["schemas"]["CslDate"] | null;
+            accessed?: components["schemas"]["CslDate"] | null;
+            /** Container-Title */
+            "container-title"?: string | null;
+            /** Collection-Title */
+            "collection-title"?: string | null;
+            /** Publisher */
+            publisher?: string | null;
+            /** Publisher-Place */
+            "publisher-place"?: string | null;
+            /** Volume */
+            volume?: string | null;
+            /** Issue */
+            issue?: string | null;
+            /** Page */
+            page?: string | null;
+            /** Edition */
+            edition?: string | null;
+            /** Number */
+            number?: string | null;
+            /** Genre */
+            genre?: string | null;
+            /** Language */
+            language?: string | null;
+            /** Doi */
+            DOI?: string | null;
+            /** Isbn */
+            ISBN?: string | null;
+            /** Issn */
+            ISSN?: string | null;
+            /** Url */
+            URL?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * CslName
+         * @description A person (`family` + `given`) or an organisation (`literal`).
+         */
+        CslName: {
+            /** Family */
+            family?: string | null;
+            /** Given */
+            given?: string | null;
+            /** Literal */
+            literal?: string | null;
+            /** Suffix */
+            suffix?: string | null;
+            /** Dropping-Particle */
+            "dropping-particle"?: string | null;
+            /** Non-Dropping-Particle */
+            "non-dropping-particle"?: string | null;
         };
         /**
          * ExportRequestIn
@@ -2054,6 +2277,12 @@ export interface components {
             description?: string | null;
             /** Kbsourceid */
             kbSourceId: string;
+            bibStatus: components["schemas"]["BibStatus"];
+            /** Bibsource */
+            bibSource?: string | null;
+            bibRecord?: components["schemas"]["CslItem"] | null;
+            /** Bibresolvedat */
+            bibResolvedAt?: string | null;
             /** Jobs */
             jobs: components["schemas"]["SourceJob"][];
         };
@@ -2147,6 +2376,7 @@ export interface components {
             url?: string | null;
             /** Description */
             description?: string | null;
+            bibRecord?: components["schemas"]["CslItemInput"] | null;
         };
         /**
          * SuggestionAccept
@@ -3003,6 +3233,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "sources-confirm_source_bibliography": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "sources-lookup_source_bibliography": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BibliographyLookup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibliographyLookupResult"];
                 };
             };
             /** @description Validation Error */

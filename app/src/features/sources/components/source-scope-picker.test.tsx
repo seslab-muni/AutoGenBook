@@ -18,6 +18,7 @@ function source(overrides: Partial<Source> & Pick<Source, 'id' | 'name'>): Sourc
     authors: null,
     year: null,
     kbSourceId: `${overrides.id}_0000abcd`,
+    bibStatus: 'missing',
     jobs: [],
     ...overrides,
   };
