@@ -1,0 +1,155 @@
+import { createContext } from 'react';
+
+import type { BibliographyEntry, ProjectCitations, RenderedCitation } from '@/api/types';
+import {
+  clusterSignature,
+  describeCitation,
+  findCitations,
+  keyLocator,
+  mergeAdjacent,
+  parseKbKey,
+  type SourceNames,
+} from '@/features/editor/lib/citation-keys';
+import type { RagCitation } from '@/features/editor/lib/rag-citation';
+
+/**
+ * The project's citations as the API renders them in its style (issue #176): each cluster's
+ * in-text form by signature, and the bibliography entry of each cited work by its CSL item id. The
+ * browser runs no citeproc; what it shows is what the engine prints.
+ */
+export interface CitationRendering {
+  clusters: Readonly<Record<string, RenderedCitation>>;
+  /** By `BibliographyEntry.kbSourceId` (the CSL item id). */
+  entries: ReadonlyMap<string, BibliographyEntry>;
+}
+
+export const NO_RENDERING: CitationRendering = { clusters: {}, entries: new Map() };
+
+export function toRendering(payload: ProjectCitations | undefined): CitationRendering {
+  if (!payload) return NO_RENDERING;
+  return {
+    clusters: payload.clusters,
+    entries: new Map(payload.bibliography.map((entry) => [entry.kbSourceId, entry])),
+  };
+}
+
+/**
+ * Read by every citation chip (the read-only view's `CitationChip` and the Write view's atoms), so
+ * the rendering reaches them without being threaded through the views' props.
+ */
+export const CitationRenderingContext = createContext<CitationRendering>(NO_RENDERING);
+
+export function signatureKeys(signature: string): string[] {
+  return signature.split('|').filter(Boolean);
+}
+
+/**
+ * The bibliography entry a key cites: its KB source's item, else the source the last run recorded
+ * for it, else the key itself (a web reference), else the API's placeholder for an unknown key.
+ */
+export function entryFor(
+  key: string,
+  citation: RagCitation | undefined,
+  rendering: CitationRendering,
+): BibliographyEntry | undefined {
+  const candidates = [parseKbKey(key)?.sourceId, citation?.kbSourceId, key, `unresolved:${key}`];
+  for (const id of candidates) {
+    const entry = id ? rendering.entries.get(id) : undefined;
+    if (entry) return entry;
+  }
+  return undefined;
+}
+
+export interface ClusterDisplay {
+  label: string;
+  /** The API rendered the cluster, or some key of it names a source or recorded passage. */
+  resolved: boolean;
+}
+
+/**
+ * How a cluster's chip reads: the style's in-text rendering (`(Vargo & Akaka, 2009, p. 3)`,
+ * `[1]`); a cluster the API has not rendered yet (just typed) falls back to its sources' file names.
+ */
+export function describeCluster(
+  signature: string,
+  citationsById: ReadonlyMap<string, RagCitation>,
+  sourceNames: SourceNames,
+  rendering: CitationRendering,
+): ClusterDisplay {
+  const rendered = rendering.clusters[signature]?.text;
+  if (rendered) return { label: rendered, resolved: true };
+  const fallback = signatureKeys(signature).map((key) =>
+    describeCitation(key, citationsById.get(key), sourceNames),
+  );
+  return {
+    label: fallback.map((display) => display.label).join('; '),
+    resolved: fallback.some((display) => display.resolved),
+  };
+}
+
+export interface ClusterReference {
+  /** The work's formatted entry in the project's style, when the API rendered it. */
+  entry: BibliographyEntry | undefined;
+  /** The work's name when there is no entry yet (file name or key). */
+  fallback: string;
+  /** Each place of the work the cluster cites: the locator and the passage the last run recorded. */
+  passages: { key: string; locator: string | null; snippet: string | null }[];
+}
+
+/** The works a cluster cites, in its order, each with the passages it points at. */
+export function clusterReferences(
+  signature: string,
+  citationsById: ReadonlyMap<string, RagCitation>,
+  sourceNames: SourceNames,
+  rendering: CitationRendering,
+): ClusterReference[] {
+  const out = new Map<string, ClusterReference>();
+  for (const key of signatureKeys(signature)) {
+    const citation = citationsById.get(key);
+    const entry = entryFor(key, citation, rendering);
+    const work = entry?.kbSourceId ?? parseKbKey(key)?.sourceId ?? citation?.kbSourceId ?? key;
+    let reference = out.get(work);
+    if (!reference) {
+      const sourceId = parseKbKey(key)?.sourceId ?? citation?.kbSourceId;
+      const name = (sourceId ? sourceNames.get(sourceId) : undefined) ?? citation?.sourceDoc;
+      reference = { entry, fallback: name ?? key, passages: [] };
+      out.set(work, reference);
+    }
+    reference.passages.push({
+      key,
+      locator: keyLocator(key, citation),
+      snippet: citation?.sectionSnippet || null,
+    });
+  }
+  return [...out.values()];
+}
+
+/**
+ * The works the clusters cite, as bibliography entries in the style's order (the API's), first
+ * occurrence only; keys with no entry yet are left out.
+ */
+export function entriesForClusters(
+  signatures: Iterable<string>,
+  citationsById: ReadonlyMap<string, RagCitation>,
+  rendering: CitationRendering,
+  order: readonly BibliographyEntry[],
+): BibliographyEntry[] {
+  const cited = new Set<string>();
+  for (const signature of signatures) {
+    for (const key of signatureKeys(signature)) {
+      const entry = entryFor(key, citationsById.get(key), rendering);
+      if (entry) cited.add(entry.kbSourceId);
+    }
+  }
+  return order.filter((entry) => cited.has(entry.kbSourceId));
+}
+
+// Fenced blocks and inline code spans, as the engine skips them (`engine/assemble/citations.py:CODE_RE`).
+const CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g;
+
+/** The signatures of the citation clusters a section's Markdown holds, in order. */
+export function citationSignatures(markdown: string): string[] {
+  // Code is blanked with a non-space character, so markers on either side never merge across it.
+  const prose = markdown.replace(CODE, (code) => '\u0000'.repeat(code.length));
+  return mergeAdjacent(prose, findCitations(prose)).map((match) => clusterSignature(match.keys));
+}

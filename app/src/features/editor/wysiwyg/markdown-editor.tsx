@@ -1,10 +1,18 @@
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorView } from 'prosemirror-view';
 
 import { InlineMarkdown, MarkdownView } from '@/features/editor/components/markdown-view';
 import type { TextRange } from '@/features/editor/lib/anchors';
 import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
+import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EditorSelection } from '@/stores/editor-selection-store';
 
@@ -103,6 +111,7 @@ function AtomPortals({
  */
 export function MarkdownEditor(props: MarkdownEditorProps) {
   const [host] = useState(() => new AtomHost());
+  const rendering = useContext(CitationRenderingContext);
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<EditorController | null>(null);
   const readyRef = useRef(props.onReady);
@@ -144,6 +153,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     readOnly: p.readOnly ?? false,
     citations: p.citations ?? NO_CITATIONS,
     sourceNames: p.sourceNames ?? NO_SOURCE_NAMES,
+    rendering,
     onCitationClick: p.onCitationClick,
     highlights: p.highlights ?? NO_HIGHLIGHTS,
     focusedId: p.focusedAnchorId ?? null,

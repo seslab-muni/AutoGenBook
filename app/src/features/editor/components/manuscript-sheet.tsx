@@ -39,6 +39,13 @@ import { SaveStatusBadge } from '@/features/editor/components/save-status-badge'
 import { WriteBody } from '@/features/editor/components/write-body';
 import { isWriteEditingEnabled } from '@/features/editor/lib/write-editing';
 import { SourcesDrawer, type SourcesDrawerView } from '@/features/editor/components/sources-drawer';
+import { CitationPopover } from '@/features/editor/components/citation-popover';
+import { useCitationRendering } from '@/features/editor/hooks/use-citation-rendering';
+import {
+  citationSignatures,
+  CitationRenderingContext,
+  entriesForClusters,
+} from '@/features/editor/lib/citation-rendering';
 import { SectionEditor } from '@/features/editor/components/section-editor';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
@@ -292,6 +299,34 @@ export function ManuscriptSheet({
 
   const citations = node.ragCitations ?? NO_CITATIONS;
   const effectiveSources = useEffectiveSources(projectId, node.id, flatNodes);
+  // Issue #176: the citations in the project's style, rendered by the API.
+  const citationsById = useMemo(
+    () => new Map(citations.map((citation) => [citation.id, citation])),
+    [citations],
+  );
+  const signatures = useMemo(
+    () => (useLatex ? [] : citationSignatures(countedDraft)),
+    [useLatex, countedDraft],
+  );
+  const { rendering, payload: citationPayload } = useCitationRendering(
+    projectId,
+    signatures,
+    liveNode.updatedAt,
+  );
+  const bibliography = useMemo(
+    () => ({
+      style: citationPayload?.style,
+      section: entriesForClusters(
+        signatures,
+        citationsById,
+        rendering,
+        citationPayload?.bibliography ?? [],
+      ),
+      book: citationPayload?.bibliography ?? [],
+      loading: citationPayload === undefined,
+    }),
+    [citationPayload, signatures, citationsById, rendering],
+  );
   // Non-leaf nodes (chapters/parts with children) never get LLM-generated content — only leaf
   // sections do (book_builder.py's generate_contents walks leaves only) — so the empty-state
   // copy and the copilot must not offer generation for them (issue #77's 409 guard covers the API
@@ -913,6 +948,7 @@ export function ManuscriptSheet({
           on your next edit or with Ctrl+S.
         </div>
       ) : null}
+      <CitationRenderingContext.Provider value={rendering}>
       <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={setRegion}
@@ -1013,7 +1049,14 @@ export function ManuscriptSheet({
           }
           onChip={anchorsEnabled ? copilot.runChip : undefined}
         />
+        <CitationPopover
+          root={region}
+          citationsById={citationsById}
+          sourceNames={effectiveSources.sourceNames}
+          rendering={rendering}
+        />
       </div>
+      </CitationRenderingContext.Provider>
 
       {marginHost
         ? createPortal(
@@ -1044,6 +1087,8 @@ export function ManuscriptSheet({
       {sourcesOpen ? (
         <SourcesDrawer
           id={SOURCES_DRAWER_ID}
+          projectId={projectId}
+          bibliography={bibliography}
           sources={effectiveSources.sources}
           failedSources={effectiveSources.failedSources}
           loading={effectiveSources.loading}

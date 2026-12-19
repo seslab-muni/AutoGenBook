@@ -185,6 +185,8 @@ interface SourcesDialogProps {
 export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const activeModal = useUiStore((state) => state.activeModal);
   const closeModal = useUiStore((state) => state.closeModal);
+  const requestedRecordId = useUiStore((state) => state.recordSourceId);
+  const closeSourceRecord = useUiStore((state) => state.closeSourceRecord);
   const open = activeModal === 'sources';
 
   const [search, setSearch] = useState('');
@@ -220,7 +222,8 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
     [allSources],
   );
   // Looked up in the live list, so the open editor follows a lookup the list is polling for.
-  const editingSource = allSources.find((source) => source.id === editingId) ?? null;
+  const editingSource =
+    allSources.find((source) => source.id === (editingId ?? requestedRecordId)) ?? null;
   const availableTypes = useMemo(
     () => [...typeCounts.keys()].sort((a, b) => a.localeCompare(b)),
     [typeCounts],
@@ -543,7 +546,10 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
             key={editingSource.id}
             projectId={projectId}
             source={editingSource}
-            onClose={() => setEditingId(null)}
+            onClose={() => {
+              setEditingId(null);
+              closeSourceRecord();
+            }}
           />
         </Suspense>
       ) : null}

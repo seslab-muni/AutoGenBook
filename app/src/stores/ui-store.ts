@@ -32,6 +32,8 @@ interface UiState {
   /** Width of the right pane in the side-by-side layout; the narrow-screen side sheet keeps the default. */
   marginWidth: number;
   activeModal: ModalKind | null;
+  /** The source whose bibliographic record the sources dialog opens on (issue #176's bibliography). */
+  recordSourceId: string | null;
   toggleOutline: () => void;
   toggleMargin: () => void;
   setRightOverlayOpen: (open: boolean) => void;
@@ -39,6 +41,9 @@ interface UiState {
   setMarginWidth: (width: number) => void;
   openModal: (modal: ModalKind) => void;
   closeModal: () => void;
+  /** Opens the sources dialog on one source's record editor. */
+  openSourceRecord: (sourceId: string) => void;
+  closeSourceRecord: () => void;
 }
 
 /** What is kept across reloads. */
@@ -58,6 +63,7 @@ export const useUiStore = create<UiState>()(
       outlineWidth: DEFAULT_OUTLINE_WIDTH,
       marginWidth: DEFAULT_MARGIN_WIDTH,
       activeModal: null,
+      recordSourceId: null,
       toggleOutline: () => set((state) => ({ outlineOpen: !state.outlineOpen })),
       toggleMargin: () => set((state) => ({ marginOpen: !state.marginOpen })),
       setRightOverlayOpen: (rightOverlayOpen) => set({ rightOverlayOpen }),
@@ -70,7 +76,9 @@ export const useUiStore = create<UiState>()(
           marginWidth: Math.min(MAX_MARGIN_WIDTH, Math.max(MIN_MARGIN_WIDTH, width)),
         }),
       openModal: (modal) => set({ activeModal: modal }),
-      closeModal: () => set({ activeModal: null }),
+      closeModal: () => set({ activeModal: null, recordSourceId: null }),
+      openSourceRecord: (sourceId) => set({ activeModal: 'sources', recordSourceId: sourceId }),
+      closeSourceRecord: () => set({ recordSourceId: null }),
     }),
     {
       name: 'autogenbook-ui',

@@ -5,6 +5,7 @@ import type { TextRange } from '@/features/editor/lib/anchors';
 import { selectionInfo } from '@/features/editor/lib/selection-info';
 import type { SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import type { CitationRendering } from '@/features/editor/lib/citation-rendering';
 import {
   highlightIdsAtPoint,
   paintHighlights,
@@ -44,6 +45,8 @@ export interface ControllerProps {
   readOnly: boolean;
   citations: readonly RagCitation[];
   sourceNames: SourceNames;
+  /** The project's citations in its style (`CitationRenderingContext`). */
+  rendering: CitationRendering;
   onCitationClick?: ((key: string) => void) | undefined;
   /** Located anchors (UTF-16 offsets over the draft). */
   highlights: readonly HighlightInput[];
@@ -255,6 +258,7 @@ export class EditorController {
     host.setCitations(
       new Map(props.citations.map((citation) => [citation.id, citation])),
       props.sourceNames,
+      props.rendering,
     );
 
     this.view = new EditorView(container, {
@@ -384,10 +388,15 @@ export class EditorController {
     const previous = this.props;
     this.props = next;
     this.host.onCitationClick = next.onCitationClick;
-    if (next.citations !== previous.citations || next.sourceNames !== previous.sourceNames) {
+    if (
+      next.citations !== previous.citations ||
+      next.sourceNames !== previous.sourceNames ||
+      next.rendering !== previous.rendering
+    ) {
       this.host.setCitations(
         new Map(next.citations.map((citation) => [citation.id, citation])),
         next.sourceNames,
+        next.rendering,
       );
     }
     if (next.readOnly !== previous.readOnly)
