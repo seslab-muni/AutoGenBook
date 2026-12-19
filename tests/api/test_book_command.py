@@ -370,5 +370,6 @@ def test_compose_forwards_every_engine_setting() -> None:
     import yaml
 
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8"))
-    process = {"PATH", "HOME", "LANG", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE"}
+    # The process's own environment, and thread-pool sizes the platform sets for the container's CPUs.
+    process = {"PATH", "HOME", "LANG", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"}
     assert set(ENV_ALLOWLIST) - process <= set(compose["x-cli-env"])
