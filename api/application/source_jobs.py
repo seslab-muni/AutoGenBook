@@ -40,6 +40,8 @@ Handler contract
   `run_sync`, so split long thread work into steps.
 * Attempts can repeat (a worker may die after the handler's side effects), so
   a handler must be idempotent.
+* `ctx.session()` opens a database session and `ctx.storage` is the object
+  store, for handlers that keep results of their own (e.g. mined figures).
 """
 
 from __future__ import annotations
@@ -109,6 +111,11 @@ class SourceJobContext:
     @property
     def project_id(self) -> uuid.UUID:
         return self.job.project_id
+
+    @property
+    def storage(self) -> FileStorage:
+        """The object store, for handlers that store files of their own."""
+        return self._storage
 
     def session(self) -> AsyncSession:
         """A new database session for the handler's own reads and writes:

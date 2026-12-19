@@ -14,6 +14,7 @@ from api.application.sources import SourceService
 from api.core.db import get_session
 from api.core.settings import Settings, get_settings
 from api.domain.models import User
+from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
@@ -74,6 +75,7 @@ def get_source_service(
         job_registry=registry,
         max_job_attempts=settings.source_job_max_attempts,
         outline_repository=SqlAlchemyOutlineRepository(session),
+        figure_repository=SqlAlchemySourceFigureRepository(session),
     )
 
 
@@ -137,6 +139,8 @@ async def update_source(
         # `SourceService.update`'s `setattr(source, field_name, value)`
         # needs the domain attribute name, not the schema's.
         changes["source_type"] = changes.pop("type")
+    if changes.get("own_work", False) is None:
+        del changes["own_work"]
     source, file = await service.update(project_id, source_id, changes)
     return source_to_schema(source, file)
 

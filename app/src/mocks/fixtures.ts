@@ -66,9 +66,10 @@ const CONTENT_TYPES: Record<SourceType, string> = {
   url: 'text/html',
   book: 'application/pdf',
   dataset: 'text/csv',
+  image: 'image/png',
 };
 
-const KB_ELIGIBLE_TYPES = new Set<SourceType>(['pdf', 'doc', 'ppt', 'md', 'txt']);
+const KB_ELIGIBLE_TYPES = new Set<SourceType>(['pdf', 'doc', 'ppt', 'md', 'txt', 'image']);
 
 function fakeSha256(seed: string): string {
   let hash = 0;

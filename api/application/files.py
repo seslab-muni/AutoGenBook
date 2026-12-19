@@ -16,7 +16,10 @@ from api.domain.models import File, FileKind
 from api.domain.ports import FileRepository, FileStorage
 
 # Extensions the CLI's knowledge base indexes (`rag_kb.py:SUPPORTED_EXTS`).
-KB_ELIGIBLE_EXTENSIONS = {".pdf", ".docx", ".pptx", ".md", ".txt"}
+# Pictures (issue #187) are sources too: each is one figure, with no text.
+KB_ELIGIBLE_EXTENSIONS = {
+    ".pdf", ".docx", ".pptx", ".md", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".gif",
+}
 
 _UNSAFE_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 

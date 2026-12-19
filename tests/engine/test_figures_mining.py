@@ -226,6 +226,19 @@ def test_cli_prints_a_summary(kb: Path, tmp_path: Path) -> None:
     assert summary["kept"] == 2 and summary["source_id"] == source_id_from_path(kb / "report.pdf", kb)
 
 
+@pytest.mark.parametrize(("megabytes", "ok"), [(2048, True), (64, False)])
+def test_cli_memory_limit(kb: Path, tmp_path: Path, megabytes: int, ok: bool) -> None:
+    """`--max-memory-mb` (the API's worker passes it): enough memory mines as
+    usual, too little fails the process instead of the machine."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "engine.figures", str(kb / "report.pdf"), "--out", str(tmp_path), "--root", str(kb),
+         "--max-memory-mb", str(megabytes)],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+        env={**os.environ, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR": ""},
+    )
+    assert (proc.returncode == 0) is ok, proc.stderr[-2000:]
+
+
 def test_large_pdf_stays_within_bounded_memory(kb: Path, tmp_path: Path) -> None:
     """A 60-page document with a figure on every page is mined page by page
     (issue #178): peak memory must stay flat, whatever the page count."""

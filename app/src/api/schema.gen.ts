@@ -377,6 +377,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/sources/{source_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Source Figures
+         * @description Every figure of the source, excluded ones included, in reading order.
+         */
+        get: operations["figures-list_source_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/sources/{source_id}/figures/{figure_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Source Figure */
+        patch: operations["figures-update_source_figure"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Figures
+         * @description The project's kept figures, optionally only those whose caption, label
+         *     or description contains every word of `q` (case-insensitive).
+         */
+        get: operations["figures-search_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures/{figure_key}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Figure Image
+         * @description The figure's image (`full`) or a JPEG at most 320 px on its long edge
+         *     (`thumb`). Excluded figures are served too (users bring them back).
+         */
+        get: operations["figures-get_figure_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outline": {
         parameters: {
             query?: never;
@@ -947,7 +1026,7 @@ export interface components {
          * ArtifactKind
          * @enum {string}
          */
-        ArtifactKind: "markdown" | "tex" | "pdf" | "structure_graph" | "book_structure" | "section" | "section_review" | "kb_sources" | "run_meta" | "llm_usage" | "audit_report" | "log" | "bib" | "other";
+        ArtifactKind: "markdown" | "tex" | "pdf" | "structure_graph" | "book_structure" | "section" | "section_review" | "kb_sources" | "run_meta" | "llm_usage" | "audit_report" | "log" | "bib" | "markdown_bundle" | "other";
         /**
          * BibStatus
          * @description How a source's bibliographic record (`Source.bib_record`, CSL-JSON)
@@ -1876,6 +1955,17 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** Page[SourceFigure] */
+        Page_SourceFigure_: {
+            /** Items */
+            items: components["schemas"]["SourceFigure"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** Page[Source] */
         Page_Source_: {
             /** Items */
@@ -2503,6 +2593,16 @@ export interface components {
             bibResolvedAt?: string | null;
             /** Jobs */
             jobs: components["schemas"]["SourceJob"][];
+            /**
+             * Ownwork
+             * @default false
+             */
+            ownWork?: boolean;
+            /**
+             * Figurescount
+             * @default 0
+             */
+            figuresCount?: number;
         };
         /** SourceCreate */
         SourceCreate: {
@@ -2522,6 +2622,67 @@ export interface components {
             url?: string | null;
             /** Description */
             description?: string | null;
+        };
+        /**
+         * SourceFigure
+         * @description A figure mined from a source (issue #187). `key` is the engine's figure
+         *     id, what generated Markdown refers to (`fig:<key>`) and what the image
+         *     route takes. `caption` is the user's caption when they set one, else the
+         *     source's own (`originalCaption`). `excludeReason`: `user` when the user set
+         *     the figure aside, else why the miner did (`repeated`, `duplicate`,
+         *     `blank`, `decorative`, `small`).
+         */
+        SourceFigure: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Sourceid
+             * Format: uuid
+             */
+            sourceId: string;
+            /** Key */
+            key: string;
+            /** Locator */
+            locator: string;
+            /** Number */
+            number?: number | null;
+            /** Label */
+            label: string;
+            /** Caption */
+            caption: string;
+            /** Originalcaption */
+            originalCaption: string;
+            /** Description */
+            description: string;
+            /** Kind */
+            kind: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Excluded */
+            excluded: boolean;
+            /** Excludereason */
+            excludeReason?: string | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /**
+         * SourceFigureUpdate
+         * @description `caption`: a blank caption or `null` restores the source's own.
+         *     `excluded`: `null` leaves it unchanged.
+         */
+        SourceFigureUpdate: {
+            /** Caption */
+            caption?: string | null;
+            /** Excluded */
+            excluded?: boolean | null;
         };
         /**
          * SourceJob
@@ -2580,7 +2741,7 @@ export interface components {
          * SourceType
          * @enum {string}
          */
-        SourceType: "pdf" | "doc" | "ppt" | "md" | "txt" | "slides" | "arxiv" | "notes" | "bibtex" | "latex" | "url" | "book" | "dataset";
+        SourceType: "pdf" | "doc" | "ppt" | "md" | "txt" | "slides" | "arxiv" | "notes" | "bibtex" | "latex" | "url" | "book" | "dataset" | "image";
         /** SourceUpdate */
         SourceUpdate: {
             type?: components["schemas"]["SourceType"] | null;
@@ -2595,6 +2756,8 @@ export interface components {
             /** Description */
             description?: string | null;
             bibRecord?: components["schemas"]["CslItemInput"] | null;
+            /** Ownwork */
+            ownWork?: boolean | null;
         };
         /**
          * SuggestionAccept
@@ -3610,6 +3773,145 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    "figures-list_source_figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceFigure"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "figures-update_source_figure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                source_id: string;
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceFigureUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceFigure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "figures-search_figures": {
+        parameters: {
+            query?: {
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SourceFigure_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "figures-get_figure_image": {
+        parameters: {
+            query?: {
+                size?: "thumb" | "full";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                figure_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

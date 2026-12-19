@@ -16,6 +16,7 @@ const TYPE_ABBREVIATIONS: Record<SourceType, string> = {
   url: 'URL',
   book: 'BOOK',
   dataset: 'DATA',
+  image: 'IMG',
 };
 
 /** Tinted per file family the same way `run-format.ts` tints pipeline stages: a fixed palette

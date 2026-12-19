@@ -140,7 +140,7 @@ Multipart upload (`file` field). Rejects a body over `MAX_UPLOAD_MB` (env-config
 | `sizeBytes` | `integer` | |
 | `sha256` | `string` | Hex digest, computed while streaming to storage. |
 | `kind` | `string` | Always `"upload"` here (`"artifact"` is used internally for run-produced files). |
-| `kbEligible` | `boolean` | `true` for `.pdf`/`.docx`/`.pptx`/`.md`/`.txt` — the extensions the CLI's knowledge base indexes. |
+| `kbEligible` | `boolean` | `true` for `.pdf`/`.docx`/`.pptx`/`.md`/`.txt` (the extensions the CLI's knowledge base indexes) and `.png`/`.jpg`/`.jpeg`/`.webp`/`.gif` (pictures, one figure each, issue #187). |
 | `createdAt` | `datetime` | |
 
 Status codes: `201`; `413` if the upload exceeds the configured size limit.
@@ -274,7 +274,7 @@ Items: a source's `bibRecord` when its `bibStatus` is not `missing` (the record 
 
 Files attached to a project as RAG sources, mounted under `/api/v1/projects/{projectId}/sources`. Soft-deleted: `remove` sets `deletedAt` rather than issuing a SQL `DELETE`, so a removed source disappears from every read (`get`/`list`/the project's embedded `sources`) but the row (and its `fileId` reference) survives for audit and so a file can't be re-attached over a stale row.
 
-`Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset` — inferred from the file extension when omitted on create), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`, `kbSourceId` (read-only — the engine's KB `source_id` of the file as a run stages it, `engine.retrieval.ids.source_id_from_path("<source id>/<file name>")`: every citation marker of this source reads `[kb_<kbSourceId>_…]`, and `[kb_<kbSourceId>]` cites the source as a whole), the bibliographic record (issue #175): `bibStatus` (`verified` from a DOI/ISBN/arXiv lookup, `suggested` from a title search or the LLM and awaiting confirmation, `manual` entered or confirmed by a user, `missing`), `bibRecord` (nullable — one CSL-JSON item, keys as CSL spells them (`container-title`, `DOI`), `id` always the `kbSourceId`; `type` and `title` always present), `bibSource` (nullable — `doi|isbn|arxiv|crossref-search|openalex-search|llm|bibtex|user`) and `bibResolvedAt` (nullable — when the record was last stored), and `jobs`: the latest upload-time background job of each kind on the source (issue #175), each a `SourceJob` `{id, kind, status, attempts, maxAttempts, error, availableAt, updatedAt}` with `status` one of `queued|running|succeeded|failed|cancelled`; `error` is the last failed attempt's user-facing message (never raw exception text) and stays set while a retry is queued, which becomes due at `availableAt`. Attaching a source queues one job for every registered kind that applies to the file (`api/application/source_job_kinds.py:SOURCE_JOB_HANDLERS`: `bibliography` for PDF/DOCX/PPTX/MD/TXT files, which resolves the record and stores it - never over a `manual` record, never replacing a record with none - and fills the free-text authors/year/DOI/URL from it where they are empty); the worker runs them (see **Source jobs** in `docs/OPERATIONS.md`). Removing the source cancels its queued and running jobs.
+`Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset|image` — inferred from the file extension when omitted on create; `image` for a png/jpg/jpeg/webp/gif picture, which yields one figure and no text chunks), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`, `kbSourceId` (read-only — the engine's KB `source_id` of the file as a run stages it, `engine.retrieval.ids.source_id_from_path("<source id>/<file name>")`: every citation marker of this source reads `[kb_<kbSourceId>_…]`, and `[kb_<kbSourceId>]` cites the source as a whole), the bibliographic record (issue #175): `bibStatus` (`verified` from a DOI/ISBN/arXiv lookup, `suggested` from a title search or the LLM and awaiting confirmation, `manual` entered or confirmed by a user, `missing`), `bibRecord` (nullable — one CSL-JSON item, keys as CSL spells them (`container-title`, `DOI`), `id` always the `kbSourceId`; `type` and `title` always present), `bibSource` (nullable — `doi|isbn|arxiv|crossref-search|openalex-search|llm|bibtex|user`) and `bibResolvedAt` (nullable — when the record was last stored), `ownWork` (the user made the source's pictures: its figures get no credit line in generated text), `figuresCount` (its kept figures, see **Figures** below), and `jobs`: the latest upload-time background job of each kind on the source (issue #175), each a `SourceJob` `{id, kind, status, attempts, maxAttempts, error, availableAt, updatedAt}` with `status` one of `queued|running|succeeded|failed|cancelled`; `error` is the last failed attempt's user-facing message (never raw exception text) and stays set while a retry is queued, which becomes due at `availableAt`. Attaching a source queues one job for every registered kind that applies to the file (`api/application/source_job_kinds.py:SOURCE_JOB_HANDLERS`: `bibliography` for PDF/DOCX/PPTX/MD/TXT files, which resolves the record and stores it - never over a `manual` record, never replacing a record with none - and fills the free-text authors/year/DOI/URL from it where they are empty, and `figures` for PDF/PPTX/DOCX and pictures); the worker runs them (see **Source jobs** in `docs/OPERATIONS.md`). Removing the source cancels its queued and running jobs.
 
 #### `GET /api/v1/projects/{projectId}/sources`
 
@@ -294,7 +294,7 @@ Status codes: `200`; `404` if the project or source doesn't exist (including a s
 
 #### `PATCH /api/v1/projects/{projectId}/sources/{sourceId}`
 
-Body: any subset of `authors`/`year`/`doi`/`url`/`description`/`bibRecord` (partial update). `type`/`fileId` are immutable after creation.
+Body: any subset of `authors`/`year`/`doi`/`url`/`description`/`bibRecord`/`ownWork` (partial update; `ownWork: null` leaves it unchanged). `type`/`fileId` are immutable after creation.
 
 `bibRecord` is a CSL-JSON item (`CslItemInput`): `type` one of the CSL item types, a non-empty `title`, the common variables typed (`author`/`editor` as `[{family, given} | {literal}]`, `issued`/`accessed` as `{"date-parts": [[y, m, d]]}`, `container-title`, `publisher`, `DOI`, `ISBN`, `URL`, ...); other CSL variables are accepted and kept when the engine knows them, anything else is dropped, text is stripped of markup, and `id` is replaced by the source's `kbSourceId`. At most 16 KiB of JSON, 200 names per role, 2000 characters per text variable. The bounds are the engine's own (`engine/bibliography/csl.py:MAX_NAMES/MAX_TEXT_CHARS/MAX_ITEM_BYTES`), which every resolved record is cut to as well (a longer author list keeps its first names and ends with `{"literal": "others"}`), so a record read from the API can always be sent back. It becomes the user's own record: `bibStatus` `manual`, `bibSource` `user`, which no job overwrites; its authors/year/DOI/URL replace the free-text fields (over values sent in the same request). `bibRecord: null` clears the record back to `missing` (the free-text fields stay); re-queue the `bibliography` job afterwards to resolve it again.
 
@@ -329,6 +329,40 @@ Body: `kind` (a registered job kind). Queues that job again, e.g. after it `fail
 Status codes: `202` (queued), `200` (already active); `404` if the project or source doesn't exist; `422` if `kind` is not registered or does not apply to the source's file.
 
 Source (all eight): `api/application/sources.py:SourceService`, `api/application/bibliography.py`, `api/presentation/routers/sources.py`
+
+### Figures
+
+Pictures, charts and diagrams mined from a source (issue #187) by its `figures` job, which runs `python -m engine.figures` on the file (staged as `<tmp>/<sourceId>/<file name>`, the layout a run's `kb/` has, so figure ids are the ids runs and generated Markdown use) with `FIGURES_MINE_MEMORY_MB` and `FIGURES_MINE_TIMEOUT_S` as limits. Images and 320 px JPEG thumbnails are stored under `figures/<projectId>/<sourceId>/`. Figures are described by the vision model (`AUTOGENBOOK_VISION_MODEL`) at upload only when an LLM key usable for the project's owner exists under `LLM_KEY_POLICY` (the owner's own key, else - policy `optional` - the deployment's); otherwise the engine describes them during a run, with the key of whoever starts it. The owner's key is used because neither sources nor files record who uploaded them. Without descriptions the miner runs with no API keys in its environment. Mining again (`POST .../jobs` with `kind: figures`) keeps each figure's user caption and exclusion. The job's `result` is `{figures, kept}`.
+
+`SourceFigure` fields: `id`, `sourceId`, `key` (the engine's figure id `fig_<kb source id>_<page_N|slide_N|figure_N|image>_<n>`; generated Markdown places a figure as `![caption](fig:<key>)`), `locator` (`page|slide|figure|image`), `number` (page/slide/picture number, null for a picture source), `label` (as printed, "Figure 3.2"), `caption` (the user's when set, else `originalCaption`, the source's own), `description` (vision model), `kind` (`diagram|chart|photo|screenshot|map|table|equation|decorative|other`, or empty), `width`/`height` (pixels), `excluded`, `excludeReason` (`user` when the user set the figure aside, else the miner's reason: `repeated|duplicate|blank|decorative|small`), `updatedAt`. Excluded figures are never offered to the writer.
+
+A run stages each source's figures next to it as the engine's sidecar (`kb/<sourceId>/.figures/figures.json` plus the kept figures' images, user captions and exclusions applied, with the source's `ownWork`); the engine uses it while its `sha256` matches the file and mines sources without one itself.
+
+#### `GET /api/v1/projects/{projectId}/sources/{sourceId}/figures`
+
+Every figure of the source, excluded ones included, in reading order. Returns `SourceFigure[]`.
+
+Status codes: `200`; `404` if the project or source doesn't exist.
+
+#### `PATCH /api/v1/projects/{projectId}/sources/{sourceId}/figures/{figureId}`
+
+Body: `caption` (at most 2000 characters; blank or `null` restores the source's own) and/or `excluded` (`null` leaves it unchanged). Returns the `SourceFigure`.
+
+Status codes: `200`; `404`; `422`.
+
+#### `GET /api/v1/projects/{projectId}/figures`
+
+Query: `q` (optional; every word must occur, case-insensitively, in the caption, label or description), `limit`/`offset`. The project's kept figures across all its sources. Returns `Page<SourceFigure>`.
+
+Status codes: `200`; `404` if the project doesn't exist.
+
+#### `GET /api/v1/projects/{projectId}/figures/{key}/image`
+
+Query: `size` (`full`, default, or `thumb`: a JPEG at most 320 px on its long edge). Streams the image with its content type (`image/png` or `image/jpeg`), `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=3600`. Excluded figures are served too.
+
+Status codes: `200`; `404` if the project or figure doesn't exist (or its source was removed); `422` for a malformed key.
+
+Source: `api/application/figures.py:FigureService`, `api/application/figure_job.py:FiguresJob`, `api/presentation/routers/figures.py`
 
 ## Outline
 
@@ -667,7 +701,7 @@ Source: `api/application/runs.py:RunService.events`
 
 #### `GET /api/v1/runs/{runId}/artifacts`
 
-Query: `kind` (optional; one of `markdown|tex|pdf|structure_graph|book_structure|section|section_review|kb_sources|run_meta|llm_usage|audit_report|log|bib|other` — restricts the page to that `ArtifactKind` only), `limit` (default 50, max 200), `offset` (default 0). Returns `Page<RunArtifact>`: `kind`, `relativePath` (within the run's output directory), `fileId`/`filename`/`sizeBytes`/`contentType` (the uploaded object-storage `File`).
+Query: `kind` (optional; one of `markdown|tex|pdf|structure_graph|book_structure|section|section_review|kb_sources|run_meta|llm_usage|audit_report|log|bib|markdown_bundle|other`; `markdown_bundle` is `<name>.zip`, the Markdown with its `figures/` folder, while `out/figures/` itself is not uploaded — restricts the page to that `ArtifactKind` only), `limit` (default 50, max 200), `offset` (default 0). Returns `Page<RunArtifact>`: `kind`, `relativePath` (within the run's output directory), `fileId`/`filename`/`sizeBytes`/`contentType` (the uploaded object-storage `File`).
 
 Artifacts appear here incrementally while the run is still `running`, not only once it reaches a terminal status (issue #129): the worker's drain loop uploads each leaf's `sections/<key>.md` (and `section_reviews/<key>.json`, if produced) as soon as the CLI announces that section, ahead of the terminal `upload_artifacts` call that covers everything else (`markdown`/`tex`/`pdf`/`bib`/`log`/... and any section the incremental path missed, e.g. because the run was cancelled mid-upload). Without `?kind=`, results are ordered by `relativePath`, which sorts `section_reviews/*` ahead of `sections/*` — on a run with enough leaf sections, an unfiltered `limit: 200` page can fill up with reviews before every section is listed; use `?kind=section` (or the summary endpoint below) to fetch a kind's own full set instead of racing every other kind for the same page.
 

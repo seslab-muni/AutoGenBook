@@ -112,6 +112,11 @@ class Settings(BaseSettings):
         default=24.0, gt=0, alias="SOURCE_JOB_UNKNOWN_KIND_CANCEL_H"
     )
     source_job_retention_days: float = Field(default=30.0, gt=0, alias="SOURCE_JOB_RETENTION_DAYS")
+    # Issue #187: the `figures` source job runs `python -m engine.figures` with
+    # these bounds (an address-space limit in MB, 0 = none; a wall-clock limit
+    # that should stay below SOURCE_JOB_TIMEOUT_S).
+    figures_mine_memory_mb: int = Field(default=2048, ge=0, alias="FIGURES_MINE_MEMORY_MB")
+    figures_mine_timeout_s: float = Field(default=1200.0, gt=0, alias="FIGURES_MINE_TIMEOUT_S")
     rewrite_author_line: bool = Field(default=True, alias="REWRITE_AUTHOR_LINE")
 
     cli_entrypoint: str = Field(default="main.py", alias="CLI_ENTRYPOINT")

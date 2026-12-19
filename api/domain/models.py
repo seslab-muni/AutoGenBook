@@ -115,6 +115,9 @@ class SourceType(str, enum.Enum):
     url = "url"
     book = "book"
     dataset = "dataset"
+    # Issue #187: a picture (png/jpg/webp/gif) the user uploaded as a source;
+    # it yields no text chunks, only one figure.
+    image = "image"
 
 
 class SourceStatus(str, enum.Enum):
@@ -204,15 +207,87 @@ class Source:
     bib_status: BibStatus = BibStatus.missing
     bib_source: str | None = None
     bib_resolved_at: datetime | None = None
+    # Issue #187: the user made this source's pictures, so its figures get no
+    # credit line in generated text.
+    own_work: bool = False
     # Derived, never persisted on this row: the latest `source_jobs` row per
     # kind, filled in by `SourceService` from one batched query per request.
     jobs: list[SourceJob] = field(default_factory=list)
+    # Derived: how many of the source's figures are kept (not excluded).
+    figures_count: int = 0
 
     @property
     def citable_record(self) -> dict[str, Any] | None:
         """The record citations render from (a run stages it as the engine's
         sidecar, the preview renders it): None while the status is `missing`."""
         return self.bib_record if self.bib_status is not BibStatus.missing else None
+
+
+# `SourceFigure.exclude_reason` of a figure the user set aside.
+USER_EXCLUDED = "user"
+
+
+@dataclass
+class SourceFigure:
+    """A picture, chart or diagram mined from a source (issue #187) by the
+    `figures` source job (`api.application.figure_job`), which runs
+    `python -m engine.figures`. `figure_key` is the engine's figure id
+    (`fig_<kb source id>_<locator>_<position>`), the same id a run uses, so it
+    is what generated Markdown refers to (`fig:<figure_key>`).
+
+    Miner fields (everything but `caption` and `user_excluded`) are refreshed
+    whenever the source is mined again; the user's decisions live in columns
+    of their own, which re-mining never writes, so they survive it per
+    `figure_key`: `caption` (an override of `caption_original`, None = keep
+    the source's own) and `user_excluded` (None = follow the miner's
+    `mined_excluded`). `excluded`/`exclude_reason` are the effective verdict:
+    the user's when they made one (reason `user` when they set it aside), else
+    the miner's (`repeated`, `duplicate`, `blank`, `decorative`, `small`)."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    source_id: uuid.UUID
+    figure_key: str
+    locator: str  # page | slide | figure | image
+    number: int | None  # page/slide/picture number, None for an image source
+    position: int  # 1-based among the figures of the same locator
+    label: str
+    caption_original: str
+    caption: str | None
+    context: str
+    description: str
+    kind: str
+    origin: str
+    width: int
+    height: int
+    sha256: str
+    phash: str
+    confidence: float
+    mined_excluded: bool
+    mined_exclude_reason: str | None
+    user_excluded: bool | None
+    bbox: list[float] | None
+    storage_key: str
+    thumb_storage_key: str
+    source_sha256: str
+    miner: str  # `engine.figures.mine.MINER_VERSION` that mined it
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None = None
+
+    @property
+    def effective_caption(self) -> str:
+        return self.caption if self.caption is not None else self.caption_original
+
+    @property
+    def excluded(self) -> bool:
+        return self.user_excluded if self.user_excluded is not None else self.mined_excluded
+
+    @property
+    def exclude_reason(self) -> str | None:
+        if self.user_excluded is not None:
+            return USER_EXCLUDED if self.user_excluded else None
+        return (self.mined_exclude_reason or None) if self.mined_excluded else None
 
 
 class NodeStatus(str, enum.Enum):
@@ -502,6 +577,8 @@ class ArtifactKind(str, enum.Enum):
     audit_report = "audit_report"
     log = "log"
     bib = "bib"
+    # Issue #187: `<name>.zip`, the Markdown document with its `figures/`.
+    markdown_bundle = "markdown_bundle"
     other = "other"
 
 

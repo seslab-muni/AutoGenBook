@@ -93,6 +93,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_VISION_MODEL",
     "AUTOGENBOOK_VISION_BASE_URL",
     "AUTOGENBOOK_VISION_API_KEY",
+    # Figures (issue #187): the switch that turns figure placement off.
+    "AUTOGENBOOK_FIGURES",
     # OpenRouter client tuning (openrouter_llm.py) - not overridden by
     # `main.py`'s import-time env writes, so a parent-set value reaches the
     # client unlike OPENROUTER_INPUT_COST_PER_M/OPENROUTER_OUTPUT_COST_PER_M.
@@ -159,6 +161,41 @@ def kb_source_id(source_id: uuid.UUID, filename: str) -> str:
     `kb_<source_id>` prefix of every citation key of that source (the engine
     derives it from the path relative to the KB root)."""
     return source_id_from_path(Path(staged_source_path(source_id, filename)))
+
+
+def engine_env(settings: "Settings", *, llm_api_key: str | None = None) -> dict[str, str]:
+    """The environment of an engine subprocess (a run, or a source job such as
+    figure mining): the allowlisted parent variables, `FORCED_ENV`, and the
+    deployment's shared extraction cache.
+
+    `llm_api_key` (per-user LLM key) is the already-decrypted key of the user
+    the work is done for; it replaces the deployment key. Deliberately NOT
+    touched: AUTOGENBOOK_EMBED_API_KEY / AUTOGENBOOK_RERANK_API_KEY - a
+    configured dedicated retrieval key stays in force; when none is set the
+    engine falls back to the main key, i.e. the user key. A dedicated vision
+    key (AUTOGENBOOK_VISION_API_KEY) only stays when the vision role has an
+    endpoint of its own (AUTOGENBOOK_VISION_BASE_URL); on the main endpoint
+    the vision role uses the user's key too."""
+    env: dict[str, str] = {}
+    for key in ENV_ALLOWLIST:
+        value = os.environ.get(key)
+        if value is not None:
+            env[key] = value
+    env.update(FORCED_ENV)
+    # Content-hash-keyed cache of extracted (pre-chunking) document text, shared across
+    # every run/project on this deployment; see `rag_kb.py`'s `extract_cache_dir`.
+    env["AUTOGENBOOK_KB_EXTRACT_CACHE_DIR"] = settings.kb_extract_cache_dir
+    if llm_api_key:
+        # Both names, because both CLI generations read them (`openrouter_llm.py` and
+        # `engine/config.py`, `OPENROUTER_API_KEY` taking precedence) - setting only one
+        # would let the deployment key in the other win. `OPENAI_API_KEY` is dropped so a
+        # fallback to it can never resurrect a shared key.
+        env["OPENROUTER_API_KEY"] = llm_api_key
+        env["AUTOGENBOOK_LLM_API_KEY"] = llm_api_key
+        env.pop("OPENAI_API_KEY", None)
+        if not env.get("AUTOGENBOOK_VISION_BASE_URL", "").strip():
+            env.pop("AUTOGENBOOK_VISION_API_KEY", None)
+    return env
 
 
 def build_command(
@@ -274,18 +311,10 @@ def build_command(
     # itself under `out/locked_sections/<node id>.md`), and
     # `book_builder.py:generate_contents` honours them from there.
 
-    env: dict[str, str] = {}
-    for key in ENV_ALLOWLIST:
-        value = os.environ.get(key)
-        if value is not None:
-            env[key] = value
-    env.update(FORCED_ENV)
-    # Content-hash-keyed cache of extracted (pre-chunking) document text, shared across
-    # every run/project on this deployment; see `rag_kb.py`'s `extract_cache_dir`.
-    env["AUTOGENBOOK_KB_EXTRACT_CACHE_DIR"] = settings.kb_extract_cache_dir
+    env = engine_env(settings, llm_api_key=llm_api_key)
     # Issue #128: per-project/per-run model selection - this run's own resolved
     # `options.llm_model` always wins over whatever `AUTOGENBOOK_LLM_MODEL` the ENV_ALLOWLIST
-    # loop above may have copied from the parent (API/worker) process's environment.
+    # loop in `engine_env` may have copied from the parent (API/worker) process's environment.
     if options.llm_model:
         env["AUTOGENBOOK_LLM_MODEL"] = options.llm_model
     if author.strip():
@@ -299,18 +328,6 @@ def build_command(
         # unlike writing straight into `book_structure.json`, which only the
         # `--use-json` path would ever read).
         env["AUTOGENBOOK_BOOK_AUTHOR"] = author.strip()
-
-    if llm_api_key:
-        # Deliberately NOT touched here: AUTOGENBOOK_EMBED_API_KEY / AUTOGENBOOK_RERANK_API_KEY /
-        # AUTOGENBOOK_VISION_API_KEY. A configured dedicated key stays in force; when none is set
-        # the engine falls back to the main key, i.e. the user key injected below.
-        # Both names, because both CLI generations read them (`openrouter_llm.py` and
-        # `engine/config.py`, `OPENROUTER_API_KEY` taking precedence) - setting only one
-        # would let the deployment key in the other win. `OPENAI_API_KEY` is dropped so a
-        # fallback to it can never resurrect a shared key.
-        env["OPENROUTER_API_KEY"] = llm_api_key
-        env["AUTOGENBOOK_LLM_API_KEY"] = llm_api_key
-        env.pop("OPENAI_API_KEY", None)
     if concurrency is not None:
         env["AUTOGENBOOK_CONCURRENCY"] = str(concurrency)
 

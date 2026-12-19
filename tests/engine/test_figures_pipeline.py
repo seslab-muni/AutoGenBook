@@ -81,6 +81,20 @@ def test_own_work_has_no_credit_and_an_empty_caption_falls_back(tmp_path: Path) 
     assert renderer.render(body, "1").endswith("*Figure 1: Growth of services.*")
 
 
+def test_excluded_or_imageless_figures_are_not_printed(tmp_path: Path) -> None:
+    """A user may exclude a figure after a run placed it (the API stages no
+    image for it): resume and export runs drop the figure and its references."""
+    body = f"As [fig:{FIG}] shows.\n\n![Growth](fig:{FIG})"
+    excluded = _run_figures(tmp_path)
+    excluded.figures[FIG].record.excluded = True
+    imageless = _run_figures(tmp_path)
+    imageless.figures[FIG].asset_path = tmp_path / "gone.png"
+    for run in (excluded, imageless):
+        renderer = FigureRenderer(run, "en")
+        renderer.number_sections([("1", 1, body)])
+        assert not renderer.numbers and "fig" not in renderer.render(body, "1").lower()
+
+
 # ------------------------------------------------------------- whole run
 @pytest.fixture
 def figure_run(tmp_path: Path):

@@ -21,6 +21,7 @@ from api.domain.ports import (
     FileRepository,
     OutlineRepository,
     ProjectRepository,
+    SourceFigureRepository,
     SourceJobRepository,
     SourceRepository,
 )
@@ -35,6 +36,11 @@ _EXTENSION_SOURCE_TYPE: dict[str, SourceType] = {
     ".pptx": SourceType.ppt,
     ".md": SourceType.md,
     ".txt": SourceType.txt,
+    ".png": SourceType.image,
+    ".jpg": SourceType.image,
+    ".jpeg": SourceType.image,
+    ".webp": SourceType.image,
+    ".gif": SourceType.image,
 }
 
 
@@ -55,6 +61,7 @@ class SourceService:
         *,
         max_job_attempts: int,
         outline_repository: OutlineRepository | None = None,
+        figure_repository: SourceFigureRepository | None = None,
     ) -> None:
         self._projects = project_repository
         self._files = file_repository
@@ -63,6 +70,7 @@ class SourceService:
         self._registry = job_registry
         self._max_job_attempts = max_job_attempts
         self._outline = outline_repository
+        self._figures = figure_repository
 
     async def _require_project(self, project_id: uuid.UUID) -> None:
         project = await self._projects.get(project_id)
@@ -86,6 +94,7 @@ class SourceService:
         doi: str | None = None,
         url: str | None = None,
         description: str | None = None,
+        own_work: bool = False,
     ) -> tuple[Source, File]:
         await self._require_project(project_id)
         file = await self._require_file(file_id)
@@ -112,6 +121,7 @@ class SourceService:
             status=SourceStatus.ready,
             created_at=datetime.now(timezone.utc),
             deleted_at=None,
+            own_work=own_work,
         )
         # The source and its upload-time jobs commit together.
         source = await self._sources.add(source, commit=False)
@@ -153,13 +163,18 @@ class SourceService:
         files_by_id = await self._files.get_many(
             [source.file_id for source in sources if source.file_id is not None]
         )
-        jobs_by_source = await self._jobs.latest_for_sources([source.id for source in sources])
+        source_ids = [source.id for source in sources]
+        jobs_by_source = await self._jobs.latest_for_sources(source_ids)
+        figures_by_source = (
+            await self._figures.kept_counts(source_ids) if self._figures is not None else {}
+        )
         pairs = []
         for source in sources:
             file = files_by_id.get(source.file_id) if source.file_id is not None else None
             if file is None:
                 raise NotFound(f"file {source.file_id} does not exist")
             source.jobs = jobs_by_source.get(source.id, [])
+            source.figures_count = figures_by_source.get(source.id, 0)
             pairs.append((source, file))
         return pairs
 
@@ -200,6 +215,7 @@ class SourceService:
             setattr(source, field_name, value)
         updated = await self._sources.update(source, fields=changes.keys())
         updated.jobs = source.jobs
+        updated.figures_count = source.figures_count
         return updated, file
 
     @staticmethod

@@ -25,6 +25,7 @@ from typing import Any, Literal
 from starlette.concurrency import run_in_threadpool
 
 from api.application import graph_import
+from api.application.figures import stage_figures
 from api.application.book_spec import (
     SpecRenderer,
     render_outline,
@@ -64,6 +65,7 @@ from api.domain.ports import (
     RunEventRepository,
     RunQueue,
     RunRepository,
+    SourceFigureRepository,
     SourceRepository,
     UserRepository,
 )
@@ -1140,10 +1142,14 @@ class GenerationService:
         worker_id: str | None = None,
         user_repository: UserRepository | None = None,
         comment_repository: CommentRepository | None = None,
+        figure_repository: SourceFigureRepository | None = None,
     ) -> None:
         self._runs = run_repository
         self._events = run_event_repository
         self._queue = run_queue
+        # Issue #187: figures mined at upload, staged next to each source as
+        # the engine's `.figures/` sidecar; None = the engine mines them itself.
+        self._figures = figure_repository
         self._projects = project_repository
         self._outline = outline_repository
         self._sources = source_repository
@@ -1701,6 +1707,11 @@ class GenerationService:
         if not sources:
             return
         kb_dir = Path(run.work_dir) / book_command.KB_DIRNAME
+        figures_by_source = (
+            await self._figures.list_for_sources([source.id for source in sources])
+            if self._figures is not None
+            else {}
+        )
         for source in sources:
             file = await self._files.get(source.file_id)
             if file is None:
@@ -1709,6 +1720,13 @@ class GenerationService:
             dest_dir = dest.parent
             await self._write_source_sync(dest_dir, dest, file.storage_key)
             await run_in_threadpool(_stage_bib_record, dest_dir, source)
+            if self._figures is not None:
+                await stage_figures(
+                    dest_dir,
+                    figures_by_source.get(source.id, []),
+                    own_work=source.own_work,
+                    storage=self._storage,
+                )
             # This loop is the "before the CLI even starts" phase
             # `_run_subprocess_and_drain`'s drain loop isn't running yet to
             # cover - a project with many KB sources on a slow object-store

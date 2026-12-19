@@ -928,6 +928,204 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/sources/{source_id}/figures:
+    get:
+      tags:
+      - figures
+      summary: List Source Figures
+      description: Every figure of the source, excluded ones included, in reading
+        order.
+      operationId: figures-list_source_figures
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Source Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SourceFigure'
+                title: Response Figures-List Source Figures
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/sources/{source_id}/figures/{figure_id}:
+    patch:
+      tags:
+      - figures
+      summary: Update Source Figure
+      operationId: figures-update_source_figure
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Source Id
+      - name: figure_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Figure Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceFigureUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceFigure'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/figures:
+    get:
+      tags:
+      - figures
+      summary: Search Figures
+      description: 'The project''s kept figures, optionally only those whose caption,
+        label
+
+        or description contains every word of `q` (case-insensitive).'
+      operationId: figures-search_figures
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          title: Q
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_SourceFigure_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/figures/{figure_key}/image:
+    get:
+      tags:
+      - figures
+      summary: Get Figure Image
+      description: 'The figure''s image (`full`) or a JPEG at most 320 px on its long
+        edge
+
+        (`thumb`). Excluded figures are served too (users bring them back).'
+      operationId: figures-get_figure_image
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: figure_key
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^fig_[A-Za-z0-9_\-]{1,256}$
+          title: Figure Key
+      - name: size
+        in: query
+        required: false
+        schema:
+          enum:
+          - thumb
+          - full
+          type: string
+          default: full
+          title: Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/png: {}
+            image/jpeg: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/outline:
     get:
       tags:
@@ -2358,6 +2556,7 @@ components:
       - audit_report
       - log
       - bib
+      - markdown_bundle
       - other
       title: ArtifactKind
     BibStatus:
@@ -4251,6 +4450,29 @@ components:
       - limit
       - offset
       title: Page[Run]
+    Page_SourceFigure_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/SourceFigure'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+        limit:
+          type: integer
+          title: Limit
+        offset:
+          type: integer
+          title: Offset
+      type: object
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      title: Page[SourceFigure]
     Page_Source_:
       properties:
         items:
@@ -5387,6 +5609,14 @@ components:
             $ref: '#/components/schemas/SourceJob'
           type: array
           title: Jobs
+        ownWork:
+          type: boolean
+          title: Ownwork
+          default: false
+        figuresCount:
+          type: integer
+          title: Figurescount
+          default: 0
       type: object
       required:
       - id
@@ -5440,6 +5670,106 @@ components:
       required:
       - fileId
       title: SourceCreate
+    SourceFigure:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        sourceId:
+          type: string
+          format: uuid
+          title: Sourceid
+        key:
+          type: string
+          title: Key
+        locator:
+          type: string
+          title: Locator
+        number:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Number
+        label:
+          type: string
+          title: Label
+        caption:
+          type: string
+          title: Caption
+        originalCaption:
+          type: string
+          title: Originalcaption
+        description:
+          type: string
+          title: Description
+        kind:
+          type: string
+          title: Kind
+        width:
+          type: integer
+          title: Width
+        height:
+          type: integer
+          title: Height
+        excluded:
+          type: boolean
+          title: Excluded
+        excludeReason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Excludereason
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+      type: object
+      required:
+      - id
+      - sourceId
+      - key
+      - locator
+      - label
+      - caption
+      - originalCaption
+      - description
+      - kind
+      - width
+      - height
+      - excluded
+      - updatedAt
+      title: SourceFigure
+      description: 'A figure mined from a source (issue #187). `key` is the engine''s
+        figure
+
+        id, what generated Markdown refers to (`fig:<key>`) and what the image
+
+        route takes. `caption` is the user''s caption when they set one, else the
+
+        source''s own (`originalCaption`). `excludeReason`: `user` when the user set
+
+        the figure aside, else why the miner did (`repeated`, `duplicate`,
+
+        `blank`, `decorative`, `small`).'
+    SourceFigureUpdate:
+      properties:
+        caption:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Caption
+        excluded:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Excluded
+      type: object
+      title: SourceFigureUpdate
+      description: '`caption`: a blank caption or `null` restores the source''s own.
+
+        `excluded`: `null` leaves it unchanged.'
     SourceJob:
       properties:
         id:
@@ -5537,6 +5867,7 @@ components:
       - url
       - book
       - dataset
+      - image
       title: SourceType
     SourceUpdate:
       properties:
@@ -5574,6 +5905,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/CslItemInput'
           - type: 'null'
+        ownWork:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Ownwork
       type: object
       title: SourceUpdate
     SuggestionAccept:

@@ -41,12 +41,13 @@ def _to_domain(record: SourceRecord) -> Source:
         bib_status=BibStatus(record.bib_status),
         bib_source=record.bib_source,
         bib_resolved_at=_as_aware_utc(record.bib_resolved_at),
+        own_work=record.own_work,
     )
 
 
 _UPDATABLE = (
     "file_id", "source_type", "authors", "year", "doi", "url", "description", "chunks_count",
-    "status", "deleted_at", "bib_record", "bib_status", "bib_source", "bib_resolved_at",
+    "status", "deleted_at", "bib_record", "bib_status", "bib_source", "bib_resolved_at", "own_work",
 )
 
 
@@ -78,6 +79,7 @@ class SqlAlchemySourceRepository:
             bib_status=source.bib_status.value,
             bib_source=source.bib_source,
             bib_resolved_at=source.bib_resolved_at,
+            own_work=source.own_work,
         )
         self._session.add(record)
         if commit:

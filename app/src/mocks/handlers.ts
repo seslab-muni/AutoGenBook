@@ -99,13 +99,29 @@ function withQueuePosition(run: Run): Run {
   return { ...run, queuePosition: position === -1 ? null : position + 1 };
 }
 
-const EXTENSION_KB_ELIGIBLE = new Set(['pdf', 'docx', 'pptx', 'md', 'txt']);
+const EXTENSION_KB_ELIGIBLE = new Set([
+  'pdf',
+  'docx',
+  'pptx',
+  'md',
+  'txt',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+]);
 const EXTENSION_SOURCE_TYPE: Record<string, SourceType> = {
   pdf: 'pdf',
   docx: 'doc',
   pptx: 'ppt',
   md: 'md',
   txt: 'txt',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  webp: 'image',
+  gif: 'image',
 };
 
 function extensionOf(filename: string): string {
@@ -858,7 +874,12 @@ const sourceHandlers = [
     // `SourceUpdate.type` is `SourceType | null | undefined` on the wire
     // (only present when the caller actually wants to change it) - fall
     // back to the existing value so the map never stores a `null` type.
-    const updated = { ...source, ...body, type: body.type ?? source.type };
+    const updated = {
+      ...source,
+      ...body,
+      type: body.type ?? source.type,
+      ownWork: body.ownWork ?? source.ownWork ?? false,
+    };
     // A record makes the source `manual` (`user`); `null` clears it back to `missing`.
     if (bibRecord !== undefined) {
       Object.assign(
