@@ -3,11 +3,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { ApiError, apiClient, unwrap } from '@/api/client';
 import { uploadFile } from '@/api/upload';
 import { keyDraft } from '@/features/outline/draft';
-import {
-  abandonProposal,
-  proposalActive,
-  readProposal,
-} from '@/features/outline/hooks/use-outline-proposal';
+import { abandonProposal, readProposal } from '@/features/outline/hooks/use-outline-proposal';
 import { useOutlineDraftStore } from '@/stores/outline-draft-store';
 
 const PARSE_DEBOUNCE_MS = 350;
@@ -91,7 +87,7 @@ export function useOutlineImport(projectId: string) {
     (text: string) => {
       patch(projectId, { text });
       // Typing takes the draft back from a proposal still being made.
-      if (proposalActive(projectId)) abandonProposal(projectId);
+      if (useOutlineDraftStore.getState().drafts[projectId]?.proposal) abandonProposal(projectId);
       if (timer.current) clearTimeout(timer.current);
       const ticket = nextTicket(projectId);
       if (!text.trim()) {

@@ -21,12 +21,6 @@ function cancelRun(runId: string): void {
   ).catch(() => undefined); // already finished: nothing to stop
 }
 
-/** Whether the project's draft follows a proposal that is still being made. */
-export function proposalActive(projectId: string): boolean {
-  const proposal = useOutlineDraftStore.getState().drafts[projectId]?.proposal;
-  return proposal !== null && proposal !== undefined && ACTIVE.includes(proposal.status);
-}
-
 /** Stop following (and stop) the running proposal, keeping the draft's text. */
 export function abandonProposal(projectId: string): void {
   const store = useOutlineDraftStore.getState();

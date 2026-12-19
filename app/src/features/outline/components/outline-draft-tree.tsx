@@ -163,11 +163,13 @@ export function OutlineDraftTree({
   const counts = draftCounts(rows);
   const merge = draft.merge ?? removesContent(rows, flat);
   const going = countRemoved(rows, draft.choices, merge);
+  // Nothing left to keep (every row left out) is not an outline to apply.
+  const body = draftBody(rows, draft.choices, merge);
 
   async function apply() {
     if (applying) return;
     setApplying(true);
-    const outcome = await editor.applyDraft(draftBody(rows, draft.choices, merge), draft.etag);
+    const outcome = await editor.applyDraft(body, draft.etag);
     setApplying(false);
     if (outcome === 'applied') {
       reset(projectId);
@@ -223,7 +225,7 @@ export function OutlineDraftTree({
               type="button"
               size="sm"
               onClick={() => void apply()}
-              disabled={disabled || draft.pending || applying || counts.total === 0}
+              disabled={disabled || draft.pending || applying || body.length === 0}
             >
               <Check aria-hidden="true" className="size-3.5" />
               {/* The name is "Apply" plus the counts it shows (label in name, WCAG 2.5.3). */}
