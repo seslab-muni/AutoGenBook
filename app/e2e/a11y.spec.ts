@@ -47,6 +47,26 @@ test.describe('accessibility', () => {
     await expectNoSeriousViolations(page, 'projects hub');
   });
 
+  test('projects hub with a finished run', async ({ page }) => {
+    // A fresh database has no succeeded run, so the hub's run status colours were never scanned.
+    await login(page);
+    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByLabel('Title', { exact: true }).fill(`E2E A11y run ${Date.now()}`);
+    await page.getByLabel('Topic').fill('Checking the run status colours.');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('textbox', { name: 'Outline', exact: true }).fill('1. Only chapter');
+    await page.getByRole('button', { name: /^Apply/ }).click();
+    await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByRole('button', { name: 'Start run' }).click();
+    await expect(page.getByText('Succeeded', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expectNoSeriousViolations(page, 'run detail with a succeeded run');
+    await page.goto('/');
+    await expect(page.getByText('Succeeded').first()).toBeVisible();
+    await expectNoSeriousViolations(page, 'projects hub with a succeeded run');
+  });
+
   test('studio and its dialogs', async ({ page }) => {
     await login(page);
 

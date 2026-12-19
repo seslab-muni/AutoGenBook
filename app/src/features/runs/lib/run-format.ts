@@ -11,7 +11,7 @@ export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
 export const RUN_STATUS_CLASSES: Record<RunStatus, string> = {
   queued: 'bg-muted text-muted-foreground',
   running: 'bg-warning/15 text-warning',
-  succeeded: 'bg-success/15 text-success',
+  succeeded: 'bg-success/15 text-success-text',
   failed: 'bg-destructive/15 text-destructive',
   cancelled: 'bg-muted text-muted-foreground',
 };
@@ -28,7 +28,7 @@ export const RUN_STATUS_DOT_CLASSES: Record<RunStatus, string> = {
 export const RUN_STATUS_TEXT_CLASSES: Record<RunStatus, string> = {
   queued: 'text-muted-foreground',
   running: 'text-info',
-  succeeded: 'text-success',
+  succeeded: 'text-success-text',
   failed: 'text-destructive',
   cancelled: 'text-muted-foreground',
 };
