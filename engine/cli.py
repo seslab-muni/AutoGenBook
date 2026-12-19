@@ -83,8 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-figures", action="store_true", default=False,
                    help="do not place figures from the knowledge base's PDF/PPTX/DOCX/image sources (also AUTOGENBOOK_FIGURES=0)")
     p.add_argument("--body-headings", action="store_true", default=False,
-                   help="allow sub-headings inside section bodies (default off: the outline is the only structure; "
-                        "env AUTOGENBOOK_BODY_HEADINGS)")
+                   help="let the writer use sub-headings inside section bodies (default off: the outline is the only "
+                        "structure; headings an author typed are always kept; env AUTOGENBOOK_BODY_HEADINGS)")
     p.add_argument("--no-polish", action="store_true", help="skip the LLM copy-edit pass (env AUTOGENBOOK_POLISH=0)")
     p.add_argument("--language", default=None, help="output language code (default: detected from the spec)")
     # Paper.

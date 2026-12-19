@@ -357,11 +357,12 @@ Decided design, all behind a `Retriever` protocol:
   `---` rules) into one canonical form: a run-in bold lead-in ending with a period at the start
   of the paragraph it introduces (`**Resource integration.** Value emerges ...`; `.:!?` already
   present is kept, a period is added otherwise; before a list, equation, table or code block the
-  lead-in stays a paragraph of its own; rules are dropped). It runs both when the draft is
-  cleaned and again at assembly, so the app's outline, the Markdown and the PDF table of
-  contents always show the same hierarchy. `--body-headings` (env `AUTOGENBOOK_BODY_HEADINGS=1`)
-  restores sub-headings, re-leveled so the top-most starts one level below the node heading (in
-  either direction: a body written for a deeper node moves up), keeping their relative depth, capped at `######`.
+  lead-in stays a paragraph of its own; rules are dropped) when the draft is cleaned. At assembly
+  the headings left in a section - the author's own, typed in the Write view - are kept,
+  re-leveled so the top-most starts one level below the node heading (in either direction: a body
+  written for a deeper node moves up), keeping their relative depth, capped at `######`; so the
+  Write view, the Markdown and the PDF show the same headings. `--body-headings` (env
+  `AUTOGENBOOK_BODY_HEADINGS=1`) lets the writer use sub-headings too and keeps them when cleaning.
   Slides keep the older ATX-only rule (`lead_ins=False`): headings become standalone `**label**`
   lines and `slide_body` drops rules.
 - **Typography and citation-marker repair (issue #200).** `clean_body` (and the copilot's

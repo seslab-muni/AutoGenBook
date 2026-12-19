@@ -361,3 +361,14 @@ def test_retrieval_settings_are_forwarded(settings: Settings, work_dir: Path, mo
     options = RunOptions(outline="generate", output_format="markdown")
     _argv, env, _cwd = build_command(work_dir, options, settings)
     assert env[key] == "v"
+
+
+def test_compose_forwards_every_engine_setting() -> None:
+    """Every engine setting the worker forwards is also passed into the Compose `api`/`worker`
+    containers (`x-cli-env`), so a local stack runs with the same settings as Kubernetes
+    (`AUTOGENBOOK_LLM_FALLBACK_MODEL` was missing: local runs had no language fallback)."""
+    import yaml
+
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8"))
+    process = {"PATH", "HOME", "LANG", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE"}
+    assert set(ENV_ALLOWLIST) - process <= set(compose["x-cli-env"])

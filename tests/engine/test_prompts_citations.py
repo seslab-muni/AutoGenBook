@@ -164,6 +164,19 @@ def test_assemble_document_and_audit(tmp_path: Path) -> None:
     assert (out / "audit_report.json").exists()
 
 
+def test_assembly_keeps_author_headings_below_the_section(tmp_path: Path) -> None:
+    """A heading typed in the Write view (stored one level below the section) is exported as a
+    heading at that level, not flattened into a bold lead-in (pre-prod check, #234)."""
+    out = tmp_path / "out"
+    (out / "sections").mkdir(parents=True)
+    g = DocGraph.new({"title": "Book"})
+    g.add_node("1", "book", {"title": "Chapter"})
+    g.add_node("1-1", "1", {"title": "Section"})
+    (out / "sections" / "1-1.md").write_text("Text.\n\n#### Author heading\n\nMore.", encoding="utf-8")
+    md = markdown_for_humans(assemble_document(g, out, index=_index(), language="en"))
+    assert "### Section\n\nText.\n\n#### Author heading\n\nMore." in md
+
+
 def test_web_reference_formatting() -> None:
     from engine.assemble.citations import format_reference
 

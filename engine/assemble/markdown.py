@@ -397,7 +397,6 @@ def assemble_document(
     numbering: Numbering | None = None,
     resolve: "Callable[[str, Numbering, str], str]" = resolve_numeric,
     bibliography: "Callable[[Numbering, str], list[str]] | None" = bibliography_lines,
-    body_headings: bool = False,
     figures: "FigureRenderer | None" = None,
     citeproc: "Callable[..., DocumentCitations] | None" = None,
 ) -> AssembledDocument:
@@ -431,7 +430,10 @@ def assemble_document(
         if path.suffix.lower() == ".tex":
             doc.legacy_tex = True
             tex_keys.add(key)
-        body = normalize_body(read_section(path), node_title, level, allow_headings=body_headings)
+        # Headings in a section's text are kept, re-leveled below the node's own: the writer is told
+        # not to use any (`heading_rule`) and its drafts are flattened when written (`clean_body`),
+        # so what is left are the author's own, typed in the Write view.
+        body = normalize_body(read_section(path), node_title, level, allow_headings=True)
         doc.sections.append((key, body))
         entries.append((key, heading, body))
     if figures is not None:
