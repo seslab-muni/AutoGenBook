@@ -23,21 +23,20 @@ describe('NewProjectDialog', () => {
       const createButton = screen.getByRole('button', { name: /create project/i });
       expect(createButton).toBeDisabled();
 
+      // Title and topic are all a project needs (issue #185).
       await user.type(screen.getByLabelText(/^title$/i), 'Applied Category Theory');
-      await user.type(screen.getByLabelText(/^subtitle$/i), 'A Compositional Approach');
+      expect(createButton).toBeDisabled();
       await user.type(screen.getByLabelText(/^topic$/i), 'Monoidal categories and string diagrams');
-      await user.type(screen.getByLabelText(/^authors$/i), 'Ada Lovelace');
 
       expect(createButton).toBeEnabled();
       await user.click(createButton);
 
+      // A new project opens on the outline composer.
       expect(
-        await screen.findByRole('heading', { name: /Applied Category Theory/i, level: 1 }),
+        await screen.findByRole('textbox', { name: 'Outline' }, { timeout: 8000 }),
       ).toBeInTheDocument();
       expect(dialog).not.toBeInTheDocument();
-    }, // Longer timeout: this mounts /p/book-consensus-quantum-2026's full studio shell, whose
-    // outline pane (issue #19) now renders the fixture's whole 9-node tree — under the full
-    // suite's parallel jsdom load that can occasionally edge past the 5s default.
+    }, // suite's parallel jsdom load that can occasionally edge past the 5s default. // outline pane (issue #19) now renders the fixture's whole 9-node tree — under the full // Longer timeout: this mounts /p/book-consensus-quantum-2026's full studio shell, whose
     10000,
   );
 });
