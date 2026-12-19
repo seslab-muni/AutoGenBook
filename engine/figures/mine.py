@@ -29,7 +29,7 @@ from engine.figures.types import FigureRecord, LocatorKind, locator_key, make_fi
 from engine.retrieval.ids import source_id_from_path
 from engine.util.fs import atomic_write_bytes, atomic_write_json, sha256_file
 
-MINER_VERSION = "figures-v2"  # v2: Office files rendered by LibreOffice, text-card regions
+MINER_VERSION = "figures-v3"  # v2: Office files rendered by LibreOffice, text-card regions; v3: crops clear of captions
 MANIFEST = "figures.json"
 PDF_EXTS = {".pdf"}
 OFFICE_EXTS = {".pptx", ".docx"}

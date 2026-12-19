@@ -134,7 +134,7 @@ def _mine_page(pdf: Any, index: int, options: PdfMineOptions, furniture: frozens
         boxes = [r.box for r, _c, _cb in regions]
         for i in reading_order(boxes, width):
             region, caption, caption_box = regions[i]
-            frame = region.box.expand(4.0).clamp(width, height)
+            frame = _clear_of_caption(region.box.expand(4.0).clamp(width, height), caption_box)
             with PDFIUM_LOCK:
                 if rotation:
                     page.set_rotation(0)  # render in the coordinates the boxes are in; turned back below
@@ -349,6 +349,19 @@ def _figure_regions(
             continue  # a vector table: kept as a table by text extraction
         out.append((region, caption, caption_box))
     return out
+
+
+def _clear_of_caption(frame: Box, caption_box: Box | None) -> Box:
+    """`frame` without the caption's lines: a caption set close under (or over)
+    its drawing, or overlapping the drawing's last labels, would otherwise be
+    rendered half into the picture and printed again as its caption."""
+    if caption_box is None or not frame.intersects(caption_box):
+        return frame
+    if caption_box.top > frame.top + frame.height / 2:  # below the drawing
+        trimmed = Box(frame.x0, frame.top, frame.x1, min(frame.bottom, caption_box.top - 1.0))
+    else:
+        trimmed = Box(frame.x0, max(frame.top, caption_box.bottom + 1.0), frame.x1, frame.bottom)
+    return trimmed if trimmed.height >= 0.5 * frame.height else frame
 
 
 def _assign_captions(regions: list[Region], paragraphs: dict[int, tuple[Caption, Box]], side: str) -> dict[int, int | None]:
