@@ -406,3 +406,16 @@ def test_libreoffice_runs_under_an_inherited_soft_memory_limit(tmp_path: Path) -
     proc = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=240)
     assert proc.returncode == 0, proc.stderr[-500:]
     assert (tmp_path / "out" / "chart.pdf").is_file()
+
+
+def test_the_rendered_frame_leaves_the_caption_out() -> None:
+    """A caption set close under its drawing (or over it) is not rendered into the picture (issue #187)."""
+    from engine.figures.layout import Box
+    from engine.figures.pdf import _clear_of_caption
+
+    frame = Box(50, 100, 450, 300)
+    assert _clear_of_caption(frame, Box(60, 296, 440, 320)) == Box(50, 100, 450, 295)  # below, overlapping
+    assert _clear_of_caption(frame, Box(60, 90, 440, 104)) == Box(50, 105, 450, 300)  # above
+    assert _clear_of_caption(frame, Box(60, 310, 440, 330)) == frame  # clear already
+    assert _clear_of_caption(frame, None) == frame
+    assert _clear_of_caption(frame, Box(60, 150, 440, 330)) == frame  # would cut most of the drawing: left alone

@@ -44,7 +44,7 @@ from engine.figures.describe import FigureDescriber
 from engine.figures.kb import collect_figures
 from engine.figures.markers import check_figures, placed_ids
 from engine.figures.mine import MineOptions
-from engine.figures.select import FigureSelector, describe_offers, figures_for_pages
+from engine.figures.select import FigureSelector, Offer, describe_offers, figures_for_pages
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
 from engine.assemble.styles import get_style
@@ -1150,7 +1150,18 @@ class BookRun:
         return f"{len(keys)} distinct cited key(s), all present in the knowledge base" if keys else "the draft cites nothing"
 
     def reviewer_values(self, key: str, body: str, context: str) -> dict[str, Any]:
-        return {**self._common(key), "retrieved_context": context, "citation_check": self._citation_check(body), "section_body": body}
+        return {
+            **self._common(key), "retrieved_context": context, "citation_check": self._citation_check(body),
+            "figures": self._placed_figures(body), "section_body": body,
+        }
+
+    def _placed_figures(self, body: str) -> str:
+        """The listing of the figures `body` places, as the writer was offered
+        them: the reviewer and reviser judge captions against what a figure shows."""
+        if self.selector is None:
+            return "(none)"
+        figures = [self.selector.run.get(i) for i in placed_ids(body)]
+        return describe_offers([Offer(f, 0.0) for f in figures if f is not None])
 
     def writer_values(self, key: str, context: str) -> dict[str, Any]:
         assert self.graph is not None
@@ -1207,7 +1218,9 @@ class BookRun:
             placed_elsewhere = self.selector.placed_elsewhere(key)
         else:  # figures were not collected in this run (e.g. a resume with only extra passes)
             placed_elsewhere = {f for other, ids in self._placed_by_leaf().items() if other != key for f in ids}
-        result = check_figures(body, allowed, placed_elsewhere=placed_elsewhere)
+        # Two sections may both have been offered a figure (see `FigureSelector`): the first
+        # saved text places it, a later one keeps only its references to it.
+        result = check_figures(body, allowed - placed_elsewhere, placed_elsewhere=placed_elsewhere)
         if result.removed:
             self.sink.emit("generate", f"Section {key}: dropped figure marker(s) not offered to it: {', '.join(result.removed[:5])}", level="debug", node_key=key)
         return result.body
@@ -1242,6 +1255,9 @@ class BookRun:
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
         self.work.save(key, "draft", self._fp(key), text.to_work())
+        if self.selector is not None:
+            # Later stages only keep what the draft placed: the rest is free for other sections now.
+            self.selector.release(key, keep=set(placed_ids(body)))
 
     # Every stage after the draft only reworks existing text: it runs through
     # `task_late_stage`/`_run_pass` (`engine/pipeline/passes.py`), so a failed
@@ -1260,6 +1276,9 @@ class BookRun:
             await self._finish_leaf(key, text)
         else:
             self.work.save(key, stage, self._fp(key), text.to_work())
+            if self.selector is not None:
+                # A pass may have dropped a figure: it is free for other sections again.
+                self.selector.release(key, keep=set(placed_ids(text.body)))
 
     async def _run_pass(self, key: str, name: str, text: LeafText, apply: Any) -> BaseException | None:
         """The one place a late pass runs (see `passes.run_pass`); a failure
@@ -1295,6 +1314,7 @@ class BookRun:
                 "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
                 "retrieved_context": text.context,
                 "review_json": dumps(review.for_reviser()),
+                "figures": self._placed_figures(text.body),
                 "section_body": text.body,
             }
             revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
@@ -1349,8 +1369,7 @@ class BookRun:
         self.graph.save(self.paths.graph)
         figures = placed_ids(body)
         if self.selector is not None:
-            self.selector.mark_placed(figures, key)
-            self.selector.release(key)
+            self.selector.release(key, keep=set(figures))
         meta: dict[str, Any] = {
             "summary": text.summary, "key_terms": text.key_terms[:20], "citations": cited_keys(body, self.index)[:20], "figures": figures,
         }
@@ -1581,6 +1600,7 @@ class BookRun:
             "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
             "retrieved_context": "(the section's citations stay valid; do not add new ones)",
             "review_json": dumps(review.for_reviser()),
+            "figures": self._placed_figures(text.body),
             "section_body": text.body,
         }
         revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)

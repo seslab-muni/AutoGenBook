@@ -94,7 +94,7 @@ def test_only_agents_that_write_document_text_close_with_the_output_language() -
     assert WRITER.messages(_VALUES)[-1]["content"].rstrip().splitlines()[-1].startswith("Output language: Czech.")
     review = REVIEWER.messages({"language_name": "Czech", "book_title": "", "target_readers": "", "glossary": "", "neighbours": "",
                                 "node_key": "1", "section_title": "", "section_summary": "", "target_words": 300,
-                                "retrieved_context": "", "citation_check": "", "section_body": ""})
+                                "retrieved_context": "", "citation_check": "", "figures": "(none)", "section_body": ""})
     assert "Output language:" not in review[-1]["content"]  # its findings are English by design
 
 
@@ -240,3 +240,20 @@ def test_a_late_pass_in_the_wrong_language_keeps_the_czech_text(tmp_path) -> Non
     # Every revise (and consistency patch) came back English twice and was dropped as a failed pass.
     assert language["mismatches"] == language["failed"] > 0 and language["fixed_by_retry"] == 0
     assert any("revise" in passes for passes in meta["stats"]["passes_skipped"].values())
+
+
+def test_english_figure_captions_in_a_czech_section_are_a_mismatch() -> None:
+    """Issue #187: captions are the model's prose too; the image syntax hides them from the prose."""
+    from engine.spec.language import language_mismatch
+
+    body = (
+        "Rámec pracovního systému popisuje, jak lidé a stroje vykonávají práci a jak se jednotlivé prvky "
+        "vzájemně ovlivňují v rámci organizace, a proto je užitečný pro analýzu.\n\n"
+        "![The framework shows how the participants, the information and the technologies of a system work together](fig:fig_a_page_2_1)"
+    )
+    assert language_mismatch(body, "cs") == "en"
+    czech = body.replace(
+        "The framework shows how the participants, the information and the technologies of a system work together",
+        "Rámec ukazuje, jak spolu pracují účastníci, informace a technologie systému",
+    )
+    assert language_mismatch(czech, "cs") is None

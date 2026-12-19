@@ -42,6 +42,14 @@ def test_references_to_figures_placed_elsewhere_survive() -> None:
     assert result.body == "Compare [fig:other] with this." and not result.removed
 
 
+def test_a_placement_saved_by_another_section_wins() -> None:
+    """Two concurrent drafts were both offered FIG; the first saved one placed it.
+    The later text loses its placement but keeps its references (issue #187)."""
+    body = f"As [fig:{FIG}] shows.\n\n![c](fig:{FIG})"
+    result = check_figures(body, {FIG} - {FIG}, placed_elsewhere={FIG})
+    assert result.removed == [FIG] and placed_ids(result.body) == [] and f"[fig:{FIG}]" in result.body
+
+
 def test_markers_do_not_look_like_citations() -> None:
     from engine.assemble.citations import CitationIndex, find_citations
 
@@ -120,6 +128,9 @@ def test_book_run_places_numbers_and_credits_figures(figure_run) -> None:
     assert len(all_placed) == len(set(all_placed))  # never one figure twice in a book
     writer_prompts = [c.user for c in fake.chat_calls("SectionDraft")]
     assert any("Figures you may place" in p and "[fig:fig_" in p for p in writer_prompts)
+    # The reviewer judges a placed figure against its listing, not against the excerpts.
+    reviews = [c.user for c in fake.chat_calls("SectionReview")]
+    assert any("Figures the draft places" in p and "[fig:fig_" in p for p in reviews)
     [md_path] = [p for p in out.glob("*.md") if p.name != "README.md"]
     md = md_path.read_text(encoding="utf-8")
     assert "](fig:" not in md and "[fig:" not in md  # every marker rendered
@@ -242,10 +253,40 @@ def test_release_keeps_what_the_saved_text_places(tmp_path: Path) -> None:
     from engine.figures.select import FigureSelector
 
     selector = FigureSelector(_run_figures(tmp_path))
-    selector.reserved[FIG] = "1"
+    selector.reserved[FIG] = ("1", 0.5)
     selector.release("1", keep={FIG})
     assert selector.placed == {FIG: "1"} and not selector.reserved
     assert selector.placed_elsewhere("2") == {FIG}
+
+
+async def test_a_figure_goes_to_the_section_it_matches_best(tmp_path: Path) -> None:
+    """Sections are drafted concurrently: a figure offered to one is offered to
+    another that matches it better, never to one that matches it worse; once a
+    draft is saved, what it did not place is free again (issue #187)."""
+    from engine.figures.select import FigureSelector
+    from engine.retrieval.types import Chunk, RetrievalItem
+
+    chunks = [
+        Chunk(source_path="/kb/x.pdf", rel_path="x.pdf", source_id="x_pdf_00000000", loc=f"page {page}", rid=f"r{page}",
+              cite_key=f"kb_x_pdf_00000000_page_{page}_1", text="t", heading_path=[], page=page, slide=None, section=0, position=page, doc=0)
+        for page in (1, 2, 3)
+    ]
+
+    def hit(page: int) -> RetrievalItem:
+        return RetrievalItem(rid=f"r{page}", kind="kb", source="x.pdf", loc="", score=1.0, cite_key="", text="", chunk_id=page - 1)
+
+    selector = FigureSelector(_run_figures(tmp_path), chunks)
+    # Section 1 retrieved the page next to the figure (0.5), section 2 its own page (1.0), section 3 the next page again.
+    assert [o.figure.id for o in await selector.offer("1", [hit(3)], [], accept=None, limit=1)] == [FIG]
+    assert [o.figure.id for o in await selector.offer("2", [hit(2)], [], accept=None, limit=1)] == [FIG]
+    assert await selector.offer("3", [hit(1)], [], accept=None, limit=1) == []
+    selector.release("2", keep=set())  # section 2's draft did not use it
+    selector.release("1", keep=set())
+    assert [o.figure.id for o in await selector.offer("3", [hit(1)], [], accept=None, limit=1)] == [FIG]
+    selector.release("3", keep={FIG})
+    assert await selector.offer("2", [hit(2)], [], accept=None, limit=1) == []
+    selector.release("3", keep=set())  # a later pass dropped it: free again
+    assert [o.figure.id for o in await selector.offer("2", [hit(2)], [], accept=None, limit=1)] == [FIG]
 
 
 def test_rendered_references_leave_code_alone(tmp_path: Path) -> None:

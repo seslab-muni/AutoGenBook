@@ -196,12 +196,28 @@ def prose_language(text: str) -> str | None:
     return best
 
 
+# A figure placement `![caption](fig:<id>)` (engine/figures/markers.py): its caption is
+# the model's own prose, though the image syntax keeps it out of `_prose`.
+_FIGURE_CAPTION_RE = re.compile(r"!\[([^\]\n]*)\]\(fig:[^)\n]*\)")
+
+
 def language_mismatch(text: str, expected: str) -> str | None:
     """The language `text` is confidently written in when that is not
     `expected`, else None (it matches, or the text is too short or mixed to
     tell). Czech vs Slovak counts as a mismatch only when the letters of the
     other language are present and the expected language's are not. For a
-    language without a stopword profile only English counts as a mismatch."""
+    language without a stopword profile only English counts as a mismatch.
+    Figure captions are judged together on their own as well: a caption is
+    too short to tip a section's prose, so an English one would pass unseen."""
+    detected = _mismatch(text, expected)
+    if detected is None:
+        captions = [c.strip() for c in _FIGURE_CAPTION_RE.findall(text or "") if c.strip()]
+        if captions:
+            detected = _mismatch(". ".join(captions), expected)
+    return detected
+
+
+def _mismatch(text: str, expected: str) -> str | None:
     detected = prose_language(text)
     if detected is None or detected == expected:
         return None
