@@ -12,6 +12,7 @@ import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } fr
 import { notFound, problemResponse } from './problem';
 import type {
   OutlineDraftNode,
+  BibliographyConfirm,
   BibliographyLookup,
   Comment,
   CommentCreate,
@@ -877,12 +878,27 @@ const sourceHandlers = [
 
   http.post(
     '*/api/v1/projects/:projectId/sources/:sourceId/bibliography/confirm',
-    ({ params, request }) => {
+    async ({ params, request }) => {
       const source = db.sources.get(params.sourceId as string);
       const path = new URL(request.url).pathname;
       if (!source || source.projectId !== params.projectId) return notFound('Source', path);
       if (source.bibStatus !== 'suggested')
-        return problemResponse(409, 'Only a suggested record can be confirmed', path);
+        return problemResponse(
+          409,
+          'Only a suggested record can be confirmed',
+          path,
+          undefined,
+          'bib_not_suggested',
+        );
+      const { bibResolvedAt } = (await request.json()) as BibliographyConfirm;
+      if (bibResolvedAt !== source.bibResolvedAt)
+        return problemResponse(
+          409,
+          'The suggested record changed since it was shown',
+          path,
+          undefined,
+          'bib_changed',
+        );
       const updated = { ...source, bibStatus: 'manual' as const };
       db.sources.set(source.id, updated);
       return HttpResponse.json(stripProjectId(updated));

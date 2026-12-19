@@ -67,6 +67,7 @@ export type CslItem = components['schemas']['CslItem'];
 export type CslName = components['schemas']['CslName'];
 export type CslDate = components['schemas']['CslDate'];
 export type CslType = CslItem['type'];
+export type BibliographyConfirm = components['schemas']['BibliographyConfirm'];
 export type BibliographyLookup = components['schemas']['BibliographyLookup'];
 export type BibliographyLookupResult = components['schemas']['BibliographyLookupResult'];
 

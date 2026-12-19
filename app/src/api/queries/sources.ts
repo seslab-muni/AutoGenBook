@@ -122,23 +122,30 @@ function useSourceChanged(projectId: string) {
   };
 }
 
-/** Accepts a `suggested` record as it is (`bibStatus` becomes `manual`). */
+/** Accepts a `suggested` record as it is (`bibStatus` becomes `manual`). `bibResolvedAt` is the
+ * suggestion's as the user saw it: the API answers 409 (`bib_changed`) when a lookup has replaced
+ * it since, which the caller shows inline; the list is refetched so the new suggestion shows. */
 export function useConfirmSourceRecordMutation(projectId: string, sourceId: string) {
+  const queryClient = useQueryClient();
   const onChanged = useSourceChanged(projectId);
   return useMutation({
-    mutationFn: () =>
+    mutationFn: (bibResolvedAt: string) =>
       unwrap(
-        apiClient.POST(
-          '/api/v1/projects/{project_id}/sources/{source_id}/bibliography/confirm',
-          sourcePath(projectId, sourceId),
-        ),
+        apiClient.POST('/api/v1/projects/{project_id}/sources/{source_id}/bibliography/confirm', {
+          ...sourcePath(projectId, sourceId),
+          body: { bibResolvedAt },
+        }),
       ),
     onSuccess: onChanged,
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
+    },
+    meta: { handlesErrors: true },
   });
 }
 
 /** A record for one DOI, ISBN, arXiv id or BibTeX entry; nothing is stored. Its errors (422 bad
- * identifier, 404 unknown, 503 lookups off) are shown inline by the caller. */
+ * identifier, 404 unknown, 429 too many lookups, 503 lookups off) are shown inline by the caller. */
 export function useLookupSourceRecordMutation(projectId: string, sourceId: string) {
   return useMutation({
     mutationFn: (body: BibliographyLookup) =>

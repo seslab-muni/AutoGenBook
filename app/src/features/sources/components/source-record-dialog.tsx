@@ -61,9 +61,19 @@ function lookupError(error: unknown, kind: IdentifierKind): string {
   if (error instanceof ApiError) {
     if (error.status === 404) return `No record found for this ${name}`;
     if (error.status === 422) return error.problem?.detail ?? `Not a valid ${name}`;
+    if (error.status === 429) return 'Too many lookups; try again in a minute';
     if (error.status === 503) return 'Lookups are unavailable right now';
   }
   return 'Lookup failed';
+}
+
+function confirmError(error: unknown): string {
+  if (error instanceof ApiError && error.problem?.code === 'bib_changed') {
+    return 'The suggestion changed meanwhile; check it again';
+  }
+  return error instanceof ApiError
+    ? (error.problem?.title ?? 'Could not confirm')
+    : 'Could not confirm';
 }
 
 function IconAction({
@@ -296,7 +306,8 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
   }
 
   const state = recordState(source);
-  const canConfirm = state === 'suggested' && !dirty;
+  const confirmedAt = source.bibResolvedAt;
+  const canConfirm = state === 'suggested' && !dirty && confirmedAt != null;
   const busy = update.isPending || confirm.isPending;
   const typeOptions = COMMON_TYPES.some((option) => option.type === draft.type)
     ? COMMON_TYPES
@@ -320,7 +331,7 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (canConfirm) {
-      confirm.mutate(undefined, { onSuccess: onClose });
+      confirm.mutate(confirmedAt, { onSuccess: onClose });
       return;
     }
     const found = validateDraft(draft);
@@ -449,6 +460,12 @@ export function SourceRecordDialog({ projectId, source, onClose }: SourceRecordD
             </div>
           ) : null}
         </form>
+
+        {confirm.isError ? (
+          <p role="alert" className="text-xs text-destructive-text">
+            {confirmError(confirm.error)}
+          </p>
+        ) : null}
 
         <DialogFooter className="items-center sm:justify-between">
           {state !== 'manual' ? (

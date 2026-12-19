@@ -1,4 +1,5 @@
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -201,6 +202,73 @@ describe('SourcesDialog', () => {
         within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('img', { name: 'Record confirmed' }),
       ).toBeInTheDocument(),
     );
+  });
+
+  it('says inline when the suggestion changed before it was confirmed, and shows the new one', async () => {
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Castro_Liskov_PBFT_TOCS.pdf');
+    await user.click(
+      within(rowOf('Castro_Liskov_PBFT_TOCS.pdf')).getByRole('button', {
+        name: /Record to confirm/,
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Castro_Liskov/ });
+
+    // A lookup replaces the suggestion while the dialog is open.
+    const id = 'file-castro-liskov-pbft-source';
+    const source = db.sources.get(id)!;
+    db.sources.set(id, {
+      ...source,
+      bibResolvedAt: '2026-12-19T10:00:00Z',
+      bibRecord: { ...source.bibRecord!, title: 'Practical Byzantine Fault Tolerance' },
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The suggestion changed meanwhile',
+    );
+    expect(db.sources.get(id)?.bibStatus).toBe('suggested');
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Title')).toHaveValue(
+        'Practical Byzantine Fault Tolerance',
+      ),
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(db.sources.get(id)?.bibStatus).toBe('manual'));
+  });
+
+  it('says inline when lookups are rate-limited', async () => {
+    server.use(
+      http.post('*/api/v1/projects/:projectId/sources/:sourceId/bibliography/lookup', () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Too Many Requests',
+            status: 429,
+            code: 'too_many_lookups',
+          },
+          { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    openDialog();
+
+    await screen.findByText('Quantum_Syndrome_Defects_RawLog.txt');
+    await user.click(
+      within(rowOf('Quantum_Syndrome_Defects_RawLog.txt')).getByRole('button', {
+        name: 'No record',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'DOI, ISBN, arXiv ID or BibTeX' }),
+      '10.1145/357172.357176{Enter}',
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Too many lookups');
   });
 
   it('saves an edited suggestion instead of confirming it, and requires a title', async () => {
