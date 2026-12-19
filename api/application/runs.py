@@ -338,10 +338,11 @@ class RunService:
         limit: int,
         offset: int,
         statuses: list[RunStatus] | None = None,
+        kinds: list[RunKind] | None = None,
     ) -> tuple[list[Run], int]:
         if await self._projects.get(project_id) is None:
             raise NotFound(f"project {project_id} does not exist")
-        runs, total = await self._runs.list(project_id, limit, offset, statuses=statuses)
+        runs, total = await self._runs.list(project_id, limit, offset, statuses=statuses, kinds=kinds)
         return [await self._fill_llm_model(run) for run in runs], total
 
     async def queue_position(self, run: Run) -> int | None:

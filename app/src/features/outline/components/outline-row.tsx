@@ -36,7 +36,7 @@ import {
   contentLockDisabledReason,
   contentLockToggleLabel,
 } from '@/features/outline/content-lock';
-import type { OutlineTree } from '@/features/outline/model';
+import { rolledUpStatus, type OutlineTree } from '@/features/outline/model';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
 import { cn } from '@/lib/utils';
 
@@ -500,7 +500,7 @@ function OutlineRowComponent({
                     />
                   ) : null}
                   <StatusBadge
-                    status={node.status}
+                    status={rolledUpStatus(node, flat)}
                     className="ml-0.5 shrink-0 transition-opacity group-hover:opacity-0"
                   />
                 </>

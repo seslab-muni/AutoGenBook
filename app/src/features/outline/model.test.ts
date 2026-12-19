@@ -14,6 +14,7 @@ import {
   isLeaf,
   nextOrderIndex,
   nodeMatches,
+  rolledUpStatus,
 } from './model';
 
 function node(overrides: Partial<OutlineNode> & Pick<OutlineNode, 'id'>): OutlineNode {
@@ -171,5 +172,26 @@ describe('filterTree', () => {
   it('returns an empty array when nothing matches', () => {
     const tree = buildTree(FLAT);
     expect(filterTree(tree, 'no such section')).toEqual([]);
+  });
+});
+
+describe('rolledUpStatus (issue #239)', () => {
+  const chapter = node({ id: 'c' });
+  const leaf = (id: string, status: OutlineNode['status']) => node({ id, parentId: 'c', status });
+
+  it('gives a chapter the status its sections share, else drafting', () => {
+    const compiled = [chapter, leaf('a', 'compiled'), leaf('b', 'compiled')];
+    expect(rolledUpStatus(chapter, compiled)).toBe('compiled');
+    const mixed = [chapter, leaf('a', 'compiled'), leaf('b', 'not_started')];
+    expect(rolledUpStatus(chapter, mixed)).toBe('drafting');
+    const finished = [chapter, leaf('a', 'compiled'), leaf('b', 'review_ready')];
+    expect(rolledUpStatus(chapter, finished)).toBe('review_ready');
+    const fresh = [chapter, leaf('a', 'not_started')];
+    expect(rolledUpStatus(chapter, fresh)).toBe('not_started');
+  });
+
+  it('keeps a leaf its own status', () => {
+    const own = leaf('a', 'review_ready');
+    expect(rolledUpStatus(own, [chapter, own])).toBe('review_ready');
   });
 });

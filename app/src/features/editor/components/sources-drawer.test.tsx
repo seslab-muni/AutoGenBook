@@ -142,7 +142,7 @@ describe('SourcesDrawer', () => {
 
   it('says so when the project has no sources', () => {
     renderDrawer({ sources: [] });
-    expect(screen.getByText(/No sources are attached/)).toBeInTheDocument();
+    expect(screen.getByText('No sources')).toBeInTheDocument();
   });
 
   it('switches to the Citations list', async () => {

@@ -21,15 +21,18 @@ export interface CitationRendering {
   clusters: Readonly<Record<string, RenderedCitation>>;
   /** By `BibliographyEntry.kbSourceId` (the CSL item id). */
   entries: ReadonlyMap<string, BibliographyEntry>;
+  /** The book's language, as the API rendered in it (locator terms follow it). */
+  language: string | null;
 }
 
-export const NO_RENDERING: CitationRendering = { clusters: {}, entries: new Map() };
+export const NO_RENDERING: CitationRendering = { clusters: {}, entries: new Map(), language: null };
 
 export function toRendering(payload: ProjectCitations | undefined): CitationRendering {
   if (!payload) return NO_RENDERING;
   return {
     clusters: payload.clusters,
     entries: new Map(payload.bibliography.map((entry) => [entry.kbSourceId, entry])),
+    language: payload.language,
   };
 }
 
@@ -79,7 +82,7 @@ export function describeCluster(
   const rendered = rendering.clusters[signature]?.text;
   if (rendered) return { label: rendered, resolved: true };
   const fallback = signatureKeys(signature).map((key) =>
-    describeCitation(key, citationsById.get(key), sourceNames),
+    describeCitation(key, citationsById.get(key), sourceNames, rendering.language),
   );
   return {
     label: fallback.map((display) => display.label).join('; '),
@@ -117,7 +120,7 @@ export function clusterReferences(
     }
     reference.passages.push({
       key,
-      locator: keyLocator(key, citation),
+      locator: keyLocator(key, citation, rendering.language),
       snippet: citation?.sectionSnippet || null,
     });
   }

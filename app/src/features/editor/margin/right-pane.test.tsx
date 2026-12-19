@@ -27,9 +27,9 @@ describe('right column', () => {
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('shows a hint instead of a slot while no section is selected', () => {
+  it('shows an empty state instead of a slot while no section is selected', () => {
     renderWithProviders(<RightColumn node={null} onMarginHost={vi.fn()} />);
-    expect(screen.getByText('Select a section to see its comments.')).toBeInTheDocument();
+    expect(screen.getByText('No section selected')).toBeInTheDocument();
   });
 
   it('hides the pane from its own button', async () => {

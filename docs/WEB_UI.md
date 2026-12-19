@@ -64,8 +64,8 @@ password-type input to set or replace the key, Save and Remove. When
 `GET /auth/me` reports `llmKeyConfigurable: false` the dialog explains why and
 disables the input. The start-run dialog reads the same `auth.me()` data: under
 policy `required` with no key it shows an alert (with a shortcut to the account
-dialog) and disables the Start buttons; under `optional` it shows a soft hint
-that the shared key will be used. The key is only ever held in the input until
+dialog) and disables the Start buttons; under `optional` it says nothing (the
+shared key is used). The key is only ever held in the input until
 submitted - the API never returns it.
 
 **Outline composer and drafts (issue #185).** A project needs only a title and a topic (the New
@@ -93,7 +93,11 @@ context menu) asks for that one node's sections. The proposal streams into the s
 import uses (`hooks/use-outline-proposal.ts` reads `GET .../outline/proposals/{runId}` every 1.5 s):
 chapters first, filling in with sections; the button becomes Stop while it runs, Discard cancels
 it, and Apply works as for an import. Proposals are `plan` runs, which `useProjectRuns` leaves out:
-they neither lock the outline nor show as the project's run.
+they neither lock the outline nor show as the project's run. A reload (or another tab) restores the
+project's latest proposal from the server (`restoreProposal`): a running one is followed again, a
+finished one opens for review unless this browser applied, discarded or replaced it (the last
+settled proposal per project is kept in `localStorage`) or the outline already says what it proposes.
+A chapter row's status badge rolls its sections' statuses up (`model.ts:rolledUpStatus`).
 
 **Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
 `outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
@@ -201,7 +205,8 @@ focusing it (the read-only view's chips are buttons; unresolved ones are `aria-d
 focusable) or moving the Write view's selection onto a citation atom (the atom fires
 `citation-select`, `wysiwyg/citation-events.ts`) opens `CitationPopover`: a fixed-position
 `role="tooltip"` the chip is `aria-describedby`, with each cited work's entry in the style and the
-locator and passage (`ragCitations` snippet) of each key; it never takes focus and closes on
+locator (in the book language's terms: `s. 5` in Czech, `p. 5` in English) and passage
+(`ragCitations` snippet) of each key; it never takes focus and closes on
 Escape, scroll, or when the pointer/focus/selection leaves (it follows a chip a new rendering
 replaces). Typing `[@` in the Write view, pressing Ctrl+Alt+K (⌥⌘K) or the editor menu's
 "Insert citation" opens `CitationPicker` (`wysiwyg/citation-picker.tsx`) at the caret: the

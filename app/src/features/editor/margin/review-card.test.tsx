@@ -257,7 +257,6 @@ describe('review summary strip', () => {
         legacyNotes={'[minor] terminology: use Systems Dynamics'}
       />,
     );
-    expect(screen.getByText(/reviewed before issues became cards/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Review notes (previous run)' }));
     expect(screen.getByText('[minor] terminology: use Systems Dynamics')).toBeInTheDocument();
   });

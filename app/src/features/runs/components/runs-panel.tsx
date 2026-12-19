@@ -136,7 +136,7 @@ export function RunsPanel({ projectId }: RunsPanelProps) {
               Run history
               <Badge variant="secondary">{items.length}</Badge>
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="sr-only">
               Every run started for this project, most recent first.
             </DialogDescription>
           </DialogHeader>

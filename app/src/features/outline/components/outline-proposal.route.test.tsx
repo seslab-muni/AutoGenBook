@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/mocks/db';
+import { useOutlineDraftStore } from '@/stores/outline-draft-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
 vi.mock('@/api/sse', async (importOriginal) => {
@@ -37,6 +38,53 @@ describe('outline proposals (issue #185)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
     await waitFor(() => expect(nodes(projectId)).toHaveLength(9), LONG);
     expect([...db.runs.values()].some((run) => run.kind === 'plan')).toBe(true);
+  }, 30000);
+
+  it('a finished proposal survives a reload until it is applied (issue #239)', async () => {
+    const projectId = await createProject();
+    const first = renderRouterApp(`/p/${projectId}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose an outline' }, LONG));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Apply/ })).toBeEnabled(), LONG);
+
+    first.unmount(); // a reload: the tab's drafts are gone, the proposal is on the server
+    useOutlineDraftStore.setState({ drafts: {} });
+    const second = renderRouterApp(`/p/${projectId}`);
+    const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
+    expect(await within(draft).findByText('Methods: part 2', undefined, LONG)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
+    await waitFor(() => expect(nodes(projectId)).toHaveLength(9), LONG);
+
+    second.unmount();
+    useOutlineDraftStore.setState({ drafts: {} });
+    renderRouterApp(`/p/${projectId}`);
+    expect(await screen.findByText('Methods: part 2', undefined, LONG)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Draft outline' })).toBeNull();
+  }, 30000);
+
+  it('a discarded proposal stays gone after a reload; a running one is followed again', async () => {
+    const projectId = await createProject();
+    const first = renderRouterApp(`/p/${projectId}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose an outline' }, LONG));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Apply/ })).toBeEnabled(), LONG);
+    fireEvent.click(screen.getAllByRole('button', { name: /Discard/ })[0]!);
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Draft outline' })).toBeNull());
+
+    first.unmount(); // the outline still differs from the proposal: only the settled mark hides it
+    useOutlineDraftStore.setState({ drafts: {} });
+    const second = renderRouterApp(`/p/${projectId}`);
+    expect(
+      await screen.findByRole('button', { name: 'Propose an outline' }, LONG),
+    ).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByRole('list', { name: 'Draft outline' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Propose an outline' }));
+    await screen.findByRole('button', { name: 'Stop the proposal' }, LONG);
+    second.unmount(); // reload while it runs
+    useOutlineDraftStore.setState({ drafts: {} });
+    renderRouterApp(`/p/${projectId}`);
+    const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
+    expect(await within(draft).findByText('Methods: part 2', undefined, LONG)).toBeInTheDocument();
   }, 30000);
 
   it("a row's Propose sections fills only that branch", async () => {

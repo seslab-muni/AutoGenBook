@@ -102,6 +102,18 @@ describe('describeCitation', () => {
     expect(describeCitation(`kb_${SID}`, undefined, names).label).toBe('report.pdf');
   });
 
+  it('uses the book language’s locator terms (issue #239)', () => {
+    expect(describeCitation(`kb_${SID}_page_5_1`, undefined, names, 'cs').label).toBe(
+      'report.pdf, s. 5',
+    );
+    expect(describeCitation(`kb_${SID}_slide_2_1`, undefined, names, 'de').label).toBe(
+      'report.pdf, Folie 2',
+    );
+    expect(describeCitation(`kb_${SID}_page_5_1`, undefined, names, 'xx').label).toBe(
+      'report.pdf, p. 5',
+    );
+  });
+
   it('shows the recorded passage as the tooltip', () => {
     const citation = { id: `kb_${SID}_page_3_1`, sectionSnippet: 'The passage.' };
     expect(describeCitation(citation.id, citation, names).title).toBe('The passage.');

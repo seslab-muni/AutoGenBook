@@ -35,10 +35,7 @@ export function RightColumn({ node, onMarginHost }: RightColumnProps) {
       {node ? (
         <div ref={onMarginHost} className="min-h-0 flex-1" />
       ) : (
-        <EmptyState
-          title="No section selected"
-          description="Select a section to see its comments."
-        />
+        <EmptyState title="No section selected" />
       )}
     </div>
   );

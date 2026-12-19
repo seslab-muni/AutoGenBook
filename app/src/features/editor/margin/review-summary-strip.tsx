@@ -111,11 +111,7 @@ export function ReviewSummaryStrip({
             <span className="ml-auto text-[11px] text-foreground">Reviewed {reviewed}</span>
           ) : null}
         </div>
-      ) : (
-        <span className="text-xs text-foreground">
-          This section was reviewed before issues became cards.
-        </span>
-      )}
+      ) : null}
       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
         {lists
           .filter((list) => list.count > 0)

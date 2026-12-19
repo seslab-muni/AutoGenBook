@@ -11,7 +11,7 @@ from starlette import status
 
 from api.application.runs import RunService, build_done_event
 from api.core.db import get_sessionmaker
-from api.domain.models import ArtifactKind, RunStatus, User
+from api.domain.models import ArtifactKind, RunKind, RunStatus, User
 from api.infrastructure.db.run_repository import SqlAlchemyRunEventRepository, SqlAlchemyRunRepository
 from api.presentation.deps import current_user, get_run_service
 from api.presentation.schemas.common import Page, PageParams
@@ -72,11 +72,12 @@ async def list_runs(
     # Named `run_status` (not `status`) to avoid shadowing the module-level
     # `starlette.status` import within this function's scope.
     run_status: list[RunStatus] | None = Query(default=None, alias="status"),
+    kind: list[RunKind] | None = Query(default=None),
     params: PageParams = Depends(),
     service: RunService = Depends(get_run_service),
 ) -> Page[Run]:
     runs, total = await service.list(
-        project_id, limit=params.limit, offset=params.offset, statuses=run_status
+        project_id, limit=params.limit, offset=params.offset, statuses=run_status, kinds=kind
     )
     return Page[Run](
         items=[

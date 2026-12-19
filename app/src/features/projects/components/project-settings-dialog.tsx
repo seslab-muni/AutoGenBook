@@ -100,7 +100,7 @@ export function ProjectSettingsDialog({ project }: ProjectSettingsDialogProps) {
         <DialogContent className="custom-scrollbar max-h-[85vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Project settings</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="sr-only">
               Generation bounds, math rigor, and outline depth for this project.
             </DialogDescription>
           </DialogHeader>

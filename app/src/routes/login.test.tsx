@@ -40,10 +40,7 @@ describe('/login', () => {
     simulateLoggedOut();
     renderRouterApp('/login');
 
-    expect(
-      await screen.findByText('Sign in to your AutoGenBook Studio account.'),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 

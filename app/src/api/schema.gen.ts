@@ -4730,6 +4730,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["RunStatus"][] | null;
+                kind?: components["schemas"]["RunKind"][] | null;
                 limit?: number;
                 offset?: number;
             };

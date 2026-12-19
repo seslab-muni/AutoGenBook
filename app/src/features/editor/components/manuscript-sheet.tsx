@@ -1062,11 +1062,7 @@ export function ManuscriptSheet({
                     </div>
 
                     {draft.trim().length === 0 && !writeEditable ? (
-                      <p className="text-center text-sm text-muted-foreground italic">
-                        {nodeIsLeaf
-                          ? 'This section is empty. Switch to Source to write it, or start a run to draft it.'
-                          : 'This is a container node — it only has the outline summary shown in the assembled document. Content is generated per leaf section; select a leaf section below it to write or generate text.'}
-                      </p>
+                      <p className="text-center text-sm text-muted-foreground italic">Empty</p>
                     ) : (
                       <WriteBody
                         editable={writeEditable}
