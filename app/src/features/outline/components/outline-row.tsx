@@ -1,4 +1,4 @@
-import { memo, useRef, type DragEvent, type KeyboardEvent } from 'react';
+import { memo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -69,6 +69,8 @@ interface OutlineRowProps {
   depth: number;
   maxOutlineLevels: number;
   selectedNodeId: string | null;
+  /** The one row in the tab order (roving tabindex). */
+  tabStopId: string | null;
   editingId: string | null;
   /** Rows typed but not yet saved (a new row being named): no row actions yet. */
   pendingId: string | null;
@@ -223,22 +225,26 @@ function TitleInput({ node, actions }: { node: OutlineNode; actions: OutlineRowA
 /** A page budget typed in place; saved on Enter or blur. */
 function PagesInput({
   node,
-  disabled,
+  tabbable,
   actions,
 }: {
   node: OutlineNode;
-  disabled: boolean;
+  tabbable: boolean;
   actions: OutlineRowActions;
 }) {
-  function commit(raw: string) {
-    const pages = Math.round(Number(raw) * 10) / 10;
+  const [draft, setDraft] = useState(formatPages(node.targetPages));
+  const [editing, setEditing] = useState(false);
+  // A refetch may change the budget; it never replaces what is being typed.
+  const shown = editing ? draft : formatPages(node.targetPages);
+  function commit() {
+    setEditing(false);
+    const pages = Math.round(Number(draft) * 10) / 10;
     if (Number.isFinite(pages) && pages > 0 && pages <= 2000 && pages !== node.targetPages) {
       actions.onUpdate(node.id, { targetPages: pages });
     }
   }
   return (
     <input
-      key={node.targetPages}
       type="number"
       inputMode="decimal"
       min={0.1}
@@ -246,19 +252,27 @@ function PagesInput({
       step={0.5}
       aria-label="Pages"
       title="Pages"
-      disabled={disabled}
-      defaultValue={formatPages(node.targetPages)}
+      tabIndex={tabbable ? 0 : -1}
+      value={shown}
       className="w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none"
       onClick={(event) => event.stopPropagation()}
+      onFocus={() => {
+        setDraft(formatPages(node.targetPages));
+        setEditing(true);
+      }}
+      onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === 'Enter') event.currentTarget.blur();
         if (event.key === 'Escape') {
-          event.currentTarget.value = formatPages(node.targetPages);
+          setDraft(formatPages(node.targetPages));
+          setEditing(false);
           event.currentTarget.blur();
         }
       }}
-      onBlur={(event) => commit(event.currentTarget.value)}
+      onBlur={() => {
+        if (editing) commit();
+      }}
     />
   );
 }
@@ -267,10 +281,12 @@ function PagesInput({
 function BriefInput({
   node,
   indent,
+  tabbable,
   actions,
 }: {
   node: OutlineNode;
   indent: number;
+  tabbable: boolean;
   actions: OutlineRowActions;
 }) {
   return (
@@ -283,6 +299,7 @@ function BriefInput({
         key={node.id + node.summary}
         aria-label="Brief"
         title="Brief"
+        tabIndex={tabbable ? 0 : -1}
         defaultValue={node.summary}
         rows={1}
         className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-transparent bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none hover:border-input focus:border-input focus:bg-background focus:text-foreground"
@@ -313,6 +330,7 @@ function OutlineRowComponent({
   depth,
   maxOutlineLevels,
   selectedNodeId,
+  tabStopId,
   editingId,
   pendingId,
   dropTarget,
@@ -331,6 +349,8 @@ function OutlineRowComponent({
   const canAddChild = node.level < maxOutlineLevels;
   const generating = isGenerating?.(node) ?? false;
   const rowRef = useRef<HTMLDivElement>(null);
+  const isTabStop = tabStopId === node.id;
+  const titleId = `outline-title-${node.id}`;
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
   const movable = !structuralEditsDisabled && !highlightQuery && !isPending;
@@ -355,22 +375,28 @@ function OutlineRowComponent({
 
   const indent = depth * 16 + 6;
 
+  // The treeitem holds its own line, its brief and its child group (the ARIA tree pattern); it is
+  // named by its title alone, not by everything nested in it.
   return (
-    <div role="none">
+    <div
+      ref={rowRef}
+      role="treeitem"
+      aria-selected={isSelected}
+      aria-level={depth + 1}
+      aria-labelledby={titleId}
+      {...(hasChildren ? { 'aria-expanded': !collapsed } : {})}
+      tabIndex={isTabStop ? 0 : -1}
+      data-node-id={node.id}
+      className="rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
+    >
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
-            ref={rowRef}
-            role="treeitem"
-            aria-selected={isSelected}
-            aria-level={depth + 1}
-            {...(hasChildren ? { 'aria-expanded': !collapsed } : {})}
-            tabIndex={isSelected ? 0 : -1}
-            data-node-id={node.id}
+            data-row-line=""
             data-drop={drop ?? undefined}
             draggable={movable && !isEditing}
             className={cn(
-              'group relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50',
+              'group relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm',
               isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
               drop === 'inside' && 'ring-2 ring-primary/60',
               drop === 'before' && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
@@ -432,6 +458,7 @@ function OutlineRowComponent({
               <TitleInput node={node} actions={actions} />
             ) : (
               <span
+                id={titleId}
                 title={`${node.sectionNumber} ${node.title}`}
                 className="min-w-0 flex-1 truncate text-sm"
               >
@@ -453,7 +480,9 @@ function OutlineRowComponent({
                     <Lock aria-hidden="true" className="size-2.5" />
                   </span>
                 ) : null}
-                {isEditing ? null : <PagesInput node={node} disabled={false} actions={actions} />}
+                {isEditing ? null : (
+                  <PagesInput node={node} tabbable={isTabStop} actions={actions} />
+                )}
 
                 <div
                   className={cn(
@@ -530,7 +559,12 @@ function OutlineRowComponent({
             )}
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent>
+        <ContextMenuContent
+          onCloseAutoFocus={(event) => {
+            // Rename and Add sub-section open a title field: focus stays there, not on this row.
+            if (editingId !== null) event.preventDefault();
+          }}
+        >
           {canAddChild ? (
             <ContextMenuItem
               disabled={Boolean(addChildDisabledMessage)}
@@ -587,7 +621,7 @@ function OutlineRowComponent({
       </ContextMenu>
 
       {isSelected && !isEditing && !isPending && !highlightQuery ? (
-        <BriefInput node={node} indent={indent + 20} actions={actions} />
+        <BriefInput node={node} indent={indent + 20} tabbable={isTabStop} actions={actions} />
       ) : null}
 
       {hasChildren && !collapsed ? (
@@ -601,6 +635,7 @@ function OutlineRowComponent({
               depth={depth + 1}
               maxOutlineLevels={maxOutlineLevels}
               selectedNodeId={selectedNodeId}
+              tabStopId={tabStopId}
               editingId={editingId}
               pendingId={pendingId}
               dropTarget={dropTarget}

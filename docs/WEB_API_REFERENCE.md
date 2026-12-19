@@ -298,7 +298,7 @@ Outline nodes, mounted under `/api/v1/projects/{projectId}/outline`. The **flat*
 
 Query: `format` (`flat` default | `tree`), `limit` (default 1000, max 5000 — a whole outline is read/edited as one unit, unlike files/projects there's no natural page size), `offset` (default 0). Returns `Page<OutlineNode>` or `Page<OutlineNodeTree>`.
 
-Status codes: `200`; `404` if the project doesn't exist. The response carries `ETag: "<outlineVersion>"`: the outline's structural version, bumped by every insert, delete, move and replace (not by renames or other field edits). Send it back as `If-Match` on `PUT` (issue #185).
+Status codes: `200`; `404` if the project doesn't exist. The response carries `ETag: "<outlineVersion>"`: the outline's structural version, bumped by every insert, delete, move and replace (not by renames or other field edits). `POST`, `PATCH` and `DELETE` on a node return it too (read back after the write), so a client can undo its own last edit with `PUT` + `If-Match` and get `412` if anyone changed the structure since (issue #185).
 
 #### `PUT /api/v1/projects/{projectId}/outline`
 

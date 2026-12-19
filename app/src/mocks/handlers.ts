@@ -892,7 +892,9 @@ const outlineHandlers = [
       const tree = db.outlineTreeForProject(projectId);
       return HttpResponse.json({ ...paginate(tree, url), total: flat.length });
     }
-    return HttpResponse.json(paginate(flat, url));
+    return HttpResponse.json(paginate(flat, url), {
+      headers: { ETag: db.outlineEtag(projectId) },
+    });
   }),
 
   http.put('*/api/v1/projects/:projectId/outline', async ({ params, request }) => {
@@ -900,6 +902,14 @@ const outlineHandlers = [
     const row = db.projects.get(projectId);
     if (!row) return notFound('Project', new URL(request.url).pathname);
     const body = (await request.json()) as OutlineTreeReplace;
+    const ifMatch = request.headers.get('If-Match');
+    if (ifMatch && ifMatch !== db.outlineEtag(projectId)) {
+      return problemResponse(
+        412,
+        'the outline changed since it was loaded',
+        new URL(request.url).pathname,
+      );
+    }
     const result = reconcileOutline(
       body,
       projectId,
@@ -907,7 +917,9 @@ const outlineHandlers = [
       row.equationFrequencyLevel,
     );
     if (result.error) return problemResponse(422, result.error, new URL(request.url).pathname);
-    return HttpResponse.json(paginate(db.outlineFlatForProject(projectId), new URL(request.url)));
+    return HttpResponse.json(paginate(db.outlineFlatForProject(projectId), new URL(request.url)), {
+      headers: { ETag: db.bumpOutline(projectId) },
+    });
   }),
 
   http.post('*/api/v1/projects/:projectId/outline', async ({ params, request }) => {
@@ -956,6 +968,11 @@ const outlineHandlers = [
     const cliKey = parent?.cliKey ? `${parent.cliKey}-${orderIndex + 1}` : `${orderIndex + 1}`;
     const id = body.id ?? db.nextId();
     const now = db.now();
+    // What the parent's budget leaves (a stand-in for `engine.outline.place_new_node`).
+    const left =
+      (parent?.targetPages ?? row.totalPagesBudget) -
+      siblings.reduce((total, sibling) => total + sibling.targetPages, 0);
+    const pages = body.targetPages ?? (left >= 0.1 ? Math.round(left * 10) / 10 : 1);
     const node: OutlineNode & { projectId: string } = {
       projectId,
       id,
@@ -967,8 +984,8 @@ const outlineHandlers = [
       level: depth,
       sectionNumber,
       status: 'not_started',
-      targetPages: body.targetPages ?? 1,
-      wordBudget: Math.round((body.targetPages ?? 1) * 350),
+      targetPages: pages,
+      wordBudget: Math.round(pages * 350),
       actualWords: 0,
       equationDensityLevel: body.equationDensityLevel ?? row.equationFrequencyLevel,
       mathLevel: body.mathLevel ?? 'rigorous',
@@ -986,7 +1003,10 @@ const outlineHandlers = [
     };
     db.outlineNodes.set(id, node);
     renumberOutline(projectId);
-    return HttpResponse.json(stripProjectId(db.outlineNodes.get(id) ?? node), { status: 201 });
+    return HttpResponse.json(stripProjectId(db.outlineNodes.get(id) ?? node), {
+      status: 201,
+      headers: { ETag: db.bumpOutline(projectId) },
+    });
   }),
 
   http.get('*/api/v1/projects/:projectId/outline/:nodeId', async ({ params, request }) => {
@@ -1095,7 +1115,10 @@ const outlineHandlers = [
     }
     if (body.contentMarkdown != null) reanchorComments(node.id, updated.contentMarkdown);
     const saved = db.outlineNodes.get(node.id) ?? updated;
-    return HttpResponse.json(await withContentHash(db.withCommentCounts(stripProjectId(saved))));
+    const moved = body.parentId !== undefined || body.orderIndex != null;
+    return HttpResponse.json(await withContentHash(db.withCommentCounts(stripProjectId(saved))), {
+      headers: { ETag: moved ? db.bumpOutline(node.projectId) : db.outlineEtag(node.projectId) },
+    });
   }),
 
   http.delete('*/api/v1/projects/:projectId/outline/:nodeId', ({ params, request }) => {
@@ -1103,7 +1126,10 @@ const outlineHandlers = [
     if (!node || node.projectId !== params.projectId)
       return notFound('Outline node', new URL(request.url).pathname);
     deleteOutlineSubtree(node.id);
-    return new HttpResponse(null, { status: 204 });
+    return new HttpResponse(null, {
+      status: 204,
+      headers: { ETag: db.bumpOutline(node.projectId) },
+    });
   }),
 
   // Issue #185: a proportional stand-in for `engine.outline.fit` (the top level sums to the budget).

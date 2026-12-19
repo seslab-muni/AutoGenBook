@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
-import { ApiError, apiClient, unwrap } from '@/api/client';
+import { ApiError, apiClient, unwrap, type FetchResult } from '@/api/client';
 import { outline, patchFlat } from '@/api/queries/outline';
 import { projectKeys } from '@/api/queries/keys';
 import type { OutlineNode, OutlineNodeUpdate, OutlineTreeReplace, Page } from '@/api/types';
@@ -14,6 +14,8 @@ import {
   structureSnapshot,
   type Placement,
 } from '@/features/outline/commands';
+import { setOutlineBusy } from '@/features/outline/outline-activity';
+import { STRUCTURE_LOCKED_MESSAGE } from '@/features/outline/components/outline-row';
 import { useOutlineHistory, type OutlineHistoryEntry } from '@/stores/outline-history-store';
 
 const WORDS_PER_PAGE = 350;
@@ -21,14 +23,31 @@ const WORDS_PER_PAGE = 350;
 /**
  * One serial queue per project: the tree editor's writes reach the server in the order they were
  * made (an insert, then an indent of the new row, ...), each applied to the cache optimistically
- * first. The outline is refetched once the queue drains, never between two queued writes (a
- * refetch from the middle of a burst would briefly undo the later optimistic edits).
+ * first. The outline is refetched once the queue drains, never between two queued writes (the
+ * background poll is off while the queue is busy, `outline-activity.ts`).
  */
 const queues = new Map<string, { tail: Promise<void>; pending: number }>();
+
+/**
+ * The outline version (`ETag`) each project's last write of this tab produced: the `If-Match` of an
+ * undo or redo, so one never overwrites a structure someone else changed since (412 instead).
+ */
+const versions = new Map<string, string>();
 
 function problemText(error: unknown, fallback: string): string {
   const problem = error instanceof ApiError ? error.problem : undefined;
   return problem?.detail ?? problem?.title ?? fallback;
+}
+
+/** `unwrap`, remembering the outline version the response carries. */
+async function tracked<T>(projectId: string, request: Promise<FetchResult<T>>): Promise<T> {
+  return unwrap(
+    request.then((result) => {
+      const etag = result.response.headers.get('ETag');
+      if (result.error === undefined && etag) versions.set(projectId, etag);
+      return result;
+    }),
+  );
 }
 
 function enqueue(
@@ -36,24 +55,26 @@ function enqueue(
   projectId: string,
   task: () => Promise<unknown>,
   failure: string,
-  onFailure: () => void,
+  onFailure: (error: unknown) => void,
 ): Promise<void> {
   const queue = queues.get(projectId) ?? { tail: Promise.resolve(), pending: 0 };
   queues.set(projectId, queue);
   queue.pending += 1;
+  setOutlineBusy(projectId, 'queue', true);
   void queryClient.cancelQueries({ queryKey: projectKeys.outlineList(projectId, 'flat') });
   queue.tail = queue.tail
     .then(task)
     .then(
       () => undefined,
       (error: unknown) => {
-        onFailure();
+        onFailure(error);
         toast.error(problemText(error, failure));
       },
     )
     .finally(() => {
       queue.pending -= 1;
       if (queue.pending === 0) {
+        setOutlineBusy(projectId, 'queue', false);
         void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
         void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
       }
@@ -81,7 +102,11 @@ export interface OutlineEditor {
  * previous values; structural edits record the structure before and after them, so undo and redo
  * are one `PUT /outline` that keeps every node's content (and revives a deleted one).
  */
-export function useOutlineEditor(projectId: string, equationDensityLevel: number): OutlineEditor {
+export function useOutlineEditor(
+  projectId: string,
+  equationDensityLevel: number,
+  structuralEditsDisabled: boolean,
+): OutlineEditor {
   const queryClient = useQueryClient();
   const record = useOutlineHistory((state) => state.record);
   const clear = useOutlineHistory((state) => state.clear);
@@ -125,7 +150,8 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
       );
       void run(
         () =>
-          unwrap(
+          tracked(
+            projectId,
             apiClient.PATCH('/api/v1/projects/{project_id}/outline/{node_id}', {
               params: { path: { project_id: projectId, node_id: nodeId } },
               body,
@@ -137,14 +163,37 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
     [queryClient, projectId, run],
   );
 
+  /** Undo/redo of a structural edit: conditional on the version this tab's last write left. */
   const putStructure = useCallback(
     (body: OutlineTreeReplace) =>
-      run(
-        () =>
-          unwrap(apiClient.PUT('/api/v1/projects/{project_id}/outline', { params: path, body })),
-        'Could not restore the outline',
-      ),
-    [run, path],
+      run(() => {
+        const version = versions.get(projectId);
+        return tracked(
+          projectId,
+          apiClient.PUT('/api/v1/projects/{project_id}/outline', {
+            params: path,
+            body,
+            ...(version ? { headers: { 'If-Match': version } } : {}),
+          }),
+        ).catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 412) {
+            throw new ApiError({
+              status: 412,
+              problem: {
+                type: 'about:blank',
+                title: 'Changed elsewhere',
+                status: 412,
+                instance: '',
+                detail:
+                  'The outline changed elsewhere since this edit, so it cannot be undone here.',
+              },
+              url: '',
+            });
+          }
+          throw error;
+        });
+      }, 'Could not restore the outline'),
+    [run, path, projectId],
   );
 
   const structural = useCallback(
@@ -152,11 +201,17 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
       apply: (items: OutlineNode[]) => OutlineNode[],
       request: () => Promise<unknown>,
       failure: string,
-    ) => {
+    ): OutlineHistoryEntry => {
       const before = structureSnapshot(current());
       patchFlat(queryClient, projectId, apply);
-      record(projectId, { kind: 'structure', before, after: structureSnapshot(current()) });
+      const entry: OutlineHistoryEntry = {
+        kind: 'structure',
+        before,
+        after: structureSnapshot(current()),
+      };
+      record(projectId, entry);
       void run(request, failure);
+      return entry;
     },
     [current, queryClient, projectId, record, run],
   );
@@ -171,7 +226,8 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
             placement,
           ),
         () =>
-          unwrap(
+          tracked(
+            projectId,
             apiClient.POST('/api/v1/projects/{project_id}/outline', {
               params: path,
               body: { id, title, ...placement },
@@ -181,7 +237,7 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
       );
       return id;
     },
-    [structural, equationDensityLevel, path],
+    [structural, equationDensityLevel, path, projectId],
   );
 
   const update = useCallback(
@@ -203,7 +259,8 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
       structural(
         (items) => applyPlacement(items, nodeId, placement),
         () =>
-          unwrap(
+          tracked(
+            projectId,
             apiClient.PATCH('/api/v1/projects/{project_id}/outline/{node_id}', {
               params: { path: { project_id: projectId, node_id: nodeId } },
               body: placement,
@@ -222,42 +279,74 @@ export function useOutlineEditor(projectId: string, equationDensityLevel: number
     [patch, putStructure],
   );
 
+  /** A structural undo while a run is active would only be refused by the server (409). */
+  const blocked = useCallback(
+    (entry: OutlineHistoryEntry | undefined) => {
+      if (!entry || entry.kind !== 'structure' || !structuralEditsDisabled) return false;
+      toast.error(STRUCTURE_LOCKED_MESSAGE);
+      return true;
+    },
+    [structuralEditsDisabled],
+  );
+
   const undo = useCallback(() => {
-    const entry = useOutlineHistory.getState().takeUndo(projectId);
+    const history = useOutlineHistory.getState();
+    if (blocked(history.past[projectId]?.at(-1))) return;
+    const entry = history.takeUndo(projectId);
     if (entry) replay(entry, 'before');
-  }, [projectId, replay]);
+  }, [projectId, replay, blocked]);
 
   const redo = useCallback(() => {
-    const entry = useOutlineHistory.getState().takeRedo(projectId);
+    const history = useOutlineHistory.getState();
+    if (blocked(history.future[projectId]?.at(-1))) return;
+    const entry = history.takeRedo(projectId);
     if (entry) replay(entry, 'after');
-  }, [projectId, replay]);
+  }, [projectId, replay, blocked]);
 
   const remove = useCallback(
     (nodeId: string) => {
       const node = current().find((item) => item.id === nodeId);
       if (!node) return;
-      structural(
+      const entry = structural(
         (items) => applyRemove(items, nodeId),
         () =>
-          unwrap(
+          tracked(
+            projectId,
             apiClient.DELETE('/api/v1/projects/{project_id}/outline/{node_id}', {
               params: { path: { project_id: projectId, node_id: nodeId } },
             }),
           ),
         'Could not delete the section',
       );
-      toast(node.title, { action: { label: 'Undo', onClick: () => undo() } });
+      // The toast undoes this delete only while it is still the latest edit.
+      toast(node.title, {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            if (useOutlineHistory.getState().past[projectId]?.at(-1) === entry) undo();
+          },
+        },
+      });
     },
     [current, structural, projectId, undo],
   );
 
   const fitBudget = useCallback(() => {
-    const before = structureSnapshot(current());
+    // Recorded at the click, in order with the edits around it; what it produced is filled in
+    // when the server answers (undo before that restores the budgets as they were).
+    const items = current();
+    const entry: OutlineHistoryEntry = {
+      kind: 'structure',
+      before: structureSnapshot(items, { withPages: true }),
+      after: structureSnapshot(items, { withPages: true }),
+    };
+    record(projectId, entry);
     void run(async () => {
-      const page = await unwrap(
+      const page = await tracked(
+        projectId,
         apiClient.POST('/api/v1/projects/{project_id}/outline/fit-budget', { params: path }),
       );
-      record(projectId, { kind: 'structure', before, after: structureSnapshot(page.items) });
+      entry.after = structureSnapshot(page.items, { withPages: true });
     }, 'Could not fit the page budget');
   }, [current, run, path, record, projectId]);
 

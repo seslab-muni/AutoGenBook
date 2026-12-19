@@ -207,6 +207,8 @@ async def test_if_match_guards_replace_and_every_structural_write_bumps_the_etag
 
     fresh = await _put(authed_client, project_id, [{"title": "Z"}], **{"If-Match": etag1})
     assert fresh.status_code == 200 and fresh.headers["ETag"] != etag1
+    created2 = await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Y"})
+    assert created2.headers["ETag"] == (await _outline(authed_client, project_id))[1]
     assert (await _put(authed_client, project_id, [], **{"If-Match": "nonsense"})).status_code == 412
 
 
@@ -284,12 +286,18 @@ async def test_parse_rejects_a_file_over_the_import_limit(authed_client: AsyncCl
     assert response.status_code == 413 and response.json()["code"] == "outline_file_too_large"
 
 
-async def test_nodes_added_one_by_one_take_what_the_parent_leaves(authed_client: AsyncClient) -> None:
+async def test_nodes_added_one_by_one_keep_the_outline_adding_up(authed_client: AsyncClient) -> None:
     project_id = await _project(authed_client, totalPagesBudget=60)
     url = f"/api/v1/projects/{project_id}/outline"
     a = (await authed_client.post(url, json={"title": "A"})).json()
     assert a["targetPages"] == 60
     b = (await authed_client.post(url, json={"title": "B"})).json()
-    assert b["targetPages"] == 60  # nothing left: the siblings' average
+    c = (await authed_client.post(url, json={"title": "C"})).json()
+    assert (b["targetPages"], c["targetPages"]) == (30, 20)
+    items, _ = await _outline(authed_client, project_id)
+    assert sum(i["targetPages"] for i in items if i["parentId"] is None) == 60
     a1 = (await authed_client.post(url, json={"title": "A1", "parentId": a["id"]})).json()
-    assert a1["targetPages"] == 60  # a first child takes the whole chapter
+    a2 = (await authed_client.post(url, json={"title": "A2", "parentId": a["id"]})).json()
+    chapter = _by_title((await _outline(authed_client, project_id))[0])
+    assert a1["targetPages"] == chapter["A"]["targetPages"]  # a first child takes the whole chapter
+    assert round(chapter["A1"]["targetPages"] + a2["targetPages"], 1) == chapter["A"]["targetPages"]

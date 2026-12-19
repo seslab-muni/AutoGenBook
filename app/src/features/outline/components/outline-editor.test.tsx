@@ -7,6 +7,16 @@ import { renderWithProviders } from '@/test/component-test-utils';
 
 import { OutlinePane } from './outline-pane';
 
+// No <Toaster> in component tests: capture toasts (and the delete toast's Undo action) instead.
+const toasts = vi.hoisted(() => {
+  const toast = Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() });
+  return { toast };
+});
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('sonner')>()),
+  toast: toasts.toast,
+}));
+
 vi.mock('@/api/sse', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/sse')>();
   return { ...actual, subscribeRunEvents: vi.fn(() => vi.fn()) };
@@ -45,8 +55,15 @@ async function row(title: string): Promise<HTMLElement> {
   return item;
 }
 
+async function line(title: string): Promise<HTMLElement> {
+  const label = await screen.findByText(title);
+  const item = label.closest<HTMLElement>('[data-row-line]');
+  if (!item) throw new Error(`no row for ${title}`);
+  return item;
+}
+
 async function select(title: string): Promise<HTMLElement> {
-  fireEvent.click(await row(title));
+  fireEvent.click(await line(title));
   const item = await row(title);
   await waitFor(() => expect(item).toHaveAttribute('aria-selected', 'true'));
   return item;
@@ -111,8 +128,9 @@ describe('outline tree editor (issue #185)', () => {
 
   it('edits the page budget in place and fits the outline to the book budget on request', async () => {
     renderWithProviders(<Harness budget={420} />);
-    const first = await row(FIRST);
+    const first = await line(FIRST);
     const pages = within(first).getByRole('spinbutton', { name: 'Pages' });
+    fireEvent.focus(pages);
     fireEvent.change(pages, { target: { value: '12.5' } });
     fireEvent.blur(pages);
     await waitFor(() => expect(byTitle(FIRST)?.targetPages).toBe(12.5));
@@ -125,5 +143,38 @@ describe('outline tree editor (issue #185)', () => {
       const top = nodes().filter((node) => node.parentId === null);
       expect(Math.round(top.reduce((sum, node) => sum + node.targetPages, 0))).toBe(420);
     });
+  });
+
+  it("a delete toast's Undo does nothing once a later edit was made", async () => {
+    renderWithProviders(<Harness />);
+    const second = await select(SECOND);
+    fireEvent.keyDown(second, { key: 'Delete' });
+    await waitFor(() => expect(byTitle(SECOND)).toBeUndefined());
+    const first = await select(FIRST);
+    fireEvent.keyDown(first, { key: 'F2' });
+    const input = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.change(input, { target: { value: 'Renamed' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(byTitle('Renamed')).toBeDefined());
+    const deleted = toasts.toast.mock.calls.find(([title]) => title === SECOND);
+    const action = (deleted?.[1] as { action: { onClick: () => void } } | undefined)?.action;
+    expect(action).toBeDefined();
+    action?.onClick();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(byTitle('Renamed')).toBeDefined();
+    expect(byTitle(SECOND)).toBeUndefined();
+  });
+
+  it('an undo after someone else changed the structure is refused, not applied', async () => {
+    renderWithProviders(<Harness />);
+    const second = await select(SECOND);
+    fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true });
+    await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
+    db.bumpOutline(PROJECT_ID); // another tab's structural write
+    fireEvent.keyDown(await screen.findByRole('tree'), { key: 'z', ctrlKey: true });
+    await waitFor(() =>
+      expect(toasts.toast.error).toHaveBeenCalledWith(expect.stringMatching(/changed elsewhere/i)),
+    );
+    expect(byTitle(SECOND)?.orderIndex).toBe(0);
   });
 });

@@ -103,12 +103,12 @@ describe('outline command planning', () => {
     expect(first).toEqual({
       id: 'a',
       title: 'A',
-      targetPages: 10,
       children: [
-        { id: 'a1', title: 'A1', targetPages: 1, children: [] },
-        { id: 'a2', title: 'A2', targetPages: 1, children: [] },
+        { id: 'a1', title: 'A1', children: [] },
+        { id: 'a2', title: 'A2', children: [] },
       ],
     });
+    expect(structureSnapshot(FLAT, { withPages: true })[0]?.targetPages).toBe(10);
     expect(pagesTotal(FLAT)).toBe(17.5);
     expect(budgetMismatch(FLAT, 17.5)).toBe(true); // A (10) has children adding up to 2
     const balanced = FLAT.map((n) =>

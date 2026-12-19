@@ -57,11 +57,13 @@ import {
   type StructuralCommand,
 } from '@/features/outline/components/outline-row';
 import { lockedNodes } from '@/features/outline/content-lock';
+import { setOutlineBusy } from '@/features/outline/outline-activity';
 import { useOutlineEditor } from '@/features/outline/hooks/use-outline-editor';
 import {
   ancestorIds,
   buildTree,
   childrenOf,
+  descendantIds,
   filterTree,
   nodeMatches,
   type OutlineTree,
@@ -151,7 +153,6 @@ export function OutlinePane({
 }: OutlinePaneProps) {
   const { data } = useQuery(outline.flat(projectId));
   const flat = useMemo(() => data?.items ?? [], [data]);
-  const editor = useOutlineEditor(projectId, equationFrequencyLevel);
 
   const [pending, setPending] = useState<PendingRow | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -218,6 +219,13 @@ export function OutlinePane({
   // The backend rejects every structural outline write (create/delete/move) with 409 while the
   // project has any queued/running run (`OutlineService._reject_if_run_active`, issue #74).
   const structuralEditsDisabled = activeRuns.length > 0;
+  const editor = useOutlineEditor(projectId, equationFrequencyLevel, structuralEditsDisabled);
+
+  // A title being typed keeps the background poll off (`outline-activity.ts`).
+  useEffect(() => {
+    setOutlineBusy(projectId, 'typing', editingId !== null);
+    return () => setOutlineBusy(projectId, 'typing', false);
+  }, [projectId, editingId]);
 
   // Only `runningRun` can actually be mid-draft — a queued run hasn't started producing sections.
   const isGenerating = useCallback(
@@ -296,12 +304,34 @@ export function OutlinePane({
   const removeNode = useCallback(
     (nodeId: string) => {
       if (refuseStructural()) return;
-      const next = neighbourOf(nodeId);
+      const gone = descendantIds(nodeId, flat);
+      gone.add(nodeId);
+      const order = visibleOrder(displayFlat, isCollapsed);
+      const index = order.findIndex((node) => node.id === nodeId);
+      const next =
+        order
+          .slice(0, Math.max(index, 0))
+          .reverse()
+          .find((node) => !gone.has(node.id)) ??
+        order.slice(index + 1).find((node) => !gone.has(node.id));
       editor.remove(nodeId);
-      if (selectedNodeId === nodeId || selectedNodeId === null) onSelectNode(next);
-      focusTree();
+      if (selectedNodeId === null || gone.has(selectedNodeId)) {
+        onSelectNode(next?.id ?? null);
+        if (next) focusRow(next.id);
+      } else {
+        focusRow(selectedNodeId);
+      }
     },
-    [refuseStructural, neighbourOf, editor, selectedNodeId, onSelectNode, focusTree],
+    [
+      refuseStructural,
+      flat,
+      displayFlat,
+      isCollapsed,
+      editor,
+      selectedNodeId,
+      onSelectNode,
+      focusRow,
+    ],
   );
 
   const structural = useCallback(
@@ -423,7 +453,7 @@ export function OutlinePane({
         else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
       } else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering)
         setEditingId(nodeId);
-      else if (event.key === 'Delete' || event.key === 'Backspace') removeNode(nodeId);
+      else if (event.key === 'Delete') removeNode(nodeId);
       else handled = false;
       if (handled) event.preventDefault();
     },
@@ -460,14 +490,19 @@ export function OutlinePane({
         focusTree();
       },
       onErase: (nodeId) => {
-        setEditingId(null);
         if (pending?.id === nodeId) {
+          setEditingId(null);
           setPending(null);
           onSelectNode(neighbourOf(nodeId));
           focusTree();
-        } else {
-          removeNode(nodeId);
+          return;
         }
+        // Backspace in an emptied title removes only a row with nothing in it: a section with
+        // sub-sections or text goes only by Delete.
+        const node = flat.find((item) => item.id === nodeId);
+        if (!node || childrenOf(nodeId, flat).length > 0 || node.contentMarkdown.trim()) return;
+        setEditingId(null);
+        removeNode(nodeId);
       },
       onUpdate: (nodeId, body) => editor.update(nodeId, body),
       onDragStart: setDragId,
@@ -476,7 +511,14 @@ export function OutlinePane({
           dragId !== null &&
           !structuralEditsDisabled &&
           planDrop(dragId, nodeId, position, flat, maxOutlineLevels) !== null;
-        setDropTarget(ok ? { nodeId, position } : null);
+        // dragover fires continuously: only a change of target re-renders the rows.
+        setDropTarget((previous) =>
+          ok
+            ? previous?.nodeId === nodeId && previous.position === position
+              ? previous
+              : { nodeId, position }
+            : null,
+        );
         return ok;
       },
       onDrop: (nodeId, position) => {
@@ -515,6 +557,14 @@ export function OutlinePane({
       expand,
     ],
   );
+
+  // One row is always in the tab order: the selected one when it is visible, else the first.
+  const tabStopId = useMemo(() => {
+    const order = visibleOrder(displayFlat, isCollapsed);
+    return order.some((node) => node.id === selectedNodeId)
+      ? selectedNodeId
+      : (order[0]?.id ?? null);
+  }, [displayFlat, isCollapsed, selectedNodeId]);
 
   const addChapter = () =>
     openPending({ parentId: null, orderIndex: childrenOf(null, flat).length });
@@ -650,6 +700,7 @@ export function OutlinePane({
               depth={0}
               maxOutlineLevels={maxOutlineLevels}
               selectedNodeId={selectedNodeId}
+              tabStopId={tabStopId}
               editingId={editingId}
               pendingId={pending?.id ?? null}
               dropTarget={dropTarget}

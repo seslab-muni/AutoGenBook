@@ -20,7 +20,7 @@ from engine.outline import (
     parse_file,
     parse_text,
     scale,
-    new_node_pages,
+    place_new_node,
     top_total,
 )
 from engine.outline.model import walk
@@ -405,8 +405,12 @@ def test_command_line_prints_json_and_exits_2_for_unreadable(tmp_path: Path) -> 
     assert failed.returncode == 2 and "DOCX" in failed.stderr
 
 
-def test_new_node_pages_takes_what_the_parent_leaves() -> None:
-    assert new_node_pages(25, []) == 25
-    assert new_node_pages(25, [10, 5]) == 10
-    assert new_node_pages(10, [6, 4]) == 5
-    assert new_node_pages(None, []) == 1.0
+def test_a_new_node_takes_what_is_left_or_an_equal_share() -> None:
+    assert place_new_node(25, []) == (25, None)
+    assert place_new_node(25, [10, 5]) == (10, None)
+    share, siblings = place_new_node(350, [350])
+    assert (share, siblings) == (175, [175])
+    share, siblings = place_new_node(350, [175, 175])
+    assert share == 116.7 and siblings is not None and round(sum(siblings) + share, 1) == 350
+    assert place_new_node(10, [1, 1, 30]) == (10.7, None)  # never rewrites a mismatched group
+    assert place_new_node(None, []) == (1.0, None)

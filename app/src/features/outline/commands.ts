@@ -118,16 +118,19 @@ export function planDrop(
 }
 
 /**
- * The outline as a `PUT /outline` body that restores its structure: ids, titles and page budgets
- * only, so every other field of every node stays as stored. What undo and redo of a structural edit
- * (and of fitting the budget) send.
+ * The outline as a `PUT /outline` body that restores its structure: ids and titles (and, with
+ * `withPages`, page budgets) only, so every other field of every node stays as stored. What undo
+ * and redo of a structural edit send; budgets only for fitting, the one edit that changes them all.
  */
-export function structureSnapshot(flat: readonly OutlineNode[]): OutlineTreeReplace {
+export function structureSnapshot(
+  flat: readonly OutlineNode[],
+  { withPages = false }: { withPages?: boolean } = {},
+): OutlineTreeReplace {
   function build(parentId: string | null): OutlineTreeReplace {
     return childrenOf(parentId, flat).map((node) => ({
       id: node.id,
       title: node.title,
-      targetPages: node.targetPages,
+      ...(withPages ? { targetPages: node.targetPages } : {}),
       children: build(node.id),
     }));
   }

@@ -145,7 +145,7 @@ export const apiClient = createClient<paths>({
 apiClient.use(requestMiddleware);
 apiClient.use(responseMiddleware);
 
-interface FetchResult<T> {
+export interface FetchResult<T> {
   data?: T;
   error?: unknown;
   response: Response;

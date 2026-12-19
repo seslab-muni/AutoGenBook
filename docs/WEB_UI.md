@@ -30,21 +30,27 @@ submitted - the API never returns it.
 **Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
 `outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
 expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+↑/↓ move the row
-among its siblings, Alt+→/← indent/outdent it, Delete removes it (no confirmation: the toast and
-Ctrl+Z undo it), Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo. While renaming, Enter saves and
+among its siblings, Alt+→/← indent/outdent it, Delete removes it (no confirmation: the toast's Undo - while the
+delete is still the latest edit - and Ctrl+Z bring it back), Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo. While renaming, Enter saves and
 opens a new sibling below (an empty new row disappears on Enter or Escape), Tab / Shift+Tab indent /
-outdent the row, Backspace in an empty title removes it; Tab never leaves a focused row trapped (it
+outdent the row, Backspace in an emptied title removes the row if it has no sub-sections and no
+text; Tab never leaves a focused row trapped (it
 indents only while renaming). Rows can be dragged before, after or into another row. A new row is
 only created on the server once it has a title. Every row shows its page budget as an editable
 number; the selected row shows its brief (`summary`) below the title. The status bar shows the
 top-level page total against the project budget and offers **Fit to budget**
 (`POST .../outline/fit-budget`) whenever the budgets do not add up at any level - nothing is
-rescaled without that click. Pure planning lives in `features/outline/commands.ts`; the writes in
+rescaled without that click. A section added one at a time takes what its parent's budget leaves,
+or an equal share with its siblings shrinking to make room. The background poll pauses while
+writes are queued or a title is being typed (`outline-activity.ts`). Pure planning lives in `features/outline/commands.ts`; the writes in
 `hooks/use-outline-editor.ts`: optimistic, sent in order through one queue per project, refetched
 once the queue drains. Undo history (`stores/outline-history-store.ts`, this tab only) replays a
 field edit as the opposite PATCH and a structural edit (insert, delete, move, fit) as one
-`PUT /outline` of the previous structure (ids, titles, budgets), which keeps or revives every node
-with its content and comments.
+`PUT /outline` of the previous structure (ids and titles; budgets too for a fit), which keeps or
+revives every node with its content and comments. That `PUT` carries `If-Match` with the version
+this tab's last write returned, so an undo after someone else changed the structure is refused
+(412, "changed elsewhere") and the history is cleared; a structural undo while a run is active is
+refused before it is sent.
 
 **Content locks (issue #113).** In the studio's outline pane a drafted leaf
 section can be *content-locked* from its row's hover action or context menu

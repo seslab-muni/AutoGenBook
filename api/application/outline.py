@@ -9,7 +9,7 @@ from typing import Any, Sequence
 from api.application.reanchor import reanchor_node_cards
 from api.application.revision_apply import content_hash
 from api.core.errors import Conflict, NotFound, ValidationFailed
-from engine.outline import DraftNode, distribute, fit, new_node_pages
+from engine.outline import DraftNode, distribute, fit, place_new_node
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceScope
 from api.domain.outline import (
     OutlineTree,
@@ -288,15 +288,25 @@ class OutlineService:
         # `order_index` in one pass, so this value never actually surfaces.
         order_index = max((n.order_index for n in siblings), default=-1) + 1
 
+        resized: list[OutlineNode] = []
         if target_pages is None:
             # Issue #185: a new node takes what its parent's budget (the book's
-            # at the top) leaves, so adding sections one by one keeps the
-            # outline adding up instead of growing by a page each time.
+            # at the top) leaves, or an equal share with its siblings shrinking
+            # to make room, so adding sections one by one keeps the outline
+            # adding up (`engine.outline.place_new_node`).
+            ordered = sorted(siblings, key=lambda n: n.order_index)
             parent_node = by_id.get(parent_id) if parent_id is not None else None
-            target_pages = new_node_pages(
+            target_pages, sibling_pages = place_new_node(
                 parent_node.target_pages if parent_node else float(project.total_pages_budget),
-                [n.target_pages for n in siblings],
+                [n.target_pages for n in ordered],
             )
+            if sibling_pages is not None:
+                now_ = datetime.now(timezone.utc)
+                resized = [
+                    dataclass_replace(n, target_pages=p, word_budget=word_budget_for(p), updated_at=now_)
+                    for n, p in zip(ordered, sibling_pages)
+                    if p != n.target_pages
+                ]
         resolved_target_pages = target_pages
         resolved_equation_density = (
             equation_density_level
@@ -327,6 +337,14 @@ class OutlineService:
             created_at=now,
             updated_at=now,
         )
+        if resized:
+            # The project row first (the lock order of every structural write),
+            # then the siblings' budgets, committed together with the insert.
+            await self._outline_repository.bump_version(project_id)
+            for sibling in resized:
+                await self._outline_repository.update(
+                    sibling, fields=("target_pages", "word_budget"), commit=False
+                )
         created = await self._outline_repository.add(node)
 
         if requested_order_index is not None:

@@ -103,13 +103,26 @@ def top_total(nodes: list[DraftNode]) -> float:
     return round(sum(node.n_pages or 0.0 for node in nodes), 1)
 
 
-def new_node_pages(parent_pages: float | None, sibling_pages: list[float]) -> float:
-    """Budget for one node added to a sibling group: what the parent's budget
-    (the book's total at the top) leaves after the siblings, or the siblings'
-    average when nothing is left; a whole page when there is nothing to go by."""
+def place_new_node(parent_pages: float | None, sibling_pages: list[float]) -> tuple[float, list[float] | None]:
+    """Budget for one node added to a sibling group, and the siblings' new
+    budgets when they have to make room (None: they keep theirs).
+
+    The new node takes what the parent's budget (the book's total at the top)
+    leaves after its siblings. When nothing is left and the siblings add up
+    to the parent, it takes an equal share and the siblings shrink in
+    proportion, so the outline keeps adding up. When they did not add up to
+    begin with (an outline from before budgets were kept), nothing is
+    rewritten: it gets the siblings' average, and the mismatch stays visible
+    for an explicit fit."""
     stated = sum(sibling_pages)
-    if parent_pages is not None and parent_pages - stated >= MIN_PAGES:
-        return round(parent_pages - stated, 1)
+    if parent_pages is None:
+        return (round(stated / len(sibling_pages), 1) if sibling_pages else 1.0), None
+    left = round(parent_pages - stated, 1)
+    if left >= MIN_PAGES:
+        return left, None
+    if sibling_pages and abs(left) < 0.5:
+        share = max(MIN_PAGES, round(parent_pages / (len(sibling_pages) + 1), 1))
+        return share, scale(sibling_pages, parent_pages - share)
     if sibling_pages:
-        return max(MIN_PAGES, round(stated / len(sibling_pages), 1))
-    return 1.0
+        return max(MIN_PAGES, round(stated / len(sibling_pages), 1)), None
+    return max(MIN_PAGES, round(parent_pages, 1)), None

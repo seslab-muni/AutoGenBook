@@ -74,7 +74,9 @@ function renderPane() {
 
 async function findRow(title: string): Promise<HTMLElement> {
   const label = await screen.findByText(title);
-  const row = label.closest('[role="treeitem"]');
+  // The row's own line (its controls and context menu), not the treeitem, which also holds the
+  // rows nested under it.
+  const row = label.closest('[data-row-line]');
   if (!row) throw new Error(`could not find a treeitem row for "${title}"`);
   return row as HTMLElement;
 }
