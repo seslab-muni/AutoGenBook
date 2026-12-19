@@ -166,12 +166,12 @@ def test_renderer_prints_a_figure_once_and_drops_dangling_references(tmp_path: P
 
 
 def test_manifest_images_outside_their_folder_are_ignored(tmp_path: Path) -> None:
-    from engine.figures.mine import MANIFEST, SourceFigures
+    from engine.figures.mine import MANIFEST, MINER_VERSION, SourceFigures
 
     record = _run_figures(tmp_path).figures[FIG].record
     bad = record.to_json() | {"asset": "../../etc/passwd.png", "id": "fig_bad"}
     good = record.to_json()
-    (tmp_path / MANIFEST).write_text(json.dumps({"miner": "figures-v1", "figures": [bad, good]}), encoding="utf-8")
+    (tmp_path / MANIFEST).write_text(json.dumps({"miner": MINER_VERSION, "figures": [bad, good]}), encoding="utf-8")
     loaded = SourceFigures.load(tmp_path)
     assert loaded is not None and [f.id for f in loaded.figures] == [FIG]
 

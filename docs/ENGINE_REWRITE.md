@@ -563,9 +563,15 @@ image per figure and prints a one-line JSON summary. PyMuPDF is not used (AGPL).
   so that the most regions get one. Each region is rendered at up to 200 dpi (long side <= 2000
   px; PNG for line art, JPEG for photographs). One page is open at a time and only the region is
   rendered (#178): peak memory is flat in the page count (~100 MB for 30 and for 300 pages).
-- **PPTX/DOCX** (`office.py`): embedded raster pictures (cropped as shown), captions from the
-  nearest caption-like text box (PPTX) or the following caption paragraph (DOCX). Vector content
-  needs LibreOffice (phase 6 of #187).
+- **PPTX/DOCX**: rendered to PDF by LibreOffice when it is installed (`render_office.py`;
+  headless, own process group killed whole on timeout, scrubbed environment, hardened private
+  profile; the Docker image ships it) and mined like a PDF,
+  so charts, SmartArt and drawn diagrams are found (`origin` "rendered"; PPTX keeps `slide_N`,
+  DOCX `figure_N` locators; never cached when rendering failed). Without LibreOffice, or when it
+  fails, `office.py` takes the embedded raster pictures
+  (cropped as shown) with the nearest caption-like text box (PPTX) or the following caption
+  paragraph (DOCX). Uncaptioned regions that are mostly text on light cards or boxes (slide
+  layouts, sidebars) are not figures.
 - **Image files** (png, jpg, webp, gif, tif, bmp) are one figure each, re-encoded (metadata
   dropped, 60 MP limit); a file name made of words becomes the caption.
 - **Junk filter** (`filters.py`, whole document): blank, repeated (same 64-bit dHash on >= 3

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import figure_fixtures as fx
+from helpers import requires_libreoffice
 from engine.figures.captions import mentions, parse_caption
 from engine.figures.filters import Judged, judge
 from engine.figures.layout import Box, Graphic, TextLine, find_regions, paragraph_lines
@@ -160,7 +161,8 @@ def test_pdf_vector_chart_and_raster_photo_with_captions(kb: Path, tmp_path: Pat
         assert (tmp_path / record.asset).is_file()
 
 
-def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path) -> None:
+def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", "")  # the embedded-picture path
     result = _mine(kb, "deck.pptx", tmp_path)
     by_reason = {(f.number, f.exclude_reason) for f in result.figures}
     assert {(1, "repeated"), (2, "repeated"), (3, "repeated")} <= by_reason
@@ -170,7 +172,8 @@ def test_pptx_pictures_logo_repeated_caption_to_nearest(kb: Path, tmp_path: Path
     assert photo.context.count("Slide 2") == 1
 
 
-def test_docx_picture_with_following_caption(kb: Path, tmp_path: Path) -> None:
+def test_docx_picture_with_following_caption(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", "")  # the embedded-picture path
     [figure] = _mine(kb, "notes.docx", tmp_path).figures
     assert (figure.locator, figure.number, figure.label, figure.caption) == ("figure", 1, "Figure 4", "A service blueprint drawn on a whiteboard.")
     assert "Figure 4 shows one" in figure.context and not figure.excluded
@@ -297,3 +300,95 @@ def test_file_outside_the_root_gets_a_consistent_identity(kb: Path, tmp_path: Pa
     result = mine_source(kb / "service-blueprint.png", tmp_path, tmp_path / "out")
     assert result.rel_path == "service-blueprint.png"
     assert result.source_id == source_id_from_path(kb / "service-blueprint.png", kb)
+
+
+# ------------------------------------------------------------ LibreOffice
+@requires_libreoffice
+def test_pptx_chart_is_rendered_through_libreoffice(tmp_path: Path) -> None:
+    deck = fx.make_chart_pptx(tmp_path / "chart.pptx")
+    result = mine_source(deck, tmp_path, tmp_path / "out")
+    [chart] = result.kept
+    assert (chart.locator, chart.number, chart.origin, chart.label) == ("slide", 2, "rendered", "Figure 5")
+
+
+def test_without_libreoffice_only_embedded_pictures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", "")
+    deck = fx.make_chart_pptx(tmp_path / "chart.pptx")
+    assert mine_source(deck, tmp_path, tmp_path / "out").figures == []
+
+
+def test_a_failing_libreoffice_falls_back_to_pictures(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = tmp_path / "soffice"
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", str(fake))
+    result = mine_source(kb / "deck.pptx", kb, tmp_path / "out")
+    assert [f.label for f in result.kept] == ["Figure 3"]
+    assert any("only embedded pictures" in w for w in result.warnings)
+
+
+@requires_libreoffice
+def test_docx_rendered_keeps_figure_locators(kb: Path, tmp_path: Path) -> None:
+    result = mine_source(kb / "notes.docx", kb, tmp_path / "out")
+    assert result.rendered is True
+    assert [(f.locator, f.number, f.label) for f in result.kept] == [("figure", 1, "Figure 4")]
+
+
+def _fake_soffice(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "fake-soffice"
+    script.write_text("#!/bin/sh\n" + body)
+    script.chmod(0o755)
+    return script
+
+
+def test_libreoffice_gets_a_scrubbed_environment_and_a_hardened_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.figures.render_office import OfficeRenderError, render_to_pdf
+
+    record = tmp_path / "seen"
+    script = _fake_soffice(tmp_path, f'env > "{record}.env"; cat "$HOME/user/registrymodifications.xcu" > "{record}.xcu"; exit 1\n')
+    monkeypatch.setenv("AUTOGENBOOK_LLM_API_KEY", "secret-key")
+    with pytest.raises(OfficeRenderError):
+        render_to_pdf(tmp_path / "x.pptx", tmp_path / "out", binary=str(script))
+    env = (tmp_path / "seen.env").read_text()
+    assert "secret-key" not in env and "AUTOGENBOOK" not in env
+    assert "DisableMacrosExecution" in (tmp_path / "seen.xcu").read_text()
+
+
+def test_a_timeout_kills_the_whole_libreoffice_process_tree(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from engine.figures.render_office import OfficeRenderError, render_to_pdf
+
+    pid_file = tmp_path / "child.pid"
+    script = _fake_soffice(tmp_path, f'sleep 60 & echo $! > "{pid_file}"; wait\n')
+    with pytest.raises(OfficeRenderError, match="did not finish"):
+        render_to_pdf(tmp_path / "x.pptx", tmp_path / "out", binary=str(script), timeout_s=1)
+    child = int(pid_file.read_text())
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
+
+
+def test_a_failed_rendering_is_not_cached(kb: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_SOFFICE", str(_fake_soffice(tmp_path, "exit 1\n")))
+    result = _mine(kb, "deck.pptx", tmp_path / "out", cache_dir=tmp_path / "cache")
+    assert result.rendered is False
+    assert not (tmp_path / "cache").exists() or not list((tmp_path / "cache").iterdir())
+
+
+@requires_libreoffice
+def test_libreoffice_runs_under_an_inherited_soft_memory_limit(tmp_path: Path) -> None:
+    """The miner may cap its own address space (soft limit); LibreOffice, which
+    reserves far more than it uses, must still convert."""
+    deck = fx.make_chart_pptx(tmp_path / "chart.pptx")
+    code = (
+        "import resource, sys; from pathlib import Path;"
+        "soft, hard = resource.getrlimit(resource.RLIMIT_AS);"
+        "resource.setrlimit(resource.RLIMIT_AS, (1024 * 1024**2, hard));"
+        "from engine.figures.render_office import render_to_pdf, soffice;"
+        f"print(render_to_pdf(Path({str(deck)!r}), Path({str(tmp_path / 'out')!r}), binary=soffice()))"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=240)
+    assert proc.returncode == 0, proc.stderr[-500:]
+    assert (tmp_path / "out" / "chart.pdf").is_file()
