@@ -280,14 +280,19 @@ def _footline(settings: DeckSettings) -> str:
     )
 
 
+def beamer_theme(theme: str) -> str:
+    """`theme` if it is a plain name (it is pasted into the preamble's `\\usetheme{...}`), else Madrid."""
+    return theme if theme.isascii() and theme.isalpha() else "Madrid"
+
+
 def deck_to_beamer(deck: str, out_tex: Path, *, settings: DeckSettings, language: str) -> Path:
     if not pandoc_available():
         raise LatexError("pandoc is required for Beamer export (install pandoc)")
-    extensions = "markdown+tex_math_dollars+pipe_tables-implicit_figures-auto_identifiers-raw_tex-raw_attribute"
+    extensions = "markdown+tex_math_dollars+pipe_tables-implicit_figures-auto_identifiers-raw_tex-raw_attribute-yaml_metadata_block"
     args = [
         "pandoc", f"--from={extensions}", "--to=beamer", "--standalone", "--slide-level=2", "--no-highlight", "--wrap=none",
         f"--lua-filter={TEX_GUARD_FILTER}",
-        "-M", f"title={settings.title}", "-M", "date=", "-V", f"theme={settings.theme}", "-V", "aspectratio=169",
+        "-M", f"title={settings.title}", "-M", "date=", "-V", f"theme={beamer_theme(settings.theme)}", "-V", "aspectratio=169",
         "-M", "section-titles=false", "-V", f"lang={language}", "-V", f"babel-lang={babel_language(language)}",
     ]
     if settings.author:

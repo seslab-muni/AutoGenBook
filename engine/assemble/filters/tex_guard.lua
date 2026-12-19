@@ -1,56 +1,91 @@
 -- Pandoc passes math to LaTeX verbatim. Formulas come from the model, from source documents and
--- bibliographic records it read, and from users, so one could otherwise read files (\input) or
--- run Lua (\directlua, which sees the build's environment) while the PDF is compiled. A formula
--- that names a control sequence able to do that is set as literal code instead. (Raw LaTeX -
--- `{=latex}` spans and blocks - is kept out by the reader's `-raw_attribute`.)
+-- bibliographic records it read, and from users, so one could otherwise read files (\input,
+-- \begin{input}) or run Lua (\directlua) while the PDF is compiled. Only the vocabulary of
+-- ordinary mathematics is let through: a formula naming any other control sequence or
+-- environment is set as literal code instead. (Raw LaTeX - `{=latex}` spans and blocks - is kept
+-- out by the reader's `-raw_attribute`.)
 
--- Control sequences matched whole (lower-cased).
-local DENY = {}
-for name in ([[
-  def edef gdef xdef let futurelet global long outer protected read readline write message
-  special shipout immediate endinput scantokens scantextokens primitive jobname
-  uppercase lowercase escapechar endlinechar newlinechar afterassignment aftergroup
-  closein closeout openin openout begincsname ifcsname lastnamedcs csstring
-]]):gmatch("%S+") do
-  DENY[name] = true
-end
-
--- Substrings of a (lower-cased) control-sequence name that make it unsafe.
-local DENY_PARTS = {
-  "lua", "pdf", "input", "include", "file", "csname", "catcode", "lccode", "uccode", "sfcode",
-  "mathcode", "delcode", "expl", "makeat", "every", "package", "documentclass", "command",
-  "expandafter", "expandargs", "usename", "verbatim", "listing", "minted",
-}
-
--- `\begin{...}`/`\end{...}` environments whose name contains one of these.
-local DENY_ENVIRONMENTS = { "lua", "file", "verbatim", "listing", "minted", "comment" }
-
-local function contains_any(text, parts)
-  for _, part in ipairs(parts) do
-    if text:find(part, 1, true) then
-      return true
-    end
+local function set_of(words)
+  local set = {}
+  for word in words:gmatch("%S+") do
+    set[word] = true
   end
-  return false
+  return set
 end
+
+local COMMANDS = set_of([[
+  alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa varkappa lambda mu
+  nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega
+  Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
+  varGamma varDelta varTheta varLambda varXi varPi varSigma varUpsilon varPhi varPsi varOmega
+  aleph beth gimel hbar hslash ell wp Re Im partial nabla infty emptyset varnothing imath jmath
+  forall exists nexists neg lnot top bot angle measuredangle triangle square blacksquare Box
+  diamond Diamond clubsuit diamondsuit heartsuit spadesuit flat natural sharp prime backprime
+  complement surd checkmark dagger ddagger S P copyright pounds
+  pm mp times div cdot ast star circ bullet oplus ominus otimes oslash odot bigcirc setminus
+  cup cap uplus sqcup sqcap wedge vee land lor amalg wr dotplus ltimes rtimes centerdot
+  leq le geq ge neq ne lt gt leqslant geqslant lesssim gtrsim ll gg lll ggg nless ngtr nleq ngeq
+  prec succ preceq succeq sim simeq approx approxeq cong equiv doteq triangleq coloneqq eqqcolon
+  propto asymp bowtie models vdash dashv vDash Vdash perp parallel nparallel mid nmid smile frown
+  in notin ni subset supset subseteq supseteq subsetneq supsetneq nsubseteq nsupseteq sqsubset
+  sqsupset sqsubseteq sqsupseteq therefore because
+  to gets leftarrow rightarrow Leftarrow Rightarrow leftrightarrow Leftrightarrow longleftarrow
+  longrightarrow Longleftarrow Longrightarrow longleftrightarrow Longleftrightarrow mapsto
+  longmapsto hookleftarrow hookrightarrow uparrow downarrow updownarrow Uparrow Downarrow
+  Updownarrow nearrow searrow swarrow nwarrow leftharpoonup rightharpoonup leftharpoondown
+  rightharpoondown rightleftharpoons iff implies impliedby leadsto rightsquigarrow
+  xrightarrow xleftarrow xmapsto overrightarrow overleftarrow overleftrightarrow
+  sum prod coprod int iint iiint oint bigcup bigcap bigvee bigwedge bigoplus bigotimes bigodot
+  biguplus bigsqcup
+  lim liminf limsup sup inf max min arg det dim exp ln log lg sin cos tan cot sec csc arcsin
+  arccos arctan sinh cosh tanh coth deg gcd lcm hom ker Pr mod bmod pmod pod
+  langle rangle lfloor rfloor lceil rceil lvert rvert lVert rVert vert Vert backslash
+  left right middle big Big bigg Bigg bigl bigr bigm Bigl Bigr Bigm biggl biggr biggm Biggl Biggr
+  Biggm
+  frac dfrac tfrac cfrac sqrt binom dbinom tbinom choose over
+  hat widehat tilde widetilde bar overline underline vec dot ddot dddot check breve acute grave
+  mathring overbrace underbrace overset underset stackrel boxed cancel
+  mathrm mathbf mathit mathsf mathtt mathcal mathbb mathfrak mathscr mathnormal boldsymbol bm
+  text textrm textbf textit textsf texttt textnormal textup emph mbox operatorname mathop
+  mathbin mathrel mathord mathpunct mathopen mathclose mathinner
+  displaystyle textstyle scriptstyle scriptscriptstyle limits nolimits substack
+  quad qquad enspace thinspace medspace thickspace negthinspace hspace phantom hphantom
+  vphantom mathstrut strut
+  ldots cdots vdots ddots dots dotsc dotsb dotsm dotsi dotso colon
+  tag notag nonumber color textcolor
+  begin end
+]])
+
+local ENVIRONMENTS = set_of([[
+  matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases dcases rcases aligned
+  alignedat gathered split array subarray align alignat gather equation multline eqnarray
+]])
 
 local function unsafe(tex)
-  -- ^^5c is a backslash to TeX; @ only names internals after \makeatletter.
-  if tex:find("^^", 1, true) or tex:find("\\[%a]*@") then
+  -- ^^5c is a backslash to TeX.
+  if tex:find("^^", 1, true) then
     return true
   end
+  local environments = 0
   for name in tex:gmatch("\\(%a+)") do
-    local lower = name:lower()
-    if DENY[lower] or contains_any(lower, DENY_PARTS) then
+    if not COMMANDS[name] then
       return true
     end
-  end
-  for environment in tex:gmatch("\\begin%s*{%s*([^}]*)}") do
-    if contains_any(environment:lower(), DENY_ENVIRONMENTS) then
-      return true
+    if name == "begin" or name == "end" then
+      environments = environments + 1
     end
   end
-  return false
+  -- \begin{X} runs the command X: every \begin and \end must name a math environment in braces.
+  local named = 0
+  for name, environment in tex:gmatch("\\(%a+)%s*{%s*(%a+)%*?%s*}") do
+    if name == "begin" or name == "end" then
+      if not ENVIRONMENTS[environment] then
+        return true
+      end
+      named = named + 1
+    end
+  end
+  return named ~= environments
 end
 
 function Math(el)

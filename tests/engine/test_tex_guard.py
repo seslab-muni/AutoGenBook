@@ -10,12 +10,13 @@ print the deployment's API key into the PDF.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from engine.assemble import latex
-from engine.assemble.deck import DeckSettings, beamer_markdown, deck_to_beamer
+from engine.assemble.deck import DeckSettings, beamer_markdown, beamer_theme, deck_to_beamer
 from engine.assemble.latex import compile_pdf, markdown_to_latex, tex_env
 from helpers import requires_pandoc
 
@@ -30,8 +31,19 @@ UNSAFE = [
     r"$\def\x{1}$",
     r"$\ExplSyntaxOn \file_input:n {x}$",
     r"$$\luaexec{x}$$",
+    r"$\begin{input}{/etc/hostname}$",
+    r"$\begin {catcode}$",
+    r"$a \end{read}$",
+    "$\\begin%\n{input}{x}$",
+    r"$\begin\input x$",
+    r"$\evilmacro{x}$",
 ]
 SAFE = r"$\frac{a}{b} \longrightarrow \mathrm{file}\ \operatorname{argmax}_x \text{profile}$"
+SAFE_DISPLAY = [
+    r"$$\begin{aligned} a &= b \\ c &= d \end{aligned}$$",
+    r"$$f(x) = \begin{cases} 1 & x > 0 \\ 0 & \text{jinak} \end{cases}$$",
+    r"$$\mathbb{R}^n \xrightarrow{f} \mathbb{R}, \quad \binom{n}{k}, \sum_{i=1}^{n} \alpha_i$$",
+]
 
 
 def _latex(tmp_path: Path, body: str) -> str:
@@ -44,7 +56,7 @@ def _latex(tmp_path: Path, body: str) -> str:
 def test_unsafe_formula_is_set_as_code(tmp_path: Path, formula: str) -> None:
     tex = _latex(tmp_path, f"Text {formula} end.")
     assert r"\texttt{" in tex
-    for primitive in (r"\directlua", r"\input{", r"\csname", r"\def\x", r"\luaexec", "^^5c", r"\begin{filecontents"):
+    for primitive in (r"\directlua", r"\input", r"\csname", r"\def\x", r"\luaexec", "^^5c", r"\begin{filecontents", r"\begin{input}", r"\evilmacro"):
         assert primitive not in tex
 
 
@@ -54,6 +66,19 @@ def test_ordinary_math_is_kept(tmp_path: Path) -> None:
     assert r"\(\frac{a}{b} \longrightarrow \mathrm{file}" in tex
     assert r"\begin{pmatrix}1&2\end{pmatrix}" in tex
     assert r"\texttt{" not in tex
+
+
+@requires_pandoc
+@pytest.mark.parametrize("formula", SAFE_DISPLAY)
+def test_display_math_environments_are_kept(tmp_path: Path, formula: str) -> None:
+    assert r"\texttt{" not in _latex(tmp_path, formula)
+
+
+@requires_pandoc
+def test_metadata_blocks_in_the_text_are_text(tmp_path: Path) -> None:
+    tex = _latex(tmp_path, 'Before.\n\n---\nheader-includes: "\\\\input{/etc/hostname}"\nNote: x\n---\n\nAfter.')
+    assert "Note: x" in tex
+    assert r"\input{/etc/hostname}" not in tex
 
 
 @requires_pandoc
@@ -72,6 +97,19 @@ def test_deck_keeps_its_outline_and_guards_math(tmp_path: Path) -> None:
     assert r"\tableofcontents" in tex
     assert r"\directlua{" not in tex
     assert r"\(a^2\)" in tex
+
+
+def test_deck_theme_is_a_plain_name() -> None:
+    assert beamer_theme("Warsaw") == "Warsaw"
+    assert beamer_theme("Madrid}\\input{/etc/hostname}\\def\\x{") == "Madrid"
+
+
+def test_engine_processes_hide_their_environment() -> None:
+    probe = (
+        "import ctypes, sys; from engine.process import hide_environment; hide_environment(); "
+        "sys.exit(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))"  # PR_GET_DUMPABLE
+    )
+    assert subprocess.run([sys.executable, "-c", probe], check=False).returncode == 0
 
 
 def test_build_environment_carries_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

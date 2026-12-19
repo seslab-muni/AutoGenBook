@@ -88,4 +88,7 @@ async def _describe(result: SourceFigures, cache: Path | None) -> tuple[int, str
 
 
 if __name__ == "__main__":
+    from engine.process import hide_environment
+
+    hide_environment()
     raise SystemExit(main())

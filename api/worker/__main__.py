@@ -29,6 +29,7 @@ from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from api.infrastructure.queue.postgres import SqlAlchemyRunQueue
 from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
 from api.infrastructure.storage.s3 import S3FileStorage
+from engine.process import hide_environment
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("api.worker")
@@ -336,4 +337,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    # The worker holds every secret of the deployment and runs LuaLaTeX/LibreOffice on user content.
+    hide_environment()
     asyncio.run(main())
