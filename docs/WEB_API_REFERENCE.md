@@ -675,7 +675,7 @@ Source: `api/application/runs.py:RunService.cancel`
 
 #### `POST /api/v1/runs/{runId}/exports`
 
-Re-runs the CLI with `--resume --export-tex-only` against a succeeded run's work directory, without touching any section, to (re)produce a LaTeX/PDF artifact in a different format (`kind=export`). Body: `format` (`latex|pdf`, required).
+Re-runs the CLI with `--resume --export-tex-only` against a succeeded run's work directory to (re)produce the Markdown and a LaTeX/PDF artifact (`kind=export`) from the book as it is now: before the CLI starts, every leaf's current `contentMarkdown` is written to its section file (`sections/<cliKey>.md`; a cleared leaf gets an empty one, a legacy LaTeX leaf is left alone) and content locks are synced as for a retry, so edits made in the editor since the base run are in the export (issue #236); no section is regenerated. This happens only while the outline still has the structure the last full run's import left: the base run works in the same directory as the project's `lastRunId` (a regenerate shares its base's) and `outlineVersion` equals the version recorded after that import (`<workDir>/imported_outline_version`; renames and text edits do not change it, inserts, deletes and moves do) - then each node's position is its key in the base graph; otherwise the export is built from the base run's files as they are and a `warning` event (stage `setup`) says so. The citation style is the project's at queue time. Body: `format` (`latex|pdf`, required).
 
 Status codes: `202`; `404` if the run doesn't exist; `409` if the base run didn't succeed, its work directory no longer exists (swept, `resumable=false`), a `full` run is already queued/running for the project, or the project's queue is full.
 
