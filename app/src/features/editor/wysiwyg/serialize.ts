@@ -1,6 +1,7 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 
 import { findCitations } from '@/features/editor/lib/citation-keys';
+import { figureReferenceAt } from '@/features/editor/lib/figures';
 
 import type { InlineMap, InlineToken } from './inline-map';
 import { marksKey, parseDocument, type TextblockInfo } from './parse';
@@ -227,8 +228,13 @@ export function escapeText(text: string, ctx: EscapeContext): Escaped {
         if (level >= 2 || !isAlnum(text[i - 1]) || !isAlnum(next)) escapeAt.add(i);
         break;
       case '[':
-        // `[@key]` is a citation, which stays one: it is parsed into an atom the next time the block is read.
-        if (level >= 2 || findCitations(text.slice(i)).every((cite) => cite.index !== 0)) {
+        // `[@key]` is a citation and `[fig:key]` a figure reference, which stay ones: they are parsed
+        // into atoms the next time the block is read.
+        if (
+          level >= 2 ||
+          (findCitations(text.slice(i)).every((cite) => cite.index !== 0) &&
+            !figureReferenceAt(text, i))
+        ) {
           escapeAt.add(i);
         }
         break;

@@ -1,8 +1,9 @@
 import { toString as mdastToString } from 'mdast-util-to-string';
-import type { Blockquote, Paragraph, PhrasingContent, Root, Text } from 'mdast';
+import type { Blockquote, Image, Paragraph, PhrasingContent, Root, Text } from 'mdast';
 import { visit } from 'unist-util-visit';
 
 import { clusterSignature, findCitations, mergeAdjacent } from './citation-keys';
+import { figureKeyOfUrl, findFigureReferences, lonePlacement, startsSentence } from './figures';
 import { alignValueToSource } from './source-map';
 
 /**
@@ -93,6 +94,164 @@ export function remarkCitations() {
       siblings.splice(index, 1, ...replacement);
       return index + replacement.length;
     });
+  };
+}
+
+/** One match in a text node: its extent in the node's value and what replaces it. */
+interface TextToken {
+  index: number;
+  length: number;
+  pieces: PhrasingContent[];
+}
+
+/**
+ * Replaces tokens in every `text` node of `tree` with other phrasing content, keeping source
+ * positions: each piece is positioned on its token's source range (escapes, entities and
+ * block-quote prefixes make a text differ from its source slice; pieces stay unpositioned only
+ * when the alignment fails, and are then skipped by highlights and selection mapping).
+ * `tokensOf` gets the node's value and, per value index, its offset in `source` (null when the
+ * text cannot be aligned).
+ */
+function replaceInTextNodes(
+  tree: Root,
+  source: string,
+  tokensOf: (value: string, offsetOf: (index: number) => number | null) => TextToken[],
+) {
+  visit(tree, 'text', (node: Text, index, parent) => {
+    if (!parent || index === undefined) return;
+    const value = node.value;
+    const origin = node.position?.start.offset;
+    const endOffset = node.position?.end.offset;
+    let map: Int32Array | null | undefined;
+    const alignment = () => {
+      if (map === undefined) {
+        map =
+          origin != null && endOffset != null && source
+            ? alignValueToSource(value, source.slice(origin, endOffset))
+            : null;
+      }
+      return map;
+    };
+    const offsetOf = (at: number) => {
+      const aligned = alignment();
+      return aligned && origin != null ? origin + aligned[at]! : null;
+    };
+    const tokens = tokensOf(value, offsetOf);
+    if (tokens.length === 0) return;
+
+    const placed = <T extends PhrasingContent>(piece: T, from: number, to: number): T => {
+      const aligned = alignment();
+      if (!aligned || origin == null || !node.position || to <= from) return piece;
+      const { start, end } = node.position;
+      return {
+        ...piece,
+        position: {
+          start: { line: start.line, column: start.column, offset: origin + aligned[from]! },
+          end: { line: end.line, column: end.column, offset: origin + aligned[to - 1]! + 1 },
+        },
+      };
+    };
+    const replacement: PhrasingContent[] = [];
+    let lastEnd = 0;
+    for (const token of tokens) {
+      if (token.index > lastEnd) {
+        replacement.push(
+          placed({ type: 'text', value: value.slice(lastEnd, token.index) }, lastEnd, token.index),
+        );
+      }
+      for (const piece of token.pieces) {
+        replacement.push(placed(piece, token.index, token.index + token.length));
+      }
+      lastEnd = token.index + token.length;
+    }
+    if (lastEnd < value.length) {
+      replacement.push(
+        placed({ type: 'text', value: value.slice(lastEnd) }, lastEnd, value.length),
+      );
+    }
+
+    const siblings = parent.children as PhrasingContent[];
+    siblings.splice(index, 1, ...replacement);
+    return index + replacement.length;
+  });
+}
+
+/** A text node rendered as a `span` with plain attributes (see `remarkCitations`). */
+function spanPiece(value: string, properties: Record<string, string>): PhrasingContent {
+  return {
+    type: 'text',
+    value,
+    data: { hName: 'span', hProperties: properties },
+  } as unknown as PhrasingContent;
+}
+
+/** The `fig:` image of a paragraph that holds nothing else (a figure placement), or null. */
+export function loneFigureImage(node: Paragraph): Image | null {
+  const meaningful = node.children.filter(
+    (child) => child.type !== 'text' || child.value.trim() !== '',
+  );
+  const only = meaningful.length === 1 ? meaningful[0] : undefined;
+  return only?.type === 'image' && figureKeyOfUrl(only.url) !== null ? only : null;
+}
+
+/**
+ * Remark plugin for figures (issue #187, `lib/figures.ts`): a top-level paragraph that is one
+ * `![caption](fig:<key>)` becomes a `figure` element carrying `figurekey`/`figurecaption` (and no
+ * children: `MarkdownView`'s `figure` override draws it), a `fig:` image anywhere else a `span`
+ * with `figurekey` (drawn as an inline picture), and every `[fig:<key>]` in the text a `span` with
+ * `figref` (and `figstart` when it begins a sentence, where its abbreviation is capitalised).
+ */
+export function remarkFigures() {
+  return (tree: Root, file: { value?: unknown }) => {
+    const source = typeof file.value === 'string' ? file.value : '';
+    // Top-level paragraphs only: what the Write view shows as a figure block and what is numbered.
+    // A figure placed again is marked: the assembly prints it once, at the first placement.
+    const placed = new Set<string>();
+    for (const node of tree.children) {
+      if (node.type !== 'paragraph') continue;
+      const image = loneFigureImage(node);
+      if (!image) continue;
+      // The caption as written (the engine cleans the source text, not Markdown's plain alt).
+      const start = image.position?.start.offset;
+      const end = image.position?.end.offset;
+      const written =
+        start != null && end != null ? lonePlacement(source.slice(start, end))?.caption : undefined;
+      const key = figureKeyOfUrl(image.url)!;
+      node.children = [];
+      node.data = {
+        hName: 'figure',
+        hProperties: {
+          figurekey: key,
+          figurecaption: written ?? image.alt ?? '',
+          ...(placed.has(key) ? { figurerepeat: 'true' } : {}),
+        },
+      };
+      placed.add(key);
+    }
+    visit(tree, 'image', (node: Image) => {
+      const key = figureKeyOfUrl(node.url);
+      if (key === null) return;
+      node.data = {
+        hName: 'span',
+        hProperties: { figurekey: key, figurecaption: node.alt ?? '' },
+      };
+    });
+    replaceInTextNodes(tree, source, (value, offsetOf) =>
+      findFigureReferences(value).map((ref) => {
+        const at = offsetOf(ref.index);
+        const before = at === null ? value.slice(0, ref.index) : source.slice(0, at);
+        return {
+          index: ref.index,
+          length: ref.length,
+          pieces: [
+            spanPiece(
+              value.slice(ref.index, ref.index + ref.length),
+              startsSentence(before) ? { figref: ref.key, figstart: 'true' } : { figref: ref.key },
+            ),
+          ],
+        };
+      }),
+    );
   };
 }
 

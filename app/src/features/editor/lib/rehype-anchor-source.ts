@@ -35,9 +35,10 @@ function classNames(element: Element): string[] {
   return typeof value === 'string' ? (value as string).split(/\s+/) : [];
 }
 
-/** Elements whose children are rendered output with no source positions of their own (KaTeX, citation chips). */
+/** Elements whose children are rendered output with no source positions of their own (KaTeX, citation chips, figures). */
 function isOpaque(element: Element): boolean {
-  if (element.properties && 'citekey' in element.properties) return true;
+  const properties = element.properties ?? {};
+  if ('citekey' in properties || 'figurekey' in properties || 'figref' in properties) return true;
   return classNames(element).includes('anchor-math');
 }
 

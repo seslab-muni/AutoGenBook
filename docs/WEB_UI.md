@@ -210,6 +210,67 @@ PDFs and exports take the style from the next run. An entry whose source has a `
 `suggested` record carries that record-state icon, which opens the source's record editor
 (`useUiStore.openSourceRecord`).
 
+**Figures (issue #187, phase 5).** Pictures, charts and diagrams mined from the sources (and
+pictures uploaded as sources: png, jpg, jpeg, webp, gif) are managed in the Sources dialog and
+shown in the editor. The stored Markdown is the engine's (`engine/figures/markers.py`): a figure is
+placed by a paragraph of its own, `![<caption>](fig:<key>)`, and referred to by `[fig:<key>]`;
+numbers, label words and credits are never stored. `src/features/editor/lib/figures.ts` and
+`figure-numbers.ts` port the engine's rules: numbers per chapter (top-level outline node, `3.2`) in
+document order over every section's text (the open section's draft standing in for its saved
+text), counting only placements that are top-level paragraphs of their own (the engine moves every
+placement into one before storing; a `fig:` image inside a line is a hand edit, drawn as a small
+unnumbered picture); a figure is printed and numbered once, at its first placement, and only when
+it is printable (a kept figure of the project) - a later placement is drawn dimmed and struck
+through, without number or id; captions are cleaned as the engine cleans them (`clean_caption`: no
+bracketed parts, no emphasis at the ends, one line, at most 200 characters) and printed as the
+written caption, else the figure's own, else its label; the label words per book language
+(`Obrázek`/`obr.`/`Zdroj:`, `Figure`/`Fig.`/`Source:`, ... - the engine's tables) with the
+reference capitalised at a sentence start and a no-break space before its number; the book
+language as the engine resolves it from the spec (a `Language:` line in the requirements or topic,
+else stopword detection over the title, topic, requirements and the outline's titles and briefs).
+`src/features/editor/__fixtures__/figure-rendering.json` is rendered by both the engine's tests
+(`tests/engine/test_figures_pipeline.py`) and the editor's (`lib/figure-rendering.test.ts`), so the
+two cannot drift apart.
+
+- *Sources dialog.* A source with kept figures shows an image icon with their count next to its
+  name (accessible name `12 figures`; the source list polls while any source job is queued or
+  running, the open gallery polls its source's figures while its `figures` job runs, and the
+  project's figures are refetched when a `figures` job stops running while the dialog is open). It opens the source's gallery
+  (`figure-gallery.tsx`): a grid of thumbnails, each with an eye / eye-off button (exclude /
+  include, `PATCH .../figures/{id}`) and its caption edited in place (`figure-caption-field.tsx`,
+  saved with `useDebouncedMutation`, at once on blur; emptied, the source's own caption returns).
+  Excluded tiles are dimmed; the ones the miner set aside (`excludeReason` other than `user`) are
+  folded behind a chevron with their count. A tile opens the large view (full image, caption,
+  exclude) with Left/Right moving through the figures and Escape back to the grid, focus returning
+  to the tile of the figure last shown. The header's
+  "Own work" toggle (`ownWork`) drops the source credit from all its figures.
+- *Preview.* `remarkFigures` (`lib/remark-plugins.ts`) turns a placement paragraph into an empty
+  `<figure>` carrying `figurekey`/`figurecaption`, a `fig:` image inside a line into a small
+  inline picture, and `[fig:key]` into a `span` with `figref` (`figstart` at a sentence start);
+  the sanitizer schema keeps exactly those attributes, and `rehypeAnchorSource` treats them as
+  opaque (whole-element source offsets). `figure-view.tsx` draws them from `FiguresContext`
+  (`useFigureEnvironment`, provided by the manuscript sheet): the thumbnail (the full image in a
+  dialog on click), the caption line `<label> <number>: <caption>.` with `<source word>` and the
+  source's citation chip (file name; page or slide in its tooltip; nothing for own work), and
+  references as `obr. 3.2` links that scroll to the figure, with the thumbnail in a hover card
+  (200 ms). An unknown or excluded figure is an image-off placeholder with an accessible name
+  (`Missing figure: <caption>`); outside the provider (artifact previews) every figure is one.
+- *Write view.* A placement paragraph is a `figure` block atom drawn by the same renderer, with a
+  pencil button (on hover) opening a small caption form that rewrites the alt text in the
+  placement (`FigureCaptionPopover`; a press elsewhere or a scroll cancels it, and a caption that
+  prints the same writes nothing); Backspace/Delete remove it like any atom and the source
+  round-trips exactly. Controls inside an atom (the caption button, a reference's link) get their
+  own keys and clicks (`stopEvent`), so Enter and Space activate them. A placement without a
+  caption is named by the figure's own caption. `[fig:key]` is an inline `figref` atom (a typed reference becomes one when
+  the block is read again; the serializer keeps its `[`). The header's **Figures** picker
+  (`figure-picker.tsx`) lists the project's kept figures (`GET .../figures?q=`, debounced search),
+  the section's own sources first: a tile places `![](fig:key)` (no caption written: the figure's
+  own is printed) as its own paragraph after the block holding the caret (in place of an empty
+  paragraph), its link button inserts `[fig:key]` at the caret. A figure already placed in the book
+  shows its number, and its tile inserts a reference instead (a figure is printed once).
+- *Export.* The export dialog's Markdown download is the run's `markdown_bundle` (`<name>.zip`, the
+  Markdown with its `figures/` folder) when the run made one, else the `.md`. It is `aria-disabled` with its reason outside an editable Write view.
+
 **Margin workspace: anchors, comments and highlights (issue #182, phase 2).**
 Human comments live in the margin, a `bg-muted` column (376px by default; on wide screens a
 handle on its left edge resizes it between 300 and 640px, remembered in `useUiStore.marginWidth`;
@@ -721,8 +782,9 @@ toast, not a series.
 source, drawn by the read-only view's own renderers (KaTeX, citation chips, callouts, tables) and
 edited in Source: inline - math (`$..$`, `$$..$$`), citations (engine markers `[kb_…]`, `[a; b]`,
 legacy `[@key]`, `\cite{key}`; one atom per token even with several keys; a chip reads the source's
-file name and page, `report.pdf, p. 3`, found through `Source.kbSourceId`, in both views), raw HTML, footnote references, images, reference links, autolinks and
+file name and page, `report.pdf, p. 3`, found through `Source.kbSourceId`, in both views), figure references (`[fig:key]`), raw HTML, footnote references, images, reference links, autolinks and
 bare URLs, and the text of a `delete`; blocks - display math, **tables (atoms in this phase)**,
+figure placements (see *Figures*),
 callouts (`> **Theorem ..**` and the other four kinds), HTML, footnote definitions, link
 definitions, thematic breaks, task lists, and any list or quote that contains a block atom or an
 inline atom spanning lines (the whole top-level block is then one raw atom, shown as the read-only

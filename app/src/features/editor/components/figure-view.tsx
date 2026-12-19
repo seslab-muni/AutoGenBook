@@ -1,0 +1,297 @@
+import { useContext, useState } from 'react';
+import { ImageOff, Pencil } from 'lucide-react';
+
+import { figureImageUrl } from '@/api/queries/figures';
+import type { Source, SourceFigure } from '@/api/types';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { CitationChip } from '@/features/editor/components/citation-chip';
+import {
+  FigureEditContext,
+  figureElementId,
+  FiguresContext,
+} from '@/features/editor/lib/figure-context';
+import { printedCaption, referenceText } from '@/features/editor/lib/figures';
+import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { cn } from '@/lib/utils';
+
+/**
+ * Figures in rendered section Markdown (issue #187): `remarkFigures` marks placements, inline
+ * `fig:` images and `[fig:key]` references; these components draw them from the project's figures
+ * (`FiguresContext`, provided by the manuscript sheet), numbered and labelled as the assembled book
+ * prints them. Without the context (an artifact preview) every figure is drawn as missing.
+ */
+
+/** The source offsets `rehypeAnchorSource` tags opaque elements with (selection mapping, highlights). */
+export interface SourceTags {
+  'data-src-start'?: number | undefined;
+  'data-src-end'?: number | undefined;
+  'data-src-opaque'?: boolean | undefined;
+  'data-anchor-ids'?: string | undefined;
+  'data-anchor-kind'?: string | undefined;
+  className?: string | undefined;
+}
+
+/** The printed caption without its final full stop (an image's alternative text). */
+function captionText(written: string, figure: SourceFigure): string {
+  return printedCaption(written, figure.caption, figure.label).replace(/\.$/, '');
+}
+
+/**
+ * The cite key of a figure's credit, as the engine writes it (`engine.figures.types.make_credit_key`,
+ * the citation seam `source_marker`): the source at the figure's page or slide, else the source
+ * as a whole. The API's citation rendering (`useCitationRendering`) renders it in the project's style.
+ */
+function creditKey(figure: SourceFigure, source: Source): string {
+  const base = `kb_${source.kbSourceId}`;
+  if (figure.number == null) return base;
+  if (figure.locator === 'page') return `${base}_page_${figure.number}`;
+  if (figure.locator === 'slide') return `${base}_slide_${figure.number}`;
+  return base;
+}
+
+const NO_CITATIONS: ReadonlyMap<string, RagCitation> = new Map();
+
+interface FigureBlockProps {
+  figureKey: string;
+  /** The caption written in the placement (`![caption](...)`); the figure's own when empty. */
+  caption: string;
+  /** An earlier placement of the figure in the same text: this one is not printed. */
+  repeated?: boolean;
+  tags: SourceTags;
+}
+
+/** A placed figure: the picture, "<label> <number>: <caption>." and the source credit. */
+export function FigureBlock({ figureKey, caption, repeated = false, tags }: FigureBlockProps) {
+  const environment = useContext(FiguresContext);
+  const edit = useContext(FigureEditContext);
+  const [zoomed, setZoomed] = useState(false);
+  const figure = environment?.figures.get(figureKey);
+  const number = environment?.numbers.get(figureKey);
+  const { className, ...dataTags } = tags;
+  // The figure is printed once, at its first placement in the book: a placement after an earlier
+  // one in this text, or of a figure printed in another section, is dropped by the assembly.
+  const placedIn = environment?.placedIn.get(figureKey);
+  const dropped =
+    repeated ||
+    (edit?.repeated ?? false) ||
+    (placedIn !== undefined && placedIn !== environment?.nodeId);
+
+  if (!environment || !figure || number === undefined) {
+    if (environment?.loading) {
+      return (
+        <figure {...dataTags} className={cn('my-4', className)} aria-busy="true">
+          <Skeleton className="mx-auto h-48 w-2/3 rounded-md" />
+        </figure>
+      );
+    }
+    return (
+      <figure
+        {...dataTags}
+        id={figureElementId(figureKey)}
+        role="img"
+        aria-label={`Missing figure: ${caption.trim() || figureKey}`}
+        title={figureKey}
+        className={cn(
+          'my-4 flex flex-col items-center gap-1.5 rounded-md border border-dashed px-4 py-6 font-sans text-muted-foreground',
+          className,
+        )}
+      >
+        <ImageOff className="size-6" aria-hidden="true" />
+        {caption.trim() ? (
+          <span aria-hidden="true" className="text-center text-xs">
+            {caption}
+          </span>
+        ) : null}
+      </figure>
+    );
+  }
+
+  const { words, projectId } = environment;
+  const text = captionText(caption, figure);
+  const title = `${words.label} ${number}`;
+
+  if (dropped) {
+    // Not printed: no number, and no id of its own (the printed placement has it).
+    return (
+      <figure
+        {...dataTags}
+        aria-label={`Placed again, printed as ${title}`}
+        title={title}
+        className={cn('my-5 flex flex-col items-center gap-2 opacity-50 grayscale', className)}
+      >
+        <img
+          src={figureImageUrl(projectId, figureKey, 'thumb')}
+          alt=""
+          loading="lazy"
+          className="max-h-40 max-w-full rounded-md border border-dashed bg-white object-contain"
+        />
+        {text ? (
+          <figcaption className="text-center text-sm text-muted-foreground line-through">
+            {text}.
+          </figcaption>
+        ) : null}
+      </figure>
+    );
+  }
+  const source = environment.sources.get(figure.sourceId);
+  const credit =
+    source && !source.ownWork ? (
+      <>
+        {' '}
+        {words.source}{' '}
+        <CitationChip
+          signature={creditKey(figure, source)}
+          citationsById={NO_CITATIONS}
+          sourceNames={new Map([[source.kbSourceId, source.name]])}
+          onClick={undefined}
+        />
+      </>
+    ) : null;
+  const picture = (
+    <img
+      src={figureImageUrl(projectId, figureKey, 'thumb')}
+      alt={text}
+      loading="lazy"
+      className="max-h-80 max-w-full rounded-md border bg-white object-contain"
+    />
+  );
+
+  return (
+    <figure
+      {...dataTags}
+      id={figureElementId(figureKey)}
+      className={cn('group/figure my-5 flex flex-col items-center gap-2', className)}
+    >
+      {edit ? (
+        picture
+      ) : (
+        <button
+          type="button"
+          aria-label={`Enlarge ${title}`}
+          className="cursor-zoom-in rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          onClick={() => setZoomed(true)}
+        >
+          {picture}
+        </button>
+      )}
+      <figcaption className="max-w-prose text-center text-sm leading-snug text-muted-foreground">
+        <span className="font-semibold text-foreground">
+          {title}
+          {text ? ':' : ''}
+        </span>
+        {text ? ` ${text}.` : ''}
+        {credit}
+        {edit ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Edit caption"
+            title="Edit caption"
+            className="ml-1 align-middle opacity-0 group-hover/figure:opacity-100 focus-visible:opacity-100"
+            onClick={(event) => edit.editCaption(event.currentTarget)}
+          >
+            <Pencil />
+          </Button>
+        ) : null}
+      </figcaption>
+      {edit ? null : (
+        <Dialog open={zoomed} onOpenChange={setZoomed}>
+          <DialogContent className="sm:max-w-[min(90vw,1200px)]">
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+              <DialogDescription>{text}</DialogDescription>
+            </DialogHeader>
+            <img
+              src={figureImageUrl(projectId, figureKey, 'full')}
+              alt={text}
+              className="mx-auto max-h-[75vh] max-w-full rounded-md bg-white object-contain"
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+    </figure>
+  );
+}
+
+/** A `fig:` image inside a line of text (not a placement of its own): the picture, small. */
+export function FigureInline({ figureKey, caption }: { figureKey: string; caption: string }) {
+  const environment = useContext(FiguresContext);
+  const figure = environment?.figures.get(figureKey);
+  if (!environment || !figure) {
+    return <MissingMark label={`Missing figure: ${caption.trim() || figureKey}`} />;
+  }
+  return (
+    <img
+      src={figureImageUrl(environment.projectId, figureKey, 'thumb')}
+      alt={captionText(caption, figure)}
+      loading="lazy"
+      className="inline-block max-h-24 rounded border bg-white align-middle"
+    />
+  );
+}
+
+function MissingMark({ label }: { label: string }) {
+  return (
+    <span role="img" aria-label={label} title={label} className="text-muted-foreground">
+      <ImageOff className="inline size-3.5 align-[-0.125em]" aria-hidden="true" />
+    </span>
+  );
+}
+
+interface FigureRefProps {
+  figureKey: string;
+  /** The reference begins a sentence: its abbreviation is capitalised ("Obr. 3.2"). */
+  sentenceStart: boolean;
+  tags?: SourceTags;
+}
+
+/** `[fig:key]`: "obr. 3.2" linking to the figure, its picture on hover. */
+export function FigureRef({ figureKey, sentenceStart, tags = {} }: FigureRefProps) {
+  const environment = useContext(FiguresContext);
+  const figure = environment?.figures.get(figureKey);
+  const number = environment?.numbers.get(figureKey);
+  const { className, ...dataTags } = tags;
+  if (!environment || !figure || number === undefined) {
+    return (
+      <span {...dataTags} className={className}>
+        <MissingMark label={`Reference to a missing figure: ${figureKey}`} />
+      </span>
+    );
+  }
+  return (
+    <HoverCard openDelay={200} closeDelay={100}>
+      <HoverCardTrigger asChild>
+        <a
+          {...dataTags}
+          href={`#${figureElementId(figureKey)}`}
+          className={cn('text-primary underline-offset-2 hover:underline', className)}
+          onClick={(event) => {
+            event.preventDefault();
+            document
+              .getElementById(figureElementId(figureKey))
+              ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }}
+        >
+          {referenceText(environment.words, number, sentenceStart)}
+        </a>
+      </HoverCardTrigger>
+      <HoverCardContent className="w-auto max-w-80 p-2">
+        <img
+          src={figureImageUrl(environment.projectId, figureKey, 'thumb')}
+          alt={captionText('', figure)}
+          className="max-h-60 max-w-full rounded bg-white object-contain"
+        />
+      </HoverCardContent>
+    </HoverCard>
+  );
+}

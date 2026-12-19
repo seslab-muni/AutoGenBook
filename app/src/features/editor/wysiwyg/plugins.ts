@@ -29,6 +29,7 @@ import {
   PluginKey,
   type Command,
   type EditorState,
+  type Transaction,
 } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 
@@ -40,6 +41,8 @@ import {
   wrappingRule,
   type FirstHeadingLevel,
 } from './formatting';
+import { figrefLabel, parseFigrefLabel, startsSentence } from '@/features/editor/lib/figures';
+
 import { isSafeHref } from './safe-href';
 import { schema } from './schema';
 
@@ -340,6 +343,36 @@ const toggleCode: Command = (state, dispatch) => {
   return true;
 };
 
+/**
+ * Keeps each figure reference's sentence-start flag ("Obr. 3.2" vs "obr. 3.2") in step with the
+ * text before it as the user types: the flag is display only (the atom's source is unchanged), so
+ * the Markdown and the undo history are untouched.
+ */
+function figureReferenceCase(): Plugin {
+  return new Plugin({
+    appendTransaction(transactions, _old, state) {
+      if (!transactions.some((tr) => tr.docChanged)) return null;
+      let tr: Transaction | null = null;
+      state.doc.descendants((node, pos) => {
+        if (node.type.name !== 'atom_inline' || node.attrs['kind'] !== 'figref') return;
+        const $pos = state.doc.resolve(pos);
+        // Only a top-level paragraph's text is the source's own text from its start; in a list
+        // item, a quote or a heading the source has markup before it, so the parsed flag stands.
+        if ($pos.depth !== 1 || $pos.parent.type.name !== 'paragraph') return;
+        const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', (leaf) =>
+          leaf.type.name === 'hard_break' ? '\n' : String(leaf.attrs['source'] ?? ''),
+        );
+        const { key } = parseFigrefLabel(node.attrs['label'] as string);
+        const label = figrefLabel(key, startsSentence(before));
+        if (label === node.attrs['label']) return;
+        tr ??= state.tr.setMeta('addToHistory', false);
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, label });
+      });
+      return tr;
+    },
+  });
+}
+
 export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): Plugin[] {
   const listItem = nodes['list_item']!;
   // (A selection between top-level blocks, which ProseMirror's own commands do not expect, does nothing.)
@@ -404,5 +437,6 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
     tabEscape,
     trailingParagraph,
     placeholderPlugin(placeholder),
+    figureReferenceCase(),
   ];
 }

@@ -28,9 +28,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { childrenOf } from '@/features/outline/model';
 import { nodesBySource } from '@/features/outline/source-scope';
 import { AssignToChaptersPopover } from '@/features/sources/components/assign-to-chapters-popover';
+import { FigureGallery } from '@/features/sources/components/figure-gallery';
 import { SourceRow } from '@/features/sources/components/source-row';
 import { StateIcon } from '@/features/sources/components/source-status-icons';
 import { UploadDropzone } from '@/features/sources/components/upload-dropzone';
+import { useFigureJobsSettled } from '@/features/sources/hooks/use-figure-jobs-settled';
 import { useSourceCitationCounts } from '@/features/sources/hooks/use-source-citation-counts';
 import { sourceSearchText } from '@/features/sources/lib/csl';
 import { formatBytes, SOURCE_TYPE_LABELS } from '@/features/sources/lib/source-format';
@@ -198,6 +200,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [detachingSource, setDetachingSource] = useState<Source | null>(null);
   const [bulkDetachOpen, setBulkDetachOpen] = useState(false);
+  const [figuresSourceId, setFiguresSourceId] = useState<string | null>(null);
 
   const pollJobs = useSourceJobsPolling();
   const { data, isPending } = useQuery({
@@ -215,6 +218,9 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const removeMutation = useRemoveSourceMutation(projectId);
 
   const allSources = useMemo(() => data?.items ?? [], [data]);
+  useFigureJobsSettled(projectId, allSources);
+  // Read from the live list, so the gallery's own-work toggle shows the saved value.
+  const figuresSource = allSources.find((source) => source.id === figuresSourceId) ?? null;
   const typeCounts = useMemo(() => countBy(allSources, (source) => source.type), [allSources]);
   const indexCounts = useMemo(() => countBy(allSources, indexState), [allSources]);
   const attentionCount = useMemo(
@@ -339,7 +345,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
         title={allSources.length === 0 ? 'No sources yet' : 'No matching sources'}
         description={
           allSources.length === 0
-            ? "Upload PDFs, DOCX, PPTX, Markdown, or text files to build this project's knowledge base."
+            ? "Upload PDFs, DOCX, PPTX, Markdown, text files or pictures to build this project's knowledge base."
             : 'Nothing matches the current search and filters.'
         }
       />
@@ -398,6 +404,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
               onSelectedChange={(selected) => setSelected(source.id, selected)}
               onEditRecord={() => setEditingId(source.id)}
               onDetach={() => setDetachingSource(source)}
+              onOpenFigures={() => setFiguresSourceId(source.id)}
             />
           ))}
         </tbody>
@@ -570,6 +577,12 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
         description="This removes them from the project's knowledge base. The uploaded files stay in storage and can be re-attached later."
         confirmLabel="Detach"
         onConfirm={() => void handleBulkDetach()}
+      />
+
+      <FigureGallery
+        projectId={projectId}
+        source={figuresSource}
+        onOpenChange={(next) => !next && setFiguresSourceId(null)}
       />
     </>
   );

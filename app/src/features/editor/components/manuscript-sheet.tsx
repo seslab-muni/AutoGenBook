@@ -33,6 +33,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ChapterOptionsPopover } from '@/features/editor/components/chapter-options-popover';
 import { EditorStatusBar } from '@/features/editor/components/editor-status-bar';
+import { FigurePicker } from '@/features/editor/components/figure-picker';
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
 import { LockContentButton } from '@/features/editor/components/lock-content-button';
 import { SaveStatusBadge } from '@/features/editor/components/save-status-badge';
@@ -50,6 +51,8 @@ import { SectionEditor } from '@/features/editor/components/section-editor';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { FiguresContext } from '@/features/editor/lib/figure-context';
+import { useFigureEnvironment } from '@/features/editor/hooks/use-figures';
 import { useDebouncedMutation } from '@/features/editor/hooks/use-debounced-mutation';
 import { useSectionComments } from '@/features/editor/hooks/use-section-comments';
 import {
@@ -299,6 +302,11 @@ export function ManuscriptSheet({
 
   const citations = node.ragCitations ?? NO_CITATIONS;
   const effectiveSources = useEffectiveSources(projectId, node.id, flatNodes);
+  const figureEnvironment = useFigureEnvironment(projectId, flatNodes, node.id, draft);
+  const sectionSourceIds = useMemo(
+    () => new Set(effectiveSources.sources.map((source) => source.id)),
+    [effectiveSources.sources],
+  );
   // Issue #176: the citations in the project's style, rendered by the API.
   const citationsById = useMemo(
     () => new Map(citations.map((citation) => [citation.id, citation])),
@@ -809,343 +817,361 @@ export function ManuscriptSheet({
   });
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PaneToolbar className="@container">
-        <div className="-mx-0.5 -my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-0.5 py-1">
-          <LockContentButton projectId={projectId} node={liveNode} flat={flatNodes} />
-          <ToggleGroup
-            aria-label="Editor view"
-            value={view}
-            onValueChange={(value) => {
-              if (value === 'write' || value === 'source') changeView(value);
-            }}
-          >
-            <ToggleGroupItem value="write">Write</ToggleGroupItem>
-            <ToggleGroupItem value="source">Source</ToggleGroupItem>
-          </ToggleGroup>
-          <ChapterOptionsPopover
-            projectId={projectId}
-            node={liveNode}
-            flat={flatNodes}
-            open={optionsOpen}
-            focusSources={optionsFocusSources}
-            onOpenChange={(open) => {
-              setOptionsOpen(open);
-              if (!open) setOptionsFocusSources(false);
-            }}
-          />
-          <HeaderIconButton
-            label="Copilot"
-            tooltip={
-              !nodeIsLeaf
-                ? 'The copilot works on the text of a section; select a leaf section'
-                : !anchorsEnabled
-                  ? 'This section holds LaTeX: the copilot can only rewrite it from its brief'
-                  : 'Prompt the copilot about this section'
-            }
-            disabled={!nodeIsLeaf}
-            copilotTrigger
-            onClick={() =>
-              copilot.openPrompt(null, 'header', { verb: anchorsEnabled ? 'revise' : 'rewrite' })
-            }
-          >
-            <Sparkles />
-          </HeaderIconButton>
-          <HeaderIconButton
-            label="Proofread"
-            tooltip={
-              nodeIsLeaf
-                ? anchorsEnabled
-                  ? 'Proofread this section'
-                  : 'This section holds LaTeX: proofreading works on Markdown'
-                : 'Proofread every section of this chapter'
-            }
-            disabled={(nodeIsLeaf && !anchorsEnabled) || proofreading}
-            onClick={() => void copilot.proofreadNode()}
-          >
-            <SpellCheck2 />
-          </HeaderIconButton>
-          {!outlineOpen ? (
-            <SectionJumpSelect
+    <FiguresContext.Provider value={figureEnvironment}>
+      <div className="flex h-full min-h-0 flex-col">
+        <PaneToolbar className="@container">
+          <div className="-mx-0.5 -my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-0.5 py-1">
+            <LockContentButton projectId={projectId} node={liveNode} flat={flatNodes} />
+            <ToggleGroup
+              aria-label="Editor view"
+              value={view}
+              onValueChange={(value) => {
+                if (value === 'write' || value === 'source') changeView(value);
+              }}
+            >
+              <ToggleGroupItem value="write">Write</ToggleGroupItem>
+              <ToggleGroupItem value="source">Source</ToggleGroupItem>
+            </ToggleGroup>
+            <ChapterOptionsPopover
+              projectId={projectId}
+              node={liveNode}
               flat={flatNodes}
-              selectedNodeId={node.id}
-              onSelectNode={onSelectNode}
+              open={optionsOpen}
+              focusSources={optionsFocusSources}
+              onOpenChange={(open) => {
+                setOptionsOpen(open);
+                if (!open) setOptionsFocusSources(false);
+              }}
             />
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="outline" size="icon-sm" aria-label="More actions">
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={handleCopy}>
-                <Copy />
-                Copy Markdown
-              </DropdownMenuItem>
-              {sectionArtifact ? (
-                <DropdownMenuItem asChild>
-                  <a
-                    href={fileContentUrl(sectionArtifact.fileId)}
-                    download={sectionArtifact.filename}
-                  >
-                    <Download />
-                    Download section .md
-                  </a>
-                </DropdownMenuItem>
-              ) : null}
-              {lastRunId ? (
-                <DropdownMenuItem asChild>
-                  <Link to="/p/$projectId/runs/$runId" params={{ projectId, runId: lastRunId }}>
-                    <ExternalLink />
-                    Open in run
-                  </Link>
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <SaveStatusBadge status={status} collapsible />
-        </div>
-      </PaneToolbar>
-
-      {readOnly ? (
-        <div className="flex items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs font-medium text-warning-foreground">
-          <Lock className="size-3.5 shrink-0" />
-          This section is being generated by a run — editing is disabled until it finishes.
-        </div>
-      ) : null}
-      {incoming !== null ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2 border-b bg-info/10 px-3 py-2 text-xs"
-        >
-          <Info className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            This section was changed elsewhere (another editor, or an accepted suggestion). Your
-            unsaved edits are kept and nothing is saved until you choose.
-          </span>
-          <Button type="button" size="xs" variant="outline" onClick={() => void keepMine()}>
-            Keep mine
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              adoptServerContent(incomingRef.current?.raw ?? incoming, incomingRef.current?.hash)
-            }
-          >
-            Load the other version
-          </Button>
-        </div>
-      ) : null}
-      {saveError !== null && incoming === null ? (
-        <div role="alert" className="border-b bg-destructive/10 px-3 py-2 text-xs text-foreground">
-          Your latest edits could not be saved: {saveError} They are kept here; they are saved again
-          on your next edit or with Ctrl+S.
-        </div>
-      ) : null}
-      <CitationRenderingContext.Provider value={rendering}>
-        <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
-          <div
-            ref={setRegion}
-            className="custom-scrollbar min-h-0 flex-1 overflow-auto"
-            // Scrollable region: focusable so keyboard users can scroll the manuscript (the editable
-            // Write view has a focusable textbox of its own, which scrolls it).
-            tabIndex={view === 'write' && editor ? undefined : 0}
-            role="region"
-            aria-label="Manuscript"
-          >
-            {view === 'source' ? (
-              <SectionEditor
-                value={draft}
-                onChange={handleChange}
-                onFlush={flush}
-                readOnly={readOnly}
-                language={useLatex ? 'latex' : 'markdown'}
-                theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                onSelectionChange={setSelection}
-                onCreateEditor={setCmView}
-                onHighlightClick={handleHighlightClick}
-                onHighlightsMapped={handleHighlightsMapped}
-                initialSelection={sourceSelection}
-                onInitialSelectionApplied={clearSourceSelection}
-                className="h-full"
+            <HeaderIconButton
+              label="Copilot"
+              tooltip={
+                !nodeIsLeaf
+                  ? 'The copilot works on the text of a section; select a leaf section'
+                  : !anchorsEnabled
+                    ? 'This section holds LaTeX: the copilot can only rewrite it from its brief'
+                    : 'Prompt the copilot about this section'
+              }
+              disabled={!nodeIsLeaf}
+              copilotTrigger
+              onClick={() =>
+                copilot.openPrompt(null, 'header', { verb: anchorsEnabled ? 'revise' : 'rewrite' })
+              }
+            >
+              <Sparkles />
+            </HeaderIconButton>
+            <HeaderIconButton
+              label="Proofread"
+              tooltip={
+                nodeIsLeaf
+                  ? anchorsEnabled
+                    ? 'Proofread this section'
+                    : 'This section holds LaTeX: proofreading works on Markdown'
+                  : 'Proofread every section of this chapter'
+              }
+              disabled={(nodeIsLeaf && !anchorsEnabled) || proofreading}
+              onClick={() => void copilot.proofreadNode()}
+            >
+              <SpellCheck2 />
+            </HeaderIconButton>
+            <FigurePicker
+              projectId={projectId}
+              preferredSourceIds={sectionSourceIds}
+              disabledReason={
+                view === 'write' && editor
+                  ? null
+                  : !nodeIsLeaf
+                    ? 'Figures go into the text of a section; select a leaf section'
+                    : 'Figures are placed in the Write view of a Markdown section'
+              }
+              onPlace={(figure) => editor?.insertFigure(figure.key, '')}
+              onReference={(figure) => editor?.insertFigureReference(figure.key)}
+            />
+            {!outlineOpen ? (
+              <SectionJumpSelect
+                flat={flatNodes}
+                selectedNodeId={node.id}
+                onSelectNode={onSelectNode}
               />
-            ) : (
-              <div className="p-2 md:p-4">
-                <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
-                  <div className="mb-8 border-b pb-6 text-center">
-                    <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                      {projectTitle}
-                    </div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                      {node.title}
-                    </h1>
-                    <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
-                      Section {node.sectionNumber}
-                    </div>
-                  </div>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" size="icon-sm" aria-label="More actions">
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={handleCopy}>
+                  <Copy />
+                  Copy Markdown
+                </DropdownMenuItem>
+                {sectionArtifact ? (
+                  <DropdownMenuItem asChild>
+                    <a
+                      href={fileContentUrl(sectionArtifact.fileId)}
+                      download={sectionArtifact.filename}
+                    >
+                      <Download />
+                      Download section .md
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
+                {lastRunId ? (
+                  <DropdownMenuItem asChild>
+                    <Link to="/p/$projectId/runs/$runId" params={{ projectId, runId: lastRunId }}>
+                      <ExternalLink />
+                      Open in run
+                    </Link>
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <SaveStatusBadge status={status} collapsible />
+          </div>
+        </PaneToolbar>
 
-                  {draft.trim().length === 0 && !writeEditable ? (
-                    <p className="text-center text-sm text-muted-foreground italic">
-                      {nodeIsLeaf
-                        ? 'This section is empty. Switch to Source to write it, or start a run to draft it.'
-                        : 'This is a container node — it only has the outline summary shown in the assembled document. Content is generated per leaf section; select a leaf section below it to write or generate text.'}
-                    </p>
-                  ) : (
-                    <WriteBody
-                      editable={writeEditable}
-                      markdown={draft}
-                      citations={citations}
-                      sourceNames={effectiveSources.sourceNames}
-                      anchorMarks={writeMarks}
-                      focusedAnchorId={focusedId}
-                      highlights={section.highlights}
-                      onCitationClick={handleCitationClick}
-                      onAnchorClick={handleHighlightClick}
-                      emptyNote={null}
-                      editorProps={{
-                        onChange: handleChange,
-                        onFlush: flush,
-                        onHighlightsMapped: handleHighlightsMapped,
-                        onSelectionChange: setSelection,
-                        onEditInSource: handleEditInSource,
-                        onRefused: handleRefused,
-                        onReady: setEditor,
-                        initialSelection: initialWriteSelection,
-                        // The section's heading is `#` x (level + 1) in the assembled document.
-                        firstHeadingLevel: node.level + 2,
-                      }}
-                    />
-                  )}
+        {readOnly ? (
+          <div className="flex items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs font-medium text-warning-foreground">
+            <Lock className="size-3.5 shrink-0" />
+            This section is being generated by a run — editing is disabled until it finishes.
+          </div>
+        ) : null}
+        {incoming !== null ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 border-b bg-info/10 px-3 py-2 text-xs"
+          >
+            <Info className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              This section was changed elsewhere (another editor, or an accepted suggestion). Your
+              unsaved edits are kept and nothing is saved until you choose.
+            </span>
+            <Button type="button" size="xs" variant="outline" onClick={() => void keepMine()}>
+              Keep mine
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                adoptServerContent(incomingRef.current?.raw ?? incoming, incomingRef.current?.hash)
+              }
+            >
+              Load the other version
+            </Button>
+          </div>
+        ) : null}
+        {saveError !== null && incoming === null ? (
+          <div
+            role="alert"
+            className="border-b bg-destructive/10 px-3 py-2 text-xs text-foreground"
+          >
+            Your latest edits could not be saved: {saveError} They are kept here; they are saved
+            again on your next edit or with Ctrl+S.
+          </div>
+        ) : null}
+        <CitationRenderingContext.Provider value={rendering}>
+          <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              ref={setRegion}
+              className="custom-scrollbar min-h-0 flex-1 overflow-auto"
+              // Scrollable region: focusable so keyboard users can scroll the manuscript (the editable
+              // Write view has a focusable textbox of its own, which scrolls it).
+              tabIndex={view === 'write' && editor ? undefined : 0}
+              role="region"
+              aria-label="Manuscript"
+            >
+              {view === 'source' ? (
+                <SectionEditor
+                  value={draft}
+                  onChange={handleChange}
+                  onFlush={flush}
+                  readOnly={readOnly}
+                  language={useLatex ? 'latex' : 'markdown'}
+                  theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                  onSelectionChange={setSelection}
+                  onCreateEditor={setCmView}
+                  onHighlightClick={handleHighlightClick}
+                  onHighlightsMapped={handleHighlightsMapped}
+                  initialSelection={sourceSelection}
+                  onInitialSelectionApplied={clearSourceSelection}
+                  className="h-full"
+                />
+              ) : (
+                <div className="p-2 md:p-4">
+                  <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
+                    <div className="mb-8 border-b pb-6 text-center">
+                      <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                        {projectTitle}
+                      </div>
+                      <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+                        {node.title}
+                      </h1>
+                      <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
+                        Section {node.sectionNumber}
+                      </div>
+                    </div>
 
-                  <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
-                    <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
-                    <span>{node.title}</span>
-                    <span>§{node.sectionNumber}</span>
+                    {draft.trim().length === 0 && !writeEditable ? (
+                      <p className="text-center text-sm text-muted-foreground italic">
+                        {nodeIsLeaf
+                          ? 'This section is empty. Switch to Source to write it, or start a run to draft it.'
+                          : 'This is a container node — it only has the outline summary shown in the assembled document. Content is generated per leaf section; select a leaf section below it to write or generate text.'}
+                      </p>
+                    ) : (
+                      <WriteBody
+                        editable={writeEditable}
+                        markdown={draft}
+                        citations={citations}
+                        sourceNames={effectiveSources.sourceNames}
+                        anchorMarks={writeMarks}
+                        focusedAnchorId={focusedId}
+                        highlights={section.highlights}
+                        onCitationClick={handleCitationClick}
+                        onAnchorClick={handleHighlightClick}
+                        emptyNote={null}
+                        editorProps={{
+                          onChange: handleChange,
+                          onFlush: flush,
+                          onHighlightsMapped: handleHighlightsMapped,
+                          onSelectionChange: setSelection,
+                          onEditInSource: handleEditInSource,
+                          onRefused: handleRefused,
+                          onReady: setEditor,
+                          initialSelection: initialWriteSelection,
+                          // The section's heading is `#` x (level + 1) in the assembled document.
+                          firstHeadingLevel: node.level + 2,
+                        }}
+                      />
+                    )}
+
+                    <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
+                      <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
+                      <span>{node.title}</span>
+                      <span>§{node.sectionNumber}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-          <SelectionLayer
-            view={view}
-            text={draft}
-            region={region}
-            cmView={cmView}
-            geometry={geometry}
-            paneRef={paneRef}
-            ownsSelection={editor !== null}
-            enabled={anchorsEnabled}
-            highlights={section.highlights}
-            onComment={startComment}
-            onFocusThread={focusThreadCard}
-            onPrompt={
-              anchorsEnabled ? (anchor) => copilot.openPrompt(anchor, 'selection') : undefined
-            }
-            onChip={anchorsEnabled ? copilot.runChip : undefined}
-          />
-          <CitationPopover
-            root={region}
-            citationsById={citationsById}
-            sourceNames={effectiveSources.sourceNames}
-            rendering={rendering}
-          />
-        </div>
-      </CitationRenderingContext.Provider>
-
-      {marginHost
-        ? createPortal(
-            <MarginPanel
-              ctx={cardContext}
-              threads={section.threads}
-              visible={section.visible}
-              loading={section.loading}
-              error={section.error}
-              onRetry={section.retry}
-              composer={section.composer}
-              composerRange={section.composerRange}
-              composerQuote={section.composerQuote}
+              )}
+            </div>
+            <SelectionLayer
+              view={view}
+              text={draft}
+              region={region}
+              cmView={cmView}
               geometry={geometry}
-              reviewSummary={reviewSummary}
-              reviewerScore={liveNode.reviewerScore ?? null}
-              legacyNotes={legacyNotes}
-              anchorNote={
-                anchorsEnabled
-                  ? undefined
-                  : 'Comments on selected text are available for Markdown sections. This section holds LaTeX, so only whole-section comments can be added.'
+              paneRef={paneRef}
+              ownsSelection={editor !== null}
+              enabled={anchorsEnabled}
+              highlights={section.highlights}
+              onComment={startComment}
+              onFocusThread={focusThreadCard}
+              onPrompt={
+                anchorsEnabled ? (anchor) => copilot.openPrompt(anchor, 'selection') : undefined
               }
-            />,
-            marginHost,
-          )
-        : null}
+              onChip={anchorsEnabled ? copilot.runChip : undefined}
+            />
+            <CitationPopover
+              root={region}
+              citationsById={citationsById}
+              sourceNames={effectiveSources.sourceNames}
+              rendering={rendering}
+            />
+          </div>
+        </CitationRenderingContext.Provider>
 
-      {sourcesOpen ? (
-        <SourcesDrawer
-          id={SOURCES_DRAWER_ID}
-          projectId={projectId}
-          bibliography={bibliography}
-          sources={effectiveSources.sources}
-          failedSources={effectiveSources.failedSources}
-          loading={effectiveSources.loading}
-          error={effectiveSources.error}
-          onRetry={effectiveSources.retry}
-          scope={effectiveSources.scope}
-          scopeFromLabel={
-            effectiveSources.scopeFrom
-              ? `§${effectiveSources.scopeFrom.sectionNumber} ${effectiveSources.scopeFrom.title}`
-              : null
-          }
-          citations={citations}
-          view={drawerView}
-          onViewChange={setDrawerView}
-          onChangeScope={() => {
-            setSourcesOpen(false);
-            setOptionsFocusSources(true);
-            setOptionsOpen(true);
+        {marginHost
+          ? createPortal(
+              <MarginPanel
+                ctx={cardContext}
+                threads={section.threads}
+                visible={section.visible}
+                loading={section.loading}
+                error={section.error}
+                onRetry={section.retry}
+                composer={section.composer}
+                composerRange={section.composerRange}
+                composerQuote={section.composerQuote}
+                geometry={geometry}
+                reviewSummary={reviewSummary}
+                reviewerScore={liveNode.reviewerScore ?? null}
+                legacyNotes={legacyNotes}
+                anchorNote={
+                  anchorsEnabled
+                    ? undefined
+                    : 'Comments on selected text are available for Markdown sections. This section holds LaTeX, so only whole-section comments can be added.'
+                }
+              />,
+              marginHost,
+            )
+          : null}
+
+        {sourcesOpen ? (
+          <SourcesDrawer
+            id={SOURCES_DRAWER_ID}
+            projectId={projectId}
+            bibliography={bibliography}
+            sources={effectiveSources.sources}
+            failedSources={effectiveSources.failedSources}
+            loading={effectiveSources.loading}
+            error={effectiveSources.error}
+            onRetry={effectiveSources.retry}
+            scope={effectiveSources.scope}
+            scopeFromLabel={
+              effectiveSources.scopeFrom
+                ? `§${effectiveSources.scopeFrom.sectionNumber} ${effectiveSources.scopeFrom.title}`
+                : null
+            }
+            citations={citations}
+            view={drawerView}
+            onViewChange={setDrawerView}
+            onChangeScope={() => {
+              setSourcesOpen(false);
+              setOptionsFocusSources(true);
+              setOptionsOpen(true);
+            }}
+            onClose={() => {
+              closeSources();
+              sourcesButtonRef.current?.focus();
+            }}
+          />
+        ) : null}
+
+        <ConfirmDialog
+          open={blocker.status === 'blocked'}
+          onOpenChange={(open) => {
+            if (!open && blocker.status === 'blocked') blocker.reset();
           }}
-          onClose={() => {
-            closeSources();
-            sourcesButtonRef.current?.focus();
+          tone="warning"
+          title="You have edits that are not saved"
+          description="Stay to keep them here (they can still be saved), or leave and discard them."
+          confirmLabel="Leave and discard"
+          cancelLabel="Stay"
+          onConfirm={() => {
+            discardRef.current = true;
+            cancel();
+            blocker.proceed?.();
           }}
         />
-      ) : null}
 
-      <ConfirmDialog
-        open={blocker.status === 'blocked'}
-        onOpenChange={(open) => {
-          if (!open && blocker.status === 'blocked') blocker.reset();
-        }}
-        tone="warning"
-        title="You have edits that are not saved"
-        description="Stay to keep them here (they can still be saved), or leave and discard them."
-        confirmLabel="Leave and discard"
-        cancelLabel="Stay"
-        onConfirm={() => {
-          discardRef.current = true;
-          cancel();
-          blocker.proceed?.();
-        }}
-      />
-
-      <EditorStatusBar
-        characters={characterCount(countedDraft)}
-        words={wordCount(countedDraft)}
-        sourceCount={effectiveSources.loading ? null : effectiveSources.sources.length}
-        sourcesError={effectiveSources.error}
-        sourcesButtonRef={sourcesButtonRef}
-        sourcesOpen={sourcesOpen}
-        sourcesDrawerId={SOURCES_DRAWER_ID}
-        onToggleSources={() => {
-          if (!sourcesOpen) setDrawerView('sources');
-          setSourcesOpen((open) => !open);
-        }}
-        onCloseSources={closeSources}
-        showCaret
-      />
-    </div>
+        <EditorStatusBar
+          characters={characterCount(countedDraft)}
+          words={wordCount(countedDraft)}
+          sourceCount={effectiveSources.loading ? null : effectiveSources.sources.length}
+          sourcesError={effectiveSources.error}
+          sourcesButtonRef={sourcesButtonRef}
+          sourcesOpen={sourcesOpen}
+          sourcesDrawerId={SOURCES_DRAWER_ID}
+          onToggleSources={() => {
+            if (!sourcesOpen) setDrawerView('sources');
+            setSourcesOpen((open) => !open);
+          }}
+          onCloseSources={closeSources}
+          showCaret
+        />
+      </div>
+    </FiguresContext.Provider>
   );
 }

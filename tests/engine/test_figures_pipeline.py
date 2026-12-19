@@ -318,3 +318,46 @@ def test_figures_survive_a_citation_style_that_fails(tmp_path: Path, monkeypatch
     assert placed and md.count("*Figure ") == len(placed) and "](fig:" not in md
     assert any("could not be applied" in line for line in run.lines)
     assert not any("which no source has" in line for line in run.lines)
+
+
+# Lives with the web editor (its tests cannot read outside app/).
+SHARED_FIXTURE = Path(__file__).parents[2] / "app" / "src" / "features" / "editor" / "__fixtures__" / "figure-rendering.json"
+
+
+@pytest.mark.parametrize("language", ["cs", "en"])
+def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> None:
+    """The web editor's preview reads the same fixture (`app/src/features/editor/lib/
+    figure-rendering.test.ts`), so it prints numbers, captions and references as the book does."""
+    data = json.loads(SHARED_FIXTURE.read_text(encoding="utf-8"))
+    asset = tmp_path / "a.png"
+    asset.write_bytes(fx.logo_png())
+    run = RunFigures({
+        key: RunFigure(
+            FigureRecord(
+                id=key, source_id="src", rel_path="x.pdf", locator="page", number=1, index=1, asset="a.png",
+                width=800, height=600, sha256="0" * 64, phash="0" * 16, origin="vector",
+                label=figure["label"], caption=figure["caption"],
+            ),
+            asset, tmp_path / "x.pdf", credit=False,
+        )
+        for key, figure in data["figures"].items()
+    })
+    sections = [
+        (f"{chapter}.{index}", chapter, body)
+        for chapter, entry in enumerate(data["chapters"], start=1)
+        for index, body in enumerate(entry["sections"], start=1)
+    ]
+    renderer = FigureRenderer(run, language)
+    renderer.number_sections(sections)
+    assert renderer.numbers == data["expected"]["numbers"]
+    expected = data["expected"]["languages"][language]
+    rendered = [renderer.render(body, key) for key, _chapter, body in sections]
+    whole = "\n\n".join(rendered)
+    for caption in expected["captions"]:
+        assert f"*{caption}*" in whole
+    for text, references in zip(rendered, expected["references"]):
+        at = 0
+        for reference in references:
+            found = text.find(reference, at)
+            assert found >= 0, (reference, text)
+            at = found + len(reference)

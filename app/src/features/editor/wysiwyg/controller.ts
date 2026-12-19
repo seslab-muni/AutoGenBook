@@ -1,7 +1,21 @@
-import { Selection, TextSelection, type Plugin, type Transaction } from 'prosemirror-state';
+import {
+  NodeSelection,
+  Selection,
+  TextSelection,
+  type Plugin,
+  type Transaction,
+} from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 
 import type { TextRange } from '@/features/editor/lib/anchors';
+import {
+  cleanCaption,
+  figrefLabel,
+  lonePlacement,
+  placementSource,
+  referenceSource,
+  startsSentence,
+} from '@/features/editor/lib/figures';
 import { selectionInfo } from '@/features/editor/lib/selection-info';
 import type { SourceNames } from '@/features/editor/lib/citation-keys';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
@@ -36,6 +50,7 @@ import {
 import { AtomHost, nodeViews } from './node-views';
 import { pastedHeadings } from './formatting';
 import { buildPlugins } from './plugins';
+import { schema } from './schema';
 
 export interface ControllerProps {
   /** The draft (LF text). The editor adopts it when it differs from what the editor itself last produced. */
@@ -525,6 +540,78 @@ export class EditorController {
       from: model.posToSrc(pos, 'start'),
       to: model.posToSrc(pos + node.nodeSize, 'end'),
     });
+  }
+
+  // ---- figures (issue #187) ------------------------------------------------------------------
+
+  /**
+   * Places a figure as a paragraph of its own after the block that holds the selection (in place
+   * of that block when it is an empty paragraph), and selects it.
+   */
+  insertFigure(key: string, caption: string): boolean {
+    if (this.props.readOnly) return false;
+    const { state } = this.view;
+    const atom = schema.nodes['atom_block']!.create({
+      source: placementSource(key, caption),
+      kind: 'figure',
+      label: cleanCaption(caption),
+    });
+    const $from = state.selection.$from;
+    const tr = state.tr;
+    let at: number;
+    const top = $from.depth > 0 ? $from.node(1) : null;
+    if (state.selection instanceof NodeSelection && $from.depth === 0) {
+      at = state.selection.to; // a selected block (another figure): the new one goes after it
+      tr.insert(at, atom);
+    } else if (top && top.type.name === 'paragraph' && top.content.size === 0) {
+      at = $from.before(1);
+      tr.replaceWith(at, at + top.nodeSize, atom);
+    } else {
+      at = $from.depth > 0 ? $from.after(1) : state.selection.from;
+      tr.insert(at, atom);
+    }
+    tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView();
+    this.view.dispatch(tr);
+    this.view.focus();
+    return true;
+  }
+
+  /** Puts a `[fig:key]` reference at the selection (not in code). */
+  insertFigureReference(key: string): boolean {
+    if (this.props.readOnly) return false;
+    const { state } = this.view;
+    const { $from } = state.selection;
+    if (!$from.parent.isTextblock || $from.parent.type.spec.code) return false;
+    const before = this.core.model.text.slice(
+      0,
+      this.core.model.posToSrc(state.selection.from, 'start'),
+    );
+    const atom = schema.nodes['atom_inline']!.create({
+      source: referenceSource(key),
+      kind: 'figref',
+      label: figrefLabel(key, startsSentence(before)),
+    });
+    this.view.dispatch(state.tr.replaceSelectionWith(atom).scrollIntoView());
+    this.view.focus();
+    return true;
+  }
+
+  /**
+   * Sets the caption written in the figure placement at editor position `pos` (cleaned as the
+   * engine stores captions); a caption that would print the same changes nothing.
+   */
+  setFigureCaption(pos: number, caption: string) {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node || node.type.name !== 'atom_block' || node.attrs['kind'] !== 'figure') return;
+    const placed = lonePlacement(node.attrs['source'] as string);
+    if (!placed || cleanCaption(caption) === cleanCaption(placed.caption)) return;
+    this.view.dispatch(
+      this.view.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        source: placementSource(placed.key, caption),
+        label: cleanCaption(caption),
+      }),
+    );
   }
 
   // ---- highlights and selection -------------------------------------------------------------

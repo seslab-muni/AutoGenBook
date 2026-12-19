@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { Images, Sparkles } from 'lucide-react';
 
 import type { OutlineNode, Source } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,6 +25,7 @@ interface SourceRowProps {
   onSelectedChange: (selected: boolean) => void;
   onEditRecord: () => void;
   onDetach: () => void;
+  onOpenFigures: () => void;
 }
 
 /** One line of the sources table; column widths come from the `<colgroup>` in `SourcesDialog`. */
@@ -36,8 +37,11 @@ export function SourceRow({
   onSelectedChange,
   onEditRecord,
   onDetach,
+  onOpenFigures,
 }: SourceRowProps) {
   const summary = referenceSummary(source);
+  const figures = source.figuresCount ?? 0;
+  const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}`;
 
   return (
     <tr
@@ -57,6 +61,18 @@ export function SourceRow({
           <span className="truncate text-xs font-medium text-foreground" title={source.name}>
             {source.name}
           </span>
+          {figures > 0 ? (
+            <button
+              type="button"
+              aria-label={figuresLabel}
+              title={figuresLabel}
+              onClick={onOpenFigures}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 font-mono text-[10px] text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Images className="size-3" aria-hidden="true" />
+              {figures}
+            </button>
+          ) : null}
         </div>
       </td>
       <td className="overflow-hidden py-1.5 pr-3">

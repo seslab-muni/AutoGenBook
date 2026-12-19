@@ -1,0 +1,165 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { Source, SourceFigure } from '@/api/types';
+import type { FigureEnvironment } from '@/features/editor/hooks/use-figures';
+import { FiguresContext } from '@/features/editor/lib/figure-context';
+import { figureWords } from '@/features/editor/lib/figures';
+import { SEED_FIGURES } from '@/mocks/fixtures';
+
+import { MarkdownView } from './markdown-view';
+
+const [FIRST, SECOND] = SEED_FIGURES as [SourceFigure, SourceFigure];
+const SOURCE = {
+  id: FIRST.sourceId,
+  name: 'Lamport_1982_ByzantineGenerals.pdf',
+  kbSourceId: 'lamport_1982_byzantinegenerals_pdf_1a2b3c4d',
+  ownWork: false,
+} as Source;
+
+function environment(overrides: Partial<FigureEnvironment> = {}): FigureEnvironment {
+  return {
+    projectId: 'p1',
+    words: figureWords('cs'),
+    numbers: new Map([
+      [FIRST.key, '2.1'],
+      [SECOND.key, '2.2'],
+    ]),
+    figures: new Map([
+      [FIRST.key, FIRST],
+      [SECOND.key, SECOND],
+    ]),
+    sources: new Map([[SOURCE.id, SOURCE]]),
+    nodeId: 'n1',
+    placedIn: new Map([
+      [FIRST.key, 'n1'],
+      [SECOND.key, 'n1'],
+    ]),
+    loading: false,
+    ...overrides,
+  };
+}
+
+function renderWith(markdown: string, value: FigureEnvironment | null = environment()) {
+  return render(
+    <FiguresContext.Provider value={value}>
+      <MarkdownView markdown={markdown} sourceMap />
+    </FiguresContext.Provider>,
+  );
+}
+
+describe('figures in MarkdownView', () => {
+  it('draws a placement as a numbered, captioned and credited figure', () => {
+    const { container } = renderWith(`Text.\n\n![Zrádný poručík](fig:${FIRST.key})\n\nMore.`);
+
+    const figure = container.querySelector('figure')!;
+    expect(figure).toHaveAttribute('id', `figure-${FIRST.key}`);
+    // Tagged with its source offsets, like other opaque output.
+    expect(figure).toHaveAttribute('data-src-opaque', 'true');
+    const caption = within(figure)
+      .getByText(/Zrádný poručík/)
+      .closest('figcaption')!;
+    expect(caption).toHaveTextContent('Obrázek 2.1: Zrádný poručík. Zdroj:');
+    // The credit is the engine's credit key, the source at the figure's page (the citation seam).
+    expect(
+      within(caption).getByTestId(`citation-chip-kb_${SOURCE.kbSourceId}_page_${FIRST.number}`),
+    ).toHaveTextContent(SOURCE.name);
+    const img = within(figure).getByRole('img', { name: 'Zrádný poručík' });
+    expect(img.getAttribute('src')).toContain(
+      `/api/v1/projects/p1/figures/${FIRST.key}/image?size=thumb`,
+    );
+  });
+
+  it("falls back to the figure's own caption, and credits nothing for own work", () => {
+    const own = { ...SOURCE, ownWork: true };
+    const { container } = renderWith(
+      `![](fig:${SECOND.key})`,
+      environment({ sources: new Map([[own.id, own]]) }),
+    );
+    const caption = container.querySelector('figcaption')!;
+    expect(caption).toHaveTextContent(`Obrázek 2.2: ${SECOND.caption}.`);
+    expect(caption).not.toHaveTextContent('Zdroj');
+  });
+
+  it('opens the full picture from the thumbnail', async () => {
+    const user = userEvent.setup();
+    renderWith(`![Cap](fig:${FIRST.key})`);
+    await user.click(screen.getByRole('button', { name: 'Enlarge Obrázek 2.1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Obrázek 2.1' });
+    expect(within(dialog).getByRole('img').getAttribute('src')).toContain('size=full');
+  });
+
+  it('renders references as the short label, capitalised at a sentence start', () => {
+    renderWith(`[fig:${FIRST.key}] shows it, as does [fig:${SECOND.key}].`);
+    const first = screen.getByRole('link', { name: 'Obr.\u00a02.1' });
+    expect(first).toHaveAttribute('href', `#figure-${FIRST.key}`);
+    expect(screen.getByRole('link', { name: 'obr.\u00a02.2' })).toBeInTheDocument();
+  });
+
+  it('prints the caption as the engine does', () => {
+    const { container } = renderWith(`![**Zrádný poručík** [kb_x_page_3_1]](fig:${FIRST.key})`);
+    expect(container.querySelector('figcaption')).toHaveTextContent(
+      'Obrázek 2.1: Zrádný poručík. Zdroj:',
+    );
+  });
+
+  it('drops a repeated placement: printed once, at the first', () => {
+    const { container } = renderWith(
+      `![One](fig:${FIRST.key})\n\nText.\n\n![Again](fig:${FIRST.key})`,
+    );
+    const figures = container.querySelectorAll('figure');
+    expect(figures).toHaveLength(2);
+    expect(figures[0]).toHaveAttribute('id', `figure-${FIRST.key}`);
+    expect(figures[0]).toHaveTextContent('Obrázek 2.1: One.');
+    expect(figures[1]).not.toHaveAttribute('id');
+    expect(figures[1]).toHaveAccessibleName('Placed again, printed as Obrázek 2.1');
+    expect(figures[1]).not.toHaveTextContent('2.1');
+  });
+
+  it('drops a placement of a figure printed in another section', () => {
+    const { container } = renderWith(
+      `![Here](fig:${FIRST.key})`,
+      environment({ placedIn: new Map([[FIRST.key, 'other']]) }),
+    );
+    expect(container.querySelector('figure')).toHaveAccessibleName(
+      'Placed again, printed as Obrázek 2.1',
+    );
+  });
+
+  it('draws a placement that is not a paragraph of its own as an inline picture, unnumbered', () => {
+    const { container } = renderWith(
+      `Text\n![Cap](fig:${FIRST.key})\n\n- ![Listed](fig:${SECOND.key})`,
+    );
+    expect(container.querySelector('figure')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Cap' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Listed' })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('Obrázek');
+  });
+
+  it('marks unknown figures and references to them as missing', () => {
+    renderWith('![Lost](fig:fig_gone_page_1_1)\n\nSee [fig:fig_gone_page_1_1].');
+    expect(screen.getByRole('img', { name: 'Missing figure: Lost' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Reference to a missing figure: fig_gone_page_1_1' }),
+    ).toBeInTheDocument();
+  });
+
+  it('draws every figure as missing without a figure environment', () => {
+    renderWith(`![Cap](fig:${FIRST.key})`, null);
+    expect(screen.getByRole('img', { name: 'Missing figure: Cap' })).toBeInTheDocument();
+  });
+
+  it('keeps a fig: image inside a line of text as a small picture', () => {
+    const { container } = renderWith(`Inline ![Cap](fig:${FIRST.key}) picture.`);
+    expect(container.querySelector('figure')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Cap' }).getAttribute('src')).toContain('size=thumb');
+  });
+
+  it('leaves code alone', () => {
+    const { container } = renderWith('`[fig:x]` and\n\n```\n![a](fig:x)\n```');
+    expect(container.querySelector('figure')).toBeNull();
+    expect(container).toHaveTextContent('[fig:x]');
+    expect(container).toHaveTextContent('![a](fig:x)');
+  });
+});

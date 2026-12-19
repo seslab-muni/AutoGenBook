@@ -17,6 +17,7 @@ import {
   type CitationRendering,
 } from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { figureKeyOfUrl, lonePlacement } from '@/features/editor/lib/figures';
 import { resolveImageSrc } from '@/features/editor/lib/resolve-image-src';
 
 import { CITATION_DESELECT_EVENT, CITATION_SELECT_EVENT } from './citation-events';
@@ -39,6 +40,8 @@ export interface BlockAtomRecord {
   source: string;
   kind: string;
   label: string;
+  /** The atom's editor position (block atoms; a figure's caption is edited through it). */
+  pos?: (() => number | undefined) | undefined;
 }
 
 export class AtomHost {
@@ -54,6 +57,9 @@ export class AtomHost {
   onCitationClick: ((signature: string) => void) | undefined;
   /** Opens the Source view on the atom at editor position `pos`. */
   onEditInSource: ((pos: number) => void) | undefined;
+  /** Figure key -> the figure's own caption: names a placement whose written caption is empty. */
+  private figureCaptions = new Map<string, string>();
+  private readonly figureViews = new Set<() => void>();
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -74,7 +80,14 @@ export class AtomHost {
 
   setBlock(target: HTMLElement, record: Omit<BlockAtomRecord, 'id'>) {
     const previous = this.blocks.get(target);
-    if (previous && previous.source === record.source && previous.kind === record.kind) return;
+    if (
+      previous &&
+      previous.source === record.source &&
+      previous.kind === record.kind &&
+      previous.label === record.label
+    ) {
+      return;
+    }
     this.blocks.set(target, { ...record, id: previous?.id ?? this.nextId++ });
     this.bump();
   }
@@ -98,6 +111,23 @@ export class AtomHost {
   /** The cluster's chip names a known source or passage (and opens it on a click). */
   resolves(signature: string): boolean {
     return describeCluster(signature, this.citations, this.sourceNames, this.rendering).resolved;
+  }
+
+  /** The project's figure captions changed: figure atoms are renamed in place. */
+  setFigureCaptions(captions: Map<string, string>) {
+    this.figureCaptions = captions;
+    for (const relabel of this.figureViews) relabel();
+  }
+
+  figureCaption(key: string): string | undefined {
+    return this.figureCaptions.get(key);
+  }
+
+  watchFigures(relabel: () => void): () => void {
+    this.figureViews.add(relabel);
+    return () => {
+      this.figureViews.delete(relabel);
+    };
   }
 
   registerChips(el: HTMLElement, keys: string[]) {
@@ -136,6 +166,10 @@ function describe(kind: string, label: string, block = false): string {
       return `Formula: ${label}`;
     case 'citation':
       return `Citation: ${label}`;
+    case 'figure':
+      return `Figure: ${label || 'no caption'}`;
+    case 'figref':
+      return 'Figure reference';
     case 'image':
       return `Image: ${label || 'no description'}`;
     case 'footnote':
@@ -157,9 +191,23 @@ function describe(kind: string, label: string, block = false): string {
 
 const HINT = 'Edit in Source';
 
+const CONTROL_EVENTS = new Set(['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click']);
+
+/**
+ * Whether `event` belongs to a control the atom's rendering contains (a figure's caption button, a
+ * reference's link): the editor leaves it to the control, so Enter and Space activate it and a
+ * click does not select the atom first.
+ */
+function fromControl(event: Event, dom: HTMLElement): boolean {
+  if (!CONTROL_EVENTS.has(event.type) || !(event.target instanceof Element)) return false;
+  const control = event.target.closest('button, a[href], input, textarea, select');
+  return control !== null && control !== dom && dom.contains(control);
+}
+
 class AtomInlineView implements NodeView {
   dom: HTMLElement;
-  private math: HTMLElement | null = null;
+  /** The element React renders into (a formula, a figure reference), if any. */
+  private portal: HTMLElement | null = null;
   private node: PMNode;
   private readonly host: AtomHost;
   private readonly getPos: () => number | undefined;
@@ -194,26 +242,33 @@ class AtomInlineView implements NodeView {
     const label = this.node.attrs['label'] as string;
     const source = this.node.attrs['source'] as string;
     this.host.unregisterChips(dom);
-    if (this.math) this.host.removeBlock(this.math);
-    this.math = null;
+    if (this.portal) this.host.removeBlock(this.portal);
+    this.portal = null;
     dom.textContent = '';
     dom.setAttribute('data-md-kind', kind);
-    dom.setAttribute('role', 'img');
-    dom.setAttribute(
-      'aria-label',
-      `${describe(kind, label)}. Press Enter to edit in Source${
-        kind === 'citation' ? ', Space to open its source' : ''
-      }.`,
-    );
+    if (kind === 'figref') {
+      // Its rendering is a link that reads as the reference ("obr. 3.2"): no image role over it.
+      dom.removeAttribute('role');
+      dom.removeAttribute('aria-label');
+    } else {
+      dom.setAttribute('role', 'img');
+      dom.setAttribute(
+        'aria-label',
+        `${describe(kind, label)}. Press Enter to edit in Source${
+          kind === 'citation' ? ', Space to open its source' : ''
+        }.`,
+      );
+    }
     dom.title = HINT;
     dom.className = `md-atom-inline md-atom-${kind}`;
     switch (kind) {
-      case 'math': {
-        // Rendered by React (the read-only view's own pipeline, through `AtomPortals`).
+      case 'math':
+      case 'figref': {
+        // Rendered by React (the read-only view's own renderers, through `AtomPortals`).
         const body = document.createElement('span');
         dom.append(body);
-        this.math = body;
-        this.host.setBlock(body, { source, kind: 'inline-math', label });
+        this.portal = body;
+        this.host.setBlock(body, { source, kind: `inline-${kind}`, label });
         break;
       }
       case 'citation': {
@@ -224,6 +279,15 @@ class AtomInlineView implements NodeView {
       }
       case 'image': {
         const src = /\(\s*<?([^)\s>]+)/.exec(source)?.[1] ?? '';
+        const figure = figureKeyOfUrl(src);
+        if (figure !== null) {
+          // A figure inside a line (a list item, a quote): drawn by React from the project's figures.
+          const body = document.createElement('span');
+          dom.append(body);
+          this.portal = body;
+          this.host.setBlock(body, { source: figure, kind: 'inline-figure', label });
+          break;
+        }
         const img = document.createElement('img');
         img.src = resolveImageSrc(src);
         img.alt = label;
@@ -259,7 +323,7 @@ class AtomInlineView implements NodeView {
   }
 
   stopEvent(event: Event): boolean {
-    return event.type === 'dblclick';
+    return event.type === 'dblclick' || fromControl(event, this.dom);
   }
 
   selectNode() {
@@ -282,7 +346,7 @@ class AtomInlineView implements NodeView {
 
   destroy() {
     this.host.unregisterChips(this.dom);
-    if (this.math) this.host.removeBlock(this.math);
+    if (this.portal) this.host.removeBlock(this.portal);
   }
 }
 
@@ -292,11 +356,13 @@ class AtomBlockView implements NodeView {
   private node: PMNode;
   private readonly host: AtomHost;
   private readonly getPos: () => number | undefined;
+  private readonly unwatch: () => void;
 
   constructor(node: PMNode, getPos: () => number | undefined, host: AtomHost) {
     this.node = node;
     this.getPos = getPos;
     this.host = host;
+    this.unwatch = host.watchFigures(() => this.name());
     this.dom = document.createElement('div');
     this.dom.setAttribute('data-md-atom-block', '');
     this.dom.setAttribute('contenteditable', 'false');
@@ -326,15 +392,26 @@ class AtomBlockView implements NodeView {
     if (pos !== undefined) this.host.onEditInSource?.(pos);
   }
 
+  /** The atom's accessible name; a figure placed without a caption is named by its own. */
+  private name() {
+    const kind = this.node.attrs['kind'] as string;
+    let label = this.node.attrs['label'] as string;
+    if (kind === 'figure' && !label) {
+      const key = lonePlacement(this.node.attrs['source'] as string)?.key;
+      label = (key && this.host.figureCaption(key)) || '';
+    }
+    this.dom.setAttribute(
+      'aria-label',
+      `${describe(kind, kind === 'math' ? 'display formula' : label, true)}. Press Enter to edit in Source.`,
+    );
+  }
+
   private sync() {
     const kind = this.node.attrs['kind'] as string;
     const label = this.node.attrs['label'] as string;
     this.dom.setAttribute('data-md-kind', kind);
     this.dom.setAttribute('role', 'group');
-    this.dom.setAttribute(
-      'aria-label',
-      `${describe(kind, kind === 'math' ? 'display formula' : label, true)}. Press Enter to edit in Source.`,
-    );
+    this.name();
     const source = this.node.attrs['source'] as string;
     if (kind === 'footnote' || kind === 'definition' || kind === 'html') {
       // The read-only view draws nothing for these (definitions, footnote texts, HTML it will not
@@ -343,7 +420,7 @@ class AtomBlockView implements NodeView {
       this.body.textContent = source;
       this.body.className = 'md-atom-body md-atom-source';
     } else {
-      this.host.setBlock(this.body, { source, kind, label });
+      this.host.setBlock(this.body, { source, kind, label, pos: this.getPos });
     }
   }
 
@@ -357,7 +434,8 @@ class AtomBlockView implements NodeView {
   stopEvent(event: Event): boolean {
     return (
       event.type === 'dblclick' ||
-      (event.type === 'click' && (event.target as HTMLElement).hasAttribute('data-md-edit'))
+      (event.type === 'click' && (event.target as HTMLElement).hasAttribute('data-md-edit')) ||
+      fromControl(event, this.dom)
     );
   }
 
@@ -366,6 +444,7 @@ class AtomBlockView implements NodeView {
   }
 
   destroy() {
+    this.unwatch();
     this.host.removeBlock(this.body);
   }
 }
