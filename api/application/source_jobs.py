@@ -10,8 +10,9 @@ Adding a kind
 -------------
 Write a class satisfying `SourceJobHandler` (put the reusable logic in the
 engine, keep the handler a thin adapter) and add an instance to
-`SOURCE_JOB_HANDLERS` below. That tuple is the only place kinds are
-registered: the API enqueues and accepts re-enqueue requests for exactly these
+`SOURCE_JOB_HANDLERS` in `api/application/source_job_kinds.py` (a module of
+its own because handlers import this one). That tuple is the only place kinds
+are registered: the API enqueues and accepts re-enqueue requests for exactly these
 kinds, and a worker claims only the kinds it has handlers for (so during a
 rolling deploy an older worker never claims a kind it cannot run).
 
@@ -51,7 +52,6 @@ import tempfile
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -104,10 +104,16 @@ class SourceJobContext:
     settings: Settings
     _storage: FileStorage = field(repr=False)
     _renew_lease: Callable[[], Awaitable[bool]] = field(repr=False)
+    _session_factory: async_sessionmaker[AsyncSession] = field(repr=False)
 
     @property
     def project_id(self) -> uuid.UUID:
         return self.job.project_id
+
+    def session(self) -> AsyncSession:
+        """A new database session for the handler's own reads and writes:
+        `async with ctx.session() as session: ...`."""
+        return self._session_factory()
 
     async def heartbeat(self) -> None:
         """Renew the job's lease; raises `LeaseLost` when it is gone."""
@@ -163,15 +169,6 @@ class SourceJobRegistry:
         return [handler for handler in self._handlers.values() if handler.applies_to(source, file)]
 
 
-# Every upload-time job kind, in enqueue order. Empty until the first kind
-# (`bibliography`, issue #175) lands.
-SOURCE_JOB_HANDLERS: tuple[SourceJobHandler, ...] = ()
-
-
-@lru_cache
-def default_registry() -> SourceJobRegistry:
-    return SourceJobRegistry(SOURCE_JOB_HANDLERS)
-
 
 class SourceJobRunner:
     """Claims and runs source jobs for one worker loop (`worker_id`)."""
@@ -226,6 +223,7 @@ class SourceJobRunner:
             settings=self._settings,
             _storage=self._storage,
             _renew_lease=lambda: self._renew_lease(job),
+            _session_factory=self._session_factory,
         )
         lease_lost = asyncio.Event()
         work = asyncio.create_task(handler.run(ctx), name=f"source-job-{job.id}")

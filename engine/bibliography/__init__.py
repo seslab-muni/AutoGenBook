@@ -17,11 +17,13 @@ Entry points (all async ones on a `Resolver`, which owns the HTTP client)::
     item = webpage_record(id=..., title=..., url=..., accessed=...)  # web search hits
 
 `from_doi`/`from_isbn`/`from_arxiv` raise `InvalidIdentifier` (a ValueError)
-for malformed input, before anything leaves the process. Outbound hosts and
+for malformed input, before anything leaves the process; `resolve_file`
+raises `UnreadableDocument` (a ValueError) for a file it cannot read. Outbound hosts and
 the politeness rules live in `engine.bibliography.http`.
 """
 
 from engine.bibliography.csl import normalize_item, record_from_filename, webpage_record
+from engine.bibliography.document import UnreadableDocument
 from engine.bibliography.http import ALLOWED_HOSTS, LookupDisabled, LookupFailed
 from engine.bibliography.identifiers import (
     InvalidIdentifier,
@@ -37,7 +39,7 @@ from engine.bibliography.resolve import (
 )
 
 __all__ = [
-    "ALLOWED_HOSTS", "InvalidIdentifier", "LookupDisabled", "LookupFailed", "ResolveResult", "Resolver",
+    "ALLOWED_HOSTS", "InvalidIdentifier", "LookupDisabled", "LookupFailed", "ResolveResult", "Resolver", "UnreadableDocument",
     "bib_entry_to_csl", "from_bibtex", "normalize_arxiv", "normalize_doi", "normalize_isbn", "normalize_item",
     "record_from_filename", "webpage_record",
 ]

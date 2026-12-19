@@ -754,6 +754,105 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/sources/{source_id}/bibliography/confirm:
+    post:
+      tags:
+      - sources
+      summary: Confirm Source Bibliography
+      description: 'Accept the `suggested` record the user saw (`bibResolvedAt` as
+        read)
+
+        as is: `bibStatus` becomes `manual`. 409 `bib_not_suggested` for any
+
+        other status, `bib_changed` when it was re-resolved since.'
+      operationId: sources-confirm_source_bibliography
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Source Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BibliographyConfirm'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/sources/{source_id}/bibliography/lookup:
+    post:
+      tags:
+      - sources
+      summary: Lookup Source Bibliography
+      description: 'The record for one DOI, ISBN, arXiv id or BibTeX entry, with the
+
+        source''s `kbSourceId` as its `id`. Nothing is stored: `PATCH` the record
+
+        as `bibRecord` to keep it. 422 for a malformed identifier or entry, 404
+
+        when the service knows none, 503 when lookups are off or the service
+
+        did not answer (a BibTeX entry needs no lookup).'
+      operationId: sources-lookup_source_bibliography
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Source Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BibliographyLookup'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BibliographyLookupResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/outline:
     get:
       tags:
@@ -2054,6 +2153,86 @@ components:
       - bib
       - other
       title: ArtifactKind
+    BibStatus:
+      type: string
+      enum:
+      - verified
+      - suggested
+      - manual
+      - missing
+      title: BibStatus
+      description: 'How a source''s bibliographic record (`Source.bib_record`, CSL-JSON)
+
+        came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv),
+
+        `suggested` from a title search or the LLM (awaits confirmation),
+
+        `manual` entered or confirmed by a user (never overwritten by a job),
+
+        `missing` none yet.'
+    BibliographyConfirm:
+      properties:
+        bibResolvedAt:
+          type: string
+          format: date-time
+          title: Bibresolvedat
+      type: object
+      required:
+      - bibResolvedAt
+      title: BibliographyConfirm
+      description: The `bibResolvedAt` of the suggestion the user is confirming, as
+        read.
+    BibliographyLookup:
+      properties:
+        doi:
+          anyOf:
+          - type: string
+            maxLength: 300
+            minLength: 1
+          - type: 'null'
+          title: Doi
+        isbn:
+          anyOf:
+          - type: string
+            maxLength: 40
+            minLength: 1
+          - type: 'null'
+          title: Isbn
+        arxiv:
+          anyOf:
+          - type: string
+            maxLength: 60
+            minLength: 1
+          - type: 'null'
+          title: Arxiv
+        bibtex:
+          anyOf:
+          - type: string
+            maxLength: 16384
+            minLength: 1
+          - type: 'null'
+          title: Bibtex
+      type: object
+      title: BibliographyLookup
+      description: Exactly one identifier or a BibTeX entry.
+    BibliographyLookupResult:
+      properties:
+        record:
+          $ref: '#/components/schemas/CslItem'
+        status:
+          $ref: '#/components/schemas/BibStatus'
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
+      type: object
+      required:
+      - record
+      - status
+      title: BibliographyLookupResult
+      description: 'A record for the source, not stored: `PATCH` it as `bibRecord`
+        to keep it.'
     Body_files-upload_file:
       properties:
         file:
@@ -2406,6 +2585,423 @@ components:
       required:
       - bodyMarkdown
       title: CommentUpdate
+    CslDate:
+      properties:
+        date-parts:
+          anyOf:
+          - items:
+              items:
+                type: integer
+              type: array
+              maxItems: 3
+              minItems: 1
+            type: array
+            maxItems: 2
+            minItems: 1
+          - type: 'null'
+          title: Date-Parts
+        literal:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Literal
+        raw:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Raw
+        season:
+          anyOf:
+          - type: integer
+          - type: string
+          - type: 'null'
+          title: Season
+        circa:
+          anyOf:
+          - type: boolean
+          - type: integer
+          - type: string
+          - type: 'null'
+          title: Circa
+      additionalProperties: false
+      type: object
+      title: CslDate
+      description: '`{"date-parts": [[2024, 5, 17]]}` (year, month, day; a second
+        part is a
+
+        range end), or a `literal`/`raw` date.'
+    CslItem:
+      properties:
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        type:
+          type: string
+          enum:
+          - article
+          - article-journal
+          - article-magazine
+          - article-newspaper
+          - bill
+          - book
+          - broadcast
+          - chapter
+          - classic
+          - collection
+          - dataset
+          - document
+          - entry
+          - entry-dictionary
+          - entry-encyclopedia
+          - event
+          - figure
+          - graphic
+          - hearing
+          - interview
+          - legal_case
+          - legislation
+          - manuscript
+          - map
+          - motion_picture
+          - musical_score
+          - pamphlet
+          - paper-conference
+          - patent
+          - performance
+          - periodical
+          - personal_communication
+          - post
+          - post-weblog
+          - regulation
+          - report
+          - review
+          - review-book
+          - software
+          - song
+          - speech
+          - standard
+          - thesis
+          - treaty
+          - webpage
+          title: Type
+        title:
+          type: string
+          minLength: 1
+          title: Title
+        author:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/CslName'
+            type: array
+          - type: 'null'
+          title: Author
+        editor:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/CslName'
+            type: array
+          - type: 'null'
+          title: Editor
+        issued:
+          anyOf:
+          - $ref: '#/components/schemas/CslDate'
+          - type: 'null'
+        accessed:
+          anyOf:
+          - $ref: '#/components/schemas/CslDate'
+          - type: 'null'
+        container-title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Container-Title
+        collection-title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Collection-Title
+        publisher:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher
+        publisher-place:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher-Place
+        volume:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Volume
+        issue:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Issue
+        page:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Page
+        edition:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Edition
+        number:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Number
+        genre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Genre
+        language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Language
+        DOI:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Doi
+        ISBN:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Isbn
+        ISSN:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Issn
+        URL:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url
+      additionalProperties: true
+      type: object
+      required:
+      - type
+      - title
+      title: CslItem
+      description: 'A CSL-JSON item as stored: `type` and `title` always present,
+        `id` the
+
+        source''s `kbSourceId`.'
+    CslItemInput:
+      properties:
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        type:
+          type: string
+          enum:
+          - article
+          - article-journal
+          - article-magazine
+          - article-newspaper
+          - bill
+          - book
+          - broadcast
+          - chapter
+          - classic
+          - collection
+          - dataset
+          - document
+          - entry
+          - entry-dictionary
+          - entry-encyclopedia
+          - event
+          - figure
+          - graphic
+          - hearing
+          - interview
+          - legal_case
+          - legislation
+          - manuscript
+          - map
+          - motion_picture
+          - musical_score
+          - pamphlet
+          - paper-conference
+          - patent
+          - performance
+          - periodical
+          - personal_communication
+          - post
+          - post-weblog
+          - regulation
+          - report
+          - review
+          - review-book
+          - software
+          - song
+          - speech
+          - standard
+          - thesis
+          - treaty
+          - webpage
+          title: Type
+        title:
+          type: string
+          minLength: 1
+          title: Title
+        author:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/CslName'
+            type: array
+          - type: 'null'
+          title: Author
+        editor:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/CslName'
+            type: array
+          - type: 'null'
+          title: Editor
+        issued:
+          anyOf:
+          - $ref: '#/components/schemas/CslDate'
+          - type: 'null'
+        accessed:
+          anyOf:
+          - $ref: '#/components/schemas/CslDate'
+          - type: 'null'
+        container-title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Container-Title
+        collection-title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Collection-Title
+        publisher:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher
+        publisher-place:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher-Place
+        volume:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Volume
+        issue:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Issue
+        page:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Page
+        edition:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Edition
+        number:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Number
+        genre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Genre
+        language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Language
+        DOI:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Doi
+        ISBN:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Isbn
+        ISSN:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Issn
+        URL:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url
+      additionalProperties: true
+      type: object
+      required:
+      - type
+      - title
+      title: CslItemInput
+      description: 'A CSL-JSON item a user sends: at most `MAX_CSL_RECORD_BYTES` of
+        JSON,
+
+        `MAX_CSL_NAMES` names per role, `MAX_CSL_TEXT_CHARS` per text variable.
+
+        Unknown CSL variables are dropped when stored.'
+    CslName:
+      properties:
+        family:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Family
+        given:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Given
+        literal:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Literal
+        suffix:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Suffix
+        dropping-particle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Dropping-Particle
+        non-dropping-particle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Non-Dropping-Particle
+      additionalProperties: false
+      type: object
+      title: CslName
+      description: A person (`family` + `given`) or an organisation (`literal`).
     ExportRequestIn:
       properties:
         format:
@@ -4370,6 +4966,23 @@ components:
         kbSourceId:
           type: string
           title: Kbsourceid
+        bibStatus:
+          $ref: '#/components/schemas/BibStatus'
+        bibSource:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bibsource
+        bibRecord:
+          anyOf:
+          - $ref: '#/components/schemas/CslItem'
+          - type: 'null'
+        bibResolvedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Bibresolvedat
         jobs:
           items:
             $ref: '#/components/schemas/SourceJob'
@@ -4385,6 +4998,7 @@ components:
       - status
       - uploadDate
       - kbSourceId
+      - bibStatus
       - jobs
       title: Source
     SourceCreate:
@@ -4557,6 +5171,10 @@ components:
           - type: string
           - type: 'null'
           title: Description
+        bibRecord:
+          anyOf:
+          - $ref: '#/components/schemas/CslItemInput'
+          - type: 'null'
       type: object
       title: SourceUpdate
     SuggestionAccept:

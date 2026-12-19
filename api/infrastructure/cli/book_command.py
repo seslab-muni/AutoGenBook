@@ -202,6 +202,10 @@ def build_command(
 
     if kb_dir.is_dir():
         argv += ["--kb-dir", str(kb_dir)]
+    # The API owns the sources' bibliographic records (the `bibliography`
+    # source job resolves them; runs stage them as sidecars,
+    # `GenerationService._download_sources`): a run never looks them up.
+    argv.append("--no-bib-lookup")
 
     if options.output_format == "markdown":
         argv += ["--no-tex", "--no-pdf"]

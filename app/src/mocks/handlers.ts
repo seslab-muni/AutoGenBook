@@ -710,6 +710,7 @@ function attachSource(
     url: body.url ?? null,
     description: body.description ?? null,
     kbSourceId: fakeKbSourceId(id, file.filename),
+    bibStatus: 'missing',
     jobs: [],
   };
   db.sources.set(id, source);

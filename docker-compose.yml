@@ -73,6 +73,14 @@ x-app-env: &app-env
   # Upload-time source jobs (issue #175): the API stores the attempt cap on each job it
   # queues; the worker reads the rest.
   SOURCE_JOB_MAX_ATTEMPTS: ${SOURCE_JOB_MAX_ATTEMPTS:-3}
+  # Bibliographic records (issue #175): the worker's `bibliography` source job and the API's
+  # identifier lookup (`engine/bibliography`, docs/CONFIGURATION.md). Runs never look records
+  # up (`--no-bib-lookup`). AUTOGENBOOK_BIB_CONTACT stays empty unless you want an e-mail in
+  # the lookup User-Agent (Crossref's polite pool).
+  AUTOGENBOOK_BIB_LOOKUP: ${AUTOGENBOOK_BIB_LOOKUP:-1}
+  AUTOGENBOOK_BIB_CONTACT: ${AUTOGENBOOK_BIB_CONTACT:-}
+  AUTOGENBOOK_BIB_OPENALEX: ${AUTOGENBOOK_BIB_OPENALEX:-1}
+  AUTOGENBOOK_OPENALEX_API_KEY: ${AUTOGENBOOK_OPENALEX_API_KEY:-}
 
 services:
   web:
@@ -150,6 +158,8 @@ services:
       # Issue #134: how many `queued` runs one project may hold at once (`RunService`'s
       # `queue_admission_blocker`) - `api`-only, the worker never admits runs itself.
       MAX_QUEUED_RUNS_PER_PROJECT: ${MAX_QUEUED_RUNS_PER_PROJECT:-5}
+      # Issue #175: identifier lookups one user may make per minute - `api`-only.
+      BIB_LOOKUP_PER_MINUTE: ${BIB_LOOKUP_PER_MINUTE:-20}
       # Issue #182: in-process copilot revisions (`api/application/revisions.py`) - `api`-only.
       REVISION_MAX_PER_USER: ${REVISION_MAX_PER_USER:-3}
       REVISION_TIMEOUT_S: ${REVISION_TIMEOUT_S:-300}
@@ -214,6 +224,8 @@ services:
       SOURCE_JOB_UNKNOWN_KIND_CANCEL_H: ${SOURCE_JOB_UNKNOWN_KIND_CANCEL_H:-24}
       SOURCE_JOB_RETENTION_DAYS: ${SOURCE_JOB_RETENTION_DAYS:-30}
       RUN_MAX_ATTEMPTS: ${RUN_MAX_ATTEMPTS:-3}
+      # Lookup answers and whole-file results, on the persistent cache volume.
+      AUTOGENBOOK_BIB_CACHE_DIR: /app/kb_cache/bibliography
       RUNS_RETENTION_DAYS: ${RUNS_RETENTION_DAYS:-30}
       CLI_RUN_TIMEOUT_S: ${CLI_RUN_TIMEOUT_S:-21600}
       CLI_CANCEL_GRACE_S: ${CLI_CANCEL_GRACE_S:-15}

@@ -189,3 +189,35 @@ def test_kb_sources_json_lists_every_file_with_its_page_count(tmp_path: Path) ->
     assert not any(chunk.source_id == scan for chunk in kb.chunks)
     index = CitationIndex.from_kb_sources(kb.kb_sources_json())
     assert index.known(f"kb_{scan}_page_3") and index.known(f"kb_{notes}")
+
+
+def test_kb_sources_json_attaches_a_sidecar_record_and_never_indexes_it(tmp_path: Path) -> None:
+    from engine.bibliography.sidecar import SIDECAR_NAME, write_sidecar
+    from engine.retrieval.extract import ExtractOptions
+    from engine.retrieval.kb import KnowledgeBase
+
+    kb_dir = tmp_path / "kb"
+    for name in ("a", "b", "shared"):
+        (kb_dir / name).mkdir(parents=True)
+    (kb_dir / "a" / "notes.md").write_text("# Notes\n\nValue co-creation in service systems.\n", encoding="utf-8")
+    (kb_dir / "b" / "other.md").write_text("# Other\n\nService-dominant logic.\n", encoding="utf-8")
+    (kb_dir / "shared" / "one.txt").write_text("First file.\n", encoding="utf-8")
+    (kb_dir / "shared" / "two.txt").write_text("Second file.\n", encoding="utf-8")
+    record = {"id": "whatever", "type": "article-journal", "title": "Service Science", "DOI": "10.1000/XYZ"}
+    write_sidecar(kb_dir / "a", record, "verified", "doi")
+    # A directory with two files: a sidecar there cannot say whose record it is.
+    write_sidecar(kb_dir / "shared", record, "manual", "user")
+    (kb_dir / "b" / SIDECAR_NAME).write_text('{"record": {"type": "book"}}', encoding="utf-8")  # no title
+
+    kb = KnowledgeBase.build(kb_dir, cache_dir=None, extract_options=ExtractOptions(cache_dir=tmp_path / "cache"))
+    assert kb.files == 4 and not any(SIDECAR_NAME in chunk.source_path for chunk in kb.chunks)
+    sources = kb.kb_sources_json()["sources"]
+    notes = source_id_from_path(Path("a/notes.md"))
+    assert sources[notes]["bib_status"] == "verified"
+    assert sources[notes]["csl"] == {
+        "id": notes, "type": "article-journal", "title": "Service Science", "DOI": "10.1000/xyz",
+        "URL": "https://doi.org/10.1000/xyz",
+    }
+    assert "csl" not in sources[source_id_from_path(Path("b/other.md"))]
+    assert all("csl" not in sources[source_id_from_path(Path(f"shared/{n}"))] for n in ("one.txt", "two.txt"))
+    assert len(sources) == 4

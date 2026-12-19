@@ -42,6 +42,7 @@ def test_build_command_acceptance_criteria_example(settings: Settings, work_dir:
         "--use-json",
         "--kb-dir",
         str(work_dir / "kb"),
+        "--no-bib-lookup",
         "--export-tex",
     ]
     assert cwd == "/repo"
@@ -77,6 +78,16 @@ def test_output_format_pdf_exports_tex_with_pdf(settings: Settings, work_dir: Pa
 
     assert argv[-1] == "--export-tex"
     assert "--no-pdf" not in argv
+
+
+def test_runs_never_look_bibliographic_records_up(settings: Settings, work_dir: Path):
+    # Issue #175: the API owns the records (the `bibliography` source job) and
+    # stages them as sidecars; a run reads those and makes no lookups.
+    for kb in (False, True):
+        if kb:
+            (work_dir / "kb").mkdir(parents=True)
+        argv, _env, _cwd = build_command(work_dir, RunOptions(outline="generate", output_format="markdown"), settings)
+        assert argv.count("--no-bib-lookup") == 1
 
 
 def test_kb_dir_omitted_when_absent(settings: Settings, work_dir: Path):

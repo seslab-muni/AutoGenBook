@@ -582,6 +582,15 @@ async def test_reprints_are_rejected_and_openalex_finds_the_original(tmp_path: P
     assert "secret-key" not in cached and "api.openalex.org" in cached
 
 
+@pytest.mark.parametrize("name,content", [("broken.pdf", b"%PDF-1.7 not really"), ("broken.docx", b"PK\x03\x04 nope")])
+async def test_an_unreadable_file_raises_unreadable_document(tmp_path: Path, name: str, content: bytes) -> None:
+    from engine.bibliography import UnreadableDocument
+
+    path = tmp_path / name
+    path.write_bytes(content)
+    async with Resolver(BibSettings(lookup=False)) as resolver:
+        with pytest.raises(UnreadableDocument):
+            await resolver.resolve_file(path, id="x")
 # ------------------------------------------------------- review hardening
 def _elapsed(fn: Callable[[], object]) -> float:
     started = time.perf_counter()
@@ -743,3 +752,21 @@ def test_one_pdfium_lock_for_the_process() -> None:
     from engine.retrieval.extract import PDFIUM_LOCK, ExtractOptions, Extractor
 
     assert document.PDFIUM_LOCK is PDFIUM_LOCK and Extractor(ExtractOptions()).pdfium_lock is PDFIUM_LOCK
+
+
+def test_normalised_items_stay_within_the_record_bounds() -> None:
+    from engine.bibliography.csl import MAX_ITEM_BYTES, MAX_NAMES, MAX_TEXT_CHARS, OTHERS, item_bytes
+
+    many = normalize_item(
+        {"type": "article-journal", "title": "ATLAS", "author": [{"family": f"P{i}", "given": "A."} for i in range(3000)]},
+        id="x",
+    )
+    assert len(many["author"]) == MAX_NAMES and many["author"][-1] == OTHERS and many["author"][0]["family"] == "P0"
+    heavy = normalize_item(
+        {"type": "book", "title": "T" * 5000, "publisher": "P" * 5000,
+         "author": [{"family": "F" * 150, "given": "G" * 150} for _ in range(200)]},
+        id="x",
+    )
+    assert item_bytes(heavy) <= MAX_ITEM_BYTES and len(heavy["title"]) == MAX_TEXT_CHARS
+    assert heavy["author"][-1] == OTHERS and len(heavy["author"]) < 200
+    assert normalize_item(heavy, id="x") == heavy  # stable: a stored record normalises to itself

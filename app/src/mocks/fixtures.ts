@@ -245,6 +245,7 @@ function seedProject(seed: SeedProject): void {
       url: null,
       description: null,
       kbSourceId: fakeKbSourceId(`${file.id}-source`, file.filename),
+      bibStatus: 'missing',
       jobs: [],
     };
     db.sources.set(source.id, source);

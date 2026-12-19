@@ -176,6 +176,9 @@ class Settings(BaseSettings):
     # At most one running revision per outline node (enforced by a unique
     # index); these bound the rest.
     revision_max_per_user: int = Field(default=3, ge=1, alias="REVISION_MAX_PER_USER")
+    # Issue #175: identifier lookups (`POST .../bibliography/lookup`) one user
+    # may make per minute, per API process; they reach outside services.
+    bib_lookup_per_minute: int = Field(default=20, ge=1, alias="BIB_LOOKUP_PER_MINUTE")
     # Wall-clock limit of one revision job (the model call plus retrieval and
     # diffing); the job fails with code `timeout` beyond it.
     revision_timeout_s: float = Field(default=300.0, gt=0, alias="REVISION_TIMEOUT_S")

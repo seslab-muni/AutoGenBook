@@ -16,6 +16,7 @@ from api.core.errors import StorageError
 from api.core.settings import Settings
 from api.domain.models import (
     ArtifactKind,
+    BibStatus,
     File,
     FileKind,
     OutputFormat,
@@ -279,6 +280,50 @@ async def test_execute_downloads_sources_into_kb_dir(
     assert finished.status == RunStatus.succeeded
     downloaded = tmp_path / "run" / "kb" / str(source.id) / "notes.md"
     assert downloaded.read_bytes() == content
+
+
+async def test_execute_stages_bibliographic_records_and_runs_without_lookups(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """Issue #175: a source's record is staged as the engine's sidecar next
+    to its file (the fake CLI fails on a malformed one and never lists it as
+    a KB file), a source without one gets none, and the CLI is told not to
+    look records up."""
+    storage = InMemoryFileStorage()
+    record = {"id": "kb_x", "type": "book", "title": "Service-Dominant Logic"}
+    staged: dict[str, Source] = {}
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        for name, bib in (("with.md", True), ("without.md", False)):
+            file = File(
+                id=uuid.uuid4(), storage_key=f"uploads/{name}", filename=name, content_type="text/markdown",
+                size_bytes=4, sha256="0" * 64, kind=FileKind.upload, kb_eligible=True,
+            )
+            await SqlAlchemyFileRepository(session).add(file)
+            await storage.put(file.storage_key, io.BytesIO(b"# x\n"), "text/markdown")
+            staged[name] = await SqlAlchemySourceRepository(session).add(Source(
+                id=uuid.uuid4(), project_id=project.id, file_id=file.id, source_type=SourceType.md,
+                authors=None, year=None, doi=None, url=None, description=None, chunks_count=None,
+                status=SourceStatus.ready, created_at=datetime.now(timezone.utc), deleted_at=None,
+                bib_record=record if bib else None,
+                bib_status=BibStatus.manual if bib else BibStatus.missing,
+                bib_source="user" if bib else None,
+            ))
+        run = await SqlAlchemyRunRepository(session).add(_make_run(project.id, tmp_path / "run"))
+        finished = await _make_service(session, storage, _settings()).execute(run)
+        events = await SqlAlchemyRunEventRepository(session).list_after(run.id, -1, 1000)
+
+    assert finished.status == RunStatus.succeeded, finished.error
+    kb = tmp_path / "run" / "kb"
+    sidecar = json.loads((kb / str(staged["with.md"].id) / "record.csl.json").read_text(encoding="utf-8"))
+    assert sidecar == {"record": record, "status": "manual", "source": "user"}
+    assert not (kb / str(staged["without.md"].id) / "record.csl.json").exists()
+    messages = [event.message for event in events]
+    assert f"record of {staged['with.md'].id}: manual" in messages
+    kb_sources = json.loads((tmp_path / "run" / "out" / "kb_sources.json").read_text(encoding="utf-8"))
+    assert len(kb_sources["chunks"]) == 2
+    run_meta = json.loads((tmp_path / "run" / "out" / "run_meta.json").read_text(encoding="utf-8"))
+    assert run_meta["args"]["no_bib_lookup"] is True
 
 
 class _LeakyStorage(InMemoryFileStorage):

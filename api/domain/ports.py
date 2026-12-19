@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from typing import Any, BinaryIO, Protocol
 
 from datetime import datetime
@@ -114,7 +114,13 @@ class SourceRepository(Protocol):
 
     async def list_all(self, project_id: uuid.UUID) -> list[Source]: ...
 
-    async def update(self, source: Source) -> Source: ...
+    async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source: ...
+
+    # Issue #175: compare-and-set `suggested` -> `manual`.
+    async def confirm_bibliography(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, resolved_at: datetime
+    ) -> bool: ...
+
     # No hard `delete`: `DELETE /projects/{id}/sources/{sourceId}` is a soft
     # delete (`deleted_at` set via `update`), so a removed row stays around
     # for audit purposes and to keep the file's `is_referenced` check honest

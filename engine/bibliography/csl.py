@@ -10,6 +10,7 @@ record stays small and means the same to pandoc and to citeproc-js.
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import date
 from difflib import SequenceMatcher
@@ -50,6 +51,13 @@ TEXT_VARIABLES = (
     "number-of-pages", "number-of-volumes", "edition", "DOI", "ISBN", "ISSN", "URL", "language", "genre", "medium",
     "section", "chapter-number", "version", "archive", "archive_location", "PMID", "PMCID", "status",
 )
+# Every normalised item stays within these (the API accepts no larger record
+# from a user, so a resolved one always round-trips): long author lists keep
+# their first names and end with `{"literal": "others"}`.
+MAX_NAMES = 200
+MAX_TEXT_CHARS = 2000
+MAX_ITEM_BYTES = 16 * 1024
+OTHERS = {"literal": "others"}
 _NAME_PARTS = ("family", "given", "literal", "suffix", "dropping-particle", "non-dropping-particle")
 _AFFILIATION = re.compile(r"(?i)^(?:the )?(?:university|universit[äéà]|college|school|institute|department|faculty)\b|\buniversity of\b")
 _TAG_RE = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
@@ -161,7 +169,39 @@ def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[st
         out["URL"] = f"https://doi.org/{out['DOI']}"
     elif "DOI" in out and re.match(r"https?://(?:dx\.)?doi\.org/", out["URL"]):
         out["URL"] = f"https://doi.org/{out['DOI']}"
-    return out
+    return _bounded(out)
+
+
+def item_bytes(item: Mapping[str, Any]) -> int:
+    """The size of a CSL item as UTF-8 JSON, the measure of `MAX_ITEM_BYTES`."""
+    return len(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+
+
+def _cut_names(names: list[dict[str, str]], keep: int) -> list[dict[str, str]]:
+    return names[:keep] + [dict(OTHERS)]
+
+
+def _bounded(item: dict[str, Any]) -> dict[str, Any]:
+    """Cap name lists at `MAX_NAMES` and text at `MAX_TEXT_CHARS`, then halve
+    the longest name list (and finally drop the longest text variables other
+    than the title) until the item fits `MAX_ITEM_BYTES`."""
+    for var in TEXT_VARIABLES:
+        if var in item and len(item[var]) > MAX_TEXT_CHARS:
+            item[var] = item[var][: MAX_TEXT_CHARS - 1].rstrip() + "…"
+    for var in NAME_VARIABLES:
+        if len(item.get(var) or ()) > MAX_NAMES:
+            item[var] = _cut_names(item[var], MAX_NAMES - 1)
+    while item_bytes(item) > MAX_ITEM_BYTES:
+        var = max(NAME_VARIABLES, key=lambda v: len(item.get(v) or ()))
+        names = item.get(var) or []
+        if len(names) > 2:
+            item[var] = _cut_names([n for n in names if n != OTHERS], max(1, (len(names) - 1) // 2))
+            continue
+        droppable = [v for v in TEXT_VARIABLES if v in item and v != "title"]
+        if not droppable:
+            break
+        del item[max(droppable, key=lambda v: len(item[v]))]
+    return item
 
 
 def date_parts(year: int | str | None, month: int | None = None, day: int | None = None) -> dict[str, Any] | None:

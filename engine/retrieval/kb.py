@@ -28,6 +28,7 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
+from engine.bibliography.sidecar import SIDECAR_NAME, read_sidecar
 from engine.retrieval.chunking import chunk_document
 from engine.retrieval.context import expand_excerpt
 from engine.retrieval.dense import DenseIndex, EmbeddingBackend, VectorCache, embed_documents
@@ -204,15 +205,27 @@ class KnowledgeBase:
         """`kb_sources.json:sources`: every KB file by `source_id`, also one that
         yielded no chunks (a scanned PDF), with how many pages or slides it has, so a
         source-level marker (`ids.source_marker`) resolves for it and its locator
-        can be checked."""
+        can be checked. A file that is alone in its directory with a
+        bibliographic-record sidecar (`engine.bibliography.sidecar`) also gets
+        `csl` (the CSL-JSON item, `id` = its `source_id`) and `bib_status`."""
         sources: dict[str, dict[str, Any]] = {}
         files = list_kb_files(self.root) if self.root.is_dir() else []
+        files_per_dir: dict[Path, int] = {}
         for path in files:
+            files_per_dir[path.parent] = files_per_dir.get(path.parent, 0) + 1
+        for path in files:
+            source_id = source_id_from_path(path, self.root)
             entry: dict[str, Any] = {"source_path": str(path)}
             extent = locator_extent(path)
             if extent is not None:
                 entry[f"{extent[0]}s"] = extent[1]
-            sources[source_id_from_path(path, self.root)] = entry
+            if files_per_dir[path.parent] == 1:
+                sidecar = read_sidecar(path.parent / SIDECAR_NAME, id=source_id)
+                if sidecar is not None:
+                    entry["csl"] = sidecar.csl
+                    if sidecar.status is not None:
+                        entry["bib_status"] = sidecar.status
+            sources[source_id] = entry
         for chunk in self.chunks:  # a file gone from disk since the index was built
             sources.setdefault(chunk.source_id, {"source_path": chunk.source_path})
         return sources

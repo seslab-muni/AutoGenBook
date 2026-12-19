@@ -361,6 +361,7 @@ class RunConfig:
     retrieval: RetrievalSettings = field(default_factory=RetrievalSettings)
     presentation: PresentationSettings = field(default_factory=PresentationSettings)
     polish: PolishSettings = field(default_factory=PolishSettings)
+    bib: BibSettings = field(default_factory=BibSettings)
     args: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -510,6 +511,7 @@ class RunConfig:
             retrieval=retrieval,
             presentation=presentation,
             polish=polish_settings_from_env(env, enabled=not getattr(args, "no_polish", False)),
+            bib=bib_settings_from_env(env, lookup=not getattr(args, "no_bib_lookup", False)),
             args=serial,
         )
 
@@ -518,8 +520,12 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"llm", "retrieval", "presentation", "polish"}:
-                out[f.name] = {k.name: _json_safe(getattr(value, k.name)) for k in fields(value) if "api_key" not in k.name}
+            if f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
+                out[f.name] = {
+                    k.name: _json_safe(getattr(value, k.name))
+                    for k in fields(value)
+                    if "api_key" not in k.name and k.name != "contact"
+                }
             elif f.name == "args":
                 continue
             else:

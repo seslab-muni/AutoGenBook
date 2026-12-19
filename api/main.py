@@ -12,6 +12,7 @@ from api.core.cache_headers import NoStoreMiddleware
 from api.core.request_logging import RequestIdMiddleware, configure_request_logging
 from api.core.settings import default_credentials_warning, get_settings
 from api.presentation.deps import current_user, get_revision_runner, require_csrf_header
+from api.presentation.routers.sources import get_lookup_resolver
 from api.presentation.routers import (
     auth,
     comments,
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await runner.aclose()
+        await get_lookup_resolver().aclose()
         await get_engine().dispose()
 
 

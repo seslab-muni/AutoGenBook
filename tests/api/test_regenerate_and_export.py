@@ -8,6 +8,7 @@ like `test_run_artifacts_e2e.py`, plus the 409 guards that keep a
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import uuid
@@ -82,6 +83,52 @@ async def _drive_generation(
             worker_id="test-worker",
         )
         return await service.execute(run)
+
+
+async def test_regenerate_and_export_stage_the_records_as_they_are_now(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Issue #175: both reuse the base run's kb/, so a record entered (or
+    cleared) after the base run must still reach `record.csl.json`."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project_id = (await _create_project(authed_client))["id"]
+    node = await _create_node(authed_client, project_id, "Chapter A")
+    upload = await authed_client.post(
+        "/api/v1/files", files={"file": ("notes.md", b"# Notes\n\nService systems.\n", "text/markdown")}
+    )
+    source = (await authed_client.post(
+        f"/api/v1/projects/{project_id}/sources", json={"fileId": upload.json()["id"]}
+    )).json()
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    sidecar = Path(settings.runs_dir) / base_run["id"] / "kb" / source["id"] / "record.csl.json"
+    assert sidecar.parent.is_dir() and not sidecar.exists()
+
+    record = {"type": "book", "title": "Service-Dominant Logic"}
+    patched = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/sources/{source['id']}", json={"bibRecord": record}
+    )
+    assert patched.status_code == 200, patched.text
+    regen = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
+    assert regen.status_code == 202, regen.text
+    finished = await _drive_generation(regen.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    staged = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert (staged["status"], staged["record"]["title"]) == ("manual", "Service-Dominant Logic")
+
+    cleared = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/sources/{source['id']}", json={"bibRecord": None}
+    )
+    assert cleared.status_code == 200, cleared.text
+    export = await authed_client.post(f"/api/v1/runs/{base_run['id']}/exports", json={"format": "latex"})
+    assert export.status_code == 202, export.text
+    finished = await _drive_generation(export.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    assert not sidecar.exists()
 
 
 async def _create_project(authed_client: AsyncClient, **overrides) -> dict:

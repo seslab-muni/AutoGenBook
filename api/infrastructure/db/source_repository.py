@@ -3,11 +3,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from collections.abc import Iterable
+from typing import Any
+
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
-from api.domain.models import Source
+from api.domain.models import BibStatus, Source
 from api.infrastructure.db.models import SourceRecord
 
 
@@ -34,7 +37,17 @@ def _to_domain(record: SourceRecord) -> Source:
         status=record.status,
         created_at=_as_aware_utc(record.created_at),
         deleted_at=_as_aware_utc(record.deleted_at),
+        bib_record=record.bib_record,
+        bib_status=BibStatus(record.bib_status),
+        bib_source=record.bib_source,
+        bib_resolved_at=_as_aware_utc(record.bib_resolved_at),
     )
+
+
+_UPDATABLE = (
+    "file_id", "source_type", "authors", "year", "doi", "url", "description", "chunks_count",
+    "status", "deleted_at", "bib_record", "bib_status", "bib_source", "bib_resolved_at",
+)
 
 
 class SqlAlchemySourceRepository:
@@ -61,6 +74,10 @@ class SqlAlchemySourceRepository:
             status=source.status,
             created_at=source.created_at,
             deleted_at=source.deleted_at,
+            bib_record=source.bib_record,
+            bib_status=source.bib_status.value,
+            bib_source=source.bib_source,
+            bib_resolved_at=source.bib_resolved_at,
         )
         self._session.add(record)
         if commit:
@@ -118,7 +135,10 @@ class SqlAlchemySourceRepository:
         )
         return [_to_domain(record) for record in result.scalars().all()]
 
-    async def update(self, source: Source) -> Source:
+    async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source:
+        """Persist `source`; with `fields`, only those attributes (so a PATCH
+        of one field never writes back a stale copy of the others, e.g. a
+        bibliographic record a job stored meanwhile)."""
         record = await self._session.get(SourceRecord, source.id)
         if record is None:
             # The row disappeared between the caller's read and this write
@@ -127,15 +147,78 @@ class SqlAlchemySourceRepository:
             # `python -O`, disappears entirely and lets the next line raise
             # a confusing `AttributeError` instead; issue #62).
             raise NotFound(f"source {source.id} does not exist")
-        record.file_id = source.file_id
-        record.source_type = source.source_type
-        record.authors = source.authors
-        record.year = source.year
-        record.doi = source.doi
-        record.url = source.url
-        record.description = source.description
-        record.chunks_count = source.chunks_count
-        record.status = source.status
-        record.deleted_at = source.deleted_at
+        for name in _UPDATABLE if fields is None else fields:
+            if name not in _UPDATABLE:
+                raise ValueError(f"source field {name!r} cannot be updated")
+            value = getattr(source, name)
+            setattr(record, name, value.value if isinstance(value, BibStatus) else value)
         await self._session.commit()
         return _to_domain(record)
+
+    async def confirm_bibliography(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, resolved_at: datetime
+    ) -> bool:
+        """`suggested` -> `manual`, only for the suggestion stored at
+        `resolved_at` (compare-and-set); True when it changed."""
+        outcome = await self._session.execute(
+            update(SourceRecord)
+            .where(
+                SourceRecord.id == source_id,
+                SourceRecord.project_id == project_id,
+                SourceRecord.deleted_at.is_(None),
+                SourceRecord.bib_status == BibStatus.suggested.value,
+                SourceRecord.bib_resolved_at == resolved_at,
+            )
+            .values(bib_status=BibStatus.manual.value)
+            .execution_options(synchronize_session=False)
+        )
+        await self._session.commit()
+        return outcome.rowcount == 1
+
+    async def store_resolved_bibliography(
+        self,
+        project_id: uuid.UUID,
+        source_id: uuid.UUID,
+        *,
+        record: dict[str, Any] | None,
+        status: BibStatus,
+        bib_source: str | None,
+        legacy: dict[str, str | None],
+    ) -> bool:
+        """Store a resolver result on a live source unless its record is
+        `manual` (a user's record is never overwritten by a job), and never
+        replace a record with none: compare-and-set in one `UPDATE`, so a
+        user's edit that lands while the job runs always wins. `legacy`
+        fills `authors`/`year`/`doi`/`url` from the record only where they
+        are empty (never over what a user typed). True when the row was
+        written."""
+        conditions = [
+            SourceRecord.id == source_id,
+            SourceRecord.project_id == project_id,
+            SourceRecord.deleted_at.is_(None),
+            SourceRecord.bib_status != BibStatus.manual.value,
+        ]
+        if record is None:
+            conditions.append(SourceRecord.bib_record.is_(None))
+        outcome = await self._session.execute(
+            update(SourceRecord)
+            .where(*conditions)
+            .values(
+                bib_record=record,
+                bib_status=status.value,
+                bib_source=bib_source,
+                # Written from here, not the DB clock: it is the version a
+                # confirm compares against, so it must round-trip exactly.
+                bib_resolved_at=datetime.now(timezone.utc),
+                **{
+                    column: case(
+                        (or_(getattr(SourceRecord, column).is_(None), getattr(SourceRecord, column) == ""), value),
+                        else_=getattr(SourceRecord, column),
+                    )
+                    for column, value in legacy.items()
+                },
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await self._session.commit()
+        return outcome.rowcount == 1

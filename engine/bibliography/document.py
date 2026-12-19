@@ -21,6 +21,7 @@ from engine.bibliography.identifiers import (
 )
 from engine.retrieval.extract import (
     PDFIUM_LOCK,
+    SUPPORTED_EXTS,
     PdfLine,
     docx_blocks,
     parse_markdown,
@@ -60,8 +61,24 @@ class DocumentText:
         return "\n\n".join(t for n, t in self.pages if n <= pages)
 
 
+class UnreadableDocument(ValueError):
+    """The file could not be read as a document of its type (corrupt,
+    encrypted, truncated): no retry can help."""
+
+
 def read_document(path: Path) -> DocumentText:
+    """The text the resolver reads. Raises `UnreadableDocument` when the
+    file cannot be read, `ValueError` for an unsupported type."""
     ext = path.suffix.lower()
+    if ext not in SUPPORTED_EXTS:
+        raise ValueError(f"unsupported file type: {ext or path.name}")
+    try:
+        return _read_document(path, ext)
+    except Exception as exc:  # noqa: BLE001 - pdfium/zip/XML errors all mean "unreadable"
+        raise UnreadableDocument(f"{path.name} could not be read ({type(exc).__name__})") from exc
+
+
+def _read_document(path: Path, ext: str) -> DocumentText:
     if ext == ".pdf":
         return _read_pdf(path)
     if ext == ".docx":
@@ -75,7 +92,7 @@ def read_document(path: Path) -> DocumentText:
         heading = next((b.text for b in blocks if b.kind == "heading"), "") or (blocks[0].text if blocks else "")
         _add_title(doc, heading)
         return doc
-    raise ValueError(f"unsupported file type: {ext or path.name}")
+    raise AssertionError(ext)  # pragma: no cover - read_document checked the type
 
 
 # ------------------------------------------------------------------- PDF
