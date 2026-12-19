@@ -106,4 +106,4 @@ data:
   # Parallel LLM requests per run (engine default 4). Prod's five workers share one gateway
   # key with a ~4 parallel-request limit (LLM_USER_KEY_CONCURRENCY above), so one per run;
   # users who store their own key get LLM_USER_KEY_CONCURRENCY instead.
-  AUTOGENBOOK_CONCURRENCY: "1"
+  AUTOGENBOOK_CONCURRENCY: "3"

@@ -387,6 +387,12 @@ class RunRepository(Protocol):
         self, user_id: uuid.UUID, *, exclude_run_id: uuid.UUID
     ) -> int: ...
 
+    # The shared deployment key's runs: how many runs other than `exclude_run_id` are `running`
+    # without a key of their own (with `user_keys` False, every running run).
+    async def count_running_on_shared_key(
+        self, *, exclude_run_id: uuid.UUID, user_keys: bool
+    ) -> int: ...
+
     async def list(
         self,
         project_id: uuid.UUID,

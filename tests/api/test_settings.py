@@ -154,3 +154,10 @@ def test_unknown_policy_and_non_positive_concurrency_are_rejected() -> None:
         _settings(llm_key_policy="sometimes")
     with pytest.raises(ValidationError):
         _settings(llm_user_key_concurrency=0)
+
+
+def test_a_blank_engine_concurrency_is_unset(monkeypatch) -> None:
+    monkeypatch.setenv("AUTOGENBOOK_CONCURRENCY", "")
+    assert _settings().autogenbook_concurrency is None
+    monkeypatch.setenv("AUTOGENBOOK_CONCURRENCY", "3")
+    assert _settings().autogenbook_concurrency == 3

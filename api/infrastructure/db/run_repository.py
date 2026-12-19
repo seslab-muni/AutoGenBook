@@ -177,6 +177,22 @@ class SqlAlchemyRunRepository:
         )
         return int(count or 0)
 
+    async def count_running_on_shared_key(
+        self, *, exclude_run_id: uuid.UUID, user_keys: bool
+    ) -> int:
+        query = (
+            select(func.count())
+            .select_from(RunRecord)
+            .where(RunRecord.status == RunStatus.running, RunRecord.id != exclude_run_id)
+        )
+        if user_keys:
+            query = query.outerjoin(UserRecord, UserRecord.id == RunRecord.started_by).where(
+                (UserRecord.id.is_(None))
+                | (UserRecord.llm_api_key_encrypted.is_(None))
+                | (UserRecord.is_active.is_(False))
+            )
+        return int(await self._session.scalar(query) or 0)
+
     async def list(
         self,
         project_id: uuid.UUID,
