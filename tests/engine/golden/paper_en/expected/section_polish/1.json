@@ -1,0 +1,22 @@
+{
+ "passes": [
+  {
+   "applied": [],
+   "failed_chunks": [],
+   "models": [
+    "fake-mini"
+   ],
+   "rejected": [],
+   "stage": "section"
+  },
+  {
+   "applied": [],
+   "failed_chunks": [],
+   "models": [
+    "fake-mini"
+   ],
+   "rejected": [],
+   "stage": "consistency"
+  }
+ ]
+}

@@ -518,7 +518,7 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"llm", "retrieval", "presentation"}:
+            if f.name in {"llm", "retrieval", "presentation", "polish"}:
                 out[f.name] = {k.name: _json_safe(getattr(value, k.name)) for k in fields(value) if "api_key" not in k.name}
             elif f.name == "args":
                 continue

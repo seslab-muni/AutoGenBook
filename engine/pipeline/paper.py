@@ -37,7 +37,6 @@ from engine.retrieval.types import RetrievalItem
 from engine.retrieval.web import as_dict, verify_reference
 from engine.runner import PipelineOutcome
 from engine.spec.book_txt import BookSpec
-from engine.spec.language import language_name
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.spec.paper import RELATED_WORK_TITLE, PaperSpec, normalize_paper_structure, paper_to_book_structure, parse_paper_txt
 from engine.util.fs import atomic_write_json, atomic_write_text, read_json, sha256_file
@@ -104,7 +103,7 @@ class PaperRun(BookRun):
         else:
             kb = await self.kb_overview(f"{spec.title}\n{spec.summary}\n{' '.join(spec.keywords)}")
             out = await self.agents["outline"].run(self.ctx.llm, {
-                "language_name": language_name(language), "spec_text": self.input_text.strip()[:30000],
+                "language_name": self.language_label(language), "spec_text": self.input_text.strip()[:30000],
                 "total_pages": f"{total:g}", "venue": venue, "kb_overview": kb,
             })
             sections = [{"title": s.title, "summary": s.summary, "role": s.role, "n_pages": s.n_pages} for s in out.sections if s.title.strip()]
@@ -282,7 +281,7 @@ class PaperRun(BookRun):
         plan = RelatedWorkPlan()
         if candidates:
             plan = await RELATED_WORK.run(self.ctx.llm, {
-                "language_name": language_name(self.language), "paper_title": title,
+                "language_name": self.language_label(), "paper_title": title,
                 "abstract": _short(str(attrs.get("abstract", "")), 1500) or "(not yet written)",
                 "keywords": ", ".join(keywords) or "-", "contributions": "; ".join(attrs.get("contributions") or []) or "-",
                 "retrieved_context": format_context(candidates, max_chars_total=12000, item_chars=900),
@@ -326,7 +325,7 @@ class PaperRun(BookRun):
             summary = meta.get("summary") or strip_writing_instructions(str(graph.nodes[key].get("summary", "")))
             overview.append(f"[{key}] {graph.title(key)}: {_short(summary, 500)}")
         result = await ABSTRACT.run(self.ctx.llm, {
-            "language_name": language_name(self.language), "paper_title": graph.nodes[ROOT].get("title", ""),
+            "language_name": self.language_label(), "paper_title": graph.nodes[ROOT].get("title", ""),
             "contributions": "; ".join(graph.attrs.get("contributions") or []) or "-",
             "sections": "\n".join(overview), "word_limit": 250,
         })

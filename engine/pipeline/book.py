@@ -37,6 +37,7 @@ from engine.agents.models import (
 )
 from engine.assemble.citations import CitationIndex, Reference, cited_keys, document_group, resolve_numeric
 from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
+from engine.polish.copyedit import PolishOutcome, copyedit
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
@@ -67,7 +68,7 @@ from engine.retrieval.scope import resolve_kb_sources
 from engine.retrieval.service import RetrievalService
 from engine.runner import PipelineOutcome
 from engine.spec.book_txt import BookSpec, parse_book_txt
-from engine.spec.language import detect_language, language_name, normalize_language
+from engine.spec.language import detect_language, english_variant, language_name, normalize_language
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_text, read_json, sha256_file
@@ -137,6 +138,7 @@ class BookRun:
         self.locked: set[str] = set()
         self.finished: list[str] = []
         self.patched: list[str] = []
+        self.polish_stats: dict[str, int] = {"sections": 0, "applied": 0, "rejected": 0, "failed_chunks": 0}
         self.scheduler = Scheduler(
             workers=self.cfg.concurrency,
             fail_fast=self._fails_fast,
@@ -213,6 +215,7 @@ class BookRun:
             "failed_tasks": sorted(result.failed),
             "skipped_tasks": sorted(result.skipped),
             "optional_failed": sorted(result.soft_failed),
+            "polish": self.polish_stats,
             "passes_skipped": self._passes_skipped(),
         }
         if self.finished:
@@ -244,6 +247,14 @@ class BookRun:
     # ----------------------------------------------------------- overrides
     def parse_spec(self, text: str) -> BookSpec:
         return parse_book_txt(text)
+
+    # The LLM copy-edit pass runs on this document type's sections
+    # (`--no-polish` / AUTOGENBOOK_POLISH=0 turn it off for a run).
+    polishes = True
+
+    @property
+    def polish_on(self) -> bool:
+        return self.polishes and self.cfg.polish.enabled
 
     def pending_extra(self, statuses: list[LeafStatus]) -> bool:
         """True when a resumed run has work besides missing leaves (e.g. a
@@ -381,6 +392,15 @@ class BookRun:
             or detect_language(sample or self._language_sample())
         )
 
+    @property
+    def variant(self) -> str:
+        """English spelling variant (`GB` unless the spec or `--language` asks for `en-US`)."""
+        return english_variant(self.cfg.language or getattr(self.spec, "language", None))
+
+    def language_label(self, code: str | None = None) -> str:
+        """The output language as prompts name it (English with its variant)."""
+        return language_name(code or self.language, self.variant)
+
     def _resolve_language_and_author(self, structure_language: str | None = None) -> None:
         assert self.graph is not None
         self.language = self.resolve_language(structure_language)
@@ -458,7 +478,7 @@ class BookRun:
         provisional = self.resolve_language(None, self.input_text)
         self.language = provisional
         total = float(spec.total_pages or 20.0)
-        base_values = {"language_name": language_name(provisional), "spec_text": self.input_text.strip()[:30000]}
+        base_values = {"language_name": self.language_label(provisional), "spec_text": self.input_text.strip()[:30000]}
         if spec.has_outline:
             outline = "\n".join(self._spec_outline_lines(spec))
             meta = await self.agents["metadata"].run(self.ctx.llm, {**base_values, "outline": outline})
@@ -593,7 +613,7 @@ class BookRun:
                                                kb_sources=resolve_kb_sources(graph, key), k=6, lexical_only=True)
             context = ctx.text or "(none)"
         values = {
-            "language_name": language_name(self.language),
+            "language_name": self.language_label(),
             "document_kind": self.doc_type,
             "book_title": graph.nodes[ROOT].get("title", ""),
             "book_summary": _short(str(graph.nodes[ROOT].get("summary", "")), 1500),
@@ -684,7 +704,7 @@ class BookRun:
             if raw:
                 source = Path(raw).expanduser()
                 keep.add((source if source.is_absolute() else self.cfg.out_dir / source).resolve())
-        for folder in (self.paths.sections, self.paths.reviews):
+        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports):
             if not folder.is_dir():
                 continue
             for path in folder.iterdir():
@@ -781,7 +801,7 @@ class BookRun:
         graph = self.graph
         self.sink.emit("generate", f"Writing the {self.doc_type} glossary (terminology, notation, audience and tone)")
         values = {
-            "language_name": language_name(self.language),
+            "language_name": self.language_label(),
             "document_kind": self.doc_type,
             "book_title": graph.nodes[ROOT].get("title", ""),
             "book_summary": _short(str(graph.nodes[ROOT].get("summary", "")), 2000),
@@ -867,7 +887,7 @@ class BookRun:
         graph = self.graph
         node = graph.nodes[key]
         return {
-            "language_name": language_name(self.language),
+            "language_name": self.language_label(),
             "book_title": graph.nodes[ROOT].get("title", ""),
             "target_readers": graph.attrs.get("target_readers", "") or "(not specified)",
             "glossary": glossary_text(self.glossary),
@@ -934,7 +954,9 @@ class BookRun:
     # pass leaves the last good text in place instead of an empty section.
     def late_passes(self) -> dict[str, Any]:
         """Stage kind -> pass coroutine `(key, LeafText) -> None`."""
-        return {"review": self._pass_review, "revise": self._pass_revise, "length": self._pass_length}
+        return {
+            "review": self._pass_review, "revise": self._pass_revise, "length": self._pass_length, "polish": self._pass_polish,
+        }
 
     async def task_late_stage(self, stage: str, key: str) -> None:
         position = STAGES.index(stage)
@@ -1001,7 +1023,7 @@ class BookRun:
             if low <= actual <= high:
                 break
             values = {
-                "language_name": language_name(self.language),
+                "language_name": self.language_label(),
                 "document_kind": self.doc_type,
                 "node_key": key,
                 "section_title": node.get("title", ""),
@@ -1106,6 +1128,46 @@ class BookRun:
         base.update(extra)
         atomic_write_json(self.paths.review(key, revised=True), base)
 
+    # ------------------------------------------------------------- polish
+    async def _pass_polish(self, key: str, text: LeafText) -> None:
+        """The copy-edit pass (`engine.polish`): validated minimal edits only,
+        logged in `section_polish/<key>.json`. Off: nothing happens."""
+        if self.polish_on:
+            await self._polish_into(key, text, "section")
+
+    async def _polish_into(self, key: str, text: LeafText, stage: str) -> None:
+        settings = self.cfg.polish
+        outcome = await copyedit(
+            text.body, language=self.language, variant=self.variant, llm=self.ctx.llm, models=settings.models,
+            glossary=glossary_text(self.glossary, 2500), index=self.index, reasoning_effort=settings.reasoning_effort,
+            max_tokens=settings.max_tokens, chunk_words=settings.chunk_words, node_key=key,
+        )
+        self._record_polish(key, outcome, stage)
+        if outcome.all_failed:  # nothing was checked: a failed pass, reported as one (`run_pass`)
+            raise outcome.errors[0]
+        text.offer(outcome.text)
+        if stage == "section":
+            self.polish_stats["sections"] += 1
+            assert self.graph is not None
+            self.sink.emit(
+                "generate", f"Polished section '{self.graph.title(key)}': {len(outcome.plan.accepted)} correction(s)",
+                node_key=key,
+            )
+
+    def _record_polish(self, key: str, outcome: PolishOutcome, stage: str) -> None:
+        """Append this pass to `section_polish/<key>.json` (`passes`: the
+        section's own pass, then any after a consistency patch; hunk offsets
+        refer to the text that pass saw)."""
+        path = self.paths.polish_report(key)
+        previous = read_json(path) if stage != "section" else None
+        passes = list(previous.get("passes") or []) if isinstance(previous, dict) else []
+        report = outcome.report()
+        passes.append({"stage": stage, **report})
+        atomic_write_json(path, {"passes": passes})
+        self.polish_stats["applied"] += len(report["applied"])
+        self.polish_stats["rejected"] += len(report["rejected"])
+        self.polish_stats["failed_chunks"] += len(outcome.failed_chunks)
+
     # -------------------------------------------------------- consistency
     async def task_consistency(self) -> None:
         assert self.graph is not None
@@ -1131,7 +1193,7 @@ class BookRun:
         max_patches = self.cfg.max_consistency_patches
         self.sink.emit("generate", f"Consistency pass over {len(overview)} sections")
         values = {
-            "language_name": language_name(self.language),
+            "language_name": self.language_label(),
             "document_kind": self.doc_type,
             "book_title": graph.nodes[ROOT].get("title", ""),
             "glossary": glossary_text(self.glossary, 2500),
@@ -1190,6 +1252,8 @@ class BookRun:
             return False
         if text.body == before:
             return False
+        if self.polish_on:  # the patch is new model text: polish it like the section's own
+            await self._run_pass(key, "polish", text, lambda t: self._polish_into(key, t, "consistency"))
         revised = self._drop_invalid_citations(key, text.body)
         atomic_write_text(path, revised.rstrip() + "\n")
         self._anchor_reviews(key)

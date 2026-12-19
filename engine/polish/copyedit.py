@@ -19,7 +19,7 @@ API's proofread suggestion).
 from __future__ import annotations
 
 import asyncio
-import secrets
+import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,6 +46,13 @@ class PolishOutcome:
     plan: EditPlan
     models: list[str]
     failed_chunks: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[BaseException] = field(default_factory=list, repr=False)
+    requests: int = 0
+
+    @property
+    def all_failed(self) -> bool:
+        """Every request failed: nothing was checked at all."""
+        return self.requests > 0 and len(self.errors) == self.requests
 
     @property
     def changed(self) -> bool:
@@ -73,10 +80,15 @@ def chunks(paragraphs: list[str], chunk_words: int) -> list[tuple[int, int]]:
 
 
 def _boundary(*texts: str) -> str:
-    while True:
-        boundary = secrets.token_hex(4)
+    """A delimiter code that occurs in none of the texts it delimits. Derived
+    from the texts (a text cannot contain its own digest), so the same input
+    gives the same prompt: runs replay and resume deterministically."""
+    seed = "\x1f".join(texts).encode("utf-8")
+    for attempt in range(1000):
+        boundary = hashlib.sha256(seed + str(attempt).encode()).hexdigest()[:8]
         if not any(boundary in t for t in texts):
             return boundary
+    raise EngineError("no delimiter code fits the text")
 
 
 async def copyedit(
@@ -129,10 +141,12 @@ async def copyedit(
     results = await asyncio.gather(*(one(*job) for job in jobs))
     edits: list[CopyEdit] = []
     failed: list[dict[str, Any]] = []
+    errors: list[BaseException] = []
     for (model, a, b), result in zip(jobs, results):
         if isinstance(result, BaseException):
+            errors.append(result)
             failed.append({"model": model, "paragraphs": [a + 1, b], "error": f"{type(result).__name__}: {str(result)[:300]}"})
         else:
             edits += result
     plan = plan_edits(text, masked, edits)
-    return PolishOutcome(apply_plan(text, plan, index), plan, names, failed)
+    return PolishOutcome(apply_plan(text, plan, index), plan, names, failed, errors, len(jobs))

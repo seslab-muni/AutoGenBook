@@ -132,3 +132,45 @@ async def test_english_prompt_names_the_variant() -> None:
     await copyedit("A colour test.", language="en", llm=_client(fake), models=("m",), variant="US")
     system = next(c for c in fake.calls if c.schema_name == "CopyEdits").system
     assert "American English" in system and "American (`-ize`" in system
+
+
+# ------------------------------------------------------------- proofread
+from engine.errors import AnchorOrphaned, ReviseError  # noqa: E402
+from engine.proofread import ProofreadRequest, proofread  # noqa: E402
+from engine.util.anchors import make_anchor  # noqa: E402
+from engine.util.textdiff import apply_hunks  # noqa: E402
+
+SETTINGS = LLMSettings(base_url="http://fake.local/v1", api_key="k", model="main", mini_model="mini")
+BODY = 'Jde k kořenům a "citace" o teh kořenech [kb_ml_ab12cd34_page_80_1] a dál.\n\nDruhý odstavec bez chyby, krátký.'
+
+
+async def test_proofread_returns_typography_and_copyedit_hunks() -> None:
+    fake = FakeLLM()
+    result = await proofread(ProofreadRequest(body_markdown=BODY, language="cs", llm=SETTINGS), MemorySink(), transport=fake.transport())
+    assert apply_hunks(BODY, result.hunks) == result.replacement_markdown
+    assert "ke kořenům" in result.replacement_markdown and "„citace“" in result.replacement_markdown
+    assert "o the kořenech" in result.replacement_markdown
+    kinds = {h["removed"]: h["kind"] for h in result.to_dict()["hunks"]}
+    assert "spelling" in kinds.values() and "typography" in kinds.values()
+    assert {c.model for c in fake.calls if c.schema_name == "CopyEdits"} == {"main"}
+
+
+async def test_proofread_range_changes_only_the_range() -> None:
+    start = BODY.index("Druhý")
+    anchor = make_anchor(BODY, start, len(BODY))
+    result = await proofread(
+        ProofreadRequest(body_markdown=BODY, scope="range", anchor=anchor, language="cs", llm=SETTINGS),
+        MemorySink(), transport=FakeLLM().transport(),
+    )
+    assert all(h.start >= start for h in result.hunks) and result.replacement_markdown[:start] == BODY[:start]
+
+
+async def test_proofread_errors() -> None:
+    with pytest.raises(AnchorOrphaned):
+        await proofread(
+            ProofreadRequest(body_markdown=BODY, scope="range", anchor={"quote": "nowhere to be found"}, llm=SETTINGS),
+            MemorySink(), transport=FakeLLM().transport(),
+        )
+    broken = FakeLLM(overrides={"CopyEdits": lambda call: {"edits": "not a list"}})
+    with pytest.raises(ReviseError):
+        await proofread(ProofreadRequest(body_markdown=BODY, language="cs", llm=SETTINGS), MemorySink(), transport=broken.transport())

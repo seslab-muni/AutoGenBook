@@ -131,6 +131,7 @@ async def run(
                 "mini": config.llm.resolve("mini"),
                 "embed": config.retrieval.embed_model,
                 "rerank": config.retrieval.rerank_model,
+                "polish": list(config.polish.models) or [config.llm.resolve("mini")],
             },
             "token_totals": totals["token_totals"],
             "cost_totals_usd": totals["cost_totals_usd"],
