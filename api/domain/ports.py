@@ -117,7 +117,9 @@ class SourceRepository(Protocol):
     async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source: ...
 
     # Issue #175: compare-and-set `suggested` -> `manual`.
-    async def confirm_bibliography(self, project_id: uuid.UUID, source_id: uuid.UUID) -> bool: ...
+    async def confirm_bibliography(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, resolved_at: datetime
+    ) -> bool: ...
 
     # No hard `delete`: `DELETE /projects/{id}/sources/{sourceId}` is a soft
     # delete (`deleted_at` set via `update`), so a removed row stays around

@@ -1,26 +1,28 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from functools import lru_cache
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
-from api.application.bibliography import bib_settings
+from api.application.bibliography import LookupLimiter, LookupResolver
 from api.application.source_job_kinds import default_registry
 from api.application.source_jobs import SourceJobRegistry
 from api.application.sources import SourceService
 from api.core.db import get_session
-from api.core.errors import ServiceUnavailable
 from api.core.settings import Settings, get_settings
+from api.domain.models import User
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
+from api.presentation.deps import current_user
 from api.presentation.schemas.common import Page, PageParams
 from api.presentation.schemas.sources import (
+    BibliographyConfirm,
     BibliographyLookup,
     BibliographyLookupResult,
     CslItem,
@@ -34,7 +36,6 @@ from api.presentation.schemas.sources import (
 )
 
 from engine.bibliography import Resolver
-from engine.errors import ConfigError
 
 router = APIRouter(prefix="/projects/{project_id}/sources", tags=["sources"])
 
@@ -43,15 +44,21 @@ def get_source_job_registry() -> SourceJobRegistry:
     return default_registry()
 
 
-async def get_bib_resolver() -> AsyncIterator[Resolver]:
+@lru_cache
+def get_lookup_resolver() -> LookupResolver:
+    """One resolver per API process (closed in `api.main.lifespan`)."""
+    return LookupResolver()
+
+
+@lru_cache
+def get_lookup_limiter() -> LookupLimiter:
+    return LookupLimiter(get_settings().bib_lookup_per_minute)
+
+
+def get_bib_resolver(holder: LookupResolver = Depends(get_lookup_resolver)) -> Resolver:
     """The engine resolver for identifier lookups, configured by this
     process's `AUTOGENBOOK_BIB_*` (no LLM)."""
-    try:
-        settings = bib_settings()
-    except ConfigError as exc:
-        raise ServiceUnavailable("bibliographic lookups are misconfigured", code="bib_lookup_disabled") from exc
-    async with Resolver(settings) as resolver:
-        yield resolver
+    return holder.get()
 
 
 def get_source_service(
@@ -173,11 +180,13 @@ async def enqueue_source_job(
 async def confirm_source_bibliography(
     project_id: uuid.UUID,
     source_id: uuid.UUID,
+    body: BibliographyConfirm,
     service: SourceService = Depends(get_source_service),
 ) -> Source:
-    """Accept a `suggested` record as is: `bibStatus` becomes `manual`. 409
-    for any other status."""
-    source, file = await service.confirm_bibliography(project_id, source_id)
+    """Accept the `suggested` record the user saw (`bibResolvedAt` as read)
+    as is: `bibStatus` becomes `manual`. 409 `bib_not_suggested` for any
+    other status, `bib_changed` when it was re-resolved since."""
+    source, file = await service.confirm_bibliography(project_id, source_id, body.bib_resolved_at)
     return source_to_schema(source, file)
 
 
@@ -188,12 +197,16 @@ async def lookup_source_bibliography(
     body: BibliographyLookup,
     service: SourceService = Depends(get_source_service),
     resolver: Resolver = Depends(get_bib_resolver),
+    limiter: LookupLimiter = Depends(get_lookup_limiter),
+    user: User = Depends(current_user),
 ) -> BibliographyLookupResult:
     """The record for one DOI, ISBN, arXiv id or BibTeX entry, with the
     source's `kbSourceId` as its `id`. Nothing is stored: `PATCH` the record
     as `bibRecord` to keep it. 422 for a malformed identifier or entry, 404
     when the service knows none, 503 when lookups are off or the service
     did not answer (a BibTeX entry needs no lookup)."""
+    if body.bibtex is None:
+        limiter.acquire(user.id)
     result = await service.lookup_bibliography(
         project_id, source_id, resolver, doi=body.doi, isbn=body.isbn, arxiv=body.arxiv, bibtex=body.bibtex
     )

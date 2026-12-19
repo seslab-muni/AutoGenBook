@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
@@ -13,7 +12,7 @@ from api.domain.models import SourceJob as SourceJobDomain
 from api.domain.models import BibStatus, SourceJobStatus, SourceStatus, SourceType
 from api.infrastructure.cli.book_command import kb_source_id
 from api.presentation.schemas.common import BaseSchema
-from engine.bibliography.csl import CSL_TYPES
+from engine.bibliography.csl import CSL_TYPES, MAX_ITEM_BYTES, MAX_NAMES, MAX_TEXT_CHARS, item_bytes
 
 # A citation year a source might reasonably carry - four digits, and not
 # absurdly far in the past or future. `SourceCreate`/`SourceUpdate` used to
@@ -42,9 +41,11 @@ SourceYear = Annotated[str, Field(pattern=r"^\d{4}$"), AfterValidator(_require_p
 # every stored record goes through). Keys are CSL's own (`container-title`,
 # `DOI`), not camelCase.
 CslType = Literal[tuple(sorted(CSL_TYPES))]  # type: ignore[valid-type]
-MAX_CSL_RECORD_BYTES = 16 * 1024
-MAX_CSL_NAMES = 200
-MAX_CSL_TEXT_CHARS = 2000
+# The engine's own bounds (`normalize_item`), so a resolved record always
+# round-trips through `PATCH`.
+MAX_CSL_RECORD_BYTES = MAX_ITEM_BYTES
+MAX_CSL_NAMES = MAX_NAMES
+MAX_CSL_TEXT_CHARS = MAX_TEXT_CHARS
 
 
 def _omitted(value: Any) -> bool:
@@ -132,7 +133,7 @@ class CslItemInput(CslItem):
     def _bounded_size(cls, data: Any) -> Any:
         if isinstance(data, dict):
             try:
-                size = len(json.dumps(data).encode("utf-8"))
+                size = item_bytes(data)
             except (TypeError, ValueError) as exc:
                 raise ValueError("not a JSON object") from exc
             if size > MAX_CSL_RECORD_BYTES:
@@ -170,6 +171,12 @@ class SourceUpdate(BaseSchema):
     # A record makes the source's `bibStatus` `manual` (`bibSource` `user`),
     # which no job overwrites; `null` clears it back to `missing`.
     bib_record: CslItemInput | None = None
+
+
+class BibliographyConfirm(BaseSchema):
+    """The `bibResolvedAt` of the suggestion the user is confirming, as read."""
+
+    bib_resolved_at: datetime
 
 
 class BibliographyLookup(BaseSchema):

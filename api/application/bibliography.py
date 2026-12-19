@@ -12,14 +12,20 @@ decides when it runs, with which settings, and what is stored:
   Re-queueing the job (`POST .../jobs {kind: "bibliography"}`) re-resolves a
   `verified`, `suggested` or `missing` record; to hand a `manual` record back
   to the resolver, clear it first (`PATCH {bibRecord: null}`).
-* A record's CSL `id` is always the source's `kbSourceId`, and a stored record
-  is mirrored into the legacy free-text `authors`/`year`/`doi`/`url`.
+* A record's CSL `id` is always the source's `kbSourceId`. A job fills the
+  legacy free-text `authors`/`year`/`doi`/`url` from its record only where
+  they are empty; a record the user enters replaces them.
+* The LLM step runs on the project owner's own key, or on the deployment key
+  for an owner without one (the migration's backfill too).
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import time
+import uuid
+from collections import deque
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -29,7 +35,7 @@ from api.application.source_jobs import (
     SourceJobContext,
     SourceJobError,
 )
-from api.core.errors import NotFound, ServiceUnavailable, ValidationFailed
+from api.core.errors import NotFound, ServiceUnavailable, TooManyRequests, ValidationFailed
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.domain.models import BibStatus, File, Source
 from api.infrastructure.cli.book_command import kb_source_id
@@ -164,8 +170,8 @@ class BibliographyJob:
         the project owner's own key when they stored one (as their runs do),
         else the deployment key. None (the LLM step is skipped, lookups still
         run) when no key is usable."""
-        api_key = await self._owner_key(ctx)
-        if api_key is None and ctx.settings.llm_key_policy == "required":
+        usable, api_key = await self._owner_key(ctx)
+        if not usable or (api_key is None and ctx.settings.llm_key_policy == "required"):
             return None
         effort = (env.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip().lower() or None
         try:
@@ -182,22 +188,26 @@ class BibliographyJob:
             return None
         return LLMClient(llm_settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1)
 
-    async def _owner_key(self, ctx: SourceJobContext) -> str | None:
+    async def _owner_key(self, ctx: SourceJobContext) -> tuple[bool, str | None]:
+        """`(usable, key)`: the owner's own key, or None for the deployment
+        key; not usable when the owner stored a key that no longer decrypts
+        (runs and revisions refuse then; this job skips its LLM step rather
+        than fall back to the deployment key)."""
         cipher = LlmKeyCipher.from_settings(ctx.settings)
         if cipher is None:
-            return None
+            return True, None
         async with ctx.session() as session:
             project = await SqlAlchemyProjectRepository(session).get(ctx.project_id)
             if project is None or project.owner_id is None:
-                return None
+                return True, None
             owner = await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
         if owner is None or not owner.is_active or not owner.llm_api_key_encrypted:
-            return None
+            return True, None
         try:
-            return cipher.decrypt(owner.llm_api_key_encrypted)
+            return True, cipher.decrypt(owner.llm_api_key_encrypted)
         except LlmKeyDecryptError:
-            logger.warning("bibliography job %s: the owner's stored LLM key does not decrypt", ctx.job.id)
-            return None
+            logger.warning("bibliography job %s: the owner's stored LLM key does not decrypt; no LLM step", ctx.job.id)
+            return False, None
 
 
 async def lookup(
@@ -239,3 +249,54 @@ async def lookup(
             )
         raise NotFound("no bibliographic record was found for this identifier", code="bib_record_not_found")
     return result
+
+
+class LookupLimiter:
+    """At most `per_minute` identifier lookups per user in any 60 s, counted
+    per API process (each replica keeps its own window); a lookup reaches
+    outside services, which rate-limit the deployment as a whole."""
+
+    WINDOW_S = 60.0
+
+    def __init__(self, per_minute: int, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self.per_minute = per_minute
+        self._clock = clock
+        self._calls: dict[uuid.UUID, deque[float]] = {}
+
+    def acquire(self, user_id: uuid.UUID) -> None:
+        now = self._clock()
+        calls = self._calls.setdefault(user_id, deque())
+        while calls and now - calls[0] >= self.WINDOW_S:
+            calls.popleft()
+        if len(calls) >= self.per_minute:
+            raise TooManyRequests(
+                f"at most {self.per_minute} bibliographic lookups a minute; try again shortly",
+                code="too_many_lookups",
+            )
+        calls.append(now)
+        for other in [uid for uid, times in self._calls.items() if not times or now - times[-1] >= self.WINDOW_S]:
+            del self._calls[other]
+
+
+class LookupResolver:
+    """The API process's one resolver for identifier lookups (one HTTP
+    client, created on first use, closed at shutdown)."""
+
+    def __init__(self) -> None:
+        self._resolver: Resolver | None = None
+
+    def get(self) -> Resolver:
+        if self._resolver is None:
+            try:
+                settings = bib_settings()
+            except ConfigError as exc:
+                raise ServiceUnavailable(
+                    "bibliographic lookups are misconfigured", code="bib_lookup_disabled"
+                ) from exc
+            self._resolver = default_resolver(settings, None)
+        return self._resolver
+
+    async def aclose(self) -> None:
+        if self._resolver is not None:
+            await self._resolver.aclose()
+            self._resolver = None

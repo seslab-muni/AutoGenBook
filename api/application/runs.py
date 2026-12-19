@@ -1450,6 +1450,8 @@ class GenerationService:
         kb_dir = work_dir / book_command.KB_DIRNAME
         if not kb_dir.is_dir():
             await self._download_sources(run)
+        else:
+            await self._stage_bib_records(run)
 
     async def _prepare_export(self, run: Run) -> None:
         """`export`: reuse the base run's work directory verbatim - no
@@ -1463,6 +1465,8 @@ class GenerationService:
             raise RuntimeError(
                 "work directory is missing its base run's outputs; start a full run"
             )
+        # The references are assembled again: with the records as they are now.
+        await self._stage_bib_records(run)
 
     @staticmethod
     def _load_graph_and_input_sha256_sync(
@@ -1587,6 +1591,17 @@ class GenerationService:
                 raise RuntimeError(
                     f"worker lease for run {run.id} was lost while downloading sources"
                 )
+
+    async def _stage_bib_records(self, run: Run) -> None:
+        """Re-stage every live source's record sidecar in a reused work dir
+        (regenerate/export), so a record entered, confirmed or re-resolved
+        after the base run reaches the engine. Only sources already staged
+        there: the base run's KB is not changed otherwise."""
+        kb_dir = Path(run.work_dir) / book_command.KB_DIRNAME
+        for source in await self._sources.list_all(run.project_id):
+            source_dir = kb_dir / str(source.id)
+            if await run_in_threadpool(source_dir.is_dir):
+                await run_in_threadpool(_stage_bib_record, source_dir, source)
 
     async def _write_source_sync(self, dest_dir: Path, dest: Path, storage_key: str) -> None:
         # Streamed straight to disk chunk-by-chunk rather than buffered

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
@@ -155,8 +155,11 @@ class SqlAlchemySourceRepository:
         await self._session.commit()
         return _to_domain(record)
 
-    async def confirm_bibliography(self, project_id: uuid.UUID, source_id: uuid.UUID) -> bool:
-        """`suggested` -> `manual` (compare-and-set); True when it changed."""
+    async def confirm_bibliography(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, resolved_at: datetime
+    ) -> bool:
+        """`suggested` -> `manual`, only for the suggestion stored at
+        `resolved_at` (compare-and-set); True when it changed."""
         outcome = await self._session.execute(
             update(SourceRecord)
             .where(
@@ -164,6 +167,7 @@ class SqlAlchemySourceRepository:
                 SourceRecord.project_id == project_id,
                 SourceRecord.deleted_at.is_(None),
                 SourceRecord.bib_status == BibStatus.suggested.value,
+                SourceRecord.bib_resolved_at == resolved_at,
             )
             .values(bib_status=BibStatus.manual.value)
             .execution_options(synchronize_session=False)
@@ -185,8 +189,9 @@ class SqlAlchemySourceRepository:
         `manual` (a user's record is never overwritten by a job), and never
         replace a record with none: compare-and-set in one `UPDATE`, so a
         user's edit that lands while the job runs always wins. `legacy`
-        mirrors the record into `authors`/`year`/`doi`/`url`. True when the
-        row was written."""
+        fills `authors`/`year`/`doi`/`url` from the record only where they
+        are empty (never over what a user typed). True when the row was
+        written."""
         conditions = [
             SourceRecord.id == source_id,
             SourceRecord.project_id == project_id,
@@ -202,8 +207,16 @@ class SqlAlchemySourceRepository:
                 bib_record=record,
                 bib_status=status.value,
                 bib_source=bib_source,
-                bib_resolved_at=func.now(),
-                **legacy,
+                # Written from here, not the DB clock: it is the version a
+                # confirm compares against, so it must round-trip exactly.
+                bib_resolved_at=datetime.now(timezone.utc),
+                **{
+                    column: case(
+                        (or_(getattr(SourceRecord, column).is_(None), getattr(SourceRecord, column) == ""), value),
+                        else_=getattr(SourceRecord, column),
+                    )
+                    for column, value in legacy.items()
+                },
             )
             .execution_options(synchronize_session=False)
         )

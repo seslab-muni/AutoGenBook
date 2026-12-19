@@ -752,3 +752,21 @@ def test_one_pdfium_lock_for_the_process() -> None:
     from engine.retrieval.extract import PDFIUM_LOCK, ExtractOptions, Extractor
 
     assert document.PDFIUM_LOCK is PDFIUM_LOCK and Extractor(ExtractOptions()).pdfium_lock is PDFIUM_LOCK
+
+
+def test_normalised_items_stay_within_the_record_bounds() -> None:
+    from engine.bibliography.csl import MAX_ITEM_BYTES, MAX_NAMES, MAX_TEXT_CHARS, OTHERS, item_bytes
+
+    many = normalize_item(
+        {"type": "article-journal", "title": "ATLAS", "author": [{"family": f"P{i}", "given": "A."} for i in range(3000)]},
+        id="x",
+    )
+    assert len(many["author"]) == MAX_NAMES and many["author"][-1] == OTHERS and many["author"][0]["family"] == "P0"
+    heavy = normalize_item(
+        {"type": "book", "title": "T" * 5000, "publisher": "P" * 5000,
+         "author": [{"family": "F" * 150, "given": "G" * 150} for _ in range(200)]},
+        id="x",
+    )
+    assert item_bytes(heavy) <= MAX_ITEM_BYTES and len(heavy["title"]) == MAX_TEXT_CHARS
+    assert heavy["author"][-1] == OTHERS and len(heavy["author"]) < 200
+    assert normalize_item(heavy, id="x") == heavy  # stable: a stored record normalises to itself

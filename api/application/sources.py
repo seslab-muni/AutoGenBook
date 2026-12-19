@@ -217,13 +217,22 @@ class SourceService:
             **legacy_fields(item),
         }
 
-    async def confirm_bibliography(self, project_id: uuid.UUID, source_id: uuid.UUID) -> tuple[Source, File]:
-        """A `suggested` record becomes the user's (`manual`); 409 otherwise."""
-        source, file = await self.get(project_id, source_id)
-        if not await self._sources.confirm_bibliography(project_id, source_id):
+    async def confirm_bibliography(
+        self, project_id: uuid.UUID, source_id: uuid.UUID, resolved_at: datetime
+    ) -> tuple[Source, File]:
+        """The `suggested` record stored at `resolved_at` (the one the user
+        saw) becomes the user's (`manual`); 409 when the record is not
+        suggested or was re-resolved since."""
+        source, _file = await self.get(project_id, source_id)
+        if source.bib_status is not BibStatus.suggested:
             raise Conflict(
                 f"only a suggested bibliographic record can be confirmed (this one is {source.bib_status.value})",
                 code="bib_not_suggested",
+            )
+        if not await self._sources.confirm_bibliography(project_id, source_id, resolved_at):
+            raise Conflict(
+                "the suggested record changed since it was shown; review it again",
+                code="bib_changed",
             )
         return await self.get(project_id, source_id)
 

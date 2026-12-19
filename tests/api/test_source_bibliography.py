@@ -362,26 +362,106 @@ async def test_patch_rejects_an_invalid_record(authed_client: AsyncClient, recor
     assert (await _source(authed_client, project_id, source["id"]))["bibStatus"] == "missing"
 
 
-async def test_confirm_turns_a_suggestion_into_the_users_record(
-    authed_client: AsyncClient, session_factory
+async def test_confirm_turns_the_suggestion_the_user_saw_into_their_record(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
 ) -> None:
     project_id = await _project(authed_client)
     source = await _attach(authed_client, project_id)
     url = f"/api/v1/projects/{project_id}/sources/{source['id']}/bibliography/confirm"
-    missing = await authed_client.post(url)
+    runner = _runner(session_factory, file_storage, registry)
+    missing = await authed_client.post(url, json={"bibResolvedAt": "2026-01-01T00:00:00Z"})
     assert missing.status_code == 409 and missing.json()["code"] == "bib_not_suggested"
 
-    await _set_bib(
-        session_factory, source["id"], bib_status="suggested", bib_source="crossref-search",
-        bib_record={**RECORD, "id": source["kbSourceId"]},
-    )
-    confirmed = await authed_client.post(url)
+    resolver.outcome = _found("suggested", "crossref-search")
+    assert await runner.run_next(asyncio.Event()) is True
+    seen = await _source(authed_client, project_id, source["id"])
+    assert (await authed_client.post(url, json={})).status_code == 422
+
+    # Re-resolved between the user's read and their confirm: a different
+    # suggestion now, which they never saw.
+    resolver.outcome = lambda _p, id: ResolveResult({**RECORD, "id": id, "title": "Another work"}, "suggested", "llm")
+    jobs = f"/api/v1/projects/{project_id}/sources/{source['id']}/jobs"
+    assert (await authed_client.post(jobs, json={"kind": KIND})).status_code == 202
+    assert await runner.run_next(asyncio.Event()) is True
+    stale = await authed_client.post(url, json={"bibResolvedAt": seen["bibResolvedAt"]})
+    assert stale.status_code == 409 and stale.json()["code"] == "bib_changed"
+
+    current = await _source(authed_client, project_id, source["id"])
+    confirmed = await authed_client.post(url, json={"bibResolvedAt": current["bibResolvedAt"]})
     assert confirmed.status_code == 200, confirmed.text
-    assert (confirmed.json()["bibStatus"], confirmed.json()["bibSource"]) == ("manual", "crossref-search")
-    assert (await authed_client.post(url)).status_code == 409
+    body = confirmed.json()
+    assert (body["bibStatus"], body["bibSource"], body["bibRecord"]["title"]) == ("manual", "llm", "Another work")
+    again = await authed_client.post(url, json={"bibResolvedAt": current["bibResolvedAt"]})
+    assert again.status_code == 409 and again.json()["code"] == "bib_not_suggested"
     assert (await authed_client.post(
-        f"/api/v1/projects/{project_id}/sources/{uuid.uuid4()}/bibliography/confirm"
+        f"/api/v1/projects/{project_id}/sources/{uuid.uuid4()}/bibliography/confirm",
+        json={"bibResolvedAt": current["bibResolvedAt"]},
     )).status_code == 404
+
+
+async def test_a_job_fills_only_empty_legacy_fields(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
+) -> None:
+    from engine.bibliography import normalize_item
+
+    resolver.outcome = lambda _p, id: ResolveResult(normalize_item(RECORD, id=id), "verified", "doi")
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    typed = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/sources/{source['id']}", json={"authors": "Maglio et al.", "year": "2009", "url": ""}
+    )
+    assert typed.status_code == 200, typed.text
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    stored = await _source(authed_client, project_id, source["id"])
+    assert (stored["authors"], stored["year"]) == ("Maglio et al.", "2009")  # what the user typed
+    assert stored["doi"] == RECORD["DOI"] and stored["url"] == f"https://doi.org/{RECORD['DOI']}"  # were empty
+
+
+async def test_a_resolved_record_with_a_huge_author_list_is_capped_and_round_trips(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
+) -> None:
+    from engine.bibliography import normalize_item
+
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    authors = [{"family": f"Physicist{i}", "given": "A. B."} for i in range(2900)]
+    resolver.outcome = lambda _p, id: ResolveResult(
+        normalize_item({**RECORD, "author": authors}, id=id), "verified", "doi"
+    )
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    stored = await _source(authed_client, project_id, source["id"])
+    names = stored["bibRecord"]["author"]
+    assert len(names) <= 200 and names[-1] == {"literal": "others"} and names[0]["family"] == "Physicist0"
+    resent = await authed_client.patch(
+        f"/api/v1/projects/{project_id}/sources/{source['id']}", json={"bibRecord": stored["bibRecord"]}
+    )
+    assert resent.status_code == 200, resent.text
+    assert resent.json()["bibRecord"]["author"] == names
+
+
+async def test_an_owner_key_that_does_not_decrypt_skips_the_llm_step(
+    authed_client: AsyncClient, session_factory, file_storage
+) -> None:
+    from cryptography.fernet import Fernet
+
+    from api.core.secrets import LlmKeyCipher
+    from api.infrastructure.db.models import UserRecord
+
+    resolver = FakeResolver(_found())
+    env = {"AUTOGENBOOK_LLM_BASE_URL": "http://llm.local/v1", "AUTOGENBOOK_LLM_API_KEY": "deployment"}
+    registry = SourceJobRegistry([BibliographyJob(resolver_factory=resolver.factory, env=env)])
+    project_id = await _project(authed_client)
+    await _attach(authed_client, project_id)
+    async with session_factory() as session:
+        await session.execute(update(UserRecord).values(
+            llm_api_key_encrypted=LlmKeyCipher(Fernet.generate_key().decode()).encrypt("user-key"),
+            llm_api_key_last4="-key",
+        ))
+        await session.commit()
+    settings = _settings(llm_key_encryption_key=Fernet.generate_key().decode(), llm_key_policy="optional")
+    runner = SourceJobRunner(session_factory, file_storage, settings, registry, "worker-1")
+    assert await runner.run_next(asyncio.Event()) is True
+    assert resolver.llm_given == [False]  # never the deployment key in its place
 
 
 def _doi_transport(responses: dict[str, httpx.Response]) -> httpx.MockTransport:
@@ -463,6 +543,49 @@ async def test_lookup_when_disabled_still_reads_bibtex(authed_client: AsyncClien
     assert body["record"]["author"][0] == {"family": "Vargo", "given": "Stephen L."}
     broken = await authed_client.post(url, json={"bibtex": "not bibtex at all"})
     assert broken.status_code == 422 and broken.json()["code"] == "invalid_bibtex"
+
+
+async def test_lookups_are_rate_limited_per_user(app, authed_client: AsyncClient, lookup_resolver) -> None:
+    from api.application.bibliography import LookupLimiter
+    from api.presentation.routers.sources import get_lookup_limiter
+
+    lookup_resolver()
+    limiter = LookupLimiter(2)
+    app.dependency_overrides[get_lookup_limiter] = lambda: limiter
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    url = f"/api/v1/projects/{project_id}/sources/{source['id']}/bibliography/lookup"
+    assert [(await authed_client.post(url, json={"doi": "10.1000/none"})).status_code for _ in range(2)] == [404, 404]
+    limited = await authed_client.post(url, json={"isbn": "0306406152"})
+    assert limited.status_code == 429 and limited.json()["code"] == "too_many_lookups"
+    bibtex = await authed_client.post(url, json={"bibtex": "@book{k, title={Still fine}}"})
+    assert bibtex.status_code == 200  # no outside service, no limit
+
+
+def test_lookup_limiter_window_slides() -> None:
+    from api.application.bibliography import LookupLimiter
+    from api.core.errors import TooManyRequests
+
+    now = [0.0]
+    limiter = LookupLimiter(1, clock=lambda: now[0])
+    user, other = uuid.uuid4(), uuid.uuid4()
+    limiter.acquire(user)
+    limiter.acquire(other)
+    with pytest.raises(TooManyRequests):
+        limiter.acquire(user)
+    now[0] = 60.0
+    limiter.acquire(user)
+
+
+async def test_the_api_process_shares_one_lookup_resolver() -> None:
+    from api.application.bibliography import LookupResolver
+
+    holder = LookupResolver()
+    first = holder.get()
+    assert holder.get() is first
+    await holder.aclose()
+    assert holder.get() is not first
+    await holder.aclose()
 
 
 # ------------------------------------------------------- worker staging
