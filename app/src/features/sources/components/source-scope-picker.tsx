@@ -13,10 +13,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { IndexStatusIcon } from '@/features/sources/components/source-status-icons';
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
+import { referenceSummary, sourceSearchText } from '@/features/sources/lib/csl';
 import { SOURCE_TYPE_LABELS } from '@/features/sources/lib/source-format';
-import { SOURCE_STATUS_PRESENTATION } from '@/features/sources/lib/source-status';
-import { cn } from '@/lib/utils';
 
 interface SourceScopePickerProps {
   open: boolean;
@@ -72,10 +72,7 @@ function PickerBody({
   const shown = sources.filter(
     (source) =>
       (typeFilter === 'all' || source.type === typeFilter) &&
-      (!needle ||
-        source.name.toLowerCase().includes(needle) ||
-        (source.authors?.toLowerCase().includes(needle) ?? false) ||
-        (source.description?.toLowerCase().includes(needle) ?? false)),
+      (!needle || sourceSearchText(source).includes(needle)),
   );
   const selected = sources.filter((source) => selectedIds.has(source.id));
   const unindexed = selected.filter((source) => source.status !== 'indexed');
@@ -181,11 +178,6 @@ function PickerBody({
         ) : (
           shown.map((source) => {
             const checked = selectedIds.has(source.id);
-            const presentation = SOURCE_STATUS_PRESENTATION[source.status];
-            const statusLabel =
-              source.status === 'indexed' && source.chunksCount != null
-                ? `${source.chunksCount} chunks`
-                : presentation.label;
             const inputId = `scope-source-${source.id}`;
             return (
               <li
@@ -209,22 +201,10 @@ function PickerBody({
                       {source.name}
                     </span>
                     <span className="block truncate text-[11px] text-muted-foreground">
-                      {source.authors
-                        ? `${source.authors}${source.year ? ` (${source.year})` : ''}`
-                        : '—'}
+                      {referenceSummary(source) || '—'}
                     </span>
                   </span>
-                  <span
-                    className={cn(
-                      'inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium',
-                      presentation.textClassName,
-                    )}
-                  >
-                    <span
-                      className={cn('size-1.5 shrink-0 rounded-full', presentation.dotClassName)}
-                    />
-                    {statusLabel}
-                  </span>
+                  <IndexStatusIcon source={source} />
                 </label>
               </li>
             );

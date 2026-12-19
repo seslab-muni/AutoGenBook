@@ -1,4 +1,4 @@
-import { Copy, MoreVertical, Pencil, Trash2 } from 'lucide-react';
+import { BookOpen, Copy, MoreVertical, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import type { Source } from '@/api/types';
@@ -13,11 +13,11 @@ import { sourceMarker } from '@/features/editor/lib/citation-keys';
 
 interface SourceActionsMenuProps {
   source: Source;
-  onEdit: () => void;
+  onEditRecord: () => void;
   onDetach: () => void;
 }
 
-export function SourceActionsMenu({ source, onEdit, onDetach }: SourceActionsMenuProps) {
+export function SourceActionsMenu({ source, onEditRecord, onDetach }: SourceActionsMenuProps) {
   // The marker that cites this source as a whole: pasted into a section, it renders as the
   // source's chip and the engine numbers it with the source's other citations.
   function handleCopyCitation() {
@@ -40,9 +40,9 @@ export function SourceActionsMenu({ source, onEdit, onDetach }: SourceActionsMen
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-        <DropdownMenuItem onSelect={onEdit}>
-          <Pencil />
-          Edit metadata
+        <DropdownMenuItem onSelect={onEditRecord}>
+          <BookOpen />
+          Bibliographic record
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={handleCopyCitation}>
           <Copy />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Database, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,7 +10,7 @@ import {
   useRemoveSourceMutation,
 } from '@/api/queries/sources';
 import { ApiError } from '@/api/client';
-import type { Source, SourceStatus, SourceType } from '@/api/types';
+import type { Source, SourceType } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
@@ -27,12 +27,21 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { childrenOf } from '@/features/outline/model';
 import { nodesBySource } from '@/features/outline/source-scope';
 import { AssignToChaptersPopover } from '@/features/sources/components/assign-to-chapters-popover';
-import { SourceEditDialog } from '@/features/sources/components/source-edit-dialog';
 import { SourceRow } from '@/features/sources/components/source-row';
+import { StateIcon } from '@/features/sources/components/source-status-icons';
 import { UploadDropzone } from '@/features/sources/components/upload-dropzone';
 import { useSourceCitationCounts } from '@/features/sources/hooks/use-source-citation-counts';
+import { sourceSearchText } from '@/features/sources/lib/csl';
 import { formatBytes, SOURCE_TYPE_LABELS } from '@/features/sources/lib/source-format';
-import { SOURCE_STATUS_PRESENTATION } from '@/features/sources/lib/source-status';
+import {
+  INDEX_STATE_PRESENTATION,
+  indexState,
+  needsAttention,
+  RECORD_STATE_PRESENTATION,
+  recordState,
+  type IndexState,
+  type StatePresentation,
+} from '@/features/sources/lib/source-status';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
 
@@ -50,7 +59,14 @@ const DEFAULT_SORT_DIRECTION: Record<SortKey, SortDirection> = {
   size: 'desc',
 };
 
-const STATUS_ORDER: SourceStatus[] = ['indexed', 'ready', 'error'];
+const INDEX_ORDER: IndexState[] = ['indexed', 'processing', 'pending', 'error'];
+
+// The record editor is only needed once a record is opened; it stays out of the dialog's chunk.
+const SourceRecordDialog = lazy(() =>
+  import('@/features/sources/components/source-record-dialog').then((module) => ({
+    default: module.SourceRecordDialog,
+  })),
+);
 
 function compareSources(a: Source, b: Source, key: SortKey): number {
   if (key === 'name') return a.name.localeCompare(b.name);
@@ -79,10 +95,11 @@ interface RailFilterProps {
   count: number;
   active: boolean;
   onClick: () => void;
+  presentation?: StatePresentation;
 }
 
-/** One row of the rail's Type / Status filter lists — label left, count right. */
-function RailFilter({ label, count, active, onClick }: RailFilterProps) {
+/** One row of the rail's filter lists — (state icon,) label left, count right. */
+function RailFilter({ label, count, active, onClick, presentation }: RailFilterProps) {
   return (
     <button
       type="button"
@@ -95,7 +112,12 @@ function RailFilter({ label, count, active, onClick }: RailFilterProps) {
           : 'font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground',
       )}
     >
-      <span className="truncate">{label}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        {presentation ? (
+          <StateIcon presentation={{ ...presentation, spin: false }} className="size-3.5" />
+        ) : null}
+        <span className="truncate">{label}</span>
+      </span>
       <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{count}</span>
     </button>
   );
@@ -166,10 +188,11 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<SourceType | 'all'>('all');
-  const [statusFilter, setStatusFilter] = useState<SourceStatus | 'all'>('all');
+  const [indexFilter, setIndexFilter] = useState<IndexState | 'all'>('all');
+  const [attentionOnly, setAttentionOnly] = useState(false);
   const [sort, setSort] = useState<SortState>({ key: 'date', direction: 'desc' });
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [editingSource, setEditingSource] = useState<Source | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [detachingSource, setDetachingSource] = useState<Source | null>(null);
   const [bulkDetachOpen, setBulkDetachOpen] = useState(false);
 
@@ -185,7 +208,13 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
 
   const allSources = useMemo(() => data?.items ?? [], [data]);
   const typeCounts = useMemo(() => countBy(allSources, (source) => source.type), [allSources]);
-  const statusCounts = useMemo(() => countBy(allSources, (source) => source.status), [allSources]);
+  const indexCounts = useMemo(() => countBy(allSources, indexState), [allSources]);
+  const attentionCount = useMemo(
+    () => allSources.filter((source) => needsAttention(recordState(source))).length,
+    [allSources],
+  );
+  // Looked up in the live list, so the open editor follows a lookup the list is polling for.
+  const editingSource = allSources.find((source) => source.id === editingId) ?? null;
   const availableTypes = useMemo(
     () => [...typeCounts.keys()].sort((a, b) => a.localeCompare(b)),
     [typeCounts],
@@ -198,14 +227,11 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const filtered = sortSources(
     allSources.filter((source) => {
       const matchesType = typeFilter === 'all' || source.type === typeFilter;
-      const matchesStatus = statusFilter === 'all' || source.status === statusFilter;
+      const matchesIndex = indexFilter === 'all' || indexState(source) === indexFilter;
+      const matchesRecord = !attentionOnly || needsAttention(recordState(source));
       const needle = search.trim().toLowerCase();
-      const matchesSearch =
-        !needle ||
-        source.name.toLowerCase().includes(needle) ||
-        (source.authors?.toLowerCase().includes(needle) ?? false) ||
-        (source.description?.toLowerCase().includes(needle) ?? false);
-      return matchesType && matchesStatus && matchesSearch;
+      const matchesSearch = !needle || sourceSearchText(source).includes(needle);
+      return matchesType && matchesIndex && matchesRecord && matchesSearch;
     }),
     sort,
   );
@@ -315,10 +341,10 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
         <colgroup>
           <col className="w-9" />
           <col className="w-auto" />
-          <col className="w-52" />
+          <col className="w-60" />
           <col className="w-20" />
           <col className="w-28" />
-          <col className="w-44" />
+          <col className="w-14" />
           <col className="w-28" />
           <col className="w-14" />
           <col className="w-10" />
@@ -334,7 +360,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
             </th>
             <SortHeader label="Source" column="name" sort={sort} onSort={toggleSort} />
             <th scope="col" className="py-2 pr-3 font-semibold">
-              Authors
+              Reference
             </th>
             <SortHeader label="Size" column="size" sort={sort} onSort={toggleSort} align="right" />
             <SortHeader label="Uploaded" column="date" sort={sort} onSort={toggleSort} />
@@ -361,7 +387,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
               usedIn={usedInBySource.get(source.id) ?? []}
               selected={selectedIds.has(source.id)}
               onSelectedChange={(selected) => setSelected(source.id, selected)}
-              onEdit={() => setEditingSource(source)}
+              onEditRecord={() => setEditingId(source.id)}
               onDetach={() => setDetachingSource(source)}
             />
           ))}
@@ -380,7 +406,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
                 <Database className="size-4" />
                 Sources
               </DialogTitle>
-              <DialogDescription className="text-xs">
+              <DialogDescription className="sr-only">
                 Files attached to this project as retrieval sources for the RAG knowledge base.
               </DialogDescription>
             </DialogHeader>
@@ -413,18 +439,35 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
               <RailFilter
                 label="Any status"
                 count={allSources.length}
-                active={statusFilter === 'all'}
-                onClick={() => setStatusFilter('all')}
+                active={indexFilter === 'all'}
+                onClick={() => setIndexFilter('all')}
               />
-              {STATUS_ORDER.map((status) => (
+              {INDEX_ORDER.filter((state) => indexCounts.has(state)).map((state) => (
                 <RailFilter
-                  key={status}
-                  label={SOURCE_STATUS_PRESENTATION[status].label}
-                  count={statusCounts.get(status) ?? 0}
-                  active={statusFilter === status}
-                  onClick={() => setStatusFilter(status)}
+                  key={state}
+                  label={INDEX_STATE_PRESENTATION[state].label}
+                  presentation={INDEX_STATE_PRESENTATION[state]}
+                  count={indexCounts.get(state) ?? 0}
+                  active={indexFilter === state}
+                  onClick={() => setIndexFilter(state)}
                 />
               ))}
+            </RailGroup>
+
+            <RailGroup title="Record">
+              <RailFilter
+                label="Any record"
+                count={allSources.length}
+                active={!attentionOnly}
+                onClick={() => setAttentionOnly(false)}
+              />
+              <RailFilter
+                label="Needs attention"
+                presentation={RECORD_STATE_PRESENTATION.missing}
+                count={attentionCount}
+                active={attentionOnly}
+                onClick={() => setAttentionOnly(true)}
+              />
             </RailGroup>
 
             <p className="mt-auto px-2.5 text-[11px] text-muted-foreground">
@@ -481,21 +524,23 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
 
             <div className="custom-scrollbar flex-1 overflow-y-auto px-6">{tableBody}</div>
 
-            <div className="flex items-center justify-between border-t px-6 py-2.5 text-[11px] text-muted-foreground">
-              <span>
-                Showing {filtered.length} of {allSources.length}
-              </span>
-              <span>Select rows to detach several sources or assign them to chapters at once.</span>
+            <div className="border-t px-6 py-2.5 text-[11px] text-muted-foreground">
+              Showing {filtered.length} of {allSources.length}
             </div>
           </div>
         </DialogContent>
       </Dialog>
 
-      <SourceEditDialog
-        projectId={projectId}
-        source={editingSource}
-        onOpenChange={(next) => !next && setEditingSource(null)}
-      />
+      {editingSource ? (
+        <Suspense fallback={null}>
+          <SourceRecordDialog
+            key={editingSource.id}
+            projectId={projectId}
+            source={editingSource}
+            onClose={() => setEditingId(null)}
+          />
+        </Suspense>
+      ) : null}
 
       <ConfirmDialog
         open={detachingSource !== null}

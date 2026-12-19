@@ -12,8 +12,10 @@ import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } fr
 import { notFound, problemResponse } from './problem';
 import type {
   OutlineDraftNode,
+  BibliographyLookup,
   Comment,
   CommentCreate,
+  CslItem,
   ExportRequest,
   FileDto,
   HealthStatus,
@@ -38,6 +40,7 @@ import type {
   RunOptionsIn,
   Source,
   SourceCreate,
+  SourceJob,
   SourceType,
   SourceUpdate,
   SuggestionAccept,
@@ -711,16 +714,110 @@ function attachSource(
     description: body.description ?? null,
     kbSourceId: fakeKbSourceId(id, file.filename),
     bibStatus: 'missing',
-    jobs: [],
+    bibSource: null,
+    bibRecord: null,
+    bibResolvedAt: null,
+    // Like the API, an upload queues the record lookup (`api/application/bibliography.py`).
+    jobs: [queuedJob('bibliography')],
   };
   db.sources.set(id, source);
   return { source };
+}
+
+function queuedJob(kind: string): SourceJob {
+  const now = new Date().toISOString();
+  return {
+    id: db.nextId(),
+    kind,
+    status: 'queued',
+    attempts: 0,
+    maxAttempts: 3,
+    error: null,
+    availableAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * The mock's worker: every read of a project's source list moves each active job one step,
+ * queued -> running -> succeeded, so a list that polls while jobs are active sees them finish
+ * two polls later. A finished lookup leaves the record as it was (no file to resolve here).
+ */
+function advanceSourceJobs(projectId: string) {
+  for (const source of db.sources.values()) {
+    if (source.projectId !== projectId) continue;
+    if (!source.jobs.some((job) => job.status === 'queued' || job.status === 'running')) continue;
+    const now = new Date().toISOString();
+    source.jobs = source.jobs.map((job) => {
+      if (job.status === 'queued')
+        return { ...job, status: 'running', attempts: job.attempts + 1, updatedAt: now };
+      if (job.status === 'running') return { ...job, status: 'succeeded', updatedAt: now };
+      return job;
+    });
+  }
+}
+
+/** What the mock's lookup knows: a few identifiers, and any BibTeX entry with a title. */
+const LOOKUP_RECORDS: Record<string, CslItem> = {
+  'doi:10.1145/357172.357176': {
+    type: 'article-journal',
+    title: 'The Byzantine Generals Problem',
+    author: [
+      { family: 'Lamport', given: 'Leslie' },
+      { family: 'Shostak', given: 'Robert' },
+      { family: 'Pease', given: 'Marshall' },
+    ],
+    issued: { 'date-parts': [[1982]] },
+    'container-title': 'ACM Transactions on Programming Languages and Systems',
+    DOI: '10.1145/357172.357176',
+  },
+  'isbn:9780262039246': {
+    type: 'book',
+    title: 'Reinforcement Learning: An Introduction',
+    author: [
+      { family: 'Sutton', given: 'Richard S.' },
+      { family: 'Barto', given: 'Andrew G.' },
+    ],
+    issued: { 'date-parts': [[2018]] },
+    publisher: 'MIT Press',
+    ISBN: '9780262039246',
+  },
+  'arxiv:1706.03762': {
+    type: 'article',
+    title: 'Attention Is All You Need',
+    author: [{ family: 'Vaswani', given: 'Ashish' }],
+    issued: { 'date-parts': [[2017]] },
+    URL: 'https://arxiv.org/abs/1706.03762',
+  },
+};
+
+function bibtexRecord(entry: string): CslItem | null {
+  const field = (name: string) =>
+    new RegExp(`\\b${name}\\s*=\\s*[{"]([^}"]*)[}"]`, 'i').exec(entry)?.[1]?.trim();
+  const title = field('title');
+  if (!title) return null;
+  const year = field('year');
+  const authors = field('author');
+  return {
+    type: /^@book/i.test(entry.trim()) ? 'book' : 'article-journal',
+    title,
+    ...(authors
+      ? {
+          author: authors.split(/\s+and\s+/).map((name) => {
+            const [family, given] = name.split(',').map((part) => part.trim());
+            return given ? { family: family!, given } : { literal: family! };
+          }),
+        }
+      : {}),
+    ...(year ? { issued: { 'date-parts': [[Number(year)]] } } : {}),
+  };
 }
 
 const sourceHandlers = [
   http.get('*/api/v1/projects/:projectId/sources', ({ params, request }) => {
     const projectId = params.projectId as string;
     if (!db.projects.has(projectId)) return notFound('Project', new URL(request.url).pathname);
+    advanceSourceJobs(projectId);
     return HttpResponse.json(paginate(db.sourcesForProject(projectId), new URL(request.url)));
   }),
 
@@ -745,13 +842,82 @@ const sourceHandlers = [
     const source = db.sources.get(params.sourceId as string);
     if (!source || source.projectId !== params.projectId)
       return notFound('Source', new URL(request.url).pathname);
-    const body = (await request.json()) as SourceUpdate;
+    const { bibRecord, ...body } = (await request.json()) as SourceUpdate;
     // `SourceUpdate.type` is `SourceType | null | undefined` on the wire
     // (only present when the caller actually wants to change it) - fall
     // back to the existing value so the map never stores a `null` type.
     const updated = { ...source, ...body, type: body.type ?? source.type };
+    // A record makes the source `manual` (`user`); `null` clears it back to `missing`.
+    if (bibRecord !== undefined) {
+      Object.assign(
+        updated,
+        bibRecord
+          ? {
+              bibRecord: { ...bibRecord, id: source.kbSourceId },
+              bibStatus: 'manual',
+              bibSource: 'user',
+              bibResolvedAt: new Date().toISOString(),
+            }
+          : { bibRecord: null, bibStatus: 'missing', bibSource: null, bibResolvedAt: null },
+      );
+    }
     db.sources.set(source.id, updated);
     return HttpResponse.json(stripProjectId(updated));
+  }),
+
+  http.post(
+    '*/api/v1/projects/:projectId/sources/:sourceId/bibliography/confirm',
+    ({ params, request }) => {
+      const source = db.sources.get(params.sourceId as string);
+      const path = new URL(request.url).pathname;
+      if (!source || source.projectId !== params.projectId) return notFound('Source', path);
+      if (source.bibStatus !== 'suggested')
+        return problemResponse(409, 'Only a suggested record can be confirmed', path);
+      const updated = { ...source, bibStatus: 'manual' as const };
+      db.sources.set(source.id, updated);
+      return HttpResponse.json(stripProjectId(updated));
+    },
+  ),
+
+  http.post(
+    '*/api/v1/projects/:projectId/sources/:sourceId/bibliography/lookup',
+    async ({ params, request }) => {
+      const source = db.sources.get(params.sourceId as string);
+      const path = new URL(request.url).pathname;
+      if (!source || source.projectId !== params.projectId) return notFound('Source', path);
+      const body = (await request.json()) as BibliographyLookup;
+      const given = Object.entries(body).filter(([, value]) => value != null);
+      if (given.length !== 1)
+        return problemResponse(422, 'Give exactly one of doi, isbn, arxiv, bibtex', path);
+      const [kind, value] = given[0] as [keyof BibliographyLookup, string];
+      const record = kind === 'bibtex' ? bibtexRecord(value) : LOOKUP_RECORDS[`${kind}:${value}`];
+      if (!record)
+        return kind === 'bibtex'
+          ? problemResponse(422, 'Not a BibTeX entry', path)
+          : problemResponse(404, `No record for this ${kind}`, path);
+      return HttpResponse.json({
+        record: { ...record, id: source.kbSourceId },
+        status: kind === 'bibtex' ? 'manual' : 'verified',
+        source: kind,
+      });
+    },
+  ),
+
+  http.post('*/api/v1/projects/:projectId/sources/:sourceId/jobs', async ({ params, request }) => {
+    const source = db.sources.get(params.sourceId as string);
+    if (!source || source.projectId !== params.projectId)
+      return notFound('Source', new URL(request.url).pathname);
+    const { kind } = (await request.json()) as { kind: string };
+    const active = source.jobs.find(
+      (job) => job.kind === kind && (job.status === 'queued' || job.status === 'running'),
+    );
+    if (active) return HttpResponse.json(active, { status: 200 });
+    const job = queuedJob(kind);
+    db.sources.set(source.id, {
+      ...source,
+      jobs: [...source.jobs.filter((existing) => existing.kind !== kind), job],
+    });
+    return HttpResponse.json(job, { status: 202 });
   }),
 
   http.delete('*/api/v1/projects/:projectId/sources/:sourceId', ({ params, request }) => {

@@ -59,6 +59,16 @@ export type SourceStatus = components['schemas']['SourceStatus'];
 export type Source = components['schemas']['Source'];
 export type SourceCreate = components['schemas']['SourceCreate'];
 export type SourceUpdate = components['schemas']['SourceUpdate'];
+export type SourceJob = components['schemas']['SourceJob'];
+/** How a source's bibliographic record came to be (issue #175). */
+export type BibStatus = components['schemas']['BibStatus'];
+/** One source's bibliographic record, a CSL-JSON item (keys are CSL's own: `container-title`, `DOI`). */
+export type CslItem = components['schemas']['CslItem'];
+export type CslName = components['schemas']['CslName'];
+export type CslDate = components['schemas']['CslDate'];
+export type CslType = CslItem['type'];
+export type BibliographyLookup = components['schemas']['BibliographyLookup'];
+export type BibliographyLookupResult = components['schemas']['BibliographyLookupResult'];
 
 export type NodeStatus = components['schemas']['NodeStatus'];
 export type MathLevel = components['schemas']['MathLevel'];

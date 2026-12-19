@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { apiClient, unwrap } from '@/api/client';
-import type { SourceCreate, SourceUpdate } from '@/api/types';
+import type { BibliographyLookup, Page, Source, SourceCreate, SourceUpdate } from '@/api/types';
 
 import { projectKeys } from './keys';
 
@@ -10,6 +10,18 @@ import { projectKeys } from './keys';
  * the same second; invalidating on every single one caused a refetch burst that tripped nginx's
  * request-rate limit (issue #106). Debouncing collapses a whole upload batch into one refetch. */
 const INVALIDATE_DEBOUNCE_MS = 500;
+
+/** How often the source list refetches while an upload-time job (a record lookup, ...) is queued
+ * or running on any of its sources; it stops once none is. */
+export const SOURCE_JOBS_POLL_MS = 2_000;
+
+function anyActiveJob(page: Page<Source> | undefined): boolean {
+  return (
+    page?.items.some((source) =>
+      source.jobs.some((job) => job.status === 'queued' || job.status === 'running'),
+    ) ?? false
+  );
+}
 
 export const sources = {
   list: (projectId: string, params: { limit?: number; offset?: number } = {}) =>
@@ -21,6 +33,7 @@ export const sources = {
             params: { path: { project_id: projectId }, query: params },
           }),
         ),
+      refetchInterval: (query) => (anyActiveJob(query.state.data) ? SOURCE_JOBS_POLL_MS : false),
     }),
 
   detail: (projectId: string, sourceId: string) =>
@@ -61,19 +74,16 @@ export function useAddSourceMutation(projectId: string) {
 
 /** On success: updates the source's own cache entry and invalidates the project's source list. */
 export function useUpdateSourceMutation(projectId: string, sourceId: string) {
-  const queryClient = useQueryClient();
+  const onChanged = useSourceChanged(projectId);
   return useMutation({
     mutationFn: (body: SourceUpdate) =>
       unwrap(
         apiClient.PATCH('/api/v1/projects/{project_id}/sources/{source_id}', {
-          params: { path: { project_id: projectId, source_id: sourceId } },
+          ...sourcePath(projectId, sourceId),
           body,
         }),
       ),
-    onSuccess: (source) => {
-      queryClient.setQueryData(projectKeys.source(projectId, sourceId), source);
-      void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
-    },
+    onSuccess: onChanged,
   });
 }
 
@@ -95,6 +105,66 @@ export function useRemoveSourceMutation(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+    },
+  });
+}
+
+function sourcePath(projectId: string, sourceId: string) {
+  return { params: { path: { project_id: projectId, source_id: sourceId } } };
+}
+
+/** Stores a source's updated copy and refetches the list (its row and the rail's counts). */
+function useSourceChanged(projectId: string) {
+  const queryClient = useQueryClient();
+  return (source: Source) => {
+    queryClient.setQueryData(projectKeys.source(projectId, source.id), source);
+    void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
+  };
+}
+
+/** Accepts a `suggested` record as it is (`bibStatus` becomes `manual`). */
+export function useConfirmSourceRecordMutation(projectId: string, sourceId: string) {
+  const onChanged = useSourceChanged(projectId);
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        apiClient.POST(
+          '/api/v1/projects/{project_id}/sources/{source_id}/bibliography/confirm',
+          sourcePath(projectId, sourceId),
+        ),
+      ),
+    onSuccess: onChanged,
+  });
+}
+
+/** A record for one DOI, ISBN, arXiv id or BibTeX entry; nothing is stored. Its errors (422 bad
+ * identifier, 404 unknown, 503 lookups off) are shown inline by the caller. */
+export function useLookupSourceRecordMutation(projectId: string, sourceId: string) {
+  return useMutation({
+    mutationFn: (body: BibliographyLookup) =>
+      unwrap(
+        apiClient.POST('/api/v1/projects/{project_id}/sources/{source_id}/bibliography/lookup', {
+          ...sourcePath(projectId, sourceId),
+          body,
+        }),
+      ),
+    meta: { handlesErrors: true },
+  });
+}
+
+/** Queues the record lookup again; the list then polls until it finishes. */
+export function useResolveSourceRecordMutation(projectId: string, sourceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        apiClient.POST('/api/v1/projects/{project_id}/sources/{source_id}/jobs', {
+          ...sourcePath(projectId, sourceId),
+          body: { kind: 'bibliography' },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
     },
   });
 }
