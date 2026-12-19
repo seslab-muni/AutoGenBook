@@ -1,0 +1,238 @@
+"""Figures through a whole book run (fake LLM): mined from the KB, offered to
+the writer, validated, numbered, captioned, credited through the citation
+step, and written to the Markdown, its zip bundle and the LaTeX source."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+import figure_fixtures as fx
+from engine.assemble.figures import FigureRenderer
+from engine.figures.kb import KB_FIGURES, RunFigure, RunFigures
+from engine.figures.markers import check_figures, placed_ids
+from engine.figures.types import FigureRecord
+from fake_llm import FakeLLM
+from helpers import api_run, make_work_dir, requires_pandoc
+
+FIG = "fig_x_pdf_00000000_page_2_1"
+
+
+# ------------------------------------------------------------------ markers
+def test_check_figures_moves_validates_and_drops() -> None:
+    body = (
+        "Services grow ![A chart [kb_a_page_1_1]](fig:ok) as the data show.\n\n"
+        "As [fig:ok] shows, and (see [fig:ghost]) too.\n\n"
+        "![Invented](fig:ghost)\n\n![Again](fig:ok)\n\n`![code](fig:ghost)`"
+    )
+    result = check_figures(body, {"ok"})
+    assert result.body == (
+        "Services grow as the data show.\n\n![A chart](fig:ok)\n\n"
+        "As [fig:ok] shows, and too.\n\n`![code](fig:ghost)`"
+    )
+    assert result.placed == ["ok"] and result.referenced == ["ok"] and set(result.removed) == {"ghost", "ok"}
+
+
+def test_references_to_figures_placed_elsewhere_survive() -> None:
+    result = check_figures("Compare [fig:other] with this.", set(), placed_elsewhere={"other"})
+    assert result.body == "Compare [fig:other] with this." and not result.removed
+
+
+def test_markers_do_not_look_like_citations() -> None:
+    from engine.assemble.citations import CitationIndex, find_citations
+
+    assert find_citations("x [fig:a_b] ![c](fig:a_b) [kb_a_page_1_1]", CitationIndex()) [0].keys == ["kb_a_page_1_1"]
+
+
+# ------------------------------------------------------------------ render
+def _run_figures(tmp_path: Path, *, credit: bool = True) -> RunFigures:
+    asset = tmp_path / "a.png"
+    asset.write_bytes(fx.logo_png())
+    record = FigureRecord(
+        id=FIG, source_id="x_pdf_00000000", rel_path="x.pdf", locator="page", number=2, index=1, asset="a.png",
+        width=1200, height=600, sha256="0" * 64, phash="0" * 16, origin="vector", label="Figure 3", caption="Growth of services",
+        credit_key="kb_x_pdf_00000000_page_2_1",
+    )
+    return RunFigures({FIG: RunFigure(record, asset, tmp_path / "x.pdf", credit=credit)})
+
+
+@pytest.mark.parametrize(("language", "label", "ref", "source"), [("cs", "Obrázek 2.1", "Obr. 2.1", "Zdroj:"), ("en", "Figure 2.1", "Fig. 2.1", "Source:")])
+def test_renderer_numbers_labels_and_credits(tmp_path: Path, language: str, label: str, ref: str, source: str) -> None:
+    renderer = FigureRenderer(_run_figures(tmp_path), language)
+    body = f"[fig:{FIG}] shows it.\n\n![Růst služeb](fig:{FIG})\n\n![Lost](fig:fig_unknown_1)"
+    renderer.number_sections([("1.1", 1, "no figures"), ("2.1", 2, body)])
+    text = renderer.render(body, "2.1")
+    assert text.startswith(f"{ref} shows it.")
+    assert f"![Růst služeb](figures/{FIG}.png)\n\n*{label}: Růst služeb.* {source} [kb_x_pdf_00000000_page_2_1]" in text
+    assert renderer.missing == [("2.1", "fig_unknown_1")]
+    latex = FigureRenderer(_run_figures(tmp_path), language, mode="latex")
+    latex.number_sections([("2.1", 2, body)])
+    assert f"![{label}: Růst služeb. {source} [kb_x_pdf_00000000_page_2_1]](figures/{FIG}.png){{width=90%}}" in latex.render(body, "2.1")
+
+
+def test_own_work_has_no_credit_and_an_empty_caption_falls_back(tmp_path: Path) -> None:
+    renderer = FigureRenderer(_run_figures(tmp_path, credit=False), "en", per_chapter=False)
+    body = f"![](fig:{FIG})"
+    renderer.number_sections([("1", 1, body)])
+    assert renderer.render(body, "1").endswith("*Figure 1: Growth of services.*")
+
+
+# ------------------------------------------------------------- whole run
+@pytest.fixture
+def figure_run(tmp_path: Path):
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fx.make_image(work / "kb" / "src1" / "service-blueprint.png")
+    fake = FakeLLM()
+    run = api_run(work, fake, output_format="markdown", audit_book=True)
+    assert run.exit_code == 0, run.text
+    return run, fake
+
+
+def test_book_run_places_numbers_and_credits_figures(figure_run) -> None:
+    run, fake = figure_run
+    out = run.out_dir
+    figures = json.loads((out / KB_FIGURES).read_text(encoding="utf-8"))["figures"]
+    assert {f["locator"] for f in figures} >= {"page", "image"}
+    sections = {p.stem: p.read_text(encoding="utf-8") for p in (out / "sections").glob("*.md")}
+    placed = {key: placed_ids(text) for key, text in sections.items() if placed_ids(text)}
+    assert placed, "no section placed a figure"
+    all_placed = [f for ids in placed.values() for f in ids]
+    assert len(all_placed) == len(set(all_placed))  # never one figure twice in a book
+    writer_prompts = [c.user for c in fake.chat_calls("SectionDraft")]
+    assert any("Figures you may place" in p and "[fig:fig_" in p for p in writer_prompts)
+    [md_path] = [p for p in out.glob("*.md") if p.name != "README.md"]
+    md = md_path.read_text(encoding="utf-8")
+    assert "](fig:" not in md and "[fig:" not in md  # every marker rendered
+    assert "*Figure 1.1:" in md or "*Figure 2.1:" in md
+    assert "Source: [" in md and "Fig. " in md
+    for figure_id in all_placed:
+        assert (out / "figures").glob(f"{figure_id}.*")
+    with zipfile.ZipFile(md_path.with_suffix(".zip")) as bundle:
+        names = bundle.namelist()
+    assert md_path.name in names and any(n.startswith("figures/") for n in names)
+    audit = json.loads((out / "audit_report.json").read_text(encoding="utf-8")) if (out / "audit_report.json").exists() else {"findings": []}
+    assert not [f for f in audit.get("findings", []) if f.get("code") == "MISSING_FIGURE"]
+
+
+def test_no_figures_flag_keeps_the_writer_prompt_clean(tmp_path: Path) -> None:
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fake = FakeLLM()
+    run = api_run(work, fake, extra=["--no-figures"], output_format="markdown", audit_book=True)
+    assert run.exit_code == 0, run.text
+    assert not (run.out_dir / KB_FIGURES).exists()
+    assert all("[fig:fig_" not in c.user for c in fake.chat_calls("SectionDraft"))
+
+
+@requires_pandoc
+def test_latex_has_figure_environments(tmp_path: Path) -> None:
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    run = api_run(work, FakeLLM(), output_format="latex")
+    assert run.exit_code == 0, run.text
+    [tex] = list(run.out_dir.glob("*.tex"))
+    text = tex.read_text(encoding="utf-8")
+    assert "\\begin{figure}" in text and "\\includegraphics" in text and "figures/fig_" in text
+
+
+def test_removing_a_marker_leaves_code_lists_and_math_alone() -> None:
+    body = (
+        "Intro [fig:gone] text.\n\n- item\n    - nested  item\n\n```python\ndef f():\n    return 1\n\n![x](fig:gone)\n```\n\n"
+        "Math $a : b$ and ([fig:gone], [kb_q_page_1_1]) and [fig:ok][fig:gone]."
+    )
+    result = check_figures(body, set(), placed_elsewhere={"ok"})
+    assert result.body == (
+        "Intro text.\n\n- item\n    - nested  item\n\n```python\ndef f():\n    return 1\n\n![x](fig:gone)\n```\n\n"
+        "Math $a : b$ and ([kb_q_page_1_1]) and [fig:ok]."
+    )
+
+
+def test_renderer_prints_a_figure_once_and_drops_dangling_references(tmp_path: Path) -> None:
+    renderer = FigureRenderer(_run_figures(tmp_path), "en")
+    first = f"See [fig:{FIG}].\n\n![One](fig:{FIG})"
+    second = f"![Two](fig:{FIG})\n\nAgain (see [fig:fig_gone_1]) as [fig:fig_gone_1] shows."
+    renderer.number_sections([("1", 1, first), ("2", 1, second)])
+    assert renderer.render(first, "1").count("figures/") == 1
+    assert renderer.render(second, "2") == "Again as shows."
+
+
+def test_manifest_images_outside_their_folder_are_ignored(tmp_path: Path) -> None:
+    from engine.figures.mine import MANIFEST, SourceFigures
+
+    record = _run_figures(tmp_path).figures[FIG].record
+    bad = record.to_json() | {"asset": "../../etc/passwd.png", "id": "fig_bad"}
+    good = record.to_json()
+    (tmp_path / MANIFEST).write_text(json.dumps({"miner": "figures-v1", "figures": [bad, good]}), encoding="utf-8")
+    loaded = SourceFigures.load(tmp_path)
+    assert loaded is not None and [f.id for f in loaded.figures] == [FIG]
+
+
+def test_kb_figures_paths_are_relative_and_confined(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    run = _run_figures(tmp_path)
+    run.dump(out)
+    saved = json.loads((out / KB_FIGURES).read_text(encoding="utf-8"))["figures"][0]
+    assert saved["asset_path"] == "../a.png" and not saved["source_path"].startswith("/")
+    assert RunFigures.load(out).get(FIG) is not None
+    saved["asset_path"] = "../../outside.png"
+    (out / KB_FIGURES).write_text(json.dumps({"version": 1, "figures": [saved]}), encoding="utf-8")
+    assert RunFigures.load(out).get(FIG) is None
+
+
+def test_figure_trouble_does_not_stop_the_book(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import engine.pipeline.book as book
+
+    async def broken(*_args: object, **_kwargs: object) -> RunFigures:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(book, "collect_figures", broken)
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    run = api_run(work, FakeLLM(), output_format="markdown")
+    assert run.exit_code == 0, run.text
+    assert list((run.out_dir / "sections").glob("*.md"))
+
+
+def test_credits_resolve_when_a_later_run_skips_figures(figure_run) -> None:
+    """A resume with figures off rebuilds kb_sources.json without the
+    synthetic credit keys; the assembly still resolves every credit."""
+    run, _fake = figure_run
+    data = json.loads((run.out_dir / "kb_sources.json").read_text(encoding="utf-8"))
+    data["cite_keys"] = {k: v for k, v in data["cite_keys"].items() if not k.endswith("_0")}
+    (run.out_dir / "kb_sources.json").write_text(json.dumps(data), encoding="utf-8")
+    from engine.pipeline.assembly import load_citation_index  # noqa: F401 - the code path under test
+
+    rerun = api_run(run.out_dir.parent, FakeLLM(), extra=["--no-figures"], output_format="markdown", resume=True)
+    assert rerun.exit_code == 0, rerun.text
+    md = next(p for p in rerun.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    assert "Unresolved reference" not in md
+
+
+def test_prices_are_not_math_so_their_markers_are_checked() -> None:
+    result = check_figures("It costs $5 here ![c](fig:evil) and $10 there, while $x^2$ keeps `[fig:z]`.", set())
+    assert "fig:evil" not in result.body and result.removed == ["evil"]
+    assert "$x^2$" in result.body and "`[fig:z]`" in result.body
+
+
+def test_release_keeps_what_the_saved_text_places(tmp_path: Path) -> None:
+    from engine.figures.select import FigureSelector
+
+    selector = FigureSelector(_run_figures(tmp_path))
+    selector.reserved[FIG] = "1"
+    selector.release("1", keep={FIG})
+    assert selector.placed == {FIG: "1"} and not selector.reserved
+    assert selector.placed_elsewhere("2") == {FIG}
+
+
+def test_rendered_references_leave_code_alone(tmp_path: Path) -> None:
+    renderer = FigureRenderer(_run_figures(tmp_path), "en")
+    assert renderer.render("Use `[fig:b]` literally.", "1") == "Use `[fig:b]` literally."

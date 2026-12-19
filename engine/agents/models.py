@@ -96,6 +96,7 @@ class SectionDraft(BaseModel):
     summary: str = Field("", description="Two or three sentences on what the section covers")
     key_terms: list[str] = Field(default_factory=list)
     citations_used: list[str] = Field(default_factory=list)
+    figures_used: list[str] = Field(default_factory=list)
 
 
 def _hide_offsets(schema: dict[str, Any]) -> None:

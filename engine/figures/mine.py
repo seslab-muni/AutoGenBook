@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import uuid
 from dataclasses import dataclass, field
@@ -57,6 +58,7 @@ class SourceFigures:
     directory: Path
     warnings: list[str] = field(default_factory=list)
     from_cache: bool = False
+    own_work: bool = False  # set by the API: the user made these pictures, they get no credit line
 
     @property
     def kept(self) -> list[FigureRecord]:
@@ -65,7 +67,7 @@ class SourceFigures:
     def manifest(self) -> dict[str, Any]:
         return {
             "miner": MINER_VERSION, "source_id": self.source_id, "rel_path": self.rel_path, "sha256": self.sha256,
-            "warnings": self.warnings, "figures": [f.to_json() for f in self.figures],
+            "warnings": self.warnings, "own_work": self.own_work, "figures": [f.to_json() for f in self.figures],
         }
 
     @classmethod
@@ -79,10 +81,13 @@ class SourceFigures:
             figures = [FigureRecord.from_json(f) for f in data.get("figures") or []]
         except (OSError, ValueError, TypeError, KeyError):
             return None
+        # A manifest can come from elsewhere (the API's staging): its images must
+        # be plain files of this folder, never a path out of it.
+        figures = [f for f in figures if _safe_asset(f.asset)]
         return cls(
             source_id=str(data.get("source_id") or ""), rel_path=str(data.get("rel_path") or ""),
             sha256=str(data.get("sha256") or ""), figures=figures, directory=directory,
-            warnings=[str(w) for w in data.get("warnings") or []],
+            warnings=[str(w) for w in data.get("warnings") or []], own_work=bool(data.get("own_work")),
         )
 
 
@@ -104,6 +109,13 @@ class _Candidate:
     caption: Caption | None = None
     context: str = ""
     confidence: float = 0.5
+
+
+_ASSET_RE = re.compile(r"[A-Za-z0-9_.-]+\.(?:png|jpg|jpeg)")
+
+
+def _safe_asset(name: str) -> bool:
+    return bool(_ASSET_RE.fullmatch(name)) and not name.startswith(".")
 
 
 def supported(path: Path) -> bool:
@@ -176,7 +188,7 @@ def _copy_to(source: SourceFigures, target: Path) -> SourceFigures:
     return SourceFigures(
         source_id=source.source_id, rel_path=source.rel_path, sha256=source.sha256,
         figures=[FigureRecord.from_json(f.to_json()) for f in source.figures], directory=target,
-        warnings=list(source.warnings),
+        warnings=list(source.warnings), own_work=source.own_work,
     )
 
 
@@ -273,8 +285,6 @@ def _mine_image(path: Path, keep: Callable[[_Candidate], None]) -> None:
 def _caption_from_name(path: Path) -> Caption | None:
     """A file name made of words ("service-blueprint.png") says what the
     picture shows; camera and screenshot names ("IMG_2031") do not."""
-    import re
-
     words = [w for w in re.split(r"[\s_\-.]+", path.stem) if w]
     letters = [w for w in words if re.fullmatch(r"[^\W\d_]{2,}", w)]
     if len(letters) < 2 or len(letters) < len(words) - 1:

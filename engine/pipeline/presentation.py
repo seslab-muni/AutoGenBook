@@ -69,6 +69,7 @@ _MARKUP_RE = re.compile(r"[*_`#>|]+")
 
 class PresentationRun(BookRun):
     doc_type = "presentation"
+    supports_figures = False
     agents = {**BookRun.agents, "subdivide": PRES_SUBDIVIDE, "writer": SLIDE_WRITER}
     # Slides are short bullet text with narration fingerprinted on it: not
     # copy-edited in v1 (the typography of `clean_body` still applies).

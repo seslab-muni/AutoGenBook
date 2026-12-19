@@ -1,0 +1,161 @@
+"""The figure markers stored in section Markdown, and their validation.
+
+Stored Markdown stays style-neutral, like citation markers: a figure is placed
+by a paragraph of its own,
+
+    ![<caption in the book's language>](fig:<figure id>)
+
+and referred to in the prose by `[fig:<figure id>]`, which renders as the
+figure's number with the language's abbreviation ("obr. 3.2", "Fig. 3.2").
+Numbers, label words and the source credit are added at assembly and in the
+web preview, never stored.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+ID_CHARS = r"A-Za-z0-9_"
+# The caption may hold one level of brackets (a model citing inside it).
+PLACEMENT_RE = re.compile(rf"!\[(?P<caption>(?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\(fig:(?P<id>[{ID_CHARS}]+)\)")
+REFERENCE_RE = re.compile(rf"(?<![!\w])\[fig:(?P<id>[{ID_CHARS}]+)\](?!\()")
+# "(see [fig:x])", "(viz [fig:x])", "([fig:x])": removed whole when the reference goes.
+_PAREN_REF_RE = re.compile(rf"[ \t]*\((?:[^()\[\]\n]{{0,12}}[ \t])?\[fig:(?P<id>[{ID_CHARS}]+)\]\)")
+# Code and math (pandoc's tex_math_dollars rule: an opening `$` followed by a
+# non-space, a closing `$` after a non-space and not before a digit, so "$5 and
+# $10" is no formula).
+CODE_RE = re.compile(r"(```.*?```|~~~.*?~~~|`[^`\n]+`|\$\$.*?\$\$|(?<![\\$])\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d))", re.DOTALL)
+_GONE = "\x00"  # where a removed reference was, until the text around it is tidied
+MAX_CAPTION = 200
+
+
+@dataclass
+class FigureCheck:
+    body: str
+    placed: list[str] = field(default_factory=list)  # in order of placement
+    referenced: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)  # ids whose markers were dropped
+
+
+def code_spans(text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in CODE_RE.finditer(text)]
+
+
+def _in_code(spans: list[tuple[int, int]], index: int) -> bool:
+    return any(start <= index < end for start, end in spans)
+
+
+def placements(text: str) -> list[tuple[str, str]]:
+    """`(id, caption)` of every placement outside code, in document order."""
+    spans = code_spans(text)
+    return [(m.group("id"), m.group("caption").strip()) for m in PLACEMENT_RE.finditer(text) if not _in_code(spans, m.start())]
+
+
+def references(text: str) -> list[str]:
+    spans = code_spans(text)
+    return [m.group("id") for m in REFERENCE_RE.finditer(text) if not _in_code(spans, m.start())]
+
+
+def placed_ids(text: str) -> list[str]:
+    return list(dict.fromkeys(figure_id for figure_id, _caption in placements(text)))
+
+
+def clean_caption(caption: str) -> str:
+    """One line of plain text: no bracketed parts (citation keys - the credit
+    line cites the source - or anything that would end the marker), no
+    emphasis around it, at most `MAX_CAPTION` characters."""
+    text = re.sub(r"\[[^\]]*\]", "", caption)
+    text = re.sub(r"[\[\]\r\n]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip().strip("*_ ").strip()
+    text = re.sub(r"\s+([.,;:])", r"\1", text)
+    if len(text) > MAX_CAPTION:
+        text = text[:MAX_CAPTION].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return text
+
+
+def remove_references(text: str, keep: set[str] | frozenset[str]) -> tuple[str, list[str]]:
+    """Remove every `[fig:<id>]` outside code and math whose id is not in
+    `keep` - with the parentheses around it when it stood alone in them, and
+    the space or list separator next to it - touching nothing else."""
+    removed: list[str] = []
+
+    def drop(match: re.Match[str]) -> str:
+        if match.group("id") in keep:
+            return match.group(0)
+        removed.append(match.group("id"))
+        return _GONE
+
+    text = sub_outside(_PAREN_REF_RE, lambda m: "" if drop(m) == _GONE else m.group(0), text, code_spans(text))
+    text = sub_outside(REFERENCE_RE, drop, text, code_spans(text))
+    if _GONE in text:
+        text = re.sub(rf"{_GONE}[ \t]*[,;][ \t]*", "", text)  # "[gone], [kb_x]" -> "[kb_x]"
+        text = re.sub(rf"[ \t]*[,;][ \t]*{_GONE}", "", text)  # "[kb_x], [gone]" -> "[kb_x]"
+        text = re.sub(rf"[ \t]*{_GONE}", "", text)
+    return text, removed
+
+
+def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsewhere: set[str] | frozenset[str] = frozenset()) -> FigureCheck:
+    """Normalise and validate the figure markers of a section body.
+
+    - A placement must use an id from `allowed`, at most once per section. It
+      becomes a paragraph of its own, right after the paragraph it was written
+      in, with its caption cleaned.
+    - A reference must name a figure placed in this section or in another one
+      (`placed_elsewhere`).
+    - Every other marker is removed (a reference in parentheses with them).
+    Code blocks, code spans and math are never changed.
+    """
+    removed: list[str] = []
+    seen: set[str] = set()
+    protected: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"\x01{len(protected) - 1}\x01"
+
+    text = CODE_RE.sub(protect, body)
+    out_parts: list[str] = []
+    for part in re.split(r"(\n[ \t]*\n)", text):
+        found = list(PLACEMENT_RE.finditer(part))
+        if not found:
+            out_parts.append(part)
+            continue
+        figures: list[str] = []
+        pieces: list[str] = []
+        pos = 0
+        for match in found:
+            pieces.append(part[pos : match.start()])
+            pos = match.end()
+            figure_id = match.group("id")
+            if figure_id not in allowed or figure_id in seen:
+                removed.append(figure_id)
+                continue
+            seen.add(figure_id)
+            figures.append(f"![{clean_caption(match.group('caption'))}](fig:{figure_id})")
+        pieces.append(part[pos:])
+        rest = "".join(pieces)
+        if rest.strip():
+            # Only the gap the marker left is closed; indentation and the rest stay as written.
+            rest = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", rest).rstrip()
+            rest = rest.lstrip("\n") if rest.strip() else ""
+        else:
+            rest = ""
+        out_parts.append("\n\n".join(p for p in [rest, *figures] if p))
+    joined = "".join(out_parts)
+    placed = placed_ids(joined)
+    joined, gone = remove_references(joined, set(placed) | set(placed_elsewhere))
+    removed += gone
+    joined = re.sub(r"\x01(\d+)\x01", lambda m: protected[int(m.group(1))], joined)
+    body_out = re.sub(r"\n{3,}", "\n\n", joined).strip()
+    return FigureCheck(
+        body=body_out, placed=placed, referenced=list(dict.fromkeys(references(body_out))),
+        removed=list(dict.fromkeys(removed)),
+    )
+
+
+def sub_outside(pattern: re.Pattern[str], repl, text: str, spans: list[tuple[int, int]]) -> str:  # noqa: ANN001
+    def guarded(match: re.Match[str]) -> str:
+        return match.group(0) if _in_code(spans, match.start()) else repl(match)
+
+    return pattern.sub(guarded, text)

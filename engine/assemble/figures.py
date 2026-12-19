@@ -1,0 +1,169 @@
+"""Figures in the assembled document: numbers, label words, captions and the
+source credit, for the Markdown and the LaTeX output.
+
+Section Markdown places a figure with `![caption](fig:<id>)` and refers to it
+with `[fig:<id>]` (`engine.figures.markers`). Here placements get their
+number (per chapter in a book, "3.2"; straight through otherwise), the
+language's label ("Obrázek 3.2", "Figure 3.2") and the credit line
+"Zdroj: [<credit key>]". The credit is an ordinary citation marker, resolved
+by the citation step that runs on the same text afterwards, so a figure's
+source is cited in whatever style the references use. References become the
+number with the short label ("obr. 3.2", "Fig. 3.2").
+
+The images of placed figures are copied to `out/figures/`, where both the
+Markdown (`figures/<file>`) and the LaTeX build (graphics path `out/`) find
+them.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal, Sequence
+
+from engine.figures.kb import RunFigures
+from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE, clean_caption, code_spans, remove_references, sub_outside
+
+FIGURES_DIR = "figures"
+FIGURE_LABEL = {
+    "cs": "Obrázek", "sk": "Obrázok", "de": "Abbildung", "pl": "Rysunek", "fr": "Figure", "es": "Figura",
+    "it": "Figura", "pt": "Figura", "nl": "Figuur", "hu": "ábra", "uk": "Рисунок",
+}
+FIGURE_REF = {
+    "cs": "obr.", "sk": "obr.", "de": "Abb.", "pl": "rys.", "fr": "fig.", "es": "fig.", "it": "fig.", "pt": "fig.",
+    "nl": "fig.", "hu": "ábra", "uk": "рис.",
+}
+SOURCE_WORD = {
+    "cs": "Zdroj:", "sk": "Zdroj:", "de": "Quelle:", "pl": "Źródło:", "fr": "Source :", "es": "Fuente:", "it": "Fonte:",
+    "pt": "Fonte:", "nl": "Bron:", "hu": "Forrás:", "uk": "Джерело:",
+}
+_SENTENCE_START = re.compile(r"(?:^|[.!?]\s+|\n\s*|^\s*[-*+]\s+)$")
+
+
+def figure_label(language: str) -> str:
+    return FIGURE_LABEL.get(language, "Figure")
+
+
+def figure_ref_label(language: str) -> str:
+    return FIGURE_REF.get(language, "Fig.")
+
+
+def source_word(language: str) -> str:
+    return SOURCE_WORD.get(language, "Source:")
+
+
+@dataclass
+class FigureRenderer:
+    """Renders the figure markers of one assembled document. Number with
+    `number_sections` first (document order), then `render` each body."""
+
+    run: RunFigures
+    language: str
+    mode: Literal["markdown", "latex"] = "markdown"
+    per_chapter: bool = True
+    numbers: dict[str, str] = field(default_factory=dict)  # figure id -> "3.2"
+    missing: list[tuple[str, str]] = field(default_factory=list)  # (node key, figure id) placed but unknown
+    printed: set[str] = field(default_factory=set)
+
+    def number_sections(self, sections: Sequence[tuple[str, int, str]]) -> None:
+        """`sections`: (node key, chapter number, body) in document order."""
+        counts: dict[int, int] = {}
+        for _key, chapter, body in sections:
+            for match in PLACEMENT_RE.finditer(body):
+                figure_id = match.group("id")
+                if figure_id in self.numbers or self.run.get(figure_id) is None:
+                    continue
+                group = chapter if self.per_chapter else 0
+                counts[group] = counts.get(group, 0) + 1
+                self.numbers[figure_id] = f"{chapter}.{counts[group]}" if self.per_chapter else str(counts[group])
+
+    def asset_name(self, figure_id: str) -> str:
+        figure = self.run.get(figure_id)
+        suffix = figure.asset_path.suffix if figure is not None else ".png"
+        return f"{figure_id}{suffix}"
+
+    def copy_assets(self, out_dir: Path) -> list[Path]:
+        target = out_dir / FIGURES_DIR
+        copied: list[Path] = []
+        for figure_id in self.numbers:
+            figure = self.run.get(figure_id)
+            if figure is None or not figure.asset_path.is_file():
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            destination = target / self.asset_name(figure_id)
+            shutil.copyfile(figure.asset_path, destination)
+            copied.append(destination)
+        return copied
+
+    def _caption(self, figure_id: str, written: str) -> str:
+        figure = self.run.get(figure_id)
+        assert figure is not None
+        text = clean_caption(written) or clean_caption(figure.record.caption) or figure.record.label
+        return text.rstrip(".") + "." if text else ""
+
+    def _credit(self, figure_id: str) -> str:
+        figure = self.run.get(figure_id)
+        if figure is None or not figure.credit or not figure.record.credit_key:
+            return ""
+        return f"{source_word(self.language)} [{figure.record.credit_key}]"
+
+    def _size(self, figure_id: str) -> str:
+        """LaTeX size: tall pictures by height (45% of the text height),
+        the rest by width, small pictures not blown up past 60%."""
+        figure = self.run.get(figure_id)
+        if figure is None:
+            return "{width=80%}"
+        width, height = figure.record.width or 1, figure.record.height or 1
+        if height / width > 0.9:
+            return "{height=45%}"
+        return "{width=60%}" if width < 900 else "{width=90%}"
+
+    def render(self, body: str, node_key: str) -> str:
+        """The body with its figure markers rendered. A figure is printed once
+        in the document (a second placement of it is dropped); references to
+        figures that are not printed are removed with their parentheses."""
+
+        def placement(match: re.Match[str]) -> str:
+            figure_id = match.group("id")
+            if figure_id not in self.numbers:
+                self.missing.append((node_key, figure_id))
+                return ""
+            if figure_id in self.printed:
+                return ""
+            self.printed.add(figure_id)
+            label = f"{figure_label(self.language)} {self.numbers[figure_id]}"
+            caption = self._caption(figure_id, match.group("caption"))
+            title = f"{label}: {caption}" if caption else label
+            credit = self._credit(figure_id)
+            path = f"{FIGURES_DIR}/{self.asset_name(figure_id)}"
+            if self.mode == "latex":
+                return f"![{title}{' ' + credit if credit else ''}]({path}){self._size(figure_id)}"
+            line = f"*{title}*" + (f" {credit}" if credit else "")
+            return f"![{_alt((caption or label).rstrip('.'))}]({path})\n\n{line}"
+
+        def reference(match: re.Match[str]) -> str:
+            figure_id = match.group("id")
+            number = self.numbers.get(figure_id)
+            if number is None:
+                return ""
+            short = figure_ref_label(self.language)
+            before = match.string[: match.start()]
+            if _SENTENCE_START.search(before):
+                short = short[:1].upper() + short[1:]
+            return f"{short} {number}"
+
+        text = PLACEMENT_RE.sub(placement, body)
+        text, _gone = remove_references(text, set(self.numbers))
+        text = sub_outside(REFERENCE_RE, reference, text, code_spans(text))
+        return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _alt(text: str) -> str:
+    return text.replace("[", "(").replace("]", ")")
+
+
+def chapter_numbers(top_level: Sequence[str]) -> dict[str, int]:
+    """Top-level node key -> chapter number (1-based, document order)."""
+    return {key: i for i, key in enumerate(top_level, start=1)}

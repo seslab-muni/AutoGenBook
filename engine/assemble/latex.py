@@ -87,7 +87,9 @@ def markdown_to_latex(
         raise LatexError("pandoc is required for LaTeX export (install pandoc)")
     # No auto identifiers: babel-czech makes `-` active, which breaks \\label
     # names read back from the .aux; the book has no internal cross-references.
-    extensions = "markdown+tex_math_dollars+tex_math_single_backslash+pipe_tables+grid_tables-implicit_figures-auto_identifiers"
+    # Implicit figures: an image alone in a paragraph is a figure with its
+    # caption (only figures are written that way, see engine.assemble.figures).
+    extensions = "markdown+tex_math_dollars+tex_math_single_backslash+pipe_tables+grid_tables+implicit_figures+link_attributes-auto_identifiers"
     extensions += "+raw_tex" if raw_tex else "-raw_tex"
     args = [
         "pandoc",

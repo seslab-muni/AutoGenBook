@@ -125,3 +125,15 @@ async def test_an_image_refused_after_others_were_accepted_is_one_failure(tmp_pa
     fake = FakeLLM(faults=[Fault(400, match=match, times=None, message="image too large")])
     outcome = await FigureDescriber(_llm(fake, tmp_path, max_retries=0), concurrency=1).describe(figures)
     assert not outcome.disabled and outcome.described == 2 and outcome.failed == 1
+
+
+async def test_a_slow_endpoint_is_bounded_by_timeout_and_budget(tmp_path: Path) -> None:
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    fx.make_long_pdf(kb / "long.pdf", 4)
+    figures = mine_source(kb / "long.pdf", kb, tmp_path / "figures")
+    fake = FakeLLM(latency_s=2.0)
+    describer = FigureDescriber(_llm(fake, tmp_path), concurrency=1, request_timeout_s=0.2, budget_s=0.5)
+    outcome = await describer.describe(figures)
+    assert outcome.described == 0 and outcome.disabled
+    assert outcome.failed <= 3

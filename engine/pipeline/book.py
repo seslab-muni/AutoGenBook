@@ -39,6 +39,11 @@ from engine.assemble.citations import CitationIndex, Reference, cited_keys, docu
 from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
 from engine.polish.copyedit import PolishOutcome, copyedit
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
+from engine.figures.describe import FigureDescriber
+from engine.figures.kb import collect_figures
+from engine.figures.markers import check_figures, placed_ids
+from engine.figures.mine import MineOptions
+from engine.figures.select import FigureSelector, describe_offers, figures_for_pages
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
 from engine.llm.retry import status_of
@@ -64,7 +69,8 @@ from engine.pipeline.text import (
     target_lines,
     word_count,
 )
-from engine.retrieval.scope import resolve_kb_sources
+from engine.retrieval.dense import VectorCache
+from engine.retrieval.scope import make_source_filter, resolve_kb_sources
 from engine.retrieval.service import RetrievalService
 from engine.runner import PipelineOutcome
 from engine.spec.book_txt import BookSpec, parse_book_txt
@@ -84,6 +90,8 @@ LENGTH = Agent("book/length", LengthAdjustment, "book.length")
 CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", temperature=0.1)
 
 MAX_REVISION_ROUNDS = 2
+FIGURE_DESCRIBE_TIMEOUT_S = 90.0
+FIGURE_DESCRIBE_BUDGET_S = 300.0
 MAX_LENGTH_PASSES = 2
 
 
@@ -103,11 +111,15 @@ def _short(text: str, limit: int) -> str:
 
 class BookRun:
     doc_type = "book"
+    # Whether section writers are offered figures (the writer prompt has the
+    # figure block). Off for document types with their own writer prompts.
+    supports_figures = True
     # Whole-document passes whose failure is reported but neither blocks
     # dependents nor fails the run (drafts proceed without a glossary, a book
-    # whose consistency pass failed is still complete). Per-section passes
-    # after the draft never fail at all (`task_late_stage`).
-    optional_kinds: frozenset[str] = frozenset({"glossary", "consistency"})
+    # whose consistency pass failed is still complete; figures too: the book
+    # is then written without figures). Per-section passes after the draft
+    # never fail at all (`task_late_stage`).
+    optional_kinds: frozenset[str] = frozenset({"glossary", "consistency", "kb.figures"})
     agents = {
         "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "glossary": GLOSSARY, "writer": WRITER,
         "reviewer": REVIEWER, "reviser": REVISER, "length": LENGTH, "consistency": CONSISTENCY,
@@ -146,6 +158,8 @@ class BookRun:
         )
         self.gen_started = 0.0
         self.resumed = False  # this run continues a saved structure (--resume accepted)
+        self.selector: FigureSelector | None = None
+        self.figure_offers: dict[str, str] = {}  # node key -> the writer prompt's figure block
 
     # ================================================================== run
     async def run(self) -> PipelineOutcome:
@@ -156,6 +170,7 @@ class BookRun:
         decision = decide_resume(cfg, self.input_sha, self.sink)
         has_kb = cfg.kb_dir is not None
         need_dense = has_kb and cfg.retrieval.dense != "none"
+        figures = self.figures_enabled
         run_kind = "full"
         if decision.accepted and decision.graph is not None and self._subdivision_interrupted(decision.graph):
             # This engine saved the structure but was stopped before subdivision
@@ -167,7 +182,7 @@ class BookRun:
             self.sink.emit("resume", "The saved structure was interrupted during subdivision; finishing it before generating")
             run_kind = "resume"
             self.resumed = True
-            for spec in plan_subdivision_resume(has_kb=has_kb, need_dense=need_dense):
+            for spec in plan_subdivision_resume(has_kb=has_kb, need_dense=need_dense, figures=figures):
                 self._add(spec)
             if not has_kb and cfg.retrieval.enable_web:
                 self.retrieval.enable_web_only()
@@ -188,6 +203,9 @@ class BookRun:
                 if todo and need_dense:
                     self._add(TaskSpec("kb.embed", "kb.embed", ("kb.build",), priority=90))
                     kb_tasks.append("kb.embed")
+                if todo and figures:
+                    self._add(TaskSpec("kb.figures", "kb.figures", (kb_tasks[-1],), priority=85))
+                    kb_tasks.append("kb.figures")
             elif cfg.retrieval.enable_web:
                 self.retrieval.enable_web_only()
             if todo or extra:
@@ -199,7 +217,7 @@ class BookRun:
             # (refused or different) run must not leak into this one.
             self.clear_work()
             from_txt = self._structure_from_txt(force_txt=decision.force_txt)
-            for spec in plan_structure(has_kb=has_kb, need_dense=need_dense, from_txt=from_txt):
+            for spec in plan_structure(has_kb=has_kb, need_dense=need_dense, from_txt=from_txt, figures=figures):
                 self._add(spec)
             if not has_kb and cfg.retrieval.enable_web:
                 self.retrieval.enable_web_only()
@@ -310,6 +328,7 @@ class BookRun:
         table = {
             "kb.build": self.task_kb_build,
             "kb.embed": self.task_kb_embed,
+            "kb.figures": self.task_kb_figures,
             "outline": self.task_outline,
             "structure": self.task_structure,
             "subdivide": self.task_subdivide,
@@ -331,6 +350,11 @@ class BookRun:
         return {}
 
     def _on_failure(self, task: Task, exc: BaseException) -> None:
+        if task.node_key and self.selector is not None:
+            # Figures offered to a failed section go back to the others, except
+            # those its saved text already places (a later resume keeps them).
+            keep = set(self._placed_by_leaf().get(task.node_key, []))
+            self.selector.release(task.node_key, keep=keep)
         if isinstance(exc, asyncio.CancelledError):
             return
         where = f"section '{self.graph.title(task.node_key)}' ({task.node_key})" if (task.node_key and self.graph) else task.kind
@@ -459,6 +483,51 @@ class BookRun:
 
     async def task_kb_embed(self) -> None:
         await self.retrieval.prepare_dense()
+
+    @property
+    def figures_enabled(self) -> bool:
+        return self.supports_figures and self.cfg.figures and self.cfg.kb_dir is not None
+
+    async def task_kb_figures(self) -> None:
+        """Mine (or load) the KB's figures, describe them when a vision model
+        is configured, credit them and get the selector ready. Figure trouble
+        never fails the run: the book is then written without figures."""
+        kb = self.retrieval.kb
+        kb_dir = self.cfg.kb_dir
+        if kb is None or kb_dir is None:
+            return
+        retrieval = self.cfg.retrieval
+        cache = retrieval.extract_cache_dir or (self.cfg.out_dir / ".kb_cache")
+        # Descriptions wait for nothing important: one request at a time, each
+        # bounded, all of them within a budget, so a throttled vision endpoint
+        # cannot hold back the drafts (which wait for this task).
+        describer = FigureDescriber(
+            self.ctx.llm, cache_dir=cache, concurrency=1, request_timeout_s=FIGURE_DESCRIBE_TIMEOUT_S,
+            budget_s=FIGURE_DESCRIBE_BUDGET_S, warn=lambda m: self.sink.emit("kb", m, level="warning"),
+        )
+        run = await collect_figures(
+            kb_dir, self.cfg.out_dir, chunk_locs={(c.source_id, _chunk_loc_key(c.page, c.slide)) for c in kb.chunks},
+            options=MineOptions(cache_dir=retrieval.extract_cache_dir),
+            describe=describer.describe if describer.available else None,
+            log=lambda m: self.sink.emit("kb", m), warn=lambda m: self.sink.emit("kb", m, level="warning"),
+        )
+        credits = run.credit_references()
+        if credits:
+            data = read_json(self.paths.kb_sources) or {}
+            data.setdefault("cite_keys", {}).update(credits)
+            atomic_write_json(self.paths.kb_sources, data)
+            for key, entry in credits.items():
+                self.index.add(Reference(key=key, kind="kb", source_path=entry["source_path"], loc=entry["loc"], excerpt=entry["excerpt"], rid=entry["rid"]))
+        selector = FigureSelector(run, kb.chunks)
+        dense = self.retrieval.retriever.dense if self.retrieval.retriever is not None else None
+        if dense is not None:
+            try:
+                await selector.prepare_dense(dense.backend, VectorCache(cache))
+            except Exception as exc:  # noqa: BLE001 - co-location alone still selects figures
+                self.sink.emit("kb", f"Figure texts could not be embedded ({str(exc)[:200]}); figures are matched by page", level="warning")
+        for key, ids in self._placed_by_leaf().items():
+            selector.mark_placed(ids, key)
+        self.selector = selector
 
     async def kb_overview(self, query: str, limit: int = 3500, *, lexical_only: bool = True) -> str:
         """KB passages for a whole-document prompt. BM25 only by default (the
@@ -598,7 +667,7 @@ class BookRun:
         graph.save(self.paths.graph)
         self.sink.emit("subdivide", f"Duration: {_duration(time.perf_counter() - t0)} ({count} node(s) subdivided, {len(graph.leaves())} leaves)")
         statuses = self._prepare_leaves(resumed=False)
-        kb_tasks = [t for t in ("kb.build", "kb.embed") if t in self.scheduler.tasks]
+        kb_tasks = [t for t in ("kb.build", "kb.embed", "kb.figures") if t in self.scheduler.tasks]
         self._add_generation(statuses, kb_tasks)
 
     async def _subdivide_node(self, key: str, max_pages: float, outline: str) -> bool:
@@ -919,7 +988,54 @@ class BookRun:
             "outline": self._outline_for(key),
             "heading_rule": heading_rule(graph, key, allow=self.cfg.body_headings),
             "retrieved_context": context,
+            "figures": self.figure_offers.get(key, "(none)"),
+            "figure_limit": figures_for_pages(float(graph.nodes[key].get("n_pages", 1.0))),
         }
+
+    async def _offer_figures(self, key: str, items: list[Any], queries: list[str]) -> list[str]:
+        """Reserve figures for `key` and fill its prompt block; the ids offered."""
+        if self.selector is None or self.graph is None:
+            return []
+        scope = resolve_kb_sources(self.graph, key)
+        accept = make_source_filter(self.cfg.kb_dir, scope) if (scope is not None and self.cfg.kb_dir is not None) else None
+        limit = figures_for_pages(float(self.graph.nodes[key].get("n_pages", 1.0)))
+        offers = await self.selector.offer(key, items, queries, accept=accept, limit=limit + 1)
+        self.figure_offers[key] = describe_offers(offers)
+        return [o.figure.id for o in offers]
+
+    def _placed_by_leaf(self) -> dict[str, list[str]]:
+        """Figures each leaf places now: its section file, or for a leaf this
+        run is still writing, its latest saved intermediate text (a resumed
+        draft keeps the figures it placed)."""
+        out: dict[str, list[str]] = {}
+        if self.graph is None:
+            return out
+        for key in self.graph.leaves():
+            body = ""
+            stage = self.work.last_stage(key, self._fp(key), STAGES) if key not in self.finished else None
+            data = self.work.load(key, stage, self._fp(key)) if stage else None
+            if data is not None:
+                body = str(data.get("body") or "")
+            else:
+                path = section_path(self.cfg.out_dir, key, self.graph.nodes[key])
+                body = read_section(path) if path is not None else ""
+            ids = placed_ids(body)
+            if ids:
+                out[key] = ids
+        return out
+
+    def _check_figures(self, key: str, body: str, allowed: set[str]) -> str:
+        """Keep only figure markers this section may have (see `check_figures`)."""
+        if "fig:" not in body:
+            return body
+        if self.selector is not None:
+            placed_elsewhere = self.selector.placed_elsewhere(key)
+        else:  # figures were not collected in this run (e.g. a resume with only extra passes)
+            placed_elsewhere = {f for other, ids in self._placed_by_leaf().items() if other != key for f in ids}
+        result = check_figures(body, allowed, placed_elsewhere=placed_elsewhere)
+        if result.removed:
+            self.sink.emit("generate", f"Section {key}: dropped figure marker(s) not offered to it: {', '.join(result.removed[:5])}", level="debug", node_key=key)
+        return result.body
 
     async def _review_body(self, key: str, body: str, context: str) -> SectionReview:
         return await self.agents["reviewer"].run(self.ctx.llm, self.reviewer_values(key, body, context), node_key=key)
@@ -940,10 +1056,13 @@ class BookRun:
         for stale in (self.paths.review(key), self.paths.review(key, revised=True)):
             if stale.exists():
                 stale.unlink()
-        retrieved = await self._retrieve(key, self._queries(key))
+        queries = self._queries(key)
+        retrieved = await self._retrieve(key, queries)
+        offered = await self._offer_figures(key, retrieved.items, queries)
         values = self.writer_values(key, retrieved.text or "(none)")
         draft = await self.agents["writer"].run(self.ctx.llm, values, node_key=key)
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
+        body = self._check_figures(key, body, set(offered))
         if not body.strip():
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
@@ -1005,7 +1124,11 @@ class BookRun:
             }
             revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
             text.offer(
-                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                self._check_figures(
+                    key,
+                    clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                    set(placed_ids(text.body)),
+                ),
                 revision.summary,
             )
             review = await self._review_body(key, text.body, text.context)
@@ -1037,6 +1160,7 @@ class BookRun:
             }
             adjusted = await self.agents["length"].run(self.ctx.llm, values, node_key=key)
             candidate = clean_body(adjusted.body_markdown, str(node.get("title", "")), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
+            candidate = self._check_figures(key, candidate, set(placed_ids(body)))
             if not (abs(effective_lines(candidate) - target) < abs(actual - target) and text.offer(candidate)):
                 break
 
@@ -1048,7 +1172,13 @@ class BookRun:
         self._anchor_reviews(key)
         self.graph.nodes[key]["content_file_path"] = str(path.resolve())
         self.graph.save(self.paths.graph)
-        meta: dict[str, Any] = {"summary": text.summary, "key_terms": text.key_terms[:20], "citations": cited_keys(body, self.index)[:20]}
+        figures = placed_ids(body)
+        if self.selector is not None:
+            self.selector.mark_placed(figures, key)
+            self.selector.release(key)
+        meta: dict[str, Any] = {
+            "summary": text.summary, "key_terms": text.key_terms[:20], "citations": cited_keys(body, self.index)[:20], "figures": figures,
+        }
         if text.skipped:
             meta["skipped_passes"] = list(text.skipped)
         self.meta.set(key, meta)
@@ -1280,7 +1410,11 @@ class BookRun:
         }
         revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
         text.offer(
-            clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+            self._check_figures(
+                key,
+                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                set(placed_ids(text.body)),
+            ),
             revision.summary,
         )
 
@@ -1310,6 +1444,11 @@ def _brief(exc: BaseException) -> str:
         return f"HTTP {status}"
     text = (str(exc).splitlines() or [type(exc).__name__])[0]
     return _short(text, 120) or type(exc).__name__
+
+
+def _chunk_loc_key(page: int | None, slide: int | None) -> str:
+    """The `<loc>` part of a chunk's cite key (see `engine.retrieval.ids`)."""
+    return f"page_{page}" if page is not None else f"slide_{slide}" if slide is not None else "chunk"
 
 
 def _clear_dir(path: Path) -> None:

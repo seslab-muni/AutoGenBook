@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from engine.assemble.citations import (
     CitationIndex,
@@ -22,6 +22,9 @@ from engine.assemble.citations import (
     resolve_numeric,
 )
 from engine.graph.doc_graph import DocGraph
+
+if TYPE_CHECKING:
+    from engine.assemble.figures import FigureRenderer
 from engine.graph.keys import ROOT
 from engine.util.fs import decode_text_bytes
 
@@ -389,33 +392,50 @@ def assemble_document(
     resolve: "Callable[[str, Numbering, str], str]" = resolve_numeric,
     bibliography: "Callable[[Numbering, str], list[str]] | None" = bibliography_lines,
     body_headings: bool = False,
+    figures: "FigureRenderer | None" = None,
 ) -> AssembledDocument:
     """`resolve` renders a section's citation markers (numbered by default),
     `bibliography` the closing reference list (None: no list, e.g. footnotes
-    or a BibTeX-driven LaTeX build)."""
+    or a BibTeX-driven LaTeX build). `figures` renders figure markers first,
+    so figure credits are numbered by `resolve` like any other citation."""
     numbering = numbering if numbering is not None else Numbering(index)
     title = str(graph.nodes.get(ROOT, {}).get("title") or graph.attrs.get("title") or "Book")
     doc = AssembledDocument(title=title, author=author, language=language, body_markdown="", numbering=numbering)
-    parts: list[str] = list(front_matter or [])
+    chapters = {key: i for i, key in enumerate(graph.children.get(ROOT, []), start=1)}
+    entries: list[tuple[str, str, str | None]] = []  # (key, heading line, body or None for inner nodes)
     for key in graph.dfs():
         if key == ROOT:
             continue
         node = graph.nodes[key]
         level = min(6, graph.depth(key) + 1)
         node_title = _heading_text(str(node.get("title") or ""))
-        if node_title:
-            parts.append(f"{'#' * level} {node_title}")
+        heading = f"{'#' * level} {node_title}" if node_title else ""
         if not graph.is_leaf(key):
+            entries.append((key, heading, None))
             continue
         path = section_path(out_dir, key, node)
         if path is None:
             doc.missing.append(key)
+            entries.append((key, heading, None))
             continue
         if path.suffix.lower() == ".tex":
             doc.legacy_tex = True
         body = normalize_body(read_section(path), node_title, level, allow_headings=body_headings)
         doc.sections.append((key, body))
+        entries.append((key, heading, body))
+    if figures is not None:
+        def chapter_of(key: str) -> int:
+            chain = [key] + graph.ancestors(key)
+            return next((chapters[k] for k in chain if k in chapters), 0)
+
+        figures.number_sections([(key, chapter_of(key), body) for key, body in doc.sections])
+    parts: list[str] = list(front_matter or [])
+    for key, heading, body in entries:
+        if heading:
+            parts.append(heading)
         if body:
+            if figures is not None:
+                body = figures.render(body, key)
             parts.append(resolve(body, numbering, key))
     if numbering.numbers and bibliography is not None:
         parts.append(f"## {references_title(language)} {{.unnumbered}}")

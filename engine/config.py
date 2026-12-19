@@ -352,6 +352,9 @@ class RunConfig:
     # graph) is the document's only structure, so the app's outline, the
     # Markdown and the PDF table of contents agree.
     body_headings: bool = False
+    # Figures mined from the knowledge base are offered to the section
+    # writers and placed, numbered and credited (book mode, issue #187).
+    figures: bool = True
     language: str | None = None
     author: str | None = None
     max_consistency_patches: int = 3
@@ -502,6 +505,7 @@ class RunConfig:
             concurrency=int(concurrency),
             context_mode=args.context_mode,
             body_headings=bool(getattr(args, "body_headings", False)) or _env_bool(env, "AUTOGENBOOK_BODY_HEADINGS", False),
+            figures=not bool(getattr(args, "no_figures", False)) and _env_bool(env, "AUTOGENBOOK_FIGURES", True),
             language=language,
             author=author,
             max_consistency_patches=max(0, _env_int(env, "AUTOGENBOOK_CONSISTENCY_MAX_PATCHES", 3)),

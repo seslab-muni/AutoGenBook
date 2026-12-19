@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.assemble.citations import CitationIndex, find_citations
+from engine.figures.kb import RunFigures
 from engine.util.fs import atomic_write_json
 
 _IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -77,6 +78,7 @@ def audit_sections(
     missing: list[str] | None = None,
     check_numeric_claims: bool = False,
     window_chars: int = 600,
+    figures: "RunFigures | None" = None,
 ) -> AuditReport:
     report = AuditReport(mode=mode)
     for key in missing or []:
@@ -96,6 +98,13 @@ def audit_sections(
         for match in _IMAGE_RE.finditer(body):
             target = match.group(1)
             if target.startswith(("http://", "https://", "data:")):
+                continue
+            if target.startswith("fig:"):
+                if figures is None or figures.get(target[4:]) is None:
+                    # A warning: assembly leaves the figure out, nothing breaks.
+                    report.findings.append(
+                        Finding("warning", "MISSING_FIGURE", f"Figure '{target[4:]}' is not in any source; left out", key, _excerpt(body, match.start(), match.end()))
+                    )
                 continue
             path = (out_dir / target).resolve() if not Path(target).is_absolute() else Path(target)
             if not path.exists():

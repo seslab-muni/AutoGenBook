@@ -16,6 +16,7 @@ import base64
 import hashlib
 import io
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -85,11 +86,18 @@ class FigureDescriber:
     def __init__(
         self, llm: LLMClient, *, cache_dir: Path | None = None, concurrency: int = 2,
         warn: Callable[[str], None] = lambda _m: None,
+        request_timeout_s: float | None = None, budget_s: float | None = None,
     ) -> None:
+        """`request_timeout_s` bounds one description (retries and throttling
+        waits included), `budget_s` all of them: past it describing stops.
+        A run sets both, so a slow or throttled vision endpoint cannot stall
+        the book; the API's upload job leaves them open."""
         self.llm = llm
         self.cache_dir = cache_dir
         self.concurrency = max(1, concurrency)
         self.warn = warn
+        self.request_timeout_s = request_timeout_s
+        self._deadline = time.monotonic() + budget_s if budget_s is not None else None
         self._any_success = False
         self._api_key, self._disabled = _vision_key(llm.settings)
 
@@ -144,7 +152,9 @@ class FigureDescriber:
             base_url=settings.vision_base_url, api_key=self._api_key,
         )
 
-    async def describe(self, figures: SourceFigures, *, force: bool = False, persist: bool = True) -> DescribeOutcome:
+    async def describe(
+        self, figures: SourceFigures, *, force: bool = False, persist: bool = True, uncaptioned_only: bool = False,
+    ) -> DescribeOutcome:
         """Describe every kept figure of `figures` that has no description yet
         (all of them with `force`), set aside the ones judged decorative, and
         (`persist`) rewrite the manifest, best effort. Never raises for a
@@ -153,7 +163,10 @@ class FigureDescriber:
         if not self.available:
             outcome.disabled = self._disabled
             return outcome
-        todo = [r for r in figures.figures if not r.excluded and (force or not r.description)]
+        todo = [
+            r for r in figures.figures
+            if not r.excluded and (force or not r.description) and not (uncaptioned_only and r.caption)
+        ]
         gate = asyncio.Semaphore(self.concurrency)
         failures = 0
 
@@ -174,8 +187,11 @@ class FigureDescriber:
             async with gate:
                 if not self.available:
                     return
+                if self._deadline is not None and time.monotonic() >= self._deadline:
+                    self._disabled = "the time budget for figure descriptions is used up"
+                    return
                 try:
-                    description = await self._ask(record, figures.directory)
+                    description = await asyncio.wait_for(self._ask(record, figures.directory), self.request_timeout_s)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: BLE001 - descriptions are an enhancement
