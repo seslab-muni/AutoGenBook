@@ -1,18 +1,22 @@
-"""`python -m engine.figures <file> --out <dir>`: mine one source's figures.
+"""`python -m engine.figures <file> --out <dir> [--describe]`: mine one
+source's figures (and describe them with the vision model).
 
 Writes `<dir>/figures.json` and the figure images, and prints the manifest
-summary as one JSON line (the API's worker reads it)."""
+summary as one JSON line (the API's worker reads it). `--describe` uses the
+LLM environment (`AUTOGENBOOK_VISION_MODEL`, `AUTOGENBOOK_LLM_BASE_URL`,
+`AUTOGENBOOK_LLM_API_KEY`, ...); without a vision model it is a no-op."""
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import sys
 from pathlib import Path
 from typing import Sequence
 
-from engine.figures.mine import MineOptions, mine_source, supported
+from engine.figures.mine import MineOptions, SourceFigures, mine_source, supported
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -24,6 +28,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="ignore the cache")
     parser.add_argument("--max-figures", type=int, default=200)
     parser.add_argument("--no-office-render", action="store_true", help="never render PPTX/DOCX through LibreOffice")
+    parser.add_argument("--describe", action="store_true", help="describe the figures with the vision model, if one is configured")
     args = parser.parse_args(argv)
     path: Path = args.file.expanduser().resolve()
     if not path.is_file() or not supported(path):
@@ -33,11 +38,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     options = MineOptions(cache_dir=cache, force=args.force, max_figures=args.max_figures, office_render=not args.no_office_render)
     root = (args.root or path.parent).expanduser().resolve()
     result = mine_source(path, root, args.out.expanduser().resolve(), options)
-    print(json.dumps({
-        "source_id": result.source_id, "figures": len(result.figures), "kept": len(result.kept),
-        "from_cache": result.from_cache, "warnings": result.warnings,
-    }, ensure_ascii=False))
+    summary: dict[str, object] = {"source_id": result.source_id, "figures": len(result.figures), "from_cache": result.from_cache}
+    warnings = list(result.warnings)
+    if args.describe:
+        described, disabled = asyncio.run(_describe(result, cache))
+        summary |= {"described": described, "describe_disabled": disabled}
+        if disabled:
+            warnings.append(f"figure descriptions are off: {disabled}")
+    summary |= {"kept": len(result.kept), "warnings": warnings}
+    print(json.dumps(summary, ensure_ascii=False))
     return 0
+
+
+async def _describe(result: SourceFigures, cache: Path | None) -> tuple[int, str]:
+    from engine.config import llm_settings_from_env
+    from engine.events import MemorySink
+    from engine.figures.describe import FigureDescriber
+    from engine.llm.client import LLMClient
+    from engine.llm.usage import UsageLedger
+
+    settings = llm_settings_from_env(dict(os.environ))
+    if not settings.vision_model:
+        return 0, "no vision model is configured"
+    llm = LLMClient(settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=2)
+    try:
+        outcome = await FigureDescriber(llm, cache_dir=cache).describe(result)
+    finally:
+        await llm.aclose()
+    return outcome.described + outcome.cached, outcome.disabled
 
 
 if __name__ == "__main__":

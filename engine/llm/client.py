@@ -235,9 +235,13 @@ class LLMClient:
         response_format: dict[str, Any] | None = None,
         stream: bool = False,
         on_delta: Callable[[str], None] | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
     ) -> ChatResult:
+        """`base_url`/`api_key` send the request to another endpoint than the
+        chat one (a dedicated vision endpoint); None means the chat endpoint."""
         model = model or self.settings.resolve(role)
-        client = self.openai_for()
+        client = self.openai_for(base_url, api_key)
         rf_label = (response_format or {}).get("type") if response_format else None
 
         while True:
@@ -339,6 +343,8 @@ class LLMClient:
         model: str | None = None,
         node_key: str | None = None,
         temperature: float | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
     ) -> M:
         model = model or self.settings.resolve(role)
         name = output.__name__
@@ -365,7 +371,7 @@ class LLMClient:
                 try:
                     result = await self.complete_text(
                         msgs, label=label, model=model, node_key=node_key, temperature=temperature,
-                        response_format=self._response_format(level, name, schema),
+                        response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
                     )
                     break
                 except (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError) as exc:
@@ -420,7 +426,7 @@ class LLMClient:
         ]
         fixed = await self.complete_text(
             repair, label=f"{label}.repair", model=model, node_key=node_key, temperature=temperature,
-            response_format=self._response_format(level, name, schema),
+            response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
         )
         try:
             return output.model_validate(extract_json(fixed.text))
