@@ -485,7 +485,7 @@ class BookRun:
         )
 
     async def cited_records(self) -> dict[str, dict[str, Any]]:
-        """Records for the cited KB sources the API did not stage (bare CLI runs)."""
+        """Record entries for the cited KB sources the API did not stage (bare CLI runs)."""
         assert self.graph is not None
         texts = [
             read_section(path) for key in self.graph.leaves()

@@ -21,6 +21,7 @@ from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pa
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
 from engine.assemble.records import SourceItems
 from engine.assemble.styles import CitationStyle
+from engine.bibliography.sidecar import refresh_records
 from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.graph.doc_graph import DocGraph
 from engine.pipeline.context import RunContext
@@ -140,8 +141,9 @@ async def assemble_outputs(
     style: AssemblyStyle | None = None,
     records: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> AssemblyOutcome:
-    """`records`: CSL items by KB source id for sources without a staged
-    record (`kb_sources.json` wins where both exist)."""
+    """`records`: record entries (`{"csl", "bib_status"}`) by KB source id
+    for sources without a staged record (`kb_sources.json` wins where both
+    exist)."""
     cfg = ctx.config
     sink = ctx.sink
     style = style or AssemblyStyle()
@@ -162,7 +164,9 @@ async def assemble_outputs(
             return None
         return FigureRenderer(run_figures, language, mode=mode, per_chapter=style.top_level == "chapter")  # type: ignore[arg-type]
 
-    items = SourceItems.from_kb_sources(index, read_json(ctx.paths.kb_sources), date.today(), fallback=records)
+    # Records as the sidecars hold them now: one confirmed since the KB was built applies to an export.
+    kb_data = refresh_records(read_json(ctx.paths.kb_sources))
+    items = SourceItems.from_kb_sources(index, kb_data, date.today(), fallback=records)
     citeproc = None
     if style.citation_style is not None:
         if pandoc_available():
@@ -220,6 +224,9 @@ async def assemble_outputs(
     if items.without_record:
         names = ", ".join(sorted(items.without_record.values()))
         sink.emit("references", f"{len(items.without_record)} cited source(s) have no bibliographic record and are listed by file name: {names}", level="warning")
+    if items.unconfirmed:
+        names = ", ".join(sorted(items.unconfirmed.values()))
+        sink.emit("references", f"{len(items.unconfirmed)} cited source(s) have a suggested bibliographic record nobody confirmed and are listed by file name until it is: {names}", level="warning")
     if doc.citations is not None and doc.citations.bibliography:
         outcome.outputs += await asyncio.to_thread(write_csl_references, cfg.out_dir, doc.citations.items)
     else:  # never serve a reference list from an earlier assembly
@@ -231,12 +238,15 @@ async def assemble_outputs(
             doc.sections, index=index, out_dir=cfg.out_dir, mode=cfg.audit_mode, missing=doc.missing,
             check_numeric_claims=style.check_numeric_claims, figures=run_figures,
         )
-        if items.without_record:
-            severity = "error" if cfg.audit_mode == "strict" else "warning"
-            report.findings += [
-                Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
-                for name in sorted(items.without_record.values())
-            ]
+        severity = "error" if cfg.audit_mode == "strict" else "warning"
+        report.findings += [
+            Finding(severity, "SOURCE_WITHOUT_RECORD", f"Cited source '{name}' has no bibliographic record")
+            for name in sorted(items.without_record.values())
+        ]
+        report.findings += [
+            Finding(severity, "SOURCE_RECORD_UNCONFIRMED", f"Cited source '{name}' has a suggested bibliographic record nobody confirmed")
+            for name in sorted(items.unconfirmed.values())
+        ]
         report.dump(cfg.out_dir / "audit_report.json")
         outcome.audit = report
         counts = report.counts_by_severity

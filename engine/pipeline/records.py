@@ -6,6 +6,9 @@ of the bare CLI resolves the KB sources its sections cite with the same
 resolver the API uses at upload (`engine.bibliography`), once per file
 content: results are cached in `bib_records.json` keyed by source id and the
 file's sha256, so a resumed run or an export never looks anything up again.
+Each record keeps its status: a `suggested` one is cited by file name until
+the user confirms it (`engine.assemble.records.SourceItems`), e.g. by writing
+it as the source's sidecar with status `manual`.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from typing import Any, Iterable, Mapping
 
 from engine.assemble.citations import CitationIndex, cited_keys
 from engine.bibliography import Resolver, ResolveResult
+from engine.bibliography.resolve import RESOLVER_VERSION
 from engine.events import EventSink
 from engine.util.fs import atomic_write_json, read_json, sha256_file
 
@@ -37,11 +41,17 @@ def cited_sources_without_record(
     return out
 
 
+def _entry(result: Mapping[str, Any]) -> dict[str, Any]:
+    return {"csl": result["record"], "bib_status": result.get("status")}
+
+
 async def resolve_records(
     sources: Mapping[str, str], *, out_dir: Path, resolver_factory, sink: EventSink
 ) -> dict[str, dict[str, Any]]:
-    """CSL items for `sources` (id -> path): cached ones, plus newly resolved
-    ones when `resolver_factory` is given (None: lookups are off)."""
+    """Record entries for `sources` (id -> path), shaped like
+    `kb_sources.json`'s (`{"csl": item, "bib_status": status}`): cached ones,
+    plus newly resolved ones when `resolver_factory` is given (None: lookups
+    are off)."""
     cache_path = out_dir / CACHE_NAME
     cache: dict[str, dict[str, Any]] = read_json(cache_path) or {}
     records: dict[str, dict[str, Any]] = {}
@@ -53,9 +63,9 @@ async def resolve_records(
         except OSError:
             continue
         hit = cache.get(sid)
-        if hit and hit.get("sha256") == sha:
+        if hit and hit.get("sha256") == sha and hit.get("resolver") == RESOLVER_VERSION:
             if hit.get("record"):
-                records[sid] = hit["record"]
+                records[sid] = _entry(hit)
             continue
         todo.append((sid, path, sha))
     if not todo or resolver_factory is None:
@@ -67,9 +77,9 @@ async def resolve_records(
             async with gate:
                 result: ResolveResult = await resolver.resolve_file(path, id=sid)
             if result.record is not None or not result.lookup_errors:
-                cache[sid] = {"sha256": sha, **result.to_json()}  # a transient failure is retried next run
+                cache[sid] = {"sha256": sha, "resolver": RESOLVER_VERSION, **result.to_json()}  # a transient failure is retried next run
             if result.record is not None:
-                records[sid] = result.record
+                records[sid] = _entry(result.to_json())
 
         results = await asyncio.gather(*(one(*item) for item in todo), return_exceptions=True)
     for (sid, path, _sha), result in zip(todo, results):

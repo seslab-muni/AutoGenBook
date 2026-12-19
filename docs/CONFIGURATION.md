@@ -88,7 +88,11 @@ Every node under `childs` accepts, besides `title` / `summary` / `n_pages`:
 ### Bibliographic records (resolver)
 
 New engine only (`engine/bibliography/`). The resolver turns a source file into one CSL-JSON record with a status
-(`verified` from a DOI/arXiv/ISBN lookup, `suggested` from a title search or the LLM, `missing`). Run it on one file
+(`verified` from a DOI/arXiv/ISBN lookup or a title search whose DOI record agrees on the full title, the first
+author and the year printed on the first pages; `suggested` from any other title-search hit or the LLM, which must
+name the work's authors; `missing`). A book cites only `verified` and `manual` records: a `suggested` one is cited
+by its file name, named in a `references` warning and reported by the audit as `SOURCE_RECORD_UNCONFIRMED` (an
+error in `--audit-mode strict`) until it is confirmed (issue #241). Run it on one file
 with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>] [--no-bib-lookup] [--no-llm]`
 (prints the result JSON; exit 0 with a record, 3 when `missing`). The LLM step uses the mini model
 (`AUTOGENBOOK_LLM_MINI_MODEL`) of the configured LLM endpoint.

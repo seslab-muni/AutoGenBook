@@ -128,8 +128,10 @@ class SourceStatus(str, enum.Enum):
 
 class BibStatus(str, enum.Enum):
     """How a source's bibliographic record (`Source.bib_record`, CSL-JSON)
-    came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv),
-    `suggested` from a title search or the LLM (awaits confirmation),
+    came to be: `verified` from an identifier lookup (DOI, ISBN, arXiv) or a
+    title search whose DOI record agrees on title, first author and year,
+    `suggested` from another title-search hit or the LLM (awaits
+    confirmation; cited by the file name until then),
     `manual` entered or confirmed by a user (never overwritten by a job),
     `missing` none yet."""
 
@@ -218,8 +220,10 @@ class Source:
 
     @property
     def citable_record(self) -> dict[str, Any] | None:
-        """The record citations render from (a run stages it as the engine's
-        sidecar, the preview renders it): None while the status is `missing`."""
+        """The record a run stages as the engine's sidecar and the preview
+        reads, with `bib_status`: None while the status is `missing`. A
+        `suggested` one is cited by file name until the user confirms it
+        (`engine.assemble.records.SourceItems`, issue #241)."""
         return self.bib_record if self.bib_status is not BibStatus.missing else None
 
 

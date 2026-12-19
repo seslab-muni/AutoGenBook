@@ -14,7 +14,7 @@ from httpx import AsyncClient
 from sqlalchemy import update
 
 import api.application.citations as citations
-from api.infrastructure.db.models import ProjectRecord, RunRecord
+from api.infrastructure.db.models import ProjectRecord, RunRecord, SourceRecord
 from engine.assemble.citeproc import BibliographyEntry, DocumentCitations, Rendered
 
 requires_pandoc = pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
@@ -182,6 +182,33 @@ async def test_a_source_without_a_record_and_an_unknown_marker(
     assert (entry["kbSourceId"], entry["status"]) == (a["kbSourceId"], "missing")
     assert "lecture-notes.pdf" in entry["text"]
     assert body["unresolved"] == [{"key": "kb_gone_source_1234abcd_page_1_1", "nodeIds": [nodes["1.2"]]}]
+
+
+async def test_a_suggested_record_is_cited_by_file_name_until_confirmed(
+    authed_client: AsyncClient, fake_renderer: FakeRenderer, session_factory
+) -> None:
+    """Issue #241: the preview cites a `suggested` record as the book does -
+    by the file name - and the record once the user confirmed it."""
+    project = await _project(authed_client)
+    a = await _source(authed_client, project["id"], "companion.pdf", MAGLIO_2008_BOOK)
+    async with session_factory() as session:
+        await session.execute(
+            update(SourceRecord).where(SourceRecord.id == uuid.UUID(a["id"])).values(bib_status="suggested", bib_source="llm")
+        )
+        await session.commit()
+    nodes = await _outline(authed_client, project["id"])
+    await _write(authed_client, project["id"], nodes["1.1"], f"Text [kb_{a['kbSourceId']}_page_2_1].")
+
+    [entry] = (await authed_client.get(_url(project["id"]))).json()["bibliography"]
+    assert entry["status"] == "suggested" and "companion.pdf" in entry["text"] and "Service Systems" not in entry["text"]
+
+    resolved_at = (await authed_client.get(f"/api/v1/projects/{project['id']}/sources/{a['id']}")).json()["bibResolvedAt"]
+    confirmed = await authed_client.post(
+        f"/api/v1/projects/{project['id']}/sources/{a['id']}/bibliography/confirm", json={"bibResolvedAt": resolved_at}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    [entry] = (await authed_client.get(_url(project["id"]))).json()["bibliography"]
+    assert entry["status"] == "manual" and entry["text"] == "Service Systems"
 
 
 async def test_etag_304_and_what_changes_it(authed_client: AsyncClient, fake_renderer: FakeRenderer) -> None:

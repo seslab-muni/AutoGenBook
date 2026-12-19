@@ -54,7 +54,9 @@ describe('Citations in the project style (issue #176, routed, MSW-backed)', () =
       return await screen.findByRole('tooltip', {}, { timeout: 1000 });
     }, LONG);
     expect(tooltip).toHaveTextContent('The Byzantine Generals Problem');
-    expect(tooltip).toHaveTextContent('Practical Byzantine Fault Tolerance and Proactive Recovery');
+    // A suggested record is cited by the file name until it is confirmed (issue #241).
+    expect(tooltip).toHaveTextContent('PBFT_TOCS.pdf');
+    expect(tooltip).not.toHaveTextContent('Practical Byzantine Fault Tolerance');
     expect(tooltip).toHaveTextContent('p. 3');
     expect(tooltip).toHaveTextContent('p. 2');
     expect(await chip()).toHaveAttribute('aria-describedby', tooltip.id);
@@ -79,7 +81,7 @@ describe('Citations in the project style (issue #176, routed, MSW-backed)', () =
 
     await waitFor(async () =>
       expect(await chip()).toHaveTextContent(
-        '(Lamport et al., 1982, p. 3; Castro & Liskov, 2002, p. 2)',
+        '(Lamport et al., 1982, p. 3; Castro_Liskov_PBFT_TOCS.pdf, n.d., p. 2)',
       ),
     );
     expect(db.projects.get(PROJECT)?.citationStyle).toBe('apa');

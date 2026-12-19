@@ -250,3 +250,52 @@ def test_sources_without_a_record_are_reported(tmp_path: Path, mode: str) -> Non
     findings = [f for f in report["findings"] if f["code"] == "SOURCE_WITHOUT_RECORD"]
     assert len(findings) == 2 and {f["severity"] for f in findings} == {"error" if mode == "strict" else "warning"}
     assert any("have no bibliographic record" in line for line in run.lines)
+
+
+@pytest.mark.parametrize(("status", "mode"), [("suggested", "warn"), ("suggested", "strict"), ("manual", "strict"), ("verified", "warn")])
+def test_a_suggested_record_is_cited_by_file_name_until_confirmed(tmp_path: Path, status: str, mode: str) -> None:
+    """Issue #241: a record the resolver only suggested (a title search or the
+    LLM's guess) never reaches the document as an established reference: the
+    source is cited by file name, a warning names it and the audit reports it
+    (an error in strict mode). A confirmed (`manual`) or `verified` record is
+    cited as it is."""
+    from engine.bibliography.sidecar import write_sidecar
+
+    work = make_work_dir(tmp_path, bench="en_paper")
+    record = {"type": "book", "title": "Online Companion", "issued": {"date-parts": [[2018]]}}
+    write_sidecar(work / "kb" / "electronic-computing", record, status, "llm")
+    run = paper_run(work, FakeLLM(), "--audit", "--audit-mode", mode, "--no-tex", "--no-pdf")
+    assert run.exit_code == (4 if mode == "strict" else 0), run.text  # strict: the audit errors block the PDF
+    references = _document(run.out_dir).split("## References")[-1]
+    report = json.loads((run.out_dir / "audit_report.json").read_text(encoding="utf-8"))
+    unconfirmed = [f for f in report["findings"] if f["code"] == "SOURCE_RECORD_UNCONFIRMED"]
+    without = [f["message"] for f in report["findings"] if f["code"] == "SOURCE_WITHOUT_RECORD"]
+    assert len(without) == 1 and "analytical_engine.md" in without[0]
+    if status == "suggested":
+        assert "Online Companion" not in references and "program.pdf" in references
+        assert len(unconfirmed) == 1 and "stored_program.pdf" in unconfirmed[0]["message"]
+        assert unconfirmed[0]["severity"] == ("error" if mode == "strict" else "warning")
+        assert any("suggested bibliographic record nobody confirmed" in line and "stored_program.pdf" in line for line in run.lines)
+    else:
+        assert "Online Companion" in references and "program.pdf" not in references
+        assert unconfirmed == []
+
+
+def test_a_record_confirmed_after_the_run_applies_to_the_export(tmp_path: Path) -> None:
+    """Review of #246: the KB is not rebuilt for an export, but the sidecar the
+    API rewrites is read again - a suggestion confirmed since the run is cited
+    as the record in the export."""
+    from engine.bibliography.sidecar import write_sidecar
+
+    work = make_work_dir(tmp_path, bench="en_paper")
+    record = {"type": "book", "title": "First Draft of a Report on the EDVAC", "author": [{"family": "Neumann", "given": "John von"}]}
+    sidecar_dir = work / "kb" / "electronic-computing"
+    write_sidecar(sidecar_dir, record, "suggested", "llm")
+    run = paper_run(work, FakeLLM(), "--no-tex", "--no-pdf")
+    assert run.exit_code == 0, run.text
+    assert "First Draft" not in _document(run.out_dir).split("## References")[-1]
+    write_sidecar(sidecar_dir, record, "manual", "llm")  # the user confirmed it
+    export = paper_run(work, FakeLLM(), "--resume", "--no-tex", "--no-pdf")
+    assert export.exit_code == 0, export.text
+    references = _document(export.out_dir).split("## References")[-1]
+    assert "First Draft of a Report on the EDVAC" in references and "program.pdf" not in references
