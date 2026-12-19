@@ -10,16 +10,20 @@ project whose file the miner reads and that has never had a `figures` job gets
 one queued job - idempotent (a source with any `figures` job, finished or
 not, is skipped, so running it again queues nothing). The worker mines them
 one at a time (`SOURCE_JOB_CONCURRENCY`), each with its vision-description
-calls, like an upload. Downgrade removes the queued jobs this migration made
-that have not started.
+calls, like an upload. The jobs become due one `_SPACING` apart (the claim
+takes the earliest due job first), so uploads made meanwhile are not queued
+behind the whole backlog. Downgrade removes the queued backfill jobs that have
+not started.
 """
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
@@ -34,6 +38,7 @@ _BACKFILL = {"backfill": "0036"}
 _EXTENSIONS = (".pdf", ".pptx", ".docx", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp")
 # `SOURCE_JOB_MAX_ATTEMPTS`' default; the API stores the cap on each job it queues.
 _MAX_ATTEMPTS = 3
+_SPACING = timedelta(seconds=60)
 
 _sources = sa.table(
     "project_sources",
@@ -51,16 +56,19 @@ _jobs = sa.table(
     sa.column("source_id", sa.Uuid()),
     sa.column("kind", sa.Text()),
     sa.column("status", sa.Text()),
-    sa.column("payload", sa.JSON()),
+    sa.column("payload", postgresql.JSONB().with_variant(sa.JSON(), "sqlite")),
     sa.column("max_attempts", sa.Integer()),
     sa.column("attempts", sa.Integer()),
+    sa.column("available_at", sa.DateTime(timezone=True)),
 )
 
 
 def upgrade() -> None:
     filename = sa.func.lower(_files.c.filename)
     any_figures_job = sa.select(_jobs.c.id).where(_jobs.c.source_id == _sources.c.id, _jobs.c.kind == KIND).exists()
-    rows = op.get_bind().execute(
+    bind = op.get_bind()
+    now = bind.execute(sa.select(sa.func.now())).scalar_one()
+    rows = bind.execute(
         sa.select(_sources.c.id, _sources.c.project_id)
         .join(_projects, _projects.c.id == _sources.c.project_id)
         .join(_files, _files.c.id == _sources.c.file_id)
@@ -72,7 +80,7 @@ def upgrade() -> None:
         )
     ).all()
     if rows:
-        # `available_at`/`created_at`/`updated_at` take their server defaults (now).
+        # `created_at`/`updated_at` take their server defaults (now).
         op.bulk_insert(
             _jobs,
             [
@@ -84,8 +92,9 @@ def upgrade() -> None:
                     "status": "queued",
                     "payload": _BACKFILL,
                     "max_attempts": _MAX_ATTEMPTS,
+                    "available_at": now + index * _SPACING,
                 }
-                for source_id, project_id in rows
+                for index, (source_id, project_id) in enumerate(rows)
             ],
         )
 
@@ -96,6 +105,6 @@ def downgrade() -> None:
             _jobs.c.kind == KIND,
             _jobs.c.status == "queued",
             _jobs.c.attempts == 0,
-            sa.cast(_jobs.c.payload, sa.Text).like('%"backfill"%'),
+            _jobs.c.payload.contains(_BACKFILL),
         )
     )

@@ -55,6 +55,27 @@ def test_every_placed_figure_is_referred_to_in_the_prose() -> None:
     assert result.inserted == ["one", "four"]
 
 
+@pytest.mark.parametrize(("before", "takes"), [
+    ("Příklad:\n```\ncode\n```", False),
+    ("Vztah:\n\n$$\nx=1\n$$", False),
+    ("> hodnota se spoluvytváří.", False),
+    ("Text.\n## Nadpis", False),
+    ("::: note\ntext\n:::", False),
+    ("Text\n\n---", False),
+    ("| a | b |\n|---|---|", False),
+    ("A tak dále..", True),
+    ("- první\n- druhý", True),
+    ("$x$ je proměnná.", True),
+])
+def test_a_reference_goes_only_into_a_prose_paragraph(before: str, takes: bool) -> None:
+    """Review of #254: never into a code fence, display math, quote, heading, div, rule or
+    table (that would break the block); idempotent on a second pass."""
+    result = check_figures(f"{before}\n\n![c](fig:a)", {"a"})
+    assert result.inserted == (["a"] if takes else [])
+    again = check_figures(result.body, {"a"})
+    assert again.body == result.body and again.inserted == []
+
+
 def test_references_to_figures_placed_elsewhere_survive() -> None:
     result = check_figures("Compare [fig:other] with this.", set(), placed_elsewhere={"other"})
     assert result.body == "Compare [fig:other] with this." and not result.removed

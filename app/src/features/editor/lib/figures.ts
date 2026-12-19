@@ -1,4 +1,4 @@
-import { apiBaseUrl } from '@/api/client';
+import { figureImageUrl } from '@/api/queries/figures';
 import type { OutlineNode, Project } from '@/api/types';
 
 /**
@@ -28,8 +28,7 @@ const EXPORTED_FIGURE = new RegExp(`\\]\\(figures/(${ID})\\.(?:png|jpe?g|webp|gi
 export function withFigureThumbnails(markdown: string, projectId: string): string {
   return markdown.replace(
     EXPORTED_FIGURE,
-    (_match, key: string) =>
-      `](${apiBaseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/figures/${key}/image?size=thumb)`,
+    (_match, key: string) => `](${figureImageUrl(projectId, key, 'thumb')})`,
   );
 }
 

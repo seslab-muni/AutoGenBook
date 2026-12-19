@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { projectKeys } from '@/api/queries/keys';
 import type { Source } from '@/api/types';
 import { server } from '@/mocks/server';
+import { useUiStore } from '@/stores/ui-store';
 
 import { useSourceJobsWatch } from './use-source-jobs-watch';
 
@@ -49,5 +50,19 @@ describe('useSourceJobsWatch (close-out item 4d)', () => {
       ),
     });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('leaves the jobs to the Sources dialog while it is open', () => {
+    useUiStore.setState({ activeModal: 'sources' });
+    const client = new QueryClient();
+    const fetch = vi.fn();
+    server.use(http.get('*/api/v1/projects/p1/sources', fetch));
+    renderHook(() => useSourceJobsWatch('p1', [source('queued')]), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    useUiStore.setState({ activeModal: null });
   });
 });
