@@ -388,6 +388,12 @@ function OutlineRowComponent({
       tabIndex={isTabStop ? 0 : -1}
       data-node-id={node.id}
       className="rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
+      onClick={(event) => {
+        // Clicks inside a nested row belong to that row.
+        if ((event.target as HTMLElement).closest('[role="treeitem"]') === event.currentTarget) {
+          actions.onSelect(node.id);
+        }
+      }}
     >
       <ContextMenu>
         <ContextMenuTrigger asChild>
@@ -403,7 +409,6 @@ function OutlineRowComponent({
               drop === 'after' && 'shadow-[inset_0_-2px_0_0_var(--color-primary)]',
             )}
             style={{ paddingLeft: `${indent}px` }}
-            onClick={() => actions.onSelect(node.id)}
             onDoubleClick={() => {
               if (!highlightQuery) actions.onStartEdit(node.id);
             }}
