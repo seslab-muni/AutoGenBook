@@ -36,6 +36,7 @@ class FigureCheck:
     placed: list[str] = field(default_factory=list)  # in order of placement
     referenced: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)  # ids whose markers were dropped
+    inserted: list[str] = field(default_factory=list)  # ids given a reference they lacked
 
 
 def code_spans(text: str) -> list[tuple[int, int]]:
@@ -146,12 +147,43 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
     placed = placed_ids(joined)
     joined, gone = remove_references(joined, set(placed) | set(placed_elsewhere))
     removed += gone
+    joined, inserted = _refer_to_placed(joined)
     joined = re.sub(r"\x01(\d+)\x01", lambda m: protected[int(m.group(1))], joined)
     body_out = re.sub(r"\n{3,}", "\n\n", joined).strip()
     return FigureCheck(
         body=body_out, placed=placed, referenced=list(dict.fromkeys(references(body_out))),
-        removed=list(dict.fromkeys(removed)),
+        removed=list(dict.fromkeys(removed)), inserted=inserted,
     )
+
+
+_PROSE_END_RE = re.compile(r"(?P<end>[.!?…:;])\s*$")
+
+
+def _refer_to_placed(text: str) -> tuple[str, list[str]]:
+    """Every placed figure is referred to in the prose: a placement the text never
+    names gets `([fig:<id>])` at the end of the paragraph that introduces it - the
+    prose paragraph right before it - inside its final punctuation ("... a celý
+    proces (obr. 1.2)."). A figure with no prose paragraph before it (first in the
+    section, or after a heading or another figure) is left as it is."""
+    referenced = set(references(text))
+    parts = re.split(r"(\n[ \t]*\n)", text)
+    inserted: list[str] = []
+    for i in range(0, len(parts), 2):
+        match = PLACEMENT_RE.fullmatch(parts[i].strip())
+        if match is None or match.group("id") in referenced or i < 2:
+            continue
+        before = parts[i - 2]
+        stripped = before.strip()
+        if not stripped or stripped.startswith(("#", "|", "```", "~~~", "$$", "\x01")) or PLACEMENT_RE.fullmatch(stripped):
+            continue
+        figure_id = match.group("id")
+        end = _PROSE_END_RE.search(before.rstrip())
+        cut = end.start("end") if end else len(before.rstrip())
+        body = before.rstrip()
+        parts[i - 2] = f"{body[:cut]} ([fig:{figure_id}]){body[cut:]}" + before[len(body):]
+        referenced.add(figure_id)
+        inserted.append(figure_id)
+    return "".join(parts), inserted
 
 
 def sub_outside(pattern: re.Pattern[str], repl, text: str, spans: list[tuple[int, int]]) -> str:  # noqa: ANN001
