@@ -21,6 +21,18 @@ def _protected(text: str) -> list[str]:
     return [text[s.start : s.end] for s in protected_spans(text)]
 
 
+def _kept_in_order(spans: list[str], text: str) -> bool:
+    """Every span occurs in `text`, in order (a pass may create new
+    protected-looking text, e.g. a separator line, but never alter an old one)."""
+    pos = 0
+    for span in spans:
+        found = text.find(span, pos)
+        if found < 0:
+            return False
+        pos = found + len(span)
+    return True
+
+
 # ------------------------------------------------------------------ rules
 @pytest.mark.parametrize(
     ("language", "text", "expected"),
@@ -38,7 +50,12 @@ def _protected(text: str) -> list[str]:
         ("en", "wait... and.... no", "wait… and.... no"),
         ("en", "two  spaces", "two spaces"),
         ("cs", "k kořenům, k globálnímu, s sebou, z standardní, v Vídni, v fázi", "ke kořenům, ke globálnímu, se sebou, ze standardní, ve Vídni, ve fázi"),
-        ("cs", "K Grónsku a S sebou", "Ke Grónsku a Se sebou"),
+        ("cs", "K Grónsku a S sebou, V VŠB", "Ke Grónsku a Se sebou, Ve VŠB"),
+        ("cs", "x, y a z zůstávají; A, B a S spojuje; délka v v metrech", "x, y a z zůstávají; A, B a S spojuje; délka v v metrech"),
+        ("sk", "k kameňu, s sestrou", "k kameňu, s sestrou"),  # Slovak vocalises differently
+        ("en", 'Nested "outer "inner" outer".', 'Nested "outer “inner” outer".'),
+        ("en", 'escaped \\"quote\\" stays', 'escaped \\"quote\\" stays'),
+        ("en", "555-1234, 10-20@x, ČSN 01-6910, pp. 98-102", "555-1234, 10-20@x, ČSN 01-6910, pp. 98–102"),
         ("cs", "k domu, s chybou, z Brna, v Praze", "k domu, s chybou, z Brna, v Praze"),
         ("cs", "trvá 10 s sekundou", "trvá 10 s sekundou"),  # `s` is a unit after a number
         ("en", "k kořenům", "k kořenům"),  # vocalisation is Czech/Slovak only
@@ -48,8 +65,17 @@ def test_rules(language: str, text: str, expected: str) -> None:
     assert normalize(text, language) == expected
 
 
-def test_list_markers_lead_ins_and_hard_breaks_stay() -> None:
-    text = "- item one\n- item two  \nnext line\n\n**Lead-in.** Text."
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- item one\n- item two  \nnext line\n\n**Lead-in.** Text.",
+        "> - first point\n> - second point",
+        "- - -",
+        "- - nested item",
+        "1. - nested item",
+    ],
+)
+def test_markdown_structure_stays(text: str) -> None:
     assert normalize(text, "en") == text
 
 
@@ -69,6 +95,11 @@ PROTECTED_CASES = [
     "<!-- \"note\" - k kořenům -->",
     "## Heading \"x\" - y",
     "| a - b | \"c\" |",
+    "``a ` 1-2 \"q\"``",
+    "    indented  code - \"x\" 1-2",
+    "\\begin{equation}\na - b = 1-2 ...\n\\end{equation}",
+    "Setext  heading - \"x\"\n=====",
+    "  Right     Left - x\n-------     ------\n     12     1-2",
 ]
 
 
@@ -118,7 +149,7 @@ def test_normalize_is_idempotent_and_keeps_protected_spans(seed: int, language: 
     text = _random_text(random.Random(seed))
     once = normalize(text, language)
     assert normalize(once, language) == once
-    assert _protected(once) == _protected(text)
+    assert _kept_in_order(_protected(text), once)
     assert not findings(once, language)
 
 
@@ -140,6 +171,9 @@ def test_findings_count_per_rule() -> None:
 
 
 # ------------------------------------------------ citation-marker repair
+KNOWN = CitationIndex.from_kb_sources(
+    {"chunks": [{"cite_key": k, "rid": f"RID:kb:x_ab12cd34:chunk:{i}"} for i, k in enumerate(["kb_a_ab12cd34_1", "kb_b_ab12cd34_2"])]}
+)
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -155,10 +189,16 @@ def test_findings_count_per_rule() -> None:
     ],
 )
 def test_repair_citation_markers(text: str, expected: str) -> None:
-    assert repair_citation_markers(text, CitationIndex()) == expected
+    assert repair_citation_markers(text, KNOWN) == expected
+
+
+def test_glued_bracket_needs_a_known_key() -> None:
+    # `data[ref_count]` has a key prefix but no such key: code-like prose, left alone
+    # (a "marker" there would later be stripped as an unknown citation, deleting text).
+    assert repair_citation_markers("data[ref_count] and x[kb_unknown_ab12cd34_9]", KNOWN) == "data[ref_count] and x[kb_unknown_ab12cd34_9]"
 
 
 def test_repaired_markers_are_citations() -> None:
     lost = "as shown[**kb_a_ab12cd34_1**] and word[kb_b_ab12cd34_2]."
     assert cited_keys(lost) == []
-    assert cited_keys(repair_citation_markers(lost, CitationIndex())) == ["kb_a_ab12cd34_1", "kb_b_ab12cd34_2"]
+    assert cited_keys(repair_citation_markers(lost, KNOWN)) == ["kb_a_ab12cd34_1", "kb_b_ab12cd34_2"]

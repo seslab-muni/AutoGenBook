@@ -4,8 +4,10 @@ Everything a reader does not read as prose is protected: code (the citation
 module's own `CODE_RE`, so both agree on what code is), math (pandoc's
 `tex_math_dollars` and `tex_math_single_backslash` forms), citation markers
 (`find_citations`, so a marker the engine cites is exactly a marker this
-module protects), figures (`![caption](target)`, `[fig:<id>]`), links and
-bare URLs, raw HTML (tags and comments), heading lines and table rows.
+module protects), raw LaTeX environments, figures (`![caption](target)`, `[fig:<id>]`), links and
+bare URLs, raw HTML (tags and comments), heading lines, table rows, indented
+code and blocks whose layout depends on spacing (setext headings, simple tables,
+rules).
 
 `mask` replaces each protected span with one opaque token and returns what
 `unmask` needs to put the spans back byte for byte:
@@ -31,9 +33,22 @@ from engine.assemble.citations import CODE_RE, CitationIndex, find_citations
 _MATH_RES = (
     re.compile(r"\$\$.+?\$\$", re.DOTALL),
     re.compile(r"(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n])+?(?<![\s\\])\$(?!\d)"),
-    re.compile(r"\\\((?:.|\n)+?\\\)"),
-    re.compile(r"\\\[(?:.|\n)+?\\\]"),
+    re.compile(r"\\\([^\n]{1,500}?\\\)"),
+    re.compile(r"\\\[[\s\S]{1,2000}?\\\]"),
+    re.compile(r"\\begin\{(\w+\*?)\}[\s\S]{0,20000}?\\end\{\1\}"),  # raw LaTeX environment
 )
+_CODE_RES = (
+    re.compile(r"(`+)[^`][\s\S]{0,2000}?(?<!`)\1(?!`)"),  # code span with any number of backticks
+    re.compile(r"^(?: {4}|\t).*$", re.MULTILINE),  # indented code (and list continuations: kept as they are)
+)
+# A line that underlines or separates (setext heading, simple/multiline table,
+# horizontal rule): spacing is layout in its block, so the whole block is kept.
+# Horizontal whitespace as a reader sees it: Unicode spaces and invisible
+# characters count, so a typography pass that turns them into plain spaces (or
+# drops them) never changes which blocks are protected.
+_HSPACE = r"(?:[^\S\n]|[\u200b\u2060\ufeff\u00ad])"
+_LAYOUT_LINE_RE = re.compile(rf"^{_HSPACE}*(?:=+|-+(?:{_HSPACE}+-+)*){_HSPACE}*$", re.MULTILINE)
+_BLOCK_SPLIT_RE = re.compile(rf"\n{_HSPACE}*\n")
 _FIGURE_RES = (
     re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)(?:\{[^}\n]*\})?"),  # image / `![caption](fig:<id>)`
     re.compile(r"\[fig:[^\]\s]+\]"),  # figure reference `[fig:<id>]`
@@ -44,7 +59,7 @@ _LINK_RES = (
     re.compile(r"\b(?:https?|ftp)://[^\s<>()\[\]\"„“”…]*[^\s<>()\[\]\"„“”….,;:!?']"),  # bare URL
 )
 _HTML_RES = (
-    re.compile(r"<!--.*?-->", re.DOTALL),
+    re.compile(r"<!--[\s\S]{0,2000}?-->"),
     re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>\n]*)?/?>"),
 )
 _LINE_RES = (
@@ -97,8 +112,9 @@ def protected_spans(text: str, index: CitationIndex | None = None) -> list[Span]
     """Protected spans of `text`, sorted, non-overlapping (overlaps merged)."""
     raw: list[tuple[int, int]] = [(m.start(), m.end()) for m in CODE_RE.finditer(text)]
     raw += [(m.start, m.end) for m in find_citations(text, index)]
-    for rx in (*_MATH_RES, *_FIGURE_RES, *_LINK_RES, *_HTML_RES, *_LINE_RES):
+    for rx in (*_CODE_RES, *_MATH_RES, *_FIGURE_RES, *_LINK_RES, *_HTML_RES, *_LINE_RES):
         raw += [(m.start(), m.end()) for m in rx.finditer(text) if m.end() > m.start()]
+    raw += _layout_blocks(text)
     raw.sort()
     merged: list[Span] = []
     for start, end in raw:
@@ -108,6 +124,17 @@ def protected_spans(text: str, index: CitationIndex | None = None) -> list[Span]
             continue
         merged.append(Span(start, end))
     return merged
+
+
+def _layout_blocks(text: str) -> list[tuple[int, int]]:
+    blocks: list[tuple[int, int]] = []
+    start = 0
+    for sep in [*_BLOCK_SPLIT_RE.finditer(text), None]:
+        end = sep.start() if sep is not None else len(text)
+        if _LAYOUT_LINE_RE.search(text, start, end):
+            blocks.append((start, end))
+        start = sep.end() if sep is not None else end
+    return blocks
 
 
 def mask(text: str, index: CitationIndex | None = None, *, style: TokenStyle = TokenStyle.PUA) -> Masked:

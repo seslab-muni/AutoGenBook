@@ -357,9 +357,11 @@ Decided design, all behind a `Retriever` protocol:
   `engine.polish.typography.normalize` for the section's language: plain characters for U+2011,
   U+202F, zero-width and soft hyphens; `„…“` (cs, sk, de) or `“…”` (en) for straight quotes; a
   spaced hyphen becomes an en dash; ascending numeric ranges (`1939-1945`, at most four digits)
-  get an en dash; `...` becomes `…`; doubled spaces collapse; in Czech and Slovak `k/s/z/v` are
-  vocalised before the matching consonants (`ke kořenům`, `ze standardní`, `ve fázi`). Code, math,
-  citations, figures (`![…](…)`, `[fig:<id>]`), links, URLs, HTML, headings and table rows are
+  get an en dash; `...` becomes `…`; doubled spaces collapse; in Czech `k/s/z/v` are
+  vocalised before the matching consonants (`ke kořenům`, `ze standardní`, `ve fázi`; not after a
+  one-letter variable, `x, y a z`). Code, math (also raw `\\begin{…}` environments),
+  citations, figures (`![…](…)`, `[fig:<id>]`), links, URLs, HTML, headings, tables, indented code
+  and blocks whose layout depends on spacing (setext headings, simple tables) are
   masked (`engine.polish.protect`) and come back byte for byte; the rules are idempotent.
   Non-breaking spaces after one-letter words are set at typesetting time by `luavlna` in the
   LaTeX templates, so the Markdown carries no invisible characters.

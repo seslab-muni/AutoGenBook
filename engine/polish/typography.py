@@ -5,7 +5,7 @@ reader or a PDF font notices: invisible and non-breaking characters a model
 emits instead of plain ones (U+2011, U+202F, zero-width spaces), straight
 double quotes (Czech/Slovak/German `„…“`, English `“…”`), a spaced hyphen
 used as a dash, numeric ranges with a hyphen, three dots, doubled spaces, and
-in Czech/Slovak the vocalised prepositions (`k kořenům` -> `ke kořenům`).
+in Czech the vocalised prepositions (`k kořenům` -> `ke kořenům`).
 
 Protected spans (`engine.polish.protect`: code, math, citations, figures,
 links, HTML, headings, tables) are masked first and come back byte for byte.
@@ -44,7 +44,7 @@ class Rule:
 
 
 _LOW_HIGH_QUOTES = frozenset({"cs", "sk", "de"})
-_VOCALISING = frozenset({"cs", "sk"})
+_VOCALISING = frozenset({"cs"})  # Slovak vocalises differently (ku, so, zo, vo)
 _LETTER = r"[^\W\d_]"
 
 # Plain characters for the look-alikes models emit. U+00A0 is kept: it is the
@@ -65,11 +65,41 @@ _CHAR_MAP = {
 _CHAR_RE = re.compile("[" + "".join(_CHAR_MAP) + "]")
 
 
+_QUOTE_CHARS = '"“”„'
+
+
 def _quote_rule(opening: str, closing: str, languages: frozenset[str], source: tuple[str, str] = ('"', '"')) -> Rule:
+    """A pair of `source` quotes around a run without any other quote mark
+    (so nested or unbalanced quotes are left alone and a second pass finds
+    nothing), not escaped and not touching a word on the outside."""
     left, right = (re.escape(c) for c in source)
-    quote_chars = re.escape("".join(set(source)))
-    pattern = re.compile(rf"(?<![\w{quote_chars}]){left}(?=\S)([^{quote_chars}\n]{{1,400}}?)(?<=\S){right}(?![\w{quote_chars}])")
+    quotes = re.escape(_QUOTE_CHARS)
+    pattern = re.compile(
+        rf"(?<![\w{quotes}\\]){left}(?=[^\s{quotes}])([^{quotes}\n]{{1,400}}?)(?<=[^\s\\{quotes}]){right}(?![\w{quotes}])"
+    )
     return Rule("quotes", pattern, lambda m: f"{opening}{m.group(1)}{closing}", languages)
+
+
+_MARKER_PREFIX_RE = re.compile(r"[^\S\n]*(?:>[^\S\n]*)*(?:(?:[-*+]|\d+[.)])[^\S\n]+)*")
+
+
+def _dash(m: re.Match[str]) -> str:
+    """`–`, unless everything before it on the line is list or quote markers
+    (`1. - item`: a nested list marker)."""
+    line_start = m.string.rfind("\n", 0, m.start()) + 1
+    if _MARKER_PREFIX_RE.fullmatch(m.string, line_start, m.start()):
+        return m.group()
+    return "–"
+
+
+def _range(m: re.Match[str]) -> str:
+    """1939-1945, pp. 10-20, 98-102: ascending, no leading zero, and not so
+    wide that it is more likely an identifier (555-1234)."""
+    first, second = m.group(1), m.group(2)
+    a, b = int(first), int(second)
+    if first.startswith("0") or second.startswith("0") or not a < b <= a + max(a, 100):
+        return m.group()
+    return f"{first}–{second}"
 
 
 # Order matters for idempotency: characters and spacing first, so the rules
@@ -77,34 +107,36 @@ def _quote_rule(opening: str, closing: str, languages: frozenset[str], source: t
 RULES: tuple[Rule, ...] = (
     Rule("char", _CHAR_RE, lambda m: _CHAR_MAP[m.group()]),
     Rule("spaces", re.compile(r"(?<=\S) {2,}(?=\S)"), " "),
-    Rule("ellipsis", re.compile(r"(?<!\.)\.\.\.(?!\.)"), "…"),
+    Rule("ellipsis", re.compile(r"(?<![.\\])\.\.\.(?!\.)"), "…"),
     _quote_rule("„", "“", _LOW_HIGH_QUOTES),
     _quote_rule("„", "“", _LOW_HIGH_QUOTES, source=("“", "”")),  # an English pair in Czech text
     _quote_rule("“", "”", frozenset({"en"})),
-    # A spaced hyphen between words is a dash (list markers start a line and never match).
-    Rule("dash", re.compile(r"(?<=\S )-(?= \S)"), "–"),
-    # 1939-1945, pp. 10-20: an ascending range of numbers of at most four digits
-    # (ISO dates, identifiers like 9001-2015 and negative numbers do not match).
-    Rule(
-        "range",
-        re.compile(r"(?<![\w/–-])(?<!\d[.,])(\d{1,4})-(\d{1,4})(?![\w/–-]|[.,]\d)"),
-        lambda m: f"{m.group(1)}–{m.group(2)}" if int(m.group(1)) < int(m.group(2)) else m.group(),
-    ),
+    # A spaced hyphen after a word, a number or closing punctuation is a dash;
+    # list markers, quote markers and thematic breaks (`- - -`) never match.
+    Rule("dash", re.compile(r"(?<=[\w)\]”“’'.,;:!?…%] )-(?= [^\s\-*+>])"), lambda m: _dash(m)),
+    Rule("range", re.compile(r"(?<![\w/–\-@.])(?<!\d,)(\d{1,4})-(\d{1,4})(?![\w/–\-@]|[.,]\d)"), _range),
     # k -> ke before k/g; s, z -> se, ze before s/z/š/ž; v -> ve before v/f.
     # Not after a digit and a space (`10 s` is seconds) or inside a word.
     Rule("vocalisation", re.compile(rf"(?<![\w.])(?<!\d )(?P<prep>[kKsSzZvV]) (?={_LETTER})"), lambda m: _vocalise(m), _VOCALISING),
 )
 
 _VOCALISED_BEFORE = {"k": "kg", "s": "szšž", "z": "szšž", "v": "vf"}
+# `x, y a z zůstávají`, `A, B a S`: a one-letter word before (optionally with a
+# comma and a conjunction) makes the letter a variable, not a preposition.
+_AFTER_LETTER_RE = re.compile(r"(?<!\w)\w(?:, (?:(?:a|i|nebo|or|and) )?| (?:a|i|nebo|or|and) )$")
+_NEXT_WORD_RE = re.compile(r"\w+")
 
 
 def _vocalise(m: re.Match[str]) -> str:
     prep = m.group("prep")
-    following = m.string[m.end()]
-    if following.lower() not in _VOCALISED_BEFORE[prep.lower()]:
+    text = m.string
+    following = _NEXT_WORD_RE.match(text, m.end())
+    word = following.group() if following else ""
+    if len(word) < 2 or word[0].lower() not in _VOCALISED_BEFORE[prep.lower()]:
         return m.group()
-    shouting = prep.isupper() and m.string[m.end() : m.end() + 2].isupper()
-    return f"{prep}{'E' if shouting else 'e'} "
+    if _AFTER_LETTER_RE.search(text, max(0, m.start() - 12), m.start()):
+        return m.group()
+    return f"{prep}e "
 
 
 def _apply(text: str, language: str, counts: Counter[str] | None) -> str:

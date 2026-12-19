@@ -175,16 +175,17 @@ _CODE_QUOTED_MARKER_RE = re.compile(rf"\[`(?P<b>{_KEY_LIST})`\]")
 _FENCE_RE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
 
 
-def _citation_tokens(body: str, index: CitationIndex) -> bool:
+def _citation_tokens(body: str, index: CitationIndex, *, known_only: bool = False) -> bool:
     tokens = [t.strip() for t in re.split(r"[,;]", body) if t.strip()]
-    return bool(tokens) and all(index.known(t) or t.startswith(KEY_PREFIXES) for t in tokens)
+    return bool(tokens) and all(index.known(t) or (not known_only and t.startswith(KEY_PREFIXES)) for t in tokens)
 
 
 def repair_citation_markers(text: str, index: CitationIndex) -> str:
     """Rewrite emphasised, code-quoted or glued citation markers outside code
     into plain `[key]` markers preceded by a space. Only bodies whose every
     token is a citation key (known to `index`, or with a key prefix) are
-    touched; `a[i]` or `**[note]**` stay as they are."""
+    touched (a glued bracket only when the index knows every key); `a[i]`,
+    `data[ref_count]` or `**[note]**` stay as they are."""
     text = _repair_outside(_FENCE_RE, _CODE_QUOTED_MARKER_RE, text, index)
     return _repair_outside(CODE_RE, _WRAPPED_MARKER_RE, text, index)
 
@@ -204,7 +205,10 @@ def _repair_outside(code_re: re.Pattern[str], marker_re: re.Pattern[str], text: 
 def _repair(match: re.Match[str], index: CitationIndex) -> str:
     groups = match.groupdict()
     body = groups.get("a") or groups.get("b") or groups.get("c") or ""
-    if not _citation_tokens(body, index):
+    # A bracket glued to a word is a citation only when the index knows every
+    # key (`data[ref_count]` is code-like prose, not a marker to strip later).
+    glued = bool(groups.get("c"))
+    if not _citation_tokens(body, index, known_only=glued):
         return match.group()
     before = match.string[match.start() - 1] if match.start() > 0 else ""
     space = " " if before and not before.isspace() and before not in "([" else ""
