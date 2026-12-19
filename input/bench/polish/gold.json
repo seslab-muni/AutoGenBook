@@ -258,5 +258,61 @@
    "text": "hluboký změnu",
    "kind": "grammar"
   }
+ ],
+ "cs_qwen_net.md": [
+  {
+   "text": "bez toho, aniž by",
+   "kind": "wording"
+  },
+  {
+   "text": "maximální segmentovou velikost",
+   "kind": "wording"
+  },
+  {
+   "text": "každou dobu zpětné vazby (RTT)",
+   "kind": "terminology"
+  },
+  {
+   "text": "Vyhnání se přetížení",
+   "kind": "wording"
+  },
+  {
+   "text": "celou segmentovou velikost",
+   "kind": "wording"
+  }
+ ],
+ "cs_qwen_service.md": [
+  {
+   "text": "logiky dominujícího zboží (goods-dominant logic)",
+   "kind": "terminology"
+  },
+  {
+   "text": "logice dominujícího servisu",
+   "kind": "terminology"
+  },
+  {
+   "text": "servis, definovaný jako",
+   "kind": "terminology"
+  },
+  {
+   "text": "hodnota je ko-kreována",
+   "kind": "terminology"
+  },
+  {
+   "text": "ko-kreace hodnoty je koordinována",
+   "kind": "terminology"
+  },
+  {
+   "text": "Aktéři (actors) jsou všichni subjekty",
+   "kind": "grammar"
+  },
+  {
+   "text": "neverbální podstatou výměny",
+   "kind": "wording"
+  },
+  {
+   "text": "analytický fokus",
+   "kind": "wording"
+  }
  ]
 }
