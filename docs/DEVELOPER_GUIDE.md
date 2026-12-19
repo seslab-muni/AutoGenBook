@@ -44,6 +44,8 @@ pytest tests/api                          # api/'s own suite; defaults to an in-
     alembic -c api/alembic.ini revision --autogenerate -m "describe the change"
   ```
 
+  A migration that queues `source_jobs` sets their `available_at` ahead of the rollout (0034 and 0036 use 20 minutes): `api` applies it on start, while the previous workers are still running and would otherwise claim the jobs with the old code.
+
 - `docs/openapi.yaml` is a generated artifact, not hand-edited. Regenerate it after any router/schema change and commit the result, then regenerate the frontend's typed client from it:
 
   ```bash

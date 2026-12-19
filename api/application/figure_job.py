@@ -28,6 +28,7 @@ import io
 import json
 import logging
 import os
+import re
 import signal
 import tempfile
 from collections.abc import Mapping
@@ -57,6 +58,11 @@ KIND = "figures"
 THUMB_SIDE = 320
 _UNSUPPORTED_EXIT = 2  # `engine.figures` exit code for a file it cannot mine
 _STDERR_LOG_CHARS = 2000
+# A traceback's last line: the job's error names the exception's class (the text itself can
+# carry URLs, query strings or file contents; it is in the log).
+_EXCEPTION_LINE = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception))\b")
+# numpy's OpenBLAS could not allocate its thread buffers under the address-space limit.
+_NATIVE_OUT_OF_MEMORY = "Memory allocation still failed"
 _STDOUT_KEEP_BYTES = 64 * 1024  # the summary is the last line
 
 
@@ -203,9 +209,14 @@ class FiguresJob:
             )
             if process.returncode == _UNSUPPORTED_EXIT:
                 raise PermanentSourceJobError("figures cannot be mined from this file")
-            if "MemoryError" in error_text or process.returncode == -signal.SIGKILL:
+            if (
+                "MemoryError" in error_text
+                or _NATIVE_OUT_OF_MEMORY in error_text
+                or process.returncode == -signal.SIGKILL
+            ):
                 raise PermanentSourceJobError("the file needs more memory than figure mining may use")
-            raise SourceJobError("figure mining failed")
+            reason = _exception_name(error_text)
+            raise SourceJobError(f"figure mining failed ({reason})" if reason else "figure mining failed")
         return _summary(stdout, ctx)
 
     async def _upload(
@@ -248,6 +259,14 @@ def thumbnail_jpeg(path: Path, side: int = THUMB_SIDE) -> bytes:
     buffer = io.BytesIO()
     picture.save(buffer, format="JPEG", quality=80, optimize=True)
     return buffer.getvalue()
+
+
+def _exception_name(text: str) -> str:
+    """The class of the exception the miner died of, when its stderr ends
+    with a traceback; "" otherwise."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    match = _EXCEPTION_LINE.match(lines[-1]) if lines else None
+    return match.group(1) if match else ""
 
 
 def _tail(path: Path, size: int) -> str:

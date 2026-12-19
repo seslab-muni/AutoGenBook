@@ -883,6 +883,10 @@ def test_migration_0034_resolves_suggested_records_again(monkeypatch: pytest.Mon
             queued = set(conn.execute(sa.text(
                 "SELECT source_id FROM source_jobs WHERE kind = 'bibliography' AND status = 'queued'"
             )).scalars())
+            # Not before the previous workers, which resolve by the old rules, are gone (a rollout).
+            ahead = conn.execute(sa.text(
+                "SELECT min(available_at) - now() FROM source_jobs WHERE kind = 'bibliography' AND status = 'queued'"
+            )).scalar_one()
             states = {
                 row.id: (row.bib_status, row.bib_source, row.bib_record)
                 for row in conn.execute(sa.text("SELECT id, bib_status, bib_source, bib_record FROM project_sources"))
@@ -891,6 +895,7 @@ def test_migration_0034_resolves_suggested_records_again(monkeypatch: pytest.Mon
                 sa.text("SELECT bib_resolved_at FROM project_sources WHERE id = :id"), {"id": ids["nameless-llm"]}
             ).scalar()
         assert queued == {ids["search"], ids["named-llm"]}
+        assert ahead.total_seconds() > 19 * 60
         assert states[ids["nameless-llm"]] == ("missing", None, None) and cleared_at is None
         assert states[ids["named-llm"]] == ("suggested", "llm", named)
         assert states[ids["manual"]][0] == "manual" and states[ids["verified"]][0] == "verified"

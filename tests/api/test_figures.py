@@ -304,6 +304,19 @@ def _stub_engine(tmp_path: Path, body: str) -> str:
         ("exit 2", {}, "figures cannot be mined from this file", False),
         ("echo MemoryError >&2; exit 1", {}, "the file needs more memory than figure mining may use", False),
         ("exit 1", {}, "figure mining failed", True),
+        (  # a traceback names its exception, never its text (URLs, paths, file contents)
+            "echo 'Traceback (most recent call last):' >&2; echo 'httpx.ConnectError: https://x.invalid/?key=s3cret' >&2; exit 1",
+            {},
+            "figure mining failed (httpx.ConnectError)",
+            True,
+        ),
+        (  # numpy's OpenBLAS could not allocate its thread pool under the limit (issue #256)
+            "echo 'OpenBLAS error: Memory allocation still failed after 10 retries, giving up.' >&2; exit 1",
+            {},
+            "the file needs more memory than figure mining may use",
+            False,
+        ),
+        ("echo 'something native went wrong' >&2; exit 1", {}, "figure mining failed", True),
         ("sleep 30", {"figures_mine_timeout_s": 0.5}, "figure mining took longer than 0.5 s", False),
         ("kill -SEGV $$", {}, "figure mining failed", True),
     ],
@@ -685,10 +698,13 @@ def test_migration_0036_queues_figures_for_sources_that_never_had_them(monkeypat
         command.upgrade(config, "0036_backfill_figures_jobs")
         assert queued() == {ids["old.pdf"], ids["deck.pptx"], ids["pic.png"], ids["notes.md"]}
         with engine.connect() as conn:
+            now = conn.execute(sa.text("SELECT now()")).scalar_one()
             due = sorted(conn.execute(sa.text(
                 "SELECT available_at FROM source_jobs WHERE payload @> '{\"backfill\": \"0036\"}'"
             )).scalars())
-        assert len(due) == 3 and (due[-1] - due[0]).total_seconds() >= 120  # spread one minute apart
+        # Not before the previous workers are gone (a rollout), then one minute apart.
+        assert len(due) == 3 and (due[0] - now).total_seconds() > 19 * 60
+        assert (due[-1] - due[0]).total_seconds() >= 120
         command.downgrade(config, "0035_source_locator_count")
         assert queued() == {ids["notes.md"]}
         with engine.begin() as conn:

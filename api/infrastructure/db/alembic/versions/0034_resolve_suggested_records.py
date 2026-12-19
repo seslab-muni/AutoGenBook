@@ -12,7 +12,9 @@ cleared to `missing` here (a job never replaces a record with none), and every
 live `suggested` source gets a queued `bibliography` job (unless one is
 active), so the worker applies the new rules to the backlog: crossref/openalex
 suggestions that agree on title, first author and year become `verified`.
-`manual` and `verified` records are never touched.
+`manual` and `verified` records are never touched. The jobs become due
+`_START_DELAY` after the upgrade: `api` applies it on start, while the previous
+workers, which would run them with the old rules, are still being replaced.
 
 Downgrade is a no-op: the queued jobs are ordinary re-resolutions that the
 previous code runs just as well, and a cleared nameless guess is what the
@@ -21,6 +23,7 @@ previous resolver would suggest again on its next lookup.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Sequence, Union
 
 from alembic import op
@@ -36,6 +39,8 @@ depends_on: Union[str, Sequence[str], None] = None
 KIND = "bibliography"
 # `SOURCE_JOB_MAX_ATTEMPTS`' default; the API stores the cap on each job it queues.
 _MAX_ATTEMPTS = 3
+# Longer than a worker rollout (prod: five replicas one at a time, bounded at 15 minutes).
+_START_DELAY = timedelta(minutes=20)
 
 _sources = sa.table(
     "project_sources",
@@ -56,6 +61,7 @@ _jobs = sa.table(
     sa.column("kind", sa.Text()),
     sa.column("status", sa.Text()),
     sa.column("max_attempts", sa.Integer()),
+    sa.column("available_at", sa.DateTime(timezone=True)),
 )
 
 
@@ -93,7 +99,8 @@ def upgrade() -> None:
         )
     ).all()
     if rows:
-        # `available_at`/`created_at`/`updated_at` take their server defaults (now).
+        due = bind.execute(sa.select(sa.func.now())).scalar_one() + _START_DELAY
+        # `created_at`/`updated_at` take their server defaults (now).
         op.bulk_insert(
             _jobs,
             [
@@ -104,6 +111,7 @@ def upgrade() -> None:
                     "kind": KIND,
                     "status": "queued",
                     "max_attempts": _MAX_ATTEMPTS,
+                    "available_at": due,
                 }
                 for source_id, project_id in rows
             ],

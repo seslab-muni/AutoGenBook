@@ -19,9 +19,10 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
-from engine.figures.mine import MineOptions, SourceFigures, mine_source, supported
+if TYPE_CHECKING:
+    from engine.figures.mine import SourceFigures
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -36,6 +37,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--describe", action="store_true", help="describe the figures with the vision model, if one is configured")
     parser.add_argument("--max-memory-mb", type=int, default=0, help="soft address-space limit of this process in MB (0: none; the hard limit is kept)")
     args = parser.parse_args(argv)
+    # Imported here, after `start_engine_process` capped the native thread pools.
+    from engine.figures.mine import MineOptions, mine_source, supported
+
     if args.max_memory_mb > 0:
         _limit_memory(args.max_memory_mb)
     path: Path = args.file.expanduser().resolve()
@@ -88,7 +92,7 @@ async def _describe(result: SourceFigures, cache: Path | None) -> tuple[int, str
 
 
 if __name__ == "__main__":
-    from engine.process import hide_environment
+    from engine.process import start_engine_process
 
-    hide_environment()
+    start_engine_process()
     raise SystemExit(main())
