@@ -1207,7 +1207,9 @@ class BookRun:
             placed_elsewhere = self.selector.placed_elsewhere(key)
         else:  # figures were not collected in this run (e.g. a resume with only extra passes)
             placed_elsewhere = {f for other, ids in self._placed_by_leaf().items() if other != key for f in ids}
-        result = check_figures(body, allowed, placed_elsewhere=placed_elsewhere)
+        # Two sections may both have been offered a figure (see `FigureSelector`): the first
+        # saved text places it, a later one keeps only its references to it.
+        result = check_figures(body, allowed - placed_elsewhere, placed_elsewhere=placed_elsewhere)
         if result.removed:
             self.sink.emit("generate", f"Section {key}: dropped figure marker(s) not offered to it: {', '.join(result.removed[:5])}", level="debug", node_key=key)
         return result.body
@@ -1242,6 +1244,9 @@ class BookRun:
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
         self.work.save(key, "draft", self._fp(key), text.to_work())
+        if self.selector is not None:
+            # Later stages only keep what the draft placed: the rest is free for other sections now.
+            self.selector.release(key, keep=set(placed_ids(body)))
 
     # Every stage after the draft only reworks existing text: it runs through
     # `task_late_stage`/`_run_pass` (`engine/pipeline/passes.py`), so a failed
@@ -1349,8 +1354,7 @@ class BookRun:
         self.graph.save(self.paths.graph)
         figures = placed_ids(body)
         if self.selector is not None:
-            self.selector.mark_placed(figures, key)
-            self.selector.release(key)
+            self.selector.release(key, keep=set(figures))
         meta: dict[str, Any] = {
             "summary": text.summary, "key_terms": text.key_terms[:20], "citations": cited_keys(body, self.index)[:20], "figures": figures,
         }

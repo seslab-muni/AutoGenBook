@@ -7,10 +7,13 @@ when the KB has a dense index, when its text is close to the section's query
 in embedding space. Figures with neither caption, description nor context are
 never offered: the writer must know what it places.
 
-Sections are written concurrently, so offers go through one reservation
-book: a figure offered to one section is not offered to another until that
-section is finished and did not use it; a placed figure is never offered
-again. The asyncio event loop is single-threaded, so no lock is needed.
+Sections are drafted concurrently, so offers go through one reservation
+book: a figure offered to one section is offered to another only when it
+matches that one better (two drafts may then both place it; the book prints
+it once, at the first placement, and the other's references still point to
+it); once a draft is saved, what it did not place is free again and what it
+placed is never offered again. The asyncio event loop is single-threaded, so
+no lock is needed.
 """
 
 from __future__ import annotations
@@ -25,6 +28,11 @@ from engine.retrieval.dense import DenseIndex, EmbeddingBackend, VectorCache, em
 from engine.retrieval.types import Chunk, RetrievalItem
 
 MIN_SCORE = 0.3
+# A figure's text counts towards a section by its cosine similarity to the
+# section's query above this floor. Measured on a Czech book written from
+# English sources (qwen3-embedding-4b): the right figure scored 0.57 and 0.72,
+# the best wrong one 0.45 - so similarity alone offers a figure from 0.55.
+DENSE_FLOOR = 0.25
 
 
 @dataclass
@@ -45,7 +53,7 @@ class FigureSelector:
     chunks: Sequence[Chunk] = ()
     dense: DenseIndex | None = None
     placed: dict[str, str] = field(default_factory=dict)  # figure id -> node key
-    reserved: dict[str, str] = field(default_factory=dict)  # figure id -> node key it is offered to
+    reserved: dict[str, tuple[str, float]] = field(default_factory=dict)  # figure id -> (node key offered to, score)
     _order: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -64,14 +72,20 @@ class FigureSelector:
             self.reserved.pop(figure_id, None)
 
     def release(self, node_key: str, *, keep: set[str] | frozenset[str] = frozenset()) -> None:
-        """Give back what `node_key` was offered; ids in `keep` become placed
-        by it instead (its saved text uses them)."""
-        for figure_id in [f for f, k in self.reserved.items() if k == node_key]:
+        """`node_key`'s saved text places `keep`: those become placed by it,
+        and everything else it was offered or placed before is free again."""
+        for figure_id in [f for f, (k, _s) in self.reserved.items() if k == node_key]:
             del self.reserved[figure_id]
+        for figure_id in [f for f, k in self.placed.items() if k == node_key and f not in keep]:
+            del self.placed[figure_id]
         self.mark_placed(sorted(keep), node_key)
 
-    def _available(self, figure_id: str, node_key: str) -> bool:
-        return figure_id not in self.placed and self.reserved.get(figure_id, node_key) == node_key
+    def _available(self, figure_id: str, node_key: str, score: float = float("inf")) -> bool:
+        """Not placed, and not offered to another section that matched it at least as well."""
+        if figure_id in self.placed:
+            return False
+        holder = self.reserved.get(figure_id)
+        return holder is None or holder[0] == node_key or score > holder[1]
 
     def placed_elsewhere(self, node_key: str) -> set[str]:
         return {f for f, k in self.placed.items() if k != node_key}
@@ -124,15 +138,15 @@ class FigureSelector:
             try:
                 for position, similarity in await self.dense.search(queries[0], top=20, mask=mask):
                     figure_id = self._order[position]
-                    scores[figure_id] = scores.get(figure_id, 0.0) + max(0.0, similarity - 0.3)
+                    scores[figure_id] = scores.get(figure_id, 0.0) + max(0.0, similarity - DENSE_FLOOR)
             except Exception:  # noqa: BLE001 - dense scoring is a refinement; co-location still answers
                 self.dense = None
         # Sections are offered figures concurrently: availability is checked
         # again after the awaits above, right before reserving.
-        ranked = sorted((s, i) for i, s in scores.items() if i in free and s >= MIN_SCORE and self._available(i, node_key))
+        ranked = sorted((s, i) for i, s in scores.items() if i in free and s >= MIN_SCORE and self._available(i, node_key, s))
         chosen = [Offer(self.run.figures[i], round(s, 3)) for s, i in reversed(ranked)][:limit]
         for offer in chosen:
-            self.reserved[offer.figure.id] = node_key
+            self.reserved[offer.figure.id] = (node_key, offer.score)
         return chosen
 
 
