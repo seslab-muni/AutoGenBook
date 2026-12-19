@@ -31,15 +31,13 @@ from engine.events import CompositeSink, JsonlSink, StreamSink
 
 
 def _citation_style(value: str) -> str:
-    """A shipped CSL style id or alias; `footnote` (paper) and `bibtex` (the
-    old paper default, now `ieee`) are kept for existing callers."""
+    """A shipped CSL style id or alias (`footnote` and `bibtex`, the old paper
+    values, are aliases of a notes style and of `ieee`); "" = the default."""
     from engine.assemble.styles import UnknownStyle, canonical_style_id, get_style
 
     value = value.strip().lower()
-    if value in ("", "footnote"):
+    if not value:
         return value
-    if value == "bibtex":
-        return "ieee"
     try:
         return get_style(canonical_style_id(value)).id
     except UnknownStyle as exc:
@@ -94,7 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--citation-style", type=_citation_style, default="",
         help="CSL style id from engine/styles (apa, ieee, iso690-numeric-cs, harvard-cite-them-right, ...); "
-             "paper also takes `footnote`; default: the language's ISO 690 numeric style (book), ieee (paper)",
+             "default: the language's ISO 690 numeric style (book), ieee (paper)",
     )
     # Presentation.
     p.add_argument("--presentation-input", default="presentation_input.txt")

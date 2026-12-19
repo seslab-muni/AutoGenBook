@@ -21,6 +21,8 @@ ALIASES = {
     "mla": "modern-language-association",
     "vancouver": "nlm-citation-sequence",
     "chicago": "chicago-author-date",
+    "footnote": "chicago-notes-bibliography",
+    "bibtex": "ieee",  # the old paper default (natbib numbers)
 }
 _DEFAULT_BY_LANGUAGE = {"cs": "iso690-numeric-cs", "sk": "iso690-numeric-cs"}
 DEFAULT_STYLE = "iso690-numeric-en"

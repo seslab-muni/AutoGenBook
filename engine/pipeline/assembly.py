@@ -11,10 +11,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable, Mapping
 
 from engine.assemble.audit import AuditReport, Finding, audit_sections
-from engine.assemble.bibtex import write_bib
 from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, resolve_numeric
 from engine.assemble.figures import FIGURES_DIR, FigureRenderer
 from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex
@@ -42,15 +41,13 @@ class AssemblyStyle:
     md_bibliography: Bibliography | None = bibliography_lines
     tex_resolve: Resolver | None = None  # None: same body as the Markdown
     tex_bibliography: Bibliography | None = bibliography_lines
-    bib_writer: Callable[[Path, Numbering], object] = write_bib
-    bibtex: bool = False  # run bibtex between LuaLaTeX passes
     front_matter: list[str] = field(default_factory=list)
     tex_front_matter: list[str] | None = None  # None: same as front_matter
     latex_vars: dict[str, str] = field(default_factory=dict)
     abstract: str | None = None
     toc: bool = True
     check_numeric_claims: bool = False
-    pandoc_args: list[str] = field(default_factory=list)  # e.g. --natbib for pandoc-syntax citations
+    pandoc_args: list[str] = field(default_factory=list)
     # A CSL citation style: citations and the reference list are rendered by
     # citeproc (`engine/assemble/citeproc.py`) instead of md_resolve/md_bibliography,
     # which stay the fallback when pandoc is not installed.
@@ -120,7 +117,10 @@ async def assemble_outputs(
     author: str,
     extra_refs: list[Reference] | None = None,
     style: AssemblyStyle | None = None,
+    records: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> AssemblyOutcome:
+    """`records`: CSL items by KB source id for sources without a staged
+    record (`kb_sources.json` wins where both exist)."""
     cfg = ctx.config
     sink = ctx.sink
     style = style or AssemblyStyle()
@@ -240,7 +240,7 @@ async def assemble_outputs(
     t0 = time.perf_counter()
     pdf_path = cfg.out_dir / f"{stem}.pdf"
     try:
-        result = await asyncio.to_thread(compile_pdf, tex_path, pdf_path, log_dir=ctx.paths.logs, bibtex=style.bibtex)
+        result = await asyncio.to_thread(compile_pdf, tex_path, pdf_path, log_dir=ctx.paths.logs)
     except LatexError as exc:
         outcome.pdf_failed = str(exc)
         sink.emit("pdf", f"PDF export failed: {exc}", level="warning")

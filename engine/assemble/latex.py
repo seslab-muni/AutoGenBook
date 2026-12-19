@@ -142,7 +142,6 @@ def compile_pdf(
     *,
     log_dir: Path | None = None,
     runs: int = 2,
-    bibtex: bool = False,
     timeout_s: int = 900,
     engine: str = "lualatex",
 ) -> CompileResult:
@@ -173,9 +172,6 @@ def compile_pdf(
             log_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else proc.stdout
 
         latex_pass()
-        if bibtex and shutil.which("bibtex"):
-            subprocess.run(["bibtex", src.stem], cwd=work, env=env, capture_output=True, text=True, timeout=300, check=False)
-            latex_pass()
         for _ in range(max(0, runs - 1)):
             latex_pass()
         pdf = work / (src.stem + ".pdf")
