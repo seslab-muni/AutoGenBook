@@ -74,11 +74,13 @@ docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --wait
 pnpm e2e
 ```
 
-### Docker stack (web UI + FastAPI + Postgres + MinIO + worker)
+### Docker stack (web UI + FastAPI + Postgres + SILO object store + worker)
 
 ```bash
 cp .env.example .env   # set OPENROUTER_API_KEY if generation is enabled, and AUTH_JWT_SECRET (openssl rand -hex 32) - the API refuses to boot without it
-docker compose up --build
+docker compose up --build   # runs the legacy CLI (main.py); what prod runs is the engine:
+docker compose -f docker-compose.yml -f docker-compose.engine.yml up --build
+# (add docker-compose.engine-fake.yml for the deterministic fake LLM, no key needed)
 # Seed the first account (no self-service signup):
 docker compose run --rm api python -m api.scripts.users create --email you@example.com --name "Your Name"
 ```
@@ -100,7 +102,7 @@ stage actually runs per `kubectl`, tags images by git SHA, rolls every touched D
 a failed rollout, and promotes a release only when dev is healthy and the release is on the
 checked-out branch.
 
-Nginx (`web`, port 8080 by default) is the only container exposed to the host; it proxies `/api/...` to `api` (FastAPI, `api/main.py`), which talks to `db` (Postgres) and `minio` (S3-compatible object store) on an internal-only network. `minio-init` is a one-shot job that creates the upload bucket before `api`/`worker` start. `worker` (`python -m api.worker`) runs the CLI as a subprocess against a `runs_data` volume shared with `api` (the API reads run directories for events/resume; the worker writes them). Every `/api/v1` route requires a login session (`POST /api/v1/auth/login`, an httpOnly cookie) except that route itself and the health/ready probes (issue #96) - accounts are managed with `api/scripts/users.py`, never self-service signup. The API implements the full project/generation surface — files, projects, sources, outline, runs (including SSE run-event streaming) — alongside system health checks (`/api/v1/health`, `/api/v1/ready`, plus legacy `/api/health`/`/api/ready` aliases kept only for the Compose healthcheck); `app/` has real screens wired to these endpoints (a login screen, a projects hub, and per-project source/outline/editor/runs views). See `docs/WEB_API_REFERENCE.md` / `docs/openapi.yaml` for the full endpoint contract and `docs/OPERATIONS.md` for the full service/volume breakdown (including the worker/CLI environment variables) rather than re-deriving it here.
+Nginx (`web`, port 8080 by default) is the only container exposed to the host; it proxies `/api/...` to `api` (FastAPI, `api/main.py`), which talks to `db` (Postgres) and `minio` (the S3-compatible object store: SILO, the maintained MinIO fork, `pgsty/silo`, issue #188 - the service keeps its old name) on an internal-only network. `minio-init` is a one-shot job that creates the upload bucket before `api`/`worker` start. `worker` (`python -m api.worker`) runs the CLI (`CLI_ENTRYPOINT`: `run_engine.py`, the rewritten engine, in prod and with `docker-compose.engine.yml`) as a subprocess against a `runs_data` volume shared with `api` (the API reads run directories for events/resume; the worker writes them), and runs upload-time source jobs (bibliographic records, figure mining with LibreOffice) in temporary directories. Every `/api/v1` route requires a login session (`POST /api/v1/auth/login`, an httpOnly cookie) except that route itself and the health/ready probes (issue #96) - accounts are managed with `api/scripts/users.py`, never self-service signup. The API implements the full project/generation surface — files, projects, sources, outline, runs (including SSE run-event streaming) — alongside system health checks (`/api/v1/health`, `/api/v1/ready`, plus legacy `/api/health`/`/api/ready` aliases kept only for the Compose healthcheck); `app/` has real screens wired to these endpoints (a login screen, a projects hub, and per-project source/outline/editor/runs views). See `docs/WEB_API_REFERENCE.md` / `docs/openapi.yaml` for the full endpoint contract and `docs/OPERATIONS.md` for the full service/volume breakdown (including the worker/CLI environment variables) rather than re-deriving it here.
 
 ## Architecture
 
