@@ -175,6 +175,31 @@ and the `N equations` count (dropped), the reviewer score badge (now in the marg
 review summary strip, when a run produced one) and the `Locked` badge (now the pressed state of the
 header's lock button). The save status moved to the header.
 
+**Citations in the project's style (issue #176).** The browser runs no citeproc: the sheet reads
+`GET /projects/{id}/citations` (style: the project's `citationStyle`, else the API's language
+default; `api/queries/citations.ts`, under the project's detail key, `ETag`-revalidated) through
+`hooks/use-citation-rendering.ts` and hands it to every chip through `CitationRenderingContext`
+(`lib/citation-rendering.ts`). Chips are per *cluster*, as the engine renders them: markers in one
+bracket (`[a; b]`) or separated only by spaces on one line (`[a] [b]`) are one cluster
+(`citation-keys.ts:mergeAdjacent`, the engine's `merge_adjacent`), keyed by its signature (the keys
+`|`-joined) - one chip in the read-only view (`remarkCitations`) and one atom in the editable Write
+view (`wysiwyg/parse.ts`). A chip reads as the cluster's rendered text (`[1, 2]`,
+`(Vargo & Akaka, 2009, p. 3)`); a cluster the rendering lacks (just typed) reads as its sources'
+names and pages until the rendering is asked for again, 1.2 s after the section's saved version
+changes or its text holds clusters the rendering lacks. Resting the pointer on a chip for 200 ms,
+focusing it (the read-only view's chips are buttons; unresolved ones are `aria-disabled` but still
+focusable) or moving the Write view's selection onto a citation atom (the atom fires
+`citation-select`, `wysiwyg/citation-events.ts`) opens `CitationPopover`: a fixed-position
+`role="tooltip"` the chip is `aria-describedby`, with each cited work's entry in the style and the
+locator and passage (`ragCitations` snippet) of each key; it never takes focus and closes on
+Escape, scroll, or when the pointer/focus/selection leaves. The drawer's Citations view
+(`bibliography-panel.tsx`) lists the bibliography of this section (the works its clusters cite) or
+of the whole book, in the style's order, with the style picker (`GET /citation-styles`; a change
+`PATCH`es the project and every chip re-renders at once) and a download icon whose tooltip says
+PDFs and exports take the style from the next run. An entry whose source has a `missing` or
+`suggested` record carries that record-state icon, which opens the source's record editor
+(`useUiStore.openSourceRecord`).
+
 **Margin workspace: anchors, comments and highlights (issue #182, phase 2).**
 Human comments live in the margin, a `bg-muted` column (376px by default; on wide screens a
 handle on its left edge resizes it between 300 and 640px, remembered in `useUiStore.marginWidth`;
