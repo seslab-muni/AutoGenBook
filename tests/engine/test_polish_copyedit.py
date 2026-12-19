@@ -89,6 +89,16 @@ def test_guards_against_meaning_and_markup_changes(find: str, replace: str, reas
     assert plan.accepted == [] and [r.reason for r in plan.rejected] == [reason]
 
 
+@pytest.mark.parametrize(
+    ("find", "replace"),
+    [("I dont know", "I don't know"), ("we cant go", "we can’t go"), ("V roce 2020 se", "V roce 2020, se"), ("trvá 10ms", "trvá 10 ms")],
+)
+def test_spelling_and_punctuation_fixes_around_guards_pass(find: str, replace: str) -> None:
+    text = f"{find} a dál."
+    plan = plan_edits(text, mask(text, style=TokenStyle.BRACKET), [_edit(1, find, replace)])
+    assert plan.rejected == [] and len(plan.accepted) == 1
+
+
 def test_a_list_marker_is_markup() -> None:
     text = "Úvod.\n- první položka\n- druhá"
     plan = plan_edits(text, mask(text, style=TokenStyle.BRACKET), [_edit(1, "\n- první", "\nprvní")])

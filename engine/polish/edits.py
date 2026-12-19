@@ -42,7 +42,8 @@ MIN_CHANGED_ALLOWANCE = 200  # characters a short section may always change
 _WORD_RE = re.compile(r"\w+(?:['’]\w+)*")
 # A number with its sign, separators and decimal part, and the word right after
 # it (its unit): `-5`, `1,000`, `3.5 %`, `10 ms` must survive an edit unchanged.
-_NUMBER_RE = re.compile(r"[-−+±]?\d+(?:[.,\u00a0\u202f ]\d+)*\s?(?:%|‰|[^\W\d_]+)?")
+_NUMBER_RE = re.compile(r"[-−+±]?\d+(?:[.,\u00a0\u202f ]\d+)*")
+_AFTER_NUMBER_RE = re.compile(r"[\s,;:]*(%|‰|[^\W\d_]+)?")
 # Line-start list/definition markers first (they include the line break), then inline markup.
 _MARKUP_RE = re.compile(r"(?:^|\n)[ \t]*(?:[-+*:]|\d+[.)])(?=[ \t])|\*\*|~~|[*_`$#|>\[\]\n\\^~]")
 _TOKEN_PIECE_RE = re.compile(r"⟦\d+⟧")
@@ -66,6 +67,9 @@ _CS_NEGATIONS = frozenset({
     "nejdou", "nejedná",
 })
 _CS_NEGATIVE_PREFIX_EXCEPTIONS = ("nej", "nebo", "než", "neboť", "nejen", "neb")
+_BARE_CONTRACTIONS = frozenset(
+    "dont doesnt didnt cant cannot couldnt wont wouldnt isnt arent wasnt werent hasnt havent hadnt shouldnt mustnt neednt".split()
+)
 _NEGATIVE_PREFIXES = ("un", "in", "im", "il", "ir", "non", "dis", "ne")
 
 
@@ -104,8 +108,15 @@ def _words(text: str) -> list[str]:
 
 
 def _numbers(text: str) -> list[str]:
-    """Numbers with sign, separators and unit, then number words, in order."""
-    return [" ".join(m.group().split()) for m in _NUMBER_RE.finditer(text)] + [w for w in _words(text) if w in _NUMBER_WORDS]
+    """Numbers with sign and separators, each with the word after it (its
+    unit: `10 ms` vs `10 s`; a comma or space between them does not count, so
+    `2020 we` -> `2020, we` passes), then number words, in order."""
+    found = []
+    for m in _NUMBER_RE.finditer(text):
+        after = _AFTER_NUMBER_RE.match(text, m.end())
+        unit = after.group(1) if after and after.group(1) else ""
+        found.append(f"{' '.join(m.group().split())}|{unit.casefold()}")
+    return found + [w for w in _words(text) if w in _NUMBER_WORDS]
 
 
 def _negations(text: str) -> tuple[list[str], int]:
@@ -113,9 +124,12 @@ def _negations(text: str) -> tuple[list[str], int]:
     words with the negative prefix `ne-` (superlatives `nej-` and `nebo`,
     `než`, ... aside)."""
     words = _words(text)
+    # `isn't`, `is’nt`, `isnt` and `cannot` are one negation, whatever the spelling.
     listed = sorted(
-        w for w in words
-        if w in _EN_NEGATIONS or w in _CS_NEGATIONS or re.search(r"n['’]t$|['’]nt$", w) or w.startswith("žádn")
+        "n't" if (re.search(r"n['’]t$|['’]nt$", w) or w in _BARE_CONTRACTIONS) else w
+        for w in words
+        if w in _EN_NEGATIONS or w in _CS_NEGATIONS or w in _BARE_CONTRACTIONS
+        or re.search(r"n['’]t$|['’]nt$", w) or w.startswith("žádn")
     )
     prefixed = sum(
         1 for w in words
