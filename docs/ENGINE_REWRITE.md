@@ -359,7 +359,7 @@ Decided design, all behind a `Retriever` protocol:
   spaced hyphen becomes an en dash; ascending numeric ranges (`1939-1945`, at most four digits)
   get an en dash; `...` becomes `…`; doubled spaces collapse; in Czech `k/s/z/v` are
   vocalised before the matching consonants (`ke kořenům`, `ze standardní`, `ve fázi`; not after a
-  one-letter variable, `x, y a z`). Code, math (also raw `\\begin{…}` environments),
+  one-letter variable, `x, y a z`). Code, math (also raw `\begin{…}` environments),
   citations, figures (`![…](…)`, `[fig:<id>]`), links, URLs, HTML, headings, tables, indented code
   and blocks whose layout depends on spacing (setext headings, simple tables) are
   masked (`engine.polish.protect`) and come back byte for byte; the rules are idempotent.
