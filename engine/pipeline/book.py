@@ -1204,6 +1204,9 @@ class BookRun:
         scope = resolve_kb_sources(self.graph, key)
         accept = make_source_filter(self.cfg.kb_dir, scope) if (scope is not None and self.cfg.kb_dir is not None) else None
         limit = figures_for_pages(float(self.graph.nodes[key].get("n_pages", 1.0)))
+        # Every figure goes to the section it fits best among those this run drafts.
+        drafted = [t.node_key for t in self.scheduler.tasks.values() if t.kind == "draft" and t.node_key]
+        await self.selector.plan({k: self._queries(k)[0] for k in drafted})
         offers = await self.selector.offer(key, items, queries, accept=accept, limit=limit + 1)
         self.figure_offers[key] = describe_offers(offers)
         return [o.figure.id for o in offers]

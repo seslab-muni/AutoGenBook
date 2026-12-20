@@ -104,11 +104,12 @@ def test_the_preview_clusters_are_what_the_book_assembly_writes(tmp_path: Path, 
 
 
 @requires_pinned_pandoc
-def test_figure_credits_number_the_same_in_the_preview(tmp_path: Path) -> None:
+def test_figure_credits_number_the_same_in_the_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Figure credits are citations placed at assembly: the preview places them too, so a
     numbered style numbers the sources and lists the bibliography exactly like the book."""
     import figure_fixtures as fx
 
+    fx.every_figure_fits(monkeypatch)
     work = make_work_dir(tmp_path, with_kb=False)
     (work / "kb" / "src1").mkdir(parents=True)
     fx.make_pdf(work / "kb" / "src1" / "report.pdf")
