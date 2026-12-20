@@ -44,6 +44,7 @@ class ProjectService:
         llm_model: str | None = None,
         language: str | None = None,
         citation_style: str | None = None,
+        extended_reviews: bool = False,
         owner_name: str | None = None,
     ) -> Project:
         now = datetime.now(timezone.utc)
@@ -80,6 +81,7 @@ class ProjectService:
             last_run_id=None,
             language=language,
             citation_style=citation_style,
+            extended_reviews=extended_reviews,
             created_at=now,
             updated_at=now,
         )
@@ -123,8 +125,11 @@ class ProjectService:
         # field entirely - "unchanged" - rather than rejecting it outright, since the wire
         # format can't otherwise distinguish "leave it" from "clear it" for a field that has no
         # meaningful cleared state (issue #128 review, fix 9).
+        # The same for `extended_reviews` (a `NOT NULL` flag): `null` leaves it as it is.
         changes = {
-            key: value for key, value in changes.items() if not (key == "llm_model" and value is None)
+            key: value
+            for key, value in changes.items()
+            if not (key in {"llm_model", "extended_reviews"} and value is None)
         }
         project = await self.get(project_id)
         if "max_outline_levels" in changes:
@@ -199,6 +204,7 @@ class ProjectService:
             llm_model=source.llm_model,
             language=source.language,
             citation_style=source.citation_style,
+            extended_reviews=source.extended_reviews,
             last_run_id=None,
             created_at=now,
             updated_at=now,

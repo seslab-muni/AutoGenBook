@@ -65,6 +65,11 @@ class Project:
     # Issue #176: a CSL style id (`engine.assemble.styles`, canonical, never
     # an alias); None = the engine's default for the book's language.
     citation_style: str | None = None
+    # Issue #249: "Extended reviews" - a second revision round of a section
+    # whenever a major issue is still open after the first (the engine's
+    # `--extended-reviews`); off, only critical and major grounding/citation
+    # issues earn one.
+    extended_reviews: bool = False
 
 
 @dataclass
@@ -548,6 +553,8 @@ class RunOptions:
     # kind takes the project's current one, so a re-export after a style change
     # renders in the new style); None = the engine's default for the language.
     citation_style: str | None = None
+    # Issue #249: copied from the project at run creation (`--extended-reviews`).
+    extended_reviews: bool = False
     # Issue #185, `plan` runs only: propose one node's sections (its cli key
     # when the run was queued) instead of a whole outline; the author's draft
     # or syllabus to build on; the author's instruction for the proposal.

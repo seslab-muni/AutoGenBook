@@ -265,6 +265,8 @@ def build_command(
     argv.append("--no-bib-lookup")
     if options.citation_style:
         argv += ["--citation-style", options.citation_style]
+    if options.extended_reviews:
+        argv.append("--extended-reviews")
 
     if options.output_format == "markdown":
         argv += ["--no-tex", "--no-pdf"]

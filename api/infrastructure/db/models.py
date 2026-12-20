@@ -127,6 +127,10 @@ class ProjectRecord(Base):
     # Issue #176: a CSL style id (`engine.assemble.styles`); NULL = the
     # engine's default for the book's language.
     citation_style: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # Issue #249: "Extended reviews" (the engine's `--extended-reviews`).
+    extended_reviews: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

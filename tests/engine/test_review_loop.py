@@ -55,10 +55,57 @@ def test_verification_with_everything_fixed_ends_the_loop() -> None:
     assert [i.severity for i in minor_open.issues] == ["minor"] and minor_open.ok_to_keep and not minor_open.needs_revision
 
 
+def _rounds(run) -> dict[str, int]:
+    rounds = {}
+    for path in (run.out_dir / "section_reviews").glob("*_revised.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if "revision_rounds" in data:  # else: consistency findings of a leaf the loop kept as drafted
+            rounds[path.name.removesuffix("_revised.json")] = data["revision_rounds"]
+    return rounds
+
+
+def test_must_fix_is_a_critical_or_a_major_evidence_issue() -> None:
+    def review(*issues: tuple[str, str]) -> SectionReview:
+        return SectionReview(ok_to_keep=False, issues=[ReviewIssue(type=t, severity=s) for t, s in issues])
+
+    assert review(("coverage", "critical")).must_fix
+    assert review(("Grounding", "major")).must_fix and review(("citation", "major")).must_fix
+    assert not review(("coverage", "major"), ("redundancy", "major"), ("grounding", "minor")).must_fix
+    assert review(("coverage", "major")).needs_revision
+
+
+def test_round_two_only_for_what_must_not_stay_unless_extended(tmp_path: Path) -> None:
+    """The fake verifier leaves a major coverage issue open after round 1 for
+    some leaves: the default loop stops there, `--extended-reviews` (the
+    project setting) revises them once more."""
+    default = api_run(make_work_dir(tmp_path, name="default"), FakeLLM(), outline="generate")
+    assert default.exit_code == 0, default.text
+    assert set(_rounds(default).values()) == {1}
+    extended = api_run(make_work_dir(tmp_path, name="extended"), FakeLLM(), outline="generate", extra=["--extended-reviews"])
+    assert extended.exit_code == 0, extended.text
+    assert set(_rounds(extended).values()) == {1, 2} and _rounds(extended).keys() == _rounds(default).keys()
+    # The default run's review cards show the issue still open; the extended run fixed it.
+    left_open = [k for k, n in _rounds(extended).items() if n == 2]
+    data = json.loads((default.out_dir / "section_reviews" / f"{left_open[0]}_revised.json").read_text(encoding="utf-8"))
+    assert [(i["type"], i["severity"]) for i in data["issues"] if not i["type"].startswith("consistency")] == [("coverage", "major")]
+    assert "Still open after the revision" in data["issues"][0]["required_fix"] and data["ok_to_keep"] is False
+
+    # A major grounding issue left open gets round two by default.
+    def verifier(call):
+        out = responders.respond(call)
+        if "(revised)" in call.prompt and call.prompt.count("(revised)") == 1:
+            out["new_issues"] = [{"type": "grounding", "severity": "major", "description": "Unsupported figure.", "required_fix": "Cite it."}]
+        return out
+
+    grounded = api_run(make_work_dir(tmp_path, name="grounding"), FakeLLM(overrides={"SectionVerification": verifier}), outline="generate")
+    assert grounded.exit_code == 0, grounded.text
+    assert set(_rounds(grounded).values()) == {2}
+
+
 def test_the_loop_verifies_revisions_and_review_files_show_only_open_issues(tmp_path: Path) -> None:
     work = make_work_dir(tmp_path)
     fake = FakeLLM()
-    run = api_run(work, fake, outline="generate")
+    run = api_run(work, fake, outline="generate", extra=["--extended-reviews"])
     assert run.exit_code == 0, run.text
     reviews = fake.chat_calls("SectionReview")
     verifications = fake.chat_calls("SectionVerification")
@@ -72,16 +119,13 @@ def test_the_loop_verifies_revisions_and_review_files_show_only_open_issues(tmp_
         assert [issue["id"] for issue in previous] == list(range(1, len(previous) + 1))
         assert all("start" not in issue for issue in previous)
     # Some leaves needed a second round (the fake verifier left an issue open), none a third.
-    rounds = {}
-    for path in (run.out_dir / "section_reviews").glob("*_revised.json"):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if "revision_rounds" not in data:  # consistency findings of a leaf the loop kept as drafted
-            continue
-        rounds[path.name] = data["revision_rounds"]
+    rounds = _rounds(run)
+    assert set(rounds.values()) == {1, 2}
+    for key in rounds:
+        data = json.loads((run.out_dir / "section_reviews" / f"{key}_revised.json").read_text(encoding="utf-8"))
         # The fake verifier fixes everything in the end: the cards show nothing that was fixed.
         assert [i for i in data["issues"] if not i["type"].startswith("consistency")] == []
         assert data["ok_to_keep"] is True
-    assert set(rounds.values()) == {1, 2}
 
 
 def test_the_verifier_is_shown_what_the_revision_removed(tmp_path: Path) -> None:
@@ -133,15 +177,6 @@ def test_removed_lines_of_a_list_are_told_one_by_one() -> None:
     assert removed_sentences(before, after) == "- - the Analytical Engine in 1837"
 
 
-def _rounds(run) -> dict[str, int]:
-    rounds = {}
-    for path in (run.out_dir / "section_reviews").glob("*_revised.json"):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if "revision_rounds" in data:  # else: consistency findings of a leaf the loop kept as drafted
-            rounds[path.name.removesuffix("_revised.json")] = data["revision_rounds"]
-    return rounds
-
-
 def test_a_serious_problem_the_revision_introduced_earns_another_round(tmp_path: Path) -> None:
     def verifier(call):
         out = responders.respond(call)
@@ -151,7 +186,8 @@ def test_a_serious_problem_the_revision_introduced_earns_another_round(tmp_path:
         return out
 
     fake = FakeLLM(overrides={"SectionVerification": verifier})
-    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    # A major redundancy issue: another round only with Extended reviews (a grounding one gets it anyway).
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate", extra=["--extended-reviews"])
     assert run.exit_code == 0, run.text
     rounds = _rounds(run)
     assert rounds and set(rounds.values()) == {2}

@@ -377,6 +377,9 @@ class RunConfig:
     language: str | None = None
     author: str | None = None
     max_consistency_patches: int = 3
+    # Review loop (issue #249): a second revision round for any open major
+    # issue, not only for a critical or major grounding/citation one.
+    extended_reviews: bool = False
     citation_style: str = ""  # CSL style id, "footnote" (paper), "" = default for the document type
     paper_venue: str = "arXiv"
     llm: LLMSettings = field(default_factory=LLMSettings)
@@ -541,6 +544,7 @@ class RunConfig:
             language=language,
             author=author,
             max_consistency_patches=max(0, _env_int(env, "AUTOGENBOOK_CONSISTENCY_MAX_PATCHES", 3)),
+            extended_reviews=bool(getattr(args, "extended_reviews", False)) or _env_bool(env, "AUTOGENBOOK_EXTENDED_REVIEWS", False),
             citation_style=args.citation_style,
             paper_venue=args.paper_venue,
             llm=llm,

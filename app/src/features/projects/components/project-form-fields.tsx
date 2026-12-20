@@ -1,7 +1,10 @@
 import { useCallback } from 'react';
+import { Info } from 'lucide-react';
 
 import type { AudienceLevel, LanguageCode, OutputFormat } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Input } from '@/components/ui/input';
 import { ModelSelect } from '@/components/model-select';
 import {
@@ -12,7 +15,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { AUDIENCE_LABELS, OUTPUT_FORMAT_LABELS } from '@/features/projects/lib/labels';
+import {
+  AUDIENCE_LABELS,
+  EXTENDED_REVIEWS_HINT,
+  OUTPUT_FORMAT_LABELS,
+} from '@/features/projects/lib/labels';
 import { LANGUAGE_CODES, languageName } from '@/features/projects/lib/languages';
 import type { ProjectFormValues } from '@/features/projects/lib/project-form';
 
@@ -253,6 +260,36 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
           />
           Pass preceding section context to the writer agent
         </label>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Switch
+          id={`${idPrefix}-extended-reviews`}
+          checked={values.extendedReviews}
+          onCheckedChange={(checked) => onChange({ extendedReviews: checked })}
+          aria-describedby={`${idPrefix}-extended-reviews-hint`}
+        />
+        <span id={`${idPrefix}-extended-reviews-hint`} className="sr-only">
+          {EXTENDED_REVIEWS_HINT}
+        </span>
+        <label
+          htmlFor={`${idPrefix}-extended-reviews`}
+          className="text-xs font-semibold text-foreground"
+        >
+          Extended reviews
+        </label>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="About extended reviews"
+              className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <Info className="size-3.5" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-64">{EXTENDED_REVIEWS_HINT}</TooltipContent>
+        </Tooltip>
       </div>
     </div>
   );

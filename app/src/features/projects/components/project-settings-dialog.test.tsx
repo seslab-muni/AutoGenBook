@@ -1,7 +1,8 @@
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { EXTENDED_REVIEWS_HINT } from '@/features/projects/lib/labels';
 import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
@@ -30,6 +31,27 @@ describe('ProjectSettingsDialog', () => {
     expect(
       await screen.findByRole('heading', { name: /^Consensus, Revised$/i, level: 1 }),
     ).toBeInTheDocument();
+  }, 10000);
+
+  it('turns on extended reviews, with what it costs in its tooltip', async () => {
+    const user = userEvent.setup();
+    renderRouterApp('/p/book-consensus-quantum-2026');
+
+    await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
+    await user.click(screen.getByRole('button', { name: /settings/i }));
+    const toggle = await screen.findByRole('switch', { name: /^extended reviews$/i });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(EXTENDED_REVIEWS_HINT);
+
+    await user.hover(screen.getByRole('button', { name: /about extended reviews/i }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(EXTENDED_REVIEWS_HINT);
+
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: /settings/i }));
+    expect(await screen.findByRole('switch', { name: /^extended reviews$/i })).toBeChecked();
   }, 10000);
 
   it('deletes the project and returns to the hub', async () => {
