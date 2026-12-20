@@ -298,13 +298,26 @@ describe('OutlinePane add sub-section at the depth limit (issue #258)', () => {
       expect(button).toHaveAttribute('title', depthLimitMessage(2));
     }
 
-    // The context menu offers the same, disabled with the same reason.
+    // The context menu offers the same, disabled with the same reason, and choosing it does nothing.
     fireEvent.contextMenu(section.querySelector('[data-row-line]') as HTMLElement);
     for (const name of [/^Add sub-section/, /^Propose sections/]) {
       const item = await screen.findByRole('menuitem', { name });
       expect(item).toHaveAttribute('data-disabled', '');
       expect(item).toHaveAttribute('title', depthLimitMessage(2));
     }
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Add sub-section/ }));
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+  });
+
+  it('an active run is the reason shown even at the depth limit', async () => {
+    seedActiveRun(PROJECT_ID);
+    renderPane({ maxOutlineLevels: 1 });
+    await screen.findByText(STRUCTURE_LOCKED_MESSAGE);
+    const chapter = await findRow(MIDDLE_CHAPTER_TITLE);
+    expect(within(chapter).getByRole('button', { name: 'Add sub-section' })).toHaveAttribute(
+      'title',
+      STRUCTURE_LOCKED_MESSAGE,
+    );
   });
 
   it('a one-level outline shows every chapter\'s "+" disabled, not missing', async () => {

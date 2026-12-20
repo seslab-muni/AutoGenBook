@@ -205,13 +205,13 @@ describe('outline tree editor (issue #185)', () => {
     expect(nodes()).toHaveLength(count);
   });
 
-  it('the toolbar "+" opens a "New section" field; leaving it empty removes it', async () => {
+  it('the toolbar "+" opens a "New chapter" field; leaving it empty removes it', async () => {
     renderWithProviders(<Harness />);
     await row(FIRST);
     const count = nodes().length;
     fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
     const input = await screen.findByRole('textbox', { name: 'Title' });
-    expect(input).toHaveAttribute('placeholder', 'New section');
+    expect(input).toHaveAttribute('placeholder', 'New chapter');
     fireEvent.blur(input);
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull());
     expect(nodes()).toHaveLength(count);

@@ -326,7 +326,7 @@ function BriefInput({
         defaultValue={node.summary}
         placeholder="Brief"
         rows={1}
-        className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-transparent bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none placeholder:text-muted-foreground hover:border-input focus:border-input focus:bg-background focus:text-foreground"
+        className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-input/50 bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/70 hover:border-input focus:border-input focus:bg-background focus:text-foreground"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -489,7 +489,7 @@ function OutlineRowComponent({
                 <TitleInput
                   node={node}
                   placeholder={
-                    isPending ? (node.parentId ? 'New sub-section' : 'New section') : undefined
+                    isPending ? (node.parentId ? 'New sub-section' : 'New chapter') : undefined
                   }
                   actions={actions}
                 />
@@ -589,7 +589,7 @@ function OutlineRowComponent({
                 key={command}
                 disabled={!movable}
                 title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-                className={REASON_ITEM_CLASS}
+                className={structuralEditsDisabled ? REASON_ITEM_CLASS : undefined}
                 onSelect={() => actions.onStructural(node.id, command)}
               >
                 {label}
@@ -601,7 +601,7 @@ function OutlineRowComponent({
               variant="destructive"
               disabled={structuralEditsDisabled}
               title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-              className={REASON_ITEM_CLASS}
+              className={structuralEditsDisabled ? REASON_ITEM_CLASS : undefined}
               onSelect={() => actions.onDelete(node.id)}
             >
               Delete
