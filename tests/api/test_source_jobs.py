@@ -188,7 +188,7 @@ async def test_registry_rejects_a_kind_registered_twice(probe: _Probe) -> None:
 
 
 async def test_production_registry_kinds() -> None:
-    assert default_registry().kinds == ("bibliography", "figures")
+    assert default_registry().kinds == ("bibliography", "figures", "locators")
 
 
 async def test_backoff_doubles_per_attempt_and_is_capped() -> None:

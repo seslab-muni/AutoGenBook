@@ -7,9 +7,10 @@ from functools import lru_cache
 
 from api.application.bibliography import BibliographyJob
 from api.application.figure_job import FiguresJob
+from api.application.locator_job import LocatorsJob
 from api.application.source_jobs import SourceJobHandler, SourceJobRegistry
 
-SOURCE_JOB_HANDLERS: tuple[SourceJobHandler, ...] = (BibliographyJob(), FiguresJob())
+SOURCE_JOB_HANDLERS: tuple[SourceJobHandler, ...] = (BibliographyJob(), FiguresJob(), LocatorsJob())
 
 
 @lru_cache
