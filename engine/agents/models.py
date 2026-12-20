@@ -15,6 +15,10 @@ _SEVERITY_ALIASES = {
 }
 
 
+# Severities a revision must act on.
+SERIOUS = frozenset({"major", "critical"})
+
+
 def normalize_severity(value: Any) -> str:
     return _SEVERITY_ALIASES.get(str(value or "").strip().lower(), "minor")
 
@@ -162,7 +166,7 @@ class SectionReview(BaseModel):
 
     @property
     def needs_revision(self) -> bool:
-        return (not self.ok_to_keep) or any(i.severity in {"major", "critical"} for i in self.issues)
+        return (not self.ok_to_keep) or any(i.severity in SERIOUS for i in self.issues)
 
     def for_reviser(self) -> dict[str, Any]:
         """The review as the reviser prompt shows it: offsets are meaningless
@@ -178,6 +182,52 @@ class SectionReview(BaseModel):
             if issue.get("replace_from"):  # "replace X with nothing" keeps its empty target
                 issue["replace_to"] = issue.get("replace_to", "")
         return data
+
+
+class IssueCheck(BaseModel):
+    """The verifier's verdict on one issue of the previous review."""
+
+    id: int = Field(description="The number of the previous issue")
+    fixed: bool = Field(description="True when the revised text no longer has the problem")
+    quote: str = Field("", description="Unfixed: the passage where the problem still is, copied verbatim (one sentence or less); else empty")
+    note: str = Field("", description="Unfixed: what is still missing, in one sentence")
+
+    @field_validator("quote", "note", mode="before")
+    @classmethod
+    def _text(cls, value: Any) -> str:
+        return value if isinstance(value, str) else ""
+
+
+class SectionVerification(BaseModel):
+    """A re-review after a revision: each previous issue fixed or not, and
+    only the serious problems the revision itself introduced."""
+
+    checks: list[IssueCheck] = Field(default_factory=list)
+    new_issues: list[ReviewIssue] = Field(default_factory=list, description="Only major or critical problems the revision introduced")
+    retrieval_queries: list[str] = Field(default_factory=list, description="Up to three searches for evidence an unfixed issue still lacks")
+
+    def to_review(self, previous: SectionReview) -> SectionReview:
+        """The review of the revised text: the previous issues the verifier did
+        not find fixed (an issue it gave no verdict on stays open), each
+        pointing at where it still is, then the serious new ones. Fixed issues
+        are gone, so the review cards show only what is still open."""
+        checks = {c.id: c for c in self.checks}
+        still_open: list[ReviewIssue] = []
+        for number, issue in enumerate(previous.issues, start=1):
+            check = checks.get(number)
+            if check is not None and check.fixed:
+                continue
+            update: dict[str, Any] = {}
+            if check is not None and check.quote.strip():
+                update["quote"] = check.quote
+            if check is not None and check.note.strip():
+                update["required_fix"] = f"{issue.required_fix} (Still open after the revision: {check.note.strip()})".strip()
+            still_open.append(issue.model_copy(update=update))
+        new = [i for i in self.new_issues if i.severity in SERIOUS]
+        issues = still_open + new
+        return SectionReview(
+            ok_to_keep=not any(i.severity in SERIOUS for i in issues), issues=issues, retrieval_queries=self.retrieval_queries[:3],
+        )
 
 
 class SectionRevision(BaseModel):

@@ -395,6 +395,25 @@ def section_review(call: Any) -> dict:
 _REVIEW_JSON_RE = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
 
 
+@register("SectionVerification")
+def section_verification(call: Any) -> dict:
+    """Every previous issue is fixed, except that for every second rejected
+    key the first serious issue survives the first revision (one more round)."""
+    prompt = call.prompt
+    key = node_key_of(prompt) or "0"
+    body = first_match(_BODY_RE, prompt) or ""
+    match = _REVIEW_JSON_RE.search(prompt)
+    previous = json.loads(match.group(1)) if match else []
+    keep = stable_int("verify", key) % 2 == 0 and body.count("(revised)") == 1
+    checks = []
+    for issue in previous:
+        unfixed = keep and issue.get("severity") in {"major", "critical"}
+        keep = keep and not unfixed
+        checks.append({"id": issue.get("id"), "fixed": not unfixed, "quote": _quote_of(body, 0) if unfixed else "",
+                       "note": "The example is still missing." if unfixed else ""})
+    return {"checks": checks, "new_issues": [], "retrieval_queries": []}
+
+
 @register("SectionRevision")
 def section_revision(call: Any) -> dict:
     """Appends an example; rewrites the span a `redundancy` issue quotes."""
