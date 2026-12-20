@@ -13,8 +13,11 @@ import os
 import re
 import shutil
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 UPDATE = os.environ.get("ENGINE_UPDATE_GOLDEN") == "1"
@@ -22,6 +25,23 @@ SKIP_NAMES = {"run_meta.json", "llm_usage.jsonl", "events.jsonl"}
 SKIP_DIRS = {".kb_cache", "logs"}
 VOLATILE_KEYS = ("created_at", "started_at", "finished_at")  # wall-clock stamps in top-level JSON objects
 SKIP_SUFFIXES = {".bak", ".pdf", ".tex", ".log", ".pptx", ".mp3", ".wav"}
+
+#: The fixed "today" of every golden run, recording included. A web source's access
+#: date is today (`webpage_record`, the export's `SourceItems`), so with the real clock
+#: a replay on any later day than the recording drifted.
+RECORDED_ON = date(2026, 12, 19)
+
+
+class _RecordedDay(date):
+    @classmethod
+    def today(cls) -> date:
+        return RECORDED_ON
+
+
+def freeze_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every `date.today()` the engine reads for a run's records is `RECORDED_ON`."""
+    for module in ("engine.bibliography.csl", "engine.pipeline.assembly"):
+        monkeypatch.setattr(f"{module}.date", _RecordedDay)
 
 
 def _relativize(obj: Any, work: str) -> Any:
