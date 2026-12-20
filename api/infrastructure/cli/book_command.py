@@ -97,6 +97,9 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_VISION_MODEL",
     "AUTOGENBOOK_VISION_BASE_URL",
     "AUTOGENBOOK_VISION_API_KEY",
+    # Table pictures rebuilt as tables (engine/figures/tables.py): the second vision model
+    # whose transcription must agree cell for cell.
+    "AUTOGENBOOK_TABLE_CHECK_MODEL",
     # Figures (issue #187): the switch that turns figure placement off.
     "AUTOGENBOOK_FIGURES",
     # OpenRouter client tuning (openrouter_llm.py) - not overridden by
