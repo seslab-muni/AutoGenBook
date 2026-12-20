@@ -933,12 +933,17 @@ spec:
         cidr: "::/0"
         except: ["fc00::/7", "fe80::/10", "::1/128"]
     ports: [{protocol: TCP, port: 443}]
-  # The ingress controller, for an HTTPS endpoint served by this very cluster (the e-INFRA LLM
-  # gateway resolves to the cluster's load balancer): a CNI may route a pod's traffic to that
-  # address straight to the controller's pod, which the ipBlock above does not match.
+  # The e-INFRA LLM gateway (llm.ai.e-infra.cz) is served by this cluster's own ingress
+  # controller: its load balancer address (147.251.252.9 / 2001:718:801:42cb:8:4:0:1) is rewritten
+  # to the controller pod's address and container port 8443 before the policy is evaluated, so the
+  # 443 rule above never matches it. Measured on dev (CERIT-SC): this rule - 8443 on kube-system
+  # pods - is the narrowest that reaches the gateway; 443 to kube-system, 443 to every namespace,
+  # the node network (10.16.0.0/16) or namespace ingress-nginx do not. The port is the
+  # controller's container port, so a controller upgrade that changes it shows up as gateway
+  # timeouts from the worker while doi.org still works.
   - to:
     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-    ports: [{protocol: TCP, port: 443}]
+    ports: [{protocol: TCP, port: 8443}]
 ```
 
 `api` itself doesn't strictly need to reach `db`/`minio` if it only ever proxies through
@@ -950,10 +955,10 @@ The first four policies restrict *ingress* only. The worker's (issue #231) also 
 *egress*, because it parses untrusted uploads: inside the cluster it reaches only `db` (5432) and
 `minio` (9000) - not `api`, `web` or other namespaces' pods - plus DNS to the cluster's resolver
 (`kube-system`, or a node-local cache on 169.254.0.0/16); outside, HTTPS (443) to public
-addresses, and 443 on `kube-system` pods for an HTTPS endpoint the cluster's own ingress
-controller serves (the e-INFRA LLM gateway resolves to the cluster's load balancer). No ingress at
-all. What it does **not** do: a NetworkPolicy cannot filter by host name, so a compromised
-converter can still open HTTPS to any internet host (and send DNS queries through the resolver);
+addresses; and TCP 8443 on `kube-system` pods, for the e-INFRA LLM gateway, which this cluster's
+own ingress controller serves (see below). No ingress at all. What it does **not** do: a
+NetworkPolicy cannot filter by host name, so a compromised converter can still open HTTPS to any
+internet host (and send DNS queries through the resolver);
 which hosts the worker contacts is decided by the code (`engine/bibliography/http.py:ALLOWED_HOSTS`)
 and configuration (the LLM endpoints). Pods, services or nodes on *public* addresses - including
 globally routed IPv6 ones on a dual-stack cluster - stay reachable on 443.
@@ -968,20 +973,29 @@ https() { kubectl -n $NS exec deploy/worker -- python -c "import sys, urllib.req
 try: print('reachable', u.urlopen(sys.argv[1], timeout=10).status)
 except e.HTTPError as x: print('reachable', x.code)" "$1"; }
 probe db 5432; probe minio 9000      # open
-probe api 8000; probe web 80         # time out (service ports): refused by the policy
+probe api 8000; probe web 80         # anything but "open" (timeout or refused): blocked by the policy
 https https://doi.org                # reachable <any status>
-https https://llm.ai.e-infra.cz/v1/models
+https https://llm.ai.e-infra.cz/v1/models   # reachable 401 (no key sent)
 ```
+
+Measured on dev (CERIT-SC), with the policy applied: `db`/`minio` open, `api 8000` timed out (the
+cluster enforces egress policies), doi.org and Crossref 200, the gateway 401. The gateway's name
+resolves to the cluster's load balancer (147.251.252.9 and 2001:718:801:42cb:8:4:0:1), and the
+cluster rewrites that address to the ingress controller pod's address and **container port 8443**
+before the policy is evaluated: 443 to public addresses, 443 to `kube-system` or every namespace,
+the node network (10.16.0.0/16) or namespace `ingress-nginx` all left it timing out; 8443 on
+`kube-system` pods is the narrowest rule that reaches it.
 
 If `api 8000` still opens, the CNI does not enforce egress policies and the worker is
 unrestricted. If name resolution fails (`probe db` errors with "Name or service not known"), the
 resolver is neither in `kube-system` nor link-local: find it (`kubectl -n $NS exec deploy/worker --
 cat /etc/resolv.conf`) and add its address to the DNS rule. If the gateway times out while
-`doi.org` works, the CNI most likely rewrites the load balancer's address to the ingress
-controller's own before checking the policy: if the controller runs on the host network
-(`kubectl get pods -n kube-system -o wide`), its nodes' addresses must be allowed on 443 as an
-`ipBlock` (ask CERIT-SC for the node range); adding the gateway's public address changes nothing,
-it is allowed already. Removing the policy
+`doi.org` works, the ingress controller's container port or namespace has changed (a controller
+upgrade on CERIT-SC's side): find the controller's pods and their container port
+(`kubectl get pods -A -o wide | grep -i ingress`, then `kubectl get pod <name> -n <ns> -o
+jsonpath='{.spec.containers[*].ports}'`; if reading other namespaces is forbidden, ask CERIT-SC for
+the controller's namespace and container port) and adjust the 8443 rule; adding the gateway's public
+address changes nothing, it is allowed already. Removing the policy
 (`kubectl -n $NS delete networkpolicy worker-egress-db-minio-dns-https-only`) restores the previous
 behaviour at once.
 
