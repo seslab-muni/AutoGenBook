@@ -24,6 +24,8 @@ export interface Binding {
   readonly keys: readonly [RegisterableHotkeyChord, ...RegisterableHotkeyChord[]];
   /** More secondary keys on a Mac only (where Ctrl is not `Mod`, so they cannot repeat a key above). */
   readonly mac?: readonly RegisterableHotkeyChord[];
+  /** On a Mac the first `mac` key is the default (shown first): the usual one is the system's there. */
+  readonly macFirst?: boolean;
   readonly where: readonly ShortcutPlace[];
 }
 
@@ -80,11 +82,13 @@ export const BINDINGS = {
   'selection.comment': {
     keys: ['Mod+Alt+[KeyM]'],
     mac: ['Control+Alt+[KeyM]'],
+    macFirst: true,
     where: ['pane'],
   },
   'selection.prompt': {
     keys: ['Mod+Alt+[KeyP]'],
     mac: ['Control+Alt+[KeyP]'],
+    macFirst: true,
     where: ['pane'],
   },
 
@@ -103,7 +107,8 @@ export function shortcutKeys(
   platform: HotkeyPlatform = PLATFORM,
 ): readonly RegisterableHotkeyChord[] {
   const binding: Binding = BINDINGS[id];
-  return platform === 'mac' && binding.mac ? [...binding.keys, ...binding.mac] : binding.keys;
+  if (platform !== 'mac' || !binding.mac) return binding.keys;
+  return binding.macFirst ? [...binding.mac, ...binding.keys] : [...binding.keys, ...binding.mac];
 }
 
 /** Whether `event` is one of the keys bound to `id`. */
@@ -120,7 +125,7 @@ export function matchesShortcut(
  * Mac (its menus write the symbols without spaces).
  */
 export function shortcutLabel(id: ShortcutId, platform: HotkeyPlatform = PLATFORM): string {
-  const key = BINDINGS[id].keys[0];
+  const key = shortcutKeys(id, platform)[0]!;
   return platform === 'mac'
     ? formatForDisplay(key, { platform, separatorToken: '' })
     : formatForDisplay(key, { platform, keyLabels: { Delete: 'Del', Enter: 'Enter' } });

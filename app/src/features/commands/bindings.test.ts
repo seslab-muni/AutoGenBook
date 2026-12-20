@@ -86,7 +86,8 @@ describe('shortcut hints', () => {
 
   it('list every key for assistive technology', () => {
     expect(shortcutAria('selection.comment', 'windows')).toBe('Control+Alt+M');
-    expect(shortcutAria('selection.comment', 'mac')).toBe('Alt+Meta+M Control+Alt+M');
+    expect(shortcutAria('selection.comment', 'mac')).toBe('Control+Alt+M Alt+Meta+M');
+    expect(shortcutLabel('selection.comment', 'mac')).toBe('⌃⌥M');
     expect(shortcutAria('outline.redo', 'linux')).toBe('Control+Shift+Z Control+Y');
   });
 });
