@@ -507,6 +507,32 @@ async def test_select_a_failed_or_cancelled_plan_compares_each_section_on_its_ow
         assert len(await selector.offer("z", [], ["brief z"], accept=None, limit=1)) == 1
 
 
+@pytest.mark.parametrize(("pages", "base", "ceiling"), [(0.7, 1, 1), (1.0, 1, 2), (1.2, 1, 2), (2.3, 2, 3), (5.0, 3, 3)])
+def test_figure_limits_by_pages(pages: float, base: int, ceiling: int) -> None:
+    from engine.figures.select import figure_ceiling, figures_for_pages
+
+    assert (figures_for_pages(pages), figure_ceiling(pages)) == (base, ceiling)
+
+
+async def test_select_strong_matches_lift_the_limit_but_never_twice_the_same_picture(tmp_path: Path) -> None:
+    """Issue #264, owner's decision: a short section may place more than one
+    figure when more than one matches it strongly - never two that show the
+    same thing (figures 0 and 1 are the same picture reprinted)."""
+    from engine.figures.select import figure_limit
+
+    s = 0.6  # similarity of figures 1-3 to the brief (strong), figure 4: 0.5 (not)
+    figures = [[1.0, 0.0, 0.0, 0.0], [0.99, 0.141, 0.0, 0.0], [s, 0.8, 0.0, 0.0], [s, 0.0, 0.8, 0.0], [0.5, 0.0, 0.0, 0.866]]
+    selector, _backend = _selector(tmp_path, figures, {"brief": [1.0, 0.0, 0.0, 0.0]})
+    offers = await selector.offer("a", [], ["brief"], accept=None, limit=1, ceiling=3)
+    ids = [o.figure.id.split("_page_")[1] for o in offers]
+    # Figure 0 first; its reprint (page 2) skipped; the two strong ones (a tie); page 5 (0.5) not strong.
+    assert ids[0] == "1_1" and sorted(ids[1:]) == ["3_1", "4_1"]
+    assert figure_limit(1.0, offers) == 2 and figure_limit(0.7, offers) == 1
+    # A figure the book already places blocks its reprint elsewhere too.
+    selector.mark_placed(["fig_x_pdf_00000000_page_1_1"], "z")
+    assert "fig_x_pdf_00000000_page_2_1" not in [o.figure.id for o in await selector.offer("b", [], ["brief"], accept=None, limit=3)]
+
+
 async def test_dense_similarities_of_nothing_are_empty() -> None:
     import numpy as np
 
@@ -592,3 +618,68 @@ def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> 
             found = text.find(reference, at)
             assert found >= 0, (reference, text)
             at = found + len(reference)
+
+
+async def test_the_caption_repair_places_no_more_than_the_section_may(tmp_path: Path) -> None:
+    """The repair (#271) stays within the section's figure limit: the first referred-to first."""
+    from types import SimpleNamespace
+
+    from engine.agents.models import FigureCaption, FigureCaptions
+    from engine.events import MemorySink
+    from engine.pipeline.book import BookRun
+
+    run = _figures(tmp_path, 3)
+    ids = list(run.figures)
+
+    class Captions:
+        async def run(self, _llm, values, node_key=None):  # noqa: ANN001, ANN201
+            return FigureCaptions(captions=[FigureCaption(id=i, caption=f"Caption {n}") for n, i in enumerate(ids) if i in values["figures"]])
+
+    from engine.figures.select import FigureSelector
+
+    stub = SimpleNamespace(
+        selector=FigureSelector(run), figure_limits={"1": 2}, agents={"figure_captions": Captions()}, ctx=SimpleNamespace(llm=None),
+        sink=MemorySink(), graph=None, language_label=lambda: "English",
+    )
+    # A marker the check will drop (never offered) takes no room.
+    body = f"See [fig:{ids[2]}] and [fig:{ids[0]}].\n\nAlso [fig:{ids[1]}].\n\n![Stray](fig:fig_never_offered_1)"
+    out = await BookRun._place_referenced_figures(stub, "1", body, ids)  # type: ignore[arg-type]
+    assert sorted(f for f in placed_ids(out) if f in ids) == sorted([ids[2], ids[0]])  # two at most, the first referred to
+
+
+async def test_select_a_twin_offered_to_another_section_is_not_offered_again(tmp_path: Path) -> None:
+    """Review of #280: sections are drafted concurrently, so a figure reserved for one blocks its
+    reprint for the others before any draft is saved."""
+    figures = [[1.0, 0.0], [0.99, 0.141]]
+    selector, _backend = _selector(tmp_path, figures, {"a": [1.0, 0.0], "b": [0.99, 0.141]})
+    assert [o.figure.id for o in await selector.offer("a", [], ["a"], accept=None, limit=1)] == ["fig_x_pdf_00000000_page_1_1"]
+    assert await selector.offer("b", [], ["b"], accept=None, limit=1) == []
+
+
+async def test_select_without_a_dense_index_offers_no_extras(tmp_path: Path) -> None:
+    from engine.figures.select import FigureSelector, figure_limit
+    from engine.retrieval.types import Chunk, RetrievalItem
+
+    chunks = [Chunk(source_path="/kb/x.pdf", rel_path="x.pdf", source_id="x_pdf_00000000", loc=f"page {p}", rid=f"r{p}",
+                    cite_key=f"kb_x_pdf_00000000_page_{p}_1", text="t", heading_path=[], page=p, slide=None, section=0, position=p, doc=0)
+              for p in (1, 2, 3)]
+    items = [RetrievalItem(rid=f"r{p}", kind="kb", source="x.pdf", loc="", score=1.0, cite_key="", text="", chunk_id=p - 1) for p in (1, 2, 3)]
+    selector = FigureSelector(_figures(tmp_path, 3), chunks)
+    offers = await selector.offer("a", items, [], accept=None, limit=1, ceiling=3)
+    assert len(offers) == 1 and figure_limit(1.0, offers) == 1
+
+
+def test_a_draft_keeps_its_first_placements_up_to_the_limit(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from engine.events import MemorySink
+    from engine.figures.select import FigureSelector
+    from engine.pipeline.book import BookRun
+
+    run = _figures(tmp_path, 3)
+    ids = list(run.figures)
+    stub = SimpleNamespace(selector=FigureSelector(run), figure_limits={"1": 2}, sink=MemorySink())
+    stub._check_figures = lambda key, body, allowed: BookRun._check_figures(stub, key, body, allowed)  # type: ignore[attr-defined]
+    body = "\n\n".join(f"Text about it [fig:{i}].\n\n![C](fig:{i})" for i in ids)
+    out = BookRun._within_figure_limit(stub, "1", body)  # type: ignore[arg-type]
+    assert placed_ids(out) == ids[:2] and f"[fig:{ids[2]}]" not in out

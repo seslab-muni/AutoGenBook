@@ -51,7 +51,7 @@ from engine.figures.markers import (
     check_figures, place_after_references, placed_ids, placements, references, referring_paragraph,
 )
 from engine.figures.mine import MineOptions
-from engine.figures.select import FigureSelector, Offer, describe_offers, figures_for_pages
+from engine.figures.select import FigureSelector, Offer, describe_offers, figure_ceiling, figure_limit, figures_for_pages
 from engine.graph.doc_graph import DocGraph
 from engine.graph.keys import ROOT, child_key
 from engine.assemble.styles import get_style
@@ -206,6 +206,7 @@ class BookRun:
         self.resumed = False  # this run continues a saved structure (--resume accepted)
         self.selector: FigureSelector | None = None
         self.figure_offers: dict[str, str] = {}  # node key -> the writer prompt's figure block
+        self.figure_limits: dict[str, int] = {}  # node key -> how many of its offers the writer may place
 
     # ================================================================== run
     async def run(self) -> PipelineOutcome:
@@ -1212,19 +1213,23 @@ class BookRun:
             "heading_rule": heading_rule(graph, key, allow=self.cfg.body_headings),
             "retrieved_context": context,
             "figures": self.figure_offers.get(key, "(none)"),
-            "figure_limit": figures_for_pages(float(graph.nodes[key].get("n_pages", 1.0))),
+            "figure_limit": self.figure_limits.get(key, figures_for_pages(float(graph.nodes[key].get("n_pages", 1.0)))),
         }
 
     async def _offer_figures(self, key: str, items: list[Any], queries: list[str]) -> list[str]:
         """Reserve figures for `key` and fill its prompt block; the ids offered."""
         if self.selector is None or self.graph is None:
             return []
-        limit = figures_for_pages(float(self.graph.nodes[key].get("n_pages", 1.0)))
+        pages = float(self.graph.nodes[key].get("n_pages", 1.0))
         # Every figure goes to the section it fits best among those this run drafts (a resume or a
         # one-section run compares only those: a finished section keeps what it placed).
         drafted = [t.node_key for t in self.scheduler.tasks.values() if t.kind == "draft" and t.node_key]
         await self.selector.plan({k: (self._queries(k)[0], self._figure_scope(k)) for k in drafted})
-        offers = await self.selector.offer(key, items, queries, accept=self._figure_scope(key), limit=limit + 1)
+        # One spare offer beyond what the section may place, so the writer can skip one that does not fit.
+        offers = await self.selector.offer(
+            key, items, queries, accept=self._figure_scope(key), limit=figures_for_pages(pages) + 1, ceiling=figure_ceiling(pages) + 1,
+        )
+        self.figure_limits[key] = figure_limit(pages, offers)
         self.figure_offers[key] = describe_offers(offers)
         return [o.figure.id for o in offers]
 
@@ -1237,8 +1242,14 @@ class BookRun:
         are dropped as before."""
         if self.selector is None:
             return body
-        placed = set(placed_ids(body)) | self.selector.placed_elsewhere(key)
+        elsewhere = self.selector.placed_elsewhere(key)
+        placed = set(placed_ids(body)) | elsewhere
         missing = [f for f in dict.fromkeys(references(body)) if f in offered and f not in placed and referring_paragraph(body, f)]
+        # Never past what the section may place (the writer's limit), first referred to first;
+        # only placements `_check_figures` will keep count.
+        limit = self.figure_limits.get(key, figures_for_pages(float(self.graph.nodes[key].get("n_pages", 1.0))) if self.graph else 1)
+        room = limit - len([f for f in placed_ids(body) if f in offered and f not in elsewhere])
+        missing = missing[: max(0, room)]
         figures = [f for f in (self.selector.run.get(i) for i in missing) if f is not None]
         if not figures:
             return body
@@ -1260,6 +1271,16 @@ class BookRun:
             left = ", ".join(f.id for f in figures if f.id not in added)
             self.sink.emit("generate", f"Section {key}: no caption for figure(s) referred to but not placed, left out: {left}", level="warning", node_key=key)
         return placed_now
+
+    def _within_figure_limit(self, key: str, body: str) -> str:
+        """The draft's first placements up to the section's limit; later ones (and
+        references to them) go, so a short section never becomes a gallery."""
+        limit = self.figure_limits.get(key)
+        placed = placed_ids(body)
+        if limit is None or len(placed) <= limit:
+            return body
+        self.sink.emit("generate", f"Section {key}: {len(placed) - limit} figure(s) past its limit of {limit} left out", level="debug", node_key=key)
+        return self._check_figures(key, body, set(placed[:limit]))
 
     def _figure_scope(self, key: str) -> Callable[[str], bool] | None:
         """The sources `key` may take figures from (its KB scope); None for all."""
@@ -1354,6 +1375,7 @@ class BookRun:
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
         body = await self._place_referenced_figures(key, body, offered)
         body = self._check_figures(key, body, set(offered))
+        body = self._within_figure_limit(key, body)
         if not body.strip():
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
