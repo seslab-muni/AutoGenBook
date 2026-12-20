@@ -132,11 +132,32 @@ describe('ChapterOptionsPopover sources section (issue #138)', () => {
 });
 
 describe('ChapterOptionsPopover brief fields', () => {
-  it('saves the sub-prompt and math level (pages and brief live on the outline row)', async () => {
+  it('edits and saves a brief of several paragraphs in a text area that grows with it', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness nodeId="sec-1-1" />);
 
-    const subPrompt = await screen.findByRole('textbox', { name: 'Sub-prompt' });
+    const brief = await screen.findByRole('textbox', { name: 'Brief' });
+    expect(brief.tagName).toBe('TEXTAREA');
+    expect(brief).toHaveValue(db.outlineNodes.get('sec-1-1')?.summary ?? '');
+    // Bounded: it grows with the text, then scrolls inside the popover.
+    expect(brief.className).toMatch(/max-h-/);
+
+    const long = [
+      'First paragraph of the brief.',
+      'Second paragraph.',
+      'Third, with a list:\n- one\n- two',
+    ].join('\n\n');
+    await user.clear(brief);
+    await user.type(brief, long);
+    await waitFor(() => expect(patchBodies.at(-1)).toEqual({ summary: long }));
+    await waitFor(() => expect(db.outlineNodes.get('sec-1-1')?.summary).toBe(long));
+  });
+
+  it('saves the writer instructions and math level (pages live on the outline row)', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Harness nodeId="sec-1-1" />);
+
+    const subPrompt = await screen.findByRole('textbox', { name: 'Writer instructions' });
     expect(screen.queryByRole('slider', { name: 'Target pages' })).not.toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Equation density' })).toBeInTheDocument();
 
@@ -154,14 +175,14 @@ describe('ChapterOptionsPopover brief fields', () => {
 
   it('does not offer the content lock — that lives on the editor header', async () => {
     renderWithProviders(<Harness nodeId="sec-1-1" />);
-    await screen.findByRole('textbox', { name: 'Sub-prompt' });
+    await screen.findByRole('textbox', { name: 'Writer instructions' });
     expect(screen.queryByRole('switch', { name: 'Lock content' })).not.toBeInTheDocument();
   });
 
   it('saves a pending sub-prompt edit when the popover closes before the debounce fires', async () => {
     const user = userEvent.setup();
     const { unmount } = renderWithProviders(<Harness nodeId="sec-1-1" />);
-    await user.type(await screen.findByRole('textbox', { name: 'Sub-prompt' }), 'x');
+    await user.type(await screen.findByRole('textbox', { name: 'Writer instructions' }), 'x');
     unmount();
     await waitFor(() => expect(patchBodies).toContainEqual({ subPrompt: 'x' }));
   });
@@ -195,10 +216,20 @@ function ClosableHarness({ initialNodeId }: { initialNodeId: string }) {
 }
 
 describe('ChapterOptionsPopover pending edits', () => {
+  it('saves a pending brief edit when the popover closes with Escape', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ClosableHarness initialNodeId="sec-1-1" />);
+    const brief = await screen.findByRole('textbox', { name: 'Brief' });
+    await user.clear(brief);
+    await user.type(brief, 'Cover safety first.');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(patchBodies).toContainEqual({ summary: 'Cover safety first.' }));
+  });
+
   it('merges two fields edited inside one debounce window into a single PATCH', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness nodeId="sec-1-1" />);
-    await user.type(await screen.findByRole('textbox', { name: 'Sub-prompt' }), 'a');
+    await user.type(await screen.findByRole('textbox', { name: 'Writer instructions' }), 'a');
     await user.click(screen.getByRole('slider', { name: 'Equation density' }));
     await user.keyboard('{ArrowLeft}');
 
@@ -209,7 +240,7 @@ describe('ChapterOptionsPopover pending edits', () => {
   it('saves a pending edit when the popover closes with Escape', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ClosableHarness initialNodeId="sec-1-1" />);
-    await user.type(await screen.findByRole('textbox', { name: 'Sub-prompt' }), 'z');
+    await user.type(await screen.findByRole('textbox', { name: 'Writer instructions' }), 'z');
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(patchBodies).toContainEqual({ subPrompt: 'z' }));
@@ -219,7 +250,7 @@ describe('ChapterOptionsPopover pending edits', () => {
   it('saves a pending edit when the popover closes by clicking outside', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ClosableHarness initialNodeId="sec-1-1" />);
-    await user.type(await screen.findByRole('textbox', { name: 'Sub-prompt' }), 'q');
+    await user.type(await screen.findByRole('textbox', { name: 'Writer instructions' }), 'q');
     await user.click(screen.getByRole('button', { name: 'outside' }));
 
     await waitFor(() => expect(patchBodies).toContainEqual({ subPrompt: 'q' }));
@@ -228,7 +259,7 @@ describe('ChapterOptionsPopover pending edits', () => {
   it('saves a pending edit against the node it was typed on when the section changes', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ClosableHarness initialNodeId="sec-1-1" />);
-    await user.type(await screen.findByRole('textbox', { name: 'Sub-prompt' }), 'k');
+    await user.type(await screen.findByRole('textbox', { name: 'Writer instructions' }), 'k');
     await user.click(screen.getByRole('button', { name: 'switch section' }));
 
     await waitFor(() => expect(patchBodies).toContainEqual({ subPrompt: 'k' }));

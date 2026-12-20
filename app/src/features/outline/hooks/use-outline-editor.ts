@@ -84,10 +84,7 @@ function enqueue(
 
 export interface OutlineEditor {
   create: (title: string, placement: Placement, id?: string) => string;
-  update: (
-    nodeId: string,
-    body: Pick<OutlineNodeUpdate, 'title' | 'summary' | 'targetPages'>,
-  ) => void;
+  update: (nodeId: string, body: Pick<OutlineNodeUpdate, 'title' | 'targetPages'>) => void;
   place: (nodeId: string, placement: Placement) => void;
   remove: (nodeId: string) => void;
   fitBudget: () => void;
@@ -143,9 +140,6 @@ export function useOutlineEditor(
             ? {
                 ...item,
                 ...(body.title !== undefined && body.title !== null ? { title: body.title } : {}),
-                ...(body.summary !== undefined && body.summary !== null
-                  ? { summary: body.summary }
-                  : {}),
                 ...(body.targetPages !== undefined && body.targetPages !== null
                   ? {
                       targetPages: body.targetPages,
@@ -249,12 +243,11 @@ export function useOutlineEditor(
   );
 
   const update = useCallback(
-    (nodeId: string, body: Pick<OutlineNodeUpdate, 'title' | 'summary' | 'targetPages'>) => {
+    (nodeId: string, body: Pick<OutlineNodeUpdate, 'title' | 'targetPages'>) => {
       const node = current().find((item) => item.id === nodeId);
       if (!node) return;
       const before: OutlineNodeUpdate = {};
       if (body.title !== undefined) before.title = node.title;
-      if (body.summary !== undefined) before.summary = node.summary;
       if (body.targetPages !== undefined) before.targetPages = node.targetPages;
       record(projectId, { kind: 'field', nodeId, before, after: body });
       patch(nodeId, body, 'Could not save the change');

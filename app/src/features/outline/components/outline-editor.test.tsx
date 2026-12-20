@@ -26,7 +26,13 @@ const PROJECT_ID = 'book-consensus-quantum-2026';
 const FIRST = 'Foundations of Classical Asynchronous Consensus';
 const SECOND = 'Quantum State Sharing & Stabilizer Codes';
 
-function Harness({ budget = 420 }: { budget?: number }) {
+function Harness({
+  budget = 420,
+  onEditBrief = () => {},
+}: {
+  budget?: number;
+  onEditBrief?: (nodeId: string) => void;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <OutlinePane
@@ -36,6 +42,7 @@ function Harness({ budget = 420 }: { budget?: number }) {
       equationFrequencyLevel={3}
       selectedNodeId={selected}
       onSelectNode={setSelected}
+      onEditBrief={onEditBrief}
     />
   );
 }
@@ -178,13 +185,33 @@ describe('outline tree editor (issue #185)', () => {
     expect(byTitle(SECOND)?.orderIndex).toBe(0);
   });
 
-  it('selecting a row opens no new row: the field under it is its brief, and says so', async () => {
+  it('selecting a row shows nothing under it: no new row and no field', async () => {
     renderWithProviders(<Harness />);
     const before = (await screen.findAllByRole('treeitem')).length;
-    await select(FIRST);
-    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    const first = await select(FIRST);
     expect(screen.getAllByRole('treeitem')).toHaveLength(before);
-    expect(screen.getByRole('textbox', { name: 'Brief' })).toHaveAttribute('placeholder', 'Brief');
+    expect(within(screen.getByRole('tree')).queryByRole('textbox')).toBeNull();
+    // The row line and nothing else: its page budget stays on the line.
+    expect(first.children).toHaveLength(2); // the row line and its hover actions
+    expect(within(first).getByRole('spinbutton', { name: 'Pages' })).toBeInTheDocument();
+  });
+
+  it('the brief is reached from the row: its Brief action, the context menu and Alt+Enter', async () => {
+    const onEditBrief = vi.fn();
+    renderWithProviders(<Harness onEditBrief={onEditBrief} />);
+    const second = await row(SECOND);
+    const id = byTitle(SECOND)?.id;
+
+    fireEvent.click(within(second).getByRole('button', { name: 'Brief' }));
+    expect(onEditBrief).toHaveBeenLastCalledWith(id);
+
+    fireEvent.contextMenu(await line(SECOND));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Edit brief/ }));
+    expect(onEditBrief).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(await select(SECOND), { key: 'Enter', altKey: true });
+    expect(onEditBrief).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
   });
 
   it('the row "+" opens a "New sub-section" field under it; Escape removes it unsaved', async () => {

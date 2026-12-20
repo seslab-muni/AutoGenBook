@@ -69,6 +69,7 @@ function renderPane({ maxOutlineLevels = 3 }: { maxOutlineLevels?: number } = {}
       equationFrequencyLevel={3}
       selectedNodeId={null}
       onSelectNode={() => {}}
+      onEditBrief={() => {}}
     />,
   );
 }

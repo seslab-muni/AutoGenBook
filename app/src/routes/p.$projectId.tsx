@@ -23,6 +23,8 @@ export interface ProjectSearch {
   copilot?: 'rewrite';
   /** The instruction to put in that window. */
   instruction?: string;
+  /** `brief`: open the section's Chapter options on its brief (the outline row's brief action). */
+  options?: 'brief';
 }
 
 // Old links may still carry `?tab=copilot|review|citations|settings` from when the right pane had
@@ -36,6 +38,7 @@ function validateSearch(search: Record<string, unknown>): ProjectSearch {
     result.copilot = 'rewrite';
     if (typeof search.instruction === 'string') result.instruction = search.instruction;
   }
+  if (search.options === 'brief') result.options = 'brief';
   return result;
 }
 

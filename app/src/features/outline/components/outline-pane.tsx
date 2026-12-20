@@ -94,6 +94,8 @@ interface OutlinePaneProps {
   equationFrequencyLevel: number;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string | null) => void;
+  /** Select a section and open its Chapter options on the brief (the editor header's popover). */
+  onEditBrief: (nodeId: string) => void;
 }
 
 /** A new row being named: it exists on the server only once its title is committed. */
@@ -140,7 +142,7 @@ function ToolbarIcon({
 
 /**
  * The outline as a keyboard-first tree editor (issue #185). Arrow keys move the selection and
- * expand/collapse; Enter or F2 renames; while renaming, Enter saves and opens a new sibling, Tab /
+ * expand/collapse; Enter or F2 renames; Alt+Enter opens the section's brief (Chapter options); while renaming, Enter saves and opens a new sibling, Tab /
  * Shift+Tab indent / outdent, Backspace in an empty title removes the row, Escape cancels.
  * Alt+arrows move and indent the selected row, Delete removes it (Undo in the toast), Ctrl+Z /
  * Ctrl+Shift+Z undo and redo; rows can be dragged. Every write is optimistic and queued
@@ -153,6 +155,7 @@ export function OutlinePane({
   equationFrequencyLevel,
   selectedNodeId,
   onSelectNode,
+  onEditBrief,
 }: OutlinePaneProps) {
   const { data } = useQuery(outline.flat(projectId));
   const flat = useMemo(() => data?.items ?? [], [data]);
@@ -457,8 +460,8 @@ export function OutlinePane({
       } else if (event.key === 'ArrowLeft') {
         if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
         else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
-      } else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering)
-        setEditingId(nodeId);
+      } else if (event.key === 'Enter' && event.altKey) onEditBrief(nodeId);
+      else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering) setEditingId(nodeId);
       else if (event.key === 'Delete') removeNode(nodeId);
       else handled = false;
       if (handled) event.preventDefault();
@@ -474,6 +477,7 @@ export function OutlinePane({
       projectId,
       isFiltering,
       removeNode,
+      onEditBrief,
     ],
   );
 
@@ -514,6 +518,7 @@ export function OutlinePane({
         removeNode(nodeId);
       },
       onUpdate: (nodeId, body) => editor.update(nodeId, body),
+      onEditBrief,
       onPropose: (nodeId) => {
         if (depthOf(nodeId, flat) < maxOutlineLevels) void proposal.start({ nodeId });
       },
@@ -551,6 +556,7 @@ export function OutlinePane({
     }),
     [
       onSelectNode,
+      onEditBrief,
       proposal,
       toggleCollapsed,
       projectId,

@@ -23,7 +23,7 @@ export const Route = createFileRoute('/p/$projectId/')({
 
 function StudioPage() {
   const { projectId } = Route.useParams();
-  const { node, copilot, instruction } = ProjectRoute.useSearch();
+  const { node, copilot, instruction, options } = ProjectRoute.useSearch();
   const { project: loaderProject } = ProjectRoute.useLoaderData();
   // Re-subscribe (rather than relying on the loader snapshot alone) so a run finishing — which
   // sets/updates `lastRunId` — is reflected here without a full route reload; see `p.$projectId.tsx`.
@@ -79,6 +79,20 @@ function StudioPage() {
     if (copilot && !node) consumeRewrite();
   }, [copilot, node, consumeRewrite]);
 
+  const consumeOptions = useCallback(() => {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.options;
+        return rest;
+      },
+      replace: true,
+    });
+  }, [navigate]);
+  useEffect(() => {
+    if (options && !node) consumeOptions();
+  }, [options, node, consumeOptions]);
+
   function handleSelectNode(nodeId: string | null) {
     void navigate({
       search: (prev) => {
@@ -87,6 +101,15 @@ function StudioPage() {
         return nodeId ? { ...rest, node: nodeId } : rest;
       },
       // Walking the outline with the arrow keys must not fill the browser history.
+      replace: true,
+    });
+  }
+
+  // The outline row's brief action: the section, with its Chapter options open on the brief. One
+  // navigation, so a section with unsaved edits that blocks leaving blocks both.
+  function handleEditBrief(nodeId: string) {
+    void navigate({
+      search: (prev) => ({ ...prev, node: nodeId, options: 'brief' as const }),
       replace: true,
     });
   }
@@ -104,6 +127,7 @@ function StudioPage() {
             equationFrequencyLevel={project.equationFrequencyLevel}
             selectedNodeId={node ?? null}
             onSelectNode={handleSelectNode}
+            onEditBrief={handleEditBrief}
           />
         }
         editorPane={
@@ -120,6 +144,8 @@ function StudioPage() {
               onSelectNode={handleSelectNode}
               initialRewrite={initialRewrite}
               onInitialRewriteConsumed={consumeRewrite}
+              openOptions={options ?? null}
+              onOpenOptionsConsumed={consumeOptions}
             />
           )
         }

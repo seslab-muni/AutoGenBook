@@ -35,7 +35,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { ChapterOptionsPopover } from '@/features/editor/components/chapter-options-popover';
+import {
+  ChapterOptionsPopover,
+  type ChapterOptionsFocus,
+} from '@/features/editor/components/chapter-options-popover';
 import { EditorStatusBar } from '@/features/editor/components/editor-status-bar';
 import { FigurePicker } from '@/features/editor/components/figure-picker';
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
@@ -106,6 +109,9 @@ interface ManuscriptSheetProps {
   /** Open with the prompt window on Rewrite, with this instruction ("Regenerate again" on a run page). */
   initialRewrite?: { instruction: string } | null;
   onInitialRewriteConsumed?: () => void;
+  /** Open Chapter options on this field (the outline row's brief action). */
+  openOptions?: ChapterOptionsFocus | null;
+  onOpenOptionsConsumed?: () => void;
 }
 
 /**
@@ -150,6 +156,8 @@ export function ManuscriptSheet({
   onSelectNode,
   initialRewrite = null,
   onInitialRewriteConsumed,
+  openOptions = null,
+  onOpenOptionsConsumed,
 }: ManuscriptSheetProps) {
   const view = useEditorView();
   const setView = useEditorStore((state) => state.setView);
@@ -172,7 +180,7 @@ export function ManuscriptSheet({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [drawerView, setDrawerView] = useState<SourcesDrawerView>('sources');
   const sourcesButtonRef = useRef<HTMLButtonElement>(null);
-  const [optionsFocusSources, setOptionsFocusSources] = useState(false);
+  const [optionsFocus, setOptionsFocus] = useState<ChapterOptionsFocus>('brief');
   const setSelection = useEditorSelectionStore((state) => state.setSelection);
   const [composeTick, setComposeTick] = useState(0);
   /** Bumped after an outside replace-all so the highlights are pushed again onto the new text. */
@@ -701,6 +709,14 @@ export function ManuscriptSheet({
   });
   useSuggestionStreams(projectId, node.id, section.threads);
 
+  // The outline row's brief action lands here: Chapter options opens on the brief.
+  useEffect(() => {
+    if (!openOptions) return;
+    setOptionsFocus(openOptions);
+    setOptionsOpen(true);
+    onOpenOptionsConsumed?.();
+  }, [openOptions, onOpenOptionsConsumed]);
+
   // "Regenerate again" on a run page lands here: the window opens on Rewrite, once.
   const rewriteOpened = useRef(false);
   useEffect(() => {
@@ -869,10 +885,10 @@ export function ManuscriptSheet({
               node={liveNode}
               flat={flatNodes}
               open={optionsOpen}
-              focusSources={optionsFocusSources}
+              focus={optionsFocus}
               onOpenChange={(open) => {
                 setOptionsOpen(open);
-                if (!open) setOptionsFocusSources(false);
+                if (!open) setOptionsFocus('brief');
               }}
             />
             <HeaderIconButton
@@ -1174,7 +1190,7 @@ export function ManuscriptSheet({
             onViewChange={setDrawerView}
             onChangeScope={() => {
               setSourcesOpen(false);
-              setOptionsFocusSources(true);
+              setOptionsFocus('sources');
               setOptionsOpen(true);
             }}
             onClose={() => {

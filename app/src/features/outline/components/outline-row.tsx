@@ -56,7 +56,9 @@ export interface OutlineRowActions {
   onCancelEdit: (nodeId: string) => void;
   /** Backspace in an emptied title: the row goes away. */
   onErase: (nodeId: string) => void;
-  onUpdate: (nodeId: string, body: { summary?: string; targetPages?: number }) => void;
+  onUpdate: (nodeId: string, body: { targetPages: number }) => void;
+  /** Select the section and open its Chapter options on the brief. */
+  onEditBrief: (nodeId: string) => void;
   /** Ask the engine for this node's sections (an outline proposal, issue #185). */
   onPropose: (nodeId: string) => void;
   onDragStart: (nodeId: string) => void;
@@ -299,48 +301,6 @@ function PagesInput({
   );
 }
 
-/** The selected row's brief (`summary`): what the section must cover. Saved on blur. */
-function BriefInput({
-  node,
-  indent,
-  tabbable,
-  actions,
-}: {
-  node: OutlineNode;
-  indent: number;
-  tabbable: boolean;
-  actions: OutlineRowActions;
-}) {
-  return (
-    // Width from the margins, never `100%` on top of the indent: it stays inside the pane.
-    <div className="relative mt-0.5 mr-1.5 mb-1" style={{ marginLeft: `${indent}px` }}>
-      <NotebookText
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1.5 left-1.5 size-3 text-muted-foreground/70"
-      />
-      <textarea
-        key={node.id + node.summary}
-        aria-label="Brief"
-        title="Brief"
-        tabIndex={tabbable ? 0 : -1}
-        defaultValue={node.summary}
-        placeholder="Brief"
-        rows={1}
-        className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-input/50 bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/70 hover:border-input focus:border-input focus:bg-background focus:text-foreground"
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === 'Escape') event.currentTarget.blur();
-        }}
-        onBlur={(event) => {
-          const summary = event.currentTarget.value;
-          if (summary !== node.summary) actions.onUpdate(node.id, { summary });
-        }}
-      />
-    </div>
-  );
-}
-
 function dropPosition(event: DragEvent<HTMLElement>): DropPosition {
   const box = event.currentTarget.getBoundingClientRect();
   const y = (event.clientY - box.top) / Math.max(1, box.height);
@@ -404,7 +364,7 @@ function OutlineRowComponent({
   const indent = depth * 16 + 6;
 
   // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
-  // line, actions and brief - named by its content, so its name is what it shows (label in name) -
+  // line and actions - named by its content, so its name is what it shows (label in name) -
   // and its sub-sections follow it.
   return (
     <>
@@ -568,6 +528,10 @@ function OutlineRowComponent({
               Rename
               <ContextMenuShortcut>F2</ContextMenuShortcut>
             </ContextMenuItem>
+            <ContextMenuItem onSelect={() => actions.onEditBrief(node.id)}>
+              Edit brief
+              <ContextMenuShortcut>Alt+Enter</ContextMenuShortcut>
+            </ContextMenuItem>
             <ContextMenuItem
               disabled={Boolean(contentLockDisabledMessage)}
               title={contentLockDisabledMessage}
@@ -651,6 +615,19 @@ function OutlineRowComponent({
           <button
             type="button"
             tabIndex={-1}
+            title="Brief"
+            aria-label="Brief"
+            className={ROW_ACTION_CLASS}
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.onEditBrief(node.id);
+            }}
+          >
+            <NotebookText className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
             title={contentLockDisabledMessage ?? contentLockLabel}
             aria-label={contentLockLabel}
             aria-pressed={node.contentLocked}
@@ -678,10 +655,6 @@ function OutlineRowComponent({
             <Trash2 className="size-3.5" />
           </button>
         </div>
-
-        {isSelected && !isEditing && !isPending && !highlightQuery ? (
-          <BriefInput node={node} indent={indent + 20} tabbable={isTabStop} actions={actions} />
-        ) : null}
       </div>
       {hasChildren && !collapsed ? (
         <>
