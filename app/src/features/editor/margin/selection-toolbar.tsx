@@ -2,10 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, Sparkles } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-
-/** Shown on the buttons and wired in `ManuscriptSheet`. */
-export const COMMENT_SHORTCUT = 'Ctrl+Alt+M';
-export const PROMPT_SHORTCUT = 'Ctrl+Alt+P';
+import { shortcutAria, shortcutLabel } from '@/features/commands/bindings';
 
 const QUICK_CHIPS = ['Proofread', 'Add proof', 'More rigorous', 'Shorter', 'Cite'] as const;
 
@@ -27,7 +24,7 @@ interface SelectionToolbarProps {
 /**
  * The floating bar over a non-empty text selection (either view). It must never take focus or
  * the selection away from the text: pointer presses are cancelled before they move focus, and the
- * same actions are reachable from the keyboard (`Ctrl+Alt+M` comments on the selection; `Escape`
+ * same actions are reachable from the keyboard (`selection.comment`, Ctrl+Alt+M, comments on the selection; `Escape`
  * dismisses it), so the buttons are an extra, not the only path.
  */
 export function SelectionToolbar({
@@ -40,6 +37,7 @@ export function SelectionToolbar({
 }: SelectionToolbarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const commentKey = shortcutLabel('selection.comment');
   useLayoutEffect(() => {
     if (ref.current) setWidth(ref.current.offsetWidth);
   }, [onPrompt, onChip]);
@@ -65,8 +63,8 @@ export function SelectionToolbar({
         variant="ghost"
         size="xs"
         className="text-background hover:bg-background/15 hover:text-background"
-        aria-keyshortcuts="Control+Alt+M"
-        title={`Comment (${COMMENT_SHORTCUT}). With the caret inside a highlight, ${COMMENT_SHORTCUT} jumps to its card instead.`}
+        aria-keyshortcuts={shortcutAria('selection.comment')}
+        title={`Comment (${commentKey}). With the caret inside a highlight, ${commentKey} jumps to its card instead.`}
         onClick={onComment}
       >
         <MessageSquarePlus />
@@ -78,8 +76,8 @@ export function SelectionToolbar({
           variant="ghost"
           size="xs"
           className="text-background hover:bg-background/15 hover:text-background"
-          aria-keyshortcuts="Control+Alt+P"
-          title={`Prompt the copilot about the selection (${PROMPT_SHORTCUT})`}
+          aria-keyshortcuts={shortcutAria('selection.prompt')}
+          title={`Prompt the copilot about the selection (${shortcutLabel('selection.prompt')})`}
           onClick={onPrompt}
         >
           <Sparkles />

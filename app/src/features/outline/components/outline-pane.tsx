@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import {
   applyInsert,
   budgetMismatch,
+  depthLimitMessage,
   pagesTotal,
   placeholderNode,
   planDrop,
@@ -57,6 +58,8 @@ import {
   type OutlineRowActions,
   type StructuralCommand,
 } from '@/features/outline/components/outline-row';
+import { matchesShortcut, shortcutLabel } from '@/features/commands/bindings';
+import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import { lockedNodes } from '@/features/outline/content-lock';
 import { openRowMenu } from '@/features/outline/row-menu';
 import { setOutlineBusy } from '@/features/outline/outline-activity';
@@ -420,14 +423,13 @@ export function OutlinePane({
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === 'z') {
+      const key = event.nativeEvent;
+      if (matchesShortcut(key, 'outline.undo')) {
         event.preventDefault();
-        if (event.shiftKey) editor.redo();
-        else editor.undo();
+        editor.undo();
         return;
       }
-      if (mod && event.key.toLowerCase() === 'y') {
+      if (matchesShortcut(key, 'outline.redo')) {
         event.preventDefault();
         editor.redo();
         return;
@@ -447,10 +449,15 @@ export function OutlinePane({
         focusRow(target.id);
       };
       let handled = true;
-      if (event.altKey && event.key === 'ArrowUp') structural(nodeId, 'up');
-      else if (event.altKey && event.key === 'ArrowDown') structural(nodeId, 'down');
-      else if (event.altKey && event.key === 'ArrowRight') structural(nodeId, 'indent');
-      else if (event.altKey && event.key === 'ArrowLeft') structural(nodeId, 'outdent');
+      // The commands (their keys are in `BINDINGS`), then the tree's own navigation.
+      if (matchesShortcut(key, 'outline.moveUp')) structural(nodeId, 'up');
+      else if (matchesShortcut(key, 'outline.moveDown')) structural(nodeId, 'down');
+      else if (matchesShortcut(key, 'outline.indent')) structural(nodeId, 'indent');
+      else if (matchesShortcut(key, 'outline.outdent')) structural(nodeId, 'outdent');
+      else if (matchesShortcut(key, 'outline.brief')) onEditBrief(nodeId);
+      else if (matchesShortcut(key, 'outline.menu')) openRowMenu(row);
+      else if (matchesShortcut(key, 'outline.rename') && !isFiltering) setEditingId(nodeId);
+      else if (matchesShortcut(key, 'outline.delete')) removeNode(nodeId);
       else if (event.key === 'ArrowUp') select(order[index - 1]);
       else if (event.key === 'ArrowDown') select(order[index + 1]);
       else if (event.key === 'Home') select(order[0]);
@@ -461,12 +468,7 @@ export function OutlinePane({
       } else if (event.key === 'ArrowLeft') {
         if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
         else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
-      } else if (event.key === 'Enter' && event.altKey) onEditBrief(nodeId);
-      else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu')
-        openRowMenu(row);
-      else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering) setEditingId(nodeId);
-      else if (event.key === 'Delete') removeNode(nodeId);
-      else handled = false;
+      } else handled = false;
       if (handled) event.preventDefault();
     },
     [
@@ -588,8 +590,52 @@ export function OutlinePane({
       : (order[0]?.id ?? null);
   }, [displayFlat, isCollapsed, selectedNodeId]);
 
-  const addChapter = () =>
-    openPending({ parentId: null, orderIndex: childrenOf(null, flat).length });
+  const addChapter = useCallback(
+    () => openPending({ parentId: null, orderIndex: childrenOf(null, flat).length }),
+    [openPending, flat],
+  );
+  const addChapterDisabledReason =
+    maxOutlineLevels < 1
+      ? depthLimitMessage(maxOutlineLevels)
+      : structuralEditsDisabled
+        ? STRUCTURE_LOCKED_MESSAGE
+        : undefined;
+
+  // The pane's own commands (the selected row registers the section's).
+  const commands = useMemo<readonly Command[]>(
+    () => [
+      {
+        id: 'outline.undo',
+        title: 'Undo outline edit',
+        group: 'Outline',
+        disabledReason: editor.canUndo ? undefined : 'Nothing to undo.',
+        run: editor.undo,
+      },
+      {
+        id: 'outline.redo',
+        title: 'Redo outline edit',
+        group: 'Outline',
+        disabledReason: editor.canRedo ? undefined : 'Nothing to redo.',
+        run: editor.redo,
+      },
+      {
+        id: 'outline.addChapter',
+        title: 'Add chapter',
+        group: 'Outline',
+        disabledReason: addChapterDisabledReason,
+        run: addChapter,
+      },
+    ],
+    [
+      editor.canUndo,
+      editor.canRedo,
+      editor.undo,
+      editor.redo,
+      addChapterDisabledReason,
+      addChapter,
+    ],
+  );
+  useRegisterCommands(commands);
 
   return (
     <>
@@ -607,7 +653,7 @@ export function OutlinePane({
           ) : null}
           <ToolbarIcon
             label="Undo outline edit"
-            tooltip="Undo (Ctrl+Z)"
+            tooltip={`Undo (${shortcutLabel('outline.undo')})`}
             onClick={editor.undo}
             disabled={!editor.canUndo}
           >
@@ -615,7 +661,7 @@ export function OutlinePane({
           </ToolbarIcon>
           <ToolbarIcon
             label="Redo outline edit"
-            tooltip="Redo (Ctrl+Shift+Z)"
+            tooltip={`Redo (${shortcutLabel('outline.redo')})`}
             onClick={editor.redo}
             disabled={!editor.canRedo}
           >
@@ -650,7 +696,7 @@ export function OutlinePane({
             label="Add chapter"
             tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Add chapter'}
             onClick={addChapter}
-            disabled={maxOutlineLevels < 1 || structuralEditsDisabled}
+            disabled={Boolean(addChapterDisabledReason)}
           >
             <Plus className="size-3.5" />
           </ToolbarIcon>

@@ -42,6 +42,8 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { isShortcutId, shortcutLabel } from '@/features/commands/bindings';
+import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import { depthLimitMessage, type DropPosition } from '@/features/outline/commands';
 import { NodeCountBadges } from '@/features/outline/components/node-count-badges';
 import {
@@ -132,20 +134,33 @@ const ROW_ACTION_CLASS =
 /** A disabled menu item still takes the pointer, so its title (the reason) shows; Radix never selects it. */
 const REASON_ITEM_CLASS = 'data-[disabled]:pointer-events-auto data-[disabled]:cursor-not-allowed';
 
-/** One entry of a row's menu: the same list backs its context menu and its "More" button. */
-type RowMenuEntry =
-  | { kind: 'separator'; key: string }
-  | {
-      kind: 'item';
-      key: string;
-      label: string;
-      shortcut?: string;
-      disabled?: boolean;
-      /** Why it is disabled: the item's title, and it stays hoverable so the title shows. */
-      reason?: string | undefined;
-      destructive?: boolean;
-      onSelect: () => void;
-    };
+/** Why the structure cannot change while the outline shows only what matches a filter. */
+export const FILTERED_OUTLINE_MESSAGE = 'Not while the outline is filtered.';
+
+/**
+ * One entry of a row's menu: the same list backs its context menu, its "More" button and, for the
+ * selected row, the commands it registers (the palette's). `key` is the command's id: its shortcut,
+ * if it has one, is the one in `BINDINGS`.
+ */
+type RowMenuItem = {
+  kind: 'item';
+  key: string;
+  label: string;
+  disabled?: boolean;
+  /** Why it is disabled: the item's title, and it stays hoverable so the title shows. */
+  reason?: string | undefined;
+  destructive?: boolean;
+  onSelect: () => void;
+  /** What the command runs, where that is not what the menu item does. */
+  run?: () => void;
+};
+type RowMenuEntry = { kind: 'separator'; key: string } | RowMenuItem;
+
+const NO_COMMANDS: readonly Command[] = [];
+
+function entryShortcut(key: string): string | undefined {
+  return isShortcutId(key) ? shortcutLabel(key) : undefined;
+}
 
 function ContextMenuEntries({ entries }: { entries: readonly RowMenuEntry[] }) {
   return entries.map((entry) =>
@@ -161,7 +176,9 @@ function ContextMenuEntries({ entries }: { entries: readonly RowMenuEntry[] }) {
         onSelect={entry.onSelect}
       >
         {entry.label}
-        {entry.shortcut ? <ContextMenuShortcut>{entry.shortcut}</ContextMenuShortcut> : null}
+        {entryShortcut(entry.key) ? (
+          <ContextMenuShortcut>{entryShortcut(entry.key)}</ContextMenuShortcut>
+        ) : null}
       </ContextMenuItem>
     ),
   );
@@ -181,7 +198,9 @@ function DropdownMenuEntries({ entries }: { entries: readonly RowMenuEntry[] }) 
         onSelect={entry.onSelect}
       >
         {entry.label}
-        {entry.shortcut ? <DropdownMenuShortcut>{entry.shortcut}</DropdownMenuShortcut> : null}
+        {entryShortcut(entry.key) ? (
+          <DropdownMenuShortcut>{entryShortcut(entry.key)}</DropdownMenuShortcut>
+        ) : null}
       </DropdownMenuItem>
     ),
   );
@@ -474,7 +493,7 @@ function OutlineRowComponent({
   const menu: RowMenuEntry[] = [
     {
       kind: 'item',
-      key: 'add',
+      key: 'outline.addChild',
       label: 'Add sub-section',
       disabled: Boolean(addChildDisabledMessage),
       reason: addChildDisabledMessage,
@@ -482,7 +501,7 @@ function OutlineRowComponent({
     },
     {
       kind: 'item',
-      key: 'propose',
+      key: 'outline.propose',
       label: 'Propose sections',
       disabled: Boolean(addChildDisabledMessage),
       reason: addChildDisabledMessage,
@@ -490,25 +509,26 @@ function OutlineRowComponent({
     },
     {
       kind: 'item',
-      key: 'rename',
+      key: 'outline.rename',
       label: 'Rename',
-      shortcut: 'F2',
       disabled: Boolean(highlightQuery),
+      reason: highlightQuery ? FILTERED_OUTLINE_MESSAGE : undefined,
       onSelect: () => actions.onStartEdit(node.id),
     },
     {
       kind: 'item',
-      key: 'brief',
+      key: 'outline.brief',
       label: 'Edit brief',
-      shortcut: 'Alt+Enter',
       onSelect: () => {
         briefRequestedRef.current = true;
         actions.onEditBrief(node.id);
       },
+      // No menu closes after it: nothing to keep the focus from.
+      run: () => actions.onEditBrief(node.id),
     },
     {
       kind: 'item',
-      key: 'lock',
+      key: 'outline.lock',
       label: contentLockLabel,
       disabled: Boolean(contentLockDisabledMessage),
       reason: contentLockDisabledMessage,
@@ -517,32 +537,52 @@ function OutlineRowComponent({
     { kind: 'separator', key: 'moves' },
     ...(
       [
-        ['up', 'Move up', 'Alt+↑'],
-        ['down', 'Move down', 'Alt+↓'],
-        ['outdent', 'Outdent', 'Alt+←'],
-        ['indent', 'Indent', 'Alt+→'],
+        ['up', 'Move up', 'outline.moveUp'],
+        ['down', 'Move down', 'outline.moveDown'],
+        ['outdent', 'Outdent', 'outline.outdent'],
+        ['indent', 'Indent', 'outline.indent'],
       ] as const
-    ).map(([command, label, shortcut]): RowMenuEntry => ({
+    ).map(([command, label, id]): RowMenuEntry => ({
       kind: 'item',
-      key: command,
+      key: id,
       label,
-      shortcut,
       disabled: !movable,
-      reason: structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined,
+      reason: structuralEditsDisabled
+        ? STRUCTURE_LOCKED_MESSAGE
+        : highlightQuery
+          ? FILTERED_OUTLINE_MESSAGE
+          : undefined,
       onSelect: () => actions.onStructural(node.id, command),
     })),
     { kind: 'separator', key: 'delete' },
     {
       kind: 'item',
-      key: 'delete',
+      key: 'outline.delete',
       label: 'Delete',
-      shortcut: 'Del',
       destructive: true,
       disabled: structuralEditsDisabled,
       reason: structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined,
       onSelect: () => actions.onDelete(node.id),
     },
   ];
+
+  // The selected row's actions are also commands (the palette lists them): the same list as its
+  // menus, so a command is offered, refused and named the same way in all three.
+  const commands: readonly Command[] =
+    isSelected && !isEditing && !isPending
+      ? // The entries' handlers touch the brief ref only when they run, never while rendering.
+        // eslint-disable-next-line react-hooks/refs
+        menu
+          .filter((entry): entry is RowMenuItem => entry.kind === 'item')
+          .map((entry) => ({
+            id: entry.key,
+            title: entry.label,
+            group: 'Outline',
+            disabledReason: entry.disabled ? (entry.reason ?? entry.label) : undefined,
+            run: entry.run ?? entry.onSelect,
+          }))
+      : NO_COMMANDS;
+  useRegisterCommands(commands);
 
   /**
    * Shared by both menus. Edit brief opens Chapter options, which takes focus itself: handing it back

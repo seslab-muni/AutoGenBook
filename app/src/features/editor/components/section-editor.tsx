@@ -6,6 +6,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import CodeMirror, { ExternalChange } from '@uiw/react-codemirror';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
+import { editorKeys } from '@/features/commands/bindings';
 import {
   anchorHighlightField,
   anchorIdsAt,
@@ -118,15 +119,15 @@ export function SectionEditor({
           emitMapped(anchorRangesOf(update.state), external);
         }
       }),
-      keymap.of([
-        {
-          key: 'Mod-s',
+      keymap.of(
+        editorKeys('editor.save').map((key) => ({
+          key,
           run: () => {
             onFlush();
             return true;
           },
-        },
-      ]),
+        })),
+      ),
     ],
     [language, onFlush, onSelectionChange, emitMapped],
   );

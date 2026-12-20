@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { matchesShortcut, shortcutLabel } from '@/features/commands/bindings';
 import { useMarginStore } from './margin-store';
 import { problemMessage } from './errors';
 import { mentionsCopilot } from './mentions';
@@ -105,7 +106,7 @@ export function CommentComposer({
           if (draftKey) setDraftText(draftKey, event.target.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          if (matchesShortcut(event.nativeEvent, 'composer.send')) {
             event.preventDefault();
             void submit();
           } else if (event.key === 'Escape') {
@@ -122,7 +123,7 @@ export function CommentComposer({
       ) : null}
       <div className="flex items-center justify-between gap-2">
         <span id={hintId} className="text-[11px] text-muted-foreground">
-          Ctrl+Enter to send · Esc to cancel
+          {shortcutLabel('composer.send')} to send · Esc to cancel
         </span>
         <div className="flex gap-1.5">
           <Button type="button" variant="ghost" size="xs" onClick={cancel} disabled={busy}>

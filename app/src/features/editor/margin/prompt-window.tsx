@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { matchesShortcut, shortcutLabel } from '@/features/commands/bindings';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
 import { describeStartError, type CopilotFailure } from './copilot-errors';
@@ -257,7 +258,7 @@ export function PromptDraftCard({
         // The "Rewrite this section?" dialog is portalled but its events bubble here: its own keys
         // (Escape closes it) are not the window's.
         if (confirming) return;
-        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        if (matchesShortcut(event.nativeEvent, 'composer.send')) {
           event.preventDefault();
           void submit();
         } else if (event.key === 'Escape') {
@@ -464,7 +465,7 @@ export function PromptDraftCard({
       ) : null}
       <div className="mt-2 flex items-center justify-between gap-2">
         <span id={hintId} className="text-[11px] text-muted-foreground">
-          Ctrl+Enter to send · Esc to close
+          {shortcutLabel('composer.send')} to send · Esc to close
         </span>
         <div className="flex gap-1.5">
           <Button

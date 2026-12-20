@@ -41,6 +41,7 @@ import {
   wrappingRule,
   type FirstHeadingLevel,
 } from './formatting';
+import { editorKeymap } from '@/features/commands/bindings';
 import {
   figrefLabel,
   parseFigrefLabel,
@@ -411,35 +412,48 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
   );
   const del = chainCommands(deleteSelection, joinForward, selectNodeForward);
   const firstHeadingLevel = () => callbacks.firstHeadingLevel?.() ?? 1;
-  const headings = Object.fromEntries(
-    [0, 1, 2, 3, 4, 5, 6].map((n) => [`Mod-Alt-${n}`, toggleHeading(n, firstHeadingLevel)]),
-  );
+  const headings = (
+    [
+      'editor.paragraph',
+      'editor.heading1',
+      'editor.heading2',
+      'editor.heading3',
+      'editor.heading4',
+      'editor.heading5',
+      'editor.heading6',
+    ] as const
+  ).map((id, level) => editorKeymap(id, toggleHeading(level, firstHeadingLevel)));
   return [
     inputRulesPlugin(firstHeadingLevel),
     history(),
     keymap({
+      // The shortcuts, from the app's one table of keys (`features/commands/bindings.ts`).
       // Right after a Markdown conversion, undo gives the typed characters back (as Backspace).
-      'Mod-z': chainCommands(revertInputRule, undo),
-      'Mod-y': redo,
-      'Mod-Shift-z': redo,
-      'Mod-b': wrapMarks(marks['strong']!),
-      'Mod-i': wrapMarks(marks['em']!),
-      'Mod-e': toggleCode,
-      'Mod-k': linkCommand(callbacks),
-      'Mod-Alt-k': citeCommand(() => callbacks.requestCitation?.()),
-      ...headings,
-      'Mod-Shift-7': toggleList(nodes['ordered_list']!, {
-        start: 1,
-        delim: '.',
-        step: 1,
-        tight: true,
-      }),
-      'Mod-Shift-8': toggleList(nodes['bullet_list']!, { marker: '-', tight: true }),
-      'Mod-Shift-9': toggleQuote,
-      'Mod-s': () => {
+      ...editorKeymap('editor.undo', chainCommands(revertInputRule, undo)),
+      ...editorKeymap('editor.redo', redo),
+      ...editorKeymap('editor.bold', wrapMarks(marks['strong']!)),
+      ...editorKeymap('editor.italic', wrapMarks(marks['em']!)),
+      ...editorKeymap('editor.code', toggleCode),
+      ...editorKeymap('editor.link', linkCommand(callbacks)),
+      ...editorKeymap(
+        'editor.cite',
+        citeCommand(() => callbacks.requestCitation?.()),
+      ),
+      ...Object.assign({}, ...headings),
+      ...editorKeymap(
+        'editor.orderedList',
+        toggleList(nodes['ordered_list']!, { start: 1, delim: '.', step: 1, tight: true }),
+      ),
+      ...editorKeymap(
+        'editor.bulletList',
+        toggleList(nodes['bullet_list']!, { marker: '-', tight: true }),
+      ),
+      ...editorKeymap('editor.quote', toggleQuote),
+      ...editorKeymap('editor.save', () => {
         callbacks.onFlush();
         return true;
-      },
+      }),
+      // Keys that type or move the caret, not shortcuts.
       Tab: tabCommand(sinkListItem(listItem)),
       'Shift-Tab': tabCommand(liftListItem(listItem)),
       'Shift-Enter': hardBreak,
