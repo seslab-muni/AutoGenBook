@@ -1,0 +1,199 @@
+"""Search in a book's own text (issue #292): passages and hybrid search."""
+
+from __future__ import annotations
+
+from typing import Sequence
+
+import numpy as np
+import pytest
+
+from engine.retrieval.book import (
+    BookSearch,
+    Passage,
+    book_passages,
+    plain_text,
+    snippet,
+    split_passages,
+    truncate_dims,
+)
+from engine.retrieval.chunking import sentence_spans, split_sentences
+from engine.retrieval.lexical import LexicalIndex, lemma_tokens
+
+SECTION = """**Proč služby nelze skladovat.** Služba vzniká v okamžiku, kdy ji zákazník spotřebovává, a proto ji nelze vyrobit do zásoby [kb_alter_2008_1a2b3c4d_page_3]. Volná kapacita hotelového pokoje je dnes ztracena navždy.
+
+### Fronty a kapacita
+
+Provozovatel proto řídí poptávku cenami a rezervacemi:
+
+- dynamické ceny podle obsazenosti pokojů, které se mění každý den podle toho, kolik hostů už přijelo,
+- rezervační systémy s přeplňováním, které počítají s tím, že část hostů nepřijede.
+
+| Nástroj | Účinek |
+|---|---|
+| Cena | posouvá poptávku |
+
+```python
+capacity = 10
+```
+
+![Fronta zákazníků u přepážky](figures/queue.png)
+
+Krátká věta.
+
+Druhý odstavec je dost dlouhý na to, aby stál sám, protože popisuje, jak se z čekání ve frontě stává součást zážitku ze služby a proč na tom záleží.
+"""
+
+
+def test_passages_keep_their_place_in_the_markdown() -> None:
+    passages = split_passages("2-1", SECTION, ["Kapitola", "Sekce"])
+    for passage in passages:
+        raw = SECTION[passage.start : passage.end]
+        assert raw.strip() == raw and raw  # no surrounding whitespace, never empty
+        assert passage.section == "2-1"
+    first = passages[0]
+    assert first.kind == "paragraph" and first.heading == ("Kapitola", "Sekce")
+    assert "[kb_" not in first.text and "**" not in first.text
+    assert first.text.startswith("Proč služby nelze skladovat. Služba vzniká")
+    # A sentence ending with ":" keeps the list it introduces; body headings join the path.
+    intro = next(p for p in passages if p.text.startswith("Provozovatel"))
+    assert intro.kind == "list" and "dynamické ceny" in intro.text and "- " not in intro.text
+    assert intro.heading == ("Kapitola", "Sekce", "Fronty a kapacita")
+    kinds = [p.kind for p in passages]
+    assert "table" in kinds and "code" in kinds and "figure" in kinds
+    table = next(p for p in passages if p.kind == "table")
+    assert "|" not in table.text and "Cena posouvá poptávku" in table.text
+    figure = next(p for p in passages if p.kind == "figure")
+    assert figure.text == "Fronta zákazníků u přepážky"
+    # A short block joins the next one.
+    joined = next(p for p in passages if p.text.startswith("Krátká věta."))
+    assert "Druhý odstavec" in joined.text
+
+
+def test_a_long_paragraph_is_cut_at_sentences() -> None:
+    sentence = "Toto je věta o službách a jejich kapacitě, která má přesně patnáct slov a tečku na konci."
+    markdown = " ".join([sentence] * 12)
+    passages = split_passages("1", markdown, budget=60)
+    assert len(passages) > 1
+    assert passages[0].start == 0 and passages[-1].end == len(markdown)
+    for passage in passages:
+        assert markdown[passage.start : passage.end].startswith("Toto je věta")
+        assert markdown[passage.start : passage.end].endswith("konci.")
+
+
+def test_plain_text_strips_markup_but_keeps_ordinary_brackets() -> None:
+    text = plain_text("See **[the model](http://x)** and *Alter* [3, 7] [kb_a_1a2b3c4d; web_b] [see note]")
+    assert text == "See the model and Alter [see note]"
+
+
+def test_digest_changes_with_text_and_heading_only() -> None:
+    a = Passage("1", 0, 5, "text", ("A",))
+    assert a.digest == Passage("9", 40, 45, "text", ("A",)).digest
+    assert a.digest != Passage("1", 0, 5, "text", ("B",)).digest
+    assert a.digest != Passage("1", 0, 5, "other", ("A",)).digest
+
+
+def test_sentence_spans_index_the_original_text() -> None:
+    text = "Dr. Smith  arrived.\nHe left at 3.5 p.m. today!  Then?"
+    spans = sentence_spans(text)
+    assert [text[a:b] for a, b in spans] == ["Dr. Smith  arrived.", "He left at 3.5 p.m. today!", "Then?"]
+    assert split_sentences(text) == ["Dr. Smith arrived.", "He left at 3.5 p.m. today!", "Then?"]
+
+
+def test_lexical_index_from_stored_tokens_ranks_like_one_built_from_text() -> None:
+    texts = ["Služby nelze skladovat.", "Fronty zákazníků a kapacita.", "Ceny a rezervace."]
+    built = LexicalIndex(texts, ["cs"] * 3)
+    stored = LexicalIndex.from_tokens([lemma_tokens(t, "cs") for t in texts])
+    for query in ("službu skladovat", "frontě", "rezervací"):
+        assert built.search(query, lang="cs") == stored.search(query, lang="cs")
+
+
+class KeywordEmbedder:
+    """A deterministic embedder: one dimension per vocabulary word."""
+
+    model = "fake-embed"
+    parallel = 1
+
+    def __init__(self, vocabulary: Sequence[str]) -> None:
+        self.vocabulary = list(vocabulary)
+        self.calls = 0
+        self.fail = False
+
+    def vector(self, text: str) -> np.ndarray:
+        lowered = text.casefold()
+        v = np.array([1.0 if w in lowered else 0.0 for w in self.vocabulary], dtype=np.float32)
+        return v / (np.linalg.norm(v) or 1.0)
+
+    async def embed(self, texts: Sequence[str], *, kind: str) -> np.ndarray:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("gateway down")
+        return np.vstack([self.vector(t) for t in texts])
+
+
+def _book() -> list[Passage]:
+    return book_passages([
+        ("1", ["Úvod"], "Služby nelze skladovat, protože vznikají při spotřebě a volná kapacita propadá."),
+        ("2", ["Fronty"], "Čekání zákazníků ve frontě je součástí zážitku; dlouhé čekání snižuje spokojenost."),
+        ("3", ["Ceny"], "Dynamické ceny posouvají poptávku do méně vytížených hodin."),
+    ])
+
+
+async def test_hybrid_search_flags_how_each_hit_was_found() -> None:
+    passages = _book()
+    embedder = KeywordEmbedder(["kapacit", "front", "čekání", "ceny", "poptáv"])
+    vectors = np.vstack([embedder.vector(p.index_text) for p in passages])
+    search = BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder)
+    result = await search.search("kapacita služeb")
+    assert result.dense_used and result.hits[0].passage == 0
+    assert result.hits[0].exact and result.hits[0].meaning
+    # Every inflected form counts as the word: "služeb" matches "Služby".
+    assert search.is_exact("služeb skladovat", 0)
+    # Only embeddings know that queueing is about waiting customers.
+    result = await search.search("fronta")
+    assert result.hits[0].passage == 1 and result.hits[0].meaning
+
+
+async def test_partly_embedded_book_and_failed_embedding_fall_back_to_words() -> None:
+    passages = _book()
+    embedder = KeywordEmbedder(["kapacit", "front", "ceny"])
+    vectors = np.vstack([embedder.vector(p.index_text) for p in passages])
+    vectors[1] = 0.0  # not embedded yet
+    search = BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder)
+    result = await search.search("front")
+    assert all(not hit.meaning for hit in result.hits if hit.passage == 1)
+    embedder.fail = True
+    result = await search.search("dynamické ceny")
+    assert not result.dense_used and result.dense_error and "gateway down" in result.dense_error
+    assert result.hits and result.hits[0].passage == 2 and result.hits[0].exact and not result.hits[0].meaning
+
+
+async def test_no_vectors_means_no_embedding_request() -> None:
+    embedder = KeywordEmbedder(["x"])
+    search = BookSearch(_book(), lang="cs", embedder=embedder)
+    result = await search.search("ceny")
+    assert embedder.calls == 0 and not result.dense_used and result.hits[0].passage == 2
+    assert (await search.search("   ")).hits == []
+
+
+async def test_min_similarity_drops_weak_meaning_hits() -> None:
+    passages = _book()
+    embedder = KeywordEmbedder(["kapacit", "front", "ceny"])
+    vectors = np.vstack([embedder.vector(p.index_text) for p in passages])
+    search = BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder, min_similarity=0.5)
+    result = await search.search("nic společného")
+    assert result.hits == []
+
+
+def test_truncate_dims_renormalises() -> None:
+    matrix = np.array([[3.0, 4.0, 12.0]], dtype=np.float32)
+    cut = truncate_dims(matrix, 2)
+    assert cut.shape == (1, 2) and np.allclose(np.linalg.norm(cut, axis=1), 1.0)
+    assert truncate_dims(matrix, None) is not None and truncate_dims(matrix, 5).shape == (1, 3)
+
+
+def test_snippet_picks_the_sentences_that_share_the_query_words() -> None:
+    text = " ".join(f"Věta číslo {i} o ničem zvláštním." for i in range(30)) + " Fronty zákazníků jsou dlouhé."
+    passage = Passage("1", 0, len(text), text)
+    assert "Fronty zákazníků" in snippet(passage, "fronta zákazník", "cs", chars=120)
+    with pytest.raises(ValueError):
+        BookSearch([passage], vectors=np.zeros((2, 3), dtype=np.float32))

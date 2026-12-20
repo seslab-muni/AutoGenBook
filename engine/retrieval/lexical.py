@@ -59,9 +59,12 @@ def _lemma(word: str, lang: str) -> str:
         return word
 
 
-def lemma_tokens(text: str, lang: str = "en") -> list[str]:
+def word_forms(text: str, lang: str = "en") -> list[tuple[str, ...]]:
+    """The index tokens of each word of `text` (stopwords and single letters
+    dropped): its folded lemma and, in a non-English text, its folded surface
+    form when that differs."""
     stop = STOPWORDS.get(lang, set()) | STOPWORDS["en"]
-    out: list[str] = []
+    out: list[tuple[str, ...]] = []
     for match in _WORD_RE.finditer(text):
         original = match.group(0)
         word = original.casefold()
@@ -69,13 +72,20 @@ def lemma_tokens(text: str, lang: str = "en") -> list[str]:
             continue
         acronym = original.isupper() and len(original) <= 8
         token = fold(word) if acronym else fold(_lemma(word, lang).casefold())
+        forms: list[str] = []
         if token and token not in stop:
-            out.append(token)
+            forms.append(token)
         if lang != "en" and not acronym:
             surface = fold(word)
             if surface != token and surface not in stop:
-                out.append(surface)
+                forms.append(surface)
+        if forms:
+            out.append(tuple(forms))
     return out
+
+
+def lemma_tokens(text: str, lang: str = "en") -> list[str]:
+    return [token for forms in word_forms(text, lang) for token in forms]
 
 
 def detect_lang(text: str, default: str = "en") -> str:

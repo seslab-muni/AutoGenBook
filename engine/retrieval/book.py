@@ -4,8 +4,10 @@ are looking for and gets the passages of their book that say it.
 The corpus is the book's sections, split into *passages* (`split_passages`):
 a paragraph, a list, a table, a code block or a figure, each with its
 character range in the section's Markdown so a hit can be opened at its place.
-Short blocks join the next one (a list keeps the sentence that introduces it)
-and a paragraph over the token budget is cut at sentence boundaries. What is
+Short paragraphs and lists join the next one (a list or a table keeps the
+sentence that introduces it; a table, a code block or a figure is otherwise
+a passage of its own), and a paragraph over the token budget is cut at
+sentence boundaries. What is
 indexed is the passage's plain text (`Passage.text`: markup, citation markers
 and image targets removed) behind its heading path - the book's section titles
 and the body headings above the passage.
@@ -38,7 +40,7 @@ from engine.retrieval.chunking import count_tokens, sentence_spans
 from engine.retrieval.context import best_window
 from engine.retrieval.dense import EmbeddingBackend, normalize_rows
 from engine.retrieval.fusion import rrf
-from engine.retrieval.lexical import LexicalIndex, lemma_tokens
+from engine.retrieval.lexical import LexicalIndex, lemma_tokens, word_forms
 from engine.retrieval.rerank import Reranker
 
 PASSAGE_VERSION = 1  # bump when splitting or `Passage.text` changes: stored passages are rebuilt
@@ -62,6 +64,7 @@ _LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]]+)\]\([^)]*\)")
 _MARKER_RE = re.compile(r"\s?\[(?P<body>[A-Za-z0-9_.:\-]+(?:\s*[,;]\s*[A-Za-z0-9_.:\-]+)*)\](?![(\[])")
 _EMPHASIS_RE = re.compile(r"(\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w))")
 _SPACES_RE = re.compile(r"[ \t]+")
+_STANDALONE = {"code", "figure", "table"}  # never joined with what follows
 
 
 @dataclass(frozen=True)
@@ -212,9 +215,11 @@ def split_passages(
         # Join the following blocks while this one is short or introduces a list/table.
         while index + 1 < len(blocks):
             following = blocks[index + 1]
-            if following.heading != block.heading or kind == "code" or following.kind == "code":
+            if following.heading != block.heading or kind in _STANDALONE or following.kind in {"code", "figure"}:
                 break
             introduces = markdown[start:end].rstrip().endswith(":") and following.kind in {"list", "table"}
+            if following.kind == "table" and not introduces:
+                break
             following_tokens = count_tokens(plain_text(markdown[following.start : following.end]))
             if not (tokens < min_tokens or introduces) or tokens + following_tokens > budget:
                 break
@@ -340,10 +345,11 @@ class BookSearch:
         return [int(i) for i in order if np.isfinite(similarities[i]) and similarities[i] >= self.min_similarity]
 
     def is_exact(self, query: str, index: int) -> bool:
-        """Every word of `query` occurs in the passage's own text (in any form;
-        its headings do not count)."""
-        tokens = set(self.query_tokens(query))
-        return bool(tokens) and tokens <= set(lemma_tokens(self.passages[index].text, self.lang))
+        """Every word of `query` occurs in the passage's own text, in any form
+        (its lemma or its surface form matches; the headings do not count)."""
+        words = word_forms(query, self.lang)
+        present = set(lemma_tokens(self.passages[index].text, self.lang))
+        return bool(words) and all(present.intersection(forms) for forms in words)
 
     async def search(
         self, query: str, *, limit: int = 20, lexical: bool = True, dense: bool = True, rerank: bool = True
