@@ -17,7 +17,13 @@ import { unified } from 'unified';
 
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
 import { findCitations, mergeAdjacent } from '@/features/editor/lib/citation-keys';
-import { figrefLabel, findFigureReferences, startsSentence } from '@/features/editor/lib/figures';
+import {
+  figrefLabel,
+  findFigureReferences,
+  paragraphAround,
+  referenceForm,
+  startsSentence,
+} from '@/features/editor/lib/figures';
 import { calloutOf, loneFigureImage } from '@/features/editor/lib/remark-plugins';
 import { alignValueToSource } from '@/features/editor/lib/source-map';
 
@@ -322,8 +328,14 @@ class InlineBuilder {
         emit(at, from);
         if (token.figure !== null) {
           const start = abs[from]!;
-          const label = figrefLabel(token.figure, startsSentence(env.text.slice(0, start)));
-          this.atom('figref', label, start, abs[to - 1]! + 1, marks);
+          const end = abs[to - 1]! + 1;
+          const [before, after] = paragraphAround(env.text, start, end);
+          const label = figrefLabel(
+            token.figure,
+            startsSentence(env.text.slice(0, start)),
+            referenceForm(before, after, token.figure),
+          );
+          this.atom('figref', label, start, end, marks);
         } else if (escaped(token.index)) {
           this.atom(
             'raw',

@@ -1,15 +1,33 @@
 {
-  "_comment": "Figure numbering, captions and references as the assembly prints them (engine/assemble/figures.py). Shared by tests/engine/test_figures_pipeline.py and the web editor's lib/figure-rendering.test.ts, so the preview prints what the book prints.",
+  "_comment": "Figure and table numbering, captions and references as the assembly prints them (engine/assemble/figures.py, engine/figures/markers.py:tidy_references). Shared by tests/engine/test_figures_pipeline.py and the web editor's lib/figure-rendering.test.ts, so the preview prints what the book prints. `tidy`: [source, as printed] pairs at marker level.",
   "figures": {
-    "fig_a": { "caption": "Growth of services", "label": "Figure 3" },
-    "fig_b": { "caption": "Service blueprint [kb_src_page_4_1]", "label": "Figure 4" },
-    "fig_c": { "caption": "", "label": "Fig. 7" }
+    "fig_a": {
+      "caption": "Growth of services",
+      "label": "Figure 3"
+    },
+    "fig_b": {
+      "caption": "Service blueprint [kb_src_page_4_1]",
+      "label": "Figure 4"
+    },
+    "fig_c": {
+      "caption": "",
+      "label": "Fig. 7"
+    },
+    "fig_t": {
+      "caption": "Views of AI",
+      "label": "Table 1",
+      "table": [
+        ["Discipline", "View on AI"],
+        ["Economics", "Productivity"]
+      ]
+    }
   },
   "chapters": [
     {
       "sections": [
         "[fig:fig_a] shows growth.\n\n![Růst [kb_src_page_2_1] služeb](fig:fig_a)\n\nMore text.",
-        "Before.\n\n![](fig:fig_b)\n\nThe chart in [fig:fig_b] and [fig:fig_ghost] differ.\n\n![Ghost](fig:fig_ghost)"
+        "Before.\n\n![](fig:fig_b)\n\nThe chart in [fig:fig_b] and [fig:fig_ghost] differ.\n\n![Ghost](fig:fig_ghost)",
+        "Economics sees AI as a tool for productivity [fig:fig_t]. Computer science sees capabilities [fig:fig_t]. As [fig:fig_a] shows, it grows.\n\n![Views of AI](fig:fig_t)\n\n[fig:fig_t]"
       ]
     },
     {
@@ -19,24 +37,79 @@
     }
   ],
   "expected": {
-    "numbers": { "fig_a": "1.1", "fig_b": "1.2", "fig_c": "2.1" },
+    "numbers": {
+      "fig_a": "1.1",
+      "fig_b": "1.2",
+      "fig_c": "2.1",
+      "fig_t": "1.1"
+    },
     "languages": {
       "cs": {
         "captions": [
           "Obrázek 1.1: Růst služeb.",
           "Obrázek 1.2: Service blueprint.",
+          "Tabulka 1.1: Views of AI.",
           "Obrázek 2.1: Diagram of flow."
         ],
-        "references": [["Obr.\u00a01.1"], ["obr.\u00a01.2"], ["Obr.\u00a02.1", "obr.\u00a01.1"]]
+        "references": [
+          ["Obr. 1.1"],
+          ["obr. 1.2"],
+          ["(tab. 1.1)", "obr. 1.1"],
+          ["Obr. 2.1", "obr. 1.1"]
+        ]
       },
       "en": {
         "captions": [
           "Figure 1.1: Růst služeb.",
           "Figure 1.2: Service blueprint.",
+          "Table 1.1: Views of AI.",
           "Figure 2.1: Diagram of flow."
         ],
-        "references": [["Fig.\u00a01.1"], ["Fig.\u00a01.2"], ["Fig.\u00a02.1", "Fig.\u00a01.1"]]
+        "references": [
+          ["Fig. 1.1"],
+          ["Fig. 1.2"],
+          ["(Tab. 1.1)", "Fig. 1.1"],
+          ["Fig. 2.1", "Fig. 1.1"]
+        ]
       }
     }
-  }
+  },
+  "tidy": [
+    [
+      "AI is a tool for improvement [fig:x]. Science sees capabilities [fig:x]. As shown in [fig:x], it grows.",
+      "AI is a tool for improvement ([fig:x]). Science sees capabilities. As shown in [fig:x], it grows."
+    ],
+    [
+      "Jak ukazuje [fig:x], hodnota roste ([fig:x]). Viz [fig:x].",
+      "Jak ukazuje [fig:x], hodnota roste. Viz [fig:x]."
+    ],
+    ["Before.\n\n[fig:x]\n\nAfter.", "Before.\n\nAfter."],
+    ["Code `[fig:x]` and the value [fig:y].", "Code `[fig:x]` and the value ([fig:y])."],
+    [
+      "[fig:x] shows growth, as does [fig:y] (see [fig:x]).",
+      "[fig:x] shows growth, as does [fig:y] (see [fig:x])."
+    ],
+    ["Prvky systému zachycuje schéma [fig:x].", "Prvky systému zachycuje schéma ([fig:x])."],
+    [
+      "The most informative chart is [fig:x]. Unlike [fig:a], it grows.",
+      "The most informative chart is [fig:x]. Unlike [fig:a], it grows."
+    ],
+    [
+      "[fig:a] versus [fig:b]. Výsledky shrnuje [fig:x].",
+      "[fig:a] versus [fig:b]. Výsledky shrnuje [fig:x]."
+    ],
+    [
+      "(This holds for growth [fig:x].) Growth differs [fig:a], [fig:b].",
+      "(This holds for growth [fig:x].) Growth differs [fig:a], [fig:b]."
+    ],
+    ["Economic growth\n[fig:x].", "Economic growth\n([fig:x])."],
+    ["Text.\n \n[fig:x]\n\nMore.", "Text.\n\nMore."],
+    ["Use `[fig:k]` here; the growth [fig:k].", "Use `[fig:k]` here; the growth ([fig:k])."],
+    ["## Results\n[fig:x]\n\nText.", "## Results\n\nText."],
+    ["## Growth\nThe value [fig:x].", "## Growth\nThe value ([fig:x])."],
+    [
+      "Use ``[fig:k]`` and $[fig:k]$ here; the growth [fig:k].",
+      "Use ``[fig:k]`` and $[fig:k]$ here; the growth ([fig:k])."
+    ]
+  ]
 }

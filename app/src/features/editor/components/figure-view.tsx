@@ -19,7 +19,12 @@ import {
   figureElementId,
   FiguresContext,
 } from '@/features/editor/lib/figure-context';
-import { isRebuiltTable, printedCaption, referenceText } from '@/features/editor/lib/figures';
+import {
+  isRebuiltTable,
+  printedCaption,
+  referenceText,
+  type ReferenceForm,
+} from '@/features/editor/lib/figures';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { cn } from '@/lib/utils';
 
@@ -322,11 +327,13 @@ interface FigureRefProps {
   figureKey: string;
   /** The reference begins a sentence: its abbreviation is capitalised ("Obr. 3.2"). */
   sentenceStart: boolean;
+  /** How the book prints it (`referenceForm`): in parentheses, or not at all (drawn struck through). */
+  form?: ReferenceForm;
   tags?: SourceTags;
 }
 
 /** `[fig:key]`: "obr. 3.2" linking to the figure, its picture on hover. */
-export function FigureRef({ figureKey, sentenceStart, tags = {} }: FigureRefProps) {
+export function FigureRef({ figureKey, sentenceStart, form = 'keep', tags = {} }: FigureRefProps) {
   const environment = useContext(FiguresContext);
   const figure = environment?.figures.get(figureKey);
   const number = environment?.numbers.get(figureKey);
@@ -338,13 +345,18 @@ export function FigureRef({ figureKey, sentenceStart, tags = {} }: FigureRefProp
       </span>
     );
   }
-  return (
+  const link = (
     <HoverCard openDelay={200} closeDelay={100}>
       <HoverCardTrigger asChild>
         <a
           {...dataTags}
           href={`#${figureElementId(figureKey)}`}
-          className={cn('text-primary underline-offset-2 hover:underline', className)}
+          className={cn(
+            'text-primary underline-offset-2 hover:underline',
+            // Not printed (a repeat, or a paragraph of its own): as the Write view draws a figure placed twice.
+            form === 'drop' && 'line-through opacity-50',
+            className,
+          )}
           onClick={(event) => {
             event.preventDefault();
             document
@@ -368,4 +380,5 @@ export function FigureRef({ figureKey, sentenceStart, tags = {} }: FigureRefProp
       </HoverCardContent>
     </HoverCard>
   );
+  return form === 'paren' ? <>({link})</> : link;
 }

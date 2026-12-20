@@ -41,7 +41,12 @@ import {
   wrappingRule,
   type FirstHeadingLevel,
 } from './formatting';
-import { figrefLabel, parseFigrefLabel, startsSentence } from '@/features/editor/lib/figures';
+import {
+  figrefLabel,
+  parseFigrefLabel,
+  referenceForm,
+  startsSentence,
+} from '@/features/editor/lib/figures';
 
 import { isSafeHref } from './safe-href';
 import { citationTrigger, citeCommand, type RequestCitation } from './citation-insert';
@@ -360,13 +365,22 @@ function figureReferenceCase(): Plugin {
         if (node.type.name !== 'atom_inline' || node.attrs['kind'] !== 'figref') return;
         const $pos = state.doc.resolve(pos);
         // Only a top-level paragraph's text is the source's own text from its start; in a list
-        // item, a quote or a heading the source has markup before it, so the parsed flag stands.
+        // item, a quote or a heading the source has markup around it, so the parsed label stands
+        // (the source it was parsed from, as the engine reads it).
         if ($pos.depth !== 1 || $pos.parent.type.name !== 'paragraph') return;
-        const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', (leaf) =>
-          leaf.type.name === 'hard_break' ? '\n' : String(leaf.attrs['source'] ?? ''),
+        const sourceOf = (leaf: { type: { name: string }; attrs: Record<string, unknown> }) =>
+          leaf.type.name === 'hard_break' || leaf.type.name === 'soft_break'
+            ? '\n'
+            : String(leaf.attrs['source'] ?? '');
+        const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', sourceOf);
+        const after = $pos.parent.textBetween(
+          $pos.parentOffset + node.nodeSize,
+          $pos.parent.content.size,
+          '\n',
+          sourceOf,
         );
         const { key } = parseFigrefLabel(node.attrs['label'] as string);
-        const label = figrefLabel(key, startsSentence(before));
+        const label = figrefLabel(key, startsSentence(before), referenceForm(before, after, key));
         if (label === node.attrs['label']) return;
         tr ??= state.tr.setMeta('addToHistory', false);
         tr.setNodeMarkup(pos, undefined, { ...node.attrs, label });

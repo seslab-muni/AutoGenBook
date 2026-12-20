@@ -93,6 +93,18 @@ describe('figures in MarkdownView', () => {
     expect(screen.getByRole('link', { name: 'tab.\u00a02.1' })).toBeInTheDocument();
   });
 
+  it('prints a bare reference in parentheses, a repeat and a lone one not at all, as the book does', () => {
+    const { container } = renderWith(
+      `Economics sees productivity [fig:${FIRST.key}]. Science sees tools [fig:${FIRST.key}]. ` +
+        `As shown in [fig:${SECOND.key}], it grows.\n\n![Zrádný poručík](fig:${FIRST.key})\n\n[fig:${FIRST.key}]`,
+    );
+    const prose = container.querySelector('p')!;
+    expect(prose).toHaveTextContent(
+      'Economics sees productivity (obr. 2.1). Science sees tools. As shown in obr. 2.2, it grows.',
+    );
+    expect(container.querySelector('p[hidden]')).not.toBeNull();
+  });
+
   it("falls back to the figure's own caption, and credits nothing for own work", () => {
     const own = { ...SOURCE, ownWork: true };
     const { container } = renderWith(

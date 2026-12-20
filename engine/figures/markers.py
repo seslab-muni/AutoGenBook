@@ -166,9 +166,39 @@ def remove_references(text: str, keep: set[str] | frozenset[str]) -> tuple[str, 
     return text, removed
 
 
-_LONE_REFERENCES_RE = re.compile(
-    rf"(?:(?<=\n\n)|\A)[ \t]*(?:\(?\[fig:[{ID_CHARS}]+\]\)?[ \t.,;]*)+[ \t]*(?=\n[ \t]*\n|\Z)"
-)
+_LONE_PARAGRAPH_RE = re.compile(rf"[ \t]*(?:\(?\[fig:[{ID_CHARS}]+\]\)?[ \t.,;]*)+[ \t]*")
+
+
+_HEADING_LINE_RE = re.compile(r"(?m)(^#{1,6}[ \t][^\n]*(?:\n|$))")
+
+
+def _blocks(text: str) -> list[str]:
+    """`text` split into its blocks and the separators between them (odd items): blank
+    lines, and a heading line, which is a block of its own even without blank lines."""
+    out: list[str] = []
+    for index, part in enumerate(re.split(r"(\n[ \t]*\n)", text)):
+        if index % 2:
+            out.append(part)
+        else:
+            out.extend(_HEADING_LINE_RE.split(part))
+    return out
+
+
+def drop_lone_references(text: str) -> str:
+    """Paragraphs that are nothing but references ("[fig:x]", as the offer listing writes
+    figures): placements the writer botched, never printed. Code is left alone."""
+    protected: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"\x02{len(protected) - 1}\x02"
+
+    parts = _blocks(CODE_RE.sub(protect, text))
+    kept = [p for i, p in enumerate(parts) if i % 2 == 1 or not _LONE_PARAGRAPH_RE.fullmatch(p)]
+    if len(kept) == len(parts):
+        return text
+    joined = re.sub(r"\n{3,}", "\n\n", re.sub(r"(?:\n[ \t]*\n){2,}", "\n\n", "".join(kept))).strip("\n")
+    return re.sub(r"\x02(\d+)\x02", lambda m: protected[int(m.group(1))], joined)
 
 
 def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsewhere: set[str] | frozenset[str] = frozenset()) -> FigureCheck:
@@ -221,7 +251,7 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
     joined = "".join(out_parts)
     # A paragraph that is nothing but references ("[fig:x]", as the offer listing writes
     # figures) is a placement the writer botched, not prose: it goes.
-    joined = _LONE_REFERENCES_RE.sub("", joined)
+    joined = tidy_references(drop_lone_references(joined))
     placed = placed_ids(joined)
     joined, gone = remove_references(joined, set(placed) | set(placed_elsewhere))
     removed += gone
@@ -232,6 +262,79 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
         body=body_out, placed=placed, referenced=list(dict.fromkeys(references(body_out))),
         removed=list(dict.fromkeys(removed)), inserted=inserted,
     )
+
+
+# Words that carry a reference in the sentence ("as shown in [fig:x]", "viz [fig:x]"): a marker
+# after one of them is part of the sentence, not a bare one to put in parentheses.
+CARRIER_WORDS = frozenset({  # right before the marker
+    "see", "in", "on", "as", "from", "of", "and", "or", "with", "cf", "to", "by", "at", "under", "per", "like", "than",
+    "for", "into", "between", "unlike", "versus", "vs", "is", "are", "was", "were", "be", "namely", "compare",
+    "viz", "v", "ve", "na", "z", "ze", "a", "i", "s", "se", "podle", "dle", "jak", "do", "k", "ke", "o", "než", "nebo", "srov",
+    "od", "u", "pro", "při", "po", "mezi", "za", "před", "oproti", "je", "jsou", "byl", "byla", "bylo", "tj", "shrnuje",
+    "ukazuje", "zachycuje", "znázorňuje", "uvádí", "popisuje", "shows", "summarises", "summarizes", "illustrates", "depicts",
+})
+CLAUSE_CARRIERS = frozenset({"as", "see", "cf", "like", "jak", "viz", "srov", "podle", "dle"})  # up to three words before
+# Only a sentence's end: before a comma the clause may go on with the reference as its subject.
+_TRAILING_RE = re.compile(r"[ \t]*(?:[.!?…]|\Z)")
+# The words of the clause before a marker (a soft line break is a space in Markdown).
+_CLAUSE_RE = re.compile(r"[^,;:.!?()]*\Z")
+
+
+def tidy_references(text: str) -> str:
+    """References as a book prints them, whatever the writer typed (issue #264):
+
+    - a bare reference closing a clause ("... improvement [fig:x]."), with no carrier word
+      among the clause's three words before it ("as shown in [fig:x]", "jak ukazuje
+      [fig:x]", "viz [fig:x]"), goes into parentheses
+      ("... improvement ([fig:x]).", printed "(Tab. 2.1)");
+    - a second reference to the same figure in one paragraph that stands alone in
+      parentheses goes: one paragraph refers to a figure once unless the prose needs it;
+    - code, math and protected spans (`\x01n\x01`) are left alone.
+    Language-free: the renderer adds the labels; the web editor applies the same rules
+    (`app/src/features/editor/lib/figures.ts:tidyReferences`)."""
+    parts = _blocks(text)
+    for index in range(0, len(parts), 2):
+        parts[index] = _tidy_paragraph(parts[index])
+    return "".join(parts)
+
+
+def _tidy_paragraph(paragraph: str) -> str:
+    if "[fig:" not in paragraph:
+        return paragraph
+    spans = code_spans(paragraph)
+    seen: set[str] = set()
+    out: list[str] = []
+    pos = 0
+    for match in REFERENCE_RE.finditer(paragraph):
+        if _in_code(spans, match.start()):
+            continue
+        figure_id = match.group("id")
+        before, after = paragraph[pos : match.start()], paragraph[match.end() :]
+        alone = before.endswith("(") and after.startswith(")")
+        clause = re.findall(r"\w+", _CLAUSE_RE.search(paragraph[: match.start()]).group(0))  # type: ignore[union-attr]
+        opened = paragraph[: match.start()].count("(") - paragraph[: match.start()].count(")")
+        bare = (
+            not alone and not before.endswith("(") and bool(clause) and opened <= 0
+            and clause[-1].casefold() not in CARRIER_WORDS
+            and not any(w.casefold() in CLAUSE_CARRIERS for w in clause[-3:])
+            and _TRAILING_RE.match(after) is not None
+        )
+        if figure_id in seen and (alone or bare):
+            # A repeat: the reference goes with its parentheses and the space before them.
+            if alone:
+                before = re.sub(r"[ \t]*\($", "", before)
+                pos = match.end() + 1
+            else:
+                before = before.rstrip(" \t")
+                pos = match.end()
+            out.append(before)
+            continue
+        out.append(before)
+        out.append(f"({match.group(0)})" if bare else match.group(0))
+        pos = match.end()
+        seen.add(figure_id)
+    out.append(paragraph[pos:])
+    return "".join(out)
 
 
 # The paragraph's one closing mark (not an ellipsis written as dots, not `:::`).

@@ -3,7 +3,15 @@ import type { Blockquote, Image, Paragraph, PhrasingContent, Root, Text } from '
 import { visit } from 'unist-util-visit';
 
 import { clusterSignature, findCitations, mergeAdjacent } from './citation-keys';
-import { figureKeyOfUrl, findFigureReferences, lonePlacement, startsSentence } from './figures';
+import {
+  figureKeyOfUrl,
+  findFigureReferences,
+  isLoneReferences,
+  lonePlacement,
+  paragraphAround,
+  referenceForm,
+  startsSentence,
+} from './figures';
 import { alignValueToSource } from './source-map';
 
 /**
@@ -209,6 +217,13 @@ export function remarkFigures() {
     const placed = new Set<string>();
     for (const node of tree.children) {
       if (node.type !== 'paragraph') continue;
+      const from = node.position?.start.offset;
+      const to = node.position?.end.offset;
+      if (from != null && to != null && isLoneReferences(source.slice(from, to))) {
+        // Not printed (`referenceForm`): hidden, its source offsets kept for selection mapping.
+        node.data = { hProperties: { hidden: true } };
+        continue;
+      }
       const image = loneFigureImage(node);
       if (!image) continue;
       // The caption as written (the engine cleans the source text, not Markdown's plain alt).
@@ -240,16 +255,38 @@ export function remarkFigures() {
       findFigureReferences(value).map((ref) => {
         const at = offsetOf(ref.index);
         const before = at === null ? value.slice(0, ref.index) : source.slice(0, at);
-        return {
-          index: ref.index,
-          length: ref.length,
-          pieces: [
-            spanPiece(
-              value.slice(ref.index, ref.index + ref.length),
-              startsSentence(before) ? { figref: ref.key, figstart: 'true' } : { figref: ref.key },
-            ),
-          ],
-        };
+        const [paragraph, rest] =
+          at === null
+            ? [value.slice(0, ref.index), value.slice(ref.index + ref.length)]
+            : paragraphAround(source, at, at + ref.length);
+        const form = referenceForm(paragraph, rest, ref.key);
+        const span = spanPiece(
+          value.slice(ref.index, ref.index + ref.length),
+          startsSentence(before) ? { figref: ref.key, figstart: 'true' } : { figref: ref.key },
+        );
+        if (form === 'paren') {
+          return {
+            index: ref.index,
+            length: ref.length,
+            pieces: [
+              { type: 'text', value: '(' } as PhrasingContent,
+              span,
+              { type: 'text', value: ')' } as PhrasingContent,
+            ],
+          };
+        }
+        if (form === 'drop') {
+          // Not printed, with its parentheses when it stood alone in them and the space before.
+          let start = ref.index;
+          let end = ref.index + ref.length;
+          if (value[start - 1] === '(' && value[end] === ')') {
+            start -= 1;
+            end += 1;
+          }
+          while (start > 0 && /[ \t]/.test(value[start - 1]!)) start -= 1;
+          return { index: start, length: end - start, pieces: [] };
+        }
+        return { index: ref.index, length: ref.length, pieces: [span] };
       }),
     );
   };

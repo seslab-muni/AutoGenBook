@@ -15,7 +15,7 @@ import pytest
 import figure_fixtures as fx
 from engine.assemble.figures import FigureRenderer
 from engine.figures.kb import KB_FIGURES, RunFigure, RunFigures
-from engine.figures.markers import check_figures, placed_ids
+from engine.figures.markers import check_figures, drop_lone_references, placed_ids, tidy_references
 from engine.figures.types import FigureRecord
 from fake_llm import FakeLLM
 from helpers import api_run, make_work_dir, requires_pandoc
@@ -594,6 +594,7 @@ def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> 
                 id=key, source_id="src", rel_path="x.pdf", locator="page", number=1, index=1, asset="a.png",
                 width=800, height=600, sha256="0" * 64, phash="0" * 16, origin="vector",
                 label=figure["label"], caption=figure["caption"],
+                kind="table" if figure.get("table") else "", table=figure.get("table", []),
             ),
             asset, tmp_path / "x.pdf", credit=False,
         )
@@ -612,12 +613,16 @@ def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> 
     whole = "\n\n".join(rendered)
     for caption in expected["captions"]:
         assert f"*{caption}*" in whole
+    printed_reference = re.compile(r"\(?(?:Obr|obr|Fig|Tab|tab)\.\u00a0[\d.]+\)?")
     for text, references in zip(rendered, expected["references"]):
         at = 0
         for reference in references:
             found = text.find(reference, at)
             assert found >= 0, (reference, text)
             at = found + len(reference)
+        assert len(printed_reference.findall(text)) == len(references), text  # nothing else printed: no repeats, no lone ones
+    for source, printed in data["tidy"]:
+        assert tidy_references(drop_lone_references(source)) == printed
 
 
 async def test_the_caption_repair_places_no_more_than_the_section_may(tmp_path: Path) -> None:
@@ -690,4 +695,4 @@ def test_a_paragraph_of_references_alone_is_a_botched_placement() -> None:
 
     text = "About it [fig:a] here.\n\n[fig:a]\n\nNext."
     assert place_after_references(text, {"a": "Cap"}) == "About it [fig:a] here.\n\n![Cap](fig:a)\n\nNext."
-    assert check_figures("Para [fig:b].\n\n![C](fig:b)\n\n[fig:b].\n\nEnd.", {"b"}).body == "Para [fig:b].\n\n![C](fig:b)\n\nEnd."
+    assert check_figures("Para [fig:b].\n\n![C](fig:b)\n\n[fig:b].\n\nEnd.", {"b"}).body == "Para ([fig:b]).\n\n![C](fig:b)\n\nEnd."
