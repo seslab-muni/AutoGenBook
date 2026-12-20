@@ -12,7 +12,7 @@ What to return:
 - `summary`: two or three sentences on what the section actually covers (used to check the book for overlaps).
 - `key_terms`: the terms the section defines or relies on.
 - `citations_used`: the cite keys you cited.
-- `figures_used`: the ids of the figures you placed.
+- `figures_used`: the ids of the figures you placed with a `![<caption>](fig:<id>)` paragraph.
 
 Treat the section summary as your brief. If it ends with "Writing instructions:", follow those instructions (mathematical level, equation density, requested emphasis) as part of the brief.
 Equations: {equation_guidance}

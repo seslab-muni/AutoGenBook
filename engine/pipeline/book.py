@@ -30,6 +30,7 @@ from engine.agents.models import (
     BookOutline,
     ChapterPlan,
     ConsistencyReport,
+    FigureCaptions,
     Glossary,
     LengthAdjustment,
     ReviewIssue,
@@ -45,7 +46,7 @@ from engine.polish.copyedit import PolishOutcome, copyedit
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.figures.describe import FigureDescriber
 from engine.figures.kb import collect_figures
-from engine.figures.markers import check_figures, placed_ids
+from engine.figures.markers import check_figures, place_after_references, placed_ids, references, referring_paragraph
 from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, Offer, describe_offers, figures_for_pages
 from engine.graph.doc_graph import DocGraph
@@ -108,6 +109,7 @@ VERIFIER = Agent("book/verifier", SectionVerification, "book.verifier", temperat
 REVISER = Agent("book/reviser", SectionRevision, "book.reviser", text_fields=("body_markdown",))
 LENGTH = Agent("book/length", LengthAdjustment, "book.length", text_fields=("body_markdown",))
 CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", temperature=0.1)
+FIGURE_CAPTIONS = Agent("book/figure_captions", FigureCaptions, "book.figure_captions", role="mini", text_fields=("caption",))
 
 MAX_REVISION_ROUNDS = 2
 FIGURE_DESCRIBE_TIMEOUT_S = 90.0
@@ -153,6 +155,7 @@ class BookRun:
     agents = {
         "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER,
         "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "length": LENGTH, "consistency": CONSISTENCY,
+        "figure_captions": FIGURE_CAPTIONS,
     }
 
     def __init__(self, ctx: RunContext) -> None:
@@ -1213,6 +1216,36 @@ class BookRun:
         self.figure_offers[key] = describe_offers(offers)
         return [o.figure.id for o in offers]
 
+    async def _place_referenced_figures(self, key: str, body: str, offered: list[str]) -> str:
+        """Place the offered figures the draft refers to (`[fig:<id>]`) but does
+        not place: the writer meant to show them (issue #264: 4 of 34 intended
+        placements in three measured books were lost so, and the reference
+        removed from the prose with them). Their captions, in the book's
+        language, come from one short request; without them the references
+        are dropped as before."""
+        if self.selector is None:
+            return body
+        placed = set(placed_ids(body)) | self.selector.placed_elsewhere(key)
+        missing = [f for f in dict.fromkeys(references(body)) if f in offered and f not in placed]
+        figures = [f for f in (self.selector.run.get(i) for i in missing) if f is not None]
+        if not figures:
+            return body
+        listing = "\n\n".join(
+            f"{describe_offers([Offer(f, 0.0)])}\n  Paragraph that refers to it:\n  <<<\n  {referring_paragraph(body, f.id)}\n  >>>" for f in figures
+        )
+        values = {"language_name": self.language_label(), "section_title": self.graph.title(key) if self.graph else key, "figures": listing}
+        try:
+            out = await self.agents["figure_captions"].run(self.ctx.llm, values, node_key=key)
+        except Exception as exc:  # noqa: BLE001 - the draft stands without them
+            self.sink.emit("generate", f"Section {key}: figures referred to but not placed stay out ({str(exc)[:200]})", level="warning", node_key=key)
+            return body
+        captions = {c.id.removeprefix("fig:"): c.caption for c in out.captions}
+        placed_now = place_after_references(body, {f.id: captions[f.id] for f in figures if f.id in captions})
+        added = [f.id for f in figures if f.id in placed_ids(placed_now)]
+        if added:
+            self.sink.emit("generate", f"Section {key}: placed figure(s) the draft only referred to: {', '.join(added)}", level="debug", node_key=key)
+        return placed_now
+
     def _figure_scope(self, key: str) -> Callable[[str], bool] | None:
         """The sources `key` may take figures from (its KB scope); None for all."""
         assert self.graph is not None
@@ -1304,6 +1337,7 @@ class BookRun:
         values = self.writer_values(key, retrieved.text or "(none)")
         draft = await self.agents["writer"].run(self.ctx.llm, values, node_key=key)
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
+        body = await self._place_referenced_figures(key, body, offered)
         body = self._check_figures(key, body, set(offered))
         if not body.strip():
             raise EngineError(f"the writer returned an empty section for {key}")
