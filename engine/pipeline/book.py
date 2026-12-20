@@ -1226,7 +1226,7 @@ class BookRun:
         if self.selector is None:
             return body
         placed = set(placed_ids(body)) | self.selector.placed_elsewhere(key)
-        missing = [f for f in dict.fromkeys(references(body)) if f in offered and f not in placed]
+        missing = [f for f in dict.fromkeys(references(body)) if f in offered and f not in placed and referring_paragraph(body, f)]
         figures = [f for f in (self.selector.run.get(i) for i in missing) if f is not None]
         if not figures:
             return body
