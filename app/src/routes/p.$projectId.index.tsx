@@ -14,6 +14,7 @@ import { OutlinePane } from '@/features/outline/components/outline-pane';
 import { useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineOpen, useUiStore } from '@/stores/ui-store';
 import { useDocumentTitle } from '@/lib/use-document-title';
+import { recordSection } from '@/features/commands/recents';
 
 import { Route as ProjectRoute } from './p.$projectId';
 
@@ -117,6 +118,10 @@ function StudioPage() {
   }
 
   const selectedNode = node ? (flatNodes.find((n) => n.id === node) ?? null) : null;
+  // The palette's go-to lists the sections visited lately first.
+  useEffect(() => {
+    if (node) recordSection(projectId, node);
+  }, [projectId, node]);
 
   return (
     <MarginHostContext.Provider value={marginHost}>

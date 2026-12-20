@@ -8,7 +8,23 @@ export type CommandGroup = 'App' | 'View' | 'Project' | 'Outline' | 'Section' | 
  * runs it, menus and hints read its title and key. Features register their commands while they are
  * mounted (`useRegisterCommands`), since most of what a command does lives in their state.
  */
-export interface Command {
+/** One option of a two-step command. */
+export interface CommandChoice {
+  id: string;
+  title: string;
+  /** The value in force now (marked in the list). */
+  current?: boolean;
+}
+
+/** The second step of a command with a choice (Theme, Switch project ...). */
+export interface CommandChooser {
+  /** Shown in the empty box of the second step. */
+  placeholder: string;
+  choices: () => readonly CommandChoice[];
+  run: (choiceId: string) => void;
+}
+
+interface CommandBase {
   /** Stable and unique among the registered commands; a command with a key uses its `ShortcutId`. */
   id: string;
   title: string;
@@ -17,8 +33,16 @@ export interface Command {
   keywords?: readonly string[];
   /** Why it cannot run now; absent when it can. */
   disabledReason?: string | undefined;
-  run: () => void;
 }
+
+/**
+ * Something the user can do, by name: the palette lists it, a key in `BINDINGS` (under the same id)
+ * runs it, menus and hints read its title and key. Features register their commands while they are
+ * mounted (`useRegisterCommands`), since most of what a command does lives in their state. A command
+ * either runs at once or first asks for one of its choices (`choose`).
+ */
+export type Command = CommandBase &
+  ({ run: () => void; choose?: undefined } | { choose: CommandChooser; run?: undefined });
 
 const owners = new Map<symbol, readonly Command[]>();
 const listeners = new Set<() => void>();
@@ -32,6 +56,7 @@ function shown(command: Command): string {
     command.group,
     command.keywords ?? [],
     command.disabledReason ?? null,
+    command.choose?.placeholder ?? null,
   ]);
 }
 
@@ -41,17 +66,28 @@ function sameShown(a: readonly Command[] | undefined, b: readonly Command[]): bo
   );
 }
 
-/** The latest `run` of the command `id` registered by `owner`. */
-function latestRun(owner: symbol, id: string): void {
-  owners
-    .get(owner)
-    ?.find((item) => item.id === id)
-    ?.run();
+function latest(owner: symbol, id: string): Command | undefined {
+  return owners.get(owner)?.find((item) => item.id === id);
+}
+
+/** A command as listeners get it: its handlers reach the latest ones its owner registered. */
+function forwarding(owner: symbol, command: Command): Command {
+  if (command.choose) {
+    return {
+      ...command,
+      choose: {
+        placeholder: command.choose.placeholder,
+        choices: () => latest(owner, command.id)?.choose?.choices() ?? [],
+        run: (choiceId) => latest(owner, command.id)?.choose?.run(choiceId),
+      },
+    };
+  }
+  return { ...command, run: () => latest(owner, command.id)?.run?.() };
 }
 
 function publish() {
   snapshot = [...owners.entries()].flatMap(([owner, commands]) =>
-    commands.map((command) => ({ ...command, run: () => latestRun(owner, command.id) })),
+    commands.map((command) => forwarding(owner, command)),
   );
   for (const listener of listeners) listener();
 }
@@ -92,7 +128,7 @@ export function getCommands(): readonly Command[] {
 /** Runs the registered command `id` if it can run now; returns whether it ran. */
 export function runCommand(id: string): boolean {
   const command = snapshot.find((item) => item.id === id);
-  if (!command || command.disabledReason) return false;
+  if (!command?.run || command.disabledReason) return false;
   command.run();
   return true;
 }

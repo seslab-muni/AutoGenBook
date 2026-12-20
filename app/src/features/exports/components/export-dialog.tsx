@@ -70,6 +70,10 @@ export function ExportDialog({ project }: ExportDialogProps) {
   const closeModal = useUiStore((state) => state.closeModal);
   const openModal = useUiStore((state) => state.openModal);
   const open = activeModal === 'export';
+  // Opened on one format (the palette's Export): its card's first action takes the focus once the
+  // cards are there.
+  const exportFormat = useUiStore((state) => state.exportFormat);
+  const clearExportFormat = useUiStore((state) => state.clearExportFormat);
 
   const { data: runsPage, isPending: runsPending } = useQuery({
     ...runQueries.list(project.id, { limit: 50 }),
@@ -115,6 +119,16 @@ export function ExportDialog({ project }: ExportDialogProps) {
     enabled: open && effectiveBaseRunId !== null,
   });
   const baseArtifacts = baseArtifactsPage?.items ?? [];
+
+  useEffect(() => {
+    if (!open || !exportFormat || !baseArtifactsPage) return;
+    const action = document.querySelector<HTMLElement>(
+      `[data-testid="export-card-${exportFormat}"] :is(a[href], button:not([disabled]))`,
+    );
+    if (!action) return;
+    action.focus();
+    clearExportFormat();
+  }, [open, exportFormat, baseArtifactsPage, clearExportFormat]);
 
   // Issue #236: an export run rebuilds the base run's outputs from the text and citation style
   // as they are now, so the newest succeeded one replaces the base run's own files.

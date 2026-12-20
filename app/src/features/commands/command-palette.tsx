@@ -1,0 +1,320 @@
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { Check, ChevronRight, FileText, FolderOpen } from 'lucide-react';
+import { Fragment, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+
+import { outline } from '@/api/queries/outline';
+import { projects as projectQueries } from '@/api/queries/projects';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from '@/components/ui/command';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import type { Range } from '@/lib/text-match';
+import { cn } from '@/lib/utils';
+
+import { isShortcutId, shortcutLabel } from './bindings';
+import {
+  commandLabel,
+  rankChoices,
+  rankCommands,
+  rankProjects,
+  rankSections,
+  type Ranked,
+} from './palette-items';
+import { COMMANDS_PREFIX, usePaletteStore } from './palette-store';
+import { recentCommands, recentSections, recordCommand } from './recents';
+import { useCommands, type Command as PaletteCommand } from './registry';
+
+const MAX_SECTIONS = 50;
+const MAX_PROJECTS = 20;
+
+/** `text` with the matched ranges marked. */
+function Highlighted({ text, ranges }: { text: string; ranges: readonly Range[] }) {
+  if (ranges.length === 0) return <>{text}</>;
+  const parts: ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([start, end], index) => {
+    if (start > at) parts.push(text.slice(at, start));
+    parts.push(
+      <mark key={index} className="bg-transparent font-semibold text-foreground">
+        {text.slice(start, end)}
+      </mark>,
+    );
+    at = end;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return <>{parts}</>;
+}
+
+/** The parts of `ranges` within `[start, end)`, counted from `start`. */
+function clip(ranges: readonly Range[], start: number, end: number): Range[] {
+  return ranges
+    .filter(([from, to]) => to > start && from < end)
+    .map(([from, to]) => [Math.max(from, start) - start, Math.min(to, end) - start] as const);
+}
+
+/** One row: what `Enter` does is the row's `onSelect`, not cmdk's (a refused command does nothing). */
+interface Row {
+  value: string;
+  onSelect: () => void;
+}
+
+/**
+ * The command palette (issue #288), one box with VS Code's modes: a leading `>` lists the commands
+ * the open screens registered (recently run first; a refused one says why in its row, and a command
+ * with a choice asks for it in a second step), no prefix goes to a section of the open book (by
+ * title, fuzzily and without accents, or by number) or to another project. Up/Down move (wrapping),
+ * Home/End, Enter runs, Escape closes and gives the focus back to where it was; the command runs
+ * after that, so what it focuses keeps the focus. Lazily loaded by `CommandPaletteHost`.
+ */
+export default function CommandPalette() {
+  const query = usePaletteStore((state) => state.query);
+  const opened = usePaletteStore((state) => state.opened);
+  const setQuery = usePaletteStore((state) => state.setQuery);
+  const closePalette = usePaletteStore((state) => state.closePalette);
+  const navigate = useNavigate();
+  const projectId = useRouterState({
+    select: (state) => /^\/p\/([^/]+)/.exec(state.location.pathname)?.[1] ?? null,
+  });
+  const open = query !== null;
+  const text = query ?? '';
+  const commandsMode = text.startsWith(COMMANDS_PREFIX);
+  const search = commandsMode ? text.slice(COMMANDS_PREFIX.length) : text;
+
+  // A two-step command waiting for its choice; it and the selection start over on every open.
+  const [step, setStep] = useState<PaletteCommand | null>(null);
+  const [stepQuery, setStepQuery] = useState('');
+  const [selected, setSelected] = useState('');
+  const [seen, setSeen] = useState({ opened, text, step });
+  if (seen.opened !== opened || seen.text !== text || seen.step !== step) {
+    if (seen.opened !== opened) {
+      setStep(null);
+      setStepQuery('');
+    }
+    setSelected('');
+    setSeen({ opened, text, step: seen.opened !== opened ? null : step });
+  }
+
+  // What runs once the dialog has closed and the focus is back where it was.
+  const pendingRef = useRef<(() => void) | null>(null);
+  const finish = (action: () => void) => {
+    pendingRef.current = action;
+    closePalette();
+  };
+
+  const commands = useCommands();
+  const { data: flat } = useQuery({
+    ...outline.flat(projectId ?? ''),
+    enabled: open && projectId !== null && !commandsMode,
+  });
+  const { data: projectList } = useQuery({
+    ...projectQueries.list({ limit: 100 }),
+    enabled: open && !commandsMode,
+  });
+
+  const groups: { key: string; rows: (Row & { content: ReactNode })[] }[] = [];
+
+  if (step?.choose) {
+    const chooser = step.choose;
+    groups.push({
+      key: 'choices',
+      rows: rankChoices(chooser.choices(), stepQuery).map(({ item, ranges }) => ({
+        value: `choice:${item.id}`,
+        onSelect: () => {
+          recordCommand(step.id);
+          finish(() => chooser.run(item.id));
+        },
+        content: (
+          <>
+            <Check className={cn('size-4', item.current ? 'opacity-100' : 'opacity-0')} />
+            <span className="truncate">
+              <Highlighted text={item.title} ranges={ranges} />
+            </span>
+          </>
+        ),
+      })),
+    });
+  } else if (commandsMode) {
+    groups.push({
+      key: 'commands',
+      rows: rankCommands(commands, search, recentCommands()).map(
+        ({ item, ranges }: Ranked<PaletteCommand>) => {
+          const label = commandLabel(item);
+          const titleAt = label.length - item.title.length;
+          const shortcut = isShortcutId(item.id) ? shortcutLabel(item.id) : null;
+          return {
+            value: `command:${item.id}`,
+            onSelect: () => {
+              if (item.disabledReason) return;
+              if (item.choose) {
+                setStep(item);
+                setStepQuery('');
+                return;
+              }
+              recordCommand(item.id);
+              const run = item.run;
+              finish(() => run?.());
+            },
+            content: (
+              <div
+                className={cn(
+                  'flex min-w-0 flex-1 items-center gap-2',
+                  item.disabledReason && 'opacity-60',
+                )}
+              >
+                <span className="truncate">
+                  <span className="text-muted-foreground">
+                    <Highlighted text={label.slice(0, titleAt)} ranges={clip(ranges, 0, titleAt)} />
+                  </span>
+                  <Highlighted text={item.title} ranges={clip(ranges, titleAt, label.length)} />
+                </span>
+                {item.disabledReason ? (
+                  <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground">
+                    {item.disabledReason}
+                  </span>
+                ) : item.choose ? (
+                  <ChevronRight className="ml-auto" />
+                ) : shortcut ? (
+                  <CommandShortcut>{shortcut}</CommandShortcut>
+                ) : null}
+              </div>
+            ),
+          };
+        },
+      ),
+    });
+  } else {
+    if (projectId && flat) {
+      groups.push({
+        key: 'sections',
+        rows: rankSections(flat.items, search, recentSections(projectId))
+          .slice(0, MAX_SECTIONS)
+          .map(({ item, ranges }) => ({
+            value: `section:${item.id}`,
+            onSelect: () =>
+              finish(
+                () =>
+                  void navigate({
+                    to: '/p/$projectId',
+                    params: { projectId },
+                    search: { node: item.id },
+                  }),
+              ),
+            content: (
+              <>
+                <FileText />
+                <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {item.sectionNumber}
+                </span>
+                <span className="truncate">
+                  <Highlighted text={item.title} ranges={ranges} />
+                </span>
+              </>
+            ),
+          })),
+      });
+    }
+    if (projectList) {
+      groups.push({
+        key: 'projects',
+        rows: rankProjects(projectList.items, search, projectId)
+          .slice(0, MAX_PROJECTS)
+          .map(({ item, ranges }) => ({
+            value: `project:${item.id}`,
+            onSelect: () =>
+              finish(() => void navigate({ to: '/p/$projectId', params: { projectId: item.id } })),
+            content: (
+              <>
+                <FolderOpen />
+                <span className="truncate">
+                  <Highlighted text={item.title} ranges={ranges} />
+                </span>
+              </>
+            ),
+          })),
+      });
+    }
+  }
+
+  const rows = groups.flatMap((group) => group.rows);
+  const active = rows.some((row) => row.value === selected) ? selected : (rows[0]?.value ?? '');
+
+  const placeholder = step?.choose
+    ? step.choose.placeholder
+    : commandsMode
+      ? 'Run a command'
+      : projectId
+        ? 'Go to a section or project'
+        : 'Go to a project';
+
+  function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // Backspace in the empty second step goes back to the commands.
+    if (event.key === 'Backspace' && step && stepQuery === '') {
+      event.preventDefault();
+      setStep(null);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next ? undefined : closePalette())}>
+      <DialogContent
+        data-palette=""
+        showCloseButton={false}
+        aria-describedby={undefined}
+        className="top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+        onCloseAutoFocus={(event) => {
+          // The focus goes back where it was (Radix would give it to a trigger, and there is none),
+          // then the command runs: what it opens or focuses keeps the focus.
+          event.preventDefault();
+          const target = usePaletteStore.getState().returnFocus;
+          if (target?.isConnected) target.focus({ preventScroll: true });
+          const action = pendingRef.current;
+          pendingRef.current = null;
+          if (action) setTimeout(action, 0);
+        }}
+      >
+        <DialogTitle className="sr-only">{commandsMode || step ? 'Commands' : 'Go to'}</DialogTitle>
+        <Command
+          shouldFilter={false}
+          loop
+          // cmdk's Ctrl+N/J/P/K would take Ctrl+P, which switches to go-to while the palette is open.
+          vimBindings={false}
+          value={active}
+          onValueChange={setSelected}
+          label={commandsMode || step ? 'Commands' : 'Go to'}
+        >
+          <CommandInput
+            value={step ? stepQuery : text}
+            onValueChange={(value) => (step ? setStepQuery(value) : setQuery(value))}
+            onKeyDown={onInputKeyDown}
+            placeholder={placeholder}
+          />
+          <CommandList className="max-h-[min(60vh,420px)]">
+            <CommandEmpty>No matches</CommandEmpty>
+            {groups
+              .filter((group) => group.rows.length > 0)
+              .map((group, index) => (
+                <Fragment key={group.key}>
+                  {index > 0 ? <CommandSeparator /> : null}
+                  <CommandGroup>
+                    {group.rows.map((row) => (
+                      <CommandItem key={row.value} value={row.value} onSelect={row.onSelect}>
+                        {row.content}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </Fragment>
+              ))}
+          </CommandList>
+        </Command>
+      </DialogContent>
+    </Dialog>
+  );
+}

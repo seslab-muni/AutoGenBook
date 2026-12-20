@@ -10,6 +10,9 @@ import { persist } from 'zustand/middleware';
  * `app/providers.tsx` and `components/layout/theme-toggle.tsx`), which
  * already persists it and drives the `sonner` toaster's theme.
  */
+/** An export format card of the export dialog (its `export-card-*`). */
+export type ExportFormat = 'markdown' | 'bib' | 'tex' | 'pdf';
+
 export type ModalKind =
   'new-project' | 'settings' | 'sources' | 'export' | 'start-run' | 'run-history' | 'account';
 
@@ -38,6 +41,8 @@ interface UiState {
   activeModal: ModalKind | null;
   /** The source whose bibliographic record the sources dialog opens on (issue #176's bibliography). */
   recordSourceId: string | null;
+  /** The format the export dialog opens on (its card takes the focus); the palette's Export. */
+  exportFormat: ExportFormat | null;
   toggleOutline: () => void;
   toggleMargin: () => void;
   setRightOverlayOpen: (open: boolean) => void;
@@ -49,6 +54,8 @@ interface UiState {
   /** Opens the sources dialog on one source's record editor. */
   openSourceRecord: (sourceId: string) => void;
   closeSourceRecord: () => void;
+  openExport: (format: ExportFormat) => void;
+  clearExportFormat: () => void;
 }
 
 /** What is kept across reloads. */
@@ -71,6 +78,7 @@ export const useUiStore = create<UiState>()(
       marginWidth: DEFAULT_MARGIN_WIDTH,
       activeModal: null,
       recordSourceId: null,
+      exportFormat: null,
       toggleOutline: () => set((state) => ({ outlineOpen: !state.outlineOpen })),
       toggleMargin: () => set((state) => ({ marginOpen: !state.marginOpen })),
       setRightOverlayOpen: (rightOverlayOpen) => set({ rightOverlayOpen }),
@@ -84,9 +92,11 @@ export const useUiStore = create<UiState>()(
           marginWidth: Math.min(MAX_MARGIN_WIDTH, Math.max(MIN_MARGIN_WIDTH, width)),
         }),
       openModal: (modal) => set({ activeModal: modal }),
-      closeModal: () => set({ activeModal: null, recordSourceId: null }),
+      closeModal: () => set({ activeModal: null, recordSourceId: null, exportFormat: null }),
       openSourceRecord: (sourceId) => set({ activeModal: 'sources', recordSourceId: sourceId }),
       closeSourceRecord: () => set({ recordSourceId: null }),
+      openExport: (format) => set({ activeModal: 'export', exportFormat: format }),
+      clearExportFormat: () => set({ exportFormat: null }),
     }),
     {
       name: 'autogenbook-ui',

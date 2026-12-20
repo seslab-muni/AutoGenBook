@@ -1,0 +1,111 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { useUiStore } from '@/stores/ui-store';
+import { renderRouterApp } from '@/test/router-test-utils';
+
+import { usePaletteStore } from './palette-store';
+
+const LONG = { timeout: 10000 };
+const ROUTE = '/p/book-consensus-quantum-2026?node=sec-1-1';
+
+beforeEach(() => {
+  localStorage.removeItem('autogenbook-recents');
+  usePaletteStore.getState().closePalette();
+  useUiStore.setState({ outlineOpen: true, activeModal: null, exportFormat: null });
+});
+
+async function studio() {
+  const user = userEvent.setup();
+  const app = renderRouterApp(ROUTE);
+  await screen.findByRole('tree', { name: 'Outline' }, LONG);
+  return { user, ...app };
+}
+
+function option(name: RegExp | string) {
+  return screen.getByRole('option', { name });
+}
+
+describe('command palette (routed, MSW-backed)', () => {
+  it('runs a command from Ctrl+Shift+P, and gives the focus back first', async () => {
+    const { user } = await studio();
+    const row = screen.getByRole('treeitem', { selected: true });
+    row.focus();
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    const box = within(palette).getByRole('combobox');
+    expect(box).toHaveValue('>');
+    await user.type(box, 'hide outline');
+    expect(option(/Hide outline pane/)).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: 'Show outline pane' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Commands' })).toBeNull();
+  }, 20000);
+
+  it('shows why a command cannot run, in its row, and Enter on it does nothing', async () => {
+    const { user } = await studio();
+    const row = screen.getByRole('treeitem', { selected: true });
+    row.focus();
+    await user.keyboard('{F1}');
+    const palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    await user.type(within(palette).getByRole('combobox'), 'undo outline');
+    expect(option(/Undo outline edit/)).toHaveTextContent('Nothing to undo.');
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Commands' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Commands' })).toBeNull());
+    expect(row).toHaveFocus();
+  }, 20000);
+
+  it('moves with the arrows, wrapping at both ends, and takes a choice in a second step', async () => {
+    const { user } = await studio();
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    const options = within(palette).getAllByRole('option');
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowUp}');
+    expect(options.at(-1)).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowDown}');
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+
+    await user.type(within(palette).getByRole('combobox'), 'export');
+    await user.keyboard('{Enter}');
+    const box = within(palette).getByRole('combobox');
+    expect(box).toHaveValue('');
+    expect(box).toHaveAttribute('placeholder', 'Format');
+    await user.type(box, 'pdf');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Export', level: 2 }, LONG)).toBeVisible();
+  }, 20000);
+
+  it('goes to a section by number with Ctrl+P, and lists it first next time', async () => {
+    const { user, router } = await studio();
+    await user.keyboard('{Control>}p{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Go to' }, LONG);
+    const box = within(palette).getByRole('combobox');
+    expect(box).toHaveValue('');
+    await user.type(box, '2.1');
+    await waitFor(() =>
+      expect(option(/Surface Code Syndrome Extraction Cycles/)).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect((router.state.location.search as { node?: string }).node).toBe('sec-2-1'),
+    );
+
+    await user.keyboard('{Control>}p{/Control}');
+    const again = await screen.findByRole('dialog', { name: 'Go to' });
+    await waitFor(() =>
+      expect(within(again).getAllByRole('option')[0]).toHaveTextContent(
+        'Surface Code Syndrome Extraction Cycles',
+      ),
+    );
+    // Ctrl+Shift+P while open switches to the commands.
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    expect(within(screen.getByRole('dialog')).getByRole('combobox')).toHaveValue('>');
+  }, 20000);
+});

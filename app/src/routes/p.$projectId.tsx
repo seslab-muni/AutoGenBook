@@ -14,6 +14,7 @@ import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useSourceJobsWatch } from '@/features/sources/hooks/use-source-jobs-watch';
 import { RunsPanel } from '@/features/runs/components/runs-panel';
 import { AccountDialog } from '@/features/account/components/account-dialog';
+import { ProjectCommands } from '@/features/commands/project-commands';
 import { StartRunDialog } from '@/features/runs/components/start-run-dialog';
 import { SourcesDialog } from '@/features/sources/components/sources-dialog';
 
@@ -93,6 +94,7 @@ function ProjectLayout() {
       <AccountDialog />
       <ExportDialog project={current} />
       <RunsPanel projectId={projectId} />
+      <ProjectCommands project={current} running={runningRun !== undefined} />
     </div>
   );
 }

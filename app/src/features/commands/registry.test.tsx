@@ -11,8 +11,14 @@ import {
   type Command,
 } from './registry';
 
-function command(id: string, extra: Partial<Command> = {}): Command {
-  return { id, title: id, group: 'App', run: vi.fn(), ...extra };
+function command(id: string, extra: { run?: () => void; disabledReason?: string } = {}): Command {
+  return {
+    id,
+    title: id,
+    group: 'App',
+    run: extra.run ?? vi.fn(),
+    ...(extra.disabledReason ? { disabledReason: extra.disabledReason } : {}),
+  };
 }
 
 const owner = Symbol('test');

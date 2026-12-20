@@ -279,7 +279,7 @@ describe('outline tree editor (issue #185)', () => {
     const command = (id: string) => getCommands().find((item) => item.id === id);
     expect(command('outline.undo')?.disabledReason).toBe('Nothing to undo.');
 
-    act(() => command('outline.moveUp')?.run());
+    act(() => command('outline.moveUp')?.run?.());
     await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
     await waitFor(() => expect(command('outline.undo')?.disabledReason).toBeUndefined());
 
