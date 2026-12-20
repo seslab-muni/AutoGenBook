@@ -14,7 +14,9 @@ import {
   MAX_OUTLINE_WIDTH,
   MIN_MARGIN_WIDTH,
   MIN_OUTLINE_WIDTH,
+  toggleOutlineDensity,
   useMarginWidth,
+  useOutlineDensity,
   useOutlineOpen,
   useOutlineWidth,
   useUiStore,
@@ -52,6 +54,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
   const setOutlineWidth = useUiStore((state) => state.setOutlineWidth);
   const setMarginWidth = useUiStore((state) => state.setMarginWidth);
   const overlay = !wide && marginOpen;
+  const density = useOutlineDensity();
   const panelRef = useRef<HTMLDivElement>(null);
 
   const commands = useMemo<readonly Command[]>(
@@ -70,8 +73,15 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
         keywords: ['margin', 'comments', 'copilot'],
         run: toggleRight,
       },
+      {
+        id: 'view.outlineDensity',
+        title: density === 'dense' ? 'Normal outline rows' : 'Dense outline rows',
+        group: 'View',
+        keywords: ['density', 'compact'],
+        run: toggleOutlineDensity,
+      },
     ],
-    [outlineOpen, marginOpen, toggleOutline, toggleRight],
+    [outlineOpen, marginOpen, toggleOutline, toggleRight, density],
   );
   useRegisterCommands(commands);
 
