@@ -94,7 +94,11 @@ export function useAddSourceMutation(projectId: string) {
       if (invalidateTimer.current) clearTimeout(invalidateTimer.current);
       invalidateTimer.current = setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
-        void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+        // `exact`: the detail's own `sourcesCount`, not every query nested under it.
+        void queryClient.invalidateQueries({
+          queryKey: projectKeys.detail(projectId),
+          exact: true,
+        });
       }, INVALIDATE_DEBOUNCE_MS);
     },
   });

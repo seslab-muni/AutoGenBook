@@ -21,6 +21,8 @@ export function useSourceJobsWatch(projectId: string, sourcesCount: number): voi
   const { data } = useQuery({
     ...sources.list(projectId),
     enabled: !dialogOpen && sourcesCount > 0,
+    // A background watch: a failed read must never replace the studio with the error view.
+    throwOnError: false,
     refetchInterval: (query) =>
       activeJobsSignature(query.state.data) ? pollJobs(query) || STALLED_POLL_MS : false,
   });
