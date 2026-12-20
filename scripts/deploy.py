@@ -1,10 +1,15 @@
 #!/usr/bin/env python
 """Build, push, and roll out AutoGenBook's container images to the CERIT-SC k8s cluster.
 
-There are exactly two images, shared across three Deployments:
+There are three images in two build groups, one image per Deployment:
 
-  cerit.io/conerzyo/autogenbook       ("core")  -> api, worker Deployments
-  cerit.io/conerzyo/autogenbook-web   ("web")   -> web Deployment
+  cerit.io/conerzyo/autogenbook          ("core", Dockerfile target api)     -> api Deployment
+  cerit.io/conerzyo/autogenbook-worker   ("core", Dockerfile target worker)  -> worker Deployment
+  cerit.io/conerzyo/autogenbook-web      ("web")                             -> web Deployment
+
+A group is what a changed path rebuilds: the root Dockerfile's two targets share every source
+path, so "core" is always built as a pair, from one commit, under one tag (issue #230: only the
+worker image carries LibreOffice).
 
 Images are tagged with the short git commit SHA they were built from, never a hand-picked
 version number - `git show <tag>` always tells you exactly what's running. Each run compares
@@ -16,7 +21,7 @@ Stages. Every run targets one stage (`--stage`, k8s/stages/<name>.toml): its own
 its own database, object storage, volumes and Secret, running the manifests in k8s/ with the few
 differences the stage file declares (host name, replica counts, ConfigMap entries). The images
 are shared: a stage runs the same commit-SHA-tagged images from the same registry, so a release
-- the vector {core image tag, web image tag, commit they came from} - that has proven itself on
+- the vector {core image tag (api and worker), web image tag, commit they came from} - that has proven itself on
 dev is promoted to prod as-is, with `--promote`, without rebuilding anything:
 
   dev   any commit can be deployed (`--stage dev --apply`); its manifests are rendered into
@@ -183,23 +188,28 @@ class ImageSpec:
     repo: str
     context: Path
     dockerfile: Path
+    target: str | None = None  # the Dockerfile stage (`docker build --target`)
 
 
 @dataclass(frozen=True)
 class DeploymentSpec:
     manifest: Path
-    image_key: str  # "core" or "web"
+    image_key: str  # the build group: "core" or "web"
+    image: str  # the IMAGES entry it runs
 
 
 IMAGES: dict[str, ImageSpec] = {
-    "core": ImageSpec("autogenbook", REPO_ROOT, REPO_ROOT / "Dockerfile"),
+    "api": ImageSpec("autogenbook", REPO_ROOT, REPO_ROOT / "Dockerfile", "api"),
+    "worker": ImageSpec("autogenbook-worker", REPO_ROOT, REPO_ROOT / "Dockerfile", "worker"),
     "web": ImageSpec("autogenbook-web", REPO_ROOT / "app", REPO_ROOT / "app" / "Dockerfile"),
 }
+# What a build of each group builds and pushes, all under the same tag.
+BUILD_GROUPS: dict[str, tuple[str, ...]] = {"core": ("api", "worker"), "web": ("web",)}
 
 DEPLOYMENTS: dict[str, DeploymentSpec] = {
-    "api": DeploymentSpec(K8S_DIR / "api.yaml", "core"),
-    "worker": DeploymentSpec(K8S_DIR / "worker.yaml", "core"),
-    "web": DeploymentSpec(K8S_DIR / "web.yaml", "web"),
+    "api": DeploymentSpec(K8S_DIR / "api.yaml", "core", "api"),
+    "worker": DeploymentSpec(K8S_DIR / "worker.yaml", "core", "worker"),
+    "web": DeploymentSpec(K8S_DIR / "web.yaml", "web", "web"),
 }
 DEPLOYMENT_ORDER = ("api", "worker", "web")
 
@@ -482,14 +492,15 @@ def parse_tag(image_ref: str) -> str:
     return image_ref.rsplit(":", 1)[1]
 
 
-def replace_image_tag(text: str, image_ref_prefix: str, new_tag: str, *, where: str) -> str:
+def replace_image_tag(text: str, image_ref_prefix: str, new_tag: str, *, where: str, new_prefix: str | None = None) -> str:
     """Returns `text` with its single `image: <image_ref_prefix>:<old-tag>` line pointed at
-    `new_tag`, every other line (including all the manifest's own comments) untouched.
+    `new_tag` (and at `new_prefix`'s repository when given), every other line (including all the
+    manifest's own comments) untouched.
     Deliberately a targeted regex rather than a YAML parse/dump round-trip - these manifests are
     heavily hand-commented, and PyYAML's dumper silently drops comments on a round-trip. `where`
     names the text's origin for the error message."""
-    pattern = re.compile(rf"^(\s*image:\s*{re.escape(image_ref_prefix)}:)([^\s]+)(\s*)$", re.MULTILINE)
-    new_text, count = pattern.subn(rf"\g<1>{new_tag}\3", text)
+    pattern = re.compile(rf"^(\s*image:\s*)({re.escape(image_ref_prefix)}):([^\s]+)(\s*)$", re.MULTILINE)
+    new_text, count = pattern.subn(lambda m: f"{m[1]}{new_prefix or m[2]}:{new_tag}{m[4]}", text)
     if count != 1:
         raise DeployError(
             f"expected exactly one 'image: {image_ref_prefix}:...' line in {where}, found {count} - "
@@ -712,8 +723,18 @@ def stage_config(stage: Stage) -> dict[str, str]:
     return {**configmap_data((K8S_DIR / "configmap.yaml").read_text(), "k8s/configmap.yaml"), **stage.config}
 
 
-def image_ref_prefix(registry: str, image_key: str) -> str:
-    return f"{registry}/{IMAGES[image_key].repo}"
+def image_ref_prefix(registry: str, image: str) -> str:
+    """`<registry>/<repo>` of an IMAGES entry - an image reference without its tag."""
+    return f"{registry}/{IMAGES[image].repo}"
+
+
+def ref_without_tag(image_ref: str) -> str:
+    return image_ref.rsplit(":", 1)[0] if ":" in image_ref.rsplit("/", 1)[-1] else image_ref
+
+
+def ref_repo(image_ref: str) -> str:
+    """The repository name of an image reference: `autogenbook-worker` of `r/p/autogenbook-worker:t`."""
+    return ref_without_tag(image_ref).rsplit("/", 1)[-1]
 
 
 # --------------------------------------------------------------------------------------
@@ -736,6 +757,15 @@ class DeploymentPlan:
     # For a non-base stage, `manifest` is a rendered temp copy and this is the k8s/ file it was
     # rendered from (what git knows about); None when `manifest` is the k8s/ file itself.
     source: Path | None = None
+    # The live image reference without its tag ("" when not deployed yet). Usually
+    # image_ref_prefix() of `image`; different only while the Deployment still runs another
+    # repository (the worker before its own image, issue #230) - what a rollback must restore.
+    current_image: str = ""
+
+    @property
+    def image(self) -> str:
+        """The IMAGES entry this Deployment runs."""
+        return DEPLOYMENTS[self.name].image
 
     def target_tag(self, head_short: str) -> str | None:
         """The image tag this run points the manifest at, or None to leave its tag alone."""
@@ -768,17 +798,34 @@ class Plan:
         return any(d.needs_apply for d in self.deployments.values())
 
 
-def live_tags(namespace: str, *, allow_missing: bool = False) -> dict[str, str]:
-    """The image tag each Deployment in `namespace` runs - "" for one that doesn't exist, which is
-    an error unless `allow_missing` (--bootstrap creates it)."""
-    live_images = {name: kubectl_get_image(name, namespace) for name in DEPLOYMENT_ORDER}
-    missing = [name for name, ref in live_images.items() if ref is None]
+def live_images(namespace: str, *, allow_missing: bool = False) -> dict[str, str]:
+    """The image reference each Deployment in `namespace` runs - "" for one that doesn't exist,
+    which is an error unless `allow_missing` (--bootstrap creates it)."""
+    images = {name: kubectl_get_image(name, namespace) for name in DEPLOYMENT_ORDER}
+    missing = [name for name, ref in images.items() if ref is None]
     if missing and not allow_missing:
         raise DeployError(
             f"deployment(s) not found in namespace '{namespace}': {', '.join(missing)} - "
             "set the stage up first with --bootstrap (see docs/DEPLOY_GUIDE.md section 18)"
         )
-    return {name: parse_tag(ref) if ref else "" for name, ref in live_images.items()}
+    for ref in images.values():
+        if ref:
+            parse_tag(ref)  # a reference without a tag fails here, before any plan is made
+    return {name: ref or "" for name, ref in images.items()}
+
+
+def tags_of(images: dict[str, str]) -> dict[str, str]:
+    return {name: parse_tag(ref) if ref else "" for name, ref in images.items()}
+
+
+def moved_repos(images: dict[str, str]) -> dict[str, str]:
+    """Deployments that run another repository than the one their image is now pushed to, with
+    the repository they run - e.g. a worker still on `autogenbook` after the split (issue #230)."""
+    return {
+        name: ref_repo(ref)
+        for name, ref in images.items()
+        if ref and ref_repo(ref) != IMAGES[DEPLOYMENTS[name].image].repo
+    }
 
 
 _IMAGE_TAG_LINE_RE = re.compile(r"^(\s*image:\s*\S+):[^\s:/]+(\s*)$", re.MULTILINE)
@@ -858,19 +905,30 @@ def build_plan(stage: Stage, force: str | None, *, allow_missing: bool = False) 
     commit(s) it runs."""
     head_full, head_short = git_head()
     notes: list[str] = []
-    tags = live_tags(stage.namespace, allow_missing=allow_missing)
+    images = live_images(stage.namespace, allow_missing=allow_missing)
+    tags = tags_of(images)
 
-    # api and worker share one image and must always agree; api is the reference tag if they don't.
-    core_drifted = bool(tags["api"] and tags["worker"]) and tags["worker"] != tags["api"]
-    if core_drifted:
+    # api and worker are built together and must always agree; api is the reference tag if they don't.
+    realign = {"core": False, "web": False}
+    if tags["api"] and tags["worker"] and tags["worker"] != tags["api"]:
+        realign["core"] = True
         notes.append(
-            f"worker is on tag {tags['worker']} but api is on {tags['api']} - they share one image "
+            f"worker is on tag {tags['worker']} but api is on {tags['api']} - they are built together "
             "and should always match; forcing a core rebuild to realign them."
+        )
+    # A Deployment on another repository has no image of its own repository at its tag to fall back
+    # on: only a build of its group gives it one.
+    for name, repo in moved_repos(images).items():
+        group = DEPLOYMENTS[name].image_key
+        realign[group] = True
+        notes.append(
+            f"{name} runs {repo}, its image is now {IMAGES[DEPLOYMENTS[name].image].repo} - "
+            f"forcing a {group} rebuild to move it."
         )
 
     image_tags = {"core": tags["api"] or tags["worker"], "web": tags["web"]}
     decisions = {
-        image_key: _decide_image(image_key, tag, force, drifted=(image_key == "core" and core_drifted), notes=notes)
+        image_key: _decide_image(image_key, tag, force, drifted=realign[image_key], notes=notes)
         for image_key, tag in image_tags.items()
     }
 
@@ -908,6 +966,7 @@ def build_plan(stage: Stage, force: str | None, *, allow_missing: bool = False) 
                 relevant=decision.relevant,
             ),
             new_tag=decision.tag if missing and not decision.needs_build else None,
+            current_image=ref_without_tag(images[name]) if images[name] else "",
         )
 
     images_to_build = {image_key for image_key, decision in decisions.items() if decision.needs_build}
@@ -951,11 +1010,20 @@ def build_promotion_plan(stage: Stage, source: Stage, *, allow_missing: bool = F
     head_full, head_short = git_head()
     notes: list[str] = []
 
-    src = live_tags(source.namespace)
+    src_images = live_images(source.namespace)
+    src = tags_of(src_images)
     if src["api"] != src["worker"]:
         raise DeployError(
             f"{source.name}'s api runs {src['api']} but its worker runs {src['worker']} - finish "
             f"{source.name}'s deploy first (`deploy.py --stage {source.name} --apply`)"
+        )
+    moved = moved_repos(src_images)
+    if moved:
+        raise DeployError(
+            f"{source.name}'s "
+            + ", ".join(f"{name} runs {repo}, not {IMAGES[DEPLOYMENTS[name].image].repo}" for name, repo in moved.items())
+            + f" - its release has no such image to promote; deploy HEAD to {source.name} first "
+            f"(`deploy.py --stage {source.name} --apply`)"
         )
     src_deployments = {name: kubectl_get_json("deployment", name, source.namespace) or {} for name in DEPLOYMENT_ORDER}
     problems = [
@@ -1004,7 +1072,8 @@ def build_promotion_plan(stage: Stage, source: Stage, *, allow_missing: bool = F
             f"applies them - deploy HEAD to {source.name} first, so the release it runs includes them"
         )
 
-    dst = live_tags(stage.namespace, allow_missing=allow_missing)
+    dst_refs = live_images(stage.namespace, allow_missing=allow_missing)
+    dst = tags_of(dst_refs)
     dst_images = {"core": dst["api"] or dst["worker"], "web": dst["web"]}
     for image_key, tag in dst_images.items():
         if not tag:
@@ -1056,6 +1125,7 @@ def build_promotion_plan(stage: Stage, source: Stage, *, allow_missing: bool = F
             needs_apply=not current or new != current or manifest_touched,
             reason=reason,
             new_tag=new,
+            current_image=ref_without_tag(dst_refs[name]) if dst_refs[name] else "",
         )
 
     return Plan(
@@ -1096,7 +1166,7 @@ def print_plan(plan: Plan) -> None:
         print(f"Promoting {plan.promoted_from}'s release {plan.release_commit} (HEAD is {plan.head_short})\n")
     else:
         print(f"HEAD is {plan.head_short} ({plan.head_full})\n")
-    header = f"{'DEPLOYMENT':<10} {'IMAGE':<6} {'CURRENT':<10} {'NEW':<10} {'ACTION':<22} REASON"
+    header = f"{'DEPLOYMENT':<10} {'IMAGE':<18} {'CURRENT':<10} {'NEW':<10} {'ACTION':<22} REASON"
     print(header)
     print("-" * len(header))
     for name in DEPLOYMENT_ORDER:
@@ -1110,7 +1180,7 @@ def print_plan(plan: Plan) -> None:
             action = "apply (manifest only)"
         else:
             action = "-"
-        print(f"{name:<10} {d.image_key:<6} {d.current_tag or '-':<10} {new_tag:<10} {action:<22} {d.reason}")
+        print(f"{name:<10} {IMAGES[d.image].repo:<18} {d.current_tag or '-':<10} {new_tag:<10} {action:<22} {d.reason}")
     if plan.notes:
         print()
         for note in plan.notes:
@@ -1137,12 +1207,19 @@ def confirm(prompt: str) -> bool:
 
 
 def build_and_push(image_key: str, tag: str, registry: str) -> None:
-    spec = IMAGES[image_key]
-    ref = f"{registry}/{spec.repo}:{tag}"
-    print(f"\n==> Building {ref}")
-    run(["docker", "build", "-t", ref, "-f", str(spec.dockerfile), str(spec.context)])
-    print(f"\n==> Pushing {ref}")
-    run(["docker", "push", ref])
+    """Builds and pushes every image of build group `image_key` under `tag` - all of them built
+    before the first push, so a failed build pushes nothing of the group."""
+    refs = []
+    for image in BUILD_GROUPS[image_key]:
+        spec = IMAGES[image]
+        ref = f"{image_ref_prefix(registry, image)}:{tag}"
+        print(f"\n==> Building {ref}")
+        target = ["--target", spec.target] if spec.target else []
+        run(["docker", "build", "-t", ref, *target, "-f", str(spec.dockerfile), str(spec.context)])
+        refs.append(ref)
+    for ref in refs:
+        print(f"\n==> Pushing {ref}")
+        run(["docker", "push", ref])
 
 
 def _display_path(path: Path) -> str:
@@ -1228,16 +1305,19 @@ def _rollback_baseline(d: DeploymentPlan, image_ref_prefix: str, render: Render 
     (the real incident: api landed on an image two migrations behind the database)."""
     if not d.current_tag:
         return None
+    live = d.current_image or image_ref_prefix
     source = d.source or d.manifest
     committed = _manifest_at_ref(d.current_tag, source)
     if committed is not None:
-        text, where = committed.decode(), f"{_display_path(source)} at {d.current_tag}"
+        # That commit's manifest names the repository the Deployment runs.
+        text, where, named = committed.decode(), f"{_display_path(source)} at {d.current_tag}", live
     else:
-        # Best effort: d.current_tag isn't a resolvable commit (legacy semver tag, shallow clone).
-        text, where = source.read_text(), str(source)
+        # Best effort: d.current_tag isn't a resolvable commit (legacy semver tag, shallow clone);
+        # the manifest on disk names the repository HEAD pushes to.
+        text, where, named = source.read_text(), str(source), image_ref_prefix
     if render is not None:
         text = render(d.name, text)
-    return replace_image_tag(text, image_ref_prefix, d.current_tag, where=where).encode()
+    return replace_image_tag(text, named, d.current_tag, where=where, new_prefix=live).encode()
 
 
 def _commit_hint(plan: Plan, manifests: list[Path]) -> str:
@@ -1281,7 +1361,7 @@ def apply_phase(
 
     for name in order:
         d = plan.deployments[name]
-        prefix = image_ref_prefix(registry, d.image_key)
+        prefix = image_ref_prefix(registry, d.image)
         try:
             touched.append((name, d.manifest, _rollback_baseline(d, prefix, render)))
             target = d.target_tag(plan.head_short)
@@ -1466,7 +1546,7 @@ def render_deployments(plan: Plan, stage: Stage, registry: str, out_dir: Path) -
         source = d.source or d.manifest
         text = render_manifest(stage, d.name, source.read_text(), where=_display_path(source))
         if d.current_tag:
-            text = replace_image_tag(text, image_ref_prefix(registry, d.image_key), d.current_tag, where=_display_path(source))
+            text = replace_image_tag(text, image_ref_prefix(registry, d.image), d.current_tag, where=_display_path(source))
         d.source, d.manifest = source, out_dir / source.name
         d.manifest.write_text(text)
 
@@ -1878,7 +1958,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=("core", "web", "all"),
         default=None,
         help="Rebuild the given image(s) regardless of what changed since the deployed commit. "
-        "'core' is the shared api/worker image.",
+        "'core' is the api and worker images (the root Dockerfile's two targets).",
     )
     parser.add_argument(
         "--drop-optional-secret",
