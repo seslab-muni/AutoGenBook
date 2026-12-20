@@ -154,17 +154,17 @@ def test_interrupted_chain_resumes_after_its_last_stage(tmp_path: Path) -> None:
     write_project(work, project_structure(lock_nodes=True))
     # The first revision reply is unusable and --fail-fast-schema stops the run there:
     # drafts and reviews of the leaves that got that far persist.
-    fake = FakeLLM(overrides={"SectionRevision": lambda call: "not json"})
+    fake = FakeLLM(overrides={"TargetedRevision": lambda call: "not json"})
     first = api_run(work, fake, outline="project", fail_fast_schema=True)
     assert first.exit_code == 1
-    interrupted = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision")}
+    interrupted = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")}
     assert interrupted
     retry_fake = FakeLLM()
     retry = api_run(work, retry_fake, outline="project", resume=True)
     assert retry.exit_code == 0
     # Their drafts were kept from the interrupted run; revision picks up where it stopped.
     assert not interrupted & {node_key_of(c.prompt) for c in retry_fake.chat_calls("SectionDraft")}
-    assert {node_key_of(c.prompt) for c in retry_fake.chat_calls("SectionRevision")} >= interrupted
+    assert {node_key_of(c.prompt) for c in retry_fake.chat_calls("TargetedRevision")} >= interrupted
 
 
 def test_cancellation_persists_progress_and_exits_143(tmp_path: Path) -> None:

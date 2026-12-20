@@ -68,8 +68,9 @@ class VersionLog:
     `versions/<key>.json` holds `fingerprint` (the leaf's `WorkStore`
     fingerprint), `draft` (the draft stage's work data, so a benchmark can
     replay the loop from the same draft) and `texts`: label (`draft`,
-    `round1`, `round2`, ...) -> `{body, review, context}`: the review of that
-    text and the excerpts its author had. A full run starts the log afresh; a
+    `round1`, `round2`, ...) -> `{body, review, context, operations}`: the review
+    of that text, the excerpts its author had and, for a round, the report of
+    the targeted revision that made it. A full run starts the log afresh; a
     leaf's draft resets its own, a (resumed) revise pass drops the rounds it
     redoes. Writing is best-effort: a failed write never changes the run."""
 
@@ -84,15 +85,19 @@ class VersionLog:
         texts = {"draft": {"body": draft.get("body", ""), "context": draft.get("context", "")}}
         self._write(key, {"fingerprint": fp, "draft": draft, "texts": texts})
 
-    def record(self, key: str, label: str, *, body: str | None = None, review: dict[str, Any] | None = None, context: str | None = None) -> None:
-        """Set `label`'s text, review and/or excerpts (a log without a draft -
-        e.g. a resume from a run that kept none - is not written)."""
+    def record(
+        self, key: str, label: str, *, body: str | None = None, review: dict[str, Any] | None = None, context: str | None = None,
+        operations: dict[str, Any] | None = None,
+    ) -> None:
+        """Set `label`'s text, review, excerpts and/or the report of the
+        targeted revision that made it (a log without a draft - e.g. a resume
+        from a run that kept none - is not written)."""
         with self._lock:
             data = self._read(key)
             if data is None:
                 return
             entry = data["texts"].setdefault(label, {})
-            for name, value in (("body", body), ("review", review), ("context", context)):
+            for name, value in (("body", body), ("review", review), ("context", context), ("operations", operations)):
                 if value is not None:
                     entry[name] = value
             self._write_locked(key, data)

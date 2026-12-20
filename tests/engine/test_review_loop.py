@@ -4,6 +4,7 @@ verification of the previous issues plus only serious new problems."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from engine.agents.models import IssueCheck, ReviewIssue, SectionReview, SectionVerification
@@ -110,7 +111,7 @@ def test_the_loop_verifies_revisions_and_review_files_show_only_open_issues(tmp_
     reviews = fake.chat_calls("SectionReview")
     verifications = fake.chat_calls("SectionVerification")
     # Revisions of the loop (consistency patches use the reviser too, without a verification).
-    revisions = [c for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user]
+    revisions = fake.chat_calls("TargetedRevision")
     # One full review per leaf, then one verification per revision - never a second full review.
     assert len(reviews) == len({node_key_of(c.prompt) for c in reviews}) == 12
     assert len(verifications) == len(revisions) > 0
@@ -206,8 +207,8 @@ def test_the_reviewer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
     run = run_cli(argv[2:] + ["--extended-reviews"], fake=fake, env=env)
     assert run.exit_code == 0, run.text
     efforts = {name: {c.body.get("reasoning_effort") for c in fake.chat_calls(name)} for name in
-               ("SectionReview", "SectionVerification", "SectionDraft", "SectionRevision")}
-    assert efforts == {"SectionReview": {"medium"}, "SectionVerification": {"medium"}, "SectionDraft": {"none"}, "SectionRevision": {"none"}}
+               ("SectionReview", "SectionVerification", "SectionDraft", "TargetedRevision")}
+    assert efforts == {"SectionReview": {"medium"}, "SectionVerification": {"medium"}, "SectionDraft": {"none"}, "TargetedRevision": {"none"}}
     assert run.run_meta()["config"]["reviewer_reasoning_effort"] == "medium"
     # `none` for the reviewer overrides a global effort, like any other value.
     fake = FakeLLM()
@@ -216,3 +217,91 @@ def test_the_reviewer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
     assert run.exit_code == 0, run.text
     assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionReview")} == {"none"}
     assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionDraft")} == {"low"}
+
+
+def test_a_revision_that_restructures_most_of_a_section_is_a_whole_rewrite(tmp_path: Path) -> None:
+    """Targeted operations touching more than FULL_REWRITE_SHARE of the paragraphs
+    are dropped for one whole-text rewrite; AUTOGENBOOK_REVISION_MODE=full always rewrites."""
+
+    def restructure(call):
+        numbers = [int(n) for n in re.findall(r"(?m)^\[(\d+)\] ", call.prompt)]
+        return {"operations": [{"op": "delete", "p": n} for n in numbers[1:]], "summary": "s", "changes_made": []}
+
+    fake = FakeLLM(overrides={"TargetedRevision": restructure})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    targeted = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")}
+    full = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user}
+    assert targeted and targeted == full  # every loop revision fell back
+    logs = [json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")]
+    reports = [e["operations"] for log in logs for e in log["texts"].values() if e.get("operations")]
+    assert reports and all(r["fallback"] == "full_rewrite" and r["changed_share"] > 0.35 for r in reports)
+
+    work = make_work_dir(tmp_path, name="full")
+    argv, env = api_argv(work, outline="generate")
+    fake = FakeLLM()
+    run = run_cli(argv[2:], fake=fake, env={**env, **engine_env(tmp_path), "AUTOGENBOOK_REVISION_MODE": "full"})
+    assert run.exit_code == 0, run.text
+    assert not fake.chat_calls("TargetedRevision") and fake.chat_calls("SectionRevision")
+
+
+def test_a_targeted_revision_where_nothing_applies_is_redone_whole(tmp_path: Path) -> None:
+    fake = FakeLLM(overrides={"TargetedRevision": lambda call: {"operations": [], "summary": "", "changes_made": []}})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    targeted = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")}
+    full = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user}
+    assert targeted and targeted == full
+    logs = [json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")]
+    assert {e["operations"]["fallback"] for log in logs for e in log["texts"].values() if e.get("operations")} == {"nothing_applied"}
+
+
+def test_a_revision_keeps_a_placed_figure_unless_the_review_asks_to_remove_it() -> None:
+    """Issue #264: a whole rewrite dropped the only figure of a section."""
+    from engine.pipeline.book import _keep_figures
+
+    before = "Intro.\n\nAs [fig:fig_a_1] shows, code is small.\n\n![ML code is a small fraction](fig:fig_a_1)\n\nEnd."
+    rewritten = "Intro, revised.\n\nAs [fig:fig_a_1] shows, the code is a small part.\n\nEnd, revised."
+    kept = _keep_figures(before, rewritten, SectionReview(ok_to_keep=False, issues=[ReviewIssue(severity="major", description="Unsupported.")]))
+    assert kept == "Intro, revised.\n\nAs [fig:fig_a_1] shows, the code is a small part.\n\n![ML code is a small fraction](fig:fig_a_1)\n\nEnd, revised."
+    # Without a reference it goes to the end; with a review asking for its removal it stays out.
+    assert _keep_figures(before, "Only text.", SectionReview()).endswith("![ML code is a small fraction](fig:fig_a_1)")
+    asked = SectionReview(ok_to_keep=False, issues=[ReviewIssue(
+        type="coherence", severity="major", description="The figure fig_a_1 does not belong here.", required_fix="Remove the figure.")])
+    assert _keep_figures(before, rewritten, asked) == rewritten
+
+
+def test_a_whole_rewrite_that_drops_a_figure_gets_it_back(tmp_path: Path, monkeypatch) -> None:
+    import figure_fixtures as fx
+    import responders as fake
+
+    fx.every_figure_fits(monkeypatch)
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fx.make_image(work / "kb" / "src1" / "service-blueprint.png")
+
+    def drop_figures(call):
+        out = fake.respond(call)
+        out["body_markdown"] = re.sub(r"!\[[^\]]*\]\(fig:[^)]*\)", "", out["body_markdown"])
+        return out
+
+    # Every loop revision falls back to the whole rewrite (nothing applies), which drops the figures.
+    def reject_all(call):  # every section is revised
+        out = fake.section_review(call)
+        out["ok_to_keep"] = False
+        out["issues"][0]["severity"] = "major"
+        return out
+
+    fake_llm = FakeLLM(overrides={"SectionReview": reject_all, "SectionRevision": drop_figures,
+                                  "TargetedRevision": lambda call: {"operations": [], "summary": "", "changes_made": []}})
+    run = api_run(work, fake_llm, outline="generate", extra=["--extended-reviews"])
+    assert run.exit_code == 0, run.text
+    from engine.figures.markers import placed_ids
+
+    logs = [json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")]
+    with_figures = [log for log in logs if placed_ids(log["texts"]["draft"]["body"]) and "round1" in log["texts"]]
+    assert with_figures, "the fake drafts place no figure in a revised section: the test proves nothing"
+    for log in with_figures:
+        for label, entry in log["texts"].items():
+            assert set(placed_ids(log["texts"]["draft"]["body"])) <= set(placed_ids(entry["body"])), label

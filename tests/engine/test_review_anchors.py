@@ -9,6 +9,7 @@ to the body after the review."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from fake_llm import FakeLLM
@@ -122,11 +123,13 @@ def test_draft_review_offsets_are_not_stale_after_revision(tmp_path: Path) -> No
 
     def rewrite(call):
         out = responders.respond(call)
-        out["body_markdown"] = "Entirely new wording (revised) that shares nothing with the draft except being fake.\n\n" + "Another new paragraph. " * 40
+        numbers = [int(n) for n in re.findall(r"(?m)^\[(\d+)\] ", call.prompt)]
+        new = "Entirely new wording (revised) that shares nothing with the draft except being fake.\n\n" + "Another new paragraph. " * 40
+        out["operations"] = [{"op": "insert_after", "p": 0, "text": new}] + [{"op": "delete", "p": n} for n in numbers]
         return out
 
     work = make_work_dir(tmp_path)
-    run = api_run(work, FakeLLM(overrides={"SectionRevision": rewrite}), outline="generate")
+    run = api_run(work, FakeLLM(overrides={"TargetedRevision": rewrite}), outline="generate")
     assert run.exit_code == 0, run.text
     gone = 0
     for path in _review_files(run):

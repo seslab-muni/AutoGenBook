@@ -38,6 +38,7 @@ from engine.agents.models import (
     SectionReview,
     SectionRevision,
     SectionVerification,
+    TargetedRevision,
     SubdivisionPlan,
 )
 from engine.assemble.citations import CitationIndex, Reference, cited_keys, document_group, resolve_numeric
@@ -46,7 +47,9 @@ from engine.polish.copyedit import PolishOutcome, copyedit
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.figures.describe import FigureDescriber
 from engine.figures.kb import collect_figures
-from engine.figures.markers import check_figures, place_after_references, placed_ids, references, referring_paragraph
+from engine.figures.markers import (
+    check_figures, place_after_references, placed_ids, placements, references, referring_paragraph,
+)
 from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, Offer, describe_offers, figures_for_pages
 from engine.graph.doc_graph import DocGraph
@@ -57,6 +60,8 @@ from engine.pipeline.assembly import AssemblyStyle, assemble_outputs
 from engine.pipeline.context import RunContext
 from engine.pipeline.records import cited_sources_without_record, resolve_records, resolver_factory
 from engine.pipeline.passes import LeafText, run_pass
+from engine.pipeline.targeted import legend, mask_section, numbered, plan_operations
+from engine.polish.protect import MaskError
 from engine.pipeline.plan import (
     PRIORITY,
     STAGES,
@@ -107,11 +112,18 @@ WRITER = Agent("book/writer", SectionDraft, "book.writer", text_fields=("body_ma
 REVIEWER = Agent("book/reviewer", SectionReview, "book.reviewer", temperature=0.1)
 VERIFIER = Agent("book/verifier", SectionVerification, "book.verifier", temperature=0.1)
 REVISER = Agent("book/reviser", SectionRevision, "book.reviser", text_fields=("body_markdown",))
+TARGETED_REVISER = Agent("book/reviser_targeted", TargetedRevision, "book.reviser", text_fields=("text",))
 LENGTH = Agent("book/length", LengthAdjustment, "book.length", text_fields=("body_markdown",))
 CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", temperature=0.1)
 FIGURE_CAPTIONS = Agent("book/figure_captions", FigureCaptions, "book.figure_captions", role="mini", text_fields=("caption",))
 
 MAX_REVISION_ROUNDS = 2
+# A targeted revision whose operations would restructure (rewrite, delete, move,
+# insert) more than this share of a section's paragraphs is redone as one
+# whole-text rewrite (issue #249): measured on the Czech benchmark book, the
+# judge found the targeted result's structure as good as a full rewrite's
+# up to about a third of the paragraphs (4:3) and worse above (4:19).
+FULL_REWRITE_SHARE = 0.35
 FIGURE_DESCRIBE_TIMEOUT_S = 90.0
 FIGURE_DESCRIBE_BUDGET_S = 300.0
 MAX_LENGTH_PASSES = 2
@@ -154,8 +166,8 @@ class BookRun:
     optional_kinds: frozenset[str] = frozenset({"glossary", "consistency", "kb.figures"})
     agents = {
         "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER,
-        "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "length": LENGTH, "consistency": CONSISTENCY,
-        "figure_captions": FIGURE_CAPTIONS,
+        "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "reviser_targeted": TARGETED_REVISER, "length": LENGTH,
+        "consistency": CONSISTENCY, "figure_captions": FIGURE_CAPTIONS,
     }
 
     def __init__(self, ctx: RunContext) -> None:
@@ -1404,31 +1416,62 @@ class BookRun:
                 extra = await self._retrieve(key, review.retrieval_queries[:3])
                 if extra.text:
                     text.context = _merge_context(text.context, extra.text, self.cfg.retrieval.max_chars_total * 2)
-            values = {
-                **self._common(key),
-                "document_kind": self.doc_type,
-                "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
-                "retrieved_context": text.context,
-                "review_json": dumps(review.for_reviser()),
-                "figures": self._placed_figures(text.body),
-                "section_body": text.body,
-            }
-            revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
+            label = f"round{text.rounds}"
             before = text.body
+            body, summary, report = await self._revise_body(key, text, review)
+            body = _keep_figures(before, body, review)
             text.offer(
                 self._check_figures(
                     key,
-                    clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                    clean_body(body, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
                     set(placed_ids(text.body)),
                 ),
-                revision.summary,
+                summary,
             )
-            label = f"round{text.rounds}"
-            self.versions.record(key, label, body=text.body, context=text.context)
+            self.versions.record(key, label, body=text.body, context=text.context, operations=report)
             review = await self._verify_body(key, text.body, before, text.context, review)
             text.review = review.model_dump()
             self.versions.record(key, label, review=text.review)
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})
+
+    async def _revise_body(self, key: str, text: LeafText, review: SectionReview) -> tuple[str, str, dict[str, Any] | None]:
+        """One revision of `text` answering `review`: targeted paragraph
+        operations (`engine.pipeline.targeted`), or the whole text rewritten -
+        with AUTOGENBOOK_REVISION_MODE=full, for a section that cannot be masked, or
+        when the operations would restructure most of it. Returns the new
+        body, its summary and the operations report (None: a whole rewrite)."""
+        assert self.graph is not None
+        values = {
+            **self._common(key),
+            "document_kind": self.doc_type,
+            "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
+            "retrieved_context": text.context,
+            "review_json": dumps(review.for_reviser()),
+            "figures": self._placed_figures(text.body),
+            "section_body": text.body,
+        }
+        report: dict[str, Any] | None = None
+        if self.cfg.revision_mode == "targeted":
+            try:
+                masked = mask_section(text.body, self.index)
+            except MaskError:
+                masked = None
+            if masked is not None:
+                out = await self.agents["reviser_targeted"].run(self.ctx.llm, {**values, "section_body": numbered(masked), "protected": legend(masked, self.index)}, node_key=key)
+                plan = plan_operations(text.body, out.operations, self.index)
+                report = plan.report()
+                if plan.rejected:
+                    self.sink.emit(
+                        "generate", f"Section {key}: {len(plan.rejected)} revision operation(s) refused "
+                        f"({', '.join(sorted({r.reason for r in plan.rejected}))})", level="debug", node_key=key,
+                    )
+                # A whole rewrite instead: when the operations would restructure most of the section,
+                # or when none of them applied (the round would be spent on an unchanged text).
+                if plan.accepted and plan.changed_share <= FULL_REWRITE_SHARE:
+                    return plan.text, out.summary, report
+                report["fallback"] = "full_rewrite" if plan.accepted else "nothing_applied"
+        revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
+        return revision.body_markdown, revision.summary, report
 
     async def _pass_length(self, key: str, text: LeafText) -> None:
         assert self.graph is not None
@@ -1738,7 +1781,8 @@ class BookRun:
         text.offer(
             self._check_figures(
                 key,
-                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                clean_body(_keep_figures(text.body, revision.body_markdown, review), self.graph.title(key), self.graph, key, self.index,
+                           language=self.language, allow_headings=self.cfg.body_headings),
                 set(placed_ids(text.body)),
             ),
             revision.summary,
@@ -1760,6 +1804,29 @@ class BookRun:
             if ref.rid:
                 data.setdefault("rids", {})[ref.rid] = entry
         atomic_write_json(self.paths.kb_sources, data)
+
+
+_REMOVE_WORDS_RE = re.compile(r"(?i)\b(remove|delete|drop|omit|odstra|vypus|smaž|smaz)")
+
+
+def _keep_figures(before: str, after: str, review: SectionReview) -> str:
+    """A revision never loses a placed figure the review did not ask to remove
+    (a whole rewrite sometimes drops one, issue #264): each one missing from
+    `after` goes back after the paragraph that refers to it, else at the end."""
+    lost = [(fid, caption) for fid, caption in placements(before) if fid not in set(placed_ids(after))]
+    if not lost:
+        return after
+    asked = {
+        fid for fid, _caption in lost for issue in review.issues
+        if fid in f"{issue.quote} {issue.description} {issue.required_fix}"
+        and _REMOVE_WORDS_RE.search(f"{issue.description} {issue.required_fix}")
+    }
+    keep = {fid: caption for fid, caption in lost if fid not in asked}
+    after = place_after_references(after, keep)
+    for fid, caption in keep.items():
+        if fid not in set(placed_ids(after)):
+            after = f"{after.rstrip()}\n\n![{caption}](fig:{fid})" + ("\n" if after.endswith("\n") else "")
+    return after
 
 
 def _brief(exc: BaseException) -> str:
