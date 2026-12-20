@@ -181,15 +181,16 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
         plan.rejected.append(Rejected(op.op, op.p, reason, op.find[:200], op.text[:200]))
 
     def kept_in_place(old: str, new: str) -> bool:
-        """The paragraph's code, figures, links and headings are all in `new`, block
-        spans in their order and each alone on its line."""
+        """The paragraph's code, figures, links and headings are all in `new`, block spans
+        in their order, and every run of block lines of `old` (a heading, the rows of a
+        table, a code block) is in `new` unchanged, as whole lines."""
         old_tokens, new_tokens = masked.tokens_in(old), masked.tokens_in(new)
         if (set(old_tokens) - droppable) - set(new_tokens):
             return False
         if [i for i in old_tokens if i in blocks and i not in droppable] != [i for i in new_tokens if i in blocks and i not in droppable]:
             return False
-        lines = new.split("\n")
-        return all(any(line.strip() == masked.token(i) for line in lines) for i in new_tokens if i in blocks)
+        padded = f"\n{new}\n"
+        return all(f"\n{run}\n" in padded for run in _block_runs(old, masked, blocks) if set(masked.tokens_in(run)) <= set(new_tokens))
 
     for op in ops:
         kind = op.op
@@ -205,7 +206,8 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
         # paragraphs only cite), drop the label.
         prefer = own[op.p - 1] if kind in {"replace", "rewrite"} else set()
         only = citations if kind == "insert_after" else None
-        text = _retokenize(_LABEL_RE.sub("", op.text, count=1), masked, prefer, only)
+        text = _LABEL_RE.sub("", op.text, count=1) if kind in {"rewrite", "insert_after"} else op.text
+        text = _retokenize(text, masked, prefer, only)
         op = op.model_copy(update={"find": _retokenize(op.find, masked, prefer, None), "text": text})
         if kind == "replace":
             if op.p in new_text or op.p in deleted:
@@ -231,8 +233,12 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
             if any(a < end and start < b for a, b, _ in replaced.get(op.p, [])):
                 reject(op, "overlap")
                 continue
-            if not kept_in_place(op.find, op.text) or not kept_in_place(paragraph, paragraph[:start] + op.text + paragraph[end:]):
+            result = paragraph[:start] + op.text + paragraph[end:]
+            if not kept_in_place(paragraph, result):
                 reject(op, "protected")
+                continue
+            if _repeats(result, masked, citations):
+                reject(op, "duplicate_token")
                 continue
             replaced.setdefault(op.p, []).append((start, end, op.text))
         elif kind == "rewrite":
@@ -259,6 +265,9 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
             problem = _new_text_problem(text, masked, set(), citations)
             if problem:
                 reject(op, problem)
+                continue
+            if any(masked.spans[i].strip() in text for i in blocks - citations):  # a heading, table, code block or figure copied
+                reject(op, "duplicate_token")
                 continue
             inserts.setdefault(op.p, []).append(text)
         elif kind == "delete":
@@ -317,6 +326,27 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
 
 _LABEL_RE = re.compile(r"^\s*\[\d+\]\s+")
 _TOKEN_OR_SPACE_RE = re.compile(r"⟦\d+⟧|\s")
+
+
+def _repeats(text: str, masked: Masked, citations: set[int]) -> bool:
+    tokens = [i for i in masked.tokens_in(text) if i not in citations]
+    return len(tokens) != len(set(tokens))
+
+
+def _block_runs(paragraph: str, masked: Masked, blocks: set[int]) -> list[str]:
+    """The runs of consecutive lines of `paragraph` that are each exactly one block token."""
+    runs: list[list[str]] = []
+    previous = False
+    for line in paragraph.split("\n"):
+        tokens = masked.tokens_in(line)
+        is_block = len(tokens) == 1 and tokens[0] in blocks and line == masked.token(tokens[0])
+        if is_block:
+            if previous:
+                runs[-1].append(line)
+            else:
+                runs.append([line])
+        previous = is_block
+    return ["\n".join(run) for run in runs]
 
 
 def _is_block(span: str) -> bool:

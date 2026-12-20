@@ -168,3 +168,29 @@ def test_what_is_inserted_after_a_moved_paragraph_moves_with_it() -> None:
 def test_the_share_counts_prose_paragraphs_only() -> None:
     plan = plan_operations(BLOCKS, [op("rewrite", 2, text="Text one, revised ⟦1⟧.")])
     assert plan.paragraphs == 2 and plan.changed_share == 0.5  # heading, figure and code are not prose
+
+
+def test_block_lines_stay_whole_and_together() -> None:
+    indented = plan_operations("Intro.\n## H\nBody.\n\nB.", [op("rewrite", 1, text="New intro.\n    ⟦0⟧\nNew body.")])
+    assert [r.reason for r in indented.rejected] == ["protected"]  # an indented heading is code
+    table = "Intro.\n\n| a |\n|---|\n| 1 |\n\nB."
+    assert [r.reason for r in plan_operations(table, [op("rewrite", 2, text="⟦0⟧\n⟦1⟧\n\n⟦2⟧")]).rejected] == ["protected"]
+    assert [r.reason for r in plan_operations(table, [op("rewrite", 2, text="⟦0⟧\nprose\n⟦1⟧\n⟦2⟧")]).rejected] == ["protected"]
+    kept = plan_operations(table, [op("rewrite", 2, text="A table:\n⟦0⟧\n⟦1⟧\n⟦2⟧")])
+    assert kept.rejected == [] and "A table:\n| a |\n|---|\n| 1 |" in kept.text
+    # A block span that stood inline may stay inline.
+    inline = plan_operations("The law $$E=mc^2$$ holds there.", [op("replace", 1, find="there", text="elsewhere")])
+    assert inline.rejected == [] and inline.text == "The law $$E=mc^2$$ holds elsewhere."
+
+
+def test_a_replace_or_insert_must_not_duplicate_a_protected_span() -> None:
+    body = "See [docs](http://a.b) for more text.\n\nB.\n\nC."
+    plan = plan_operations(body, [op("replace", 1, find="more text", text="more [docs](http://a.b) text"),
+                                  op("replace", 3, find="C.", text="See C.")])
+    assert [r.reason for r in plan.rejected] == ["duplicate_token"] and plan.text.endswith("See C.")
+    fenced = "Code:\n```\nx = 1\n```\n\nB."
+    plan = plan_operations(fenced, [op("insert_after", 2, text="Again:\n```\nx = 1\n```")])
+    assert [r.reason for r in plan.rejected] == ["duplicate_token"]
+    # A label-like start of a replacement is not stripped.
+    plan = plan_operations("A [1] b.", [op("replace", 1, find="b.", text="[2] c.")])
+    assert plan.text == "A [1] [2] c."
