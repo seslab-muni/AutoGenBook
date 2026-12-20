@@ -72,29 +72,45 @@ class LeafText:
 
 
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_QUOTE_RE = re.compile(r"^\s*(?:>\s?)+")
+_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
+_PIPE_RE = re.compile(r"(?<!\\)\|")
 
 
-def markdown_tables(text: str) -> list[str]:
-    """The pipe tables of `text` outside code fences, each as its lines with
-    whitespace collapsed (a re-wrap or re-padding is no change)."""
-    tables: list[str] = []
+def _table_row(line: str) -> tuple[str, ...] | None:
+    """A pipe-table line's cells, stripped (None for the alignment row)."""
+    cells = [" ".join(c.split()) for c in _PIPE_RE.split(line.strip())]
+    if cells and not cells[0]:
+        cells = cells[1:]
+    if cells and not cells[-1]:
+        cells = cells[:-1]
+    if cells and all(_ALIGN_CELL_RE.match(c) for c in cells):
+        return None
+    return tuple(cells)
+
+
+def markdown_tables(text: str) -> list[tuple[tuple[str, ...], ...]]:
+    """The pipe tables of `text` outside code fences (in block quotes too), as
+    their rows of cells: spacing, outer pipes and the alignment row are no part
+    of a table's content."""
+    tables: list[tuple[tuple[str, ...], ...]] = []
     current: list[str] = []
     fenced = False
-    for line in text.splitlines() + [""]:
+    for raw in text.splitlines() + [""]:
+        line = _QUOTE_RE.sub("", raw)
         if _FENCE_RE.match(line):
             fenced = not fenced
-        row = not fenced and line.lstrip().startswith("|")
-        if row:
-            current.append(" ".join(line.split()))
+        if not fenced and line.lstrip().startswith("|"):
+            current.append(line)
             continue
         if len(current) >= 2:
-            tables.append("\n".join(current))
+            tables.append(tuple(row for row in map(_table_row, current) if row is not None))
         current = []
     return tables
 
 
 def keeps_tables(before: str, after: str) -> bool:
-    """Every table of `before` is in `after`, unchanged."""
+    """Every table of `before` is in `after` with the same cells."""
     return not (Counter(markdown_tables(before)) - Counter(markdown_tables(after)))
 
 

@@ -63,7 +63,7 @@ class RunFigure:
     @property
     def is_table(self) -> bool:
         """Printed as a rebuilt table (rows confirmed), not as a picture."""
-        return bool(self.record.table)
+        return self.record.kind == "table" and bool(self.record.table)
 
     def to_json(self, out_dir: Path) -> dict[str, Any]:
         return {
@@ -162,7 +162,7 @@ async def collect_figures(
                 # cannot be offered otherwise, and drafting waits for this task.
                 # The API describes every figure at upload time. Table pictures not
                 # rebuilt yet are tried (results are cached by image).
-                await describe(source, persist=not staged, uncaptioned_only=True, source=path)  # the API's staging is not ours to rewrite
+                await describe(source, persist=not staged, uncaptioned_only=True)  # the API's staging is not ours to rewrite
         except Exception as exc:  # noqa: BLE001 - one unreadable file must not cost the run its figures
             message = f"{path.name}: figures not mined ({type(exc).__name__}: {str(exc)[:200]})"
             run.warnings.append(message)

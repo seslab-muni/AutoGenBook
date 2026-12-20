@@ -173,9 +173,11 @@ class FigureRenderer:
                 figure = self.run.get(figure_id)
                 assert figure is not None
                 cells = table_markdown(figure.record.table)
+                # A block of its own even where a hand edit put the marker inside a sentence: the
+                # table's last row would otherwise run on into the sentence's rest.
                 if self.mode == "latex":  # pandoc's table caption: a numbered LaTeX/DOCX table
-                    return f"{cells}\n\nTable: {title}{' ' + credit if credit else ''}"
-                return f"*{title}*" + (f" {credit}" if credit else "") + f"\n\n{cells}"
+                    return f"\n\n{cells}\n\nTable: {title}{' ' + credit if credit else ''}\n\n"
+                return f"\n\n*{title}*" + (f" {credit}" if credit else "") + f"\n\n{cells}\n\n"
             path = f"{FIGURES_DIR}/{self.asset_name(figure_id)}"
             if self.mode == "latex":
                 return f"![{title}{' ' + credit if credit else ''}]({path}){self._size(figure_id)}"

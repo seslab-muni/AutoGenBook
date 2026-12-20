@@ -53,7 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary: dict[str, object] = {"source_id": result.source_id, "figures": len(result.figures), "from_cache": result.from_cache}
     warnings = list(result.warnings)
     if args.describe:
-        described, disabled, tables = asyncio.run(_describe(result, cache, path))
+        described, disabled, tables = asyncio.run(_describe(result, cache))
         summary |= {"described": described, "describe_disabled": disabled, "tables": tables}
         if disabled:
             warnings.append(f"figure descriptions are off: {disabled}")
@@ -73,7 +73,7 @@ def _limit_memory(megabytes: int) -> None:
     resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
 
 
-async def _describe(result: SourceFigures, cache: Path | None, source: Path) -> tuple[int, str, dict[str, object]]:
+async def _describe(result: SourceFigures, cache: Path | None) -> tuple[int, str, dict[str, object]]:
     from engine.config import llm_settings_from_env
     from engine.events import MemorySink
     from engine.figures.describe import FigureDescriber
@@ -85,7 +85,7 @@ async def _describe(result: SourceFigures, cache: Path | None, source: Path) -> 
         return 0, "no vision model is configured", {}
     llm = LLMClient(settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=2)
     try:
-        outcome = await FigureDescriber(llm, cache_dir=cache).describe(result, source=source)
+        outcome = await FigureDescriber(llm, cache_dir=cache).describe(result)
     finally:
         await llm.aclose()
     tables = {"rebuilt": outcome.tables.rebuilt, "pictures": outcome.tables.pictures} if outcome.tables else {}

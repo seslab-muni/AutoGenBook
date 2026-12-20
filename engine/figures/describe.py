@@ -169,12 +169,10 @@ class FigureDescriber:
 
     async def describe(
         self, figures: SourceFigures, *, force: bool = False, persist: bool = True, uncaptioned_only: bool = False,
-        source: Path | None = None,
     ) -> DescribeOutcome:
         """Describe every kept figure of `figures` that has no description yet
         (all of them with `force`), set aside the ones judged decorative,
-        rebuild the table pictures as tables (`engine.figures.tables`; `source`,
-        the mined file, lets its text layer confirm them) and (`persist`)
+        rebuild the table pictures as tables (`engine.figures.tables`) and (`persist`)
         rewrite the manifest, best effort. Never raises for a model, network
         or file-system failure."""
         outcome = DescribeOutcome()
@@ -226,7 +224,7 @@ class FigureDescriber:
 
         await asyncio.gather(*(one(r) for r in todo))
         before = [(r.table, r.extra.get("table")) for r in figures.figures]
-        outcome.tables = await TableRebuilder(self).rebuild(figures, source)
+        outcome.tables = await TableRebuilder(self).rebuild(figures)
         tables_changed = before != [(r.table, r.extra.get("table")) for r in figures.figures]
         if self._disabled:
             outcome.disabled = self._disabled

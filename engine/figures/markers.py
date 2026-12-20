@@ -109,8 +109,12 @@ def table_markdown(rows: list[list[str]]) -> str:
         return ""
 
     def cell(text: str) -> str:
-        # Cells are printed as written: every character Markdown or pandoc would read as markup is escaped.
-        return re.sub(r"([\\|*_\[\]$<>`~^@])", r"\\\1", " ".join(str(text).split()))
+        # Cells are printed as written: every character Markdown or pandoc would read as markup is
+        # escaped - brackets, backslashes and ampersands as entities, since `\[` is display math
+        # in the LaTeX build (`tex_math_single_backslash`).
+        text = " ".join(str(text).split())
+        text = text.replace("&", "&amp;").replace("\\", "&#92;").replace("[", "&#91;").replace("]", "&#93;")
+        return re.sub(r"([|*_$<>`~^@])", r"\\\1", text)
 
     width = max(len(row) for row in rows)
     lines = ["| " + " | ".join(cell(c) for c in row + [""] * (width - len(row))) + " |" for row in rows]
