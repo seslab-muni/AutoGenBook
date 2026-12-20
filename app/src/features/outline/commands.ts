@@ -20,6 +20,11 @@ export function subtreeHeight(nodeId: string, flat: readonly OutlineNode[]): num
   return 1 + Math.max(0, ...children.map((child) => subtreeHeight(child.id, flat)));
 }
 
+/** Why a row at the project's deepest allowed level takes no sub-sections. */
+export function depthLimitMessage(maxOutlineLevels: number): string {
+  return `Outline depth is ${maxOutlineLevels} ${maxOutlineLevels === 1 ? 'level' : 'levels'} (project settings)`;
+}
+
 function fits(
   nodeId: string,
   parentId: string | null,

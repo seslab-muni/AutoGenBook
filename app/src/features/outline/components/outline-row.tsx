@@ -28,7 +28,7 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import type { DropPosition } from '@/features/outline/commands';
+import { depthLimitMessage, type DropPosition } from '@/features/outline/commands';
 import { NodeCountBadges } from '@/features/outline/components/node-count-badges';
 import {
   ADD_UNDER_LOCKED_MESSAGE,
@@ -100,11 +100,6 @@ interface OutlineRowProps {
  */
 export const STRUCTURE_LOCKED_MESSAGE =
   "A run is active — the outline's structure can't be changed until it finishes or is cancelled.";
-
-/** Why a row at the project's deepest allowed level takes no sub-sections. */
-export function depthLimitMessage(maxOutlineLevels: number): string {
-  return `Outline depth is ${maxOutlineLevels} ${maxOutlineLevels === 1 ? 'level' : 'levels'} (project settings)`;
-}
 
 /** Hover actions: a disabled one stays visible and hoverable, so its title says why. */
 const ROW_ACTION_CLASS =

@@ -15,7 +15,8 @@ import {
   UNLOCK_CONTENT_LABEL,
 } from '../content-lock';
 import { OutlinePane } from './outline-pane';
-import { depthLimitMessage, STRUCTURE_LOCKED_MESSAGE } from './outline-row';
+import { depthLimitMessage } from '../commands';
+import { STRUCTURE_LOCKED_MESSAGE } from './outline-row';
 
 // `useProjectRuns` (mounted by `OutlinePane`) keeps a live SSE subscription open for any active run
 // via `useRunStream` — mocked the same way as `start-run-dialog.test.tsx`.
