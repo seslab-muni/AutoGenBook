@@ -177,4 +177,43 @@ describe('outline tree editor (issue #185)', () => {
     );
     expect(byTitle(SECOND)?.orderIndex).toBe(0);
   });
+
+  it('selecting a row opens no new row: the field under it is its brief, and says so', async () => {
+    renderWithProviders(<Harness />);
+    const before = (await screen.findAllByRole('treeitem')).length;
+    await select(FIRST);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.getAllByRole('treeitem')).toHaveLength(before);
+    expect(screen.getByRole('textbox', { name: 'Brief' })).toHaveAttribute('placeholder', 'Brief');
+  });
+
+  it('the row "+" opens a "New sub-section" field under it; Escape removes it unsaved', async () => {
+    renderWithProviders(<Harness />);
+    const count = nodes().length;
+    const second = await row(SECOND);
+    fireEvent.click(within(second).getByRole('button', { name: 'Add sub-section' }));
+    const input = await screen.findByRole('textbox', { name: 'Title' });
+    expect(input).toHaveAttribute('placeholder', 'New sub-section');
+    expect(input).toHaveFocus();
+    // Numbered where it lands: the last sub-section of chapter 2.
+    const pending = input.closest<HTMLElement>('[data-row-line]');
+    const siblings = nodes().filter((node) => node.parentId === byTitle(SECOND)?.id).length;
+    expect(pending).toHaveTextContent(`2.${siblings + 1}`);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull());
+    expect(nodes()).toHaveLength(count);
+  });
+
+  it('the toolbar "+" opens a "New section" field; leaving it empty removes it', async () => {
+    renderWithProviders(<Harness />);
+    await row(FIRST);
+    const count = nodes().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+    const input = await screen.findByRole('textbox', { name: 'Title' });
+    expect(input).toHaveAttribute('placeholder', 'New section');
+    fireEvent.blur(input);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull());
+    expect(nodes()).toHaveLength(count);
+  });
 });
