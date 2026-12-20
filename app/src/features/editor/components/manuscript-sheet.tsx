@@ -709,12 +709,18 @@ export function ManuscriptSheet({
   });
   useSuggestionStreams(projectId, node.id, section.threads);
 
-  // The outline row's brief action lands here: Chapter options opens on the brief.
+  // The outline row's brief action lands here: Chapter options opens on the brief (state adjusted
+  // while rendering, when the request arrives), then the request is dropped from the URL.
+  const [seenOptions, setSeenOptions] = useState<ChapterOptionsFocus | null>(null);
+  if (openOptions !== seenOptions) {
+    setSeenOptions(openOptions);
+    if (openOptions) {
+      setOptionsFocus(openOptions);
+      setOptionsOpen(true);
+    }
+  }
   useEffect(() => {
-    if (!openOptions) return;
-    setOptionsFocus(openOptions);
-    setOptionsOpen(true);
-    onOpenOptionsConsumed?.();
+    if (openOptions) onOpenOptionsConsumed?.();
   }, [openOptions, onOpenOptionsConsumed]);
 
   // "Regenerate again" on a run page lands here: the window opens on Rewrite, once.

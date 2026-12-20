@@ -95,8 +95,8 @@ scripts/        # standalone Node scripts (currently just check-bundle-budget.mj
 The editor pane (`src/features/editor`) puts a section's controls in its header
 and status bar (issue #182): the content-lock button, a Write/Source toggle group
 (`stores/editor-store.ts`), a Chapter options popover for the section's
-generation brief and source scope (`chapter-options-popover.tsx`, which replaced
-the old outline-row Properties sheet), a Copilot button (opens the prompt window at section
+brief, generation settings and source scope (`chapter-options-popover.tsx`, which replaced
+the old outline-row Properties sheet; the outline row's Brief action opens it on the brief), a Copilot button (opens the prompt window at section
 scope), and a status bar with character/word
 counts, an `N sources` drawer (sources and citations) and the caret/selection
 position (`stores/editor-selection-store.ts`, code-point offsets). The right column is the
