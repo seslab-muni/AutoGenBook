@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from fake_llm import FakeLLM
-from golden import UPDATE, assert_matches, responses_path, snapshot, write_expected
+from golden import UPDATE, assert_matches, freeze_today, responses_path, snapshot, write_expected
 from helpers import requires_pinned_pandoc, api_run, make_work_dir
 
 NAME = "book_en"
@@ -19,7 +19,8 @@ NAME = "book_en"
 
 @requires_pinned_pandoc  # the expected Markdown carries the citation style citeproc renders
 @pytest.mark.parametrize("concurrency", [1, 4])
-def test_golden_book_run(tmp_path: Path, concurrency: int) -> None:
+def test_golden_book_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, concurrency: int) -> None:
+    freeze_today(monkeypatch)
     work = make_work_dir(tmp_path, name="golden_run")
     if UPDATE and concurrency == 1:
         fake = FakeLLM(record_to=responses_path(NAME))
