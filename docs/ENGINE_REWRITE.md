@@ -889,6 +889,20 @@ two-sided sign test over the decided ones. Labels: `draft`, `round1`, `round2`, 
 the draft when a leaf was not revised) and `final` (the section file, after length and polish). Run one book or one
 judge batch at a time: the e-INFRA key allows about four parallel requests.
 
+Results of December 2026 (issue #249; Czech 15-page book, 16 leaves, all variants replayed from the same drafts; prod
+model qwen3.8-flash-next; B:A over 16 sections):
+
+| loop | vs the loop before #249 (2 fresh reviews, effort none) | loop tokens |
+|---|---|---|
+| verification, up to 2 rounds ("Extended reviews"), reviewer effort none | 6:10 | 477k vs 682k |
+| verification, round 2 gated (default), reviewer effort none | 3:13 | 414k |
+| gated, reviewer effort low | 7:9 | 454k |
+| gated, reviewer effort low, targeted revision with the whole-rewrite fallback | 7:9 (English book: 8:4) | 493k |
+
+Targeted revision (`engine/pipeline/targeted.py`) against a whole rewrite was not worse on structure and redundancy
+over two comparisons (structure 9:9, redundancy 9:10), but its structure lost when the operations restructured more
+than about a third of the paragraphs (4:19 against 4:3 below), hence `FULL_REWRITE_SHARE = 0.35`.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.
@@ -904,5 +918,5 @@ These are places where section 3 and the current API code disagree or are silent
 - **Strict audit.** It exits 4 whenever it finds errors, including Markdown-only runs.
 - **PDF output.** A PDF produced by a nonstop LuaLaTeX run with errors is kept, and the errors are reported as `[WARN]`. Failing explicitly requested LaTeX (`--export-tex`, `--presentation-tex`) fails the run; a paper's default `.tex` failing under `--no-pdf` is only a warning.
 - **`kb_sources.json` `page_keys`.** These stay path-dependent, as in the old engine.
-- **Engine-only settings.** The web stack forwards these to the engine subprocess through `ENV_ALLOWLIST` in `api/infrastructure/cli/book_command.py`: `AUTOGENBOOK_CONCURRENCY`, `AUTOGENBOOK_LLM_REASONING_EFFORT`, `AUTOGENBOOK_LLM_RETRY_BUDGET_S`, `OPENROUTER_REQUEST_TIMEOUT_S`, `OPENROUTER_MAX_RETRIES`, `AUTOGENBOOK_BODY_HEADINGS`, `AUTOGENBOOK_REVIEWER_REASONING_EFFORT`, `AUTOGENBOOK_EMBED_MODEL/BASE_URL/API_KEY/CONCURRENCY`, `AUTOGENBOOK_RERANK` and `AUTOGENBOOK_RERANK_MODEL/BASE_URL/API_KEY`, and `AUTOGENBOOK_DENSE`; unset ones keep the engine defaults (concurrency 4, the model's own reasoning effort, embeddings and reranking on the LLM base URL with the e-INFRA model names). `AUTOGENBOOK_TTS_*` is still not forwarded. A dedicated retrieval key (`AUTOGENBOOK_EMBED_API_KEY`/`AUTOGENBOOK_RERANK_API_KEY` differing from the chat key, or a different `*_BASE_URL`) makes embedding and rerank requests bypass the chat limiter (`engine/llm/client.py:_call(limited=False)`; a 429 on them never touches the chat limiter) and embeds `AUTOGENBOOK_EMBED_CONCURRENCY` (default 8) documents and batches at a time (never more than that many requests in flight); the key is never replaced by a per-user chat key. Without a dedicated key retrieval requests use the main key, are limited and sequential.
+- **Engine-only settings.** The web stack forwards these to the engine subprocess through `ENV_ALLOWLIST` in `api/infrastructure/cli/book_command.py`: `AUTOGENBOOK_CONCURRENCY`, `AUTOGENBOOK_LLM_REASONING_EFFORT`, `AUTOGENBOOK_LLM_RETRY_BUDGET_S`, `OPENROUTER_REQUEST_TIMEOUT_S`, `OPENROUTER_MAX_RETRIES`, `AUTOGENBOOK_BODY_HEADINGS`, `AUTOGENBOOK_REVIEWER_REASONING_EFFORT`, `AUTOGENBOOK_REVISION_MODE`, `AUTOGENBOOK_EMBED_MODEL/BASE_URL/API_KEY/CONCURRENCY`, `AUTOGENBOOK_RERANK` and `AUTOGENBOOK_RERANK_MODEL/BASE_URL/API_KEY`, and `AUTOGENBOOK_DENSE`; unset ones keep the engine defaults (concurrency 4, the model's own reasoning effort, embeddings and reranking on the LLM base URL with the e-INFRA model names). `AUTOGENBOOK_TTS_*` is still not forwarded. A dedicated retrieval key (`AUTOGENBOOK_EMBED_API_KEY`/`AUTOGENBOOK_RERANK_API_KEY` differing from the chat key, or a different `*_BASE_URL`) makes embedding and rerank requests bypass the chat limiter (`engine/llm/client.py:_call(limited=False)`; a 429 on them never touches the chat limiter) and embeds `AUTOGENBOOK_EMBED_CONCURRENCY` (default 8) documents and batches at a time (never more than that many requests in flight); the key is never replaced by a per-user chat key. Without a dedicated key retrieval requests use the main key, are limited and sequential.
 - **Flags not ported.** `--presentation-video`, `--presentation-image-model`, `--no-image` and `--presentation-citations` (slide images and video) are rejected with exit 2. `--paper-input` is new, and `-i` still works for every mode.

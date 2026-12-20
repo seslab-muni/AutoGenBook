@@ -435,6 +435,35 @@ def section_revision(call: Any) -> dict:
             "summary": "Revised section.", "changes_made": ["added an example"]}
 
 
+_NUMBERED_RE = re.compile(r"^\[(\d+)\] ", re.MULTILINE)
+
+
+@register("TargetedRevision")
+def targeted_revision(call: Any) -> dict:
+    """The targeted twin of `section_revision`: inserts the example paragraph
+    after the last one and rewrites the span a `redundancy` issue quotes."""
+    prompt = call.prompt
+    bodies = _BODY_RE.findall(prompt)
+    body = bodies[-1] if bodies else ""
+    numbers = [int(n) for n in _NUMBERED_RE.findall(body)]
+    paragraphs = re.split(r"\n\n(?=\[\d+\] )", body)
+    operations = [{"op": "insert_after", "p": numbers[-1] if numbers else 0,
+                   "text": "Fake generated content (revised) with the example the review asked for."}]
+    match = _REVIEW_JSON_RE.search(prompt)
+    review = json.loads(match.group(1)) if match else {}
+    for issue in review.get("issues", []):
+        quote = issue.get("quote") or ""
+        if issue.get("type") != "redundancy" or not quote:
+            continue
+        # The paragraphs are masked: a citation in the quote is a token there.
+        find = quote.split("[", 1)[0].strip()
+        for number, paragraph in zip(numbers, paragraphs):
+            if find and find in paragraph:  # every occurrence, as the whole-text fake reviser does
+                text = paragraph.split("] ", 1)[1].replace(find, "This sentence was rewritten to remove the repetition.")
+                operations.append({"op": "rewrite", "p": number, "text": text})
+    return {"operations": operations, "summary": "Revised section.", "changes_made": ["added an example"]}
+
+
 @register("RangeRevision")
 def range_revision(call: Any) -> dict:
     """The selected passage (the last `<<<...>>>` block) with one sentence added."""

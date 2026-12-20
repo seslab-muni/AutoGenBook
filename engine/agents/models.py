@@ -266,6 +266,33 @@ class SectionRevision(BaseModel):
     changes_made: list[str] = Field(default_factory=list)
 
 
+class ParagraphOp(BaseModel):
+    """One operation of a targeted revision (`engine.pipeline.targeted`), on the
+    paragraph numbers the reviser was shown."""
+
+    op: str = Field(description="replace | rewrite | insert_after | delete | move_after")
+    p: int = Field(description="The paragraph number (insert_after: 0 inserts before the first paragraph)")
+    find: str = Field("", description="replace: the exact text in paragraph p to replace (unique in it)")
+    text: str = Field("", description="replace: the new text for `find`; rewrite: the paragraph's new text; insert_after: the new paragraph")
+    to: int = Field(0, description="move_after: the paragraph p goes after this one (0: to the start)")
+
+    @field_validator("find", "text", mode="before")
+    @classmethod
+    def _text(cls, value: Any) -> str:
+        return value if isinstance(value, str) else ""
+
+    @field_validator("op", mode="before")
+    @classmethod
+    def _op(cls, value: Any) -> str:
+        return str(value or "").strip().lower()
+
+
+class TargetedRevision(BaseModel):
+    operations: list[ParagraphOp] = Field(default_factory=list)
+    summary: str = Field("", description="Two or three sentences on what the revised section covers")
+    changes_made: list[str] = Field(default_factory=list)
+
+
 class RangeRevision(BaseModel):
     """Copilot, selection scope: the new text of the selected passage only."""
 
