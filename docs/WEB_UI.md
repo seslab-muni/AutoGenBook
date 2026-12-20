@@ -96,7 +96,7 @@ Matched nodes keep their content and comments. Draft state lives in
 **Outline proposals (issue #185).** The composer's sparkles button asks the engine for an outline
 (`POST .../outline/proposals`, a `plan` run): chapters planned from the topic, whatever the composer
 holds (a draft or a syllabus to build on) and each source's own headings, then each chapter's
-sections from passages retrieved for it. A row's sparkles button (or **Propose sections** in its
+sections from passages retrieved for it. **Propose sections** in a row's menu (its "More" button or
 context menu) asks for that one node's sections. The proposal streams into the same draft view an
 import uses (`hooks/use-outline-proposal.ts` reads `GET .../outline/proposals/{runId}` every 1.5 s):
 chapters first, filling in with sections; the button becomes Stop while it runs, Discard cancels
@@ -119,10 +119,20 @@ text; Tab never leaves a focused row trapped (it
 indents only while renaming). Rows can be dragged before, after or into another row. A new row
 opens only on an explicit action (the toolbar "+" for a chapter, a row's "+" for a sub-section, Enter
 after a rename for a sibling), numbered where it lands, with a "New chapter" / "New sub-section"
-placeholder; it is only created on the server once it has a title. A row's "+" and "Propose
-sections" are always shown - disabled, with the reason in their title, at the project's outline
-depth, during a run, or under a content-locked section (issue #258). Every row shows its page budget as an editable
-number; nothing else appears under a row. The brief (`summary`) is edited in the editor header's
+placeholder; it is only created on the server once it has a title. A row's right end is one slot
+with two faces, never both (issue #285, after #258): at rest its **status** (and the generating
+spinner), on hover its three **actions** - "+" (add a sub-section; always shown,
+disabled with the reason in its title at the project's outline depth, during a run or under a
+content-locked section), **Brief**, and **More**, a menu with the same entries as the row's context
+menu (Propose sections, Rename, Edit brief, Lock/Unlock content, moves, Delete; Shift+F10 or the
+menu key open it on a focused row, which keeps showing its status). The slot has a fixed width, so
+nothing moves when the faces swap and the page budgets line up. State stays visible at rest: the page budget (editable in place), the content-lock badge,
+comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
+what it holds (`row-fit.ts`: its section number's length, its badges): when the width left after
+the indent is short the status badge becomes a dot in its colour (named for
+assistive tech), then the page budget and the source-scope pill give way, the section number last, and the
+title keeps at least a few characters; a narrow pane also indents less per level, so no row
+overflows the pane (issue #259). Nothing else appears under a row. The brief (`summary`) is edited in the editor header's
 Chapter options: a row's **Brief** action (also *Edit brief* in its context menu, Alt+Enter) selects
 the section and opens that popover with the cursor in the brief (`?options=brief`, consumed by the
 section like `?copilot=rewrite`). The status bar shows the
@@ -141,7 +151,7 @@ this tab's last write returned, so an undo after someone else changed the struct
 refused before it is sent.
 
 **Content locks (issue #113).** In the studio's outline pane a drafted leaf
-section can be *content-locked* from its row's hover action or context menu
+section can be *content-locked* from its row's menu ("More" or the context menu)
 (“Lock content — keep as-is on the next run”) or from the editor header's lock
 button (“Lock content: keep as-is on full runs”). A
 locked row shows a persistent lock badge, the pane's status bar counts

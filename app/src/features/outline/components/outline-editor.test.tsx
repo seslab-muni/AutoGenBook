@@ -192,7 +192,7 @@ describe('outline tree editor (issue #185)', () => {
     expect(screen.getAllByRole('treeitem')).toHaveLength(before);
     expect(within(screen.getByRole('tree')).queryByRole('textbox')).toBeNull();
     // The row line and nothing else: its page budget stays on the line.
-    expect(first.children).toHaveLength(2); // the row line and its hover actions
+    expect(first.children).toHaveLength(1); // the row line, its actions inside it
     expect(within(first).getByRole('spinbutton', { name: 'Pages' })).toBeInTheDocument();
   });
 

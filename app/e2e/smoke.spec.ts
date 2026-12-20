@@ -65,10 +65,11 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
   await page.getByRole('button', { name: 'Undo outline edit' }).click();
   await expect(page.getByRole('treeitem', { name: chapterTitles[0] })).toBeVisible();
 
-  // --- A row's hover actions are clickable; Delete needs no dialog and undoes with Ctrl+Z ---
+  // --- A row's hover actions are clickable; Delete (under More) needs no dialog, undoes with Ctrl+Z ---
   const secondRow = page.getByRole('treeitem', { name: chapterTitles[1] });
   await secondRow.hover();
-  await secondRow.getByRole('button', { name: 'Delete' }).click();
+  await secondRow.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(secondRow).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo outline edit' }).click();

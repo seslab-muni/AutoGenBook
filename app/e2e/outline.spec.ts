@@ -25,7 +25,8 @@ test('propose an outline, apply it, then propose one chapter’s sections', asyn
   await expect(methods).toBeVisible();
 
   await methods.hover();
-  await methods.getByRole('button', { name: 'Propose sections' }).click();
+  await methods.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Propose sections' }).click();
   await expect(apply).toBeEnabled({ timeout: 60_000 });
   await apply.click();
   await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();

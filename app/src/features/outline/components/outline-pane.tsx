@@ -58,6 +58,7 @@ import {
   type StructuralCommand,
 } from '@/features/outline/components/outline-row';
 import { lockedNodes } from '@/features/outline/content-lock';
+import { openRowMenu } from '@/features/outline/row-menu';
 import { setOutlineBusy } from '@/features/outline/outline-activity';
 import { useOutlineEditor } from '@/features/outline/hooks/use-outline-editor';
 import { useOutlineProposal, usePollProposal } from '@/features/outline/hooks/use-outline-proposal';
@@ -461,6 +462,8 @@ export function OutlinePane({
         if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
         else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
       } else if (event.key === 'Enter' && event.altKey) onEditBrief(nodeId);
+      else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu')
+        openRowMenu(row);
       else if ((event.key === 'Enter' || event.key === 'F2') && !isFiltering) setEditingId(nodeId);
       else if (event.key === 'Delete') removeNode(nodeId);
       else handled = false;
@@ -699,7 +702,7 @@ export function OutlinePane({
           `aria-required-children`, issue #23). */
         <div
           ref={treeRef}
-          className="custom-scrollbar flex-1 overflow-auto p-1.5"
+          className="custom-scrollbar @container/outline flex-1 overflow-auto p-1.5"
           onKeyDown={handleKeyDown}
           {...(tree.length > 0 && !(isFiltering && filteredTree.length === 0)
             ? { role: 'tree', 'aria-label': 'Outline' }

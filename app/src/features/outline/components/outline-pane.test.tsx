@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -74,6 +75,17 @@ function renderPane({ maxOutlineLevels = 3 }: { maxOutlineLevels?: number } = {}
   );
 }
 
+/** Opens a row's context menu and returns one of its items (the same list as its "More" menu). */
+async function menuItem(row: HTMLElement, name: RegExp): Promise<HTMLElement> {
+  fireEvent.contextMenu(row.querySelector('[data-row-line]') as HTMLElement);
+  return screen.findByRole('menuitem', { name });
+}
+
+async function closeMenu() {
+  fireEvent.keyDown(await screen.findByRole('menu'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+
 async function findRow(title: string): Promise<HTMLElement> {
   const label = await screen.findByText(title);
   const row = label.closest('[role="treeitem"]');
@@ -130,7 +142,6 @@ describe('OutlinePane structural-edit gating (issue #74)', () => {
     );
     expect(screen.queryByText(STRUCTURE_LOCKED_MESSAGE)).not.toBeInTheDocument();
     expect(row.getByTitle('Add sub-section')).not.toBeDisabled();
-    expect(row.getByTitle('Delete')).not.toBeDisabled();
 
     fireEvent.contextMenu(rowEl.querySelector('[data-row-line]') as HTMLElement);
     expect(await screen.findByRole('menuitem', { name: /^Move up/ })).not.toHaveAttribute(
@@ -228,14 +239,16 @@ describe('OutlinePane content locks (issue #113)', () => {
     renderPane();
 
     const blankLeaf = await findRow('Entanglement-Swapping Mesh Networks');
-    const blankToggle = within(blankLeaf).getByRole('button', { name: LOCK_CONTENT_LABEL });
-    expect(blankToggle).toBeDisabled();
+    const blankToggle = await menuItem(blankLeaf, new RegExp(`^${LOCK_CONTENT_LABEL}`));
+    expect(blankToggle).toHaveAttribute('data-disabled', '');
     expect(blankToggle).toHaveAttribute('title', CONTENT_LOCK_NEEDS_CONTENT_MESSAGE);
+    await closeMenu();
 
     const parent = await findRow('Foundations of Classical Asynchronous Consensus');
-    const parentToggle = within(parent).getByRole('button', { name: LOCK_CONTENT_LABEL });
-    expect(parentToggle).toBeDisabled();
+    const parentToggle = await menuItem(parent, new RegExp(`^${LOCK_CONTENT_LABEL}`));
+    expect(parentToggle).toHaveAttribute('data-disabled', '');
     expect(parentToggle).toHaveAttribute('title', CONTENT_LOCK_LEAF_ONLY_MESSAGE);
+    await closeMenu();
 
     // Nothing locked yet: no badge anywhere, no counter, no "Unlock all".
     expect(document.querySelector('[data-content-locked]')).toBeNull();
@@ -243,19 +256,20 @@ describe('OutlinePane content locks (issue #113)', () => {
     expect(screen.queryByRole('button', { name: 'Unlock all' })).toBeNull();
   });
 
-  it('locks a drafted leaf from its hover action, then "Unlock all" clears every lock', async () => {
+  it('locks a drafted leaf from its menu, then "Unlock all" clears every lock', async () => {
     renderPane();
 
     const row = await findRow('Formal Safety and Liveness Definitions');
-    fireEvent.click(within(row).getByRole('button', { name: LOCK_CONTENT_LABEL }));
+    fireEvent.click(await menuItem(row, new RegExp(`^${LOCK_CONTENT_LABEL}`)));
 
     await waitFor(() => expect(db.outlineNodes.get('sec-1-1')?.contentLocked).toBe(true));
     const lockedRow = await findRow('Formal Safety and Liveness Definitions');
+    // Locked is state on the row, shown at rest (not only on hover); the menu offers the unlock.
     await waitFor(() => expect(lockedRow.querySelector('[data-content-locked]')).not.toBeNull());
-    expect(within(lockedRow).getByRole('button', { name: UNLOCK_CONTENT_LABEL })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    expect(await menuItem(lockedRow, new RegExp(`^${UNLOCK_CONTENT_LABEL}`))).not.toHaveAttribute(
+      'data-disabled',
     );
+    await closeMenu();
     expect(screen.getByTestId('outline-locked-count')).toHaveTextContent('1 locked');
     // Nothing can be added under a locked leaf (the API 409s it) - the row says why.
     const addChild = within(lockedRow).getByRole('button', { name: 'Add sub-section' });
@@ -264,7 +278,7 @@ describe('OutlinePane content locks (issue #113)', () => {
 
     // A second lock, then the bulk clear from the toolbar.
     const other = await findRow('Byzantine Quorum Intersection & Threshold Bounds');
-    fireEvent.click(within(other).getByRole('button', { name: LOCK_CONTENT_LABEL }));
+    fireEvent.click(await menuItem(other, new RegExp(`^${LOCK_CONTENT_LABEL}`)));
     await waitFor(() =>
       expect(screen.getByTestId('outline-locked-count')).toHaveTextContent('2 locked'),
     );
@@ -283,21 +297,18 @@ describe('OutlinePane content locks (issue #113)', () => {
 });
 
 describe('OutlinePane add sub-section at the depth limit (issue #258)', () => {
-  it('keeps "+" and "Propose sections" on every row, disabled with the reason at the limit', async () => {
+  it('keeps "+" on every row and "Propose sections" in its menu, disabled with the reason at the limit', async () => {
     renderPane({ maxOutlineLevels: 2 });
 
     // A chapter (level 1) under a two-level limit takes sub-sections.
     const chapter = await findRow('Foundations of Classical Asynchronous Consensus');
     expect(within(chapter).getByRole('button', { name: 'Add sub-section' })).toBeEnabled();
-    expect(within(chapter).getByRole('button', { name: 'Propose sections' })).toBeEnabled();
 
-    // A section at level 2 is at the limit: both buttons are there, disabled, saying why.
+    // A section at level 2 is at the limit: the "+" is there, disabled, saying why.
     const section = await findRow('Formal Safety and Liveness Definitions');
-    for (const name of ['Add sub-section', 'Propose sections']) {
-      const button = within(section).getByRole('button', { name });
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute('title', depthLimitMessage(2));
-    }
+    const button = within(section).getByRole('button', { name: 'Add sub-section' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', depthLimitMessage(2));
 
     // The context menu offers the same, disabled with the same reason, and choosing it does nothing.
     fireEvent.contextMenu(section.querySelector('[data-row-line]') as HTMLElement);
@@ -328,5 +339,178 @@ describe('OutlinePane add sub-section at the depth limit (issue #258)', () => {
     expect(add).toBeDisabled();
     expect(add).toHaveAttribute('title', depthLimitMessage(1));
     expect(depthLimitMessage(1)).toBe('Outline depth is 1 level (project settings)');
+  });
+});
+
+describe('OutlinePane row layout: status and actions share one slot', () => {
+  const LEAF = 'Formal Safety and Liveness Definitions';
+  const STATUS_NAMES: Record<string, string> = {
+    not_started: 'Not started',
+    drafting: 'Drafting',
+    review_ready: 'Review ready',
+    compiled: 'Compiled',
+  };
+
+  it('shows the status at rest and swaps it for three actions, never both', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    const slot = row.querySelector<HTMLElement>('[data-row-slot]')!;
+    const status = slot.querySelector<HTMLElement>('[data-row-status]')!;
+    const actionsEl = slot.querySelector<HTMLElement>('[data-row-actions]')!;
+
+    // The status, as a badge and (where the line is narrow) as a dot with the same accessible name.
+    const name = STATUS_NAMES[db.outlineNodes.get('sec-1-1')!.status]!;
+    expect(status).toHaveTextContent(name);
+    expect(within(status).getByRole('img', { name })).toBeInTheDocument();
+
+    // At hand on the row: add a sub-section, the brief, and everything else under "More".
+    expect(
+      within(actionsEl)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Add sub-section', 'Brief', 'More']);
+    for (const gone of ['Propose sections', 'Delete', LOCK_CONTENT_LABEL]) {
+      expect(within(row).queryByRole('button', { name: gone })).toBeNull();
+    }
+
+    // Exactly one face is shown: the actions are hidden at rest and shown on hover, the status the
+    // other way round (`display`, so the hidden one is not hit-tested nor read). Keyboard focus swaps
+    // nothing: a keyboard or screen-reader user on the row keeps its status.
+    expect(actionsEl).toHaveClass('hidden', 'group-hover:flex');
+    expect(status).toHaveClass('flex', 'group-hover:hidden');
+    expect(actionsEl.className).not.toMatch(/focus/);
+    expect(status.className).not.toMatch(/focus/);
+    expect(status).not.toHaveClass('hidden');
+  });
+
+  it('"More" opens the row menu and keeps the actions shown while it is open', async () => {
+    const user = userEvent.setup();
+    renderPane();
+    const row = await findRow(LEAF);
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+
+    const menu = await screen.findByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent?.replace(/(F2|Alt\+.*|Del)$/, '')),
+    ).toEqual([
+      'Add sub-section',
+      'Propose sections',
+      'Rename',
+      'Edit brief',
+      LOCK_CONTENT_LABEL,
+      'Move up',
+      'Move down',
+      'Outdent',
+      'Indent',
+      'Delete',
+    ]);
+    const slot = row.querySelector<HTMLElement>('[data-row-slot]')!;
+    expect(slot.querySelector('[data-row-actions]')).toHaveClass('flex');
+    expect(slot.querySelector('[data-row-actions]')).not.toHaveClass('hidden');
+    expect(slot.querySelector('[data-row-status]')).toHaveClass('hidden');
+  });
+
+  it('while renaming, the row shows its status but no actions and no page budget', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    fireEvent.contextMenu(row.querySelector('[data-row-line]') as HTMLElement);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Rename/ }));
+    await within(row).findByRole('textbox', { name: 'Title' });
+    expect(row.querySelector('[data-row-actions]')).toBeNull();
+    expect(within(row).queryByRole('spinbutton', { name: 'Pages' })).toBeNull();
+    expect(row.querySelector('[data-row-status]')).not.toHaveClass('group-hover:hidden');
+  });
+
+  it('a new row being named shows nothing on its right', async () => {
+    renderPane();
+    await findRow(LEAF);
+    fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+    const input = await screen.findByRole('textbox', { name: 'Title' });
+    const pending = input.closest<HTMLElement>('[role="treeitem"]')!;
+    expect(pending.querySelector('[data-row-slot]')).toBeNull();
+    expect(within(pending).queryByRole('spinbutton', { name: 'Pages' })).toBeNull();
+  });
+
+  it('a hidden control carries no tooltip of its own on the row line', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    // Every title on the row belongs to the element it describes: the page budget's sits on the
+    // page budget itself, none on the slot or the line.
+    expect(within(row).getByRole('spinbutton', { name: 'Pages' })).toHaveAttribute(
+      'title',
+      'Pages',
+    );
+    expect(row.querySelector('[data-row-line]')).not.toHaveAttribute('title');
+    expect(row.querySelector('[data-row-slot]')).not.toHaveAttribute('title');
+    expect(row.querySelector('[data-row-status]')).not.toHaveAttribute('title');
+  });
+
+  it('after a "More" item or Escape, focus is back on the selected row; More neither selects nor renames', async () => {
+    const user = userEvent.setup();
+    const onSelectNode = vi.fn();
+    renderWithProviders(
+      <OutlinePane
+        projectId={PROJECT_ID}
+        maxOutlineLevels={3}
+        totalPagesBudget={350}
+        equationFrequencyLevel={3}
+        selectedNodeId="ch-1"
+        onSelectNode={onSelectNode}
+        onEditBrief={() => {}}
+      />,
+    );
+    const row = await findRow(LEAF);
+    // The menu's row is not the selected one: the tree's keys must keep acting on the selected row.
+    const selected = await findRow('Foundations of Classical Asynchronous Consensus');
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    await screen.findByRole('menu');
+    expect(onSelectNode).not.toHaveBeenCalled();
+    expect(within(row).queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(selected).toHaveFocus());
+
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Move down/ }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(selected).toHaveFocus());
+  });
+
+  it('a right-click inside the open "More" menu opens no second menu', async () => {
+    const user = userEvent.setup();
+    renderPane();
+    const row = await findRow(LEAF);
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    const item = await screen.findByRole('menuitem', { name: /^Rename/ });
+    fireEvent.contextMenu(item);
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+
+  it('Shift+F10 / the menu key on a focused row opens its menu', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: /^Propose sections/ })).toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    // A browser's own keyboard `contextmenu`, fired on the focused row itself, opens it too.
+    fireEvent.contextMenu(row);
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+  });
+
+  it('while a run drafts a row, the spinner stands in for its status (one face, the slot keeps its width)', async () => {
+    seedActiveRun(PROJECT_ID);
+    renderPane();
+    await screen.findByText(STRUCTURE_LOCKED_MESSAGE);
+    const row = await findRow(LEAF);
+    const status = row.querySelector<HTMLElement>('[data-row-status]')!;
+    await within(status).findByRole('img', { name: 'Generating' });
+    expect(within(status).queryByText(/Not started|Drafting|Review ready|Compiled/)).toBeNull();
   });
 });

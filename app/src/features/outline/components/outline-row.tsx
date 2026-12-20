@@ -1,4 +1,12 @@
-import { memo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -8,18 +16,16 @@ import {
   GripVertical,
   Loader2,
   Lock,
-  LockOpen,
+  MoreHorizontal,
   NotebookText,
   Plus,
-  Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
 import { useUpdateOutlineNodeMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
-import { StatusBadge } from '@/components/status-badge';
+import { StatusBadge, StatusDot } from '@/components/status-badge';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -28,6 +34,14 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { depthLimitMessage, type DropPosition } from '@/features/outline/commands';
 import { NodeCountBadges } from '@/features/outline/components/node-count-badges';
 import {
@@ -37,6 +51,14 @@ import {
   contentLockToggleLabel,
 } from '@/features/outline/content-lock';
 import { rolledUpStatus, type OutlineTree } from '@/features/outline/model';
+import { openRowMenu } from '@/features/outline/row-menu';
+import {
+  DOT_BELOW,
+  HIDE_BELOW,
+  rowFit,
+  SLOT_NARROW_BELOW,
+  stepAtLeast,
+} from '@/features/outline/row-fit';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
 import { cn } from '@/lib/utils';
 
@@ -110,6 +132,61 @@ const ROW_ACTION_CLASS =
 /** A disabled menu item still takes the pointer, so its title (the reason) shows; Radix never selects it. */
 const REASON_ITEM_CLASS = 'data-[disabled]:pointer-events-auto data-[disabled]:cursor-not-allowed';
 
+/** One entry of a row's menu: the same list backs its context menu and its "More" button. */
+type RowMenuEntry =
+  | { kind: 'separator'; key: string }
+  | {
+      kind: 'item';
+      key: string;
+      label: string;
+      shortcut?: string;
+      disabled?: boolean;
+      /** Why it is disabled: the item's title, and it stays hoverable so the title shows. */
+      reason?: string | undefined;
+      destructive?: boolean;
+      onSelect: () => void;
+    };
+
+function ContextMenuEntries({ entries }: { entries: readonly RowMenuEntry[] }) {
+  return entries.map((entry) =>
+    entry.kind === 'separator' ? (
+      <ContextMenuSeparator key={entry.key} />
+    ) : (
+      <ContextMenuItem
+        key={entry.key}
+        disabled={entry.disabled}
+        title={entry.disabled ? entry.reason : undefined}
+        className={entry.disabled && entry.reason ? REASON_ITEM_CLASS : undefined}
+        {...(entry.destructive ? { variant: 'destructive' as const } : {})}
+        onSelect={entry.onSelect}
+      >
+        {entry.label}
+        {entry.shortcut ? <ContextMenuShortcut>{entry.shortcut}</ContextMenuShortcut> : null}
+      </ContextMenuItem>
+    ),
+  );
+}
+
+function DropdownMenuEntries({ entries }: { entries: readonly RowMenuEntry[] }) {
+  return entries.map((entry) =>
+    entry.kind === 'separator' ? (
+      <DropdownMenuSeparator key={entry.key} />
+    ) : (
+      <DropdownMenuItem
+        key={entry.key}
+        disabled={entry.disabled}
+        title={entry.disabled ? entry.reason : undefined}
+        className={entry.disabled && entry.reason ? REASON_ITEM_CLASS : undefined}
+        {...(entry.destructive ? { variant: 'destructive' as const } : {})}
+        onSelect={entry.onSelect}
+      >
+        {entry.label}
+        {entry.shortcut ? <DropdownMenuShortcut>{entry.shortcut}</DropdownMenuShortcut> : null}
+      </DropdownMenuItem>
+    ),
+  );
+}
+
 function reportError(error: unknown, fallback: string) {
   const problem = error instanceof ApiError ? error.problem : undefined;
   toast.error(problem?.detail ?? problem?.title ?? fallback);
@@ -148,7 +225,15 @@ function highlightMatch(text: string, query: string): React.ReactNode {
  * own selection, a dashed one for a selection it inherits, "All" for an explicit all-sources
  * override under a scoped ancestor, and nothing when retrieval is unrestricted.
  */
-function SourceScopePill({ node, flat }: { node: OutlineNode; flat: readonly OutlineNode[] }) {
+function SourceScopePill({
+  node,
+  flat,
+  className,
+}: {
+  node: OutlineNode;
+  flat: readonly OutlineNode[];
+  className?: string;
+}) {
   const sectionOf = (nodeId: string | null) =>
     flat.find((item) => item.id === nodeId)?.sectionNumber ?? '';
   let variant: 'own' | 'inherited' | 'all';
@@ -179,6 +264,7 @@ function SourceScopePill({ node, flat }: { node: OutlineNode; flat: readonly Out
       data-scope-pill={variant}
       className={cn(
         'inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full border px-1.5 font-mono text-[10px] leading-none font-semibold',
+        className,
         variant === 'own' && 'border-primary/30 bg-primary/10 text-primary',
         variant === 'inherited' && 'border-dashed border-muted-foreground/40 text-muted-foreground',
         variant === 'all' && 'border-border text-muted-foreground',
@@ -217,7 +303,7 @@ function TitleInput({
       aria-label="Title"
       defaultValue={node.title}
       placeholder={placeholder}
-      className="min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0.5 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50"
+      className="h-5 min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50"
       onClick={(event) => event.stopPropagation()}
       onFocus={() => {
         doneRef.current = false;
@@ -251,10 +337,12 @@ function PagesInput({
   node,
   tabbable,
   actions,
+  className,
 }: {
   node: OutlineNode;
   tabbable: boolean;
   actions: OutlineRowActions;
+  className?: string;
 }) {
   const [draft, setDraft] = useState(formatPages(node.targetPages));
   const [editing, setEditing] = useState(false);
@@ -278,7 +366,10 @@ function PagesInput({
       title="Pages"
       tabIndex={tabbable ? 0 : -1}
       value={shown}
-      className="w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-foreground/70 tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none"
+      className={cn(
+        'w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-foreground/70 tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none',
+        className,
+      )}
       onClick={(event) => event.stopPropagation()}
       onFocus={() => {
         setDraft(formatPages(node.targetPages));
@@ -363,11 +454,138 @@ function OutlineRowComponent({
     );
   }
 
-  const indent = depth * 16 + 6;
+  const [moreOpen, setMoreOpen] = useState(false);
+  // What gives way first when this row's line is short (issue #259), from what the row holds.
+  const fit = rowFit({
+    sectionNumber: node.sectionNumber,
+    contentLocked: node.contentLocked,
+    countBadges:
+      Number((node.openCommentCount ?? 0) > 0) + Number((node.pendingSuggestionCount ?? 0) > 0),
+    hasScopePill:
+      node.sourceScope === 'all' || resolveSourceScope(node.id, flat).kind === 'selected',
+  });
+  const yieldsPages = HIDE_BELOW[stepAtLeast(fit.pagesBelow)];
+  const dotStep = stepAtLeast(fit.dotBelow);
+  const status = rolledUpStatus(node, flat);
+  // Actions take the status's place while the row is hovered or keyboard-focused (or its "More"
+  // menu is open); never while its title is being typed.
+  const showActions = !isEditing && !isPending;
+
+  const menu: RowMenuEntry[] = [
+    {
+      kind: 'item',
+      key: 'add',
+      label: 'Add sub-section',
+      disabled: Boolean(addChildDisabledMessage),
+      reason: addChildDisabledMessage,
+      onSelect: () => actions.onAddChild(node.id),
+    },
+    {
+      kind: 'item',
+      key: 'propose',
+      label: 'Propose sections',
+      disabled: Boolean(addChildDisabledMessage),
+      reason: addChildDisabledMessage,
+      onSelect: () => actions.onPropose(node.id),
+    },
+    {
+      kind: 'item',
+      key: 'rename',
+      label: 'Rename',
+      shortcut: 'F2',
+      disabled: Boolean(highlightQuery),
+      onSelect: () => actions.onStartEdit(node.id),
+    },
+    {
+      kind: 'item',
+      key: 'brief',
+      label: 'Edit brief',
+      shortcut: 'Alt+Enter',
+      onSelect: () => {
+        briefRequestedRef.current = true;
+        actions.onEditBrief(node.id);
+      },
+    },
+    {
+      kind: 'item',
+      key: 'lock',
+      label: contentLockLabel,
+      disabled: Boolean(contentLockDisabledMessage),
+      reason: contentLockDisabledMessage,
+      onSelect: toggleContentLock,
+    },
+    { kind: 'separator', key: 'moves' },
+    ...(
+      [
+        ['up', 'Move up', 'Alt+↑'],
+        ['down', 'Move down', 'Alt+↓'],
+        ['outdent', 'Outdent', 'Alt+←'],
+        ['indent', 'Indent', 'Alt+→'],
+      ] as const
+    ).map(([command, label, shortcut]): RowMenuEntry => ({
+      kind: 'item',
+      key: command,
+      label,
+      shortcut,
+      disabled: !movable,
+      reason: structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined,
+      onSelect: () => actions.onStructural(node.id, command),
+    })),
+    { kind: 'separator', key: 'delete' },
+    {
+      kind: 'item',
+      key: 'delete',
+      label: 'Delete',
+      shortcut: 'Del',
+      destructive: true,
+      disabled: structuralEditsDisabled,
+      reason: structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined,
+      onSelect: () => actions.onDelete(node.id),
+    },
+  ];
+
+  /**
+   * Shared by both menus. Edit brief opens Chapter options, which takes focus itself: handing it back
+   * to this row would close the popover again (focus outside). Rename and Add sub-section open a
+   * title field: focus goes there, not back to this row.
+   */
+  function onMenuCloseAutoFocus(event: Event) {
+    if (briefRequestedRef.current) {
+      briefRequestedRef.current = false;
+      event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    const title = rowRef.current
+      ?.closest('[role="tree"]')
+      ?.querySelector<HTMLInputElement>('input[aria-label="Title"]');
+    // Rename and Add sub-section open a title field: focus goes there. Otherwise back to the tree's
+    // focusable row (the selected one) - not this row, which a menu does not select, so the tree's
+    // keys (Delete) never act on a row that is not selected - and not to the "More" button: it is
+    // out of the tab order and goes away with the pointer.
+    if (title) title.focus();
+    else
+      rowRef.current
+        ?.closest('[role="tree"]')
+        ?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
+        ?.focus();
+  }
+
+  /** A right-click inside an open menu must not open the row's context menu on top of it. */
+  function keepMenuContextMenu(event: MouseEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  // Shown instead of the status, never on top of it: the hidden face is `display: none` - neither
+  // hit-tested, nor read, nor showing a tooltip. Only the pointer swaps them: a keyboard user on the
+  // row keeps hearing and seeing its status, and reaches the actions through its menu (Shift+F10).
+  const actionsShown = moreOpen ? 'flex' : 'hidden group-hover:flex';
+  const statusShown = moreOpen ? 'hidden' : showActions ? 'flex group-hover:hidden' : 'flex';
 
   // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
-  // line and actions - named by its content, so its name is what it shows (label in name) -
-  // and its sub-sections follow it.
+  // line - named by its content, so its name is what it shows (label in name) - and its
+  // sub-sections follow it.
   return (
     <>
       <div
@@ -381,26 +599,36 @@ function OutlineRowComponent({
         tabIndex={isTabStop ? 0 : -1}
         data-node-id={node.id}
         className="group relative rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
+        onContextMenu={(event) => {
+          // A `contextmenu` on the focused row itself (a browser's own Shift+F10 / menu key) goes
+          // on to the line the menu is attached to.
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          openRowMenu(event.currentTarget);
+        }}
         onClick={(event) => {
-          // React bubbles a click in the portalled context menu up to here: a menu item does its own
-          // thing (Edit brief selects the row with the brief request, which this would drop).
+          // React bubbles a click in a portalled menu up to here: a menu item does its own thing
+          // (Edit brief selects the row with the brief request, which this would drop).
           if (event.currentTarget.contains(event.target as Node)) actions.onSelect(node.id);
         }}
       >
         <ContextMenu>
           <ContextMenuTrigger asChild>
+            {/* Its own size container: what yields when the line is narrow (status to a dot, then
+                the page budget) follows the width left after the indent, so deep rows yield first. */}
             <div
               data-row-line=""
               data-drop={drop ?? undefined}
               draggable={movable && !isEditing}
               className={cn(
-                'relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm',
+                '@container relative flex items-center gap-1.5 rounded-md py-1 pr-1.5 text-sm',
+                'pl-[calc(var(--row-depth)*16px+6px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*10px+6px)]',
                 isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
                 drop === 'inside' && 'ring-2 ring-primary/60',
                 drop === 'before' && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
                 drop === 'after' && 'shadow-[inset_0_-2px_0_0_var(--color-primary)]',
               )}
-              style={{ paddingLeft: `${indent}px` }}
+              style={{ '--row-depth': depth } as CSSProperties}
               onDoubleClick={() => {
                 if (!highlightQuery) actions.onStartEdit(node.id);
               }}
@@ -445,7 +673,8 @@ function OutlineRowComponent({
                 <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
               )}
 
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-foreground/70">
+              {/* Shrinks only once the title is at its minimum: the last thing to give way on a deep row. */}
+              <span className="min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/70">
                 {highlightQuery
                   ? highlightMatch(node.sectionNumber, highlightQuery)
                   : node.sectionNumber}
@@ -462,7 +691,7 @@ function OutlineRowComponent({
               ) : (
                 <span
                   title={`${node.sectionNumber} ${node.title}`}
-                  className="min-w-0 flex-1 truncate text-sm"
+                  className="min-w-10 flex-1 truncate text-sm"
                 >
                   {highlightQuery ? highlightMatch(node.title, highlightQuery) : node.title}
                 </span>
@@ -470,7 +699,7 @@ function OutlineRowComponent({
 
               {isPending ? null : (
                 <>
-                  <SourceScopePill node={node} flat={flat} />
+                  <SourceScopePill node={node} flat={flat} className={yieldsPages} />
                   <NodeCountBadges node={node} />
                   {node.contentLocked ? (
                     <span
@@ -483,196 +712,117 @@ function OutlineRowComponent({
                     </span>
                   ) : null}
                   {isEditing ? null : (
-                    <PagesInput node={node} tabbable={isTabStop} actions={actions} />
+                    <PagesInput
+                      node={node}
+                      tabbable={isTabStop}
+                      actions={actions}
+                      className={yieldsPages}
+                    />
                   )}
 
-                  {generating ? (
-                    <Loader2
-                      className="size-3 shrink-0 animate-spin text-primary transition-opacity group-hover:opacity-0"
-                      aria-label="Generating"
-                    />
-                  ) : null}
-                  <StatusBadge
-                    status={rolledUpStatus(node, flat)}
-                    className="ml-0.5 shrink-0 transition-opacity group-hover:opacity-0"
-                  />
+                  {/* One slot, two faces: the status at rest, the actions on hover / keyboard focus. */}
+                  {/* A fixed width, the wider face's, right-aligned: nothing moves when the faces swap,
+                      and the page budgets line up. Narrower where the status is a dot. */}
+                  <div
+                    data-row-slot=""
+                    className={cn(
+                      'flex w-[5.5rem] shrink-0 items-center justify-end @max-[300px]/outline:w-[3.75rem]',
+                      SLOT_NARROW_BELOW[dotStep],
+                    )}
+                  >
+                    <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
+                      {/* While a run drafts it, the spinner stands in for the status (the slot
+                          has room for one of them, not both). */}
+                      {generating ? (
+                        <Loader2
+                          role="img"
+                          className="mx-1 size-3 shrink-0 animate-spin text-primary"
+                          aria-label="Generating"
+                        />
+                      ) : (
+                        <>
+                          <StatusBadge
+                            status={status}
+                            className={cn('@max-[300px]/outline:hidden', HIDE_BELOW[dotStep])}
+                          />
+                          <StatusDot
+                            status={status}
+                            className={cn(
+                              'mx-1 hidden @max-[300px]/outline:inline-block',
+                              DOT_BELOW[dotStep],
+                            )}
+                          />
+                        </>
+                      )}
+                    </span>
+                    {showActions ? (
+                      <div
+                        data-row-actions=""
+                        className={cn('items-center gap-0.5', actionsShown)}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          title={addChildDisabledMessage ?? 'Add sub-section'}
+                          aria-label="Add sub-section"
+                          disabled={Boolean(addChildDisabledMessage)}
+                          className={ROW_ACTION_CLASS}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            actions.onAddChild(node.id);
+                          }}
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          title="Brief"
+                          aria-label="Brief"
+                          className={ROW_ACTION_CLASS}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            actions.onEditBrief(node.id);
+                          }}
+                        >
+                          <NotebookText className="size-3.5" />
+                        </button>
+                        <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              title="More"
+                              aria-label="More"
+                              className={ROW_ACTION_CLASS}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <MoreHorizontal className="size-3.5" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="end"
+                            onCloseAutoFocus={onMenuCloseAutoFocus}
+                            onContextMenu={keepMenuContextMenu}
+                          >
+                            <DropdownMenuEntries entries={menu} />
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    ) : null}
+                  </div>
                 </>
               )}
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent
-            onCloseAutoFocus={(event) => {
-              // Edit brief opens Chapter options, which takes focus itself: handing it back to this
-              // row afterwards would close the popover again (focus outside).
-              if (briefRequestedRef.current) {
-                briefRequestedRef.current = false;
-                event.preventDefault();
-                return;
-              }
-              // Rename and Add sub-section open a title field: focus goes there, not back to this row.
-              if (editingId === null) return;
-              event.preventDefault();
-              rowRef.current
-                ?.closest('[role="tree"]')
-                ?.querySelector<HTMLInputElement>('input[aria-label="Title"]')
-                ?.focus();
-            }}
+            onCloseAutoFocus={onMenuCloseAutoFocus}
+            onContextMenu={keepMenuContextMenu}
           >
-            <ContextMenuItem
-              disabled={Boolean(addChildDisabledMessage)}
-              title={addChildDisabledMessage}
-              className={REASON_ITEM_CLASS}
-              onSelect={() => actions.onAddChild(node.id)}
-            >
-              Add sub-section
-            </ContextMenuItem>
-            <ContextMenuItem
-              disabled={Boolean(addChildDisabledMessage)}
-              title={addChildDisabledMessage}
-              className={REASON_ITEM_CLASS}
-              onSelect={() => actions.onPropose(node.id)}
-            >
-              Propose sections
-            </ContextMenuItem>
-            <ContextMenuItem
-              onSelect={() => actions.onStartEdit(node.id)}
-              disabled={Boolean(highlightQuery)}
-            >
-              Rename
-              <ContextMenuShortcut>F2</ContextMenuShortcut>
-            </ContextMenuItem>
-            <ContextMenuItem
-              onSelect={() => {
-                briefRequestedRef.current = true;
-                actions.onEditBrief(node.id);
-              }}
-            >
-              Edit brief
-              <ContextMenuShortcut>Alt+Enter</ContextMenuShortcut>
-            </ContextMenuItem>
-            <ContextMenuItem
-              disabled={Boolean(contentLockDisabledMessage)}
-              title={contentLockDisabledMessage}
-              className={REASON_ITEM_CLASS}
-              onSelect={toggleContentLock}
-            >
-              {contentLockLabel}
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            {(
-              [
-                ['up', 'Move up', 'Alt+↑'],
-                ['down', 'Move down', 'Alt+↓'],
-                ['outdent', 'Outdent', 'Alt+←'],
-                ['indent', 'Indent', 'Alt+→'],
-              ] as const
-            ).map(([command, label, keys]) => (
-              <ContextMenuItem
-                key={command}
-                disabled={!movable}
-                title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-                className={structuralEditsDisabled ? REASON_ITEM_CLASS : undefined}
-                onSelect={() => actions.onStructural(node.id, command)}
-              >
-                {label}
-                <ContextMenuShortcut>{keys}</ContextMenuShortcut>
-              </ContextMenuItem>
-            ))}
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              variant="destructive"
-              disabled={structuralEditsDisabled}
-              title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
-              className={structuralEditsDisabled ? REASON_ITEM_CLASS : undefined}
-              onSelect={() => actions.onDelete(node.id)}
-            >
-              Delete
-              <ContextMenuShortcut>Del</ContextMenuShortcut>
-            </ContextMenuItem>
+            <ContextMenuEntries entries={menu} />
           </ContextMenuContent>
         </ContextMenu>
-
-        {/* Outside the row line: shown on hover; keys and the context menu do the same. */}
-        <div
-          className={cn(
-            // `opacity-0` alone still leaves the buttons hit-testable — `pointer-events-none`
-            // keeps them inert until shown. Solid fill and `z-10`: the group sits on top of
-            // the faded spinner/status badge, which would otherwise swallow its clicks.
-            'pointer-events-none absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded bg-accent px-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100',
-            (isEditing || isPending) && 'hidden',
-          )}
-        >
-          <button
-            type="button"
-            tabIndex={-1}
-            title={addChildDisabledMessage ?? 'Add sub-section'}
-            aria-label="Add sub-section"
-            disabled={Boolean(addChildDisabledMessage)}
-            className={ROW_ACTION_CLASS}
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.onAddChild(node.id);
-            }}
-          >
-            <Plus className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            title={addChildDisabledMessage ?? 'Propose sections'}
-            aria-label="Propose sections"
-            disabled={Boolean(addChildDisabledMessage)}
-            className={ROW_ACTION_CLASS}
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.onPropose(node.id);
-            }}
-          >
-            <Sparkles className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            title="Brief"
-            aria-label="Brief"
-            className={ROW_ACTION_CLASS}
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.onEditBrief(node.id);
-            }}
-          >
-            <NotebookText className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            title={contentLockDisabledMessage ?? contentLockLabel}
-            aria-label={contentLockLabel}
-            aria-pressed={node.contentLocked}
-            disabled={Boolean(contentLockDisabledMessage)}
-            className={ROW_ACTION_CLASS}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleContentLock();
-            }}
-          >
-            {node.contentLocked ? <LockOpen className="size-3.5" /> : <Lock className="size-3.5" />}
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Delete'}
-            aria-label="Delete"
-            disabled={structuralEditsDisabled}
-            className={cn(ROW_ACTION_CLASS, 'hover:bg-destructive/10 hover:text-destructive')}
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.onDelete(node.id);
-            }}
-          >
-            <Trash2 className="size-3.5" />
-          </button>
-        </div>
       </div>
       {hasChildren && !collapsed ? (
         <>
