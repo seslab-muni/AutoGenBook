@@ -1,7 +1,8 @@
 /**
  * Text matching shared by every search box of the app: case- and diacritic-insensitive ("uvod"
  * finds "Úvod"), with the matched ranges in the original text for highlighting. `fuzzyMatch` is for
- * names (titles, commands, projects): the query's characters in order, not necessarily together;
+ * names (titles, commands, projects): the query's characters in order, each next to the one before
+ * or starting a word;
  * `findAll` is for body text: whole words and phrases, never scattered characters.
  */
 
@@ -82,28 +83,25 @@ function matchWord(word: string, folded: Folded): { score: number; positions: nu
     const bonus = best === 0 ? 3 : isWordStart(text, best) ? 2 : 0;
     return { score: word.length * 4 + bonus * word.length - best / 100, positions };
   }
-  // Characters in order, each as early as it can be, preferring the start of a word.
+  // Characters in order, each right after the one before or at the start of a word ("hop" finds
+  // "Hide outline pane"): scattered letters inside words would match almost anything.
   const positions: number[] = [];
-  let from = 0;
   let score = 0;
   for (const char of word) {
+    const previous = positions.at(-1);
     let found = -1;
-    for (let i = from; i < text.length; i += 1) {
-      if (text[i] !== char) continue;
-      if (found < 0) found = i;
-      if (isWordStart(text, i)) {
-        found = i;
-        break;
+    if (previous !== undefined && text[previous + 1] === char) found = previous + 1;
+    else {
+      for (let i = previous === undefined ? 0 : previous + 1; i < text.length; i += 1) {
+        if (text[i] === char && isWordStart(text, i)) {
+          found = i;
+          break;
+        }
       }
-      // A character right after the previous one is as good as a word start.
-      if (positions.length > 0 && i === positions.at(-1)! + 1) break;
     }
     if (found < 0) return null;
-    const previous = positions.at(-1);
-    score +=
-      previous !== undefined && found === previous + 1 ? 3 : isWordStart(text, found) ? 2 : 1;
+    score += previous !== undefined && found === previous + 1 ? 3 : 2;
     positions.push(found);
-    from = found + 1;
   }
   return { score: score - (positions.at(-1)! - positions[0]!) / 50, positions };
 }

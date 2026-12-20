@@ -35,3 +35,10 @@ describe('text matching', () => {
     expect(fuzzyMatch('  ', 'anything')).toEqual({ score: 0, ranges: [] });
   });
 });
+
+describe('scattered letters', () => {
+  it('do not match inside words', () => {
+    expect(fuzzyMatch('undo', 'Add sub-section')).toBeNull();
+    expect(fuzzyMatch('dk', 'Dark')).toBeNull();
+  });
+});

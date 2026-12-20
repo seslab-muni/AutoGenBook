@@ -1053,6 +1053,28 @@ Commands are registered by the components that own them while they are mounted
 redo, add chapter), and the selected outline row registers its menu - the same list the row's
 context menu and "More" button show, with the same reasons when an action is refused.
 
+### Command palette
+
+`Ctrl+Shift+P` (⌘⇧P; `F1` too) opens the palette on the commands, `Ctrl+P` (⌘P) on go-to, from
+anywhere once signed in - inside both editors and the outline's title fields too (`palette-keys.tsx`:
+a capture-phase listener on the document, eagerly loaded and small: the key table and TanStack
+Hotkeys' matcher; the palette itself, `command-palette.tsx` with `cmdk`, loads on first use). One box
+with VS Code's modes: a leading `>` lists the registered commands, no prefix goes to a section of the
+open book or to another project (on the hub, projects). Pressing either key while it is open switches
+the mode (cmdk's own Ctrl+N/P bindings are off for that). Up/Down move through the list and wrap,
+Home/End jump, Enter runs, Escape closes; the focus goes back where it was and only then does the
+command run, so what it opens keeps the focus. Matching is fuzzy and case- and diacritic-insensitive
+(`lib/text-match.ts`: "uvod" finds "Úvod"); a section number ("2.3") goes to that section first.
+With an empty box, go-to lists the sections visited lately and commands the ones run lately
+(`features/commands/recents.ts`, kept in `localStorage` only). A refused command says why in its row
+and Enter on it does nothing; a command with a choice (Theme, Export - the format whose card takes the
+focus -, Citation style, Switch project) asks for it in a second step, Backspace in its empty box
+goes back. Commands come from the app (new project, theme, go to projects, sign out), the open
+project (start or queue a run, run history, sources, export, citation style, settings, switch
+project, account), the studio (hide or show the outline and the right pane) and the outline (the
+selected section's menu, undo, redo, add chapter). Going to a section is a navigation like any
+other: the unsaved-edits prompt applies as before.
+
 ### Which combinations reach the page
 
 Where a browser or the operating system keeps a key for itself, the page never sees it, whatever it
@@ -1087,7 +1109,7 @@ layout produces, what a binding matches) is pinned by unit tests. ⌘ replaces C
 | Ctrl+B, I, E, K, S, Z, Y, Ctrl+Shift+Z | browser actions the page may take (bookmarks, page info, search, save) | same | same | Czech QWERTZ swaps Z and Y: matched by the character, Ctrl+Z is undo on both | as today |
 
 What follows (decided in #290): no default on Ctrl+Alt (AltGr on Windows); the palette opens with
-Ctrl+Shift+P, Ctrl+P and F1, and since Ctrl+P is free everywhere it needs no other key (in Firefox,
+Ctrl+Shift+P, Ctrl+P and F1 (#288), and since Ctrl+P is free everywhere it needs no other key (in Firefox,
 Ctrl+P then `>` reaches the commands); on a Mac the digit-row shortcuts cannot use ⌘⇧ (screenshots).
 
 ## State ownership

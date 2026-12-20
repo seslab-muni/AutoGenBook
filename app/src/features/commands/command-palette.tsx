@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Check, ChevronRight, FileText, FolderOpen } from 'lucide-react';
-import { Fragment, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
 import { projects as projectQueries } from '@/api/queries/projects';
@@ -12,7 +12,6 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -301,16 +300,14 @@ export default function CommandPalette() {
             {groups
               .filter((group) => group.rows.length > 0)
               .map((group, index) => (
-                <Fragment key={group.key}>
-                  {index > 0 ? <CommandSeparator /> : null}
-                  <CommandGroup>
-                    {group.rows.map((row) => (
-                      <CommandItem key={row.value} value={row.value} onSelect={row.onSelect}>
-                        {row.content}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </Fragment>
+                // A line between the groups, not a separator element: a listbox may hold options only.
+                <CommandGroup key={group.key} className={cn(index > 0 && 'border-t')}>
+                  {group.rows.map((row) => (
+                    <CommandItem key={row.value} value={row.value} onSelect={row.onSelect}>
+                      {row.content}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
               ))}
           </CommandList>
         </Command>

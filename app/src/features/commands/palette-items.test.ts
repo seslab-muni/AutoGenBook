@@ -59,7 +59,7 @@ describe('palette ranking', () => {
       { id: 'light', title: 'Light' },
       { id: 'dark', title: 'Dark' },
     ];
-    expect(rankChoices(choices, 'dk').map((row) => row.item.id)).toEqual(['dark']);
+    expect(rankChoices(choices, 'da').map((row) => row.item.id)).toEqual(['dark']);
     const projects = [
       { id: 'p1', title: 'Kvantová kryptografie' },
       { id: 'p2', title: 'Consensus' },
