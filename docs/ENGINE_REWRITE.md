@@ -897,11 +897,13 @@ model qwen3.8-flash-next; B:A over 16 sections):
 | verification, up to 2 rounds ("Extended reviews"), reviewer effort none | 6:10 | 477k vs 682k |
 | verification, round 2 gated (default), reviewer effort none | 3:13 | 414k |
 | gated, reviewer effort low | 7:9 | 454k |
-| gated, reviewer effort low, targeted revision with the whole-rewrite fallback | 7:9 (English book: 8:4) | 493k |
+| gated, reviewer effort low, targeted revision with the whole-rewrite fallback (opt-in) | 7:9 (English book: 8:4) | 493k |
 
 Targeted revision (`engine/pipeline/targeted.py`) against a whole rewrite was not worse on structure and redundancy
 over two comparisons (structure 9:9, redundancy 9:10), but its structure lost when the operations restructured more
-than about a third of the paragraphs (4:19 against 4:3 below), hence `FULL_REWRITE_SHARE = 0.35`.
+than about a third of the paragraphs (4:19 against 4:3 below), hence `FULL_REWRITE_SHARE = 0.35`. With that fallback
+50-60 % of its revisions were whole rewrites anyway and the loop took more tokens (493k-644k against 454k), so the
+whole rewrite is the default and targeted revision an opt-in (`AUTOGENBOOK_REVISION_MODE=targeted`).
 
 ## Appendix B. Contract notes from the implementation
 

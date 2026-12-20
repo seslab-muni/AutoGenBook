@@ -111,7 +111,8 @@ def test_the_loop_verifies_revisions_and_review_files_show_only_open_issues(tmp_
     reviews = fake.chat_calls("SectionReview")
     verifications = fake.chat_calls("SectionVerification")
     # Revisions of the loop (consistency patches use the reviser too, without a verification).
-    revisions = fake.chat_calls("TargetedRevision")
+    # Revisions of the loop (consistency patches use the reviser too, without a verification).
+    revisions = [c for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user]
     # One full review per leaf, then one verification per revision - never a second full review.
     assert len(reviews) == len({node_key_of(c.prompt) for c in reviews}) == 12
     assert len(verifications) == len(revisions) > 0
@@ -207,8 +208,8 @@ def test_the_reviewer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
     run = run_cli(argv[2:] + ["--extended-reviews"], fake=fake, env=env)
     assert run.exit_code == 0, run.text
     efforts = {name: {c.body.get("reasoning_effort") for c in fake.chat_calls(name)} for name in
-               ("SectionReview", "SectionVerification", "SectionDraft", "TargetedRevision")}
-    assert efforts == {"SectionReview": {"medium"}, "SectionVerification": {"medium"}, "SectionDraft": {"none"}, "TargetedRevision": {"none"}}
+               ("SectionReview", "SectionVerification", "SectionDraft", "SectionRevision")}
+    assert efforts == {"SectionReview": {"medium"}, "SectionVerification": {"medium"}, "SectionDraft": {"none"}, "SectionRevision": {"none"}}
     assert run.run_meta()["config"]["reviewer_reasoning_effort"] == "medium"
     # `none` for the reviewer overrides a global effort, like any other value.
     fake = FakeLLM()
@@ -217,6 +218,23 @@ def test_the_reviewer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
     assert run.exit_code == 0, run.text
     assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionReview")} == {"none"}
     assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionDraft")} == {"low"}
+
+
+def _targeted_run(tmp_path: Path, fake: FakeLLM, *, name: str = "targeted"):
+    """A run with the opt-in targeted revision (AUTOGENBOOK_REVISION_MODE=targeted)."""
+    argv, env = api_argv(make_work_dir(tmp_path, name=name), outline="generate")
+    return run_cli(argv[2:], fake=fake, env={**env, **engine_env(tmp_path), "AUTOGENBOOK_REVISION_MODE": "targeted"})
+
+
+def test_whole_rewrites_by_default_targeted_operations_on_request(tmp_path: Path) -> None:
+    """The owner's decision after the #249 measurements: the whole rewrite is the default."""
+    fake = FakeLLM()
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    assert not fake.chat_calls("TargetedRevision") and fake.chat_calls("SectionRevision")
+    fake = FakeLLM()
+    assert _targeted_run(tmp_path, fake).exit_code == 0
+    assert fake.chat_calls("TargetedRevision")
 
 
 def test_a_revision_that_restructures_most_of_a_section_is_a_whole_rewrite(tmp_path: Path) -> None:
@@ -228,7 +246,7 @@ def test_a_revision_that_restructures_most_of_a_section_is_a_whole_rewrite(tmp_p
         return {"operations": [{"op": "delete", "p": n} for n in numbers[1:]], "summary": "s", "changes_made": []}
 
     fake = FakeLLM(overrides={"TargetedRevision": restructure})
-    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    run = _targeted_run(tmp_path, fake)
     assert run.exit_code == 0, run.text
     targeted = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")}
     full = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user}
@@ -247,7 +265,7 @@ def test_a_revision_that_restructures_most_of_a_section_is_a_whole_rewrite(tmp_p
 
 def test_a_targeted_revision_where_nothing_applies_is_redone_whole(tmp_path: Path) -> None:
     fake = FakeLLM(overrides={"TargetedRevision": lambda call: {"operations": [], "summary": "", "changes_made": []}})
-    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    run = _targeted_run(tmp_path, fake)
     assert run.exit_code == 0, run.text
     targeted = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")}
     full = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user}
@@ -286,15 +304,14 @@ def test_a_whole_rewrite_that_drops_a_figure_gets_it_back(tmp_path: Path, monkey
         out["body_markdown"] = re.sub(r"!\[[^\]]*\]\(fig:[^)]*\)", "", out["body_markdown"])
         return out
 
-    # Every loop revision falls back to the whole rewrite (nothing applies), which drops the figures.
+    # Every loop revision is a whole rewrite (the default), which drops the figures.
     def reject_all(call):  # every section is revised
         out = fake.section_review(call)
         out["ok_to_keep"] = False
         out["issues"][0]["severity"] = "major"
         return out
 
-    fake_llm = FakeLLM(overrides={"SectionReview": reject_all, "SectionRevision": drop_figures,
-                                  "TargetedRevision": lambda call: {"operations": [], "summary": "", "changes_made": []}})
+    fake_llm = FakeLLM(overrides={"SectionReview": reject_all, "SectionRevision": drop_figures})
     run = api_run(work, fake_llm, outline="generate", extra=["--extended-reviews"])
     assert run.exit_code == 0, run.text
     from engine.figures.markers import placed_ids

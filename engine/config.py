@@ -301,7 +301,7 @@ def _models(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(m.strip() for m in value.split(",") if m.strip()))
 
 
-REVISION_MODES = ("targeted", "full")
+REVISION_MODES = ("full", "targeted")
 
 
 def _choice(env: Mapping[str, str], name: str, choices: tuple[str, ...], default: str) -> str:
@@ -394,11 +394,13 @@ class RunConfig:
     # a revision; env AUTOGENBOOK_REVIEWER_REASONING_EFFORT); None: the global
     # AUTOGENBOOK_LLM_REASONING_EFFORT, which the writer and reviser keep.
     reviewer_reasoning_effort: str | None = None
-    # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "targeted"
-    # paragraph operations the engine validates and applies, with a whole-text
-    # rewrite only when they would restructure most of the section; "full"
-    # always rewrites the whole text (the behaviour before issue #249).
-    revision_mode: str = "targeted"
+    # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "full"
+    # rewrites the whole text (default); "targeted" (opt-in) asks for paragraph
+    # operations the engine validates and applies, with a whole-text rewrite
+    # when they would restructure most of the section. Measured (issue #249):
+    # targeted was level with the whole rewrite on quality, 50-60 % of its
+    # revisions fell back to a whole rewrite anyway, and the loop cost more.
+    revision_mode: str = "full"
     citation_style: str = ""  # CSL style id, "footnote" (paper), "" = default for the document type
     paper_venue: str = "arXiv"
     llm: LLMSettings = field(default_factory=LLMSettings)
@@ -565,7 +567,7 @@ class RunConfig:
             max_consistency_patches=max(0, _env_int(env, "AUTOGENBOOK_CONSISTENCY_MAX_PATCHES", 3)),
             extended_reviews=bool(getattr(args, "extended_reviews", False)) or _env_bool(env, "AUTOGENBOOK_EXTENDED_REVIEWS", False),
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
-            revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "targeted"),
+            revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_style=args.citation_style,
             paper_venue=args.paper_venue,
             llm=llm,
