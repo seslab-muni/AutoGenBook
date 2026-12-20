@@ -187,6 +187,81 @@ def test_book_run_places_numbers_and_credits_figures(figure_run) -> None:
     assert not [f for f in audit.get("findings", []) if f.get("code") == "MISSING_FIGURE"]
 
 
+def test_a_figure_the_draft_only_refers_to_is_placed_with_a_caption(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The writer refers to an offered figure but writes no placement paragraph
+    (issue #264): one caption request in the book's language places it right
+    after the paragraph that refers to it."""
+    from responders import section_draft
+
+    fx.every_figure_fits(monkeypatch)
+
+    def refers_only(call):  # noqa: ANN001, ANN202
+        out = section_draft(call)
+        out["body_markdown"] = re.sub(r"\n\n!\[[^\]]*\]\(fig:[A-Za-z0-9_]+\)", "", out["body_markdown"])
+        return out
+
+    def captions(call):  # noqa: ANN001, ANN202
+        ids = re.findall(r"^\[fig:([A-Za-z0-9_]+)\]", call.user, re.MULTILINE)
+        # Ids as models sometimes return them: in the listing's brackets.
+        return {"captions": [{"id": f"[fig:{i}]", "caption": "What the chart shows here"} for i in ids]}
+
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fake = FakeLLM(overrides={"SectionDraft": refers_only, "FigureCaptions": captions})
+    run = api_run(work, fake, output_format="markdown")
+    assert run.exit_code == 0, run.text
+    requests = fake.chat_calls("FigureCaptions")
+    assert requests and all("Paragraph that refers to it" in c.user and "The trend is visible in [fig:" in c.user for c in requests)
+    sections = [p.read_text(encoding="utf-8") for p in (run.out_dir / "sections").glob("*.md")]
+    placed = [text for text in sections if "![What the chart shows here](fig:" in text]
+    assert placed
+    for text in placed:
+        figure_id = placed_ids(text)[0]
+        paragraphs = text.split("\n\n")
+        at = paragraphs.index(f"![What the chart shows here](fig:{figure_id})")
+        assert f"[fig:{figure_id}]" in paragraphs[at - 1]  # right after the paragraph that refers to it
+
+
+def test_a_figure_left_without_a_caption_stays_out_with_a_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from responders import section_draft
+
+    fx.every_figure_fits(monkeypatch)
+
+    def refers_only(call):  # noqa: ANN001, ANN202
+        out = section_draft(call)
+        out["body_markdown"] = re.sub(r"\n\n!\[[^\]]*\]\(fig:[A-Za-z0-9_]+\)", "", out["body_markdown"])
+        return out
+
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fake = FakeLLM(overrides={"SectionDraft": refers_only, "FigureCaptions": lambda call: {"captions": [{"id": "fig_unasked_1", "caption": "x"}]}})
+    run = api_run(work, fake, output_format="markdown")
+    assert run.exit_code == 0, run.text
+    assert "no caption for figure(s) referred to but not placed" in run.text
+    sections = [p.read_text(encoding="utf-8") for p in (run.out_dir / "sections").glob("*.md")]
+    assert not any("fig:" in text for text in sections)  # neither placed nor left as a dangling reference
+
+
+def test_place_after_references_puts_each_figure_after_its_first_reference() -> None:
+    from engine.figures.markers import place_after_references, referring_paragraph
+
+    text = "Intro.\n\nAs [fig:a] shows, x.\nMore.\n\n`[fig:b]` is code, [fig:b] is not.\n\n![Kept](fig:c) [fig:c]\n\nEnd [fig:a]."
+    out = place_after_references(text, {"a": "Cap A", "b": "Cap [kb_x] B", "c": "Again", "d": "Never referred to", "e": " "})
+    assert out == (
+        "Intro.\n\nAs [fig:a] shows, x.\nMore.\n\n![Cap A](fig:a)\n\n`[fig:b]` is code, [fig:b] is not.\n\n![Cap B](fig:b)"
+        "\n\n![Kept](fig:c) [fig:c]\n\nEnd [fig:a]."
+    )
+    assert referring_paragraph(text, "b") == "`[fig:b]` is code, [fig:b] is not." and referring_paragraph(text, "d") == ""
+    # The block after it keeps its indentation (a list item's continuation).
+    assert place_after_references("- See [fig:a].\n\n  More of the item.\n\n- Next.", {"a": "Cap"}) == (
+        "- See [fig:a].\n\n![Cap](fig:a)\n\n  More of the item.\n\n- Next."
+    )
+    # A reference inside another figure's caption is no reference.
+    assert place_after_references("![See [fig:a] here](fig:b)\n\nText.", {"a": "Cap"}) == "![See [fig:a] here](fig:b)\n\nText."
+
+
 def test_no_figures_flag_keeps_the_writer_prompt_clean(tmp_path: Path) -> None:
     work = make_work_dir(tmp_path, with_kb=False)
     (work / "kb" / "src1").mkdir(parents=True)

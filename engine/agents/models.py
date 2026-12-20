@@ -121,6 +121,15 @@ class SectionDraft(BaseModel):
     figures_used: list[str] = Field(default_factory=list)
 
 
+class FigureCaption(BaseModel):
+    id: str = Field(description="The figure id as listed, without `fig:`")
+    caption: str = Field(description="One short sentence, at most 15 words, saying what the figure shows in this section's terms")
+
+
+class FigureCaptions(BaseModel):
+    captions: list[FigureCaption] = Field(default_factory=list)
+
+
 def _hide_offsets(schema: dict[str, Any]) -> None:
     """The model never supplies offsets: the engine resolves `quote` against
     the section body and writes `start`/`end` itself (engine/util/anchors.py),

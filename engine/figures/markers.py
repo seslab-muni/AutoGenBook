@@ -62,6 +62,46 @@ def placed_ids(text: str) -> list[str]:
     return list(dict.fromkeys(figure_id for figure_id, _caption in placements(text)))
 
 
+_PARAGRAPH_GAP_RE = re.compile(r"\n[ \t]*\n")
+
+
+def _first_reference(text: str, figure_id: str) -> tuple[int, int] | None:
+    """(start, end) of the paragraph holding the first `[fig:<figure_id>]`
+    outside code, math and other figures' captions."""
+    spans = code_spans(text)
+    captions = [(m.start(), m.end()) for m in PLACEMENT_RE.finditer(text)]
+    for match in REFERENCE_RE.finditer(text):
+        if match.group("id") != figure_id or _in_code(spans, match.start()) or _in_code(captions, match.start()):
+            continue
+        gaps = [(m.start(), m.end()) for m in _PARAGRAPH_GAP_RE.finditer(text) if not _in_code(spans, m.start())]
+        start = max((end for _s, end in gaps if end <= match.start()), default=0)
+        end = min((begin for begin, _e in gaps if begin >= match.end()), default=len(text))
+        return start, end
+    return None
+
+
+def referring_paragraph(text: str, figure_id: str) -> str:
+    """The paragraph that first refers to `figure_id` (empty when none does)."""
+    where = _first_reference(text, figure_id)
+    return text[where[0] : where[1]].strip() if where else ""
+
+
+def place_after_references(text: str, captions: dict[str, str]) -> str:
+    """Place each figure of `captions` (id -> caption) as a paragraph of its
+    own right after the paragraph that first refers to it; a figure the text
+    never refers to, or already places, is left out. Blocks after it keep
+    their indentation (a list item's continuation, indented code)."""
+    placed = set(placed_ids(text))
+    for figure_id, caption in captions.items():
+        where = _first_reference(text, figure_id)
+        if figure_id in placed or where is None or not clean_caption(caption):
+            continue
+        head, rest = text[: where[1]].rstrip(), re.sub(r"^(?:[ \t]*\n)+", "", text[where[1] :])
+        text = f"{head}\n\n![{clean_caption(caption)}](fig:{figure_id})" + (f"\n\n{rest}" if rest.strip() else ("\n" if text.endswith("\n") else ""))
+        placed.add(figure_id)
+    return text
+
+
 def clean_caption(caption: str) -> str:
     """One line of plain text: no bracketed parts (citation keys - the credit
     line cites the source - or anything that would end the marker), no
