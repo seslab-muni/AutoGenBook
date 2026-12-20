@@ -31,6 +31,7 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 
 from engine.figures.kb import RunFigure, RunFigures
+from engine.figures.markers import table_markdown
 from engine.retrieval.dense import DenseIndex, EmbeddingBackend, VectorCache, embed_documents
 from engine.retrieval.types import Chunk, RetrievalItem
 
@@ -273,6 +274,13 @@ class FigureSelector:
             return None
 
 
+TABLE_PREVIEW = 1500  # characters of a table's cells shown to the writer
+
+
+def _indent(text: str) -> str:
+    return "\n".join("    " + line for line in text.splitlines())
+
+
 def describe_offers(offers: Sequence[Offer]) -> str:
     """The writer prompt's figure block."""
     if not offers:
@@ -280,7 +288,8 @@ def describe_offers(offers: Sequence[Offer]) -> str:
     blocks = []
     for offer in offers:
         record = offer.figure.record
-        lines = [f"[fig:{record.id}] kind={record.kind or 'figure'} source=\"{offer.figure.source_path.name}\" loc=\"{record.loc or 'whole file'}\""]
+        kind = f"table, printed as a table of {len(record.table)} rows" if offer.figure.is_table else (record.kind or "figure")
+        lines = [f"[fig:{record.id}] kind={kind} source=\"{offer.figure.source_path.name}\" loc=\"{record.loc or 'whole file'}\""]
         caption = " ".join(p for p in (record.label, record.caption) if p)
         if caption:
             lines.append(f"  Original caption: {caption}")
@@ -288,5 +297,8 @@ def describe_offers(offers: Sequence[Offer]) -> str:
             lines.append(f"  Shows: {record.description}")
         elif record.context:
             lines.append(f"  The source says: {record.context}")
+        if offer.figure.is_table:
+            cells = table_markdown(record.table, escape=False)
+            lines.append("  Its cells (the book prints them exactly so; do not copy them into your text):\n" + _indent(cells[:TABLE_PREVIEW] + ("\n..." if len(cells) > TABLE_PREVIEW else "")))
         blocks.append("\n".join(lines))
     return "\n".join(blocks)

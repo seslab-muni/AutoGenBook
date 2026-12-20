@@ -1521,7 +1521,7 @@ class BookRun:
             }
             adjusted = await self.agents["length"].run(self.ctx.llm, values, node_key=key)
             candidate = clean_body(adjusted.body_markdown, str(node.get("title", "")), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
-            candidate = self._check_figures(key, candidate, set(placed_ids(body)))
+            candidate = self._check_figures(key, _keep_figures(body, candidate), set(placed_ids(body)))
             if not (abs(effective_lines(candidate) - target) < abs(actual - target) and text.offer(candidate)):
                 break
 
@@ -1832,14 +1832,15 @@ class BookRun:
 _REMOVE_WORDS_RE = re.compile(r"(?i)\b(remove|delete|drop|omit|odstra|vypus|smaž|smaz)")
 
 
-def _keep_figures(before: str, after: str, review: SectionReview) -> str:
-    """A revision never loses a placed figure the review did not ask to remove
-    (a whole rewrite sometimes drops one, issue #264): each one missing from
-    `after` goes back after the paragraph that refers to it, else at the end."""
+def _keep_figures(before: str, after: str, review: SectionReview | None = None) -> str:
+    """A revision never loses a placed figure (or rebuilt table) the review did
+    not ask to remove, and a length pass none at all (a whole rewrite sometimes
+    drops one, issue #264): each one missing from `after` goes back after the
+    paragraph that refers to it, else at the end."""
     lost = [(fid, caption) for fid, caption in placements(before) if fid not in set(placed_ids(after))]
     if not lost:
         return after
-    asked = {
+    asked = set() if review is None else {
         fid for fid, _caption in lost for issue in review.issues
         if fid in f"{issue.quote} {issue.description} {issue.required_fix}"
         and _REMOVE_WORDS_RE.search(f"{issue.description} {issue.required_fix}")

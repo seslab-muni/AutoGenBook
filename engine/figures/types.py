@@ -74,6 +74,11 @@ class FigureRecord:
     excluded: bool = False
     exclude_reason: str = ""
     credit_key: str = ""  # the source marker the credit cites, set by engine.figures.kb
+    # A table picture rebuilt as a real table (`engine.figures.tables`): its rows, header
+    # first, and the check that confirmed every cell ("models": a second vision model's
+    # reading); empty when the picture is printed instead.
+    table: list[list[str]] = field(default_factory=list)
+    table_check: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property

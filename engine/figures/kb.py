@@ -54,9 +54,16 @@ class RunFigure:
 
     @property
     def offerable(self) -> bool:
-        """The writer is only offered figures it can know something about."""
+        """The writer is only offered figures it can know something about. A
+        table is offered too: rebuilt as a table when its cells were confirmed
+        (`engine.figures.tables`), else as its picture."""
         r = self.record
-        return not r.excluded and bool(r.caption or r.description or r.context) and r.kind not in ("decorative", "table", "equation")
+        return not r.excluded and bool(r.caption or r.description or r.context or r.table) and r.kind not in ("decorative", "equation")
+
+    @property
+    def is_table(self) -> bool:
+        """Printed as a rebuilt table (rows confirmed), not as a picture."""
+        return self.record.kind == "table" and bool(self.record.table)
 
     def to_json(self, out_dir: Path) -> dict[str, Any]:
         return {
@@ -148,10 +155,13 @@ async def collect_figures(
             if source is None:
                 target = out_dir / ".kb_cache" / "figures" / source_id_from_path(path, kb_dir)
                 source = await asyncio.to_thread(mine_source, path, kb_dir, target, options)
-            if describe is not None and any(not r.excluded and not r.description and not r.caption for r in source.figures):
+            if describe is not None and any(
+                not r.excluded and ((not r.description and not r.caption) or (r.kind == "table" and not r.table)) for r in source.figures
+            ):
                 # At run time only figures without a caption are described: they
                 # cannot be offered otherwise, and drafting waits for this task.
-                # The API describes every figure at upload time.
+                # The API describes every figure at upload time. Table pictures not
+                # rebuilt yet are tried (results are cached by image).
                 await describe(source, persist=not staged, uncaptioned_only=True)  # the API's staging is not ours to rewrite
         except Exception as exc:  # noqa: BLE001 - one unreadable file must not cost the run its figures
             message = f"{path.name}: figures not mined ({type(exc).__name__}: {str(exc)[:200]})"

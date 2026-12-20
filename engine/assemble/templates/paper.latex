@@ -18,6 +18,7 @@
 % so LaTeX adds none; figures float near their text and never past their section.
 \usepackage{caption}
 \captionsetup[figure]{labelformat=empty,font=small}
+\captionsetup[table]{labelformat=empty,font=small}
 \usepackage{float}
 \floatplacement{figure}{htbp}
 \usepackage[section]{placeins}

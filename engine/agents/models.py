@@ -112,6 +112,10 @@ class FigureDescription(BaseModel):
     useful: bool = Field(description="False for decorative, fragmentary, unreadable or blank pictures")
 
 
+class TableTranscription(BaseModel):
+    rows: list[list[str]] = Field(default_factory=list, description="Header row first; each row the list of its cells")
+
+
 # -------------------------------------------------------------------- writing
 class SectionDraft(BaseModel):
     body_markdown: str

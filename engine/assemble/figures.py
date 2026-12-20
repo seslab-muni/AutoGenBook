@@ -10,6 +10,10 @@ by the citation step that runs on the same text afterwards, so a figure's
 source is cited in whatever style the references use. References become the
 number with the short label ("obr. 3.2", "Fig. 3.2").
 
+A rebuilt table (`engine.figures.tables`) is printed as a Markdown table
+under its own numbering and labels ("Tabulka 1.1", "tab. 1.1"), with the same
+credit; in the LaTeX build pandoc makes it a captioned table.
+
 The images of placed figures are copied to `out/figures/`, where both the
 Markdown (`figures/<file>`) and the LaTeX build (graphics path `out/`) find
 them.
@@ -24,7 +28,7 @@ from pathlib import Path
 from typing import Literal, Sequence
 
 from engine.figures.kb import RunFigures
-from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE, clean_caption, code_spans, remove_references, sub_outside
+from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE, clean_caption, code_spans, remove_references, sub_outside, table_markdown
 
 FIGURES_DIR = "figures"
 FIGURE_LABEL = {
@@ -34,6 +38,14 @@ FIGURE_LABEL = {
 FIGURE_REF = {
     "cs": "obr.", "sk": "obr.", "de": "Abb.", "pl": "rys.", "fr": "fig.", "es": "fig.", "it": "fig.", "pt": "fig.",
     "nl": "fig.", "hu": "ábra", "uk": "рис.",
+}
+TABLE_LABEL = {
+    "cs": "Tabulka", "sk": "Tabuľka", "de": "Tabelle", "pl": "Tabela", "fr": "Tableau", "es": "Tabla",
+    "it": "Tabella", "pt": "Tabela", "nl": "Tabel", "hu": "táblázat", "uk": "Таблиця",
+}
+TABLE_REF = {
+    "cs": "tab.", "sk": "tab.", "de": "Tab.", "pl": "tab.", "fr": "tabl.", "es": "tabla", "it": "tab.", "pt": "tab.",
+    "nl": "tab.", "hu": "táblázat", "uk": "табл.",
 }
 SOURCE_WORD = {
     "cs": "Zdroj:", "sk": "Zdroj:", "de": "Quelle:", "pl": "Źródło:", "fr": "Source :", "es": "Fuente:", "it": "Fonte:",
@@ -48,6 +60,14 @@ def figure_label(language: str) -> str:
 
 def figure_ref_label(language: str) -> str:
     return FIGURE_REF.get(language, "Fig.")
+
+
+def table_label(language: str) -> str:
+    return TABLE_LABEL.get(language, "Table")
+
+
+def table_ref_label(language: str) -> str:
+    return TABLE_REF.get(language, "Tab.")
 
 
 def source_word(language: str) -> str:
@@ -68,16 +88,21 @@ class FigureRenderer:
     printed: set[str] = field(default_factory=set)
 
     def number_sections(self, sections: Sequence[tuple[str, int, str]]) -> None:
-        """`sections`: (node key, chapter number, body) in document order."""
-        counts: dict[int, int] = {}
+        """`sections`: (node key, chapter number, body) in document order.
+        Rebuilt tables are numbered on their own ("Table 1.1" next to "Figure 1.1")."""
+        counts: dict[tuple[int, bool], int] = {}
         for _key, chapter, body in sections:
             for match in PLACEMENT_RE.finditer(body):
                 figure_id = match.group("id")
                 if figure_id in self.numbers or not self._printable(figure_id):
                     continue
-                group = chapter if self.per_chapter else 0
+                group = (chapter if self.per_chapter else 0, self._is_table(figure_id))
                 counts[group] = counts.get(group, 0) + 1
                 self.numbers[figure_id] = f"{chapter}.{counts[group]}" if self.per_chapter else str(counts[group])
+
+    def _is_table(self, figure_id: str) -> bool:
+        figure = self.run.get(figure_id)
+        return figure is not None and figure.is_table
 
     def _printable(self, figure_id: str) -> bool:
         """Known, not set aside (a user may exclude a figure after a run placed
@@ -95,7 +120,7 @@ class FigureRenderer:
         copied: list[Path] = []
         for figure_id in self.numbers:
             figure = self.run.get(figure_id)
-            if figure is None or not figure.asset_path.is_file():
+            if figure is None or figure.is_table or not figure.asset_path.is_file():
                 continue
             target.mkdir(parents=True, exist_ok=True)
             destination = target / self.asset_name(figure_id)
@@ -139,10 +164,20 @@ class FigureRenderer:
             if figure_id in self.printed:
                 return ""
             self.printed.add(figure_id)
-            label = f"{figure_label(self.language)} {self.numbers[figure_id]}"
+            is_table = self._is_table(figure_id)
+            label = f"{(table_label if is_table else figure_label)(self.language)} {self.numbers[figure_id]}"
             caption = self._caption(figure_id, match.group("caption"))
             title = f"{label}: {caption}" if caption else label
             credit = self._credit(figure_id)
+            if is_table:
+                figure = self.run.get(figure_id)
+                assert figure is not None
+                cells = table_markdown(figure.record.table)
+                # A block of its own even where a hand edit put the marker inside a sentence: the
+                # table's last row would otherwise run on into the sentence's rest.
+                if self.mode == "latex":  # pandoc's table caption: a numbered LaTeX/DOCX table
+                    return f"\n\n{cells}\n\nTable: {title}{' ' + credit if credit else ''}\n\n"
+                return f"\n\n*{title}*" + (f" {credit}" if credit else "") + f"\n\n{cells}\n\n"
             path = f"{FIGURES_DIR}/{self.asset_name(figure_id)}"
             if self.mode == "latex":
                 return f"![{title}{' ' + credit if credit else ''}]({path}){self._size(figure_id)}"
@@ -154,7 +189,7 @@ class FigureRenderer:
             number = self.numbers.get(figure_id)
             if number is None:
                 return ""
-            short = figure_ref_label(self.language)
+            short = (table_ref_label if self._is_table(figure_id) else figure_ref_label)(self.language)
             before = match.string[: match.start()]
             if _SENTENCE_START.search(before):
                 short = short[:1].upper() + short[1:]
