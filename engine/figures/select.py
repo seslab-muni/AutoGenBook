@@ -1,11 +1,17 @@
 """Which figures a section's writer is offered.
 
-A figure is a candidate for a section when it sits next to the evidence the
-section retrieved (same source, same or adjacent page/slide: language-free,
-and the strongest signal for a Czech book written from English sources) and,
-when the KB has a dense index, when its text is close to the section's query
-in embedding space. Figures with neither caption, description nor context are
-never offered: the writer must know what it places.
+With a dense index (the usual case), a figure is a candidate for a section
+when what it shows (its caption, description and context, embedded) is close
+to the section's brief, and closer to it than to the brief of any other
+section written in this run, give or take `BEST_MARGIN`: every figure goes to
+the section it illustrates best. Sitting next to the evidence the section
+retrieved (same source, same or adjacent page/slide) only ranks candidates:
+measured on a 15-page Czech book written from 5 English sources (issue #264),
+23 of the 29 figures on or next to a retrieved page did not fit the section
+(mostly photos on a page retrieval chose for its text), and 5 of the 6 that
+did were candidates by similarity anyway. Without a dense index, co-location
+alone selects (`MIN_SCORE`). Figures with neither caption, description nor
+context are never offered: the writer must know what it places.
 
 Sections are drafted concurrently, so offers go through one reservation
 book: a figure offered to one section is offered to another only when it
@@ -18,8 +24,9 @@ no lock is needed.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -27,12 +34,19 @@ from engine.figures.kb import RunFigure, RunFigures
 from engine.retrieval.dense import DenseIndex, EmbeddingBackend, VectorCache, embed_documents
 from engine.retrieval.types import Chunk, RetrievalItem
 
+# Without a dense index: the co-location score a figure needs to be offered.
 MIN_SCORE = 0.3
-# A figure's text counts towards a section by its cosine similarity to the
-# section's query above this floor. Measured on a Czech book written from
-# English sources (qwen3-embedding-4b): the right figure scored 0.57 and 0.72,
-# the best wrong one 0.45 - so similarity alone offers a figure from 0.55.
-DENSE_FLOOR = 0.25
+# With one: the cosine similarity (qwen3-embedding-4b) between a figure's text
+# and a section's brief it needs, and how far below the figure's best section
+# it may be. Measured on the book above: 12 of the 14 (section, figure) pairs
+# a careful author would choose scored 0.45 or more; of the 24 pairs above
+# 0.45 that did not fit, the best-section rule left 8, each ranked below a
+# fitting figure of the same section (the writer skips what does not fit).
+DENSE_FLOOR = 0.45
+BEST_MARGIN = 0.05
+# How much retrieved evidence next to a figure (co-location, capped at 1)
+# adds to its similarity when candidates are ranked.
+COLOCATION_WEIGHT = 0.1
 
 
 @dataclass
@@ -55,6 +69,10 @@ class FigureSelector:
     placed: dict[str, str] = field(default_factory=dict)  # figure id -> node key
     reserved: dict[str, tuple[str, float]] = field(default_factory=dict)  # figure id -> (node key offered to, score)
     _order: list[str] = field(default_factory=list)
+    # node key -> each figure's similarity (in `_order`) to that section's brief, for the sections this run writes
+    _similarity: dict[str, np.ndarray] = field(default_factory=dict)
+    _best: np.ndarray | None = None  # each figure's highest similarity to any of them
+    _planning: "asyncio.Future[None] | None" = None
 
     def __post_init__(self) -> None:
         self._order = [f.id for f in self.run.offerable()]
@@ -65,6 +83,39 @@ class FigureSelector:
             return
         texts = [self.run.figures[i].record.text for i in self._order]
         self.dense = DenseIndex(await embed_documents(backend, [texts], cache), backend)
+
+    async def plan(self, briefs: Mapping[str, tuple[str, Callable[[str], bool] | None]]) -> None:
+        """Compare every figure with the briefs of the sections this run writes
+        (node key -> (brief, source scope as in `offer`); one embedding request,
+        once per run, shared by concurrent callers), so each figure is offered
+        where it fits best among the sections allowed to place it. A failure
+        leaves each section compared on its own."""
+        if self._planning is None:
+            self._planning = asyncio.ensure_future(self._compare(dict(briefs)))
+        try:
+            await asyncio.shield(self._planning)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise  # this section is being cancelled, not the plan
+            # The plan itself was cancelled: each section is compared on its own.
+
+    async def _compare(self, briefs: dict[str, tuple[str, Callable[[str], bool] | None]]) -> None:
+        if self.dense is None or not briefs:
+            return
+        keys = list(briefs)
+        try:
+            scores = await self.dense.similarities([briefs[k][0] for k in keys])
+        except Exception:  # noqa: BLE001 - a refinement: each offer then compares its own section
+            return
+        for row, key in enumerate(keys):
+            accept = briefs[key][1]
+            if accept is not None:
+                # A section that may not place a figure (its source scope) does not compete for it.
+                outside = np.array([not accept(self.run.figures[i].record.rel_path) for i in self._order], dtype=bool)
+                scores[row, outside] = -np.inf
+        self._similarity = dict(zip(keys, scores))
+        self._best = scores.max(axis=0)
 
     def mark_placed(self, figure_ids: Sequence[str], node_key: str) -> None:
         for figure_id in figure_ids:
@@ -132,22 +183,38 @@ class FigureSelector:
         ]
         if not free or limit <= 0:
             return []
-        scores = self._colocation(items)
-        if self.dense is not None and queries:
-            mask = np.array([i in free for i in self._order], dtype=bool)
-            try:
-                for position, similarity in await self.dense.search(queries[0], top=20, mask=mask):
-                    figure_id = self._order[position]
-                    scores[figure_id] = scores.get(figure_id, 0.0) + max(0.0, similarity - DENSE_FLOOR)
-            except Exception:  # noqa: BLE001 - dense scoring is a refinement; co-location still answers
-                self.dense = None
+        colocation = self._colocation(items)
+        similarity = await self._similarity_to(node_key, queries)
+        if similarity is None:  # no dense index: co-location alone
+            # Squashed below 1 (order kept) so reservations compare on the similarity scale.
+            scores = {i: s / (1 + s) for i, s in colocation.items() if s >= MIN_SCORE}
+        else:
+            top = similarity if self._best is None else np.maximum(self._best, similarity)
+            scores = {
+                figure_id: float(similarity[position]) + COLOCATION_WEIGHT * min(1.0, colocation.get(figure_id, 0.0))
+                for position, figure_id in enumerate(self._order)
+                if similarity[position] >= DENSE_FLOOR and similarity[position] >= top[position] - BEST_MARGIN
+            }
         # Sections are offered figures concurrently: availability is checked
         # again after the awaits above, right before reserving.
-        ranked = sorted((s, i) for i, s in scores.items() if i in free and s >= MIN_SCORE and self._available(i, node_key, s))
-        best = list(reversed(ranked))[:limit]
-        for score, figure_id in best:
+        ranked = sorted((s, i) for i, s in scores.items() if i in free and self._available(i, node_key, s))
+        chosen = list(reversed(ranked))[:limit]
+        for score, figure_id in chosen:
             self.reserved[figure_id] = (node_key, score)
-        return [Offer(self.run.figures[i], round(s, 3)) for s, i in best]
+        return [Offer(self.run.figures[i], round(s, 3)) for s, i in chosen]
+
+    async def _similarity_to(self, node_key: str, queries: Sequence[str]) -> np.ndarray | None:
+        """Each figure's similarity to the section's brief (`queries[0]`), from
+        the plan or computed now; None without a dense index."""
+        if node_key in self._similarity:
+            return self._similarity[node_key]
+        if self.dense is None or not queries:
+            return None
+        try:
+            return (await self.dense.similarities([queries[0]]))[0]
+        except Exception:  # noqa: BLE001 - dense scoring is a refinement; co-location still answers
+            self.dense = None
+            return None
 
 
 def describe_offers(offers: Sequence[Offer]) -> str:

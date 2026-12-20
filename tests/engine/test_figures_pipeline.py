@@ -4,6 +4,7 @@ step, and written to the Markdown, its zip bundle and the LaTeX source."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import zipfile
@@ -144,7 +145,8 @@ def test_excluded_or_imageless_figures_are_not_printed(tmp_path: Path) -> None:
 
 # ------------------------------------------------------------- whole run
 @pytest.fixture
-def figure_run(tmp_path: Path):
+def figure_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    fx.every_figure_fits(monkeypatch)  # matching itself: `test_select_*` below
     work = make_work_dir(tmp_path, with_kb=False)
     (work / "kb" / "src1").mkdir(parents=True)
     fx.make_pdf(work / "kb" / "src1" / "report.pdf")
@@ -197,7 +199,8 @@ def test_no_figures_flag_keeps_the_writer_prompt_clean(tmp_path: Path) -> None:
 
 
 @requires_pandoc
-def test_latex_has_figure_environments(tmp_path: Path) -> None:
+def test_latex_has_figure_environments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fx.every_figure_fits(monkeypatch)
     work = make_work_dir(tmp_path, with_kb=False)
     (work / "kb" / "src1").mkdir(parents=True)
     fx.make_pdf(work / "kb" / "src1" / "report.pdf")
@@ -328,6 +331,119 @@ async def test_a_figure_goes_to_the_section_it_matches_best(tmp_path: Path) -> N
     assert [o.figure.id for o in await selector.offer("2", [hit(2)], [], accept=None, limit=1)] == [FIG]
 
 
+def _figures(tmp_path: Path, n: int) -> RunFigures:
+    asset = tmp_path / "a.png"
+    asset.write_bytes(fx.logo_png())
+    out = {}
+    for i in range(n):
+        record = FigureRecord(
+            id=f"fig_x_pdf_00000000_page_{i + 1}_1", source_id="x_pdf_00000000", rel_path="x.pdf", locator="page", number=i + 1, index=1,
+            asset="a.png", width=1200, height=600, sha256="0" * 64, phash="0" * 16, origin="vector", caption=f"figure {i}",
+        )
+        out[record.id] = RunFigure(record, asset, tmp_path / "x.pdf")
+    return RunFigures(out)
+
+
+class _Briefs:
+    """An embedding backend whose query vectors are given per text; counts its requests."""
+
+    def __init__(self, vectors: dict[str, list[float]]) -> None:
+        self.model, self.parallel, self.vectors, self.requests = "stub", 1, vectors, 0
+
+    async def embed(self, texts, *, kind):  # noqa: ANN001, ANN201
+        import numpy as np
+
+        self.requests += 1
+        await asyncio.sleep(0)
+        return np.array([self.vectors[t] for t in texts], dtype=np.float32)
+
+
+def _selector(tmp_path: Path, figures: list[list[float]], briefs: dict[str, list[float]], chunks=()):  # noqa: ANN001, ANN202
+    import numpy as np
+
+    from engine.figures.select import FigureSelector
+    from engine.retrieval.dense import DenseIndex
+
+    backend = _Briefs(briefs)
+    selector = FigureSelector(_figures(tmp_path, len(figures)), chunks)
+    selector.dense = DenseIndex(np.array(figures, dtype=np.float32), backend)
+    return selector, backend
+
+
+async def test_select_offers_a_figure_where_it_fits_best(tmp_path: Path) -> None:
+    """Section "a" is drafted first, but figure 0 illustrates "b" better: it waits
+    for "b". Figure 1 fits nothing well enough (below `DENSE_FLOOR`) and is never
+    offered, though retrieval found its very page (issue #264)."""
+    from engine.retrieval.types import Chunk, RetrievalItem
+
+    chunks = [Chunk(source_path="/kb/x.pdf", rel_path="x.pdf", source_id="x_pdf_00000000", loc="page 2", rid="r2",
+                    cite_key="kb_x_pdf_00000000_page_2_1", text="t", heading_path=[], page=2, slide=None, section=0, position=0, doc=0)]
+    on_page_2 = [RetrievalItem(rid="r2", kind="kb", source="x.pdf", loc="", score=1.0, cite_key="", text="", chunk_id=0)]
+    selector, backend = _selector(
+        tmp_path, [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], {"brief a": [0.6, 0.8, 0.0], "brief b": [0.9, 0.0, 0.44], "brief c": [0.0, 1.0, 0.0]}, chunks,
+    )
+    briefs = {"a": ("brief a", None), "b": ("brief b", None), "c": ("brief c", None)}
+    await asyncio.gather(selector.plan(briefs), selector.plan(briefs))
+    assert backend.requests == 1  # one request for every brief, shared by concurrent callers
+    assert await selector.offer("a", on_page_2, ["brief a"], accept=None, limit=2) == []
+    offers = await selector.offer("b", on_page_2, ["brief b"], accept=None, limit=2)
+    assert [o.figure.id for o in offers] == ["fig_x_pdf_00000000_page_1_1"]
+    assert offers[0].score == 0.95  # similarity 0.9 + 0.1 x co-location 0.5 (its page is next to the retrieved one)
+    assert await selector.offer("c", on_page_2, ["brief c"], accept=None, limit=2) == []
+
+
+async def test_select_within_the_margin_a_second_section_may_have_it(tmp_path: Path) -> None:
+    from engine.figures.select import BEST_MARGIN
+
+    near = 0.8 - BEST_MARGIN / 2
+    selector, _backend = _selector(tmp_path, [[1.0, 0.0]], {"brief a": [0.8, 0.6], "brief b": [near, (1 - near**2) ** 0.5]})
+    await selector.plan({"a": ("brief a", None), "b": ("brief b", None)})
+    assert len(await selector.offer("b", [], ["brief b"], accept=None, limit=1)) == 1
+    # "a" matches it better: the reservation book hands it over (both drafts may then place it).
+    assert len(await selector.offer("a", [], ["brief a"], accept=None, limit=1)) == 1
+
+
+async def test_select_a_section_outside_the_plan_competes_with_the_planned_ones(tmp_path: Path) -> None:
+    selector, _backend = _selector(tmp_path, [[1.0, 0.0]], {"brief a": [0.9, 0.44], "brief z": [0.6, 0.8]})
+    await selector.plan({"a": ("brief a", None)})
+    assert await selector.offer("z", [], ["brief z"], accept=None, limit=1) == []  # 0.6: "a" fits it better
+    assert len(await selector.offer("a", [], ["brief a"], accept=None, limit=1)) == 1
+
+
+async def test_select_a_section_that_may_not_use_a_source_does_not_compete_for_its_figures(tmp_path: Path) -> None:
+    """Review of #267: "b" matches the figure best but its source scope excludes the
+    figure's source, so "a" (within the floor) gets it."""
+    selector, _backend = _selector(tmp_path, [[1.0, 0.0]], {"brief a": [0.6, 0.8], "brief b": [0.9, 0.44]})
+    await selector.plan({"a": ("brief a", None), "b": ("brief b", lambda rel_path: rel_path != "x.pdf")})
+    assert len(await selector.offer("a", [], ["brief a"], accept=None, limit=1)) == 1
+
+
+async def test_select_a_failed_or_cancelled_plan_compares_each_section_on_its_own(tmp_path: Path) -> None:
+    for failure in (RuntimeError("embeddings down"), asyncio.CancelledError()):
+        selector, backend = _selector(tmp_path, [[1.0, 0.0]], {"brief z": [0.9, 0.44]})
+        real = backend.embed
+
+        async def broken(texts, *, kind, failure=failure):  # noqa: ANN001, ANN202
+            raise failure
+
+        backend.embed = broken
+        await asyncio.gather(selector.plan({"a": ("brief a", None)}), selector.plan({"a": ("brief a", None)}))
+        backend.embed = real
+        assert len(await selector.offer("z", [], ["brief z"], accept=None, limit=1)) == 1
+
+
+async def test_dense_similarities_of_nothing_are_empty() -> None:
+    import numpy as np
+
+    from engine.retrieval.dense import DenseIndex
+
+    backend = _Briefs({"q": [1.0, 0.0]})
+    assert (await DenseIndex(np.zeros((0, 2), dtype=np.float32), backend).similarities(["q"])).shape == (1, 0)
+    assert (await DenseIndex(np.eye(2, dtype=np.float32), backend).similarities([])).shape == (0, 2)
+    assert backend.requests == 0
+    assert await DenseIndex(np.eye(2, dtype=np.float32), backend).search("q") == [(0, 1.0), (1, 0.0)]
+
+
 def test_rendered_references_leave_code_alone(tmp_path: Path) -> None:
     renderer = FigureRenderer(_run_figures(tmp_path), "en")
     assert renderer.render("Use `[fig:b]` literally.", "1") == "Use `[fig:b]` literally."
@@ -344,6 +460,7 @@ def test_figures_survive_a_citation_style_that_fails(tmp_path: Path, monkeypatch
         raise CiteprocError("broken style")
 
     monkeypatch.setattr(assembly, "render_document", broken)
+    fx.every_figure_fits(monkeypatch)
     work = make_work_dir(tmp_path, with_kb=False)
     (work / "kb" / "src1").mkdir(parents=True)
     fx.make_pdf(work / "kb" / "src1" / "report.pdf")

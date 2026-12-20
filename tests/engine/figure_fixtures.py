@@ -205,3 +205,11 @@ def make_chart_pptx(path: Path) -> Path:
     box.text_frame.text = "Figure 5: Employment shares by sector, 1990-2020."
     presentation.save(str(path))
     return path
+
+
+def every_figure_fits(monkeypatch) -> None:  # noqa: ANN001
+    """For whole runs of the bench book: its sections (history of computing) fit
+    none of these figures (services), and the fake embeddings are bags of words.
+    Without a similarity floor each figure is still offered only to the section
+    it matches best (`engine.figures.select`)."""
+    monkeypatch.setattr("engine.figures.select.DENSE_FLOOR", -1.0)

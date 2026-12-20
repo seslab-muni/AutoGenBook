@@ -169,11 +169,17 @@ class DenseIndex:
     def model(self) -> str:
         return self.backend.model
 
+    async def similarities(self, queries: Sequence[str]) -> np.ndarray:
+        """Every row's score against each query, embedded in one request:
+        shape (len(queries), rows)."""
+        if self.matrix.shape[0] == 0 or not queries:
+            return np.zeros((len(queries), self.matrix.shape[0]), dtype=np.float32)
+        return np.asarray(await self.backend.embed(list(queries), kind="query")) @ self.matrix.T
+
     async def search(self, query: str, *, top: int = 30, mask: np.ndarray | None = None) -> list[tuple[int, float]]:
         if self.matrix.shape[0] == 0:
             return []
-        qvec = (await self.backend.embed([query], kind="query"))[0]
-        scores = self.matrix @ qvec
+        scores = (await self.similarities([query]))[0]
         if mask is not None:
             scores = np.where(mask, scores, -np.inf)
         order = np.argsort(-scores, kind="stable")[:top]
