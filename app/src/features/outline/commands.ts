@@ -12,7 +12,8 @@ export interface Placement {
   orderIndex: number;
 }
 
-export type DropPosition = 'before' | 'after' | 'inside';
+/** `inside` is its last sub-section, `first` its first one (just below an open section). */
+export type DropPosition = 'before' | 'after' | 'inside' | 'first';
 
 /** Levels `nodeId`'s subtree spans (1 for a leaf). */
 export function subtreeHeight(nodeId: string, flat: readonly OutlineNode[]): number {
@@ -105,6 +106,8 @@ export function planDrop(
   let placement: Placement;
   if (position === 'inside') {
     placement = { parentId: target.id, orderIndex: childrenOf(target.id, flat).length };
+  } else if (position === 'first') {
+    placement = { parentId: target.id, orderIndex: 0 };
   } else {
     const siblings = childrenOf(target.parentId, flat).filter((item) => item.id !== dragId);
     const index = siblings.findIndex((item) => item.id === targetId);
@@ -120,6 +123,21 @@ export function planDrop(
     return null;
   }
   return placement;
+}
+
+/** Whether `placement` would leave `nodeId` where it is (a drop on its own place: nothing to do). */
+export function isSamePlace(
+  nodeId: string,
+  placement: Placement,
+  flat: readonly OutlineNode[],
+): boolean {
+  const node = flat.find((item) => item.id === nodeId);
+  if (!node || node.parentId !== placement.parentId) return false;
+  const siblings = childrenOf(node.parentId, flat);
+  const others = siblings.length - 1;
+  return (
+    Math.min(placement.orderIndex, others) === siblings.findIndex((item) => item.id === nodeId)
+  );
 }
 
 /**

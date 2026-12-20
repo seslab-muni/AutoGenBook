@@ -4,6 +4,7 @@ import {
   DEFAULT_OUTLINE_WIDTH,
   MAX_OUTLINE_WIDTH,
   MIN_OUTLINE_WIDTH,
+  toggleOutlineDensity,
   useUiStore,
   DEFAULT_MARGIN_WIDTH,
 } from './ui-store';
@@ -14,6 +15,7 @@ function resetStore() {
     marginOpen: true,
     rightOverlayOpen: false,
     outlineWidth: DEFAULT_OUTLINE_WIDTH,
+    outlineDensity: 'normal',
     activeModal: null,
   });
   window.localStorage.clear();
@@ -64,8 +66,31 @@ describe('useUiStore', () => {
       outlineOpen: false,
       marginOpen: true,
       outlineWidth: DEFAULT_OUTLINE_WIDTH,
+      outlineDensity: 'normal',
       marginWidth: DEFAULT_MARGIN_WIDTH,
     });
+  });
+
+  it('outline density: normal by default, toggled by a plain action, kept across reloads', async () => {
+    expect(useUiStore.getState().outlineDensity).toBe('normal');
+    toggleOutlineDensity();
+    expect(useUiStore.getState().outlineDensity).toBe('dense');
+    const persisted = JSON.parse(window.localStorage.getItem('autogenbook-ui') ?? '{}') as {
+      state: Record<string, unknown>;
+    };
+    expect(persisted.state['outlineDensity']).toBe('dense');
+
+    // A preference stored before densities existed reads as normal.
+    window.localStorage.setItem(
+      'autogenbook-ui',
+      JSON.stringify({ state: { outlineOpen: true, outlineWidth: 300 }, version: 1 }),
+    );
+    useUiStore.setState({ outlineDensity: 'normal' });
+    await useUiStore.persist.rehydrate();
+    expect(useUiStore.getState().outlineDensity).toBe('normal');
+    toggleOutlineDensity();
+    toggleOutlineDensity();
+    expect(useUiStore.getState().outlineDensity).toBe('normal');
   });
 
   it('migrates what an older version stored: copilotOpen becomes marginOpen, rightPane is dropped', async () => {

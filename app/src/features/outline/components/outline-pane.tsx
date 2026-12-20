@@ -17,6 +17,7 @@ import {
   FileInput,
   Plus,
   Redo2,
+  Rows4,
   Scale,
   Search,
   Undo2,
@@ -41,6 +42,7 @@ import {
   depthLimitMessage,
   pagesTotal,
   placeholderNode,
+  isSamePlace,
   planDrop,
   planIndent,
   planNewSibling,
@@ -61,6 +63,7 @@ import {
 import { matchesShortcut, shortcutLabel } from '@/features/commands/bindings';
 import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import { lockedNodes } from '@/features/outline/content-lock';
+import { AUTO_EXPAND_MS, autoScrollStep } from '@/features/outline/drop-zone';
 import { openRowMenu } from '@/features/outline/row-menu';
 import { setOutlineBusy } from '@/features/outline/outline-activity';
 import { useOutlineEditor } from '@/features/outline/hooks/use-outline-editor';
@@ -78,6 +81,7 @@ import {
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineStore } from '@/stores/outline-store';
+import { toggleOutlineDensity, useOutlineDensity } from '@/stores/ui-store';
 
 /** Outlines above this size default to collapsed on first load (issue #115). */
 const SEED_COLLAPSE_THRESHOLD = 30;
@@ -167,9 +171,20 @@ export function OutlinePane({
   const [pending, setPending] = useState<PendingRow | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const density = useOutlineDensity();
+  /** The row a drag is resting on, and since when (auto-expand of a collapsed section). */
+  const dragHoverRef = useRef<{ nodeId: string; since: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ nodeId: string; position: DropPosition } | null>(
     null,
   );
+  /** The drag is over the empty end of the tree: it goes last among the chapters. */
+  const [dropAtEnd, setDropAtEnd] = useState(false);
+  const endDrag = useCallback(() => {
+    dragHoverRef.current = null;
+    setDragId(null);
+    setDropTarget(null);
+    setDropAtEnd(false);
+  }, []);
   const displayFlat = useMemo(
     () =>
       pending
@@ -529,13 +544,34 @@ export function OutlinePane({
       onPropose: (nodeId) => {
         if (depthOf(nodeId, flat) < maxOutlineLevels) void proposal.start({ nodeId });
       },
-      onDragStart: setDragId,
+      onDragStart: (nodeId) => {
+        dragHoverRef.current = null;
+        setDragId(nodeId);
+      },
       onDragOver: (nodeId, position) => {
         const ok =
           dragId !== null &&
           !structuralEditsDisabled &&
           planDrop(dragId, nodeId, position, flat, maxOutlineLevels) !== null;
+        // Resting on a collapsed section it could go into opens it (not the dragged row itself,
+        // not from the half above it); leaving the row starts the wait again.
+        const opensHere =
+          dragId !== null &&
+          nodeId !== dragId &&
+          position !== 'before' &&
+          collapsedIds.has(nodeId) &&
+          childrenOf(nodeId, flat).length > 0 &&
+          planDrop(dragId, nodeId, 'inside', flat, maxOutlineLevels) !== null;
+        const now = performance.now();
+        if (!opensHere) dragHoverRef.current = null;
+        else if (dragHoverRef.current?.nodeId !== nodeId)
+          dragHoverRef.current = { nodeId, since: now };
+        else if (now - dragHoverRef.current.since >= AUTO_EXPAND_MS) {
+          dragHoverRef.current = null;
+          expand(projectId, [nodeId]);
+        }
         // dragover fires continuously: only a change of target re-renders the rows.
+        setDropAtEnd(false);
         setDropTarget((previous) =>
           ok
             ? previous?.nodeId === nodeId && previous.position === position
@@ -549,19 +585,18 @@ export function OutlinePane({
         const placement = dragId
           ? planDrop(dragId, nodeId, position, flat, maxOutlineLevels)
           : null;
-        if (dragId && placement && !refuseStructural()) {
+        // A drop on its own place sends nothing (no write, no undo entry).
+        if (dragId && placement && !isSamePlace(dragId, placement, flat) && !refuseStructural()) {
           if (placement.parentId) expand(projectId, [placement.parentId]);
           editor.place(dragId, placement);
         }
-        setDragId(null);
-        setDropTarget(null);
+        endDrag();
       },
-      onDragEnd: () => {
-        setDragId(null);
-        setDropTarget(null);
-      },
+      onDragEnd: endDrag,
     }),
     [
+      collapsedIds,
+      endDrag,
       onSelectNode,
       onEditBrief,
       proposal,
@@ -591,6 +626,14 @@ export function OutlinePane({
       ? selectedNodeId
       : (order[0]?.id ?? null);
   }, [displayFlat, isCollapsed, selectedNodeId]);
+
+  // Where a drop below the last row puts the dragged row: last among the chapters.
+  const endPlacement = useMemo(() => {
+    if (dragId === null || structuralEditsDisabled || isFiltering) return null;
+    const roots = childrenOf(null, flat);
+    const last = roots.at(-1);
+    return last ? planDrop(dragId, last.id, 'after', flat, maxOutlineLevels) : null;
+  }, [dragId, structuralEditsDisabled, isFiltering, flat, maxOutlineLevels]);
 
   const addChapter = useCallback(
     () => openPending({ parentId: null, orderIndex: childrenOf(null, flat).length }),
@@ -752,6 +795,24 @@ export function OutlinePane({
           ref={treeRef}
           className="custom-scrollbar @container/outline flex-1 overflow-auto p-1.5"
           onKeyDown={handleKeyDown}
+          onDragOver={(event) => {
+            if (dragId === null) return;
+            // Near the pane's top or bottom edge a drag scrolls it.
+            const box = event.currentTarget.getBoundingClientRect();
+            const step = autoScrollStep(event.clientY - box.top, box.height);
+            if (step !== 0) event.currentTarget.scrollTop += step;
+            // Off the rows (between them, or in the pane's padding) nothing is marked.
+            if (!(event.target as HTMLElement).closest('[data-row-line], [data-drop-end]')) {
+              setDropTarget(null);
+              setDropAtEnd(false);
+            }
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setDropTarget(null);
+              setDropAtEnd(false);
+            }
+          }}
           {...(tree.length > 0 && !(isFiltering && filteredTree.length === 0)
             ? { role: 'tree', 'aria-label': 'Outline' }
             : {})}
@@ -782,6 +843,8 @@ export function OutlinePane({
                 editingId={editingId}
                 pendingId={pending?.id ?? null}
                 dropTarget={dropTarget}
+                draggingId={dragId}
+                density={density}
                 isCollapsed={isCollapsed}
                 isGenerating={isGenerating}
                 {...(isFiltering ? { highlightQuery: filterQuery.trim() } : {})}
@@ -790,6 +853,33 @@ export function OutlinePane({
               />
             ))
           )}
+          {dragId !== null && endPlacement ? (
+            // Below the last row: the dragged row goes last among the chapters.
+            <div
+              data-drop-end=""
+              className="relative h-10"
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setDropTarget(null);
+                setDropAtEnd(true);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (!isSamePlace(dragId, endPlacement, flat) && !refuseStructural())
+                  editor.place(dragId, endPlacement);
+                endDrag();
+              }}
+            >
+              {dropAtEnd ? (
+                <span
+                  aria-hidden="true"
+                  data-drop-line="end"
+                  className="pointer-events-none absolute top-0 right-1 left-4 h-0.5 rounded-full bg-primary"
+                />
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -824,6 +914,24 @@ export function OutlinePane({
               </ToolbarIcon>
             ) : null}
           </span>
+        ) : null}
+        {flat.length > 0 ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Dense rows"
+                aria-pressed={density === 'dense'}
+                className={density === 'dense' ? 'bg-accent text-accent-foreground' : undefined}
+                onClick={toggleOutlineDensity}
+              >
+                <Rows4 className="size-3" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Dense rows</TooltipContent>
+          </Tooltip>
         ) : null}
       </PaneStatusBar>
 

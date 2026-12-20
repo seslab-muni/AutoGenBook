@@ -9,6 +9,7 @@ import {
   budgetMismatch,
   pagesTotal,
   placeholderNode,
+  isSamePlace,
   planDrop,
   planIndent,
   planNewSibling,
@@ -81,6 +82,18 @@ describe('outline command planning', () => {
     expect(planDrop('c', 'b1', 'inside', FLAT, 3)).toEqual({ parentId: 'b1', orderIndex: 0 });
     expect(planDrop('a', 'a1', 'inside', FLAT, 3)).toBeNull();
     expect(planDrop('a', 'b1', 'inside', FLAT, 3)).toBeNull(); // A's subtree would reach level 4
+    // Just below an open section: its first sub-section.
+    expect(planDrop('c', 'a', 'first', FLAT, 3)).toEqual({ parentId: 'a', orderIndex: 0 });
+  });
+
+  it("knows a drop on the dragged row's own place (nothing to send)", () => {
+    // 'a' is the first chapter: before itself, or after nothing, is where it is.
+    expect(isSamePlace('a', { parentId: null, orderIndex: 0 }, FLAT)).toBe(true);
+    expect(isSamePlace('a', { parentId: null, orderIndex: 1 }, FLAT)).toBe(false);
+    // Last place in its own parent, said as "inside the parent": the same place.
+    const last = FLAT.filter((item) => item.parentId === null).length;
+    expect(isSamePlace('c', { parentId: null, orderIndex: last }, FLAT)).toBe(true);
+    expect(isSamePlace('c', { parentId: 'a', orderIndex: 0 }, FLAT)).toBe(false);
   });
 
   it('applies moves, inserts and removals with contiguous sibling order', () => {
