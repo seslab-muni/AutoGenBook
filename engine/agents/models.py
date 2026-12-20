@@ -19,6 +19,8 @@ _SEVERITY_ALIASES = {
 
 # Severities a revision must act on.
 SERIOUS = frozenset({"major", "critical"})
+# Issue types about evidence: a major one still open after a revision gets another round.
+GROUNDING_TYPES = frozenset({"grounding", "citation"})
 
 
 def normalize_severity(value: Any) -> str:
@@ -169,6 +171,14 @@ class SectionReview(BaseModel):
     @property
     def needs_revision(self) -> bool:
         return (not self.ok_to_keep) or any(i.severity in SERIOUS for i in self.issues)
+
+    @property
+    def must_fix(self) -> bool:
+        """An open issue that earns a second revision round by default: a
+        critical one, or a major grounding or citation issue (issue #249)."""
+        return any(
+            i.severity == "critical" or (i.severity == "major" and i.type.strip().lower() in GROUNDING_TYPES) for i in self.issues
+        )
 
     def for_reviser(self) -> dict[str, Any]:
         """The review as the reviser prompt shows it: offsets are meaningless

@@ -79,7 +79,8 @@ def test_golden_reviewer_issues_resolve_at_least_90_percent_with_the_expected_sp
                 assert noise not in issue["quote"]  # rewritten to the text's own spelling
             if issue["type"] == "coverage":
                 variants.add(responders.stable_int("quote-variant", key) % 4)
-    assert (total, anchored) == (20, 19)  # a verified re-review drops the fixed issues (#249)
+    # A verified re-review drops the fixed issues and keeps the open ones (#249).
+    assert (total, anchored) == (23, 22)
     assert orphans == [("3-2-1.json", "redundancy")]
     assert anchored / total >= 0.9
     assert variants == {0, 1, 2, 3}  # exact, whitespace, curly-quote and ellipsis variants all resolved
@@ -96,13 +97,21 @@ def test_quote_less_issues_stay_unanchored_and_foreign_offsets_are_dropped(tmp_p
         ]
         return out
 
+    def verification(call):  # keeps the issues open as they were (no new quote)
+        out = responders.respond(call)
+        out["checks"] = [{**check, "fixed": False, "quote": "", "note": ""} for check in out["checks"]]
+        return out
+
     work = make_work_dir(tmp_path)
-    run = api_run(work, FakeLLM(overrides={"SectionReview": review}), outline="generate")
+    run = api_run(work, FakeLLM(overrides={"SectionReview": review, "SectionVerification": verification}), outline="generate")
     assert run.exit_code == 0, run.text
+    checked = 0
     for path in _review_files(run):
         for issue in json.loads(path.read_text(encoding="utf-8"))["issues"]:
             if "quote" in issue:
+                checked += 1
                 assert issue["start"] is None and issue["end"] is None
+    assert checked
 
 
 def test_draft_review_offsets_are_not_stale_after_revision(tmp_path: Path) -> None:

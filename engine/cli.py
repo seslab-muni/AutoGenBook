@@ -86,6 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="let the writer use sub-headings inside section bodies (default off: the outline is the only "
                         "structure; headings an author typed are always kept; env AUTOGENBOOK_BODY_HEADINGS)")
     p.add_argument("--no-polish", action="store_true", help="skip the LLM copy-edit pass (env AUTOGENBOOK_POLISH=0)")
+    p.add_argument("--extended-reviews", action="store_true", default=False,
+                   help="a second revision round whenever a major issue is still open after the first (default: only for a "
+                        "critical issue or a major grounding/citation issue; env AUTOGENBOOK_EXTENDED_REVIEWS)")
     p.add_argument("--language", default=None, help="output language code (default: detected from the spec)")
     # Paper.
     p.add_argument("--paper-input", default="paper_input.txt")

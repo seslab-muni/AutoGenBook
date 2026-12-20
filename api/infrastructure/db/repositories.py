@@ -33,6 +33,7 @@ _ALL_MUTABLE_FIELDS = (
     "last_run_id",
     "language",
     "citation_style",
+    "extended_reviews",
 )
 
 
@@ -66,6 +67,7 @@ def _to_domain(record: ProjectRecord, owner_name: str | None = None) -> Project:
         outline_version=record.outline_version or 0,
         language=record.language,
         citation_style=record.citation_style,
+        extended_reviews=record.extended_reviews,
     )
 
 
@@ -177,6 +179,7 @@ class SqlAlchemyProjectRepository:
             last_run_id=project.last_run_id,
             language=project.language,
             citation_style=project.citation_style,
+            extended_reviews=project.extended_reviews,
             created_at=project.created_at,
             updated_at=project.updated_at,
         )

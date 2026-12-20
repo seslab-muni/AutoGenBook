@@ -1093,10 +1093,7 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookStructure */
@@ -2021,6 +2018,11 @@ export interface components {
             language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
             /** Citationstyle */
             citationStyle?: string | null;
+            /**
+             * Extendedreviews
+             * @default false
+             */
+            extendedReviews?: boolean;
             /** Sources */
             sources?: components["schemas"]["Source"][];
             /** Lastrunid */
@@ -2100,6 +2102,11 @@ export interface components {
             llmModel?: string | null;
             /** Citationstyle */
             citationStyle?: string | null;
+            /**
+             * Extendedreviews
+             * @default false
+             */
+            extendedReviews?: boolean;
             /** Sources */
             sources?: components["schemas"]["SourceCreate"][] | null;
             /** Outline */
@@ -2174,6 +2181,8 @@ export interface components {
             language?: ("cs" | "sk" | "en" | "de" | "pl" | "fr" | "es" | "it" | "pt" | "nl" | "hu" | "uk") | null;
             /** Citationstyle */
             citationStyle?: string | null;
+            /** Extendedreviews */
+            extendedReviews?: boolean | null;
         };
         /**
          * ProofreadStarted
@@ -2526,6 +2535,11 @@ export interface components {
             llmModel: string;
             /** Citationstyle */
             citationStyle?: string | null;
+            /**
+             * Extendedreviews
+             * @default false
+             */
+            extendedReviews?: boolean;
         };
         /** RunStarted */
         RunStarted: {

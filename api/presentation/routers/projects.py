@@ -68,6 +68,7 @@ async def _to_schema(
         llm_model=project.llm_model,
         language=project.language,  # type: ignore[arg-type]
         citation_style=project.citation_style,
+        extended_reviews=project.extended_reviews,
         sources=[source_to_schema(source, file) for source, file in rows],
         last_run_id=project.last_run_id,
         created_at=project.created_at,

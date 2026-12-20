@@ -1,7 +1,19 @@
 {
- "issues": [],
- "ok_to_keep": true,
+ "issues": [
+  {
+   "description": "Section 2-1-2 should give one more example.",
+   "end": 90,
+   "quote": "Fake generated content for Topic 2.1, part 2 (2-1-2), part 1: accessible this reasoning it",
+   "replace_from": "",
+   "replace_to": "",
+   "required_fix": "Add a concrete example. (Still open after the revision: The example is still missing.)",
+   "severity": "major",
+   "start": 0,
+   "type": "coverage"
+  }
+ ],
+ "ok_to_keep": false,
  "retrieval_queries": [],
- "revision_rounds": 2,
+ "revision_rounds": 1,
  "suggested_edits": []
 }

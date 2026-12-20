@@ -632,6 +632,7 @@ const projectHandlers = [
       outputFormat: body.outputFormat ?? row.outputFormat,
       maxOutlineLevels: body.maxOutlineLevels ?? row.maxOutlineLevels,
       llmModel: body.llmModel ?? row.llmModel,
+      extendedReviews: body.extendedReviews ?? row.extendedReviews ?? false,
       updatedAt: db.now(),
     });
     return HttpResponse.json(db.getProject(projectId));

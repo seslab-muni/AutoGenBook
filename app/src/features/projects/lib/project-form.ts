@@ -22,6 +22,8 @@ export interface ProjectFormValues {
   llmModel: string;
   /** Null only on a project from before issue #185 (the engine then detects the language). */
   language: LanguageCode | null;
+  /** Issue #249: a second revision round for every major issue still open after the first. */
+  extendedReviews: boolean;
 }
 
 export function projectToFormValues(project: Project): ProjectFormValues {
@@ -39,6 +41,7 @@ export function projectToFormValues(project: Project): ProjectFormValues {
     doConsiderPreviousSections: project.doConsiderPreviousSections,
     llmModel: project.llmModel,
     language: project.language ?? null,
+    extendedReviews: project.extendedReviews ?? false,
   };
 }
 
@@ -74,6 +77,7 @@ function sharedFields(values: ProjectFormValues) {
     // Omitted (not sent as `""`) when blank — the server rejects a blank `llmModel`.
     ...(values.llmModel.trim() ? { llmModel: values.llmModel.trim() } : {}),
     ...(values.language ? { language: values.language } : {}),
+    extendedReviews: values.extendedReviews,
   };
 }
 

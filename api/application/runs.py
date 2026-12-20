@@ -276,6 +276,7 @@ class RunService:
             fail_fast_schema=fail_fast_schema,
             llm_model=resolved_llm_model,
             citation_style=project.citation_style,
+            extended_reviews=project.extended_reviews,
         )
 
         run_id = uuid.uuid4()
@@ -674,6 +675,7 @@ class RunService:
             # forward onto this new run's own persisted options.
             llm_model=base_run.options.llm_model or project.llm_model,
             citation_style=project.citation_style,
+            extended_reviews=project.extended_reviews,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -743,6 +745,7 @@ class RunService:
             prompt_modifier=None,
             llm_model=base_run.options.llm_model or fallback_llm_model,
             citation_style=project.citation_style if project is not None else base_run.options.citation_style,
+            extended_reviews=project.extended_reviews if project is not None else base_run.options.extended_reviews,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -839,6 +842,7 @@ class RunService:
             prompt_modifier=None,
             llm_model=run.options.llm_model or project.llm_model,
             citation_style=project.citation_style,
+            extended_reviews=project.extended_reviews,
         )
         new_run = Run(
             id=uuid.uuid4(),

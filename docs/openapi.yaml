@@ -2695,7 +2695,6 @@ components:
       properties:
         file:
           type: string
-          format: binary
           contentMediaType: application/octet-stream
           title: File
       type: object
@@ -4598,6 +4597,10 @@ components:
           - type: string
           - type: 'null'
           title: Citationstyle
+        extendedReviews:
+          type: boolean
+          title: Extendedreviews
+          default: false
         sources:
           items:
             $ref: '#/components/schemas/Source'
@@ -4751,6 +4754,10 @@ components:
           - type: string
           - type: 'null'
           title: Citationstyle
+        extendedReviews:
+          type: boolean
+          title: Extendedreviews
+          default: false
         sources:
           anyOf:
           - items:
@@ -4940,6 +4947,11 @@ components:
           - type: string
           - type: 'null'
           title: Citationstyle
+        extendedReviews:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Extendedreviews
       additionalProperties: false
       type: object
       title: ProjectUpdate
@@ -5494,6 +5506,10 @@ components:
           - type: string
           - type: 'null'
           title: Citationstyle
+        extendedReviews:
+          type: boolean
+          title: Extendedreviews
+          default: false
       type: object
       required:
       - outline

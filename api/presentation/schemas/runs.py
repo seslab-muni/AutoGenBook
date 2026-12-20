@@ -93,6 +93,8 @@ class RunOptionsOut(BaseSchema):
     # Issue #176: the CSL style the run renders citations in; null = the
     # engine's default for the book's language.
     citation_style: str | None = None
+    # Issue #249: the project's "Extended reviews" at run creation.
+    extended_reviews: bool = False
 
 
 class Run(BaseSchema):

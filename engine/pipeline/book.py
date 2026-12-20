@@ -1356,6 +1356,8 @@ class BookRun:
         review = SectionReview.model_validate(text.review)
         self.versions.drop_rounds(key, after=text.rounds)
         while review.needs_revision and text.rounds < MAX_REVISION_ROUNDS:
+            if text.rounds and not (self.cfg.extended_reviews or review.must_fix):
+                break  # default loop: another round only for what must not stay (issue #249)
             text.rounds += 1
             if review.retrieval_queries:
                 extra = await self._retrieve(key, review.retrieval_queries[:3])

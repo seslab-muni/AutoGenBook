@@ -16,6 +16,14 @@ Playwright e2e/a11y suite).
 | `/p/$projectId` | `routes/p.$projectId.index.tsx` | The studio: outline pane (left), editor pane (center), the margin workspace (right: comments, review issues and the copilot's suggestions). Dialogs for sources, export, settings, and starting a run are mounted here, each gated by `useUiStore`'s `activeModal`. |
 | `/p/$projectId/runs/$runId` | `routes/p.$projectId.runs.$runId.tsx` → `features/runs` | Run detail: live status, event log, artifacts, cost summary. Header actions include Cancel (while active), Regenerate again (for a `regenerate_section` run), and Resume (issue #124 — only when `run.retryable`; the only place this action appears). |
 
+**Project settings: Extended reviews (issue #249).** The header's Settings action opens
+`features/projects/components/project-settings-dialog.tsx` (the project's metadata and generation
+bounds). Its one switch, "Extended reviews" (`project.extendedReviews`), has an info icon whose
+tooltip says what it does and what it costs (`EXTENDED_REVIEWS_HINT` in `lib/labels.ts`): on, a
+section gets a second revision round whenever a major issue is still open after the first; off (the
+default), only a critical issue or a major grounding/citation issue earns one. Runs queued after
+the change use it.
+
 **Sources dialog and bibliographic records (issue #175).** The header's Sources
 action opens `features/sources/components/sources-dialog.tsx`: a rail (upload,
 then Type / Status / Record filters with counts) and a table of the project's
