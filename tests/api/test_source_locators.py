@@ -62,7 +62,7 @@ async def _attach(client: AsyncClient, project_id: str, filename: str, content: 
 async def _queue_and_run(client: AsyncClient, session_factory, storage, registry, project_id: str, source_id: str) -> SourceJobRecord:
     async with session_factory() as session:  # as the migration queues it: no endpoint re-queues this kind
         await SqlAlchemySourceJobQueue(session).enqueue(
-            project_id=uuid.UUID(project_id), source_id=uuid.UUID(source_id), kind=KIND, max_attempts=1, commit=True
+            project_id=uuid.UUID(project_id), source_id=uuid.UUID(source_id), kind=KIND, max_attempts=3, commit=True
         )
     runner = SourceJobRunner(
         session_factory, storage, get_settings().model_copy(update={"source_job_backoff_base_s": 0}), registry, "worker-1"
@@ -93,6 +93,33 @@ async def test_the_job_counts_pages_and_leaves_the_record_alone(
     after = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()
     assert after["locatorCount"] == 3
     assert (after["bibStatus"], after["bibRecord"], after["bibSource"]) == ("suggested", record, "llm")
+
+
+async def test_the_job_counts_the_slides_of_a_pptx(
+    authed_client: AsyncClient, session_factory, file_storage, registry
+) -> None:
+    from pptx import Presentation
+
+    deck = Presentation()
+    for _ in range(4):
+        deck.slides.add_slide(deck.slide_layouts[6])
+    buffer = io.BytesIO()
+    deck.save(buffer)
+    project_id = (await authed_client.post("/api/v1/projects", json=PROJECT)).json()["id"]
+    source = await _attach(authed_client, project_id, "deck.pptx", buffer.getvalue())
+    job = await _queue_and_run(authed_client, session_factory, file_storage, registry, project_id, source["id"])
+    assert (job.status, job.result) == ("succeeded", {"unit": "slide", "count": 4})
+    assert (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()["locatorCount"] == 4
+
+
+async def test_a_file_missing_from_storage_fails_the_job_at_once(
+    authed_client: AsyncClient, session_factory, file_storage, registry
+) -> None:
+    project_id = (await authed_client.post("/api/v1/projects", json=PROJECT)).json()["id"]
+    source = await _attach(authed_client, project_id, "lost.pdf", _pdf(2))
+    file_storage._objects.clear()
+    job = await _queue_and_run(authed_client, session_factory, file_storage, registry, project_id, source["id"])
+    assert (job.status, job.attempts, job.error) == ("failed", 1, "the file is missing from storage")
 
 
 async def test_a_counted_source_is_not_read_again(

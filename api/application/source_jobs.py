@@ -12,8 +12,9 @@ Write a class satisfying `SourceJobHandler` (put the reusable logic in the
 engine, keep the handler a thin adapter) and add an instance to
 `SOURCE_JOB_HANDLERS` in `api/application/source_job_kinds.py` (a module of
 its own because handlers import this one). That tuple is the only place kinds
-are registered: the API enqueues and accepts re-enqueue requests for exactly these
-kinds, and a worker claims only the kinds it has handlers for (so during a
+are registered: the API queues on upload, and accepts re-enqueue requests for, the kinds
+whose `applies_to` is true for the file (a kind that never applies is queued only
+by a migration), and a worker claims only the kinds it has handlers for (so during a
 rolling deploy an older worker never claims a kind it cannot run).
 
 Handler contract

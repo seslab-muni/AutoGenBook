@@ -14,6 +14,7 @@ from typing import Any
 
 from engine.retrieval.extract import locator_extent
 
+from api.core.errors import NotFound
 from api.application.source_jobs import PermanentSourceJobError, SourceJobContext
 from api.domain.models import File, Source
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
@@ -30,8 +31,11 @@ class LocatorsJob:
     async def run(self, ctx: SourceJobContext) -> Mapping[str, Any]:
         if ctx.source.locator_count is not None:
             return {"skipped": "counted"}
-        async with ctx.download() as path:
-            extent = await ctx.run_sync(locator_extent, path)
+        try:
+            async with ctx.download() as path:
+                extent = await ctx.run_sync(locator_extent, path)
+        except NotFound as exc:  # a storage outage is a StorageError and stays retryable
+            raise PermanentSourceJobError("the file is missing from storage") from exc
         if extent is None:
             raise PermanentSourceJobError("the file could not be read")
         async with ctx.session() as session:

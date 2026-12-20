@@ -1,5 +1,6 @@
-"""Every upload-time source-job kind (`api.application.source_jobs`), in
-enqueue order: the only place kinds are registered."""
+"""Every source-job kind (`api.application.source_jobs`): the only place kinds
+are registered. A handler whose `applies_to` is true is queued on upload, in
+this order; the others are queued by other means (a migration)."""
 
 from __future__ import annotations
 
