@@ -8,7 +8,7 @@ from pathlib import Path
 
 from engine.agents.models import IssueCheck, ReviewIssue, SectionReview, SectionVerification
 from fake_llm import FakeLLM
-from helpers import api_run, make_work_dir
+from helpers import api_argv, api_run, engine_env, make_work_dir, run_cli
 import responders
 from responders import node_key_of
 
@@ -191,3 +191,28 @@ def test_a_serious_problem_the_revision_introduced_earns_another_round(tmp_path:
     assert run.exit_code == 0, run.text
     rounds = _rounds(run)
     assert rounds and set(rounds.values()) == {2}
+
+
+def test_the_reviewer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
+    fake = FakeLLM()
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate", extra=["--extended-reviews"])
+    assert run.exit_code == 0, run.text
+    assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionReview")} == {None}
+
+    work = make_work_dir(tmp_path, name="effort")
+    argv, env = api_argv(work, outline="generate")
+    env = {**env, **engine_env(tmp_path), "AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_REVIEWER_REASONING_EFFORT": "medium"}
+    fake = FakeLLM()
+    run = run_cli(argv[2:] + ["--extended-reviews"], fake=fake, env=env)
+    assert run.exit_code == 0, run.text
+    efforts = {name: {c.body.get("reasoning_effort") for c in fake.chat_calls(name)} for name in
+               ("SectionReview", "SectionVerification", "SectionDraft", "SectionRevision")}
+    assert efforts == {"SectionReview": {"medium"}, "SectionVerification": {"medium"}, "SectionDraft": {"none"}, "SectionRevision": {"none"}}
+    assert run.run_meta()["config"]["reviewer_reasoning_effort"] == "medium"
+    # `none` for the reviewer overrides a global effort, like any other value.
+    fake = FakeLLM()
+    env = {**env, "AUTOGENBOOK_LLM_REASONING_EFFORT": "low", "AUTOGENBOOK_REVIEWER_REASONING_EFFORT": "none"}
+    run = run_cli(argv[2:], fake=fake, env=env)
+    assert run.exit_code == 0, run.text
+    assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionReview")} == {"none"}
+    assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionDraft")} == {"low"}

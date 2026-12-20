@@ -1256,7 +1256,9 @@ class BookRun:
         return result.body
 
     async def _review_body(self, key: str, body: str, context: str) -> SectionReview:
-        return await self.agents["reviewer"].run(self.ctx.llm, self.reviewer_values(key, body, context), node_key=key)
+        return await self.agents["reviewer"].run(
+            self.ctx.llm, self.reviewer_values(key, body, context), node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
+        )
 
     async def _verify_body(self, key: str, body: str, before: str, context: str, previous: SectionReview) -> SectionReview:
         """The re-review after a revision of `before` into `body`: the previous
@@ -1272,7 +1274,9 @@ class BookRun:
             "citation_check": self._citation_check(body), "figures": self._placed_figures(body),
             "previous_issues": dumps(issues), "removed": removed_sentences(before, body), "section_body": body,
         }
-        verification = await self.agents["verifier"].run(self.ctx.llm, values, node_key=key)
+        verification = await self.agents["verifier"].run(
+            self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
+        )
         unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
         if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
             self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)

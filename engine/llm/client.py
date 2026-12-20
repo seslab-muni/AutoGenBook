@@ -123,7 +123,9 @@ class LLMClient:
         self._probe_failures: dict[str, tuple[float, BaseException]] = {}
         self._no_temperature: set[str] = set()
         self._no_stream_options: set[str] = set()
-        self._no_reasoning_effort: set[str] = set()
+        # (model, effort) pairs the endpoint rejected: roles send different efforts to one model
+        # (the reviewer's own, issue #249), and one rejected value must not drop the others.
+        self._no_reasoning_effort: set[tuple[str, str]] = set()
         # Language guard outcomes (engine/agents/base.py), reported in run_meta.json `stats.language`.
         self.language_stats: dict[str, int] = dict(LANGUAGE_STATS)
 
@@ -310,7 +312,7 @@ class LLMClient:
             if self.settings.is_openrouter:
                 extra_body["usage"] = {"include": True}
             effort = reasoning_effort or self.settings.reasoning_effort
-            if effort and model not in self._no_reasoning_effort:
+            if effort and (model, effort) not in self._no_reasoning_effort:
                 extra_body["reasoning_effort"] = effort
             if extra_body:
                 kwargs["extra_body"] = extra_body
@@ -352,8 +354,8 @@ class LLMClient:
                     ("reasoning_effort" in message or "reasoning effort" in message)
                     and "reasoning_effort" in (kwargs.get("extra_body") or {})
                 ):
-                    # The model does not take it (e.g. a non-reasoning mini model): drop it for this model.
-                    self._no_reasoning_effort.add(model)
+                    # The model does not take it (e.g. a non-reasoning mini model): drop this value for this model.
+                    self._no_reasoning_effort.add((model, kwargs["extra_body"]["reasoning_effort"]))
                     continue
                 if stream and "stream_options" in message and model not in self._no_stream_options:
                     self._no_stream_options.add(model)

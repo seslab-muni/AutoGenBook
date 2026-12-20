@@ -306,6 +306,19 @@ async def test_reasoning_effort_rejection_is_remembered_per_model(tmp_path: Path
     await client.aclose()
 
 
+async def test_a_rejected_effort_value_leaves_the_other_values_of_the_model(tmp_path: Path) -> None:
+    """The writer sends `none` and the reviewer `low` to the same model (issue #249): an endpoint
+    rejecting `low` must not stop the writer's `none`, which keeps a thinking model from reasoning."""
+    fake = FakeLLM(faults=[Fault(status=400, match=lambda c: c.body.get("reasoning_effort") == "low", times=None,
+                                 message="reasoning_effort must be one of none, high")])
+    client = _client(fake, tmp_path, reasoning_effort="none")
+    await client.complete_text(MESSAGES, label="review", reasoning_effort="low")
+    await client.complete_text(MESSAGES, label="write")
+    await client.complete_text(MESSAGES, label="review again", reasoning_effort="low")
+    assert [c.body.get("reasoning_effort") for c in fake.calls] == ["low", None, "none", None]
+    await client.aclose()
+
+
 class _SpyLimiter:
     def __init__(self) -> None:
         self.slots = 0
