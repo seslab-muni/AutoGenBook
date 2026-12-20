@@ -41,6 +41,7 @@ describe('ProjectSettingsDialog', () => {
     await user.click(screen.getByRole('button', { name: /settings/i }));
     const toggle = await screen.findByRole('switch', { name: /^extended reviews$/i });
     expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(EXTENDED_REVIEWS_HINT);
 
     await user.hover(screen.getByRole('button', { name: /about extended reviews/i }));
     expect(await screen.findByRole('tooltip')).toHaveTextContent(EXTENDED_REVIEWS_HINT);

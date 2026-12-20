@@ -57,3 +57,18 @@ def test_the_cli_command_forwards_it(tmp_path: Path) -> None:
     assert "--extended-reviews" in argv
     argv, _env, _cwd = build_command(tmp_path, RunOptions(outline="project"), settings)
     assert "--extended-reviews" not in argv
+
+
+def test_every_cli_the_api_can_run_accepts_the_flag(tmp_path: Path) -> None:
+    """The engine, the legacy CLI (`main.py`) and the e2e stack's fake CLI all parse the
+    argv `build_command` makes with the setting on (a flag one of them rejects fails every run)."""
+    import main as legacy_cli
+    from engine.cli import build_parser
+    from tests.api import fake_cli
+
+    settings = Settings(cli_python="python3", cli_entrypoint="run_engine.py", repo_root="/repo")
+    argv, _env, _cwd = build_command(tmp_path, RunOptions(outline="project", extended_reviews=True), settings)
+    args = argv[2:]
+    assert fake_cli.parse_args(args).extended_reviews is True
+    assert legacy_cli.parse_args(args).extended_reviews is True
+    assert build_parser().parse_args(args).extended_reviews is True

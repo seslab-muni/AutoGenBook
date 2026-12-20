@@ -335,6 +335,7 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     maxOutlineLevels: body.maxOutlineLevels ?? 3,
     additionalRequirements: body.additionalRequirements ?? null,
     llmModel: body.llmModel ?? DEFAULT_MOCK_LLM_MODEL,
+    extendedReviews: body.extendedReviews ?? false,
     lastRunId: null,
     createdAt: now,
     updatedAt: now,
@@ -666,6 +667,7 @@ const projectHandlers = [
       outputFormat: source.outputFormat,
       maxOutlineLevels: source.maxOutlineLevels,
       llmModel: source.llmModel,
+      extendedReviews: source.extendedReviews ?? false,
       ...(source.additionalRequirements
         ? { additionalRequirements: source.additionalRequirements }
         : {}),

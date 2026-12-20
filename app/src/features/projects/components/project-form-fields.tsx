@@ -267,7 +267,11 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
           id={`${idPrefix}-extended-reviews`}
           checked={values.extendedReviews}
           onCheckedChange={(checked) => onChange({ extendedReviews: checked })}
+          aria-describedby={`${idPrefix}-extended-reviews-hint`}
         />
+        <span id={`${idPrefix}-extended-reviews-hint`} className="sr-only">
+          {EXTENDED_REVIEWS_HINT}
+        </span>
         <label
           htmlFor={`${idPrefix}-extended-reviews`}
           className="text-xs font-semibold text-foreground"
