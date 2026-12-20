@@ -128,3 +128,65 @@ def test_model_sweep_helpers(tmp_path) -> None:
     failed = bench.RunRecord("new", "m@low", str(tmp_path), 1, 3.0, model="m")
     (tmp_path / bench.RUN_RECORD).write_text(json.dumps(failed.__dict__), encoding="utf-8")
     assert bench.reuse_run(tmp_path) is None  # a failed run is run again
+
+
+def test_bench_review_replay_judge_and_cost(tmp_path) -> None:
+    """The review-loop harness on fake runs: the version log a run keeps, a
+    replay from its drafts (no draft is written again), pairwise judgements
+    with win/tie counts, and the cost table."""
+    sys.path.insert(0, str(REPO_ROOT / "tests" / "engine"))
+    from fake_llm import FakeLLM
+    from helpers import api_run, make_work_dir
+
+    bench = _load("bench_review")
+    base = make_work_dir(tmp_path, name="base")
+    assert api_run(base, FakeLLM(), outline="generate").exit_code == 0
+    replay = make_work_dir(tmp_path, name="replay", with_kb=True)
+    assert bench.main(["replay", "--from", str(base / "out"), "--to", str(replay / "out"), "--input", str(replay / "book_input.txt")]) == 0
+    fake = FakeLLM()
+    run = api_run(replay, fake, outline="generate", resume=True)
+    assert run.exit_code == 0, run.text
+    assert not fake.chat_calls("SectionDraft") and fake.chat_calls("SectionReview")
+
+    out = tmp_path / "report"
+    pairs = [f"round1=base:draft,base:round1".replace("base", str(base / "out")),
+             f"replay=a:last,b:last".replace("a:", f"{base / 'out'}:").replace("b:", f"{replay / 'out'}:")]
+    assert bench.main(["judge", "--fake-llm", "--out", str(out), "--pair", *pairs]) == 0
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    first, second = report["pairs"]
+    assert 0 < first["n"] < 12 and first["judge_calls"] == first["n"]  # only revised leaves have a round 1
+    assert second["n"] == second["same_draft"] == 12  # the replay started from the base run's drafts
+    for pair in report["pairs"]:
+        for c in pair["criteria"].values():
+            assert c["a_wins"] + c["b_wins"] + c["ties"] == pair["n"]
+    assert (out / "report.md").read_text(encoding="utf-8").startswith("# Review-loop benchmark")
+
+    assert bench.main(["cost", str(base / "out")]) == 0
+    cost = bench.run_cost(base / "out")
+    assert cost["roles"]["book.reviewer"]["requests"] >= 12 and sum(cost["revision_rounds"].values()) == 12
+    assert bench.sign_test(8, 2) == pytest.approx(0.109375) and bench.sign_test(0, 0) == 1.0
+
+
+def test_bench_review_maps_the_blind_order_back_to_a_and_b() -> None:
+    """The judge always prefers "Text 1" and finds 3 unsupported claims in it:
+    unflipped that is A, flipped (B shown first) it is B."""
+    import asyncio
+
+    bench = _load("bench_review")
+
+    class Judge:
+        async def structured(self, messages, output, **_kw):
+            assert "Text 1:" in messages[1]["content"]
+            return output(unsupported_1=3, unsupported_2=0, grounding="Text 1", coverage="1", structure="tie",
+                          redundancy="2", language=" TIE ", overall="1", reason="r")
+
+    leaf = bench.Leaf("1", "T", "S", 100, "en", {"draft": "old text", "round1": "new text"}, {}, {"draft": "[a] x", "round1": "[b] y"})
+    plain = asyncio.run(bench.judge_leaf(Judge(), "m", None, leaf, leaf, "draft", "round1", False))
+    flipped = asyncio.run(bench.judge_leaf(Judge(), "m", None, leaf, leaf, "draft", "round1", True))
+    assert plain.verdict == {"grounding": "A", "coverage": "A", "structure": "tie", "redundancy": "B", "language": "tie", "overall": "A"}
+    assert flipped.verdict == {"grounding": "B", "coverage": "B", "structure": "tie", "redundancy": "A", "language": "tie", "overall": "B"}
+    assert (plain.unsupported_a, plain.unsupported_b) == (3, 0) and (flipped.unsupported_a, flipped.unsupported_b) == (0, 3)
+    with pytest.raises(ValueError):  # an answer the judge did not mean is asked again, not counted as a tie
+        bench.PairVerdict(unsupported_1=0, unsupported_2=0, grounding="A", coverage="1", structure="1", redundancy="1", language="1", overall="1")
+    # Both texts' excerpts reach the judge, alternating, so a cut favours neither side.
+    assert bench._union_context("[a] x\n\n[c] z", "[b] y") == "[a] x\n\n[b] y\n\n[c] z"

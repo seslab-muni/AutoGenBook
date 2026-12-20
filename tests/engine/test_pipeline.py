@@ -192,3 +192,45 @@ def test_cancellation_persists_progress_and_exits_143(tmp_path: Path) -> None:
     meta = __import__("json").loads((work / "out" / "run_meta.json").read_text(encoding="utf-8"))
     assert meta["status"] == "cancelled" and "cancelled" in meta["error"]
     assert (work / "out" / "structure_graph.json").exists()
+
+
+def test_version_log_keeps_each_leafs_draft_and_revision_rounds(tmp_path: Path) -> None:
+    import json
+
+    work = make_work_dir(tmp_path)
+    run = api_run(work, FakeLLM(), outline="generate")
+    assert run.exit_code == 0, run.text
+    logs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")}
+    leaves = [p.stem for p in (run.out_dir / "sections").glob("*.md")]
+    assert sorted(logs) == sorted(leaves)
+    revised = {key: log for key, log in logs.items() if "round1" in log["texts"]}
+    assert revised and len(revised) < len(logs)  # the fake reviewer rejects about a third
+    for key, log in logs.items():
+        texts = log["texts"]
+        assert texts["draft"]["body"] == log["draft"]["body"] and texts["draft"]["review"]["issues"]
+        assert log["fingerprint"] and texts["draft"]["context"] == log["draft"]["context"]
+    for log in revised.values():
+        round1 = log["texts"]["round1"]
+        assert "(revised)" in round1["body"] and round1["body"] != log["texts"]["draft"]["body"] and round1["context"]
+        assert isinstance(round1["review"]["issues"], list)
+
+
+def test_version_log_forgets_rounds_a_resumed_revise_pass_does_not_reach(tmp_path: Path) -> None:
+    import json
+
+    from engine.pipeline.state import VersionLog
+
+    log = VersionLog(tmp_path)
+    log.start("1-1", "fp", {"body": "draft", "context": "[a] x"})
+    for label in ("round1", "round2"):
+        log.record("1-1", label, body=label, context="[b] y")
+    log.drop_rounds("1-1", after=0)  # the revise pass starts again from round 1
+    log.record("1-1", "round1", body="again")
+    data = json.loads(log.path("1-1").read_text(encoding="utf-8"))
+    assert sorted(data["texts"]) == ["draft", "round1"] and data["texts"]["round1"]["body"] == "again"
+    assert data["texts"]["draft"]["context"] == "[a] x"
+    # A log that cannot be written never fails the pass that writes it.
+    blocked = VersionLog(tmp_path / "file")
+    (tmp_path / "file").write_text("not a directory", encoding="utf-8")
+    blocked.start("1-1", "fp", {"body": "draft"})
+    blocked.record("1-1", "round1", body="x")

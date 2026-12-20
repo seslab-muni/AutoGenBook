@@ -861,6 +861,34 @@ pnpm e2e                                            # Playwright smoke + a11y ag
 
 To run the stack against a real endpoint instead, drop `docker-compose.engine-fake.yml` and set `AUTOGENBOOK_LLM_BASE_URL`, `AUTOGENBOOK_LLM_API_KEY` and `AUTOGENBOOK_LLM_MODEL` in `.env`. Rolling back means removing `docker-compose.engine.yml`, so the services run `main.py` again.
 
+### A.6 Review-loop benchmark: does the review/revise loop improve a section (issue #249)
+
+Every book run keeps each leaf's draft and the text after each revision round, with the review of each, in
+`out/.kb_cache/engine/versions/<key>.json` (`engine.pipeline.state.VersionLog`; the engine never reads it back and the
+API does not upload it). `scripts/bench_review.py` reads these logs:
+
+```bash
+B=output/bench/review   # anywhere
+# 1. A base run of a book (any CLI run; the env as in A.4, the judge in AUTOGENBOOK_JUDGE_MODEL or --judge).
+python -m engine --mode book -i input/bench/cs_book/book_input.txt -o $B/base --kb-dir input/bench/cs_book/kb --no-pdf --no-tex
+# 2. Is round 2 better than round 1, round 1 better than the draft? (blind, random order, seeded)
+python scripts/bench_review.py judge --judge kimi-k3.1-pro \
+  --pair "r1-vs-draft=$B/base:draft,$B/base:round1" "r2-vs-r1=$B/base:round1,$B/base:round2"
+# 3. A variant of the loop on exactly the same drafts: replay, then run the engine with --resume
+python scripts/bench_review.py replay --from $B/base --to $B/variant
+<variant env> python -m engine --mode book -i input/bench/cs_book/book_input.txt -o $B/variant --kb-dir input/bench/cs_book/kb --no-pdf --no-tex --resume
+python scripts/bench_review.py judge --pair "variant=$B/base:last,$B/variant:last"
+# 4. Tokens, wall time, revision rounds and review issue counts per run
+python scripts/bench_review.py cost $B/base $B/variant
+```
+
+The judge sees the section's brief, its excerpts and the two texts as "Text 1"/"Text 2" and answers per criterion
+(grounding, coverage, structure, redundancy, language, overall) which is better or a tie, and counts each text's claims
+the excerpts do not support. The report gives, per pair, how often B beat A, A beat B and ties over n sections, with a
+two-sided sign test over the decided ones. Labels: `draft`, `round1`, `round2`, `last` (the last revision round's text,
+the draft when a leaf was not revised) and `final` (the section file, after length and polish). Run one book or one
+judge batch at a time: the e-INFRA key allows about four parallel requests.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

@@ -68,7 +68,7 @@ from engine.pipeline.plan import (
 )
 from engine.pipeline.resume import decide_resume
 from engine.pipeline.scheduler import Scheduler, Task
-from engine.pipeline.state import SectionMeta, WorkStore, fingerprint
+from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -168,6 +168,7 @@ class BookRun:
         )
         self.work = WorkStore(self.paths.work)
         self.meta = SectionMeta(self.paths.work / "sections.json")
+        self.versions = VersionLog(self.paths.work)
         self.glossary: Glossary | None = None
         self.index = CitationIndex.from_kb_sources(read_json(self.paths.kb_sources))
         self.web_refs: dict[str, Reference] = {}
@@ -453,6 +454,7 @@ class BookRun:
         and review files are removed once the new leaves are known, in
         `_prepare_leaves`, so content-lock sources are kept.)"""
         _clear_dir(self.paths.work / "work")
+        _clear_dir(self.versions.root)
         self.meta.reset()
         for stale in self.full_run_artifacts():
             if stale.exists():
@@ -1272,6 +1274,7 @@ class BookRun:
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
         self.work.save(key, "draft", self._fp(key), text.to_work())
+        self.versions.start(key, self._fp(key), text.to_work())
         if self.selector is not None:
             # Later stages only keep what the draft placed: the rest is free for other sections now.
             self.selector.release(key, keep=set(placed_ids(body)))
@@ -1313,12 +1316,14 @@ class BookRun:
         review = await self._review_body(key, text.body, text.context)
         atomic_write_json(self.paths.review(key), review.model_dump())
         text.review = review.model_dump()
+        self.versions.record(key, "draft", review=text.review, context=text.context)
 
     async def _pass_revise(self, key: str, text: LeafText) -> None:
         assert self.graph is not None
         if text.review is None:  # the review pass failed: nothing to act on
             return
         review = SectionReview.model_validate(text.review)
+        self.versions.drop_rounds(key, after=text.rounds)
         while review.needs_revision and text.rounds < MAX_REVISION_ROUNDS:
             text.rounds += 1
             if review.retrieval_queries:
@@ -1343,8 +1348,11 @@ class BookRun:
                 ),
                 revision.summary,
             )
+            label = f"round{text.rounds}"
+            self.versions.record(key, label, body=text.body, context=text.context)
             review = await self._review_body(key, text.body, text.context)
             text.review = review.model_dump()
+            self.versions.record(key, label, review=text.review)
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})
 
     async def _pass_length(self, key: str, text: LeafText) -> None:

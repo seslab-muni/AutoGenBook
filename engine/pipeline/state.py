@@ -4,6 +4,8 @@
   (`<key>.<stage>.json`, tagged with a fingerprint of the node's brief), so an
   interrupted run resumes after the last finished stage. Cleared when the
   section file is written, so a later regenerate starts from scratch.
+- `VersionLog`: each leaf's draft and revision rounds, for evaluating the
+  review loop.
 - `SectionMeta`: per-leaf summary/key terms/citations for the consistency pass.
 """
 
@@ -57,6 +59,70 @@ class WorkStore:
                     path.unlink()
                 except OSError:
                     pass
+
+
+class VersionLog:
+    """Each leaf's texts as the review loop produced them, kept for evaluating
+    the loop (`scripts/bench_review.py`); the engine never reads them back.
+
+    `versions/<key>.json` holds `fingerprint` (the leaf's `WorkStore`
+    fingerprint), `draft` (the draft stage's work data, so a benchmark can
+    replay the loop from the same draft) and `texts`: label (`draft`,
+    `round1`, `round2`, ...) -> `{body, review, context}`: the review of that
+    text and the excerpts its author had. A full run starts the log afresh; a
+    leaf's draft resets its own, a (resumed) revise pass drops the rounds it
+    redoes. Writing is best-effort: a failed write never changes the run."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root / "versions"
+        self._lock = threading.Lock()
+
+    def path(self, key: str) -> Path:
+        return self.root / f"{key}.json"
+
+    def start(self, key: str, fp: str, draft: dict[str, Any]) -> None:
+        texts = {"draft": {"body": draft.get("body", ""), "context": draft.get("context", "")}}
+        self._write(key, {"fingerprint": fp, "draft": draft, "texts": texts})
+
+    def record(self, key: str, label: str, *, body: str | None = None, review: dict[str, Any] | None = None, context: str | None = None) -> None:
+        """Set `label`'s text, review and/or excerpts (a log without a draft -
+        e.g. a resume from a run that kept none - is not written)."""
+        with self._lock:
+            data = self._read(key)
+            if data is None:
+                return
+            entry = data["texts"].setdefault(label, {})
+            for name, value in (("body", body), ("review", review), ("context", context)):
+                if value is not None:
+                    entry[name] = value
+            self._write_locked(key, data)
+
+    def drop_rounds(self, key: str, *, after: int) -> None:
+        """Forget the revision rounds after `after`: a resumed revise pass
+        redoes them, and a round it does not reach must not stay logged."""
+        with self._lock:
+            data = self._read(key)
+            if data is None:
+                return
+            stale = [label for label in data["texts"] if label.startswith("round") and int(label[5:] or 0) > after]
+            if stale:
+                for label in stale:
+                    del data["texts"][label]
+                self._write_locked(key, data)
+
+    def _read(self, key: str) -> dict[str, Any] | None:
+        data = read_json(self.path(key))
+        return data if isinstance(data, dict) and isinstance(data.get("texts"), dict) else None
+
+    def _write(self, key: str, data: dict[str, Any]) -> None:
+        with self._lock:
+            self._write_locked(key, data)
+
+    def _write_locked(self, key: str, data: dict[str, Any]) -> None:
+        try:
+            atomic_write_json(self.path(key), data)
+        except OSError:
+            pass  # a benchmark aid: never a reason for a pass to fail
 
 
 class SectionMeta:
