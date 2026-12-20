@@ -1435,10 +1435,11 @@ class BookRun:
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})
 
     async def _revise_body(self, key: str, text: LeafText, review: SectionReview) -> tuple[str, str, dict[str, Any] | None]:
-        """One revision of `text` answering `review`: targeted paragraph
-        operations (`engine.pipeline.targeted`), or the whole text rewritten -
-        with AUTOGENBOOK_REVISION_MODE=full, for a section that cannot be masked, or
-        when the operations would restructure most of it. Returns the new
+        """One revision of `text` answering `review`: the whole text rewritten
+        (the default), or with AUTOGENBOOK_REVISION_MODE=targeted paragraph
+        operations (`engine.pipeline.targeted`) - rewritten whole after all for
+        a section that cannot be masked, or when the operations would
+        restructure most of it or none applies. Returns the new
         body, its summary and the operations report (None: a whole rewrite)."""
         assert self.graph is not None
         values = {

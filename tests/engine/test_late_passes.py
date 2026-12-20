@@ -36,7 +36,7 @@ def _is_patch(call) -> bool:  # noqa: ANN001 - FakeCall
 
 PASSES = {
     "review": lambda c: c.schema_name == "SectionReview",
-    "revise": lambda c: c.schema_name == "TargetedRevision",
+    "revise": lambda c: c.schema_name == "SectionRevision" and not _is_patch(c),
     "length": lambda c: c.schema_name == "LengthAdjustment",
     "consistency": lambda c: c.schema_name == "SectionRevision" and _is_patch(c),
 }
@@ -100,7 +100,7 @@ def test_a_throttled_revise_within_the_budget_still_revises(tmp_path: Path) -> N
     run = _run(tmp_path, fake, {"OPENROUTER_MAX_RETRIES": "0", "AUTOGENBOOK_LLM_RETRY_BUDGET_S": "60"})
     assert run.exit_code == 0, run.text
     assert run.run_meta()["stats"]["passes_skipped"] == {}
-    revised = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision") if c.status == 200}
+    revised = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if c.status == 200 and not _is_patch(c)}
     assert revised and all("(revised)" in read_section(run.out_dir / "sections" / f"{k}.md") for k in revised)
 
 
@@ -109,7 +109,7 @@ def test_random_late_pass_failures_never_empty_a_section(tmp_path: Path, seed: i
     """Property: whatever subset of late-pass requests fails, every section
     that had a draft ends with text, and the run succeeds."""
     rng = random.Random(seed)
-    late = ("SectionReview", "SectionVerification", "TargetedRevision", "SectionRevision", "LengthAdjustment", "ConsistencyReport")
+    late = ("SectionReview", "SectionVerification", "SectionRevision", "LengthAdjustment", "ConsistencyReport")
     flaky = Fault(status=rng.choice([429, 502, 503]), times=None,
                   match=lambda c: c.schema_name in late and rng.random() < 0.5)
     run = _run(tmp_path, FakeLLM(faults=[flaky]))

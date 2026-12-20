@@ -44,7 +44,7 @@ def test_revised_json_written_after_revision_and_consistency(tmp_path: Path) -> 
     """`_revised.json` after revision and with consistency findings merged in."""
     run, fake = _run(tmp_path)
     revised = {p.stem.removesuffix("_revised") for p in (run.out_dir / "section_reviews").glob("*_revised.json")}
-    rejected = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")} - {None}
+    rejected = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision")} - {None}
     assert rejected and rejected <= revised  # every revised section got its final review
     report = json.loads((run.out_dir / "consistency_report.json").read_text(encoding="utf-8"))
     assert report["findings"]

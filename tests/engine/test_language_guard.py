@@ -231,11 +231,7 @@ def test_a_late_pass_in_the_wrong_language_keeps_the_czech_text(tmp_path) -> Non
         return {"body_markdown": filler_paragraphs("an English revision", 300, cite=[], seed="rev", language="en"),
                 "summary": "", "changes_made": []}
 
-    def english_operations(call: Any) -> dict:
-        return {"operations": [{"op": "insert_after", "p": 0, "text": english_revision(call)["body_markdown"]}],
-                "summary": "", "changes_made": []}
-
-    work, _fake, run = _czech_run(tmp_path, {"SectionRevision": english_revision, "TargetedRevision": english_operations})
+    work, _fake, run = _czech_run(tmp_path, {"SectionRevision": english_revision})
     assert run.exit_code == 0, run.text
     meta = json.loads((work / "out" / "run_meta.json").read_text(encoding="utf-8"))
     sections = sorted((work / "out" / "sections").glob("*.md"))
