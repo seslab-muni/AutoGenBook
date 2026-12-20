@@ -84,23 +84,36 @@ class FigureSelector:
         texts = [self.run.figures[i].record.text for i in self._order]
         self.dense = DenseIndex(await embed_documents(backend, [texts], cache), backend)
 
-    async def plan(self, briefs: Mapping[str, str]) -> None:
+    async def plan(self, briefs: Mapping[str, tuple[str, Callable[[str], bool] | None]]) -> None:
         """Compare every figure with the briefs of the sections this run writes
-        (node key -> brief; one embedding request, once per run, shared by
-        concurrent callers), so each figure is offered where it fits best. A
-        failure leaves each section compared on its own."""
+        (node key -> (brief, source scope as in `offer`); one embedding request,
+        once per run, shared by concurrent callers), so each figure is offered
+        where it fits best among the sections allowed to place it. A failure
+        leaves each section compared on its own."""
         if self._planning is None:
             self._planning = asyncio.ensure_future(self._compare(dict(briefs)))
-        await asyncio.shield(self._planning)
+        try:
+            await asyncio.shield(self._planning)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise  # this section is being cancelled, not the plan
+            # The plan itself was cancelled: each section is compared on its own.
 
-    async def _compare(self, briefs: dict[str, str]) -> None:
+    async def _compare(self, briefs: dict[str, tuple[str, Callable[[str], bool] | None]]) -> None:
         if self.dense is None or not briefs:
             return
         keys = list(briefs)
         try:
-            scores = await self.dense.similarities([briefs[k] for k in keys])
+            scores = await self.dense.similarities([briefs[k][0] for k in keys])
         except Exception:  # noqa: BLE001 - a refinement: each offer then compares its own section
             return
+        for row, key in enumerate(keys):
+            accept = briefs[key][1]
+            if accept is not None:
+                # A section that may not place a figure (its source scope) does not compete for it.
+                outside = np.array([not accept(self.run.figures[i].record.rel_path) for i in self._order], dtype=bool)
+                scores[row, outside] = -np.inf
         self._similarity = dict(zip(keys, scores))
         self._best = scores.max(axis=0)
 
@@ -173,7 +186,7 @@ class FigureSelector:
         colocation = self._colocation(items)
         similarity = await self._similarity_to(node_key, queries)
         if similarity is None:  # no dense index: co-location alone
-            scores = {i: s for i, s in colocation.items() if s >= MIN_SCORE}
+            scores = {i: min(1.0, s) for i, s in colocation.items() if s >= MIN_SCORE}  # on the similarity scale
         else:
             top = similarity if self._best is None else np.maximum(self._best, similarity)
             scores = {

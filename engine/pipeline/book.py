@@ -1201,15 +1201,20 @@ class BookRun:
         """Reserve figures for `key` and fill its prompt block; the ids offered."""
         if self.selector is None or self.graph is None:
             return []
-        scope = resolve_kb_sources(self.graph, key)
-        accept = make_source_filter(self.cfg.kb_dir, scope) if (scope is not None and self.cfg.kb_dir is not None) else None
         limit = figures_for_pages(float(self.graph.nodes[key].get("n_pages", 1.0)))
-        # Every figure goes to the section it fits best among those this run drafts.
+        # Every figure goes to the section it fits best among those this run drafts (a resume or a
+        # one-section run compares only those: a finished section keeps what it placed).
         drafted = [t.node_key for t in self.scheduler.tasks.values() if t.kind == "draft" and t.node_key]
-        await self.selector.plan({k: self._queries(k)[0] for k in drafted})
-        offers = await self.selector.offer(key, items, queries, accept=accept, limit=limit + 1)
+        await self.selector.plan({k: (self._queries(k)[0], self._figure_scope(k)) for k in drafted})
+        offers = await self.selector.offer(key, items, queries, accept=self._figure_scope(key), limit=limit + 1)
         self.figure_offers[key] = describe_offers(offers)
         return [o.figure.id for o in offers]
+
+    def _figure_scope(self, key: str) -> Callable[[str], bool] | None:
+        """The sources `key` may take figures from (its KB scope); None for all."""
+        assert self.graph is not None
+        scope = resolve_kb_sources(self.graph, key)
+        return make_source_filter(self.cfg.kb_dir, scope) if (scope is not None and self.cfg.kb_dir is not None) else None
 
     def _placed_by_leaf(self) -> dict[str, list[str]]:
         """Figures each leaf places now: its section file, or for a leaf this

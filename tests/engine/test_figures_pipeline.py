@@ -382,7 +382,7 @@ async def test_select_offers_a_figure_where_it_fits_best(tmp_path: Path) -> None
     selector, backend = _selector(
         tmp_path, [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], {"brief a": [0.6, 0.8, 0.0], "brief b": [0.9, 0.0, 0.44], "brief c": [0.0, 1.0, 0.0]}, chunks,
     )
-    briefs = {"a": "brief a", "b": "brief b", "c": "brief c"}
+    briefs = {"a": ("brief a", None), "b": ("brief b", None), "c": ("brief c", None)}
     await asyncio.gather(selector.plan(briefs), selector.plan(briefs))
     assert backend.requests == 1  # one request for every brief, shared by concurrent callers
     assert await selector.offer("a", on_page_2, ["brief a"], accept=None, limit=2) == []
@@ -397,23 +397,51 @@ async def test_select_within_the_margin_a_second_section_may_have_it(tmp_path: P
 
     near = 0.8 - BEST_MARGIN / 2
     selector, _backend = _selector(tmp_path, [[1.0, 0.0]], {"brief a": [0.8, 0.6], "brief b": [near, (1 - near**2) ** 0.5]})
-    await selector.plan({"a": "brief a", "b": "brief b"})
+    await selector.plan({"a": ("brief a", None), "b": ("brief b", None)})
     assert len(await selector.offer("b", [], ["brief b"], accept=None, limit=1)) == 1
     # "a" matches it better: the reservation book hands it over (both drafts may then place it).
     assert len(await selector.offer("a", [], ["brief a"], accept=None, limit=1)) == 1
 
 
-async def test_select_a_section_outside_the_plan_and_a_failed_plan_compare_on_their_own(tmp_path: Path) -> None:
-    selector, backend = _selector(tmp_path, [[1.0, 0.0]], {"brief z": [0.9, 0.44]})
+async def test_select_a_section_outside_the_plan_competes_with_the_planned_ones(tmp_path: Path) -> None:
+    selector, _backend = _selector(tmp_path, [[1.0, 0.0]], {"brief a": [0.9, 0.44], "brief z": [0.6, 0.8]})
+    await selector.plan({"a": ("brief a", None)})
+    assert await selector.offer("z", [], ["brief z"], accept=None, limit=1) == []  # 0.6: "a" fits it better
+    assert len(await selector.offer("a", [], ["brief a"], accept=None, limit=1)) == 1
 
-    async def broken(texts, *, kind):  # noqa: ANN001, ANN202
-        raise RuntimeError("embeddings down")
 
-    real = backend.embed
-    backend.embed = broken
-    await selector.plan({"a": "brief a"})  # fails quietly
-    backend.embed = real
-    assert len(await selector.offer("z", [], ["brief z"], accept=None, limit=1)) == 1
+async def test_select_a_section_that_may_not_use_a_source_does_not_compete_for_its_figures(tmp_path: Path) -> None:
+    """Review of #267: "b" matches the figure best but its source scope excludes the
+    figure's source, so "a" (within the floor) gets it."""
+    selector, _backend = _selector(tmp_path, [[1.0, 0.0]], {"brief a": [0.6, 0.8], "brief b": [0.9, 0.44]})
+    await selector.plan({"a": ("brief a", None), "b": ("brief b", lambda rel_path: rel_path != "x.pdf")})
+    assert len(await selector.offer("a", [], ["brief a"], accept=None, limit=1)) == 1
+
+
+async def test_select_a_failed_or_cancelled_plan_compares_each_section_on_its_own(tmp_path: Path) -> None:
+    for failure in (RuntimeError("embeddings down"), asyncio.CancelledError()):
+        selector, backend = _selector(tmp_path, [[1.0, 0.0]], {"brief z": [0.9, 0.44]})
+        real = backend.embed
+
+        async def broken(texts, *, kind, failure=failure):  # noqa: ANN001, ANN202
+            raise failure
+
+        backend.embed = broken
+        await asyncio.gather(selector.plan({"a": ("brief a", None)}), selector.plan({"a": ("brief a", None)}))
+        backend.embed = real
+        assert len(await selector.offer("z", [], ["brief z"], accept=None, limit=1)) == 1
+
+
+async def test_dense_similarities_of_nothing_are_empty() -> None:
+    import numpy as np
+
+    from engine.retrieval.dense import DenseIndex
+
+    backend = _Briefs({"q": [1.0, 0.0]})
+    assert (await DenseIndex(np.zeros((0, 2), dtype=np.float32), backend).similarities(["q"])).shape == (1, 0)
+    assert (await DenseIndex(np.eye(2, dtype=np.float32), backend).similarities([])).shape == (0, 2)
+    assert backend.requests == 0
+    assert await DenseIndex(np.eye(2, dtype=np.float32), backend).search("q") == [(0, 1.0), (1, 0.0)]
 
 
 def test_rendered_references_leave_code_alone(tmp_path: Path) -> None:
