@@ -512,6 +512,25 @@ def test_merge_keeps_user_edits_revives_and_retires() -> None:
     assert all(row.source_sha256 == "e" * 64 for row in (a, b, c, e))
 
 
+def test_merge_keeps_rebuilt_table_rows_until_a_re_mine_decides_otherwise() -> None:
+    """Issue #264: a table picture's rebuilt rows follow the miner like its description: new rows
+    replace them, a re-mine that kept the picture clears them, one that did not try keeps them."""
+    now = datetime.now(timezone.utc)
+    rows = [["Discipline", "View"], ["Economics", "Sector"]]
+    previous = [_row(key, kind="table", table_rows=rows, table_check="models") for key in ("fig_a", "fig_b", "fig_c")]
+    rebuilt = _record("fig_a")
+    rebuilt.table, rebuilt.table_check = [["Discipline", "View"], ["Economics", "Service sector"]], "text"
+    picture = _record("fig_b")
+    picture.extra["table"] = "picture: the check model read it differently"
+    untried = _record("fig_c")
+    mined = SourceFigures(source_id="s", rel_path="s/x.pdf", sha256="e" * 64, directory=Path("."), figures=[rebuilt, picture, untried])
+    keys = {key: (f"i/{key}", f"t/{key}") for key in ("fig_a", "fig_b", "fig_c")}
+    out = {r.figure_key: r for r in merge_mined(previous, mined, project_id=uuid.uuid4(), source_id=uuid.uuid4(), storage_keys=keys, now=now)}
+    assert (out["fig_a"].table_rows, out["fig_a"].table_check) == (rebuilt.table, "text")
+    assert (out["fig_b"].table_rows, out["fig_b"].table_check) == ([], "")
+    assert (out["fig_c"].table_rows, out["fig_c"].table_check) == (rows, "models")
+
+
 def test_thumbnail_flattens_transparency(tmp_path: Path) -> None:
     from PIL import Image
 

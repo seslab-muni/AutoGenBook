@@ -8,6 +8,7 @@ import {
   ImageOff,
   Images,
   LayoutGrid,
+  Table2,
   UserPen,
 } from 'lucide-react';
 
@@ -22,6 +23,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { FigureTable } from '@/features/editor/components/figure-view';
+import { isRebuiltTable } from '@/features/editor/lib/figures';
 import { FigureCaptionField } from '@/features/sources/components/figure-caption-field';
 import { mining } from '@/features/sources/hooks/use-figure-jobs-settled';
 import { cn } from '@/lib/utils';
@@ -135,6 +138,7 @@ function FigureTile({
           figure={figure}
           className="absolute top-1 right-1 bg-background/80 shadow-xs hover:bg-background"
         />
+        {isRebuiltTable(figure) ? <TableMark className="absolute top-1 left-1" /> : null}
       </div>
       <FigureCaptionField projectId={projectId} sourceId={figure.sourceId} figure={figure} />
     </li>
@@ -191,6 +195,13 @@ function FigureViewer({
           figure.excluded && 'opacity-50',
         )}
       />
+      {isRebuiltTable(figure) ? (
+        // The book prints these cells, not the picture: shown under it to compare.
+        <div className="flex max-h-[40%] min-h-0 gap-2 overflow-auto rounded-md border p-2">
+          <TableMark />
+          <FigureTable rows={figure.table ?? []} compact />
+        </div>
+      ) : null}
       <FigureCaptionField
         key={figure.id}
         projectId={projectId}
@@ -384,5 +395,22 @@ export function FigureGallery({ projectId, source, onOpenChange }: FigureGallery
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Marks a table picture the book prints as a rebuilt table. */
+export function TableMark({ className }: { className?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label="Printed as a table"
+      title="Printed as a table"
+      className={cn(
+        'inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-background/80 text-foreground shadow-xs',
+        className,
+      )}
+    >
+      <Table2 className="size-3.5" aria-hidden="true" />
+    </span>
   );
 }

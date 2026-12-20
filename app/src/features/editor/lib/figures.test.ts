@@ -67,6 +67,16 @@ describe('numberFigures', () => {
     expect(placedIn.get('a')).toBe('s1');
   });
 
+  it('numbers rebuilt tables on their own, as the engine prints them', () => {
+    const { numbers } = numberFigures(
+      flat,
+      (item) => item.contentMarkdown,
+      (key) => known.has(key),
+      (key) => key === 'b',
+    );
+    expect(Object.fromEntries(numbers)).toEqual({ a: '1.1', b: '1.1', c: '2.1' });
+  });
+
   it('reads the open section from the draft', () => {
     const { numbers } = numberFigures(
       flat,
@@ -145,11 +155,18 @@ describe('figure markers', () => {
 
 describe('language', () => {
   it('labels per language, capitalising at a sentence start', () => {
-    expect(figureWords('cs')).toEqual({ label: 'Obrázek', reference: 'obr.', source: 'Zdroj:' });
+    expect(figureWords('cs')).toEqual({
+      label: 'Obrázek',
+      reference: 'obr.',
+      source: 'Zdroj:',
+      tableLabel: 'Tabulka',
+      tableReference: 'tab.',
+    });
     expect(figureWords('xx').label).toBe('Figure');
     expect(referenceText(figureWords('cs'), '3.2', false)).toBe('obr.\u00a03.2');
     expect(referenceText(figureWords('cs'), '3.2', true)).toBe('Obr.\u00a03.2');
     expect(referenceText(figureWords('en'), '3.2', false)).toBe('Fig.\u00a03.2');
+    expect(referenceText(figureWords('cs'), '1.1', true, true)).toBe('Tab.\u00a01.1');
   });
 
   it('detects the language of a spec', () => {

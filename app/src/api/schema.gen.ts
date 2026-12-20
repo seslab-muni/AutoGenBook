@@ -1093,10 +1093,7 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookStructure */
@@ -2655,7 +2652,9 @@ export interface components {
          *     route takes. `caption` is the user's caption when they set one, else the
          *     source's own (`originalCaption`). `excludeReason`: `user` when the user set
          *     the figure aside, else why the miner did (`repeated`, `duplicate`,
-         *     `blank`, `decorative`, `small`).
+         *     `blank`, `decorative`, `small`). `table`: a table picture rebuilt as a
+         *     table, its rows (header first) as the book prints them; empty for every
+         *     other figure and for a table printed as its picture.
          */
         SourceFigure: {
             /**
@@ -2697,6 +2696,11 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+            /**
+             * Table
+             * @default []
+             */
+            table?: string[][];
         };
         /**
          * SourceFigureUpdate

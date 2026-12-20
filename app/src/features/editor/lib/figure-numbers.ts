@@ -43,23 +43,26 @@ export interface BookFigures {
  * Figure numbers for the whole book, as the assembly prints them (`engine/assemble/figures.py`):
  * per chapter ("3.2"), the chapter being the top-level outline node, counted in document order; a
  * figure placed twice is printed (and numbered) once, at its first placement, and a figure that
- * will not be printed (unknown, set aside) gets no number. `text(node)` is the section's Markdown
+ * will not be printed (unknown, set aside) gets no number. Rebuilt tables (`isTable`) are counted
+ * on their own ("Tabulka 1.1" next to "Obrázek 1.1"). `text(node)` is the section's Markdown
  * (the editor passes its draft for the open section).
  */
 export function numberFigures(
   flat: readonly OutlineNode[],
   text: (node: OutlineNode) => string,
   printable: (key: string) => boolean,
+  isTable: (key: string) => boolean = () => false,
 ): BookFigures {
   const numbers = new Map<string, string>();
   const placedIn = new Map<string, string>();
   buildTree(flat).forEach((chapter, index) => {
-    let count = 0;
+    const counts = { figure: 0, table: 0 };
     for (const node of flattenTree([chapter])) {
       for (const { key } of placementsOf(text(node))) {
         if (numbers.has(key) || !printable(key)) continue;
-        count += 1;
-        numbers.set(key, `${index + 1}.${count}`);
+        const kind = isTable(key) ? 'table' : 'figure';
+        counts[kind] += 1;
+        numbers.set(key, `${index + 1}.${counts[kind]}`);
         placedIn.set(key, node.id);
       }
     }

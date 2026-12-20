@@ -7,7 +7,12 @@ import { useAllPages } from '@/api/queries/use-all-pages';
 import type { OutlineNode, Source, SourceFigure } from '@/api/types';
 import { useProjectSources } from '@/features/editor/hooks/use-project-sources';
 import { numberFigures } from '@/features/editor/lib/figure-numbers';
-import { documentLanguage, figureWords, type FigureWords } from '@/features/editor/lib/figures';
+import {
+  documentLanguage,
+  figureWords,
+  isRebuiltTable,
+  type FigureWords,
+} from '@/features/editor/lib/figures';
 
 /** What the figure renderers of a project's sections need (`FiguresContext`). */
 export interface FigureEnvironment {
@@ -66,6 +71,7 @@ export function useFigureEnvironment(
         flat,
         (node) => (node.id === nodeId ? deferredDraft : node.contentMarkdown),
         (key) => figures.has(key),
+        (key) => isRebuiltTable(figures.get(key)),
       ),
     [flat, nodeId, deferredDraft, figures],
   );

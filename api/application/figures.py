@@ -96,6 +96,8 @@ def merge_mined(
             thumb_storage_key=thumb_key,
             source_sha256=mined.sha256,
             miner=MINER_VERSION,
+            table_rows=record.table or (previous.table_rows if same_image and not record.extra.get("table") else []),
+            table_check=record.table_check or (previous.table_check if same_image and not record.extra.get("table") else ""),
             created_at=previous.created_at if previous is not None else now,
             updated_at=now,
             deleted_at=None,
@@ -234,6 +236,8 @@ async def _write_sidecar(
             confidence=figure.confidence,
             excluded=figure.excluded,
             exclude_reason=figure.exclude_reason or "",
+            table=figure.table_rows,
+            table_check=figure.table_check,
         ))
         if not figure.excluded:
             await _download(storage, figure.storage_key, directory / asset)

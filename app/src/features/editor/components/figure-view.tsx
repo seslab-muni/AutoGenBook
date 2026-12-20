@@ -19,7 +19,7 @@ import {
   figureElementId,
   FiguresContext,
 } from '@/features/editor/lib/figure-context';
-import { printedCaption, referenceText } from '@/features/editor/lib/figures';
+import { isRebuiltTable, printedCaption, referenceText } from '@/features/editor/lib/figures';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { cn } from '@/lib/utils';
 
@@ -59,6 +59,38 @@ function creditKey(figure: SourceFigure, source: Source): string {
 }
 
 const NO_CITATIONS: ReadonlyMap<string, RagCitation> = new Map();
+
+/** A rebuilt table's cells, header row first, as the book prints them. */
+export function FigureTable({ rows, compact = false }: { rows: string[][]; compact?: boolean }) {
+  const [header = [], ...body] = rows;
+  const cell = compact ? 'px-1.5 py-0.5' : 'px-2 py-1';
+  return (
+    <div className="max-w-full overflow-x-auto">
+      <table className={cn('border-collapse text-left', compact ? 'text-[11px]' : 'text-sm')}>
+        <thead>
+          <tr>
+            {header.map((text, index) => (
+              <th key={index} scope="col" className={cn('border-b-2 font-semibold', cell)}>
+                {text}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {body.map((row, rowIndex) => (
+            <tr key={rowIndex} className="border-b last:border-b-0">
+              {row.map((text, index) => (
+                <td key={index} className={cn('align-top', cell)}>
+                  {text}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 interface FigureBlockProps {
   figureKey: string;
@@ -117,7 +149,8 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
 
   const { words, projectId } = environment;
   const text = captionText(caption, figure);
-  const title = `${words.label} ${number}`;
+  const table = isRebuiltTable(figure);
+  const title = `${table ? words.tableLabel : words.label} ${number}`;
 
   if (dropped) {
     // Not printed: no number, and no id of its own (the printed placement has it).
@@ -165,6 +198,43 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
     />
   );
 
+  const figcaption = (
+    <figcaption className="max-w-prose text-center text-sm leading-snug text-muted-foreground">
+      <span className="font-semibold text-foreground">
+        {title}
+        {text ? ':' : ''}
+      </span>
+      {text ? ` ${text}.` : ''}
+      {credit}
+      {edit ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Edit caption"
+          title="Edit caption"
+          className="ml-1 align-middle opacity-0 group-hover/figure:opacity-100 focus-visible:opacity-100"
+          onClick={(event) => edit.editCaption(event.currentTarget)}
+        >
+          <Pencil />
+        </Button>
+      ) : null}
+    </figcaption>
+  );
+  if (table) {
+    // A rebuilt table: its caption above it, as the book prints it; the cells are not editable.
+    return (
+      <figure
+        {...dataTags}
+        id={figureElementId(figureKey)}
+        className={cn('group/figure my-5 flex flex-col items-center gap-2', className)}
+      >
+        {figcaption}
+        <FigureTable rows={figure.table ?? []} />
+      </figure>
+    );
+  }
+
   return (
     <figure
       {...dataTags}
@@ -183,27 +253,7 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
           {picture}
         </button>
       )}
-      <figcaption className="max-w-prose text-center text-sm leading-snug text-muted-foreground">
-        <span className="font-semibold text-foreground">
-          {title}
-          {text ? ':' : ''}
-        </span>
-        {text ? ` ${text}.` : ''}
-        {credit}
-        {edit ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Edit caption"
-            title="Edit caption"
-            className="ml-1 align-middle opacity-0 group-hover/figure:opacity-100 focus-visible:opacity-100"
-            onClick={(event) => edit.editCaption(event.currentTarget)}
-          >
-            <Pencil />
-          </Button>
-        ) : null}
-      </figcaption>
+      {figcaption}
       {edit ? null : (
         <Dialog open={zoomed} onOpenChange={setZoomed}>
           <DialogContent className="sm:max-w-[min(90vw,1200px)]">
@@ -282,15 +332,19 @@ export function FigureRef({ figureKey, sentenceStart, tags = {} }: FigureRefProp
               ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
           }}
         >
-          {referenceText(environment.words, number, sentenceStart)}
+          {referenceText(environment.words, number, sentenceStart, isRebuiltTable(figure))}
         </a>
       </HoverCardTrigger>
       <HoverCardContent className="w-auto max-w-80 p-2">
-        <img
-          src={figureImageUrl(environment.projectId, figureKey, 'thumb')}
-          alt={captionText('', figure)}
-          className="max-h-60 max-w-full rounded bg-white object-contain"
-        />
+        {isRebuiltTable(figure) ? (
+          <FigureTable rows={figure.table ?? []} compact />
+        ) : (
+          <img
+            src={figureImageUrl(environment.projectId, figureKey, 'thumb')}
+            alt={captionText('', figure)}
+            className="max-h-60 max-w-full rounded bg-white object-contain"
+          />
+        )}
       </HoverCardContent>
     </HoverCard>
   );
