@@ -104,6 +104,12 @@
     ],
     ["Economic growth\n[fig:x].", "Economic growth\n([fig:x])."],
     ["Text.\n \n[fig:x]\n\nMore.", "Text.\n\nMore."],
-    ["Use `[fig:k]` here; the growth [fig:k].", "Use `[fig:k]` here; the growth ([fig:k])."]
+    ["Use `[fig:k]` here; the growth [fig:k].", "Use `[fig:k]` here; the growth ([fig:k])."],
+    ["## Results\n[fig:x]\n\nText.", "## Results\n\nText."],
+    ["## Growth\nThe value [fig:x].", "## Growth\nThe value ([fig:x])."],
+    [
+      "Use ``[fig:k]`` and $[fig:k]$ here; the growth [fig:k].",
+      "Use ``[fig:k]`` and $[fig:k]$ here; the growth ([fig:k])."
+    ]
   ]
 }

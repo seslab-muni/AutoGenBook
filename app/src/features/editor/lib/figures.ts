@@ -83,6 +83,9 @@ const CLAUSE_CARRIERS = new Set(['as', 'see', 'cf', 'like', 'jak', 'viz', 'srov'
 const TRAILING = /^[ \t]*(?:[.!?…]|$)/;
 // The clause before a marker (a soft line break is a space in Markdown).
 const CLAUSE = /[^,;:.!?()]*$/;
+const CODE =
+  /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]*?\$\$|(?<![\\$])\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)/g;
+const HEADING_LINE = /^#{1,6}[ \t][^\n]*$/;
 const LONE_REFERENCES = /^[ \t]*(?:\(?\[fig:[A-Za-z0-9_]+\]\)?[ \t.,;]*)+[ \t]*$/;
 
 /** A paragraph that is nothing but references: a placement the writer botched, never printed. */
@@ -104,15 +107,17 @@ export function referenceForm(before: string, after: string, key: string): Refer
     !CARRIER_WORDS.has(last) &&
     !clause.slice(-3).some((word) => CLAUSE_CARRIERS.has(word.toLocaleLowerCase())) &&
     TRAILING.test(after);
-  // Code spans hold no references (the engine protects them).
-  const seen = findFigureReferences(before.replace(/`[^`\n]*`/g, '')).some(
-    (ref) => ref.key === key,
-  );
+  // Code and math hold no references (the engine's `CODE_RE` protects them).
+  const seen = findFigureReferences(before.replace(CODE, '')).some((ref) => ref.key === key);
   if (seen && (alone || bare)) return 'drop';
   return bare ? 'paren' : 'keep';
 }
 
-/** The paragraph around source offset `index` of `text`: its text before and after `index`. */
+/**
+ * The paragraph around source offset `index` of `text`: its text before and after `index`.
+ * Blank lines end a paragraph, and so does a heading line, a block of its own (the engine's
+ * `markers._blocks`).
+ */
 export function paragraphAround(text: string, index: number, end = index): [string, string] {
   const gap = /\n[ \t]*\n/g;
   let start = 0;
@@ -123,6 +128,20 @@ export function paragraphAround(text: string, index: number, end = index): [stri
       stop = match.index;
       break;
     }
+  }
+  let at = start;
+  for (const line of text.slice(start, index).split('\n')) {
+    const next = at + line.length + 1;
+    if (next <= index && HEADING_LINE.test(line)) start = next;
+    at = next;
+  }
+  at = end;
+  for (const line of text.slice(end, stop).split('\n')) {
+    if (at > end && HEADING_LINE.test(line)) {
+      stop = at - 1;
+      break;
+    }
+    at += line.length + 1;
   }
   return [text.slice(start, index), text.slice(end, stop)];
 }

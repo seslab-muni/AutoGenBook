@@ -169,12 +169,36 @@ def remove_references(text: str, keep: set[str] | frozenset[str]) -> tuple[str, 
 _LONE_PARAGRAPH_RE = re.compile(rf"[ \t]*(?:\(?\[fig:[{ID_CHARS}]+\]\)?[ \t.,;]*)+[ \t]*")
 
 
+_HEADING_LINE_RE = re.compile(r"(?m)(^#{1,6}[ \t][^\n]*(?:\n|$))")
+
+
+def _blocks(text: str) -> list[str]:
+    """`text` split into its blocks and the separators between them (odd items): blank
+    lines, and a heading line, which is a block of its own even without blank lines."""
+    out: list[str] = []
+    for index, part in enumerate(re.split(r"(\n[ \t]*\n)", text)):
+        if index % 2:
+            out.append(part)
+        else:
+            out.extend(_HEADING_LINE_RE.split(part))
+    return out
+
+
 def drop_lone_references(text: str) -> str:
     """Paragraphs that are nothing but references ("[fig:x]", as the offer listing writes
-    figures): placements the writer botched, never printed."""
-    parts = re.split(r"(\n[ \t]*\n)", text)
+    figures): placements the writer botched, never printed. Code is left alone."""
+    protected: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"\x02{len(protected) - 1}\x02"
+
+    parts = _blocks(CODE_RE.sub(protect, text))
     kept = [p for i, p in enumerate(parts) if i % 2 == 1 or not _LONE_PARAGRAPH_RE.fullmatch(p)]
-    return re.sub(r"(?:\n[ \t]*\n){2,}", "\n\n", "".join(kept)).strip("\n") if len(kept) != len(parts) else text
+    if len(kept) == len(parts):
+        return text
+    joined = re.sub(r"\n{3,}", "\n\n", re.sub(r"(?:\n[ \t]*\n){2,}", "\n\n", "".join(kept))).strip("\n")
+    return re.sub(r"\x02(\d+)\x02", lambda m: protected[int(m.group(1))], joined)
 
 
 def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsewhere: set[str] | frozenset[str] = frozenset()) -> FigureCheck:
@@ -268,7 +292,7 @@ def tidy_references(text: str) -> str:
     - code, math and protected spans (`\x01n\x01`) are left alone.
     Language-free: the renderer adds the labels; the web editor applies the same rules
     (`app/src/features/editor/lib/figures.ts:tidyReferences`)."""
-    parts = re.split(r"(\n[ \t]*\n)", text)
+    parts = _blocks(text)
     for index in range(0, len(parts), 2):
         parts[index] = _tidy_paragraph(parts[index])
     return "".join(parts)
