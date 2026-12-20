@@ -559,11 +559,16 @@ function OutlineRowComponent({
     const title = rowRef.current
       ?.closest('[role="tree"]')
       ?.querySelector<HTMLInputElement>('input[aria-label="Title"]');
-    // Rename and Add sub-section open a title field: focus goes there. Otherwise back to the row
-    // itself (the tree's keys act on it), not to the "More" button: it
-    // is out of the tab order and goes away with the pointer.
+    // Rename and Add sub-section open a title field: focus goes there. Otherwise back to the tree's
+    // focusable row (the selected one) - not this row, which a menu does not select, so the tree's
+    // keys (Delete) never act on a row that is not selected - and not to the "More" button: it is
+    // out of the tab order and goes away with the pointer.
     if (title) title.focus();
-    else rowRef.current?.focus();
+    else
+      rowRef.current
+        ?.closest('[role="tree"]')
+        ?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
+        ?.focus();
   }
 
   /** A right-click inside an open menu must not open the row's context menu on top of it. */
@@ -726,23 +731,29 @@ function OutlineRowComponent({
                     )}
                   >
                     <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
+                      {/* While a run drafts it, the spinner stands in for the status (the slot
+                          has room for one of them, not both). */}
                       {generating ? (
                         <Loader2
-                          className="size-3 shrink-0 animate-spin text-primary"
+                          role="img"
+                          className="mx-1 size-3 shrink-0 animate-spin text-primary"
                           aria-label="Generating"
                         />
-                      ) : null}
-                      <StatusBadge
-                        status={status}
-                        className={cn('@max-[300px]/outline:hidden', HIDE_BELOW[dotStep])}
-                      />
-                      <StatusDot
-                        status={status}
-                        className={cn(
-                          'mx-1 hidden @max-[300px]/outline:inline-block',
-                          DOT_BELOW[dotStep],
-                        )}
-                      />
+                      ) : (
+                        <>
+                          <StatusBadge
+                            status={status}
+                            className={cn('@max-[300px]/outline:hidden', HIDE_BELOW[dotStep])}
+                          />
+                          <StatusDot
+                            status={status}
+                            className={cn(
+                              'mx-1 hidden @max-[300px]/outline:inline-block',
+                              DOT_BELOW[dotStep],
+                            )}
+                          />
+                        </>
+                      )}
                     </span>
                     {showActions ? (
                       <div

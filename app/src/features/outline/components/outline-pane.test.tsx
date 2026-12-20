@@ -447,7 +447,7 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     expect(row.querySelector('[data-row-status]')).not.toHaveAttribute('title');
   });
 
-  it('after a "More" item or Escape, focus is back on the row; More neither selects nor renames', async () => {
+  it('after a "More" item or Escape, focus is back on the selected row; More neither selects nor renames', async () => {
     const user = userEvent.setup();
     const onSelectNode = vi.fn();
     renderWithProviders(
@@ -456,12 +456,14 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
         maxOutlineLevels={3}
         totalPagesBudget={350}
         equationFrequencyLevel={3}
-        selectedNodeId={null}
+        selectedNodeId="ch-1"
         onSelectNode={onSelectNode}
         onEditBrief={() => {}}
       />,
     );
     const row = await findRow(LEAF);
+    // The menu's row is not the selected one: the tree's keys must keep acting on the selected row.
+    const selected = await findRow('Foundations of Classical Asynchronous Consensus');
     await user.click(within(row).getByRole('button', { name: 'More' }));
     await screen.findByRole('menu');
     expect(onSelectNode).not.toHaveBeenCalled();
@@ -469,12 +471,12 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    await waitFor(() => expect(row).toHaveFocus());
+    await waitFor(() => expect(selected).toHaveFocus());
 
     await user.click(within(row).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: /^Move down/ }));
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    await waitFor(() => expect(row).toHaveFocus());
+    await waitFor(() => expect(selected).toHaveFocus());
   });
 
   it('a right-click inside the open "More" menu opens no second menu', async () => {
@@ -500,5 +502,15 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     // A browser's own keyboard `contextmenu`, fired on the focused row itself, opens it too.
     fireEvent.contextMenu(row);
     expect(await screen.findByRole('menu')).toBeInTheDocument();
+  });
+
+  it('while a run drafts a row, the spinner stands in for its status (one face, the slot keeps its width)', async () => {
+    seedActiveRun(PROJECT_ID);
+    renderPane();
+    await screen.findByText(STRUCTURE_LOCKED_MESSAGE);
+    const row = await findRow(LEAF);
+    const status = row.querySelector<HTMLElement>('[data-row-status]')!;
+    await within(status).findByRole('img', { name: 'Generating' });
+    expect(within(status).queryByText(/Not started|Drafting|Review ready|Compiled/)).toBeNull();
   });
 });
