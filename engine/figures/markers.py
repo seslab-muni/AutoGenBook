@@ -102,6 +102,22 @@ def place_after_references(text: str, captions: dict[str, str]) -> str:
     return text
 
 
+def table_markdown(rows: list[list[str]]) -> str:
+    """A rebuilt table as a Markdown pipe table, header row first (pandoc turns
+    it into a LaTeX or DOCX table)."""
+    if not rows:
+        return ""
+
+    def cell(text: str) -> str:
+        # Cells are printed as written: every character Markdown or pandoc would read as markup is escaped.
+        return re.sub(r"([\\|*_\[\]$<>`~^@])", r"\\\1", " ".join(str(text).split()))
+
+    width = max(len(row) for row in rows)
+    lines = ["| " + " | ".join(cell(c) for c in row + [""] * (width - len(row))) + " |" for row in rows]
+    lines.insert(1, "|" + "---|" * width)
+    return "\n".join(lines)
+
+
 def clean_caption(caption: str) -> str:
     """One line of plain text: no bracketed parts (citation keys - the credit
     line cites the source - or anything that would end the marker), no

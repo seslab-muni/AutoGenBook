@@ -126,6 +126,10 @@ class LLMSettings:
     vision_model: str | None = None
     vision_base_url: str | None = None
     vision_api_key: str | None = None
+    # Rebuilding a table picture as a table (`engine.figures.tables`): a second
+    # vision model on the same endpoint whose transcription must agree cell for
+    # cell. None: only tables the source's text layer confirms are rebuilt.
+    table_check_model: str | None = None
 
     @property
     def is_openrouter(self) -> bool:
@@ -221,6 +225,7 @@ def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None
         vision_model=_env_str(env, "AUTOGENBOOK_VISION_MODEL") or None,
         vision_base_url=_normalize_base_url(_env_str(env, "AUTOGENBOOK_VISION_BASE_URL")) or None,
         vision_api_key=_env_str(env, "AUTOGENBOOK_VISION_API_KEY") or None,
+        table_check_model=_env_str(env, "AUTOGENBOOK_TABLE_CHECK_MODEL") or None,
     )
 
 

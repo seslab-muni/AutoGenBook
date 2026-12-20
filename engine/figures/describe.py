@@ -26,6 +26,7 @@ import openai
 
 from engine.agents.models import FigureDescription
 from engine.figures.mine import MANIFEST, SourceFigures
+from engine.figures.tables import TableOutcome, TableRebuilder
 from engine.figures.types import FigureRecord
 from engine.llm.client import LLMClient
 from engine.prompts import render
@@ -42,6 +43,7 @@ _FAILURES_BEFORE_GIVING_UP = 3
 
 @dataclass
 class DescribeOutcome:
+    tables: "TableOutcome | None" = None  # table pictures rebuilt as tables, or why not
     described: int = 0
     cached: int = 0
     failed: int = 0
@@ -106,6 +108,19 @@ class FigureDescriber:
         return not self._disabled
 
     @property
+    def api_key(self) -> str | None:
+        return self._api_key
+
+    def within_budget(self) -> bool:
+        """Still describing: available and the time budget not used up."""
+        if not self.available:
+            return False
+        if self._deadline is not None and time.monotonic() >= self._deadline:
+            self._disabled = "the time budget for figure descriptions is used up"
+            return False
+        return True
+
+    @property
     def model(self) -> str:
         return self.llm.settings.vision_model or ""
 
@@ -154,11 +169,14 @@ class FigureDescriber:
 
     async def describe(
         self, figures: SourceFigures, *, force: bool = False, persist: bool = True, uncaptioned_only: bool = False,
+        source: Path | None = None,
     ) -> DescribeOutcome:
         """Describe every kept figure of `figures` that has no description yet
-        (all of them with `force`), set aside the ones judged decorative, and
-        (`persist`) rewrite the manifest, best effort. Never raises for a
-        model, network or file-system failure."""
+        (all of them with `force`), set aside the ones judged decorative,
+        rebuild the table pictures as tables (`engine.figures.tables`; `source`,
+        the mined file, lets its text layer confirm them) and (`persist`)
+        rewrite the manifest, best effort. Never raises for a model, network
+        or file-system failure."""
         outcome = DescribeOutcome()
         if not self.available:
             outcome.disabled = self._disabled
@@ -185,10 +203,7 @@ class FigureDescriber:
                 outcome.cached += 1
                 return
             async with gate:
-                if not self.available:
-                    return
-                if self._deadline is not None and time.monotonic() >= self._deadline:
-                    self._disabled = "the time budget for figure descriptions is used up"
+                if not self.within_budget():
                     return
                 try:
                     description = await asyncio.wait_for(self._ask(record, figures.directory), self.request_timeout_s)
@@ -210,12 +225,15 @@ class FigureDescriber:
             outcome.described += 1
 
         await asyncio.gather(*(one(r) for r in todo))
+        before = [(r.table, r.extra.get("table")) for r in figures.figures]
+        outcome.tables = await TableRebuilder(self).rebuild(figures, source)
+        tables_changed = before != [(r.table, r.extra.get("table")) for r in figures.figures]
         if self._disabled:
             outcome.disabled = self._disabled
             message = f"figure descriptions are off: {self._disabled}; figures keep their caption text"
             outcome.warnings.append(message)
             self.warn(message)
-        if persist and (outcome.described or outcome.cached or outcome.set_aside):
+        if persist and (outcome.described or outcome.cached or outcome.set_aside or tables_changed):
             try:
                 atomic_write_json(figures.directory / MANIFEST, figures.manifest())
             except OSError as exc:
