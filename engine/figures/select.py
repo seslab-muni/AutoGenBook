@@ -186,7 +186,8 @@ class FigureSelector:
         colocation = self._colocation(items)
         similarity = await self._similarity_to(node_key, queries)
         if similarity is None:  # no dense index: co-location alone
-            scores = {i: min(1.0, s) for i, s in colocation.items() if s >= MIN_SCORE}  # on the similarity scale
+            # Squashed below 1 (order kept) so reservations compare on the similarity scale.
+            scores = {i: s / (1 + s) for i, s in colocation.items() if s >= MIN_SCORE}
         else:
             top = similarity if self._best is None else np.maximum(self._best, similarity)
             scores = {
