@@ -123,7 +123,7 @@ class SectionDraft(BaseModel):
 
 class FigureCaption(BaseModel):
     id: str = Field(description="The figure id as listed, without `fig:`")
-    caption: str = Field(description="One short sentence saying what the figure shows in this section's terms")
+    caption: str = Field(description="One short sentence, at most 15 words, saying what the figure shows in this section's terms")
 
 
 class FigureCaptions(BaseModel):
