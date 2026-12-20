@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from 'react';
 import {
   ChevronDown,
@@ -294,7 +295,7 @@ function TitleInput({
       aria-label="Title"
       defaultValue={node.title}
       placeholder={placeholder}
-      className="min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0.5 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50"
+      className="h-5 min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50"
       onClick={(event) => event.stopPropagation()}
       onFocus={() => {
         doneRef.current = false;
@@ -535,23 +536,28 @@ function OutlineRowComponent({
       event.preventDefault();
       return;
     }
-    if (editingId === null) return;
     event.preventDefault();
-    rowRef.current
+    const title = rowRef.current
       ?.closest('[role="tree"]')
-      ?.querySelector<HTMLInputElement>('input[aria-label="Title"]')
-      ?.focus();
+      ?.querySelector<HTMLInputElement>('input[aria-label="Title"]');
+    // Rename and Add sub-section open a title field: focus goes there. Otherwise back to the row
+    // itself (the tree's keys act on it), not to the "More" button: it
+    // is out of the tab order and goes away with the pointer.
+    if (title) title.focus();
+    else rowRef.current?.focus();
   }
 
-  // Shown instead of the status, never on top of it. `hidden` (not `invisible`): the slot takes the
-  // width of the face it shows, so a narrow row's title keeps the width a dot leaves at rest and
-  // gives it up on hover; the hidden face is neither hit-tested nor read.
-  const actionsShown = moreOpen ? 'flex' : 'hidden group-hover:flex group-focus-visible:flex';
-  const statusShown = moreOpen
-    ? 'hidden'
-    : showActions
-      ? 'flex group-hover:hidden group-focus-visible:hidden'
-      : 'flex';
+  /** A right-click inside an open menu must not open the row's context menu on top of it. */
+  function keepMenuContextMenu(event: MouseEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  // Shown instead of the status, never on top of it: the hidden face is `display: none` - neither
+  // hit-tested, nor read, nor showing a tooltip. Only the pointer swaps them: a keyboard user on the
+  // row keeps hearing and seeing its status, and reaches the actions through its menu (Shift+F10).
+  const actionsShown = moreOpen ? 'flex' : 'hidden group-hover:flex';
+  const statusShown = moreOpen ? 'hidden' : showActions ? 'flex group-hover:hidden' : 'flex';
 
   // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
   // line - named by its content, so its name is what it shows (label in name) - and its
@@ -569,6 +575,23 @@ function OutlineRowComponent({
         tabIndex={isTabStop ? 0 : -1}
         data-node-id={node.id}
         className="group relative rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
+        onContextMenu={(event) => {
+          // Shift+F10 / the menu key fire `contextmenu` on the focused row itself, not on the line
+          // the menu is attached to: open it there, under the row's start.
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          const line = event.currentTarget.querySelector<HTMLElement>('[data-row-line]');
+          if (!line) return;
+          const box = line.getBoundingClientRect();
+          line.dispatchEvent(
+            new globalThis.MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: box.left + 24,
+              clientY: box.bottom,
+            }),
+          );
+        }}
         onClick={(event) => {
           // React bubbles a click in a portalled menu up to here: a menu item does its own thing
           // (Edit brief selects the row with the brief request, which this would drop).
@@ -686,7 +709,12 @@ function OutlineRowComponent({
                   )}
 
                   {/* One slot, two faces: the status at rest, the actions on hover / keyboard focus. */}
-                  <div data-row-slot="" className="flex shrink-0 items-center">
+                  {/* A fixed width, the wider face's, right-aligned: nothing moves when the faces swap,
+                      and the page budgets line up. Narrower where the status is a dot. */}
+                  <div
+                    data-row-slot=""
+                    className="flex w-[5.5rem] shrink-0 items-center justify-end @max-[300px]/outline:w-[3.75rem] @max-[260px]:w-[3.75rem]"
+                  >
                     <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
                       {generating ? (
                         <Loader2
@@ -694,7 +722,10 @@ function OutlineRowComponent({
                           aria-label="Generating"
                         />
                       ) : null}
-                      <StatusBadge status={status} className="@max-[260px]:hidden" />
+                      <StatusBadge
+                        status={status}
+                        className="@max-[300px]/outline:hidden @max-[260px]:hidden"
+                      />
                       <StatusDot
                         status={status}
                         className="mx-1 hidden @max-[260px]:inline-block"
@@ -746,7 +777,11 @@ function OutlineRowComponent({
                               <MoreHorizontal className="size-3.5" />
                             </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" onCloseAutoFocus={onMenuCloseAutoFocus}>
+                          <DropdownMenuContent
+                            align="end"
+                            onCloseAutoFocus={onMenuCloseAutoFocus}
+                            onContextMenu={keepMenuContextMenu}
+                          >
                             <DropdownMenuEntries entries={menu} />
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -757,7 +792,10 @@ function OutlineRowComponent({
               )}
             </div>
           </ContextMenuTrigger>
-          <ContextMenuContent onCloseAutoFocus={onMenuCloseAutoFocus}>
+          <ContextMenuContent
+            onCloseAutoFocus={onMenuCloseAutoFocus}
+            onContextMenu={keepMenuContextMenu}
+          >
             <ContextMenuEntries entries={menu} />
           </ContextMenuContent>
         </ContextMenu>

@@ -373,10 +373,13 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
       expect(within(row).queryByRole('button', { name: gone })).toBeNull();
     }
 
-    // Exactly one face is shown: the actions are hidden at rest and shown on hover/keyboard focus,
-    // the status the other way round (`display`, so the hidden one is not hit-tested nor read).
-    expect(actionsEl).toHaveClass('hidden', 'group-hover:flex', 'group-focus-visible:flex');
-    expect(status).toHaveClass('flex', 'group-hover:hidden', 'group-focus-visible:hidden');
+    // Exactly one face is shown: the actions are hidden at rest and shown on hover, the status the
+    // other way round (`display`, so the hidden one is not hit-tested nor read). Keyboard focus swaps
+    // nothing: a keyboard or screen-reader user on the row keeps its status.
+    expect(actionsEl).toHaveClass('hidden', 'group-hover:flex');
+    expect(status).toHaveClass('flex', 'group-hover:hidden');
+    expect(actionsEl.className).not.toMatch(/focus/);
+    expect(status.className).not.toMatch(/focus/);
     expect(status).not.toHaveClass('hidden');
   });
 
@@ -442,5 +445,55 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     expect(row.querySelector('[data-row-line]')).not.toHaveAttribute('title');
     expect(row.querySelector('[data-row-slot]')).not.toHaveAttribute('title');
     expect(row.querySelector('[data-row-status]')).not.toHaveAttribute('title');
+  });
+
+  it('after a "More" item or Escape, focus is back on the row; More neither selects nor renames', async () => {
+    const user = userEvent.setup();
+    const onSelectNode = vi.fn();
+    renderWithProviders(
+      <OutlinePane
+        projectId={PROJECT_ID}
+        maxOutlineLevels={3}
+        totalPagesBudget={350}
+        equationFrequencyLevel={3}
+        selectedNodeId={null}
+        onSelectNode={onSelectNode}
+        onEditBrief={() => {}}
+      />,
+    );
+    const row = await findRow(LEAF);
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    await screen.findByRole('menu');
+    expect(onSelectNode).not.toHaveBeenCalled();
+    expect(within(row).queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(row).toHaveFocus());
+
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Move down/ }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(row).toHaveFocus());
+  });
+
+  it('a right-click inside the open "More" menu opens no second menu', async () => {
+    const user = userEvent.setup();
+    renderPane();
+    const row = await findRow(LEAF);
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    const item = await screen.findByRole('menuitem', { name: /^Rename/ });
+    fireEvent.contextMenu(item);
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+
+  it('Shift+F10 / the menu key on a focused row opens its menu', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    row.focus();
+    // What the browser fires for the keyboard: `contextmenu` on the focused element itself.
+    fireEvent.contextMenu(row);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: /^Propose sections/ })).toBeInTheDocument();
   });
 });
