@@ -5,8 +5,8 @@ transcribed into rows by the vision model. A rebuilt table with one wrong cell
 is worse than the picture of the right table, so the rows are kept only when
 an independent check confirms every cell:
 
-- "text": the source prints the table as text (a PDF page with a text layer
-  inside the table's box). Every word of the transcription must be among the
+- "text": the source prints the table as text (a vector region of a PDF page
+  with a text layer inside the table's box). Every word of the transcription must be among the
   words printed there, and the transcription must cover `TEXT_COVERAGE` of
   them (the box may also hold the table's title, which is left out).
 - "models": a picture of a table (a scan, a screenshot, a rendered slide). A
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from engine.figures.mine import SourceFigures
 
 PROMPT_ID = "figures/table"
-TABLE_VERSION = "table-v1"  # bump when the prompt, the checks or the limits change meaning
+TABLE_VERSION = "table-v3"  # bump when the prompt, the checks or the limits change meaning
 MAX_ROWS = 16  # header included
 MAX_COLUMNS = 6
 MAX_CELL = 300  # characters
@@ -59,7 +59,7 @@ class TableOutcome:
         if record.table:
             self.rebuilt[record.table_check] = self.rebuilt.get(record.table_check, 0) + 1
         else:
-            reason = str(record.extra.get("table", "")).split(":", 1)[0] or "not tried"
+            reason = str(record.extra.get("table", "")).removeprefix("picture: ").split(" (", 1)[0] or "not tried"
             self.pictures[reason] = self.pictures.get(reason, 0) + 1
 
 
@@ -77,6 +77,29 @@ _QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": 
 def tokens(text: str) -> list[str]:
     """Words and numbers, case kept, for comparing a transcription with a text layer."""
     return re.findall(r"\w+", unicodedata.normalize("NFKC", text).translate(_QUOTES))
+
+
+def merge_continuations(rows: list[list[str]]) -> list[list[str]]:
+    """Rows whose first cell is empty joined to the row above, cell by cell: a
+    cell's second line read as a row of its own (models differ in this)."""
+    out: list[list[str]] = []
+    for row in rows:
+        if out and len(out) > 1 and not row[0] and len(row) == len(out[-1]):
+            out[-1] = [" ".join(p for p in (above, below) if p) for above, below in zip(out[-1], row)]
+        else:
+            out.append(list(row))
+    return out
+
+
+def same_table(first: list[list[str]], second: list[list[str]]) -> list[list[str]] | None:
+    """The rows two transcriptions agree on: equal as read, or equal once each
+    cell's continuation lines are joined back (then the joined rows); None when
+    they disagree. Tables with genuinely empty first cells read the same by
+    both models are kept as read."""
+    if first == second:
+        return first
+    joined = merge_continuations(first)
+    return joined if joined == merge_continuations(second) else None
 
 
 def too_large(rows: list[list[str]]) -> str:
@@ -105,6 +128,8 @@ def text_layer_words(source: Path, record: FigureRecord) -> list[str] | None:
     holds (almost) no text (a picture) or cannot be read."""
     if source.suffix.lower() != ".pdf" or record.locator != "page" or not record.number or not record.bbox:
         return None
+    if record.origin != "vector":
+        return None  # an embedded picture: words around it in its box are the page's prose, not its cells
     try:
         import pdfplumber
 
@@ -171,8 +196,11 @@ class TableRebuilder:
             return (rows, "text") if agrees_with_text(rows, words) else ([], "picture: disagrees with the text layer")
         if not self.check_model:
             return [], "picture: no check model"
-        second = await self._transcribe(record, directory, self.check_model)
-        return (rows, "models") if second == rows else ([], "picture: the check model read it differently")
+        agreed = same_table(rows, await self._transcribe(record, directory, self.check_model))
+        if agreed is None:
+            return [], "picture: the check model read it differently"
+        reason = too_large(agreed)
+        return ([], f"picture: {reason}") if reason else (agreed, "models")
 
     async def rebuild(self, figures: "SourceFigures", source: Path | None) -> TableOutcome:
         """Rebuild every kept table picture of `figures` not rebuilt or tried yet.

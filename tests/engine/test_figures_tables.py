@@ -89,7 +89,7 @@ async def test_a_table_picture_is_rebuilt_only_when_a_check_confirms_every_cell(
         assert (record.table == ROWS) == bool(check) and record.table_check == check
         assert record.extra.get("table", "") == reason
     assert outcome.tables is not None
-    assert (outcome.tables.rebuilt if check else outcome.tables.pictures) == {(check or reason.split(":")[0]): len(mined.kept)}
+    assert (outcome.tables.rebuilt if check else outcome.tables.pictures) == {(check or reason.removeprefix("picture: ")): len(mined.kept)}
     calls = fake.chat_calls("TableTranscription")
     expected_models = {"m-vision", "m-check"} if (check_model and not words) else {"m-vision"}
     assert {c.model for c in calls} == expected_models
@@ -173,3 +173,14 @@ def test_no_pass_may_change_or_drop_a_markdown_table() -> None:
     assert not text.offer("Intro.\n\nEnd.")  # the table dropped
     assert keeps_tables(body, body.replace("| 1 | 2 |", "|  1 |   2 |"))  # re-padding is no change
     assert text.offer(body.replace("End.", "The end.")) and text.body.endswith("The end.")
+
+
+def test_two_readings_agree_when_only_a_cells_second_line_was_read_as_a_row() -> None:
+    from engine.figures.tables import same_table
+
+    one_row = [["Discipline", "View"], ["Economics", "Productivity Sector productivity"], ["CS", "Capabilities"]]
+    split = [["Discipline", "View"], ["Economics", "Productivity"], ["", "Sector productivity"], ["CS", "Capabilities"]]
+    assert same_table(split, one_row) == one_row and same_table(one_row, split) == one_row
+    assert same_table(one_row, [["Discipline", "View"], ["Economics", "Productivity"], ["CS", "Capability"]]) is None
+    grouped = [["Group", "Item"], ["A", "one"], ["", "two"]]  # read alike by both: kept as read
+    assert same_table(grouped, [row[:] for row in grouped]) == grouped
