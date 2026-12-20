@@ -68,8 +68,10 @@ class VersionLog:
     `versions/<key>.json` holds `fingerprint` (the leaf's `WorkStore`
     fingerprint), `draft` (the draft stage's work data, so a benchmark can
     replay the loop from the same draft) and `texts`: label (`draft`,
-    `round1`, `round2`, ...) -> `{body, review}`, the review being the one of
-    that text. A full run starts the log afresh; a leaf's draft resets its own."""
+    `round1`, `round2`, ...) -> `{body, review, context}`: the review of that
+    text and the excerpts its author had. A full run starts the log afresh; a
+    leaf's draft resets its own, a (resumed) revise pass drops the rounds it
+    redoes. Writing is best-effort: a failed write never changes the run."""
 
     def __init__(self, root: Path) -> None:
         self.root = root / "versions"
@@ -79,24 +81,48 @@ class VersionLog:
         return self.root / f"{key}.json"
 
     def start(self, key: str, fp: str, draft: dict[str, Any]) -> None:
-        with self._lock:
-            atomic_write_json(self.path(key), {"fingerprint": fp, "draft": draft, "texts": {"draft": {"body": draft.get("body", "")}}})
+        texts = {"draft": {"body": draft.get("body", ""), "context": draft.get("context", "")}}
+        self._write(key, {"fingerprint": fp, "draft": draft, "texts": texts})
 
     def record(self, key: str, label: str, *, body: str | None = None, review: dict[str, Any] | None = None, context: str | None = None) -> None:
-        """Set `label`'s text and/or review (a log without a draft - e.g. a
-        resume from a run that kept none - is not written)."""
+        """Set `label`'s text, review and/or excerpts (a log without a draft -
+        e.g. a resume from a run that kept none - is not written)."""
         with self._lock:
-            data = read_json(self.path(key))
-            if not isinstance(data, dict) or not isinstance(data.get("texts"), dict):
+            data = self._read(key)
+            if data is None:
                 return
             entry = data["texts"].setdefault(label, {})
-            if body is not None:
-                entry["body"] = body
-            if review is not None:
-                entry["review"] = review
-            if context is not None:
-                data["context"] = context
+            for name, value in (("body", body), ("review", review), ("context", context)):
+                if value is not None:
+                    entry[name] = value
+            self._write_locked(key, data)
+
+    def drop_rounds(self, key: str, *, after: int) -> None:
+        """Forget the revision rounds after `after`: a resumed revise pass
+        redoes them, and a round it does not reach must not stay logged."""
+        with self._lock:
+            data = self._read(key)
+            if data is None:
+                return
+            stale = [label for label in data["texts"] if label.startswith("round") and int(label[5:] or 0) > after]
+            if stale:
+                for label in stale:
+                    del data["texts"][label]
+                self._write_locked(key, data)
+
+    def _read(self, key: str) -> dict[str, Any] | None:
+        data = read_json(self.path(key))
+        return data if isinstance(data, dict) and isinstance(data.get("texts"), dict) else None
+
+    def _write(self, key: str, data: dict[str, Any]) -> None:
+        with self._lock:
+            self._write_locked(key, data)
+
+    def _write_locked(self, key: str, data: dict[str, Any]) -> None:
+        try:
             atomic_write_json(self.path(key), data)
+        except OSError:
+            pass  # a benchmark aid: never a reason for a pass to fail
 
 
 class SectionMeta:

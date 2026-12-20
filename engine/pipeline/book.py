@@ -1323,6 +1323,7 @@ class BookRun:
         if text.review is None:  # the review pass failed: nothing to act on
             return
         review = SectionReview.model_validate(text.review)
+        self.versions.drop_rounds(key, after=text.rounds)
         while review.needs_revision and text.rounds < MAX_REVISION_ROUNDS:
             text.rounds += 1
             if review.retrieval_queries:

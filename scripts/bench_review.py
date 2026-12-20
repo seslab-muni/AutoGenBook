@@ -21,7 +21,10 @@ each. Commands:
         structure, glossary and knowledge-base caches are copied, every
         leaf's saved draft becomes its finished draft stage, sections and
         reviews are left out. Two variants then differ only in what the loop
-        does (run the engine with the variant's options/environment).
+        does (run the engine with the variant's options/environment, but the
+        base run's spec and --context-mode: both are part of a draft's
+        fingerprint, and the engine writes new drafts for another one; the
+        judge report says how many leaves of a pair share their draft).
 
     judge --pair NAME=RUN_A:LABEL_A,RUN_B:LABEL_B [...]
         Labels: draft, round1, round2, ..., last (the last revision round's
@@ -48,6 +51,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -60,7 +64,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -78,26 +82,28 @@ from engine.spec.language import language_name  # noqa: E402
 CRITERIA = ("grounding", "coverage", "structure", "redundancy", "language", "overall")
 VERSIONS = Path(".kb_cache") / "engine" / "versions"
 WORK = Path(".kb_cache") / "engine" / "work"
-MAX_CONTEXT_CHARS = 16000
+MAX_CONTEXT_CHARS = 24000
 
 
 # ---------------------------------------------------------------- the judge
 class PairVerdict(BaseModel):
     unsupported_1: int = Field(description="How many factual claims of Text 1 the excerpts do not support")
     unsupported_2: int = Field(description="How many factual claims of Text 2 the excerpts do not support")
-    grounding: str = Field(description="1, 2 or tie")
-    coverage: str = Field(description="1, 2 or tie")
-    structure: str = Field(description="1, 2 or tie")
-    redundancy: str = Field(description="1, 2 or tie")
-    language: str = Field(description="1, 2 or tie")
-    overall: str = Field(description="1, 2 or tie")
+    grounding: Literal["1", "2", "tie"] = Field(description="1, 2 or tie")
+    coverage: Literal["1", "2", "tie"] = Field(description="1, 2 or tie")
+    structure: Literal["1", "2", "tie"] = Field(description="1, 2 or tie")
+    redundancy: Literal["1", "2", "tie"] = Field(description="1, 2 or tie")
+    language: Literal["1", "2", "tie"] = Field(description="1, 2 or tie")
+    overall: Literal["1", "2", "tie"] = Field(description="1, 2 or tie")
     reason: str = Field("", description="One or two sentences: what decided the overall verdict")
 
     @field_validator(*CRITERIA, mode="before")
     @classmethod
-    def _choice(cls, value: Any) -> str:
-        text = str(value or "").strip().lower().removeprefix("text").strip()
-        return text if text in {"1", "2"} else "tie"
+    def _choice(cls, value: Any) -> Any:
+        """`Text 1`, ` 2 `, `TIE` are read as meant; anything else fails
+        validation (the client asks again) instead of counting as a tie."""
+        text = str(value if value is not None else "").strip().lower().removeprefix("text").strip()
+        return text if text in {"1", "2", "tie"} else value
 
     @field_validator("unsupported_1", "unsupported_2", mode="before")
     @classmethod
@@ -152,7 +158,8 @@ class Leaf:
     language: str
     texts: dict[str, str]
     reviews: dict[str, dict[str, Any]]
-    context: str
+    contexts: dict[str, str]  # label -> the excerpts that text's author had
+    draft_body: str = ""
 
 
 def _target_words(n_pages: float) -> int:
@@ -171,10 +178,17 @@ def load_run(out: Path) -> dict[str, Leaf]:
         if not path.is_file():
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        texts = {label: str(entry.get("body") or "") for label, entry in (data.get("texts") or {}).items() if entry.get("body")}
-        reviews = {label: entry["review"] for label, entry in (data.get("texts") or {}).items() if isinstance(entry.get("review"), dict)}
+        entries = data.get("texts") or {}
+        texts = {label: str(entry.get("body") or "") for label, entry in entries.items() if entry.get("body")}
+        reviews = {label: entry["review"] for label, entry in entries.items() if isinstance(entry.get("review"), dict)}
+        # Per text: its own excerpts; logs of the first harness version kept only the last round's.
+        fallback = str(data.get("context") or (data.get("draft") or {}).get("context") or "")
+        contexts = {label: str(entry.get("context") or fallback) for label, entry in entries.items()}
+        contexts["draft"] = str((data.get("draft") or {}).get("context") or contexts.get("draft") or fallback)
         rounds = sorted((label for label in texts if label.startswith("round")), key=lambda s: int(s[5:] or 0))
-        texts["last"] = texts[rounds[-1]] if rounds else texts.get("draft", "")
+        last = rounds[-1] if rounds else "draft"
+        texts["last"], contexts["last"] = texts.get(last, ""), contexts.get(last, fallback)
+        contexts["final"] = contexts["last"]
         section = out / "sections" / f"{key}.md"
         if section.is_file():
             texts["final"] = section.read_text(encoding="utf-8")
@@ -182,22 +196,35 @@ def load_run(out: Path) -> dict[str, Leaf]:
         leaves[key] = Leaf(
             key=key, title=str(node.get("title") or ""), summary=str(node.get("summary") or ""),
             target_words=_target_words(float(node.get("n_pages") or 1.0)), language=language, texts=texts, reviews=reviews,
-            context=str(data.get("context") or (data.get("draft") or {}).get("context") or ""),
+            contexts=contexts, draft_body=str((data.get("draft") or {}).get("body") or ""),
         )
     return leaves
 
 
+def _blocks(context: str) -> list[str]:
+    if not context or context == "(none)":
+        return []
+    return [b if b.startswith("[") else "[" + b for b in context.split("\n\n[") if b.strip()]
+
+
 def _union_context(a: str, b: str) -> str:
-    if not b or b == a:
-        merged = a
-    else:
-        blocks = [x for x in b.split("\n\n[") if x.strip()]
-        merged = a
-        for block in blocks:
-            piece = block if block.startswith("[") else "[" + block
-            if piece[:200] not in merged:
-                merged = f"{merged}\n\n{piece}" if merged else piece
-    return merged if len(merged) <= MAX_CONTEXT_CHARS else merged[:MAX_CONTEXT_CHARS] + "\n[...]"
+    """Both texts' excerpts, alternating between the two lists so that a cut
+    at `MAX_CONTEXT_CHARS` favours neither side; duplicates once."""
+    seen: set[str] = set()
+    merged: list[str] = []
+    size = 0
+    left, right = _blocks(a), _blocks(b)
+    for i in range(max(len(left), len(right))):
+        for block in (left[i:i + 1] + right[i:i + 1]):
+            head = block[:200]
+            if head in seen:
+                continue
+            if size + len(block) + 2 > MAX_CONTEXT_CHARS:
+                return "\n\n".join(merged) + "\n\n[...]"
+            seen.add(head)
+            merged.append(block)
+            size += len(block) + 2
+    return "\n\n".join(merged)
 
 
 # -------------------------------------------------------------------- judge
@@ -250,6 +277,7 @@ class PairResult:
     failed: list[str] = field(default_factory=list)
     seconds: float = 0.0
     tokens: int = 0
+    same_draft: int = 0
 
 
 def sign_test(wins: int, losses: int) -> float:
@@ -263,20 +291,21 @@ def sign_test(wins: int, losses: int) -> float:
 
 
 async def judge_leaf(
-    llm: LLMClient, model: str, effort: str | None, leaf_a: Leaf, leaf_b: Leaf, text_a: str, text_b: str, rng: random.Random,
+    llm: LLMClient, model: str, effort: str | None, leaf_a: Leaf, leaf_b: Leaf, label_a: str, label_b: str, flip: bool,
 ) -> Judged:
+    """One blind judgement; `flip` shows B as Text 1."""
+    text_a, text_b = leaf_a.texts[label_a], leaf_b.texts[label_b]
     words_a, words_b = len(text_a.split()), len(text_b.split())
     similarity = round(SequenceMatcher(None, text_a, text_b, autojunk=False).ratio(), 3)
     if text_a == text_b:
         return Judged(leaf_a.key, {c: "tie" for c in CRITERIA}, 0, 0, words_a, words_b, similarity, "identical", called=False)
-    flip = rng.random() < 0.5  # Text 1 is B when flipped
     first, second = (text_b, text_a) if flip else (text_a, text_b)
     language = language_name(leaf_a.language)
     messages = [
         {"role": "system", "content": JUDGE_SYSTEM.format(language=language)},
         {"role": "user", "content": JUDGE_USER.format(
             title=leaf_a.title, summary=leaf_a.summary or "(none)", target_words=leaf_a.target_words,
-            context=_union_context(leaf_a.context, leaf_b.context) or "(none)", text_1=first, text_2=second,
+            context=_union_context(leaf_a.contexts.get(label_a, ""), leaf_b.contexts.get(label_b, "")) or "(none)", text_1=first, text_2=second,
         )},
     ]
     out = await llm.structured(
@@ -294,8 +323,10 @@ async def judge_pair(
     runs_a, runs_b = load_run(spec.a.run), load_run(spec.b.run)
     keys = [k for k in runs_a if k in runs_b and spec.a.label in runs_a[k].texts and spec.b.label in runs_b[k].texts]
     result = PairResult(spec)
-    rng = random.Random(f"{seed}:{spec.name}")
-    flips = {key: random.Random(rng.random()) for key in keys}
+    # Each leaf's order from its own seed: adding a leaf changes no other leaf's order.
+    flips = {key: random.Random(f"{seed}:{spec.name}:{key}").random() < 0.5 for key in keys}
+    # Cross-run pairs are only paired comparisons when both runs started from the same draft (`replay`).
+    result.same_draft = sum(1 for k in keys if runs_a[k].draft_body and runs_a[k].draft_body == runs_b[k].draft_body)
     gate = asyncio.Semaphore(concurrency)
     tokens_before = ledger.totals()["total_tokens"]
     started = time.perf_counter()
@@ -303,9 +334,7 @@ async def judge_pair(
     async def one(key: str) -> Judged | None:
         async with gate:
             try:
-                return await judge_leaf(
-                    llm, model, effort, runs_a[key], runs_b[key], runs_a[key].texts[spec.a.label], runs_b[key].texts[spec.b.label], flips[key],
-                )
+                return await judge_leaf(llm, model, effort, runs_a[key], runs_b[key], spec.a.label, spec.b.label, flips[key])
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - one failed judgement is reported, not fatal
@@ -341,6 +370,7 @@ def summarize(result: PairResult) -> dict[str, Any]:
         "b": f"{result.spec.b.run}:{result.spec.b.label}",
         "n": n,
         "judge_calls": sum(j.called for j in result.judged),
+        "same_draft": result.same_draft,
         "failed": result.failed,
         "criteria": criteria,
         "unsupported_mean_a": mean([j.unsupported_a for j in result.judged if j.called]),
@@ -359,12 +389,14 @@ def render_judge(summaries: list[dict[str, Any]], model: str, effort: str | None
     lines = [
         "# Review-loop benchmark: pairwise judgements", "",
         f"Judge: `{model}` (reasoning effort {effort or 'default'}), seed {seed}. Each row: how often B beat A,",
-        "A beat B, or the judge saw no difference, over n sections; p = two-sided sign test over the decided ones.", "",
+        "A beat B, or the judge saw no difference, over n sections; p = two-sided sign test over the decided ones,",
+        "uncorrected for the number of criteria and pairs (read a single p near .05 as a hint, not a result).", "",
     ]
     for s in summaries:
         lines += [
             f"## {s['name']}", "", f"A = `{s['a']}`  ", f"B = `{s['b']}`", "",
-            f"n = {s['n']} sections ({s['judge_calls']} judged, {s['n'] - s['judge_calls']} identical); "
+            f"n = {s['n']} sections ({s['judge_calls']} judged, {s['n'] - s['judge_calls']} identical; "
+            f"{s['same_draft']} from the same draft); "
             f"words A {s['words_mean_a']} / B {s['words_mean_b']}; text similarity {s['similarity_mean']}; "
             f"unsupported claims per section A {s['unsupported_mean_a']} / B {s['unsupported_mean_b']}; "
             f"overall winner was the text shown first in {s['overall_first_shown_wins']}", "",
@@ -391,6 +423,9 @@ def run_cost(out: Path) -> dict[str, Any]:
         if row.get("kind") != "chat":
             continue
         role = by_role[str(row.get("label") or "?")]
+        if row.get("status") != "ok":  # a failed attempt (retried): counted apart, no tokens, no latency
+            role["failed_attempts"] += 1
+            continue
         role["requests"] += 1
         role["tokens"] += int(row.get("total_tokens") or 0)
         role["completion_tokens"] += int(row.get("completion_tokens") or 0)
@@ -420,11 +455,14 @@ def render_cost(costs: list[dict[str, Any]]) -> str:
         lines += [
             f"## `{c['run']}`", "",
             f"Wall time {c['duration_s']} s; chat tokens {c['chat_tokens']}; leaves by revision rounds {c['revision_rounds']}", "",
-            "| role | requests | tokens | share | mean latency s |", "|---|---|---|---|---|",
+            "| role | requests | failed attempts | tokens | share | mean latency s |", "|---|---|---|---|---|---|",
         ]
         for role, r in c["roles"].items():
             share = r["tokens"] / c["chat_tokens"] if c["chat_tokens"] else 0
-            lines.append(f"| {role} | {r['requests']} | {r['tokens']} | {share:.1%} | {r['seconds'] / max(1, r['requests']):.1f} |")
+            lines.append(
+                f"| {role} | {r.get('requests', 0)} | {r.get('failed_attempts', 0)} | {r.get('tokens', 0)} | {share:.1%} | "
+                f"{r.get('seconds', 0.0) / max(1, r.get('requests', 0)):.1f} |"
+            )
         lines += ["", "Review issues (critical / major / minor) of each text:", ""]
         for label, counts in c["issues_by_review"].items():
             lines.append(f"- {label}: {counts.get('critical', 0)} / {counts.get('major', 0)} / {counts.get('minor', 0)}")
@@ -453,6 +491,11 @@ def prepare_replay(base: Path, target: Path, input_path: Path | None = None) -> 
     )
     graph = DocGraph.load(target / "structure_graph.json")
     if input_path is not None:
+        # The engine resumes only for the same spec content; another spec would draft everything again.
+        stored = str(graph.attrs.get("input_sha256") or "")
+        if stored and hashlib.sha256(input_path.read_bytes()).hexdigest() != stored:
+            shutil.rmtree(target)
+            raise SystemExit(f"{input_path} is not the spec the base run was made from: a replay would write new drafts")
         graph.attrs["input_path"] = str(input_path.resolve())
     count = 0
     for key in graph.leaves():

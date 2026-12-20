@@ -155,7 +155,7 @@ def test_bench_review_replay_judge_and_cost(tmp_path) -> None:
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     first, second = report["pairs"]
     assert 0 < first["n"] < 12 and first["judge_calls"] == first["n"]  # only revised leaves have a round 1
-    assert second["n"] == 12
+    assert second["n"] == second["same_draft"] == 12  # the replay started from the base run's drafts
     for pair in report["pairs"]:
         for c in pair["criteria"].values():
             assert c["a_wins"] + c["b_wins"] + c["ties"] == pair["n"]
@@ -165,3 +165,28 @@ def test_bench_review_replay_judge_and_cost(tmp_path) -> None:
     cost = bench.run_cost(base / "out")
     assert cost["roles"]["book.reviewer"]["requests"] >= 12 and sum(cost["revision_rounds"].values()) == 12
     assert bench.sign_test(8, 2) == pytest.approx(0.109375) and bench.sign_test(0, 0) == 1.0
+
+
+def test_bench_review_maps_the_blind_order_back_to_a_and_b() -> None:
+    """The judge always prefers "Text 1" and finds 3 unsupported claims in it:
+    unflipped that is A, flipped (B shown first) it is B."""
+    import asyncio
+
+    bench = _load("bench_review")
+
+    class Judge:
+        async def structured(self, messages, output, **_kw):
+            assert "Text 1:" in messages[1]["content"]
+            return output(unsupported_1=3, unsupported_2=0, grounding="Text 1", coverage="1", structure="tie",
+                          redundancy="2", language=" TIE ", overall="1", reason="r")
+
+    leaf = bench.Leaf("1", "T", "S", 100, "en", {"draft": "old text", "round1": "new text"}, {}, {"draft": "[a] x", "round1": "[b] y"})
+    plain = asyncio.run(bench.judge_leaf(Judge(), "m", None, leaf, leaf, "draft", "round1", False))
+    flipped = asyncio.run(bench.judge_leaf(Judge(), "m", None, leaf, leaf, "draft", "round1", True))
+    assert plain.verdict == {"grounding": "A", "coverage": "A", "structure": "tie", "redundancy": "B", "language": "tie", "overall": "A"}
+    assert flipped.verdict == {"grounding": "B", "coverage": "B", "structure": "tie", "redundancy": "A", "language": "tie", "overall": "B"}
+    assert (plain.unsupported_a, plain.unsupported_b) == (3, 0) and (flipped.unsupported_a, flipped.unsupported_b) == (0, 3)
+    with pytest.raises(ValueError):  # an answer the judge did not mean is asked again, not counted as a tie
+        bench.PairVerdict(unsupported_1=0, unsupported_2=0, grounding="A", coverage="1", structure="1", redundancy="1", language="1", overall="1")
+    # Both texts' excerpts reach the judge, alternating, so a cut favours neither side.
+    assert bench._union_context("[a] x\n\n[c] z", "[b] y") == "[a] x\n\n[b] y\n\n[c] z"
