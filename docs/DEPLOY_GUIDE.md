@@ -123,9 +123,12 @@ bake secrets into the image.
 ```bash
 docker login cerit.io   # username = Harbor username, password = CLI secret from your profile
 
-# api + worker share one image (same as docker-compose.yml's `api`/`worker` both building `.`)
-docker build -t cerit.io/conerzyo/autogenbook:1.0.0 .
+# api and worker: the root Dockerfile's two targets (as docker-compose.yml builds them); only
+# the worker image has LibreOffice, for figure mining (issue #230)
+docker build -t cerit.io/conerzyo/autogenbook:1.0.0 --target api .
+docker build -t cerit.io/conerzyo/autogenbook-worker:1.0.0 --target worker .
 docker push cerit.io/conerzyo/autogenbook:1.0.0
+docker push cerit.io/conerzyo/autogenbook-worker:1.0.0
 
 # frontend/nginx image
 docker build -t cerit.io/conerzyo/autogenbook-web:1.0.0 ./app
@@ -673,7 +676,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: worker
-        image: cerit.io/conerzyo/autogenbook:1.0.0
+        image: cerit.io/conerzyo/autogenbook-worker:1.0.0
         command: ["python", "-m", "api.worker"]
         securityContext:
           runAsUser: 1000
@@ -933,8 +936,9 @@ web` if it hangs).
 ## 16. Updating a running deployment
 
 **Use `scripts/deploy.py` for this** (day-to-day redeploys after the one-time setup above) rather
-than doing it by hand. It figures out which of the two images (`autogenbook` for api+worker,
-`autogenbook-web` for web) actually needs rebuilding by diffing the relevant source paths against
+than doing it by hand. It figures out which of the two build groups (core: `autogenbook` for api
+and `autogenbook-worker` for worker, the root Dockerfile's two targets, always built together
+under one tag; web: `autogenbook-web`) actually needs rebuilding by diffing the relevant source paths against
 whatever commit is *currently live* on the cluster (read back from `kubectl`, not a local
 file), tags images by git commit SHA instead of a hand-picked version number, and automatically
 rolls every Deployment it touched back to its previous state if any rollout fails - so the
@@ -995,10 +999,12 @@ Alembic migrations behind the database, and the API crash-looped until it was re
 The equivalent by hand, for reference or if the script itself is unavailable:
 
 ```bash
-docker build -t cerit.io/conerzyo/autogenbook:<NEW_TAG> .
+docker build -t cerit.io/conerzyo/autogenbook:<NEW_TAG> --target api .
+docker build -t cerit.io/conerzyo/autogenbook-worker:<NEW_TAG> --target worker .
 docker push cerit.io/conerzyo/autogenbook:<NEW_TAG>
+docker push cerit.io/conerzyo/autogenbook-worker:<NEW_TAG>
 kubectl set image deployment/api api=cerit.io/conerzyo/autogenbook:<NEW_TAG>
-kubectl set image deployment/worker worker=cerit.io/conerzyo/autogenbook:<NEW_TAG>
+kubectl set image deployment/worker worker=cerit.io/conerzyo/autogenbook-worker:<NEW_TAG>
 ```
 
 Rebuild/push `autogenbook-web` the same way and `kubectl set image deployment/web ...` when
@@ -1035,8 +1041,9 @@ than differently named objects in one: every manifest, NetworkPolicy and in-clus
 
 ### Releases and promotion
 
-What is shared is the images: both stages pull the same `autogenbook:<sha>` / `autogenbook-web:<sha>`
-tags from Harbor. A **release** is the vector {core image tag, web image tag, the commit they and
+What is shared is the images: both stages pull the same `autogenbook:<sha>` /
+`autogenbook-worker:<sha>` / `autogenbook-web:<sha>` tags from Harbor. A **release** is the vector
+{core image tag (api and worker), web image tag, the commit they and
 the manifests come from}; after every successful apply `deploy.py` records that commit on the
 stage's Deployments as the `autogenbook.io/release-commit` annotation. Releases move forward like
 this:

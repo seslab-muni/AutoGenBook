@@ -1,4 +1,9 @@
-FROM python:3.14-slim-trixie
+# Two targets from one base (issue #230): `api` (also the one-shot `migrate`) and `worker`, which
+# adds LibreOffice for figure mining - the only process that renders PPTX/DOCX
+# (engine/figures/render_office.py, reached from engine/figures/mine.py: the `figures` source job
+# and engine book runs, both in the worker). Built without --target, this file yields `worker`.
+# Everything up to the app's own files is shared, so the second target reuses the first's layers.
+FROM python:3.14-slim-trixie AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -30,10 +35,6 @@ RUN apt-get update \
         texlive-lang-czechslovak \
         tesseract-ocr \
         poppler-utils \
-        # Figure mining renders PPTX/DOCX to PDF (charts, SmartArt and drawings,
-        # engine/figures/render_office.py); headless packages only.
-        libreoffice-impress-nogui \
-        libreoffice-writer-nogui \
     && rm -rf /var/lib/apt/lists/* \
     && which lualatex
 
@@ -64,7 +65,6 @@ WORKDIR /app
 COPY api/requirements.lock api/requirements-build.lock ./api/
 RUN pip install --no-cache-dir --require-hashes -r api/requirements-build.lock \
     && pip install --no-cache-dir --require-hashes --no-build-isolation -r api/requirements.lock
-COPY . .
 
 RUN groupadd -g 1000 app \
     && useradd -u 1000 -g app -d /app -M app \
@@ -72,7 +72,22 @@ RUN groupadd -g 1000 app \
     && chown -R app:app /app
 
 ENV HOME=/app
-USER 1000
-
 EXPOSE 8000
 CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+FROM base AS api
+COPY --chown=1000:1000 . .
+USER 1000
+
+FROM base AS worker
+# Figure mining renders PPTX/DOCX to PDF (charts, SmartArt and drawings,
+# engine/figures/render_office.py); headless packages only. Before the app's files, so a code
+# change does not reinstall it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libreoffice-impress-nogui \
+        libreoffice-writer-nogui \
+    && rm -rf /var/lib/apt/lists/* \
+    && which soffice
+COPY --chown=1000:1000 . .
+USER 1000

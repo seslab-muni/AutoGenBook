@@ -30,6 +30,19 @@ sys.modules["deploy_script"] = deploy
 _spec.loader.exec_module(deploy)
 
 TIMEOUTS = {"api": "180s", "worker": "900s", "web": "180s"}
+REPOS = {"api": "autogenbook", "worker": "autogenbook-worker", "web": "autogenbook-web"}
+
+
+def redirect_stdout_quiet():
+    import io
+    from contextlib import redirect_stdout
+
+    return redirect_stdout(io.StringIO())
+
+
+def _refs(tags, repos=REPOS):
+    """Live image references for `tags` ({deployment: tag, "" when missing})."""
+    return {name: f"cerit.io/conerzyo/{repos[name]}:{tag}" if tag else "" for name, tag in tags.items()}
 
 
 class ClassifyPathTests(unittest.TestCase):
@@ -415,7 +428,7 @@ class ApplyPhaseRollbackTests(unittest.TestCase):
 
     def _make_manifests(self, tmp: Path):
         manifests = {}
-        for name, repo in (("api", "autogenbook"), ("worker", "autogenbook"), ("web", "autogenbook-web")):
+        for name, repo in (("api", "autogenbook"), ("worker", "autogenbook-worker"), ("web", "autogenbook-web")):
             path = tmp / f"{name}.yaml"
             path.write_text(f"image: cerit.io/conerzyo/{repo}:oldtag\n# keep-me\n")
             manifests[name] = path
@@ -526,7 +539,7 @@ class ApplyPhaseRollbackTests(unittest.TestCase):
             api_manifest = tmp / "api.yaml"
             api_manifest.write_text("image: cerit.io/conerzyo/autogenbook:oldtag\n# corrupted-by-this-run\n")
             worker_manifest = tmp / "worker.yaml"
-            worker_manifest.write_text("image: cerit.io/conerzyo/autogenbook:oldtag\n")
+            worker_manifest.write_text("image: cerit.io/conerzyo/autogenbook-worker:oldtag\n")
             web_manifest = tmp / "web.yaml"
             web_manifest.write_text("image: cerit.io/conerzyo/autogenbook-web:oldtag\n")
 
@@ -615,7 +628,7 @@ class MigrationLockTests(unittest.TestCase):
 
     def _manifests(self, tmp: Path):
         manifests = {}
-        for name, repo in (("api", "autogenbook"), ("worker", "autogenbook"), ("web", "autogenbook-web")):
+        for name, repo in (("api", "autogenbook"), ("worker", "autogenbook-worker"), ("web", "autogenbook-web")):
             path = tmp / f"{name}.yaml"
             path.write_text(f"image: cerit.io/conerzyo/{repo}:oldtag\n")
             manifests[name] = path
@@ -697,7 +710,7 @@ class SlowRolloutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
             manifests = {}
-            for name, repo in (("api", "autogenbook"), ("worker", "autogenbook"), ("web", "autogenbook-web")):
+            for name, repo in (("api", "autogenbook"), ("worker", "autogenbook-worker"), ("web", "autogenbook-web")):
                 manifests[name] = tmp / f"{name}.yaml"
                 manifests[name].write_text(f"image: cerit.io/conerzyo/{repo}:oldtag\n")
             plan = _fake_plan(tmp, api_manifest=manifests["api"], worker_manifest=manifests["worker"], web_manifest=manifests["web"])
@@ -1034,7 +1047,7 @@ class RenderDeploymentsTests(unittest.TestCase):
                 self.assertEqual(d.manifest.parent, Path(tmp))
             self.assertIn("image: cerit.io/conerzyo/autogenbook:liveapi\n", plan.deployments["api"].manifest.read_text())
             worker = plan.deployments["worker"].manifest.read_text()
-            self.assertIn("image: cerit.io/conerzyo/autogenbook:liveworker\n", worker)
+            self.assertIn("image: cerit.io/conerzyo/autogenbook-worker:liveworker\n", worker)
             self.assertIn("  replicas: 2\n", worker)
             self.assertEqual(plan.deployments["web"].manifest.read_text(), before["web"].decode())
         self.assertEqual({name: spec.manifest.read_bytes() for name, spec in deploy.DEPLOYMENTS.items()}, before)
@@ -1046,7 +1059,7 @@ class StagedApplyPhaseTests(unittest.TestCase):
 
     def _manifests(self, tmp: Path):
         manifests = {}
-        for name, repo in (("api", "autogenbook"), ("worker", "autogenbook"), ("web", "autogenbook-web")):
+        for name, repo in (("api", "autogenbook"), ("worker", "autogenbook-worker"), ("web", "autogenbook-web")):
             manifests[name] = tmp / f"{name}.yaml"
             manifests[name].write_text(f"replicas: 5\nimage: cerit.io/conerzyo/{repo}:oldtag\n")
         return manifests
@@ -1077,7 +1090,8 @@ class StagedApplyPhaseTests(unittest.TestCase):
             out = io.StringIO()
             with patch.object(deploy, "_apply_and_wait", return_value=None), redirect_stdout(out):
                 self.assertEqual(deploy.apply_phase(plan, "cerit.io/conerzyo", "ns", TIMEOUTS, no_rollback=False), 0)
-            self.assertIn(b"autogenbook:core111", manifests["worker"].read_bytes())
+            self.assertIn(b"autogenbook-worker:core111", manifests["worker"].read_bytes())
+            self.assertIn(b"cerit.io/conerzyo/autogenbook:core111", manifests["api"].read_bytes())
             self.assertIn(b"autogenbook-web:web2222", manifests["web"].read_bytes())
             self.assertIn("git commit -m 'Promote dev release r to prod'", out.getvalue())
 
@@ -1108,7 +1122,7 @@ class StagedApplyPhaseTests(unittest.TestCase):
                     raise deploy.RolloutBroken("simulated")
 
             def committed(ref, source):
-                repo = "autogenbook-web" if source.name == "web.yaml" else "autogenbook"
+                repo = {"web.yaml": "autogenbook-web", "worker.yaml": "autogenbook-worker"}.get(source.name, "autogenbook")
                 return f"replicas: 5\nimage: cerit.io/conerzyo/{repo}:twodeploysago\n".encode()
 
             render = lambda name, text: text.replace("replicas: 5", "replicas: 2")  # noqa: E731
@@ -1123,7 +1137,7 @@ class StagedApplyPhaseTests(unittest.TestCase):
                 [call.args for call in at_ref.call_args_list],
                 [("oldtag", deploy.DEPLOYMENTS[name].manifest) for name in deploy.DEPLOYMENT_ORDER],
             )
-            for name, repo in (("api", "autogenbook"), ("worker", "autogenbook"), ("web", "autogenbook-web")):
+            for name, repo in (("api", "autogenbook"), ("worker", "autogenbook-worker"), ("web", "autogenbook-web")):
                 self.assertEqual(manifests[name].read_bytes(), f"replicas: 2\nimage: cerit.io/conerzyo/{repo}:oldtag\n".encode())
 
     def test_deployments_this_run_created_are_left_in_place_on_failure(self):
@@ -1145,24 +1159,35 @@ class StagedApplyPhaseTests(unittest.TestCase):
             self.assertIn(b":n\n", manifests["api"].read_bytes())
 
 
-class LiveTagsTests(unittest.TestCase):
+class LiveImagesTests(unittest.TestCase):
     def test_missing_deployments(self):
         images = {"api": "r/autogenbook:a1", "worker": None, "web": None}
         with patch.object(deploy, "kubectl_get_image", side_effect=lambda name, ns: images[name]):
             with self.assertRaises(deploy.DeployError) as ctx:
-                deploy.live_tags("ns")
+                deploy.live_images("ns")
             self.assertIn("--bootstrap", str(ctx.exception))
-            self.assertEqual(deploy.live_tags("ns", allow_missing=True), {"api": "a1", "worker": "", "web": ""})
+            live = deploy.live_images("ns", allow_missing=True)
+        self.assertEqual(live, {"api": "r/autogenbook:a1", "worker": "", "web": ""})
+        self.assertEqual(deploy.tags_of(live), {"api": "a1", "worker": "", "web": ""})
+
+    def test_moved_repos(self):
+        live = _refs({"api": "a1", "worker": "a1", "web": "w1"}, {**REPOS, "worker": "autogenbook"})
+        self.assertEqual(deploy.moved_repos(live), {"worker": "autogenbook"})
+        self.assertEqual(deploy.moved_repos(_refs({"api": "a1", "worker": "", "web": "w1"})), {})
+        self.assertEqual(deploy.ref_without_tag("h:5000/p/autogenbook-worker:a1"), "h:5000/p/autogenbook-worker")
+        self.assertEqual(deploy.ref_repo("h:5000/p/autogenbook-worker:a1"), "autogenbook-worker")
 
 
 class BuildPlanStageTests(unittest.TestCase):
-    def _build(self, stage, tags, *, changed=(), manifest_changed=False, allow_missing=False):
-        with patch.object(deploy, "git_head", return_value=("h" * 40, "hhhhhhh")), patch.object(
-            deploy, "live_tags", return_value=tags
+    def _build(self, stage, tags, *, changed=(), manifest_changed=False, allow_missing=False, repos=REPOS, force=None, has_target=True):
+        with patch.object(deploy, "dockerfile_has_target", return_value=has_target), patch.object(
+            deploy, "git_head", return_value=("h" * 40, "hhhhhhh")
+        ), patch.object(
+            deploy, "live_images", return_value=_refs(tags, repos)
         ), patch.object(deploy, "diff_since", return_value=(list(changed), False)), patch.object(
             deploy, "_manifest_changed", return_value=manifest_changed
         ):
-            return deploy.build_plan(stage, None, allow_missing=allow_missing)
+            return deploy.build_plan(stage, force, allow_missing=allow_missing)
 
     def test_first_deploy_builds_both_images_and_creates_every_deployment(self):
         plan = self._build(_stage(), {"api": "", "worker": "", "web": ""}, allow_missing=True)
@@ -1191,6 +1216,191 @@ class BuildPlanStageTests(unittest.TestCase):
         self.assertTrue(all(d.needs_apply and not d.needs_build for d in plan.deployments.values()))
         base = self._build(_stage("prod", base=True), {"api": "c1", "worker": "c1", "web": "w1"}, changed=["k8s/stages/prod.toml"])
         self.assertFalse(base.anything_to_do)
+
+    # Issue #230: api and worker are two images (the root Dockerfile's two targets), one build group.
+    LIVE = {"api": "c1", "worker": "c1", "web": "w1"}
+
+    def _summary(self, plan):
+        return {n: (d.needs_build, d.needs_apply, d.target_tag(plan.head_short)) for n, d in plan.deployments.items()}
+
+    def test_a_core_change_rebuilds_the_api_and_worker_images_only(self):
+        plan = self._build(_stage(), self.LIVE, changed=["engine/figures/mine.py"])
+        self.assertEqual(plan.images_to_build, {"core"})
+        self.assertEqual(
+            self._summary(plan),
+            {"api": (True, True, "hhhhhhh"), "worker": (True, True, "hhhhhhh"), "web": (False, False, None)},
+        )
+
+    def test_a_dockerfile_change_rebuilds_both_core_images(self):
+        plan = self._build(_stage(), self.LIVE, changed=["Dockerfile"])
+        self.assertEqual(plan.images_to_build, {"core"})
+        self.assertTrue(plan.deployments["api"].needs_build and plan.deployments["worker"].needs_build)
+
+    def test_a_web_change_rebuilds_the_web_image_only(self):
+        plan = self._build(_stage(), self.LIVE, changed=["app/src/main.tsx"])
+        self.assertEqual(plan.images_to_build, {"web"})
+        self.assertEqual(
+            self._summary(plan),
+            {"api": (False, False, None), "worker": (False, False, None), "web": (True, True, "hhhhhhh")},
+        )
+
+    def test_changes_to_both_groups_rebuild_all_three_images(self):
+        plan = self._build(_stage(), self.LIVE, changed=["api/main.py", "app/src/main.tsx"])
+        self.assertEqual(plan.images_to_build, {"core", "web"})
+        self.assertTrue(all(d.needs_build for d in plan.deployments.values()))
+
+    def test_a_worker_still_on_the_shared_image_forces_a_core_build(self):
+        # The first deploy after the split: nothing changed, but autogenbook-worker:c1 doesn't exist.
+        plan = self._build(_stage(), self.LIVE, repos={**REPOS, "worker": "autogenbook"})
+        self.assertEqual(plan.images_to_build, {"core"})
+        self.assertEqual(self._summary(plan)["worker"], (True, True, "hhhhhhh"))
+        self.assertEqual(plan.deployments["worker"].current_image, "cerit.io/conerzyo/autogenbook")
+        self.assertEqual(plan.deployments["api"].current_image, "cerit.io/conerzyo/autogenbook")
+        self.assertTrue(any("worker runs autogenbook, its image is now autogenbook-worker" in n for n in plan.notes))
+
+    def test_a_missing_worker_next_to_a_pre_split_api_forces_a_core_build(self):
+        plan = self._build(_stage(), {"api": "c1", "worker": "", "web": "w1"}, allow_missing=True, has_target=False)
+        self.assertEqual(plan.images_to_build, {"core"})
+        self.assertEqual(self._summary(plan)["worker"], (True, True, "hhhhhhh"))
+        self.assertTrue(any("predates the Dockerfile's worker target" in n for n in plan.notes))
+
+    def test_dry_run_table_names_each_deployments_image(self):
+        import io
+        from contextlib import redirect_stdout
+
+        plan = self._build(_stage(), self.LIVE, changed=["api/main.py"])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            deploy.print_plan(plan)
+        rows = {line.split()[0]: line.split() for line in out.getvalue().splitlines() if line.split()[:1] and line.split()[0] in deploy.DEPLOYMENTS}
+        self.assertEqual({name: row[1] for name, row in rows.items()}, REPOS)
+        self.assertEqual(rows["worker"][2:5], ["c1", "hhhhhhh", "build+push+apply"])
+        self.assertEqual(rows["web"][2:5], ["w1", "w1", "-"])
+
+
+class BuildAndPushTests(unittest.TestCase):
+    def test_core_builds_both_targets_then_pushes_both_under_one_tag(self):
+        commands: list[list[str]] = []
+        with patch.object(deploy, "run", side_effect=commands.append), redirect_stdout_quiet():
+            deploy.build_and_push("core", "abc1234", "reg/p")
+        dockerfile, context = str(deploy.REPO_ROOT / "Dockerfile"), str(deploy.REPO_ROOT)
+        self.assertEqual(
+            commands,
+            [
+                ["docker", "build", "-t", "reg/p/autogenbook:abc1234", "--target", "api", "-f", dockerfile, context],
+                ["docker", "build", "-t", "reg/p/autogenbook-worker:abc1234", "--target", "worker", "-f", dockerfile, context],
+                ["docker", "push", "reg/p/autogenbook:abc1234"],
+                ["docker", "push", "reg/p/autogenbook-worker:abc1234"],
+            ],
+        )
+
+    def test_web_builds_its_own_context_without_a_target(self):
+        commands: list[list[str]] = []
+        with patch.object(deploy, "run", side_effect=commands.append), redirect_stdout_quiet():
+            deploy.build_and_push("web", "abc1234", "reg/p")
+        self.assertEqual(
+            commands,
+            [
+                ["docker", "build", "-t", "reg/p/autogenbook-web:abc1234", "-f", str(deploy.REPO_ROOT / "app" / "Dockerfile"), str(deploy.REPO_ROOT / "app")],
+                ["docker", "push", "reg/p/autogenbook-web:abc1234"],
+            ],
+        )
+
+    def test_the_dockerfile_has_both_targets_and_libreoffice_only_in_the_worker(self):
+        text = (REPO_ROOT / "Dockerfile").read_text()
+        for image in deploy.BUILD_GROUPS["core"]:
+            self.assertRegex(text, rf"(?m)^FROM \S+ AS {deploy.IMAGES[image].target}$")
+        worker_stage = text.index("\nFROM base AS worker")
+        self.assertNotIn("libreoffice-", text[:worker_stage])
+        self.assertIn("libreoffice-impress-nogui", text[worker_stage:])
+
+    def test_dockerfile_has_target_reads_the_commits_dockerfile(self):
+        self.assertTrue(deploy.dockerfile_has_target("HEAD", "worker"))
+        self.assertFalse(deploy.dockerfile_has_target("HEAD", "nonexistent"))
+        self.assertFalse(deploy.dockerfile_has_target("0" * 40, "worker"))
+
+
+class MovedWorkerRollbackTests(unittest.TestCase):
+    """The first deploy after the split: the live worker runs autogenbook:<old>, the manifest on disk
+    names autogenbook-worker. A rollback must put the worker back on autogenbook:<old>."""
+
+    def _plan(self, manifests):
+        worker = deploy.DeploymentPlan(
+            "worker", manifests["worker"], "core", "oldtag", True, True, "t", current_image="cerit.io/conerzyo/autogenbook"
+        )
+        api = deploy.DeploymentPlan("api", manifests["api"], "core", "oldtag", True, True, "t", current_image="cerit.io/conerzyo/autogenbook")
+        web = deploy.DeploymentPlan("web", manifests["web"], "web", "oldtag", False, False, "t")
+        return deploy.Plan("h" * 40, "hhhhhhh", {"api": api, "worker": worker, "web": web}, {"core"}, [])
+
+    def _run(self, committed):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            manifests = {}
+            for name, repo in REPOS.items():
+                manifests[name] = tmp / f"{name}.yaml"
+                manifests[name].write_text(f"image: cerit.io/conerzyo/{repo}:oldtag\n")
+
+            def fake_apply_and_wait(name, manifest, namespace, timeout):
+                if name == "worker" and b":hhhhhhh" in manifest.read_bytes():
+                    raise deploy.RolloutBroken("simulated")
+
+            with patch.object(deploy, "_manifest_at_ref", side_effect=committed), patch.object(
+                deploy, "_apply_and_wait", side_effect=fake_apply_and_wait
+            ), redirect_stdout_quiet():
+                code = deploy.apply_phase(self._plan(manifests), "cerit.io/conerzyo", "ns", TIMEOUTS, no_rollback=False)
+            return code, {name: m.read_text() for name, m in manifests.items()}
+
+    def test_rollback_restores_the_repository_it_ran(self):
+        code, texts = self._run(lambda ref, manifest: b"image: cerit.io/conerzyo/autogenbook:older\n")
+        self.assertEqual(code, 1)
+        self.assertEqual(texts["worker"], "image: cerit.io/conerzyo/autogenbook:oldtag\n")
+        self.assertEqual(texts["api"], "image: cerit.io/conerzyo/autogenbook:oldtag\n")
+
+    def test_rollback_of_a_worker_moved_by_hand_restores_the_repository_it_ran(self):
+        # The commit at the live tag names autogenbook-worker, but `kubectl set image` put it on autogenbook.
+        code, texts = self._run(
+            lambda ref, manifest: f"image: cerit.io/conerzyo/{'autogenbook-worker' if manifest.name == 'worker.yaml' else 'autogenbook'}:older\n".encode()
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(texts["worker"], "image: cerit.io/conerzyo/autogenbook:oldtag\n")
+
+    def test_dev_rollback_restores_the_rendered_manifest_on_the_old_repository(self):
+        import tempfile
+
+        stage = _stage(replicas={"worker": 2})
+        with tempfile.TemporaryDirectory() as tmp_str:
+            plan = deploy.Plan("h" * 40, "hhhhhhh", {}, {"core"}, [], in_place=False)
+            for name, spec in deploy.DEPLOYMENTS.items():
+                plan.deployments[name] = deploy.DeploymentPlan(
+                    name, spec.manifest, spec.image_key, "c1", name != "web", name != "web", "t",
+                    current_image="cerit.io/conerzyo/" + ("autogenbook-web" if name == "web" else "autogenbook"),
+                )
+            deploy.render_deployments(plan, stage, "cerit.io/conerzyo", Path(tmp_str))
+
+            def committed(ref, source):  # the k8s/ manifest as it was before the split
+                return source.read_bytes().replace(b"/autogenbook-worker:", b"/autogenbook:")
+
+            def fake_apply_and_wait(name, manifest, namespace, timeout):
+                if name == "worker" and b":hhhhhhh" in manifest.read_bytes():
+                    raise deploy.RolloutBroken("simulated")
+
+            with patch.object(deploy, "_manifest_at_ref", side_effect=committed), patch.object(
+                deploy, "_apply_and_wait", side_effect=fake_apply_and_wait
+            ), redirect_stdout_quiet():
+                code = deploy.apply_phase(plan, "cerit.io/conerzyo", "ns", TIMEOUTS, False, deploy.stage_renderer(stage))
+            worker = plan.deployments["worker"].manifest.read_text()
+            api = plan.deployments["api"].manifest.read_text()
+        self.assertEqual(code, 1)
+        self.assertIn("image: cerit.io/conerzyo/autogenbook:c1\n", worker)
+        self.assertIn("  replicas: 2\n", worker)
+        self.assertIn("image: cerit.io/conerzyo/autogenbook:c1\n", api)
+
+    def test_rollback_without_the_committed_manifest_still_restores_it(self):
+        code, texts = self._run(lambda ref, manifest: None)
+        self.assertEqual(code, 1)
+        self.assertEqual(texts["worker"], "image: cerit.io/conerzyo/autogenbook:oldtag\n")
 
 
 class DeploymentHealthTests(unittest.TestCase):
@@ -1225,6 +1435,7 @@ class BuildPromotionPlanTests(unittest.TestCase):
             "ns-dev": {"api": "core222", "worker": "core222", "web": "web2222"},
             "ns-prod": {"api": "core111", "worker": "core111", "web": "web1111"},
         }
+        self.repos = {"ns-dev": REPOS, "ns-prod": REPOS}
         self.healthy = {"metadata": {"generation": 1}, "spec": {"replicas": 1}, "status": {
             "observedGeneration": 1, "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1}}
         self.annotation = self.RELEASE
@@ -1245,7 +1456,7 @@ class BuildPromotionPlanTests(unittest.TestCase):
 
     def _build(self):
         with patch.object(deploy, "git_head", return_value=("h" * 40, "hhhhhhh")), patch.object(
-            deploy, "live_tags", side_effect=lambda ns, allow_missing=False: self.tags[ns]
+            deploy, "live_images", side_effect=lambda ns, allow_missing=False: _refs(self.tags[ns], self.repos[ns])
         ), patch.object(deploy, "kubectl_get_json", side_effect=self._deployment_json), patch.object(
             deploy, "git_sha_exists", return_value=True
         ), patch.object(deploy, "git", side_effect=self._git), patch.object(
@@ -1304,6 +1515,24 @@ class BuildPromotionPlanTests(unittest.TestCase):
     def test_refuses_when_k8s_manifests_differ_from_the_releases(self):
         self.manifest_changed.add((self.RELEASE, "worker.yaml"))
         self._assert_refused("k8s/worker.yaml")
+
+    def test_promotion_carries_the_release_tag_to_both_core_images(self):
+        plan = self._build()
+        self.assertEqual(
+            {n: (d.image, d.target_tag(plan.head_short)) for n, d in plan.deployments.items()},
+            {"api": ("api", "core222"), "worker": ("worker", "core222"), "web": ("web", "web2222")},
+        )
+
+    def test_promotes_onto_a_prod_whose_worker_still_runs_the_shared_image(self):
+        self.repos["ns-prod"] = {**REPOS, "worker": "autogenbook"}
+        plan = self._build()
+        worker = plan.deployments["worker"]
+        self.assertEqual((worker.needs_apply, worker.target_tag(plan.head_short)), (True, "core222"))
+        self.assertEqual(worker.current_image, "cerit.io/conerzyo/autogenbook")
+
+    def test_refuses_a_dev_whose_worker_still_runs_the_shared_image(self):
+        self.repos["ns-dev"] = {**REPOS, "worker": "autogenbook"}
+        self._assert_refused("worker runs autogenbook, not autogenbook-worker")
 
     def test_refuses_to_take_prod_backwards(self):
         self.ancestors[("core111", self.RELEASE)] = False
