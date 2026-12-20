@@ -618,3 +618,29 @@ def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> 
             found = text.find(reference, at)
             assert found >= 0, (reference, text)
             at = found + len(reference)
+
+
+async def test_the_caption_repair_places_no_more_than_the_section_may(tmp_path: Path) -> None:
+    """The repair (#271) stays within the section's figure limit: the first referred-to first."""
+    from types import SimpleNamespace
+
+    from engine.agents.models import FigureCaption, FigureCaptions
+    from engine.events import MemorySink
+    from engine.pipeline.book import BookRun
+
+    run = _figures(tmp_path, 3)
+    ids = list(run.figures)
+
+    class Captions:
+        async def run(self, _llm, values, node_key=None):  # noqa: ANN001, ANN201
+            return FigureCaptions(captions=[FigureCaption(id=i, caption=f"Caption {n}") for n, i in enumerate(ids) if i in values["figures"]])
+
+    from engine.figures.select import FigureSelector
+
+    stub = SimpleNamespace(
+        selector=FigureSelector(run), figure_limits={"1": 2}, agents={"figure_captions": Captions()}, ctx=SimpleNamespace(llm=None),
+        sink=MemorySink(), graph=None, language_label=lambda: "English",
+    )
+    body = f"See [fig:{ids[2]}] and [fig:{ids[0]}].\n\nAlso [fig:{ids[1]}]."
+    out = await BookRun._place_referenced_figures(stub, "1", body, ids)  # type: ignore[arg-type]
+    assert sorted(placed_ids(out)) == sorted([ids[2], ids[0]])  # two at most, the first referred to
