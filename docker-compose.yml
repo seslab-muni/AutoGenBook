@@ -120,6 +120,7 @@ services:
   migrate:
     build:
       context: .
+      target: api
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-autogenbook}:${POSTGRES_PASSWORD:-autogenbook}@db:5432/${POSTGRES_DB:-autogenbook}
       # Not used by the migration itself - `alembic/env.py` builds its DB URL
@@ -144,6 +145,8 @@ services:
   api:
     build:
       context: .
+      # No LibreOffice (issue #230): only the worker renders PPTX/DOCX.
+      target: api
     environment:
       <<: *app-env
       # Not used to bind anything here - forwarded only so the startup
@@ -201,6 +204,7 @@ services:
   worker:
     build:
       context: .
+      target: worker
     command: python -m api.worker
     # Long enough for `GenerationService`'s SIGTERM -> (CLI_CANCEL_GRACE_S)
     # -> SIGKILL teardown of an in-flight CLI subprocess plus the DB write

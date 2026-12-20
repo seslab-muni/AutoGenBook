@@ -3,7 +3,7 @@
 # `tests/api/fake_cli.py` instead of the real `main.py`, so the Playwright smoke suite
 # (`app/e2e`) can drive a full project → source → outline → run → export flow deterministically,
 # without an `OPENROUTER_API_KEY` or any LLM/network calls. `tests/api/fake_cli.py` is already
-# baked into the `api`/`worker` image (the root `Dockerfile`'s `COPY . .` copies the whole repo,
+# baked into the `api`/`worker` images (the root `Dockerfile`'s `COPY . .` copies the whole repo,
 # tests/ included).
 #
 # Usage: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --wait
