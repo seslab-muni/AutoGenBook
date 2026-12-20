@@ -146,7 +146,7 @@ async def test_an_unreadable_file_fails_the_job_and_stays_unknown(
 
 
 @pytest.mark.skipif(not _PG_URL.startswith("postgresql"), reason="the migrations run on Postgres only")
-def test_migration_0037_counts_unpaged_sources_and_queues_the_paged_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_migration_0038_counts_unpaged_sources_and_queues_the_paged_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     """Live uncounted sources of live projects: a format without pages gets 0, a PDF/PPTX one queued
     `locators` job (due after the rollout); counted, removed and other-project sources are untouched;
     a second upgrade queues nothing; the downgrade removes only the unstarted backfill jobs."""
@@ -207,7 +207,7 @@ def test_migration_0037_counts_unpaged_sources_and_queues_the_paged_ones(monkeyp
             with engine.connect() as conn:
                 return set(conn.execute(sa.text("SELECT source_id FROM source_jobs WHERE kind = 'locators' AND status = 'queued'")).scalars())
 
-        command.upgrade(config, "0037_backfill_locator_counts")
+        command.upgrade(config, "0038_backfill_locator_counts")
         assert counts() == {
             "a.pdf": None, "deck.PPTX": None, "notes.md": 0, "paper.docx": 0, "pic.png": None, "done.pdf": 7,
             "removed.pdf": None, "gone.pdf": None, "gone.md": None,
@@ -218,7 +218,7 @@ def test_migration_0037_counts_unpaged_sources_and_queues_the_paged_ones(monkeyp
             due = sorted(conn.execute(sa.text("SELECT available_at FROM source_jobs WHERE kind = 'locators'")).scalars())
         assert (due[0] - now).total_seconds() > 19 * 60  # not before the previous workers are gone
 
-        command.downgrade(config, "0036_backfill_figures_jobs")
+        command.downgrade(config, "0037_project_extended_reviews")
         assert queued() == set()
         command.upgrade(config, "head")
         command.upgrade(config, "head")

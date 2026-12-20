@@ -1,7 +1,7 @@
 """The `locators` source job: count the pages (slides) of a PDF (PPTX) source
 that has no `locator_count`, i.e. one attached before migration 0035. Uploads
 get the count from the `bibliography` job, which is why `applies_to` is never
-true; migration 0037 queues this kind for the sources that lack it.
+true; migration 0038 queues this kind for the sources that lack it.
 
 It only counts: no look-up, no model call, and it never touches the source's
 bibliographic record or status.

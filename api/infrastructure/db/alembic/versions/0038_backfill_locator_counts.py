@@ -1,7 +1,7 @@
 """project_sources.locator_count: count the pages of sources uploaded before 0035
 
-Revision ID: 0037_backfill_locator_counts
-Revises: 0036_backfill_figures_jobs
+Revision ID: 0038_backfill_locator_counts
+Revises: 0037_project_extended_reviews
 Create Date: 2026-12-20 11:30:00.000000
 
 Migration 0035 added `locator_count`, which only a `bibliography` job filled,
@@ -10,7 +10,7 @@ file does not have. For every live source of a live project with NULL:
 
 * a format without pages (DOCX, Markdown, text) gets 0 here, in SQL, as the
   bibliography job records it;
-* a PDF or PPTX gets one queued `locators` job (payload `{"backfill": "0037"}`)
+* a PDF or PPTX gets one queued `locators` job (payload `{"backfill": "0038"}`)
   that counts its pages or slides - nothing else: no look-up, no model call,
   the bibliographic record and status stay as they are.
 
@@ -33,13 +33,13 @@ from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0037_backfill_locator_counts'
-down_revision: Union[str, None] = '0036_backfill_figures_jobs'
+revision: str = '0038_backfill_locator_counts'
+down_revision: Union[str, None] = '0037_project_extended_reviews'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 KIND = "locators"
-_BACKFILL = {"backfill": "0037"}
+_BACKFILL = {"backfill": "0038"}
 # `api.application.bibliography._PAGED`, and the other formats it reads, frozen as of this revision.
 _PAGED = (".pdf", ".pptx")
 _UNPAGED = (".docx", ".md", ".txt")
