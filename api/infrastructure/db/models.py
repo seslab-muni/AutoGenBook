@@ -886,3 +886,84 @@ class RunEventRecord(Base):
     stage: Mapped[str] = mapped_column(sa.Text, nullable=False)
     message: Mapped[str] = mapped_column(sa.Text, nullable=False)
     payload: Mapped[dict | None] = mapped_column(_jsonb(), nullable=True)
+
+
+class BookIndexStateRecord(Base):
+    """Search in the book (issue #292): how far a project's passage index has
+    caught up with its outline, and its lease. One row per project, written by
+    the worker's book-index loop (`api.application.book_search.BookIndexer`).
+
+    `indexed_through` is the newest outline row (`max(outline_nodes.updated_at)`,
+    deleted ones included) the passages were built from; `checked_at` when that
+    was checked; `version` grows whenever the passages or vectors change (the
+    API caches a project's index per version). `embed_note` says why vectors
+    are missing (`no_key`, `waiting_for_run`, an error), `retry_at` when to try
+    again, `failures` consecutive embedding failures (the backoff)."""
+
+    __tablename__ = "book_index_state"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    indexed_through: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
+    embed_pending: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
+    embed_note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    failures: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
+    retry_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    locked_by: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    locked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+
+
+class BookPassageRecord(Base):
+    """One passage of a section (`engine.retrieval.book.Passage`): derived data,
+    rebuilt from `outline_nodes.content_markdown` whenever the section changes
+    (and deleted with it - the section itself is soft-deleted, its index is not
+    user data). `start`/`end` are code-point offsets into the content the
+    passage was cut from; `raw` is that slice, so a hit can be found again in
+    content edited since; `tokens` are the word index's (space-separated);
+    `digest` keys its vector; `node_digest` identifies the section text, titles
+    and language it was built from."""
+
+    __tablename__ = "book_passages"
+    __table_args__ = (
+        sa.Index("ix_book_passages_project_node", "project_id", "node_id"),
+        sa.Index("ix_book_passages_project_digest", "project_id", "digest"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("outline_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    start: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    end: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    heading: Mapped[list[str]] = mapped_column(_jsonb(), nullable=False, default=list)
+    text: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    raw: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    tokens: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    digest: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    node_digest: Mapped[str] = mapped_column(sa.Text, nullable=False)
+
+
+class BookPassageVectorRecord(Base):
+    """A passage's embedding, by the digest of its indexed text, so a passage
+    that did not change (or moved) is never embedded again. float16, `dims`
+    components, normalised."""
+
+    __tablename__ = "book_passage_vectors"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    model: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    digest: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    dims: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    vector: Mapped[bytes] = mapped_column(sa.LargeBinary, nullable=False)
