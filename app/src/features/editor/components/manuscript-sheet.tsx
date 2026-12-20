@@ -35,7 +35,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { ChapterOptionsPopover } from '@/features/editor/components/chapter-options-popover';
+import {
+  ChapterOptionsPopover,
+  type ChapterOptionsFocus,
+} from '@/features/editor/components/chapter-options-popover';
 import { EditorStatusBar } from '@/features/editor/components/editor-status-bar';
 import { FigurePicker } from '@/features/editor/components/figure-picker';
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
@@ -106,6 +109,9 @@ interface ManuscriptSheetProps {
   /** Open with the prompt window on Rewrite, with this instruction ("Regenerate again" on a run page). */
   initialRewrite?: { instruction: string } | null;
   onInitialRewriteConsumed?: () => void;
+  /** Open Chapter options on this field (the outline row's brief action). */
+  openOptions?: ChapterOptionsFocus | null;
+  onOpenOptionsConsumed?: () => void;
 }
 
 /**
@@ -123,6 +129,12 @@ const CITE_SHORTCUT =
     : 'Ctrl+Alt+K';
 
 /** A source as the Write view's citation picker lists it. */
+/** The section a location's search selects (`?node=`). */
+function sectionOf(search: unknown): string | undefined {
+  const node = (search as { node?: unknown } | null)?.node;
+  return typeof node === 'string' ? node : undefined;
+}
+
 function citableSource(source: Source): CitableSource {
   const summary = referenceSummary(source);
   return {
@@ -150,6 +162,8 @@ export function ManuscriptSheet({
   onSelectNode,
   initialRewrite = null,
   onInitialRewriteConsumed,
+  openOptions = null,
+  onOpenOptionsConsumed,
 }: ManuscriptSheetProps) {
   const view = useEditorView();
   const setView = useEditorStore((state) => state.setView);
@@ -172,7 +186,7 @@ export function ManuscriptSheet({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [drawerView, setDrawerView] = useState<SourcesDrawerView>('sources');
   const sourcesButtonRef = useRef<HTMLButtonElement>(null);
-  const [optionsFocusSources, setOptionsFocusSources] = useState(false);
+  const [optionsFocus, setOptionsFocus] = useState<ChapterOptionsFocus>('brief');
   const setSelection = useEditorSelectionStore((state) => state.setSelection);
   const [composeTick, setComposeTick] = useState(0);
   /** Bumped after an outside replace-all so the highlights are pushed again onto the new text. */
@@ -701,6 +715,20 @@ export function ManuscriptSheet({
   });
   useSuggestionStreams(projectId, node.id, section.threads);
 
+  // The outline row's brief action lands here: Chapter options opens on the brief (state adjusted
+  // while rendering, when the request arrives), then the request is dropped from the URL.
+  const [seenOptions, setSeenOptions] = useState<ChapterOptionsFocus | null>(null);
+  if (openOptions !== seenOptions) {
+    setSeenOptions(openOptions);
+    if (openOptions) {
+      setOptionsFocus(openOptions);
+      setOptionsOpen(true);
+    }
+  }
+  useEffect(() => {
+    if (openOptions) onOpenOptionsConsumed?.();
+  }, [openOptions, onOpenOptionsConsumed]);
+
   // "Regenerate again" on a run page lands here: the window opens on Rewrite, once.
   const rewriteOpened = useRef(false);
   useEffect(() => {
@@ -842,7 +870,12 @@ export function ManuscriptSheet({
     [],
   );
   const blocker = useBlocker({
-    shouldBlockFn: unsavedWork,
+    // Only a way out of this section: a change of search that stays on it (opening its Chapter
+    // options from the outline, consuming `?copilot=rewrite`) leaves the draft as it is.
+    shouldBlockFn: ({ current, next }) =>
+      (current.pathname !== next.pathname ||
+        sectionOf(current.search) !== sectionOf(next.search)) &&
+      unsavedWork(),
     enableBeforeUnload: unsavedWork,
     disabled: readOnly,
     withResolver: true,
@@ -869,10 +902,10 @@ export function ManuscriptSheet({
               node={liveNode}
               flat={flatNodes}
               open={optionsOpen}
-              focusSources={optionsFocusSources}
+              focus={optionsFocus}
               onOpenChange={(open) => {
                 setOptionsOpen(open);
-                if (!open) setOptionsFocusSources(false);
+                if (!open) setOptionsFocus('brief');
               }}
             />
             <HeaderIconButton
@@ -1174,7 +1207,7 @@ export function ManuscriptSheet({
             onViewChange={setDrawerView}
             onChangeScope={() => {
               setSourcesOpen(false);
-              setOptionsFocusSources(true);
+              setOptionsFocus('sources');
               setOptionsOpen(true);
             }}
             onClose={() => {

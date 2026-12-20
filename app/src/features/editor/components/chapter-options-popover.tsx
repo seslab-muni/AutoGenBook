@@ -19,6 +19,9 @@ const MATH_LEVELS: { value: MathLevel; label: string }[] = [
 
 const DEBOUNCE_MS = 500;
 
+/** Where the popover puts the cursor when it opens: the brief (the default) or the source scope. */
+export type ChapterOptionsFocus = 'brief' | 'sources';
+
 interface ChapterOptionsPopoverProps {
   projectId: string;
   node: OutlineNode;
@@ -26,14 +29,15 @@ interface ChapterOptionsPopoverProps {
   flat: readonly OutlineNode[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Open with focus on the Sources section (scrolled into view) instead of the first field. */
-  focusSources?: boolean;
+  /** The field focused (and scrolled into view) on opening. */
+  focus?: ChapterOptionsFocus;
 }
 
 /**
- * The editor header's "Chapter options" chip and its popover: the section's standing generation
- * settings (equation density, math level, sub-prompt) plus its source scope. Its page budget and
- * brief are edited in place on the outline row (issue #185).
+ * The editor header's "Chapter options" chip and its popover: the section's brief (what it must
+ * cover) and its standing generation settings (equation density, math level, writer instructions)
+ * plus its source scope. The outline row's brief action opens it on the brief; only the page budget
+ * is edited in place on the outline row (issue #185).
  * Every field saves as it changes (sliders and text debounced, buttons immediate) — there is no
  * Save button. Replaces the outline row's Properties sheet (issue #182).
  */
@@ -43,7 +47,7 @@ export function ChapterOptionsPopover({
   flat,
   open,
   onOpenChange,
-  focusSources = false,
+  focus = 'brief',
 }: ChapterOptionsPopoverProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   return (
@@ -60,14 +64,21 @@ export function ChapterOptionsPopover({
         aria-label="Chapter options"
         ref={contentRef}
         onOpenAutoFocus={(event) => {
-          if (!focusSources) return;
           const content = contentRef.current;
           const target = content?.querySelector<HTMLElement>(
-            '[data-sources-section] [role="radio"][aria-checked="true"], [data-sources-section] [role="radio"]',
+            focus === 'sources'
+              ? '[data-sources-section] [role="radio"][aria-checked="true"], [data-sources-section] [role="radio"]'
+              : '#node-brief',
           );
           if (!content || !target) return;
           event.preventDefault();
           target.focus({ preventScroll: true });
+          if (target instanceof HTMLTextAreaElement) {
+            // The cursor goes after what is already written: the brief is opened to add to it.
+            const end = target.value.length;
+            target.setSelectionRange(end, end);
+            return;
+          }
           // Radix sizes the content (`--radix-popover-content-available-height`) after this
           // handler runs, so scroll once layout has settled; centring keeps the section visible.
           requestAnimationFrame(() =>
@@ -78,7 +89,7 @@ export function ChapterOptionsPopover({
             }),
           );
         }}
-        className="custom-scrollbar max-h-[min(36rem,var(--radix-popover-content-available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto"
+        className="custom-scrollbar max-h-[min(40rem,var(--radix-popover-content-available-height))] w-[28rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
       >
         <ChapterOptionsForm projectId={projectId} node={node} flat={flat} />
       </PopoverContent>
@@ -97,6 +108,7 @@ function ChapterOptionsForm({
 }) {
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
   const [equationDensityLevel, setEquationDensityLevel] = useState(node.equationDensityLevel);
+  const [summary, setSummary] = useState(node.summary);
   const [subPrompt, setSubPrompt] = useState(node.subPrompt ?? '');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Fields edited since the last debounced PATCH — merged, so closing the popover mid-debounce
@@ -126,6 +138,22 @@ function ChapterOptionsForm({
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="space-y-2">
+        <label className="text-xs font-medium text-foreground" htmlFor="node-brief">
+          Brief
+        </label>
+        {/* Grows with the text, then scrolls. */}
+        <Textarea
+          id="node-brief"
+          className="max-h-72 min-h-24"
+          value={summary}
+          onChange={(event) => {
+            setSummary(event.target.value);
+            patchDebounced({ summary: event.target.value });
+          }}
+        />
+      </div>
+
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-medium text-foreground">
           <span>Equation density</span>
@@ -165,11 +193,11 @@ function ChapterOptionsForm({
 
       <div className="space-y-2">
         <label className="text-xs font-medium text-foreground" htmlFor="node-sub-prompt">
-          Sub-prompt
+          Writer instructions
         </label>
         <Textarea
           id="node-sub-prompt"
-          rows={3}
+          className="max-h-48"
           placeholder="Extra instructions for this section only"
           value={subPrompt}
           onChange={(event) => {

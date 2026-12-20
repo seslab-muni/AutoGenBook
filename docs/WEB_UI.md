@@ -101,7 +101,8 @@ A chapter row's status badge rolls its sections' statuses up (`model.ts:rolledUp
 
 **Outline tree editor (issue #185).** The outline pane (`features/outline/components/outline-pane.tsx`,
 `outline-row.tsx`) is keyboard-first. With a row focused: arrows move the selection and
-expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+↑/↓ move the row
+expand/collapse (the ARIA tree pattern), Home/End jump, Enter or F2 renames, Alt+Enter opens the
+section's brief, Alt+↑/↓ move the row
 among its siblings, Alt+→/← indent/outdent it, Delete removes it (no confirmation: the toast's Undo - while the
 delete is still the latest edit - and Ctrl+Z bring it back), Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo. While renaming, Enter saves and
 opens a new sibling below (an empty new row disappears on Enter or Escape), Tab / Shift+Tab indent /
@@ -113,7 +114,10 @@ after a rename for a sibling), numbered where it lands, with a "New chapter" / "
 placeholder; it is only created on the server once it has a title. A row's "+" and "Propose
 sections" are always shown - disabled, with the reason in their title, at the project's outline
 depth, during a run, or under a content-locked section (issue #258). Every row shows its page budget as an editable
-number; the selected row shows its brief (`summary`, placeholder "Brief") below the title. The status bar shows the
+number; nothing else appears under a row. The brief (`summary`) is edited in the editor header's
+Chapter options: a row's **Brief** action (also *Edit brief* in its context menu, Alt+Enter) selects
+the section and opens that popover with the cursor in the brief (`?options=brief`, consumed by the
+section like `?copilot=rewrite`). The status bar shows the
 top-level page total against the project budget and offers **Fit to budget**
 (`POST .../outline/fit-budget`) whenever the budgets do not add up at any level - nothing is
 rescaled without that click. A section added one at a time takes what its parent's budget leaves,
@@ -158,8 +162,9 @@ reachable), a **Write / Source** toggle group (Source is the CodeMirror
 *The editable Write view* below), read-only where a section cannot be edited — the
 persisted `editor-store` view is `'write' | 'source'`, a stored legacy
 `'preview'` migrates to `'write'`), a **Chapter options** chip opening a popover
-(`chapter-options-popover.tsx`) with the section's standing generation brief —
-target pages, equation density, math level, summary, sub-prompt — plus the
+(`chapter-options-popover.tsx`) with the section's **Brief** (`summary`, what the section must
+cover: a text area that grows with it, then scrolls) and its standing generation settings —
+equation density, math level, **Writer instructions** (`subPrompt`) — plus the
 source scope (`NodeSourcesSection`), saved as you edit (sliders/text debounced,
 a pending edit is flushed when the popover closes or the section changes), a
 **Copilot** icon button that opens the prompt window at section scope (it is

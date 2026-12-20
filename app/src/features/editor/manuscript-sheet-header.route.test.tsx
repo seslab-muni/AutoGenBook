@@ -37,7 +37,11 @@ describe('Studio editor header and status bar (routed, MSW-backed)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Chapter options' }, LONG));
     const popover = await screen.findByRole('dialog', { name: 'Chapter options' });
-    expect(within(popover).getByRole('textbox', { name: 'Sub-prompt' })).toBeInTheDocument();
+    // The brief is the first field and takes the cursor; the writer instructions follow.
+    expect(within(popover).getByRole('textbox', { name: 'Brief' })).toHaveFocus();
+    expect(
+      within(popover).getByRole('textbox', { name: 'Writer instructions' }),
+    ).toBeInTheDocument();
     expect(await within(popover).findByRole('radiogroup', { name: 'Source scope' })).toBeVisible();
   }, 15000);
 
@@ -60,6 +64,66 @@ describe('Studio editor header and status bar (routed, MSW-backed)', () => {
     await user.click(within(drawer2).getByRole('button', { name: 'Change scope' }));
     expect(screen.queryByRole('region', { name: 'Sources for this section' })).toBeNull();
     expect(await screen.findByRole('dialog', { name: 'Chapter options' })).toBeVisible();
+  }, 15000);
+
+  it("the outline row's Brief action opens Chapter options on the brief, the cursor after its text", async () => {
+    const user = userEvent.setup();
+    renderRouterApp('/p/book-consensus-quantum-2026');
+
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const row = within(tree)
+      .getByText('Formal Safety and Liveness Definitions')
+      .closest<HTMLElement>('[role="treeitem"]')!;
+    // Nothing under the row: the brief is not edited in the outline.
+    expect(within(tree).queryByRole('textbox')).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Brief' }));
+
+    const popover = await screen.findByRole('dialog', { name: 'Chapter options' }, LONG);
+    const brief = within(popover).getByRole<HTMLTextAreaElement>('textbox', { name: 'Brief' });
+    await vi.waitFor(() => expect(brief).toHaveFocus());
+    expect(brief.selectionStart).toBe(brief.value.length);
+    expect(row).toHaveAttribute('aria-selected', 'true');
+  }, 15000);
+
+  it("the context menu's Edit brief opens Chapter options on the brief and it stays open", async () => {
+    const user = userEvent.setup();
+    // The section is already open: the popover opens at once, before the menu hands focus back.
+    renderRouterApp(ROUTE);
+    await screen.findByRole('button', { name: 'Chapter options' }, LONG);
+
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const line = within(tree)
+      .getByText('Formal Safety and Liveness Definitions')
+      .closest<HTMLElement>('[data-row-line]')!;
+    await user.pointer({ keys: '[MouseRight]', target: line });
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit brief/ }));
+
+    const popover = await screen.findByRole('dialog', { name: 'Chapter options' }, LONG);
+    const brief = within(popover).getByRole('textbox', { name: 'Brief' });
+    await vi.waitFor(() => expect(brief).toHaveFocus());
+    // The menu's close hands focus nowhere: the popover is still open a moment later.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByRole('dialog', { name: 'Chapter options' })).toBeVisible();
+    expect(brief).toHaveFocus();
+  }, 15000);
+
+  it('Alt+Enter on a focused outline row opens its brief', async () => {
+    const user = userEvent.setup();
+    renderRouterApp('/p/book-consensus-quantum-2026');
+
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const row = within(tree)
+      .getByText('Formal Safety and Liveness Definitions')
+      .closest<HTMLElement>('[role="treeitem"]')!;
+    row.focus();
+    await user.keyboard('{Alt>}{Enter}{/Alt}');
+
+    const popover = await screen.findByRole('dialog', { name: 'Chapter options' }, LONG);
+    await vi.waitFor(() =>
+      expect(within(popover).getByRole('textbox', { name: 'Brief' })).toHaveFocus(),
+    );
+    // Not a rename: no title field opened.
+    expect(within(tree).queryByRole('textbox', { name: 'Title' })).toBeNull();
   }, 15000);
 
   it('shows the caret in the Source view and moves it without reconfiguring CodeMirror', async () => {

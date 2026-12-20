@@ -6,6 +6,7 @@ import { outline } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { EmptyState } from '@/components/empty-state';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
+import type { ChapterOptionsFocus } from '@/features/editor/components/chapter-options-popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 
@@ -28,6 +29,9 @@ interface EditorPaneProps {
   /** Open the section with the prompt window on Rewrite ("Regenerate again"). */
   initialRewrite?: { instruction: string } | null;
   onInitialRewriteConsumed?: () => void;
+  /** Open the section's Chapter options on this field (the outline row's brief action). */
+  openOptions?: ChapterOptionsFocus | null;
+  onOpenOptionsConsumed?: () => void;
 }
 
 /**
@@ -47,6 +51,8 @@ export function EditorPane({
   onSelectNode,
   initialRewrite = null,
   onInitialRewriteConsumed,
+  openOptions = null,
+  onOpenOptionsConsumed,
 }: EditorPaneProps) {
   const nodeQuery = useQuery({
     ...outline.node(projectId, nodeId ?? ''),
@@ -106,6 +112,8 @@ export function EditorPane({
         onSelectNode={onSelectNode}
         initialRewrite={initialRewrite}
         {...(onInitialRewriteConsumed ? { onInitialRewriteConsumed } : {})}
+        openOptions={openOptions}
+        {...(onOpenOptionsConsumed ? { onOpenOptionsConsumed } : {})}
       />
     </Suspense>
   );
