@@ -102,13 +102,16 @@ def place_after_references(text: str, captions: dict[str, str]) -> str:
     return text
 
 
-def table_markdown(rows: list[list[str]]) -> str:
+def table_markdown(rows: list[list[str]], *, escape: bool = True) -> str:
     """A rebuilt table as a Markdown pipe table, header row first (pandoc turns
-    it into a LaTeX or DOCX table)."""
+    it into a LaTeX or DOCX table). `escape=False`: cells as printed, for a
+    model to read (only pipes escaped)."""
     if not rows:
         return ""
 
     def cell(text: str) -> str:
+        if not escape:
+            return " ".join(str(text).split()).replace("|", "\\|")
         # Cells are printed as written: every character Markdown or pandoc would read as markup is
         # escaped - brackets, backslashes and ampersands as entities, since `\[` is display math
         # in the LaTeX build (`tex_math_single_backslash`).

@@ -187,6 +187,13 @@ def test_no_pass_may_change_or_drop_a_markdown_table() -> None:
     assert text.offer(body.replace("End.", "The end.")) and text.body.endswith("The end.")
 
 
+async def test_the_vision_model_is_no_check_of_itself(mined: SourceFigures, tmp_path: Path) -> None:
+    fake = _fake()
+    await FigureDescriber(_llm(fake, tmp_path, table_check_model="m-vision"), cache_dir=tmp_path / "cache").describe(mined)
+    assert all(not r.table and r.extra["table"] == "picture: no check model" for r in mined.kept)
+    assert {c.model for c in fake.chat_calls("TableTranscription")} == {"m-vision"}
+
+
 def test_two_readings_agree_when_only_a_cells_second_line_was_read_as_a_row() -> None:
     from engine.figures.tables import same_table
 

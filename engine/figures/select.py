@@ -298,7 +298,7 @@ def describe_offers(offers: Sequence[Offer]) -> str:
         elif record.context:
             lines.append(f"  The source says: {record.context}")
         if offer.figure.is_table:
-            cells = table_markdown(record.table)
+            cells = table_markdown(record.table, escape=False)
             lines.append("  Its cells (the book prints them exactly so; do not copy them into your text):\n" + _indent(cells[:TABLE_PREVIEW] + ("\n..." if len(cells) > TABLE_PREVIEW else "")))
         blocks.append("\n".join(lines))
     return "\n".join(blocks)

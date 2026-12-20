@@ -112,7 +112,9 @@ class TableRebuilder:
 
     def __init__(self, describer: "FigureDescriber") -> None:
         self.describer = describer
-        self.check_model = describer.llm.settings.table_check_model
+        check = describer.llm.settings.table_check_model
+        # The same model is no second reading (at temperature 0 it reads the same, and the cache would answer).
+        self.check_model = check if check and check != describer.model else None
 
     def _cache_path(self, record: FigureRecord, model: str) -> Path | None:
         cache = self.describer.cache_dir
