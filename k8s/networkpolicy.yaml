@@ -84,9 +84,14 @@ spec:
         cidr: "::/0"
         except: ["fc00::/7", "fe80::/10", "::1/128"]
     ports: [{protocol: TCP, port: 443}]
-  # The ingress controller, for an HTTPS endpoint served by this very cluster (the e-INFRA LLM
-  # gateway resolves to the cluster's load balancer): a CNI may route a pod's traffic to that
-  # address straight to the controller's pod, which the ipBlock above does not match.
+  # The e-INFRA LLM gateway (llm.ai.e-infra.cz) is served by this cluster's own ingress
+  # controller: its load balancer address (147.251.252.9 / 2001:718:801:42cb:8:4:0:1) is rewritten
+  # to the controller pod's address and container port 8443 before the policy is evaluated, so the
+  # 443 rule above never matches it. Measured on dev (CERIT-SC): this rule - 8443 on kube-system
+  # pods - is the narrowest that reaches the gateway; 443 to kube-system, 443 to every namespace,
+  # the node network (10.16.0.0/16) or namespace ingress-nginx do not. The port is the
+  # controller's container port, so a controller upgrade that changes it shows up as gateway
+  # timeouts from the worker while doi.org still works.
   - to:
     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-    ports: [{protocol: TCP, port: 443}]
+    ports: [{protocol: TCP, port: 8443}]
