@@ -957,8 +957,8 @@ The first four policies restrict *ingress* only. The worker's (issue #231) also 
 (`kube-system`, or a node-local cache on 169.254.0.0/16); outside, HTTPS (443) to public
 addresses; and TCP 8443 on `kube-system` pods, for the e-INFRA LLM gateway, which this cluster's
 own ingress controller serves (see below). No ingress at all. What it does **not** do: a
-NetworkPolicy cannot filter by host name, so a compromised
-converter can still open HTTPS to any internet host (and send DNS queries through the resolver);
+NetworkPolicy cannot filter by host name, so a compromised converter can still open HTTPS to any
+internet host (and send DNS queries through the resolver);
 which hosts the worker contacts is decided by the code (`engine/bibliography/http.py:ALLOWED_HOSTS`)
 and configuration (the LLM endpoints). Pods, services or nodes on *public* addresses - including
 globally routed IPv6 ones on a dual-stack cluster - stay reachable on 443.
