@@ -1,7 +1,7 @@
 /**
  * What an outline row gives up when its line is short (issue #259): each row line is a size
  * container, and these pick, per row, the line widths (after its indent) below which the status
- * badge becomes a dot, and below which the page budget, the source-scope pill and a leaf's icon give
+ * badge becomes a dot, and below which the page budget and the source-scope pill give
  * way - from what the row actually holds (its section number's length, its state badges), so the
  * title keeps at least `TITLE_MIN_PX` and nothing pushes past the pane's edge.
  *

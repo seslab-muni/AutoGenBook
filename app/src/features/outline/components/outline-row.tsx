@@ -665,10 +665,7 @@ function OutlineRowComponent({
                   )}
                 </button>
               ) : (
-                <FileText
-                  aria-hidden="true"
-                  className={cn('size-3.5 shrink-0 text-muted-foreground', yieldsPages)}
-                />
+                <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
               )}
 
               {/* Shrinks only once the title is at its minimum: the last thing to give way on a deep row. */}

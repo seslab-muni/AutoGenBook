@@ -121,15 +121,16 @@ opens only on an explicit action (the toolbar "+" for a chapter, a row's "+" for
 after a rename for a sibling), numbered where it lands, with a "New chapter" / "New sub-section"
 placeholder; it is only created on the server once it has a title. A row's right end is one slot
 with two faces, never both (issue #285, after #258): at rest its **status** (and the generating
-spinner), on hover or keyboard focus its three **actions** - "+" (add a sub-section; always shown,
+spinner), on hover its three **actions** - "+" (add a sub-section; always shown,
 disabled with the reason in its title at the project's outline depth, during a run or under a
 content-locked section), **Brief**, and **More**, a menu with the same entries as the row's context
-menu (Propose sections, Rename, Edit brief, Lock/Unlock content, moves, Delete). The slot takes the
-width of the face it shows; the title gives up the width, its left edge and the row height never
-move. State stays visible at rest: the page budget (editable in place), the content-lock badge,
-comment/suggestion counts and the source-scope pill. Each row line is a size container: when the
-width left after the indent is short the status badge becomes a dot in its colour (named for
-assistive tech), then the page budget, the source-scope pill and a leaf's icon give way, and the
+menu (Propose sections, Rename, Edit brief, Lock/Unlock content, moves, Delete; Shift+F10 or the
+menu key open it on a focused row, which keeps showing its status). The slot has a fixed width, so
+nothing moves when the faces swap and the page budgets line up. State stays visible at rest: the page budget (editable in place), the content-lock badge,
+comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
+what it holds (`row-fit.ts`: its section number's length, its badges): when the width left after
+the indent is short the status badge becomes a dot in its colour (named for
+assistive tech), then the page budget and the source-scope pill give way, the section number last, and the
 title keeps at least a few characters; a narrow pane also indents less per level, so no row
 overflows the pane (issue #259). Nothing else appears under a row. The brief (`summary`) is edited in the editor header's
 Chapter options: a row's **Brief** action (also *Edit brief* in its context menu, Alt+Enter) selects
