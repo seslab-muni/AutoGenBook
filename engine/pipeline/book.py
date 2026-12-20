@@ -1239,11 +1239,14 @@ class BookRun:
         except Exception as exc:  # noqa: BLE001 - the draft stands without them
             self.sink.emit("generate", f"Section {key}: figures referred to but not placed stay out ({str(exc)[:200]})", level="warning", node_key=key)
             return body
-        captions = {c.id.removeprefix("fig:"): c.caption for c in out.captions}
+        captions = {c.id.strip("[]` ").removeprefix("fig:"): c.caption for c in out.captions}
         placed_now = place_after_references(body, {f.id: captions[f.id] for f in figures if f.id in captions})
         added = [f.id for f in figures if f.id in placed_ids(placed_now)]
         if added:
             self.sink.emit("generate", f"Section {key}: placed figure(s) the draft only referred to: {', '.join(added)}", level="debug", node_key=key)
+        if len(added) < len(figures):
+            left = ", ".join(f.id for f in figures if f.id not in added)
+            self.sink.emit("generate", f"Section {key}: no caption for figure(s) referred to but not placed, left out: {left}", level="warning", node_key=key)
         return placed_now
 
     def _figure_scope(self, key: str) -> Callable[[str], bool] | None:
