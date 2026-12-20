@@ -45,3 +45,45 @@ spec:
     - podSelector: {matchLabels: {app: api}}
     - podSelector: {matchLabels: {app: worker}}
     - podSelector: {matchLabels: {app: minio-init}}   # the bucket-creating Job
+---
+# The worker (issue #231) parses untrusted uploads (PDF/Office parsers, LibreOffice, OCR) and serves
+# nothing: no ingress at all, and egress only to what it uses. Inside the cluster that is Postgres
+# and the object store; everything else in the cluster (api, web, other namespaces' pods) is
+# refused. To the internet it may open HTTPS to any host - the LLM/embedding gateway, OpenRouter,
+# Tavily and the bibliography look-ups (doi.org and the agencies it redirects to, Crossref,
+# OpenAlex, arXiv, Open Library; engine/bibliography/http.py:ALLOWED_HOSTS). A NetworkPolicy
+# cannot filter by host name, so it does not limit WHICH internet hosts are reached: that is the
+# code's allowlist (bibliography) and configuration (LLM endpoints), not this policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-egress-db-minio-dns-https-only
+spec:
+  podSelector: {matchLabels: {app: worker}}
+  policyTypes: [Ingress, Egress]
+  egress:
+  - to:
+    - podSelector: {matchLabels: {app: db}}
+    ports: [{protocol: TCP, port: 5432}]
+  - to:
+    - podSelector: {matchLabels: {app: minio}}
+    ports: [{protocol: TCP, port: 9000}]
+  # DNS, wherever the cluster's resolver runs (kube-dns pods, or a node-local cache on a
+  # link-local address that no selector would match).
+  - ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  # HTTPS to the internet: every public address, no private, carrier-grade-NAT, link-local or
+  # loopback one (the cluster's own pods and services live there).
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+    - ipBlock:
+        cidr: "::/0"
+        except: ["fc00::/7", "fe80::/10", "::1/128"]
+    ports: [{protocol: TCP, port: 443}]
+  # The ingress controller, for an HTTPS endpoint served by this very cluster (the e-INFRA LLM
+  # gateway resolves to the cluster's load balancer): a CNI may route a pod's traffic to that
+  # address straight to the controller's pod, which the ipBlock above does not match.
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+    ports: [{protocol: TCP, port: 443}]

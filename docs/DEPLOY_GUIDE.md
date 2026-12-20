@@ -893,13 +893,85 @@ spec:
   - from:
     - podSelector: {matchLabels: {app: api}}
     - podSelector: {matchLabels: {app: worker}}
-    - podSelector: {matchLabels: {app: minio-init}}   # the bucket-creating Job (section 7)
+    - podSelector: {matchLabels: {app: minio-init}}   # the bucket-creating Job
+---
+# The worker (issue #231) parses untrusted uploads (PDF/Office parsers, LibreOffice, OCR) and serves
+# nothing: no ingress at all, and egress only to what it uses. Inside the cluster that is Postgres
+# and the object store; everything else in the cluster (api, web, other namespaces' pods) is
+# refused. To the internet it may open HTTPS to any host - the LLM/embedding gateway, OpenRouter,
+# Tavily and the bibliography look-ups (doi.org and the agencies it redirects to, Crossref,
+# OpenAlex, arXiv, Open Library; engine/bibliography/http.py:ALLOWED_HOSTS). A NetworkPolicy
+# cannot filter by host name, so it does not limit WHICH internet hosts are reached: that is the
+# code's allowlist (bibliography) and configuration (LLM endpoints), not this policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-egress-db-minio-dns-https-only
+spec:
+  podSelector: {matchLabels: {app: worker}}
+  policyTypes: [Ingress, Egress]
+  egress:
+  - to:
+    - podSelector: {matchLabels: {app: db}}
+    ports: [{protocol: TCP, port: 5432}]
+  - to:
+    - podSelector: {matchLabels: {app: minio}}
+    ports: [{protocol: TCP, port: 9000}]
+  # DNS, wherever the cluster's resolver runs (kube-dns pods, or a node-local cache on a
+  # link-local address that no selector would match).
+  - ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  # HTTPS to the internet: every public address, no private, carrier-grade-NAT, link-local or
+  # loopback one (the cluster's own pods and services live there).
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+    - ipBlock:
+        cidr: "::/0"
+        except: ["fc00::/7", "fe80::/10", "::1/128"]
+    ports: [{protocol: TCP, port: 443}]
+  # The ingress controller, for an HTTPS endpoint served by this very cluster (the e-INFRA LLM
+  # gateway resolves to the cluster's load balancer): a CNI may route a pod's traffic to that
+  # address straight to the controller's pod, which the ipBlock above does not match.
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+    ports: [{protocol: TCP, port: 443}]
 ```
 
 `api` itself doesn't strictly need to reach `db`/`minio` if it only ever proxies through
 `worker` — but it does (project CRUD, storage healthcheck), so both are allowed above,
 matching `docker-compose.yml`'s `frontend`/`backend` network split (`web`↔`api` on
 `frontend`; `api`/`worker`↔`db`/`minio` on the internal-only `backend`).
+
+The first four policies restrict *ingress* only. The worker's (issue #231) also restricts its
+*egress*, because it parses untrusted uploads: inside the cluster it reaches only `db` (5432) and
+`minio` (9000) - not `api`, `web` or anything in another namespace - plus DNS; outside, HTTPS
+(443) to public addresses, and 443 on `kube-system` pods for an HTTPS endpoint the cluster's own
+ingress controller serves (the e-INFRA LLM gateway resolves to the cluster's load balancer). No
+ingress at all. What it does **not** do: a NetworkPolicy cannot filter by host name, so a
+compromised converter can still open HTTPS to any internet host; which hosts the worker contacts
+is decided by the code (`engine/bibliography/http.py:ALLOWED_HOSTS`) and configuration (the LLM
+endpoints).
+
+These rules only hold if the cluster's CNI enforces NetworkPolicy egress. Check it on dev after
+`deploy.py --stage dev --bootstrap --apply` (which applies this file before the Deployments):
+
+```bash
+NS=autogenbook-dev
+probe() { kubectl -n $NS exec deploy/worker -- python -c "import socket,sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5); print('open')" "$@"; }
+probe db 5432; probe minio 9000                 # open
+probe api 8000; probe web 8080                  # time out: refused by the policy
+kubectl -n $NS exec deploy/worker -- python -c "import urllib.request as u; u.urlopen('https://doi.org', timeout=10); print('https ok')"
+kubectl -n $NS exec deploy/worker -- python -c "import urllib.request as u, urllib.error as e
+try: u.urlopen('https://llm.ai.e-infra.cz/v1/models', timeout=10)
+except e.HTTPError as x: print('gateway reachable', x.code)"
+```
+
+If `api 8000` still opens, the CNI does not enforce egress policies and the worker is
+unrestricted. If the gateway times out, its address is not covered by either 443 rule: find it
+(`getent hosts llm.ai.e-infra.cz` in the pod) and add it as an `ipBlock`. Removing the policy
+(`kubectl -n $NS delete networkpolicy worker-egress-db-minio-dns-https-only`) restores the
+previous behaviour at once.
 
 ## 14. Deploy order
 
