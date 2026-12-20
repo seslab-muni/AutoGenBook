@@ -49,6 +49,8 @@ MIN_PASSAGE_TOKENS = 25  # a shorter block joins the next one
 SEARCH_CANDIDATES = 30
 MIN_SIMILARITY = 0.0
 BOOK_SEARCH_INSTRUCTION = "Given what an author is looking for in their own book, retrieve the passages of the book that say it"
+LEXICAL_WEIGHT = 1.0
+LEXICAL_EXACT_ONLY = False
 SNIPPET_CHARS = 300
 
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -59,9 +61,11 @@ _TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 _IMAGE_LINE_RE = re.compile(r"^\s*!\[(?P<alt>[^\]]*)\]\([^)]*\)\s*(?:\{[^}]*\})?\s*$")
 _IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]]*)\]\([^)]*\)(?:\{[^}]*\})?")
 _LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]]+)\]\([^)]*\)")
-# Citation markers as the engine writes them (`[kb_...]`, `[web_...; ...]`) and
-# numbered references of an exported book (`[3]`, `[3, 7]`).
+# Citation markers as the engine writes them (`[kb_...]`, `[web_...; ...]`), figure
+# references (`[fig:...]`) and numbered references of an exported book (`[3]`, `[3, 7]`).
 _MARKER_RE = re.compile(r"\s?\[(?P<body>[A-Za-z0-9_.:\-]+(?:\s*[,;]\s*[A-Za-z0-9_.:\-]+)*)\](?![(\[])")
+_MARKER_PREFIXES = (*KEY_PREFIXES, "fig:")  # citation keys and figure references
+_EMPTY_PARENS_RE = re.compile(r"\s?\(\s*\)")
 _EMPHASIS_RE = re.compile(r"(\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w))")
 _SPACES_RE = re.compile(r"[ \t]+")
 _STANDALONE = {"code", "figure", "table"}  # never joined with what follows
@@ -93,13 +97,14 @@ class Passage:
 
 def _is_marker(body: str) -> bool:
     tokens = [t.strip() for t in re.split(r"[,;]", body) if t.strip()]
-    return bool(tokens) and all(t.startswith(KEY_PREFIXES) or t.isdigit() for t in tokens)
+    return bool(tokens) and all(t.startswith(_MARKER_PREFIXES) or t.isdigit() for t in tokens)
 
 
 def plain_text(markdown: str) -> str:
     """The words of a Markdown block: emphasis, link and image targets, table
     rules and pipes, list bullets and citation markers removed."""
     text = _MARKER_RE.sub(lambda m: "" if _is_marker(m.group("body")) else m.group(0), markdown)
+    text = _EMPTY_PARENS_RE.sub("", text)  # `([fig:...])` once its marker is gone
     text = _IMAGE_RE.sub(lambda m: m.group("alt"), text)
     text = _LINK_RE.sub(lambda m: m.group("text"), text)
     lines: list[str] = []
@@ -301,6 +306,8 @@ class BookSearch:
         dims: int | None = None,
         candidates: int = SEARCH_CANDIDATES,
         min_similarity: float = MIN_SIMILARITY,
+        lexical_weight: float = LEXICAL_WEIGHT,
+        lexical_exact_only: bool = LEXICAL_EXACT_ONLY,
     ) -> None:
         self.passages = list(passages)
         self.lang = lang
@@ -321,6 +328,8 @@ class BookSearch:
         self.dims = dims
         self.candidates = candidates
         self.min_similarity = min_similarity
+        self.lexical_weight = lexical_weight
+        self.lexical_exact_only = lexical_exact_only
 
     def query_tokens(self, query: str) -> list[str]:
         return lemma_tokens(query, self.lang)
@@ -362,6 +371,10 @@ class BookSearch:
             return BookSearchResult([], dense_used=False, timings=timings)
         t0 = time.perf_counter()
         lexical_ids = self.lexical_ranking(query) if lexical else []
+        exact = {i for i in lexical_ids if self.is_exact(query, i)}
+        if self.lexical_exact_only and dense:
+            # Passages that share only some of the words are what the embeddings rank better.
+            lexical_ids = [i for i in lexical_ids if i in exact]
         timings["lexical_s"] = time.perf_counter() - t0
         dense_ids: list[int] = []
         dense_used = False
@@ -374,10 +387,12 @@ class BookSearch:
             except Exception as exc:  # noqa: BLE001 - the word index still answers
                 dense_error = f"{type(exc).__name__}: {exc}"[:300]
             timings["dense_s"] = time.perf_counter() - t0
-        rankings = [r for r in (lexical_ids, dense_ids) if r]
-        if not rankings:
+        if lexical_ids and dense_ids:
+            fused = [i for i, _s in rrf([lexical_ids, dense_ids], weights=[self.lexical_weight, 1.0])]
+        else:
+            fused = lexical_ids or dense_ids
+        if not fused:
             return BookSearchResult([], dense_used=dense_used, dense_error=dense_error, timings=timings)
-        fused = rankings[0] if len(rankings) == 1 else [i for i, _s in rrf(rankings)]
         fused = fused[: self.candidates]
         scores = [1.0 / (60 + rank) for rank in range(1, len(fused) + 1)]
         if rerank and self.reranker is not None and len(fused) > 1:
@@ -392,7 +407,7 @@ class BookSearch:
             timings["rerank_s"] = time.perf_counter() - t0
         meaning = set(dense_ids)
         hits = [
-            BookHit(passage=i, score=s, exact=self.is_exact(query, i), meaning=i in meaning)
+            BookHit(passage=i, score=s, exact=i in exact or self.is_exact(query, i), meaning=i in meaning)
             for i, s in zip(fused[:limit], scores[:limit])
         ]
         return BookSearchResult(hits, dense_used=dense_used, dense_error=dense_error, timings=timings)

@@ -190,3 +190,21 @@ def test_bench_review_maps_the_blind_order_back_to_a_and_b() -> None:
         bench.PairVerdict(unsupported_1=0, unsupported_2=0, grounding="A", coverage="1", structure="1", redundancy="1", language="1", overall="1")
     # Both texts' excerpts reach the judge, alternating, so a cut favours neither side.
     assert bench._union_context("[a] x\n\n[c] z", "[b] y") == "[a] x\n\n[b] y\n\n[c] z"
+
+
+def test_bench_book_search_end_to_end_with_the_fake_llm(tmp_path) -> None:
+    bench = _load("bench_book_search")
+    fixture = REPO_ROOT / "tests" / "engine" / "fixtures" / "book_search"
+    code = bench.main([
+        "--fake-llm", "--book", f"en={fixture / 'book.md'}", "--questions", f"en={fixture / 'questions.json'}",
+        "--dims", "8", "--floors", "0.3", "--out", str(tmp_path),
+    ])
+    assert code == 0
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert report["books"]["en"]["sections"] == 3  # the References chapter is dropped
+    variants = {row["variant"] for row in report["rows"]}
+    assert variants == {"lexical", "dense", "hybrid", "hybrid-w05", "hybrid-exact", "hybrid-rerank", "hybrid-exact@0.3", "hybrid-exact fp16"}
+    floored = next(row for row in report["rows"] if row["floor"] == 0.3)
+    assert 0.0 <= floored["unanswered_with_hits"] <= 1.0
+    assert all(0.0 <= row["recall"]["5"] <= 1.0 and row["n"] == 4 for row in report["rows"])
+    assert (tmp_path / "report.md").read_text(encoding="utf-8").startswith("# Book-search benchmark")

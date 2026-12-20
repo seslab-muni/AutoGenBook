@@ -70,7 +70,10 @@ from engine.retrieval.book import (  # noqa: E402
 )
 from engine.retrieval.dense import QUERY_INSTRUCTION  # noqa: E402
 
-VARIANTS = ("lexical", "dense", "hybrid", "hybrid-rerank")
+VARIANTS = ("lexical", "dense", "hybrid", "hybrid-w05", "hybrid-exact", "hybrid-rerank")
+# hybrid-w05: the word ranking counts half in the fusion; hybrid-exact: only passages
+# holding every query word (in some form) take part from the word side.
+FUSION = {"hybrid-w05": {"lexical_weight": 0.5}, "hybrid-exact": {"lexical_exact_only": True}}
 INSTRUCTIONS = {"sources": QUERY_INSTRUCTION, "book": BOOK_SEARCH_INSTRUCTION}
 _DROP_CHAPTERS = {"references", "literatura", "bibliography", "reference", "zdroje"}
 
@@ -235,6 +238,8 @@ class Row:
     latency_p95_ms: float = 0.0
     exact_share: float = 0.0  # of the relevant hits at rank 1, how many are flagged exact
     by_kind: dict[str, dict[int, float]] = field(default_factory=dict)  # recall@k per question kind
+    floor: float | None = None  # min_similarity of the meaning side
+    unanswered_with_hits: float | None = None  # share of unanswerable questions that still got results
     misses: list[str] = field(default_factory=list)
 
 
@@ -249,11 +254,16 @@ def percentile(values: Sequence[float], q: float) -> float:
 async def run_variant(
     book: str, variant: str, search: BookSearch, passages: Sequence[Passage], questions: Sequence[Question],
     embedder: RecordingEmbedder | None, reranker: RecordingReranker | None, *, instruction: str, dims: int | None,
+    floor: float | None = None, negatives: Sequence[str] = (),
 ) -> Row:
-    lexical = variant in {"lexical", "hybrid", "hybrid-rerank"}
-    dense = variant in {"dense", "hybrid", "hybrid-rerank"}
+    search.min_similarity = floor if floor is not None else 0.0
+    lexical = variant != "dense"
+    dense = variant != "lexical"
     rerank = variant == "hybrid-rerank"
     search.reranker = reranker if rerank else None
+    fusion = FUSION.get(variant, {})
+    search.lexical_weight = fusion.get("lexical_weight", 1.0)
+    search.lexical_exact_only = fusion.get("lexical_exact_only", False)
     ranks: list[int | None] = []
     latencies: list[float] = []
     exact_top: list[bool] = []
@@ -277,7 +287,14 @@ async def run_variant(
         if rank is None:
             misses.append(question.q)
     n = len(questions)
-    row = Row(book=book, variant=variant, instruction=instruction if dense else "", dims=dims if dense else None, n=n)
+    label = f"{variant}@{floor:g}" if floor is not None else variant
+    row = Row(book=book, variant=label, instruction=instruction if dense else "", dims=dims if dense else None, n=n, floor=floor)
+    if negatives:
+        answered = 0
+        for negative in negatives:
+            result = await search.search(negative, limit=10, lexical=lexical, dense=dense, rerank=rerank)
+            answered += bool(result.hits)
+        row.unanswered_with_hits = answered / len(negatives)
     row.recall = {k: sum(1 for r in ranks if r is not None and r <= k) / n for k in (1, 5, 10)}
     for kind in sorted({q.kind for q in questions}):
         picked = [r for r, q in zip(ranks, questions) if q.kind == kind]
@@ -395,9 +412,22 @@ async def bench_book(
                 for variant in wanted:
                     if variant == "hybrid-rerank" and (dims is not None or label != args.instructions[-1]):
                         continue  # rerank once: full dimensions, the last instruction
+                    if variant in FUSION and dims is not None:
+                        continue  # fusion variants at full dimensions only
                     rows.append(await run_variant(name, variant, search, passages, questions, embedder, reranker, instruction=label, dims=d))
                 if dims is None:
                     info["similarity"][label] = await similarity_profile(search, passages, questions, negatives)
+                    if label == args.instructions[-1]:
+                        # Stored as float16: the same ranking?
+                        half = BookSearch(passages, lang=lang, vectors=matrix.astype(np.float16).astype(np.float32), embedder=embedder)
+                        row = await run_variant(name, "hybrid-exact", half, passages, questions, embedder, None, instruction=label, dims=d)
+                        row.variant = "hybrid-exact fp16"
+                        rows.append(row)
+                        for floor in args.floors:
+                            rows.append(await run_variant(
+                                name, "hybrid-exact", search, passages, questions, embedder, None,
+                                instruction=label, dims=d, floor=floor, negatives=negatives,
+                            ))
             info["embed_query_ms"][label] = {
                 "p50": statistics.median(embedder.latency.values()) * 1000,
                 "p95": percentile(list(embedder.latency.values()), 0.95) * 1000,
@@ -430,8 +460,8 @@ def render(rows: list[Row], infos: dict[str, dict[str, Any]], note: str) -> str:
     kind_head = "".join(f" {kind} R@1/5/10 |" for kind in kinds)
     lines += [
         "",
-        f"| book | variant | instruction | dims | n | R@1 | R@5 | R@10 | MRR@10 |{kind_head} p50 ms | p95 ms | top-1 exact |",
-        "|---|---|---|---|---|---|---|---|---|" + "---|" * len(kinds) + "---|---|---|",
+        f"| book | variant | instruction | dims | n | R@1 | R@5 | R@10 | MRR@10 |{kind_head} p50 ms | p95 ms | top-1 exact | unanswered with hits |",
+        "|---|---|---|---|---|---|---|---|---|" + "---|" * len(kinds) + "---|---|---|---|",
     ]
     for r in rows:
         per_kind = "".join(
@@ -440,7 +470,8 @@ def render(rows: list[Row], infos: dict[str, dict[str, Any]], note: str) -> str:
         )
         lines.append(
             f"| {r.book} | {r.variant} | {r.instruction or '-'} | {r.dims or '-'} | {r.n} | {r.recall[1]:.2f} | {r.recall[5]:.2f} | "
-            f"{r.recall[10]:.2f} | {r.mrr:.2f} |{per_kind} {r.latency_p50_ms:.0f} | {r.latency_p95_ms:.0f} | {r.exact_share:.2f} |"
+            f"{r.recall[10]:.2f} | {r.mrr:.2f} |{per_kind} {r.latency_p50_ms:.0f} | {r.latency_p95_ms:.0f} | {r.exact_share:.2f} | "
+            f"{'-' if r.unanswered_with_hits is None else f'{r.unanswered_with_hits:.2f}'} |"
         )
     lines.append("")
     lines.append("Latency: the query's embedding request (when the variant embeds), its rerank request (hybrid-rerank) and the local ranking.")
@@ -464,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--variants", default=",".join(VARIANTS))
     parser.add_argument("--dims", default="1024,512,256", help="also run dense/hybrid with vectors cut to these sizes")
     parser.add_argument("--instructions", default="sources,book", help="query instructions to compare (sources, book)")
+    parser.add_argument("--floors", default="0.25,0.3,0.35",
+                        help="also run hybrid-exact with these similarity floors (full dimensions, the last instruction)")
     parser.add_argument("--out", default=None)
     parser.add_argument("--fake-llm", action="store_true", help="serve the deterministic fake LLM locally")
     args = parser.parse_args(argv)
@@ -475,6 +508,7 @@ def main(argv: list[str] | None = None) -> int:
     if unknown := set(args.variants) - set(VARIANTS):
         raise SystemExit(f"unknown variants: {sorted(unknown)}")
     args.dims = [int(d) for d in args.dims.split(",") if d]
+    args.floors = [float(f) for f in args.floors.split(",") if f]
     args.instructions = [i for i in args.instructions.split(",") if i]
     if unknown := set(args.instructions) - set(INSTRUCTIONS):
         raise SystemExit(f"unknown instructions: {sorted(unknown)}")

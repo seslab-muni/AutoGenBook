@@ -81,7 +81,7 @@ def test_a_long_paragraph_is_cut_at_sentences() -> None:
 
 
 def test_plain_text_strips_markup_but_keeps_ordinary_brackets() -> None:
-    text = plain_text("See **[the model](http://x)** and *Alter* [3, 7] [kb_a_1a2b3c4d; web_b] [see note]")
+    text = plain_text("See **[the model](http://x)** and *Alter* [3, 7] [kb_a_1a2b3c4d; web_b] ([fig:fig_a_1]) [see note]")
     assert text == "See the model and Alter [see note]"
 
 
