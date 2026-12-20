@@ -79,7 +79,7 @@ def test_golden_reviewer_issues_resolve_at_least_90_percent_with_the_expected_sp
                 assert noise not in issue["quote"]  # rewritten to the text's own spelling
             if issue["type"] == "coverage":
                 variants.add(responders.stable_int("quote-variant", key) % 4)
-    assert (total, anchored) == (24, 23)
+    assert (total, anchored) == (20, 19)  # a verified re-review drops the fixed issues (#249)
     assert orphans == [("3-2-1.json", "redundancy")]
     assert anchored / total >= 0.9
     assert variants == {0, 1, 2, 3}  # exact, whitespace, curly-quote and ellipsis variants all resolved

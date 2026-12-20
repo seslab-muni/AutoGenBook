@@ -36,6 +36,7 @@ from engine.agents.models import (
     SectionDraft,
     SectionReview,
     SectionRevision,
+    SectionVerification,
     SubdivisionPlan,
 )
 from engine.assemble.citations import CitationIndex, Reference, cited_keys, document_group, resolve_numeric
@@ -80,6 +81,7 @@ from engine.pipeline.text import (
     invalid_citations,
     lines_to_words,
     outline_text,
+    removed_sentences,
     strip_citations,
     target_lines,
     word_count,
@@ -102,6 +104,7 @@ PLAN = Agent("book/plan", ChapterPlan, "book.plan", text_fields=("title", "summa
 GLOSSARY = Agent("book/glossary", Glossary, "book.glossary", text_fields=("definition", "note"))
 WRITER = Agent("book/writer", SectionDraft, "book.writer", text_fields=("body_markdown",))
 REVIEWER = Agent("book/reviewer", SectionReview, "book.reviewer", temperature=0.1)
+VERIFIER = Agent("book/verifier", SectionVerification, "book.verifier", temperature=0.1)
 REVISER = Agent("book/reviser", SectionRevision, "book.reviser", text_fields=("body_markdown",))
 LENGTH = Agent("book/length", LengthAdjustment, "book.length", text_fields=("body_markdown",))
 CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", temperature=0.1)
@@ -149,7 +152,7 @@ class BookRun:
     optional_kinds: frozenset[str] = frozenset({"glossary", "consistency", "kb.figures"})
     agents = {
         "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER,
-        "reviewer": REVIEWER, "reviser": REVISER, "length": LENGTH, "consistency": CONSISTENCY,
+        "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "length": LENGTH, "consistency": CONSISTENCY,
     }
 
     def __init__(self, ctx: RunContext) -> None:
@@ -1255,6 +1258,26 @@ class BookRun:
     async def _review_body(self, key: str, body: str, context: str) -> SectionReview:
         return await self.agents["reviewer"].run(self.ctx.llm, self.reviewer_values(key, body, context), node_key=key)
 
+    async def _verify_body(self, key: str, body: str, before: str, context: str, previous: SectionReview) -> SectionReview:
+        """The re-review after a revision of `before` into `body`: the previous
+        issues checked one by one, plus only serious problems the revision
+        introduced - it is shown what the revision removed, so content the
+        brief needs that went with a fix is found (issue #249)."""
+        issues = [
+            {"id": number, **{k: v for k, v in issue.items() if k in {"type", "severity", "description", "required_fix", "quote"} and v}}
+            for number, issue in enumerate(previous.for_reviser()["issues"], start=1)
+        ]
+        values = {
+            **self._common(key), "document_kind": self.doc_type, "retrieved_context": context,
+            "citation_check": self._citation_check(body), "figures": self._placed_figures(body),
+            "previous_issues": dumps(issues), "removed": removed_sentences(before, body), "section_body": body,
+        }
+        verification = await self.agents["verifier"].run(self.ctx.llm, values, node_key=key)
+        unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
+        if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
+            self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
+        return verification.to_review(previous, body)
+
     def _work(self, key: str, stage: str) -> dict[str, Any]:
         data = self.work.load(key, stage, self._fp(key))
         if data is None:
@@ -1348,6 +1371,7 @@ class BookRun:
                 "section_body": text.body,
             }
             revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
+            before = text.body
             text.offer(
                 self._check_figures(
                     key,
@@ -1358,7 +1382,7 @@ class BookRun:
             )
             label = f"round{text.rounds}"
             self.versions.record(key, label, body=text.body, context=text.context)
-            review = await self._review_body(key, text.body, text.context)
+            review = await self._verify_body(key, text.body, before, text.context, review)
             text.review = review.model_dump()
             self.versions.record(key, label, review=text.review)
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})

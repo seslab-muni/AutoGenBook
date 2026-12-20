@@ -273,3 +273,28 @@ def strip_citations(body: str, tokens: Iterable[str], index: CitationIndex | Non
 
 def dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2)
+
+
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+|\n")
+
+
+def removed_sentences(before: str, after: str, *, limit: int = 3000) -> str:
+    """The sentences of `before` that `after` no longer has (whitespace
+    ignored), one per line, cut at `limit` characters: what a revision took
+    out, for the reviewer who checks it lost nothing the brief needs."""
+    def sentences(text: str) -> list[str]:
+        return [" ".join(s.split()) for s in _SENTENCE_END_RE.split(text) if s.strip()]
+
+    kept = set(sentences(after))
+    flat = " ".join(after.split())
+    # A line or sentence of the old text still there (also inside a longer one) was not removed.
+    gone = [s for s in sentences(before) if s not in kept and s not in flat]
+    out: list[str] = []
+    size = 0
+    for sentence in gone:
+        if size + len(sentence) > limit:
+            out.append(f"... and {len(gone) - len(out)} more")
+            break
+        out.append(f"- {sentence}")
+        size += len(sentence) + 3
+    return "\n".join(out) or "(nothing removed)"

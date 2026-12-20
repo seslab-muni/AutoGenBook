@@ -7,12 +7,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from engine.util.anchors import resolve_quote
+
 _SEVERITY_ALIASES = {
     "critical": "critical", "blocker": "critical", "fatal": "critical",
     "major": "major", "high": "major", "serious": "major", "error": "major",
     "minor": "minor", "low": "minor", "medium": "minor", "moderate": "minor", "warning": "minor",
     "info": "minor", "suggestion": "minor", "nit": "minor",
 }
+
+
+# Severities a revision must act on.
+SERIOUS = frozenset({"major", "critical"})
 
 
 def normalize_severity(value: Any) -> str:
@@ -162,7 +168,7 @@ class SectionReview(BaseModel):
 
     @property
     def needs_revision(self) -> bool:
-        return (not self.ok_to_keep) or any(i.severity in {"major", "critical"} for i in self.issues)
+        return (not self.ok_to_keep) or any(i.severity in SERIOUS for i in self.issues)
 
     def for_reviser(self) -> dict[str, Any]:
         """The review as the reviser prompt shows it: offsets are meaningless
@@ -178,6 +184,61 @@ class SectionReview(BaseModel):
             if issue.get("replace_from"):  # "replace X with nothing" keeps its empty target
                 issue["replace_to"] = issue.get("replace_to", "")
         return data
+
+
+class IssueCheck(BaseModel):
+    """The verifier's verdict on one issue of the previous review."""
+
+    id: int = Field(description="The number of the previous issue")
+    fixed: bool = Field(description="True when the revised text no longer has the problem")
+    quote: str = Field("", description="Unfixed: the passage where the problem still is, copied verbatim (one sentence or less); else empty")
+    note: str = Field("", description="Unfixed: what is still missing, in one sentence")
+
+    @field_validator("quote", "note", mode="before")
+    @classmethod
+    def _text(cls, value: Any) -> str:
+        return value if isinstance(value, str) else ""
+
+
+STILL_OPEN = "Still open after the revision:"
+
+
+class SectionVerification(BaseModel):
+    """A re-review after a revision: each previous issue fixed or not, and
+    only the serious problems the revision itself introduced."""
+
+    checks: list[IssueCheck] = Field(default_factory=list)
+    new_issues: list[ReviewIssue] = Field(default_factory=list, description="Only major or critical problems the revision introduced")
+    retrieval_queries: list[str] = Field(default_factory=list, description="Up to three searches for evidence an unfixed issue still lacks")
+
+    def to_review(self, previous: SectionReview, body: str) -> SectionReview:
+        """The review of the revised text `body`: the previous issues the
+        verifier did not find fixed (an issue it gave no verdict on stays
+        open), each pointing at where it still is in `body` (or at the whole
+        section when its passage is gone), then the serious new ones. Fixed
+        issues are gone, so the review cards show only what is still open."""
+        def found(quote: str) -> bool:
+            return bool(quote.strip()) and resolve_quote(body, quote)["start"] is not None
+
+        checks = {c.id: c for c in self.checks}
+        still_open: list[ReviewIssue] = []
+        for number, issue in enumerate(previous.issues, start=1):
+            check = checks.get(number)
+            if check is not None and check.fixed:
+                continue
+            quote = check.quote if check is not None and found(check.quote) else issue.quote if found(issue.quote) else ""
+            update: dict[str, Any] = {"quote": quote}
+            if quote != issue.quote or (issue.replace_from and issue.replace_from not in quote):
+                update["replace_from"] = update["replace_to"] = ""  # a literal fix only for the passage it was made for
+            if check is not None and check.note.strip():
+                base = issue.required_fix.partition(f" ({STILL_OPEN}")[0].strip()
+                update["required_fix"] = f"{base} ({STILL_OPEN} {check.note.strip()})".strip()
+            still_open.append(issue.model_copy(update=update))
+        new = [i for i in self.new_issues if i.severity in SERIOUS]
+        issues = still_open + new
+        return SectionReview(
+            ok_to_keep=not any(i.severity in SERIOUS for i in issues), issues=issues, retrieval_queries=self.retrieval_queries[:3],
+        )
 
 
 class SectionRevision(BaseModel):
