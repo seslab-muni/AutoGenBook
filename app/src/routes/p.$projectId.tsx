@@ -77,7 +77,7 @@ function ProjectLayout() {
   // subscription and outline/header wiring stay alive across the whole project layout,
   // not just while a particular pane happens to be mounted.
   const { runningRun, queuedRuns } = useProjectRuns(projectId);
-  useSourceJobsWatch(projectId, current.sources ?? []);
+  useSourceJobsWatch(projectId, current.sourcesCount ?? 0);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

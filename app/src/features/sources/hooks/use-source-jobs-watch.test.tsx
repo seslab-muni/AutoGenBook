@@ -28,7 +28,7 @@ describe('useSourceJobsWatch (close-out item 4d)', () => {
     );
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const invalidate = vi.spyOn(client, 'invalidateQueries');
-    renderHook(() => useSourceJobsWatch('p1', [source('queued')]), {
+    renderHook(() => useSourceJobsWatch('p1', 1), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
@@ -40,11 +40,35 @@ describe('useSourceJobsWatch (close-out item 4d)', () => {
     expect(calls).toBeGreaterThanOrEqual(2);
   }, 15000);
 
-  it('does not fetch the sources when no job is active', () => {
+  it('reads the sources once and stops when no job is active', async () => {
+    let calls = 0;
+    server.use(
+      http.get('*/api/v1/projects/p1/sources', () => {
+        calls += 1;
+        return HttpResponse.json({
+          items: [source('succeeded')],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderHook(() => useSourceJobsWatch('p1', 1), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(calls).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(calls).toBe(1);
+  });
+
+  it('does not fetch the sources of a project without any', () => {
     const client = new QueryClient();
     const fetch = vi.fn();
     server.use(http.get('*/api/v1/projects/p1/sources', fetch));
-    renderHook(() => useSourceJobsWatch('p1', [source('succeeded')]), {
+    renderHook(() => useSourceJobsWatch('p1', 0), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
@@ -57,7 +81,7 @@ describe('useSourceJobsWatch (close-out item 4d)', () => {
     const client = new QueryClient();
     const fetch = vi.fn();
     server.use(http.get('*/api/v1/projects/p1/sources', fetch));
-    renderHook(() => useSourceJobsWatch('p1', [source('queued')]), {
+    renderHook(() => useSourceJobsWatch('p1', 1), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
