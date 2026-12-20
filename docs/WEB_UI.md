@@ -1014,6 +1014,64 @@ owns the top-level `notFoundComponent`/`errorComponent` (the latter reports
 to `src/lib/report-error.ts`, see `app/README.md`'s "Error reporting"
 section).
 
+## Keyboard shortcuts
+
+One table holds every key of the app: `app/src/features/commands/bindings.ts` (`BINDINGS`, issue
+#287), keyed by the command a key runs and the place it is listened for (`app` anywhere, `outline`
+a row of the tree, `write` / `source` the two editors, `pane` the pane around them, `composer` a
+comment or prompt box). Everything else is made from it: the Write view's ProseMirror keymap and
+the Source view's CodeMirror keymap (`editorKeymap`, `editorKeys`), the outline tree's key handler
+and the selection layer's listener (TanStack Hotkeys: `matchesShortcut`, `useHotkeys`), and every
+hint - menus, tooltips, `aria-keyshortcuts`, the composers' "to send" line - written for the
+platform (`shortcutLabel`: `Ctrl+Alt+K` on Windows and Linux, `⌥⌘K` on a Mac; `shortcutAria`).
+`Mod` is Ctrl, or ⌘ on a Mac. A key is the character it types, with TanStack Hotkeys' fallback to
+its place on a layout that types no Latin letter there (Cyrillic) and for a Mac's Option; a key in
+brackets (`[KeyM]`) is a physical key. Keys that only type or move the caret (Enter, Backspace,
+Tab, `Ctrl+A`) stay in the editors' own keymaps. `bindings.test.ts` checks that every key is valid,
+that no key means two things in one place, and the hints per platform.
+
+Commands are registered by the components that own them while they are mounted
+(`features/commands/registry.ts`, `useRegisterCommands`): the outline pane registers its own (undo,
+redo, add chapter), and the selected outline row registers its menu - the same list the row's
+context menu and "More" button show, with the same reasons when an action is refused.
+
+### Which combinations reach the page
+
+Where a browser or the operating system keeps a key for itself, the page never sees it, whatever it
+does. None of the rows below was measured by pressing real keys: automated Chromium (Playwright)
+sends key events straight to the page, past the browser's own shortcuts, so it cannot show which
+are kept; the rows are from the browsers' documentation and source (Chromium's reserved commands,
+Firefox's `reserved="true"` keys), Microsoft's and Apple's shortcut lists, and the Czech layouts
+(Windows KBDCZ; Linux xkb `cz`, where AltGr is a key of its own). The page side (which event a
+layout produces, what a binding matches) is pinned by unit tests. ⌘ replaces Ctrl on a Mac.
+
+| Keys | Chromium (Chrome, Edge) | Firefox | Safari / macOS | Windows, Czech layout | Use |
+| --- | --- | --- | --- | --- | --- |
+| Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+Shift+N/T/W, Ctrl+Tab, Ctrl+PageUp/PageDown | kept (reserved) | kept (reserved) | kept | - | never |
+| Ctrl+Shift+P | free | **kept**: new private window (reserved, Windows, Linux and macOS) | free | free | commands; Firefox: F1, or Ctrl+P and `>` |
+| Ctrl+P | print, page may take it | print, page may take it | print, page may take it | free | go-to |
+| F1 | help, page may take it | page may take it | a Mac's F1 is brightness unless Fn is held | free | commands, secondary |
+| Ctrl+Shift+F | free | free | free | free | search in the book |
+| Ctrl+Shift+0 .. Ctrl+Shift+6 | free | free | **kept by macOS**: ⌘⇧3, ⌘⇧4, ⌘⇧5 take screenshots (⌘⇧6 on a Touch Bar Mac) | Shift on the digit row types the digits; Ctrl+Shift+0 can be taken by Windows' input-language hotkey where that is set | headings on Windows and Linux; ⌘⌥0..6 on a Mac |
+| Ctrl+Shift+7 .. Ctrl+Shift+9 | free | free | free | free (as above) | lists, quote (already) |
+| Ctrl+Alt+0 .. Ctrl+Alt+9 | free | free | ⌘⌥ digit free | **AltGr types** `~ ˇ ^ ˘ ° ˛`, `` ` ``, `˙ ´ ˝` (dead keys): the shortcut cannot fire (it must not take the character) | secondary only |
+| Ctrl+Alt+K | free | free; ⌘⌥K on a Mac opens the web console | ⌘⌥K: Firefox's console | **AltGr types `ł`** | secondary only |
+| Ctrl+Alt+M | free | free | **⌘⌥M minimises all the app's windows** (macOS) | AltGr layer of M (a physical binding fires and swallows it) | move |
+| Ctrl+Alt+P | free | free | free | AltGr layer of P | move |
+| Ctrl+Alt+T, Ctrl+Alt+arrows, Ctrl+Alt+L, Ctrl+Alt+Del | Linux desktops (terminal, workspaces, lock), Windows | | | | never |
+| Ctrl+Shift+U | **kept on Linux** (GTK/IBus Unicode entry) | same | free | free | never |
+| Ctrl+1 .. Ctrl+9 | switch tabs | switch tabs | ⌘1..9 switch tabs | the unshifted digit row types `+ ě š č ř ž ý á í é`: Ctrl+1 (`+`) zooms the page | never |
+| Ctrl+ a symbol (`\ [ ] / ;`) | | | | the symbols need AltGr or Shift on Czech | never |
+| Ctrl+Shift+K | free | web console (developer tools) | free | free | avoid |
+| Ctrl+Shift+I, J, C | developer tools | developer tools | free | free | never |
+| Ctrl+Shift+M | profile menu, page may take it | responsive design (developer tools) | free | free | possible |
+| Ctrl+Shift+L, Ctrl+Shift+Space, Ctrl+Shift+Enter | free | free | free | free | possible |
+| Ctrl+B, I, E, K, S, Z, Y, Ctrl+Shift+Z | browser actions the page may take (bookmarks, page info, search, save) | same | same | Czech QWERTZ swaps Z and Y: matched by the character, Ctrl+Z is undo on both | as today |
+
+What follows (decided in #290): no default on Ctrl+Alt (AltGr on Windows); the palette opens with
+Ctrl+Shift+P, Ctrl+P and F1, and since Ctrl+P is free everywhere it needs no other key (in Firefox,
+Ctrl+P then `>` reaches the commands); on a Mac the digit-row shortcuts cannot use ⌘⇧ (screenshots).
+
 ## State ownership
 
 Three places own state, and nothing is copied between them:
