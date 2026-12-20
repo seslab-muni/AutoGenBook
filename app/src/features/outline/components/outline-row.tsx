@@ -543,16 +543,15 @@ function OutlineRowComponent({
       ?.focus();
   }
 
-  // Shown instead of the status, never on top of it: `invisible` keeps the slot's width (the wider
-  // of the two) so nothing moves, and leaves the hidden one out of hit-testing and the a11y tree.
-  const actionsShown = moreOpen
-    ? 'visible'
-    : 'invisible group-hover:visible group-focus-visible:visible';
+  // Shown instead of the status, never on top of it. `hidden` (not `invisible`): the slot takes the
+  // width of the face it shows, so a narrow row's title keeps the width a dot leaves at rest and
+  // gives it up on hover; the hidden face is neither hit-tested nor read.
+  const actionsShown = moreOpen ? 'flex' : 'hidden group-hover:flex group-focus-visible:flex';
   const statusShown = moreOpen
-    ? 'invisible'
+    ? 'hidden'
     : showActions
-      ? 'group-hover:invisible group-focus-visible:invisible'
-      : '';
+      ? 'flex group-hover:hidden group-focus-visible:hidden'
+      : 'flex';
 
   // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
   // line - named by its content, so its name is what it shows (label in name) - and its
@@ -687,11 +686,8 @@ function OutlineRowComponent({
                   )}
 
                   {/* One slot, two faces: the status at rest, the actions on hover / keyboard focus. */}
-                  <div data-row-slot="" className="grid shrink-0 items-center justify-items-end">
-                    <span
-                      data-row-status=""
-                      className={cn('flex items-center gap-1 [grid-area:1/1]', statusShown)}
-                    >
+                  <div data-row-slot="" className="flex shrink-0 items-center">
+                    <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
                       {generating ? (
                         <Loader2
                           className="size-3 shrink-0 animate-spin text-primary"
@@ -707,7 +703,7 @@ function OutlineRowComponent({
                     {showActions ? (
                       <div
                         data-row-actions=""
-                        className={cn('flex items-center gap-0.5 [grid-area:1/1]', actionsShown)}
+                        className={cn('items-center gap-0.5', actionsShown)}
                         onDoubleClick={(event) => event.stopPropagation()}
                       >
                         <button

@@ -373,15 +373,11 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
       expect(within(row).queryByRole('button', { name: gone })).toBeNull();
     }
 
-    // Exactly one face is visible: the actions are hidden at rest and shown on hover/keyboard focus,
-    // the status the other way round (visibility, so the hidden one is not hit-tested nor read).
-    expect(actionsEl).toHaveClass(
-      'invisible',
-      'group-hover:visible',
-      'group-focus-visible:visible',
-    );
-    expect(status).toHaveClass('group-hover:invisible', 'group-focus-visible:invisible');
-    expect(status).not.toHaveClass('invisible');
+    // Exactly one face is shown: the actions are hidden at rest and shown on hover/keyboard focus,
+    // the status the other way round (`display`, so the hidden one is not hit-tested nor read).
+    expect(actionsEl).toHaveClass('hidden', 'group-hover:flex', 'group-focus-visible:flex');
+    expect(status).toHaveClass('flex', 'group-hover:hidden', 'group-focus-visible:hidden');
+    expect(status).not.toHaveClass('hidden');
   });
 
   it('"More" opens the row menu and keeps the actions shown while it is open', async () => {
@@ -408,9 +404,9 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
       'Delete',
     ]);
     const slot = row.querySelector<HTMLElement>('[data-row-slot]')!;
-    expect(slot.querySelector('[data-row-actions]')).toHaveClass('visible');
-    expect(slot.querySelector('[data-row-actions]')).not.toHaveClass('invisible');
-    expect(slot.querySelector('[data-row-status]')).toHaveClass('invisible');
+    expect(slot.querySelector('[data-row-actions]')).toHaveClass('flex');
+    expect(slot.querySelector('[data-row-actions]')).not.toHaveClass('hidden');
+    expect(slot.querySelector('[data-row-status]')).toHaveClass('hidden');
   });
 
   it('while renaming, the row shows its status but no actions and no page budget', async () => {
@@ -421,7 +417,7 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     await within(row).findByRole('textbox', { name: 'Title' });
     expect(row.querySelector('[data-row-actions]')).toBeNull();
     expect(within(row).queryByRole('spinbutton', { name: 'Pages' })).toBeNull();
-    expect(row.querySelector('[data-row-status]')).not.toHaveClass('group-hover:invisible');
+    expect(row.querySelector('[data-row-status]')).not.toHaveClass('group-hover:hidden');
   });
 
   it('a new row being named shows nothing on its right', async () => {
