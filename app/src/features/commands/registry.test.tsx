@@ -78,4 +78,23 @@ describe('the command registry', () => {
     act(() => setCommands(owner, []));
     expect(list.result.current).toEqual([]);
   });
+
+  it("forwards a two-step command to its owner's latest choices, and does not run it by id", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const chooser = (run: (id: string) => void, title: string): Command => ({
+      id: 'pick',
+      title: 'Pick',
+      group: 'App',
+      choose: { placeholder: 'Pick', choices: () => [{ id: 'a', title }], run },
+    });
+    setCommands(owner, [chooser(first, 'One')]);
+    const listed = getCommands()[0]!;
+    setCommands(owner, [chooser(second, 'Two')]);
+    expect(listed.choose?.choices()).toEqual([{ id: 'a', title: 'Two' }]);
+    listed.choose?.run('a');
+    expect(second).toHaveBeenCalledWith('a');
+    expect(first).not.toHaveBeenCalled();
+    expect(runCommand('pick')).toBe(false);
+  });
 });

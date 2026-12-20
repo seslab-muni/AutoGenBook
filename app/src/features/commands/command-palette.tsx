@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Check, ChevronRight, FileText, FolderOpen } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
 import { projects as projectQueries } from '@/api/queries/projects';
@@ -28,7 +28,7 @@ import {
   type Ranked,
 } from './palette-items';
 import { COMMANDS_PREFIX, usePaletteStore } from './palette-store';
-import { recentCommands, recentSections, recordCommand } from './recents';
+import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
 import { useCommands, type Command as PaletteCommand } from './registry';
 
 const MAX_SECTIONS = 50;
@@ -83,7 +83,10 @@ export default function CommandPalette() {
     select: (state) => /^\/p\/([^/]+)/.exec(state.location.pathname)?.[1] ?? null,
   });
   const open = query !== null;
-  const text = query ?? '';
+  // While it fades out, the palette keeps showing what it showed (not the go-to list of an empty box).
+  const [shown, setShown] = useState(query ?? '');
+  if (query !== null && query !== shown) setShown(query);
+  const text = query ?? shown;
   const commandsMode = text.startsWith(COMMANDS_PREFIX);
   const search = commandsMode ? text.slice(COMMANDS_PREFIX.length) : text;
 
@@ -101,12 +104,21 @@ export default function CommandPalette() {
     setSeen({ opened, text, step: seen.opened !== opened ? null : step });
   }
 
-  // What runs once the dialog has closed and the focus is back where it was.
+  // What runs once the palette has closed and the focus is back where it was. Done as soon as it
+  // closes (Radix lets the focus go during the fade-out), so a quick reopen cannot hold it back.
   const pendingRef = useRef<(() => void) | null>(null);
   const finish = (action: () => void) => {
     pendingRef.current = action;
     closePalette();
   };
+  useEffect(() => {
+    if (open) return;
+    const target = usePaletteStore.getState().returnFocus;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+    const action = pendingRef.current;
+    pendingRef.current = null;
+    action?.();
+  }, [open]);
 
   const commands = useCommands();
   const { data: flat } = useQuery({
@@ -197,7 +209,8 @@ export default function CommandPalette() {
           .slice(0, MAX_SECTIONS)
           .map(({ item, ranges }) => ({
             value: `section:${item.id}`,
-            onSelect: () =>
+            onSelect: () => {
+              recordSection(projectId, item.id);
               finish(
                 () =>
                   void navigate({
@@ -205,7 +218,8 @@ export default function CommandPalette() {
                     params: { projectId },
                     search: { node: item.id },
                   }),
-              ),
+              );
+            },
             content: (
               <>
                 <FileText />
@@ -245,6 +259,8 @@ export default function CommandPalette() {
   const rows = groups.flatMap((group) => group.rows);
   const active = rows.some((row) => row.value === selected) ? selected : (rows[0]?.value ?? '');
 
+  // A second step is named after its command, so it is announced.
+  const title = step ? step.title : commandsMode ? 'Commands' : 'Go to';
   const placeholder = step?.choose
     ? step.choose.placeholder
     : commandsMode
@@ -268,18 +284,11 @@ export default function CommandPalette() {
         showCloseButton={false}
         aria-describedby={undefined}
         className="top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
-        onCloseAutoFocus={(event) => {
-          // The focus goes back where it was (Radix would give it to a trigger, and there is none),
-          // then the command runs: what it opens or focuses keeps the focus.
-          event.preventDefault();
-          const target = usePaletteStore.getState().returnFocus;
-          if (target?.isConnected) target.focus({ preventScroll: true });
-          const action = pendingRef.current;
-          pendingRef.current = null;
-          if (action) setTimeout(action, 0);
-        }}
+        // The focus goes back where it was in the effect above (Radix would give it to a trigger,
+        // and there is none).
+        onCloseAutoFocus={(event) => event.preventDefault()}
       >
-        <DialogTitle className="sr-only">{commandsMode || step ? 'Commands' : 'Go to'}</DialogTitle>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         <Command
           shouldFilter={false}
           loop
@@ -287,7 +296,7 @@ export default function CommandPalette() {
           vimBindings={false}
           value={active}
           onValueChange={setSelected}
-          label={commandsMode || step ? 'Commands' : 'Go to'}
+          label={title}
         >
           <CommandInput
             value={step ? stepQuery : text}

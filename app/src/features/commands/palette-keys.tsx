@@ -27,7 +27,11 @@ export function CommandPaletteHost() {
   if (open && !loaded) setLoaded(true);
 
   useEffect(() => {
-    if (!signedIn) return undefined;
+    // Signed out (an expired session) closes it: it must not pop up again after signing in.
+    if (!signedIn) {
+      usePaletteStore.getState().closePalette();
+      return undefined;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const commands = matchesShortcut(event, 'palette.commands');
       if (!commands && !matchesShortcut(event, 'palette.goto')) return;

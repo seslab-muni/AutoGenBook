@@ -50,8 +50,7 @@ export interface FuzzyMatch {
 
 function isWordStart(text: string, index: number): boolean {
   if (index === 0) return true;
-  const before = text[index - 1]!;
-  return !/[\p{L}\p{N}]/u.test(before) || (/\p{Ll}/u.test(before) && /\p{Lu}/u.test(text[index]!));
+  return !/[\p{L}\p{N}]/u.test(text[index - 1]!);
 }
 
 function toRanges(folded: Folded, positions: readonly number[]): Range[] {

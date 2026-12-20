@@ -74,6 +74,11 @@ describe('command palette (routed, MSW-backed)', () => {
     const box = within(palette).getByRole('combobox');
     expect(box).toHaveValue('');
     expect(box).toHaveAttribute('placeholder', 'Format');
+    expect(screen.getByRole('dialog', { name: 'Export' })).toBe(palette);
+    // Backspace in the empty second step goes back to the commands, and Enter takes it again.
+    await user.keyboard('{Backspace}');
+    expect(within(palette).getByRole('combobox')).toHaveValue('>export');
+    await user.keyboard('{Enter}');
     await user.type(box, 'pdf');
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('heading', { name: 'Export', level: 2 }, LONG)).toBeVisible();

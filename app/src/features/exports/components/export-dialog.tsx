@@ -125,8 +125,8 @@ export function ExportDialog({ project }: ExportDialogProps) {
     const action = document.querySelector<HTMLElement>(
       `[data-testid="export-card-${exportFormat}"] :is(a[href], button:not([disabled]))`,
     );
-    if (!action) return;
-    action.focus();
+    // One try, once the cards are there: a later refetch must not move the focus.
+    action?.focus();
     clearExportFormat();
   }, [open, exportFormat, baseArtifactsPage, clearExportFormat]);
 

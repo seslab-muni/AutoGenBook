@@ -24,11 +24,12 @@ export const usePaletteStore = create<PaletteState>()((set) => ({
     set((state) => ({
       query,
       opened: state.opened + 1,
+      // Opened again while it fades out, the focus is still in the palette: keep where it came from.
       returnFocus:
-        state.query === null
-          ? document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null
+        state.query === null &&
+        document.activeElement instanceof HTMLElement &&
+        !document.activeElement.closest('[data-palette]')
+          ? document.activeElement
           : state.returnFocus,
     })),
   setQuery: (query) => set({ query }),

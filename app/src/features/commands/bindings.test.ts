@@ -174,4 +174,24 @@ describe('matching a key press', () => {
     });
     expect(matchesShortcut(altGr, 'editor.cite', 'windows')).toBe(false);
   });
+
+  it('opens the palette with Ctrl+Shift+P or F1 (commands) and Ctrl+P (go-to), nothing else', () => {
+    const ctrlShiftP = key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true });
+    expect(matchesShortcut(ctrlShiftP, 'palette.commands', 'windows')).toBe(true);
+    expect(matchesShortcut(ctrlShiftP, 'palette.goto', 'windows')).toBe(false);
+    expect(matchesShortcut(key({ key: 'F1', code: 'F1' }), 'palette.commands', 'linux')).toBe(true);
+    expect(
+      matchesShortcut(key({ key: 'F1', code: 'F1', ctrlKey: true }), 'palette.commands', 'linux'),
+    ).toBe(false);
+    expect(
+      matchesShortcut(key({ key: 'p', code: 'KeyP', metaKey: true }), 'palette.goto', 'mac'),
+    ).toBe(true);
+    expect(
+      matchesShortcut(
+        key({ key: 'p', code: 'KeyP', ctrlKey: true, altKey: true }),
+        'palette.goto',
+        'windows',
+      ),
+    ).toBe(false);
+  });
 });

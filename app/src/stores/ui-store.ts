@@ -91,7 +91,7 @@ export const useUiStore = create<UiState>()(
         set({
           marginWidth: Math.min(MAX_MARGIN_WIDTH, Math.max(MIN_MARGIN_WIDTH, width)),
         }),
-      openModal: (modal) => set({ activeModal: modal }),
+      openModal: (modal) => set({ activeModal: modal, exportFormat: null }),
       closeModal: () => set({ activeModal: null, recordSourceId: null, exportFormat: null }),
       openSourceRecord: (sourceId) => set({ activeModal: 'sources', recordSourceId: sourceId }),
       closeSourceRecord: () => set({ recordSourceId: null }),
