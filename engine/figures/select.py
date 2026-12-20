@@ -79,7 +79,9 @@ def figure_ceiling(n_pages: float) -> int:
 
 def figure_limit(n_pages: float, offers: Sequence[Offer]) -> int:
     """How many of `offers` the section may place: `figures_for_pages`, or as
-    many as match strongly, up to `figure_ceiling`."""
+    many as match strongly, up to `figure_ceiling`. A spare offer that matches
+    strongly counts too: then every offer may be placed, and the writer still
+    skips one that does not fit its text."""
     strong = sum(1 for o in offers if o.similarity is not None and o.similarity >= STRONG_SIMILARITY)
     return min(figure_ceiling(n_pages), max(figures_for_pages(n_pages), strong))
 
@@ -96,9 +98,12 @@ class FigureSelector:
     _similarity: dict[str, np.ndarray] = field(default_factory=dict)
     _best: np.ndarray | None = None  # each figure's highest similarity to any of them
     _planning: "asyncio.Future[None] | None" = None
+    _position: dict[str, int] = field(default_factory=dict)  # figure id -> its row in `_order`
+    _queries_failed: bool = False  # a brief could not be embedded: co-location ranks from then on
 
     def __post_init__(self) -> None:
         self._order = [f.id for f in self.run.offerable()]
+        self._position = {f: n for n, f in enumerate(self._order)}
 
     async def prepare_dense(self, backend: EmbeddingBackend | None, cache: VectorCache) -> None:
         """Embed the offerable figures' texts with the KB's backend (cached)."""
@@ -224,7 +229,9 @@ class FigureSelector:
         # Sections are offered figures concurrently: availability is checked
         # again after the awaits above, right before reserving.
         ranked = sorted((s, i) for i, s in scores.items() if i in free and self._available(i, node_key, s))
-        position = {f: n for n, f in enumerate(self._order)}
+        position = self._position
+        # What another section was offered or placed counts as shown: drafts run concurrently.
+        shown = list(self.placed) + [f for f, (k, _s) in self.reserved.items() if k != node_key]
         chosen: list[tuple[float, str]] = []
         for score, figure_id in reversed(ranked):
             sim = float(similarity[position[figure_id]]) if similarity is not None else None
@@ -232,7 +239,7 @@ class FigureSelector:
                 break
             if len(chosen) >= limit and (sim is None or sim < STRONG_SIMILARITY):
                 continue
-            if self._shows_the_same(figure_id, [f for _s, f in chosen] + list(self.placed)):
+            if self._shows_the_same(figure_id, [f for _s, f in chosen] + shown):
                 continue
             chosen.append((score, figure_id))
         for score, figure_id in chosen:
@@ -246,24 +253,23 @@ class FigureSelector:
         """Whether `figure_id`'s text is `SAME_FIGURE`-close to any of `others` (dense index only)."""
         if self.dense is None or not others:
             return False
-        position = {f: n for n, f in enumerate(self._order)}
-        rows = [position[f] for f in others if f in position and f != figure_id]
-        if not rows or figure_id not in position:
+        rows = [self._position[f] for f in others if f in self._position and f != figure_id]
+        if not rows or figure_id not in self._position:
             return False
         matrix = self.dense.matrix
-        return bool((matrix[rows] @ matrix[position[figure_id]] >= SAME_FIGURE).any())
+        return bool((matrix[rows] @ matrix[self._position[figure_id]] >= SAME_FIGURE).any())
 
     async def _similarity_to(self, node_key: str, queries: Sequence[str]) -> np.ndarray | None:
         """Each figure's similarity to the section's brief (`queries[0]`), from
         the plan or computed now; None without a dense index."""
         if node_key in self._similarity:
             return self._similarity[node_key]
-        if self.dense is None or not queries:
+        if self.dense is None or self._queries_failed or not queries:
             return None
         try:
             return (await self.dense.similarities([queries[0]]))[0]
         except Exception:  # noqa: BLE001 - dense scoring is a refinement; co-location still answers
-            self.dense = None
+            self._queries_failed = True  # the figures' own vectors still tell twins apart
             return None
 
 

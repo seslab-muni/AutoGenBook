@@ -1242,10 +1242,13 @@ class BookRun:
         are dropped as before."""
         if self.selector is None:
             return body
-        placed = set(placed_ids(body)) | self.selector.placed_elsewhere(key)
+        elsewhere = self.selector.placed_elsewhere(key)
+        placed = set(placed_ids(body)) | elsewhere
         missing = [f for f in dict.fromkeys(references(body)) if f in offered and f not in placed and referring_paragraph(body, f)]
-        # Never past what the section may place (the writer's limit), first referred to first.
-        room = self.figure_limits.get(key, 1) - len(placed_ids(body))
+        # Never past what the section may place (the writer's limit), first referred to first;
+        # only placements `_check_figures` will keep count.
+        limit = self.figure_limits.get(key, figures_for_pages(float(self.graph.nodes[key].get("n_pages", 1.0))) if self.graph else 1)
+        room = limit - len([f for f in placed_ids(body) if f in offered and f not in elsewhere])
         missing = missing[: max(0, room)]
         figures = [f for f in (self.selector.run.get(i) for i in missing) if f is not None]
         if not figures:
@@ -1268,6 +1271,16 @@ class BookRun:
             left = ", ".join(f.id for f in figures if f.id not in added)
             self.sink.emit("generate", f"Section {key}: no caption for figure(s) referred to but not placed, left out: {left}", level="warning", node_key=key)
         return placed_now
+
+    def _within_figure_limit(self, key: str, body: str) -> str:
+        """The draft's first placements up to the section's limit; later ones (and
+        references to them) go, so a short section never becomes a gallery."""
+        limit = self.figure_limits.get(key)
+        placed = placed_ids(body)
+        if limit is None or len(placed) <= limit:
+            return body
+        self.sink.emit("generate", f"Section {key}: {len(placed) - limit} figure(s) past its limit of {limit} left out", level="debug", node_key=key)
+        return self._check_figures(key, body, set(placed[:limit]))
 
     def _figure_scope(self, key: str) -> Callable[[str], bool] | None:
         """The sources `key` may take figures from (its KB scope); None for all."""
@@ -1362,6 +1375,7 @@ class BookRun:
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
         body = await self._place_referenced_figures(key, body, offered)
         body = self._check_figures(key, body, set(offered))
+        body = self._within_figure_limit(key, body)
         if not body.strip():
             raise EngineError(f"the writer returned an empty section for {key}")
         text = LeafText(body, summary=draft.summary, key_terms=list(draft.key_terms), context=retrieved.text or "(none)")
