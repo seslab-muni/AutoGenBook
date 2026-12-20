@@ -47,7 +47,9 @@ from engine.polish.copyedit import PolishOutcome, copyedit
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.figures.describe import FigureDescriber
 from engine.figures.kb import collect_figures
-from engine.figures.markers import check_figures, place_after_references, placed_ids, references, referring_paragraph
+from engine.figures.markers import (
+    check_figures, place_after_references, placed_ids, placements, references, referring_paragraph,
+)
 from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, Offer, describe_offers, figures_for_pages
 from engine.graph.doc_graph import DocGraph
@@ -1417,6 +1419,7 @@ class BookRun:
             label = f"round{text.rounds}"
             before = text.body
             body, summary, report = await self._revise_body(key, text, review)
+            body = _keep_figures(before, body, review)
             text.offer(
                 self._check_figures(
                     key,
@@ -1778,7 +1781,8 @@ class BookRun:
         text.offer(
             self._check_figures(
                 key,
-                clean_body(revision.body_markdown, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                clean_body(_keep_figures(text.body, revision.body_markdown, review), self.graph.title(key), self.graph, key, self.index,
+                           language=self.language, allow_headings=self.cfg.body_headings),
                 set(placed_ids(text.body)),
             ),
             revision.summary,
@@ -1800,6 +1804,29 @@ class BookRun:
             if ref.rid:
                 data.setdefault("rids", {})[ref.rid] = entry
         atomic_write_json(self.paths.kb_sources, data)
+
+
+_REMOVE_WORDS_RE = re.compile(r"(?i)\b(remove|delete|drop|omit|odstra|vypus|smaž|smaz)")
+
+
+def _keep_figures(before: str, after: str, review: SectionReview) -> str:
+    """A revision never loses a placed figure the review did not ask to remove
+    (a whole rewrite sometimes drops one, issue #264): each one missing from
+    `after` goes back after the paragraph that refers to it, else at the end."""
+    lost = [(fid, caption) for fid, caption in placements(before) if fid not in set(placed_ids(after))]
+    if not lost:
+        return after
+    asked = {
+        fid for fid, _caption in lost for issue in review.issues
+        if fid in f"{issue.quote} {issue.description} {issue.required_fix}"
+        and _REMOVE_WORDS_RE.search(f"{issue.description} {issue.required_fix}")
+    }
+    keep = {fid: caption for fid, caption in lost if fid not in asked}
+    after = place_after_references(after, keep)
+    for fid, caption in keep.items():
+        if fid not in set(placed_ids(after)):
+            after = f"{after.rstrip()}\n\n![{caption}](fig:{fid})" + ("\n" if after.endswith("\n") else "")
+    return after
 
 
 def _brief(exc: BaseException) -> str:

@@ -254,3 +254,54 @@ def test_a_targeted_revision_where_nothing_applies_is_redone_whole(tmp_path: Pat
     assert targeted and targeted == full
     logs = [json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")]
     assert {e["operations"]["fallback"] for log in logs for e in log["texts"].values() if e.get("operations")} == {"nothing_applied"}
+
+
+def test_a_revision_keeps_a_placed_figure_unless_the_review_asks_to_remove_it() -> None:
+    """Issue #264: a whole rewrite dropped the only figure of a section."""
+    from engine.pipeline.book import _keep_figures
+
+    before = "Intro.\n\nAs [fig:fig_a_1] shows, code is small.\n\n![ML code is a small fraction](fig:fig_a_1)\n\nEnd."
+    rewritten = "Intro, revised.\n\nAs [fig:fig_a_1] shows, the code is a small part.\n\nEnd, revised."
+    kept = _keep_figures(before, rewritten, SectionReview(ok_to_keep=False, issues=[ReviewIssue(severity="major", description="Unsupported.")]))
+    assert kept == "Intro, revised.\n\nAs [fig:fig_a_1] shows, the code is a small part.\n\n![ML code is a small fraction](fig:fig_a_1)\n\nEnd, revised."
+    # Without a reference it goes to the end; with a review asking for its removal it stays out.
+    assert _keep_figures(before, "Only text.", SectionReview()).endswith("![ML code is a small fraction](fig:fig_a_1)")
+    asked = SectionReview(ok_to_keep=False, issues=[ReviewIssue(
+        type="coherence", severity="major", description="The figure fig_a_1 does not belong here.", required_fix="Remove the figure.")])
+    assert _keep_figures(before, rewritten, asked) == rewritten
+
+
+def test_a_whole_rewrite_that_drops_a_figure_gets_it_back(tmp_path: Path, monkeypatch) -> None:
+    import figure_fixtures as fx
+    import responders as fake
+
+    fx.every_figure_fits(monkeypatch)
+    work = make_work_dir(tmp_path, with_kb=False)
+    (work / "kb" / "src1").mkdir(parents=True)
+    fx.make_pdf(work / "kb" / "src1" / "report.pdf")
+    fx.make_image(work / "kb" / "src1" / "service-blueprint.png")
+
+    def drop_figures(call):
+        out = fake.respond(call)
+        out["body_markdown"] = re.sub(r"!\[[^\]]*\]\(fig:[^)]*\)", "", out["body_markdown"])
+        return out
+
+    # Every loop revision falls back to the whole rewrite (nothing applies), which drops the figures.
+    def reject_all(call):  # every section is revised
+        out = fake.section_review(call)
+        out["ok_to_keep"] = False
+        out["issues"][0]["severity"] = "major"
+        return out
+
+    fake_llm = FakeLLM(overrides={"SectionReview": reject_all, "SectionRevision": drop_figures,
+                                  "TargetedRevision": lambda call: {"operations": [], "summary": "", "changes_made": []}})
+    run = api_run(work, fake_llm, outline="generate", extra=["--extended-reviews"])
+    assert run.exit_code == 0, run.text
+    from engine.figures.markers import placed_ids
+
+    logs = [json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")]
+    with_figures = [log for log in logs if placed_ids(log["texts"]["draft"]["body"]) and "round1" in log["texts"]]
+    assert with_figures, "the fake drafts place no figure in a revised section: the test proves nothing"
+    for log in with_figures:
+        for label, entry in log["texts"].items():
+            assert set(placed_ids(log["texts"]["draft"]["body"])) <= set(placed_ids(entry["body"])), label
