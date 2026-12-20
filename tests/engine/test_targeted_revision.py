@@ -194,3 +194,12 @@ def test_a_replace_or_insert_must_not_duplicate_a_protected_span() -> None:
     # A label-like start of a replacement is not stripped.
     plan = plan_operations("A [1] b.", [op("replace", 1, find="b.", text="[2] c.")])
     assert plan.text == "A [1] [2] c."
+
+
+def test_dropping_a_formula_line_does_not_free_the_block_lines_next_to_it() -> None:
+    heading = "Intro.\n\n## H\n$$E=mc^2$$\nBody text.\n\nEnd."
+    assert [r.reason for r in plan_operations(heading, [op("rewrite", 2, text="Body text about ⟦0⟧ inline.")]).rejected] == ["protected"]
+    table = "Intro.\n\n| a |\n|---|\n$$x$$\n| 1 |\n\nEnd."
+    assert [r.reason for r in plan_operations(table, [op("rewrite", 2, text="⟦0⟧ ⟦1⟧\n\n⟦3⟧")]).rejected] == ["protected"]
+    dropped = plan_operations(heading, [op("rewrite", 2, text="⟦0⟧\nBody text without the formula.")])
+    assert dropped.rejected == [] and dropped.text == "Intro.\n\n## H\nBody text without the formula.\n\nEnd."

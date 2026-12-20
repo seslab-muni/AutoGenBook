@@ -189,8 +189,13 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
             return False
         if [i for i in old_tokens if i in blocks and i not in droppable] != [i for i in new_tokens if i in blocks and i not in droppable]:
             return False
-        padded = f"\n{new}\n"
-        return all(f"\n{run}\n" in padded for run in _block_runs(old, masked, blocks) if set(masked.tokens_in(run)) <= set(new_tokens))
+        padded, present = f"\n{new}\n", set(new_tokens)
+        for run in _block_runs(old, masked, blocks):
+            # What is left of the run once dropped lines (a formula) are gone stays together, whole.
+            kept = [line for line in run.split("\n") if masked.tokens_in(line)[0] in present]
+            if kept and "\n" + "\n".join(kept) + "\n" not in padded:
+                return False
+        return True
 
     for op in ops:
         kind = op.op
