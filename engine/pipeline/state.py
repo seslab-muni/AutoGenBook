@@ -4,6 +4,8 @@
   (`<key>.<stage>.json`, tagged with a fingerprint of the node's brief), so an
   interrupted run resumes after the last finished stage. Cleared when the
   section file is written, so a later regenerate starts from scratch.
+- `VersionLog`: each leaf's draft and revision rounds, for evaluating the
+  review loop.
 - `SectionMeta`: per-leaf summary/key terms/citations for the consistency pass.
 """
 
@@ -57,6 +59,44 @@ class WorkStore:
                     path.unlink()
                 except OSError:
                     pass
+
+
+class VersionLog:
+    """Each leaf's texts as the review loop produced them, kept for evaluating
+    the loop (`scripts/bench_review.py`); the engine never reads them back.
+
+    `versions/<key>.json` holds `fingerprint` (the leaf's `WorkStore`
+    fingerprint), `draft` (the draft stage's work data, so a benchmark can
+    replay the loop from the same draft) and `texts`: label (`draft`,
+    `round1`, `round2`, ...) -> `{body, review}`, the review being the one of
+    that text. A full run starts the log afresh; a leaf's draft resets its own."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root / "versions"
+        self._lock = threading.Lock()
+
+    def path(self, key: str) -> Path:
+        return self.root / f"{key}.json"
+
+    def start(self, key: str, fp: str, draft: dict[str, Any]) -> None:
+        with self._lock:
+            atomic_write_json(self.path(key), {"fingerprint": fp, "draft": draft, "texts": {"draft": {"body": draft.get("body", "")}}})
+
+    def record(self, key: str, label: str, *, body: str | None = None, review: dict[str, Any] | None = None, context: str | None = None) -> None:
+        """Set `label`'s text and/or review (a log without a draft - e.g. a
+        resume from a run that kept none - is not written)."""
+        with self._lock:
+            data = read_json(self.path(key))
+            if not isinstance(data, dict) or not isinstance(data.get("texts"), dict):
+                return
+            entry = data["texts"].setdefault(label, {})
+            if body is not None:
+                entry["body"] = body
+            if review is not None:
+                entry["review"] = review
+            if context is not None:
+                data["context"] = context
+            atomic_write_json(self.path(key), data)
 
 
 class SectionMeta:

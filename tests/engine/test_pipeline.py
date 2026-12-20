@@ -192,3 +192,24 @@ def test_cancellation_persists_progress_and_exits_143(tmp_path: Path) -> None:
     meta = __import__("json").loads((work / "out" / "run_meta.json").read_text(encoding="utf-8"))
     assert meta["status"] == "cancelled" and "cancelled" in meta["error"]
     assert (work / "out" / "structure_graph.json").exists()
+
+
+def test_version_log_keeps_each_leafs_draft_and_revision_rounds(tmp_path: Path) -> None:
+    import json
+
+    work = make_work_dir(tmp_path)
+    run = api_run(work, FakeLLM(), outline="generate")
+    assert run.exit_code == 0, run.text
+    logs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")}
+    leaves = [p.stem for p in (run.out_dir / "sections").glob("*.md")]
+    assert sorted(logs) == sorted(leaves)
+    revised = {key: log for key, log in logs.items() if "round1" in log["texts"]}
+    assert revised and len(revised) < len(logs)  # the fake reviewer rejects about a third
+    for key, log in logs.items():
+        texts = log["texts"]
+        assert texts["draft"]["body"] == log["draft"]["body"] and texts["draft"]["review"]["issues"]
+        assert log["fingerprint"] and log["context"]
+    for log in revised.values():
+        round1 = log["texts"]["round1"]
+        assert "(revised)" in round1["body"] and round1["body"] != log["texts"]["draft"]["body"]
+        assert isinstance(round1["review"]["issues"], list)
