@@ -93,8 +93,15 @@ def place_after_references(text: str, captions: dict[str, str]) -> str:
     their indentation (a list item's continuation, indented code)."""
     placed = set(placed_ids(text))
     for figure_id, caption in captions.items():
+        if figure_id in placed or not clean_caption(caption):
+            continue
+        lone = re.search(rf"(?:(?<=\n\n)|\A)[ \t]*\(?\[fig:{figure_id}\]\)?[ \t.]*(?=\n[ \t]*\n|\Z)", text)
+        if lone is not None:  # the writer meant to place it there (it wrote the listing's form)
+            text = text[: lone.start()] + f"![{clean_caption(caption)}](fig:{figure_id})" + text[lone.end() :]
+            placed.add(figure_id)
+            continue
         where = _first_reference(text, figure_id)
-        if figure_id in placed or where is None or not clean_caption(caption):
+        if where is None:
             continue
         head, rest = text[: where[1]].rstrip(), re.sub(r"^(?:[ \t]*\n)+", "", text[where[1] :])
         text = f"{head}\n\n![{clean_caption(caption)}](fig:{figure_id})" + (f"\n\n{rest}" if rest.strip() else ("\n" if text.endswith("\n") else ""))
@@ -159,6 +166,11 @@ def remove_references(text: str, keep: set[str] | frozenset[str]) -> tuple[str, 
     return text, removed
 
 
+_LONE_REFERENCES_RE = re.compile(
+    rf"(?:(?<=\n\n)|\A)[ \t]*(?:\(?\[fig:[{ID_CHARS}]+\]\)?[ \t.,;]*)+[ \t]*(?=\n[ \t]*\n|\Z)"
+)
+
+
 def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsewhere: set[str] | frozenset[str] = frozenset()) -> FigureCheck:
     """Normalise and validate the figure markers of a section body.
 
@@ -207,6 +219,9 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
             rest = ""
         out_parts.append("\n\n".join(p for p in [rest, *figures] if p))
     joined = "".join(out_parts)
+    # A paragraph that is nothing but references ("[fig:x]", as the offer listing writes
+    # figures) is a placement the writer botched, not prose: it goes.
+    joined = _LONE_REFERENCES_RE.sub("", joined)
     placed = placed_ids(joined)
     joined, gone = remove_references(joined, set(placed) | set(placed_elsewhere))
     removed += gone

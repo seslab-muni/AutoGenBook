@@ -683,3 +683,11 @@ def test_a_draft_keeps_its_first_placements_up_to_the_limit(tmp_path: Path) -> N
     body = "\n\n".join(f"Text about it [fig:{i}].\n\n![C](fig:{i})" for i in ids)
     out = BookRun._within_figure_limit(stub, "1", body)  # type: ignore[arg-type]
     assert placed_ids(out) == ids[:2] and f"[fig:{ids[2]}]" not in out
+def test_a_paragraph_of_references_alone_is_a_botched_placement() -> None:
+    """Measured in a PA194 run (#282): the writer wrote `[fig:x]` alone, as the offer listing
+    shows figures. The repair places the figure there; the check drops such a paragraph."""
+    from engine.figures.markers import place_after_references
+
+    text = "About it [fig:a] here.\n\n[fig:a]\n\nNext."
+    assert place_after_references(text, {"a": "Cap"}) == "About it [fig:a] here.\n\n![Cap](fig:a)\n\nNext."
+    assert check_figures("Para [fig:b].\n\n![C](fig:b)\n\n[fig:b].\n\nEnd.", {"b"}).body == "Para [fig:b].\n\n![C](fig:b)\n\nEnd."
