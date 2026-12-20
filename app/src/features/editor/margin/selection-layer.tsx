@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { EditorView } from '@codemirror/view';
+import { useHotkeys } from '@tanstack/react-hotkeys';
 import { toast } from 'sonner';
+
+import { shortcutKeys } from '@/features/commands/bindings';
 
 import { useWriteSelection } from '@/features/editor/hooks/use-write-selection';
 import { CodePointIndex, makeAnchor, type Anchor } from '@/features/editor/lib/anchors';
@@ -46,7 +49,7 @@ interface SelectionLayerProps {
  * `selectionchange` re-renders only this component, never the sheet, so dragging a selection in the
  * rendered Markdown cannot disturb the DOM the selection lives in. Renders the floating toolbar
  * (hidden while the selection is blank, out of view, or dismissed with Escape) and handles the
- * `Ctrl+Alt+M` shortcut: with a selection it starts a comment; with only a caret inside a highlight
+ * comment shortcut (`selection.comment`, Ctrl+Alt+M): with a selection it starts a comment; with only a caret inside a highlight
  * it moves keyboard focus to that highlight's card.
  */
 export function SelectionLayer({
@@ -187,67 +190,59 @@ export function SelectionLayer({
     onChip(chip, anchor);
   }
 
-  // The latest handlers behind a ref: the pane listener is attached once.
-  const handlersRef = useRef({
-    startComment,
-    startPrompt: onPrompt ? startPrompt : undefined,
-    onFocusThread,
-    highlights,
-    selection,
-    enabled,
-    visible,
-    selectionKey,
-  });
+  // What the Escape listener reads, behind a ref: it is attached once.
+  const escapeRef = useRef({ visible, selectionKey });
   useEffect(() => {
-    handlersRef.current = {
-      startComment,
-      startPrompt: onPrompt ? startPrompt : undefined,
-      onFocusThread,
-      highlights,
-      selection,
-      enabled,
-      visible,
-      selectionKey,
-    };
+    escapeRef.current = { visible, selectionKey };
   });
+  // `useHotkeys` hands the listener the callbacks of the latest render.
+  const comment = () => {
+    if (selection && selection.from !== selection.to) {
+      startComment();
+      return;
+    }
+    if (selection) {
+      const unit = new CodePointIndex(text).toUnit(selection.from);
+      const hit = highlights.find(
+        (highlight) =>
+          !highlight.hidden &&
+          highlight.kind !== 'draft' &&
+          highlight.start <= unit &&
+          unit <= highlight.end,
+      );
+      if (hit) {
+        onFocusThread(hit.id);
+        return;
+      }
+    }
+    toast.message(
+      'Select the text to comment on, or put the caret inside a highlight to jump to its card.',
+    );
+  };
+  const prompt = () => {
+    if (selection && selection.from !== selection.to) startPrompt();
+    else toast.message('Select the text to prompt the copilot about.');
+  };
+  // Keys anywhere in the pane, the editors included (their keymaps do not take these): listened for
+  // on the pane in the capture phase, so no handler inside it can stop them first. Only the
+  // browser's own action is stopped; the event still goes on.
+  useHotkeys(
+    [
+      ...shortcutKeys('selection.comment').map((hotkey) => ({ hotkey, callback: comment })),
+      ...shortcutKeys('selection.prompt').map((hotkey) => ({
+        hotkey,
+        callback: prompt,
+        options: { enabled: Boolean(onPrompt) },
+      })),
+    ],
+    { target: paneRef, capture: true, stopPropagation: false, ignoreInputs: false },
+  );
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      const h = handlersRef.current;
-      if (event.code === 'KeyM' && event.altKey && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        if (h.selection && h.selection.from !== h.selection.to) {
-          h.startComment();
-          return;
-        }
-        if (h.selection) {
-          const unit = new CodePointIndex(textRef.current).toUnit(h.selection.from);
-          const hit = h.highlights.find(
-            (highlight) =>
-              !highlight.hidden &&
-              highlight.kind !== 'draft' &&
-              highlight.start <= unit &&
-              unit <= highlight.end,
-          );
-          if (hit) {
-            h.onFocusThread(hit.id);
-            return;
-          }
-        }
-        toast.message(
-          'Select the text to comment on, or put the caret inside a highlight to jump to its card.',
-        );
-      } else if (
-        event.code === 'KeyP' &&
-        event.altKey &&
-        (event.ctrlKey || event.metaKey) &&
-        h.startPrompt
-      ) {
-        event.preventDefault();
-        if (h.selection && h.selection.from !== h.selection.to) h.startPrompt();
-        else toast.message('Select the text to prompt the copilot about.');
-      } else if (event.key === 'Escape' && h.visible && !event.defaultPrevented) {
+      const h = escapeRef.current;
+      if (event.key === 'Escape' && h.visible && !event.defaultPrevented) {
         setDismissedKey(h.selectionKey);
       }
     };

@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { db } from '@/mocks/db';
 import { renderWithProviders } from '@/test/component-test-utils';
 
+import { getCommands } from '@/features/commands/registry';
+
+import { FILTERED_OUTLINE_MESSAGE } from './outline-row';
 import { OutlinePane } from './outline-pane';
 
 // No <Toaster> in component tests: capture toasts (and the delete toast's Undo action) instead.
@@ -121,6 +124,10 @@ describe('outline tree editor (issue #185)', () => {
     renderWithProviders(<Harness />);
     const second = await select(SECOND);
     const id = byTitle(SECOND)?.id;
+    // Alt with another modifier is neither a move nor a step.
+    fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true, shiftKey: true });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(byTitle(SECOND)?.orderIndex).toBe(1);
     fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true });
     await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
 
@@ -175,6 +182,10 @@ describe('outline tree editor (issue #185)', () => {
   it('an undo after someone else changed the structure is refused, not applied', async () => {
     renderWithProviders(<Harness />);
     const second = await select(SECOND);
+    // Alt with another modifier is neither a move nor a step.
+    fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true, shiftKey: true });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(byTitle(SECOND)?.orderIndex).toBe(1);
     fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true });
     await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
     db.bumpOutline(PROJECT_ID); // another tab's structural write
@@ -242,5 +253,42 @@ describe('outline tree editor (issue #185)', () => {
     fireEvent.blur(input);
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull());
     expect(nodes()).toHaveLength(count);
+  });
+
+  it("registers the selected section's actions as commands, refused with the menu's reasons", async () => {
+    renderWithProviders(<Harness />);
+    const ids = () => getCommands().map((command) => command.id);
+    await screen.findByText(FIRST);
+    expect(ids()).toEqual(expect.arrayContaining(['outline.undo', 'outline.addChapter']));
+    expect(ids()).not.toContain('outline.rename');
+
+    await select(SECOND);
+    await waitFor(() =>
+      expect(ids()).toEqual(
+        expect.arrayContaining([
+          'outline.addChild',
+          'outline.propose',
+          'outline.rename',
+          'outline.brief',
+          'outline.lock',
+          'outline.moveUp',
+          'outline.delete',
+        ]),
+      ),
+    );
+    const command = (id: string) => getCommands().find((item) => item.id === id);
+    expect(command('outline.undo')?.disabledReason).toBe('Nothing to undo.');
+
+    act(() => command('outline.moveUp')?.run());
+    await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
+    await waitFor(() => expect(command('outline.undo')?.disabledReason).toBeUndefined());
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter outline sections' }), {
+      target: { value: 'Quantum' },
+    });
+    await waitFor(() =>
+      expect(command('outline.moveDown')?.disabledReason).toBe(FILTERED_OUTLINE_MESSAGE),
+    );
+    expect(command('outline.rename')?.disabledReason).toBe(FILTERED_OUTLINE_MESSAGE);
   });
 });

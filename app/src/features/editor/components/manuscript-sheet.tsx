@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { shortcutLabel } from '@/features/commands/bindings';
 import {
   ChapterOptionsPopover,
   type ChapterOptionsFocus,
@@ -123,10 +124,6 @@ interface ManuscriptSheetProps {
  * `useUpdateOutlineNodeMutation`) so both the write and source views edit
  * the same in-memory draft.
  */
-const CITE_SHORTCUT =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
-    ? '⌥⌘K'
-    : 'Ctrl+Alt+K';
 
 /** A source as the Write view's citation picker lists it. */
 /** The section a location's search selects (`?node=`). */
@@ -981,7 +978,7 @@ export function ManuscriptSheet({
                   <DropdownMenuItem onSelect={() => (citeOnClose.current = true)}>
                     <BookMarked />
                     Insert citation
-                    <DropdownMenuShortcut>{CITE_SHORTCUT}</DropdownMenuShortcut>
+                    <DropdownMenuShortcut>{shortcutLabel('editor.cite')}</DropdownMenuShortcut>
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem onSelect={handleCopy}>
@@ -1050,7 +1047,7 @@ export function ManuscriptSheet({
             className="border-b bg-destructive/10 px-3 py-2 text-xs text-foreground"
           >
             Your latest edits could not be saved: {saveError} They are kept here; they are saved
-            again on your next edit or with Ctrl+S.
+            again on your next edit or with {shortcutLabel('editor.save')}.
           </div>
         ) : null}
         <CitationRenderingContext.Provider value={rendering}>
