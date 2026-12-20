@@ -83,15 +83,27 @@
       "Jak ukazuje [fig:x], hodnota roste ([fig:x]). Viz [fig:x].",
       "Jak ukazuje [fig:x], hodnota roste. Viz [fig:x]."
     ],
-    [
-      "Prvky systému zachycuje schéma [fig:x], a to včetně vazeb.",
-      "Prvky systému zachycuje schéma ([fig:x]), a to včetně vazeb."
-    ],
     ["Before.\n\n[fig:x]\n\nAfter.", "Before.\n\nAfter."],
     ["Code `[fig:x]` and the value [fig:y].", "Code `[fig:x]` and the value ([fig:y])."],
     [
       "[fig:x] shows growth, as does [fig:y] (see [fig:x]).",
       "[fig:x] shows growth, as does [fig:y] (see [fig:x])."
-    ]
+    ],
+    ["Prvky systému zachycuje schéma [fig:x].", "Prvky systému zachycuje schéma ([fig:x])."],
+    [
+      "The most informative chart is [fig:x]. Unlike [fig:a], it grows.",
+      "The most informative chart is [fig:x]. Unlike [fig:a], it grows."
+    ],
+    [
+      "[fig:a] versus [fig:b]. Výsledky shrnuje [fig:x].",
+      "[fig:a] versus [fig:b]. Výsledky shrnuje [fig:x]."
+    ],
+    [
+      "(This holds for growth [fig:x].) Growth differs [fig:a], [fig:b].",
+      "(This holds for growth [fig:x].) Growth differs [fig:a], [fig:b]."
+    ],
+    ["Economic growth\n[fig:x].", "Economic growth\n([fig:x])."],
+    ["Text.\n \n[fig:x]\n\nMore.", "Text.\n\nMore."],
+    ["Use `[fig:k]` here; the growth [fig:k].", "Use `[fig:k]` here; the growth ([fig:k])."]
   ]
 }

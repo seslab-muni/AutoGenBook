@@ -72,12 +72,17 @@ export type ReferenceForm = 'keep' | 'paren' | 'drop';
 const CARRIER_WORDS = new Set(
   (
     'see in on as from of and or with cf to by at under per like than ' +
-    'viz v ve na z ze a i s se podle dle jak do k ke o než nebo srov'
+    'for into between unlike versus vs is are was were be namely compare ' +
+    'viz v ve na z ze a i s se podle dle jak do k ke o než nebo srov ' +
+    'od u pro při po mezi za před oproti je jsou byl byla bylo tj shrnuje ' +
+    'ukazuje zachycuje znázorňuje uvádí popisuje shows summarises summarizes illustrates depicts'
   ).split(' '),
 );
 const CLAUSE_CARRIERS = new Set(['as', 'see', 'cf', 'like', 'jak', 'viz', 'srov', 'podle', 'dle']);
-const TRAILING = /^[ \t]*(?:[.,;:!?…]|$)/;
-const CLAUSE = /[^,;:.!?()\n]*$/;
+// Only a sentence's end: before a comma the clause may go on with the reference as its subject.
+const TRAILING = /^[ \t]*(?:[.!?…]|$)/;
+// The clause before a marker (a soft line break is a space in Markdown).
+const CLAUSE = /[^,;:.!?()]*$/;
 const LONE_REFERENCES = /^[ \t]*(?:\(?\[fig:[A-Za-z0-9_]+\]\)?[ \t.,;]*)+[ \t]*$/;
 
 /** A paragraph that is nothing but references: a placement the writer botched, never printed. */
@@ -90,14 +95,19 @@ export function referenceForm(before: string, after: string, key: string): Refer
   const alone = before.endsWith('(') && after.startsWith(')');
   const clause = (CLAUSE.exec(before)?.[0] ?? '').match(/[\p{L}\p{N}_]+/gu) ?? [];
   const last = clause.at(-1)?.toLocaleLowerCase();
+  const opened = (before.match(/\(/g) ?? []).length - (before.match(/\)/g) ?? []).length;
   const bare =
     !alone &&
     !before.endsWith('(') &&
+    opened <= 0 &&
     last !== undefined &&
     !CARRIER_WORDS.has(last) &&
     !clause.slice(-3).some((word) => CLAUSE_CARRIERS.has(word.toLocaleLowerCase())) &&
     TRAILING.test(after);
-  const seen = findFigureReferences(before).some((ref) => ref.key === key);
+  // Code spans hold no references (the engine protects them).
+  const seen = findFigureReferences(before.replace(/`[^`\n]*`/g, '')).some(
+    (ref) => ref.key === key,
+  );
   if (seen && (alone || bare)) return 'drop';
   return bare ? 'paren' : 'keep';
 }

@@ -29,11 +29,11 @@ from typing import Literal, Sequence
 
 from engine.figures.kb import RunFigures
 from engine.figures.markers import (
-    LONE_REFERENCES_RE,
     PLACEMENT_RE,
     REFERENCE_RE,
     clean_caption,
     code_spans,
+    drop_lone_references,
     remove_references,
     sub_outside,
     table_markdown,
@@ -207,7 +207,7 @@ class FigureRenderer:
 
         # Hand edits and texts written before the draft tidied them: no reference stands as a
         # paragraph of its own, a bare one closing a clause goes into parentheses, repeats go.
-        body = tidy_references(LONE_REFERENCES_RE.sub("", body))
+        body = tidy_references(drop_lone_references(body))
         text = PLACEMENT_RE.sub(placement, body)
         text, _gone = remove_references(text, set(self.numbers))
         text = sub_outside(REFERENCE_RE, reference, text, code_spans(text))

@@ -141,7 +141,7 @@ function tidy(text: string): string {
     }
     out += rebuilt + part.slice(pos);
   }
-  return out.replace(/\n{3,}/g, '\n\n');
+  return out.replace(/(?:\n[ \t]*\n){2,}/g, '\n\n');
 }
 
 describe('references as the book prints them', () => {

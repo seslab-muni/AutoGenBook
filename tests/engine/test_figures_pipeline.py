@@ -15,7 +15,7 @@ import pytest
 import figure_fixtures as fx
 from engine.assemble.figures import FigureRenderer
 from engine.figures.kb import KB_FIGURES, RunFigure, RunFigures
-from engine.figures.markers import LONE_REFERENCES_RE, check_figures, placed_ids, tidy_references
+from engine.figures.markers import check_figures, drop_lone_references, placed_ids, tidy_references
 from engine.figures.types import FigureRecord
 from fake_llm import FakeLLM
 from helpers import api_run, make_work_dir, requires_pandoc
@@ -622,7 +622,7 @@ def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> 
             at = found + len(reference)
         assert len(printed_reference.findall(text)) == len(references), text  # nothing else printed: no repeats, no lone ones
     for source, printed in data["tidy"]:
-        assert re.sub(r"\n{3,}", "\n\n", tidy_references(LONE_REFERENCES_RE.sub("", source))) == printed
+        assert tidy_references(drop_lone_references(source)) == printed
 
 
 async def test_the_caption_repair_places_no_more_than_the_section_may(tmp_path: Path) -> None:

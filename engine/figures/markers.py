@@ -166,9 +166,15 @@ def remove_references(text: str, keep: set[str] | frozenset[str]) -> tuple[str, 
     return text, removed
 
 
-LONE_REFERENCES_RE = re.compile(
-    rf"(?:(?<=\n\n)|\A)[ \t]*(?:\(?\[fig:[{ID_CHARS}]+\]\)?[ \t.,;]*)+[ \t]*(?=\n[ \t]*\n|\Z)"
-)
+_LONE_PARAGRAPH_RE = re.compile(rf"[ \t]*(?:\(?\[fig:[{ID_CHARS}]+\]\)?[ \t.,;]*)+[ \t]*")
+
+
+def drop_lone_references(text: str) -> str:
+    """Paragraphs that are nothing but references ("[fig:x]", as the offer listing writes
+    figures): placements the writer botched, never printed."""
+    parts = re.split(r"(\n[ \t]*\n)", text)
+    kept = [p for i, p in enumerate(parts) if i % 2 == 1 or not _LONE_PARAGRAPH_RE.fullmatch(p)]
+    return re.sub(r"(?:\n[ \t]*\n){2,}", "\n\n", "".join(kept)).strip("\n") if len(kept) != len(parts) else text
 
 
 def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsewhere: set[str] | frozenset[str] = frozenset()) -> FigureCheck:
@@ -221,7 +227,7 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
     joined = "".join(out_parts)
     # A paragraph that is nothing but references ("[fig:x]", as the offer listing writes
     # figures) is a placement the writer botched, not prose: it goes.
-    joined = tidy_references(LONE_REFERENCES_RE.sub("", joined))
+    joined = tidy_references(drop_lone_references(joined))
     placed = placed_ids(joined)
     joined, gone = remove_references(joined, set(placed) | set(placed_elsewhere))
     removed += gone
@@ -238,11 +244,16 @@ def check_figures(body: str, allowed: set[str] | frozenset[str], *, placed_elsew
 # after one of them is part of the sentence, not a bare one to put in parentheses.
 CARRIER_WORDS = frozenset({  # right before the marker
     "see", "in", "on", "as", "from", "of", "and", "or", "with", "cf", "to", "by", "at", "under", "per", "like", "than",
+    "for", "into", "between", "unlike", "versus", "vs", "is", "are", "was", "were", "be", "namely", "compare",
     "viz", "v", "ve", "na", "z", "ze", "a", "i", "s", "se", "podle", "dle", "jak", "do", "k", "ke", "o", "než", "nebo", "srov",
+    "od", "u", "pro", "při", "po", "mezi", "za", "před", "oproti", "je", "jsou", "byl", "byla", "bylo", "tj", "shrnuje",
+    "ukazuje", "zachycuje", "znázorňuje", "uvádí", "popisuje", "shows", "summarises", "summarizes", "illustrates", "depicts",
 })
 CLAUSE_CARRIERS = frozenset({"as", "see", "cf", "like", "jak", "viz", "srov", "podle", "dle"})  # up to three words before
-_TRAILING_RE = re.compile(r"[ \t]*(?:[.,;:!?…]|$)")
-_CLAUSE_RE = re.compile(r"[^,;:.!?()\n]*$")  # the words of the clause before a marker
+# Only a sentence's end: before a comma the clause may go on with the reference as its subject.
+_TRAILING_RE = re.compile(r"[ \t]*(?:[.!?…]|\Z)")
+# The words of the clause before a marker (a soft line break is a space in Markdown).
+_CLAUSE_RE = re.compile(r"[^,;:.!?()]*\Z")
 
 
 def tidy_references(text: str) -> str:
@@ -277,8 +288,9 @@ def _tidy_paragraph(paragraph: str) -> str:
         before, after = paragraph[pos : match.start()], paragraph[match.end() :]
         alone = before.endswith("(") and after.startswith(")")
         clause = re.findall(r"\w+", _CLAUSE_RE.search(paragraph[: match.start()]).group(0))  # type: ignore[union-attr]
+        opened = paragraph[: match.start()].count("(") - paragraph[: match.start()].count(")")
         bare = (
-            not alone and not before.endswith("(") and bool(clause)
+            not alone and not before.endswith("(") and bool(clause) and opened <= 0
             and clause[-1].casefold() not in CARRIER_WORDS
             and not any(w.casefold() in CLAUSE_CARRIERS for w in clause[-3:])
             and _TRAILING_RE.match(after) is not None
