@@ -5,7 +5,11 @@ the consistency patches, and any pass added later) may only improve it, never
 lose it. Two things enforce that in one place each:
 
 - `LeafText.offer` is the only way a pass replaces the text, and it refuses an
-  empty candidate, so the current text stays.
+  empty candidate, so the current text stays. It also refuses a candidate that
+  changes or drops a Markdown table of the current text (issue #264): a table's
+  cells come from a source and no pass may alter one; the targeted revision
+  masks them, and a whole rewrite, a length or a consistency pass that touches
+  one is not taken.
 - `run_pass` runs every late pass. When the pass fails for any reason (a
   throttled endpoint past the retry budget, a 502, a timeout, a reply that
   does not validate) the text keeps the last version the pass accepted - or
@@ -19,6 +23,8 @@ So a section ends up without text only when its draft failed.
 from __future__ import annotations
 
 import asyncio
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -55,13 +61,41 @@ class LeafText:
         }
 
     def offer(self, body: str, summary: str | None = None) -> bool:
-        """Replace the text with `body` unless it is empty; True when taken."""
-        if not body.strip():
+        """Replace the text with `body` unless it is empty or changes one of the
+        text's Markdown tables; True when taken."""
+        if not body.strip() or not keeps_tables(self.body, body):
             return False
         self.body = body
         if summary:
             self.summary = summary
         return True
+
+
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+
+
+def markdown_tables(text: str) -> list[str]:
+    """The pipe tables of `text` outside code fences, each as its lines with
+    whitespace collapsed (a re-wrap or re-padding is no change)."""
+    tables: list[str] = []
+    current: list[str] = []
+    fenced = False
+    for line in text.splitlines() + [""]:
+        if _FENCE_RE.match(line):
+            fenced = not fenced
+        row = not fenced and line.lstrip().startswith("|")
+        if row:
+            current.append(" ".join(line.split()))
+            continue
+        if len(current) >= 2:
+            tables.append("\n".join(current))
+        current = []
+    return tables
+
+
+def keeps_tables(before: str, after: str) -> bool:
+    """Every table of `before` is in `after`, unchanged."""
+    return not (Counter(markdown_tables(before)) - Counter(markdown_tables(after)))
 
 
 async def run_pass(

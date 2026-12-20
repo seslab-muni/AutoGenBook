@@ -159,3 +159,17 @@ def test_offers_show_a_rebuilt_table_with_its_cells_and_a_picture_otherwise(tmp_
     as_picture = picture_run.get(picture)
     assert as_picture is not None and as_picture.offerable and not as_picture.is_table
     assert "kind=table " in describe_offers([Offer(as_picture, 0.7)]) and "Its cells" not in describe_offers([Offer(as_picture, 0.7)])
+
+
+def test_no_pass_may_change_or_drop_a_markdown_table() -> None:
+    """Issue #264: a table's cells come from a source. `LeafText.offer`, the one way a late pass
+    (whole rewrite, length, consistency) replaces a text, refuses a candidate that alters one."""
+    from engine.pipeline.passes import LeafText, keeps_tables, markdown_tables
+
+    body = "Intro.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\n| not | a table |\n|---|---|\n```\n\nEnd."
+    assert markdown_tables(body) == ["| A | B |\n|---|---|\n| 1 | 2 |"]
+    text = LeafText(body)
+    assert not text.offer(body.replace("| 1 | 2 |", "| 1 | 3 |")) and text.body == body  # a cell changed
+    assert not text.offer("Intro.\n\nEnd.")  # the table dropped
+    assert keeps_tables(body, body.replace("| 1 | 2 |", "|  1 |   2 |"))  # re-padding is no change
+    assert text.offer(body.replace("End.", "The end.")) and text.body.endswith("The end.")
