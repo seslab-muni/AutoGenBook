@@ -4602,11 +4602,10 @@ components:
           type: boolean
           title: Extendedreviews
           default: false
-        sources:
-          items:
-            $ref: '#/components/schemas/Source'
-          type: array
-          title: Sources
+        sourcesCount:
+          type: integer
+          title: Sourcescount
+          default: 0
         lastRunId:
           anyOf:
           - type: string

@@ -2026,8 +2026,11 @@ export interface components {
              * @default false
              */
             extendedReviews?: boolean;
-            /** Sources */
-            sources?: components["schemas"]["Source"][];
+            /**
+             * Sourcescount
+             * @default 0
+             */
+            sourcesCount?: number;
             /** Lastrunid */
             lastRunId?: string | null;
             /**

@@ -15,14 +15,15 @@ describe('projects queries', () => {
     expect(result.current.data?.total).toBe(3);
   });
 
-  it('fetches a project detail with its embedded sources, without the outline (issue #240)', async () => {
+  it('fetches a project detail with its sources count, without the sources or the outline', async () => {
     const { result } = renderWithQueryClient(() =>
       useQuery(projects.detail('book-consensus-quantum-2026')),
     );
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.title).toBe('Distributed Consensus & Quantum Fault Tolerance');
-    expect(result.current.data?.sources?.length).toBeGreaterThan(0);
+    expect(result.current.data?.sourcesCount).toBeGreaterThan(0);
+    expect(result.current.data).not.toHaveProperty('sources');
     expect(result.current.data).not.toHaveProperty('outline');
   });
 

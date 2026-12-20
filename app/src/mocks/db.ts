@@ -13,8 +13,8 @@ import type {
   SuggestionProgress,
 } from '@/api/types';
 
-/** Project metadata only — `sources`/`outline` are joined in from their own tables on read. */
-export type ProjectRow = Omit<Project, 'sources' | 'outline'>;
+/** Project metadata only — `sourcesCount` is counted from the sources table on read. */
+export type ProjectRow = Omit<Project, 'sourcesCount'>;
 
 interface RunEventListener {
   (event: RunEvent, name: 'log' | 'stage' | 'section' | 'done'): void;
@@ -181,7 +181,7 @@ class MockDatabase {
   getProject(id: string): Project | undefined {
     const row = this.projects.get(id);
     if (!row) return undefined;
-    return { ...row, sources: this.sourcesForProject(id) };
+    return { ...row, sourcesCount: this.sourcesForProject(id).length };
   }
 
   getProjectSummary(id: string): ProjectSummary | undefined {

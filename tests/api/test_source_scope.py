@@ -148,7 +148,8 @@ async def test_duplicate_project_remaps_source_ids(authed_client: AsyncClient) -
     response = await authed_client.post(f"/api/v1/projects/{project_id}/duplicate")
     assert response.status_code == 201, response.text
     copy = response.json()
-    copy_source_ids = [s["id"] for s in copy["sources"]]
+    copy_sources = (await authed_client.get(f"/api/v1/projects/{copy['id']}/sources")).json()
+    copy_source_ids = [s["id"] for s in copy_sources["items"]]
     assert len(copy_source_ids) == 1 and copy_source_ids[0] != a
     copy_nodes = (await authed_client.get(f"/api/v1/projects/{copy['id']}/outline")).json()["items"]
     assert copy_nodes[0]["sourceScope"] == "selected"

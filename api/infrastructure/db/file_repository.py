@@ -25,10 +25,10 @@ class SqlAlchemyFileRepository:
     async def get_many(self, file_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, File]:
         """Batch equivalent of `get`, one `SELECT ... WHERE id IN (...)`
         instead of a query per id - used by callers that otherwise looped
-        `get()` per row (`SourceService.list`/`list_for_embed`,
-        `RunService.artifacts`), which turned every `GET/POST/PATCH
-        /projects/{id}` and `GET /runs/{id}/artifacts` into one statement
-        per source/artifact (issue #51)."""
+        `get()` per row (`SourceService.list`/`list_all`,
+        `RunService.artifacts`), which turned every project read (its
+        sources were embedded then) and `GET /runs/{id}/artifacts` into one
+        statement per source/artifact (issue #51)."""
         ids = list(dict.fromkeys(file_ids))
         if not ids:
             return {}

@@ -91,7 +91,7 @@ async def get_project_citations(
     """Every citation cluster of the project's outline rendered in `style`,
     numbered in outline order, plus the bibliography: keyed by cluster
     signature (the marker keys of one citation, `|`-joined as written)."""
-    sources = await source_service.list_for_embed(project_id)
+    sources = await source_service.list_all(project_id)
     result = await service.render(project_id, sources, style=style, if_none_match=if_none_match)
     if isinstance(result, str):
         return Response(

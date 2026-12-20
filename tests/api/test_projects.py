@@ -44,7 +44,8 @@ async def test_create_project_applies_defaults(authed_client: AsyncClient) -> No
     assert body["outputFormat"] == "markdown"
     assert body["maxOutlineLevels"] == 3
     assert body["additionalRequirements"] is None
-    assert body["sources"] == []
+    assert body["sourcesCount"] == 0
+    assert "sources" not in body  # read them from /sources
     assert "outline" not in body  # issue #240: read it from /outline
     assert body["lastRunId"] is None
     assert body["createdAt"]

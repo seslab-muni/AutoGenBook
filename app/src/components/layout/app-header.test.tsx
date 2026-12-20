@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { subscribeRunEvents } from '@/api/sse';
+import { db } from '@/mocks/db';
 import { MOCK_USER } from '@/mocks/fixtures';
 import * as session from '@/auth/session';
 import { useUiStore } from '@/stores/ui-store';
@@ -56,7 +57,12 @@ describe('AppHeader project switcher', () => {
     await screen.findByRole('heading', {
       name: /Distributed Consensus & Quantum Fault Tolerance/i,
     });
-    await user.click(screen.getByRole('button', { name: /^sources/i }));
+    const sourcesCount = [...db.sources.values()].filter(
+      (source) => source.projectId === 'book-consensus-quantum-2026',
+    ).length;
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`^sources\\s*${sourcesCount}$`, 'i') }),
+    );
 
     const { useUiStore } = await import('@/stores/ui-store');
     expect(useUiStore.getState().activeModal).toBe('sources');
