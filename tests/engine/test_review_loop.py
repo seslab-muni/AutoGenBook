@@ -9,7 +9,11 @@ from pathlib import Path
 from engine.agents.models import IssueCheck, ReviewIssue, SectionReview, SectionVerification
 from fake_llm import FakeLLM
 from helpers import api_run, make_work_dir
+import responders
 from responders import node_key_of
+
+
+BODY = "In 1820 the engine was planned. It is important to say more. For instance, a table of squares."
 
 
 def _review() -> SectionReview:
@@ -34,7 +38,7 @@ def test_verification_keeps_only_open_issues_and_serious_new_ones() -> None:
         ],
         retrieval_queries=["a", "b", "c", "d"],
     )
-    review = verification.to_review(_review())
+    review = verification.to_review(_review(), BODY)
     assert [i.type for i in review.issues] == ["coverage", "style", "redundancy"]
     coverage = review.issues[0]
     assert coverage.quote == "For instance" and coverage.required_fix == "Add one. (Still open after the revision: The example has no source.)"
@@ -44,10 +48,10 @@ def test_verification_keeps_only_open_issues_and_serious_new_ones() -> None:
 
 
 def test_verification_with_everything_fixed_ends_the_loop() -> None:
-    review = SectionVerification(checks=[IssueCheck(id=n, fixed=True) for n in (1, 2, 3)]).to_review(_review())
+    review = SectionVerification(checks=[IssueCheck(id=n, fixed=True) for n in (1, 2, 3)]).to_review(_review(), BODY)
     assert review.issues == [] and review.ok_to_keep and not review.needs_revision
     # Only minor issues left open: nothing to revise.
-    minor_open = SectionVerification(checks=[IssueCheck(id=1, fixed=True), IssueCheck(id=2, fixed=True)]).to_review(_review())
+    minor_open = SectionVerification(checks=[IssueCheck(id=1, fixed=True), IssueCheck(id=2, fixed=True)]).to_review(_review(), BODY)
     assert [i.severity for i in minor_open.issues] == ["minor"] and minor_open.ok_to_keep and not minor_open.needs_revision
 
 
@@ -93,3 +97,59 @@ def test_the_verifier_is_shown_what_the_revision_removed(tmp_path: Path) -> None
     prompts = [c.user for c in fake.chat_calls("SectionVerification")]
     assert prompts and all("Sentences the revision removed:" in p for p in prompts)
     assert any("(nothing removed)" not in p.split("Sentences the revision removed:")[1].split("Revised text:")[0] for p in prompts)
+
+
+def test_an_open_issue_points_only_at_text_that_is_still_there() -> None:
+    previous = SectionReview(ok_to_keep=False, issues=[
+        ReviewIssue(type="terminology", severity="major", description="d", required_fix="Use 'machine'.",
+                    quote="the engine was planned", replace_from="engine", replace_to="machine"),
+        ReviewIssue(type="grounding", severity="major", description="d", required_fix="Cite it.", quote="a sentence the revision rewrote"),
+    ])
+    body = "The engine was planned in 1820. A table of squares follows."
+    verification = SectionVerification(checks=[
+        IssueCheck(id=1, fixed=False, quote="The engine was planned", note="Still 'engine'."),
+        IssueCheck(id=2, fixed=False, quote="a quote the verifier made up", note="No source."),
+    ])
+    first, second = verification.to_review(previous, body).issues
+    assert first.quote == "The engine was planned" and (first.replace_from, first.replace_to) == ("", "")
+    assert second.quote == ""  # neither quote is in the text: the card covers the whole section
+    # The note of the latest verification replaces the earlier one instead of piling up.
+    again = SectionVerification(checks=[IssueCheck(id=1, fixed=False, note="Now this.")]).to_review(
+        SectionReview(ok_to_keep=False, issues=[first]), body)
+    assert again.issues[0].required_fix == "Use 'machine'. (Still open after the revision: Now this.)"
+    # An unchanged quote keeps its literal replacement.
+    kept = SectionVerification(checks=[]).to_review(SectionReview(ok_to_keep=False, issues=[ReviewIssue(
+        severity="minor", quote="A table of squares", replace_from="squares", replace_to="cubes")]), body)
+    assert (kept.issues[0].replace_from, kept.issues[0].replace_to) == ("squares", "cubes")
+
+
+def test_removed_lines_of_a_list_are_told_one_by_one() -> None:
+    from engine.pipeline.text import removed_sentences
+
+    before = "Machines:\n- the Difference Engine in 1822\n- the Analytical Engine in 1837\n- the Z3"
+    after = "Machines:\n- the Difference Engine in 1822\n- the Analytical Engine\n- the Z3"
+    assert removed_sentences(before, after) == "- - the Analytical Engine in 1837"
+
+
+def _rounds(run) -> dict[str, int]:
+    rounds = {}
+    for path in (run.out_dir / "section_reviews").glob("*_revised.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if "revision_rounds" in data:  # else: consistency findings of a leaf the loop kept as drafted
+            rounds[path.name.removesuffix("_revised.json")] = data["revision_rounds"]
+    return rounds
+
+
+def test_a_serious_problem_the_revision_introduced_earns_another_round(tmp_path: Path) -> None:
+    def verifier(call):
+        out = responders.respond(call)
+        if call.prompt.count("(revised)") == 1:
+            out["new_issues"] = [{"type": "redundancy", "severity": "major", "description": "Paragraph 2 repeats paragraph 1.",
+                                  "required_fix": "Delete it.", "quote": "", "replace_from": "", "replace_to": ""}]
+        return out
+
+    fake = FakeLLM(overrides={"SectionVerification": verifier})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    rounds = _rounds(run)
+    assert rounds and set(rounds.values()) == {2}

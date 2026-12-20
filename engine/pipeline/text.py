@@ -275,7 +275,7 @@ def dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2)
 
 
-_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+|\n\s*\n")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+|\n")
 
 
 def removed_sentences(before: str, after: str, *, limit: int = 3000) -> str:
@@ -286,7 +286,9 @@ def removed_sentences(before: str, after: str, *, limit: int = 3000) -> str:
         return [" ".join(s.split()) for s in _SENTENCE_END_RE.split(text) if s.strip()]
 
     kept = set(sentences(after))
-    gone = [s for s in sentences(before) if s not in kept]
+    flat = " ".join(after.split())
+    # A line or sentence of the old text still there (also inside a longer one) was not removed.
+    gone = [s for s in sentences(before) if s not in kept and s not in flat]
     out: list[str] = []
     size = 0
     for sentence in gone:

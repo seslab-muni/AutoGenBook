@@ -40,7 +40,9 @@ Issues of your previous review:
 ```
 
 Sentences the revision removed:
+<<<
 {removed}
+>>>
 
 Revised text:
 <<<

@@ -1273,7 +1273,10 @@ class BookRun:
             "previous_issues": dumps(issues), "removed": removed_sentences(before, body), "section_body": body,
         }
         verification = await self.agents["verifier"].run(self.ctx.llm, values, node_key=key)
-        return verification.to_review(previous)
+        unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
+        if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
+            self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
+        return verification.to_review(previous, body)
 
     def _work(self, key: str, stage: str) -> dict[str, Any]:
         data = self.work.load(key, stage, self._fp(key))

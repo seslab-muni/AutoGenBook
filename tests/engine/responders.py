@@ -401,7 +401,8 @@ def section_verification(call: Any) -> dict:
     key the first serious issue survives the first revision (one more round)."""
     prompt = call.prompt
     key = node_key_of(prompt) or "0"
-    body = first_match(_BODY_RE, prompt) or ""
+    bodies = _BODY_RE.findall(prompt)
+    body = bodies[-1] if bodies else ""  # the revised text is the last block
     match = _REVIEW_JSON_RE.search(prompt)
     previous = json.loads(match.group(1)) if match else []
     keep = stable_int("verify", key) % 2 == 0 and body.count("(revised)") == 1
