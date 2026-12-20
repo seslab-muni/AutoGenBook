@@ -85,10 +85,12 @@ data:
   AUTOGENBOOK_LLM_MINI_MODEL: "deepseek-v4.1-flash"
   AUTOGENBOOK_LLM_REASONING_EFFORT: "none"
   # The section reviewer's own effort (its review and its verification of each revision; the
-  # writer and reviser keep "none"). Measured December 2026 (issue #249, scripts/bench_review.py,
-  # 16 Czech sections replayed from the same drafts, judge kimi-k3.1-pro): "low" beat "none"
-  # 13:3 overall (coverage 12:3, structure 11:2, redundancy 9:0) at ~20 s per review instead of
-  # ~13 s; "medium" also won 13:3 but took ~30 s per call.
+  # writer and reviser keep "none"). Like the global effort above it is sent to whatever model a
+  # project runs on; it was measured on qwen3.8-flash-next. December 2026 (issue #249,
+  # scripts/bench_review.py, 16 Czech sections replayed from the same drafts, judge kimi-k3.1-pro):
+  # "low" beat "none" 13:3 overall (coverage 12:3, structure 11:2, redundancy 9:0; grounding 3:6)
+  # at ~20 s per review instead of ~13 s and ~19 s per verification instead of ~5 s (+10 % loop
+  # tokens); "medium" also won 13:3 but took ~30 s per call.
   AUTOGENBOOK_REVIEWER_REASONING_EFFORT: "low"
   # Writes an answer the writer keeps giving in another language than the book's (issue #223):
   # gpt-oss-120b answered every Czech request with English sources in Czech (0 of 24 in
