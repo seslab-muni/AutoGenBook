@@ -15,6 +15,14 @@ const STATUS_CLASSES: Record<NodeStatus, string> = {
   compiled: 'bg-success/15 text-success-text',
 };
 
+/** The badge's colour at full strength: a dot has to carry it alone. */
+const STATUS_DOT_CLASSES: Record<NodeStatus, string> = {
+  not_started: 'bg-muted-foreground/45',
+  drafting: 'bg-warning',
+  review_ready: 'bg-info',
+  compiled: 'bg-success',
+};
+
 interface StatusBadgeProps {
   status: NodeStatus;
   className?: string;
@@ -31,5 +39,20 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
     >
       {STATUS_LABEL[status]}
     </span>
+  );
+}
+
+/** The status where a badge does not fit: a dot in its colour, named for assistive tech. */
+export function StatusDot({ status, className }: StatusBadgeProps) {
+  return (
+    <span
+      role="img"
+      aria-label={STATUS_LABEL[status]}
+      className={cn(
+        'inline-block size-2 shrink-0 rounded-full',
+        STATUS_DOT_CLASSES[status],
+        className,
+      )}
+    />
   );
 }

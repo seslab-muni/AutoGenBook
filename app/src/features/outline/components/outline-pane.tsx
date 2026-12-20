@@ -699,7 +699,7 @@ export function OutlinePane({
           `aria-required-children`, issue #23). */
         <div
           ref={treeRef}
-          className="custom-scrollbar flex-1 overflow-auto p-1.5"
+          className="custom-scrollbar @container/outline flex-1 overflow-auto p-1.5"
           onKeyDown={handleKeyDown}
           {...(tree.length > 0 && !(isFiltering && filteredTree.length === 0)
             ? { role: 'tree', 'aria-label': 'Outline' }

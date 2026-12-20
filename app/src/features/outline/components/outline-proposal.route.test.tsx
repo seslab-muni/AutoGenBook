@@ -100,7 +100,8 @@ describe('outline proposals (issue #185)', () => {
     const row = (await screen.findByText('Inference', undefined, LONG)).closest(
       '[role="treeitem"]',
     ) as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: 'Propose sections' }));
+    fireEvent.contextMenu(row.querySelector('[data-row-line]') as HTMLElement);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Propose sections/ }));
     const draft = await screen.findByRole('list', { name: 'Draft outline' }, LONG);
     expect(
       await within(draft).findByText('Inference: part 1', undefined, LONG),
