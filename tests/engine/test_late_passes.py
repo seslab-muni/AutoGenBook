@@ -109,7 +109,7 @@ def test_random_late_pass_failures_never_empty_a_section(tmp_path: Path, seed: i
     """Property: whatever subset of late-pass requests fails, every section
     that had a draft ends with text, and the run succeeds."""
     rng = random.Random(seed)
-    late = ("SectionReview", "SectionRevision", "LengthAdjustment", "ConsistencyReport")
+    late = ("SectionReview", "SectionVerification", "SectionRevision", "LengthAdjustment", "ConsistencyReport")
     flaky = Fault(status=rng.choice([429, 502, 503]), times=None,
                   match=lambda c: c.schema_name in late and rng.random() < 0.5)
     run = _run(tmp_path, FakeLLM(faults=[flaky]))

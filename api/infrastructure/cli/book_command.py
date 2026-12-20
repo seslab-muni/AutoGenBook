@@ -84,7 +84,7 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_DENSE",
     # The reviewer's own reasoning effort (review and verification, issue #249).
     "AUTOGENBOOK_REVIEWER_REASONING_EFFORT",
-    # How the review loop revises: targeted paragraph operations (default) or whole rewrites.
+    # How the review loop revises: whole rewrites (default) or targeted paragraph operations (opt-in).
     "AUTOGENBOOK_REVISION_MODE",
     # The LLM copy-edit pass (engine.polish, issue #200).
     "AUTOGENBOOK_POLISH",

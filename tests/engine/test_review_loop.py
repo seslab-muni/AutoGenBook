@@ -111,7 +111,6 @@ def test_the_loop_verifies_revisions_and_review_files_show_only_open_issues(tmp_
     reviews = fake.chat_calls("SectionReview")
     verifications = fake.chat_calls("SectionVerification")
     # Revisions of the loop (consistency patches use the reviser too, without a verification).
-    # Revisions of the loop (consistency patches use the reviser too, without a verification).
     revisions = [c for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user]
     # One full review per leaf, then one verification per revision - never a second full review.
     assert len(reviews) == len({node_key_of(c.prompt) for c in reviews}) == 12
