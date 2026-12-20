@@ -82,6 +82,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_RERANK_BASE_URL",
     "AUTOGENBOOK_RERANK_API_KEY",
     "AUTOGENBOOK_DENSE",
+    # The reviewer's own reasoning effort (review and verification, issue #249).
+    "AUTOGENBOOK_REVIEWER_REASONING_EFFORT",
     # The LLM copy-edit pass (engine.polish, issue #200).
     "AUTOGENBOOK_POLISH",
     "AUTOGENBOOK_POLISH_MODEL",
