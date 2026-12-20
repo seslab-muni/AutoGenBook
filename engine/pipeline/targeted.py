@@ -29,6 +29,8 @@ at once against the numbering the reviser saw.
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -61,8 +63,8 @@ class OperationPlan:
 
     @property
     def changed_share(self) -> float:
-        """Share of the original paragraphs a structural operation touched
-        (rewritten, deleted or moved; each insert counts as one)."""
+        """Share of the section's prose paragraphs a structural operation
+        touched (rewritten, deleted or moved; each insert counts as one)."""
         if not self.paragraphs:
             return 0.0
         touched = {op.p for op in self.accepted if op.op in {"rewrite", "delete", "move_after"}}
@@ -158,12 +160,16 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
     masked = mask_section(body, index)
     paragraphs = split_paragraphs(masked.text)
     n = len(paragraphs)
-    plan = OperationPlan(text=body, paragraphs=n)
     citations = _citation_tokens(masked, index)
     # What may go with the claim it belongs to: citations and formulas (an invented formula
     # is a grounding issue like any claim). Code, figures, links and headings stay.
     droppable = citations | {i for i, span in enumerate(masked.spans) if _kind(span) == "formula"}
+    # Spans that are a block of their own (heading, table row, code block, display formula,
+    # figure placement, layout block) must also stay alone on their line, in their order.
+    blocks = {i for i, span in enumerate(masked.spans) if _is_block(span)}
     own = [set(masked.tokens_in(p)) for p in paragraphs]
+    prose = sum(1 for p in paragraphs if _TOKEN_OR_SPACE_RE.sub("", p))
+    plan = OperationPlan(text=body, paragraphs=max(prose, 1) if n else 0)
 
     new_text: dict[int, str] = {}  # p -> rewritten paragraph (masked)
     deleted: set[int] = set()
@@ -174,9 +180,18 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
     def reject(op: ParagraphOp, reason: str) -> None:
         plan.rejected.append(Rejected(op.op, op.p, reason, op.find[:200], op.text[:200]))
 
+    def kept_in_place(old: str, new: str) -> bool:
+        """The paragraph's code, figures, links and headings are all in `new`, block
+        spans in their order and each alone on its line."""
+        old_tokens, new_tokens = masked.tokens_in(old), masked.tokens_in(new)
+        if (set(old_tokens) - droppable) - set(new_tokens):
+            return False
+        if [i for i in old_tokens if i in blocks and i not in droppable] != [i for i in new_tokens if i in blocks and i not in droppable]:
+            return False
+        lines = new.split("\n")
+        return all(any(line.strip() == masked.token(i) for line in lines) for i in new_tokens if i in blocks)
+
     for op in ops:
-        # A model often writes a protected span out instead of its token: take it back as the token.
-        op = op.model_copy(update={"find": _retokenize(op.find, masked), "text": _retokenize(op.text, masked)})
         kind = op.op
         if kind not in OPS:
             reject(op, "unknown_op")
@@ -185,6 +200,13 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
         if not low <= op.p <= n:
             reject(op, "paragraph")
             continue
+        # A model often writes a protected span out instead of its token, and sometimes echoes
+        # the paragraph label: take the span back as its token (the paragraph's own first; new
+        # paragraphs only cite), drop the label.
+        prefer = own[op.p - 1] if kind in {"replace", "rewrite"} else set()
+        only = citations if kind == "insert_after" else None
+        text = _retokenize(_LABEL_RE.sub("", op.text, count=1), masked, prefer, only)
+        op = op.model_copy(update={"find": _retokenize(op.find, masked, prefer, None), "text": text})
         if kind == "replace":
             if op.p in new_text or op.p in deleted:
                 reject(op, "conflict")
@@ -204,15 +226,13 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
             if problem:
                 reject(op, problem)
                 continue
-            # Code, figures, links and headings stay as they are; citations and formulas may go, citations come.
-            kept = [i for i in masked.tokens_in(op.text) if i not in citations]
-            if [i for i in masked.tokens_in(op.find) if i not in droppable] != [i for i in kept if i not in droppable] or not set(kept) <= set(masked.tokens_in(op.find)):
-                reject(op, "protected")
-                continue
             start = paragraph.index(op.find)
             end = start + len(op.find)
             if any(a < end and start < b for a, b, _ in replaced.get(op.p, [])):
                 reject(op, "overlap")
+                continue
+            if not kept_in_place(op.find, op.text) or not kept_in_place(paragraph, paragraph[:start] + op.text + paragraph[end:]):
+                reject(op, "protected")
                 continue
             replaced.setdefault(op.p, []).append((start, end, op.text))
         elif kind == "rewrite":
@@ -227,8 +247,7 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
             if problem:
                 reject(op, problem)
                 continue
-            # Code, figures, links and headings of the paragraph stay; citations and formulas may go.
-            if (own[op.p - 1] - droppable) - set(masked.tokens_in(text)):
+            if not kept_in_place(paragraphs[op.p - 1], text):
                 reject(op, "protected")
                 continue
             new_text[op.p] = text
@@ -245,6 +264,9 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
         elif kind == "delete":
             if op.p in new_text or op.p in deleted or op.p in replaced or op.p in moves:
                 reject(op, "conflict")
+                continue
+            if own[op.p - 1] - droppable:  # a heading, figure, code block, table or link goes only by hand
+                reject(op, "protected")
                 continue
             deleted.add(op.p)
         elif kind == "move_after":
@@ -263,21 +285,27 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
         return text
 
     final: dict[int, str] = {p: new_text.get(p) or apply_replaces(p) for p in range(1, n + 1) if p not in deleted}
-    order: list[str] = [*inserts.get(0, [])]
     movers_after: dict[int, list[int]] = {}
     for p, to in moves.items():
         movers_after.setdefault(to, []).append(p)
-    order += [final[p] for p in sorted(movers_after.get(0, []))]
+
+    def place(p: int) -> list[str]:
+        """Paragraph p (unless deleted) with what was inserted after it - wherever p ends up."""
+        return ([final[p]] if p in final else []) + inserts.get(p, [])
+
+    order: list[str] = [*inserts.get(0, [])]
+    for m in sorted(movers_after.get(0, [])):
+        order += place(m)
     for p in range(1, n + 1):
-        if p not in moves and p in final:
-            order.append(final[p])
-        order += [final[m] for m in sorted(movers_after.get(p, [])) if m in final]
-        order += inserts.get(p, [])
+        if p not in moves:
+            order += place(p)
+        for m in sorted(movers_after.get(p, [])):
+            order += place(m)
     result_masked = "\n\n".join(order)
-    # A token may occur twice only when it is a citation (citing the same source again is fine).
+    # Backstop: every non-citation span at most once (the per-operation rules should make this impossible).
     tokens = masked.tokens_in(result_masked)
     repeated = {i for i in tokens if tokens.count(i) > 1} - citations
-    if repeated:  # e.g. a rewrite kept a formula that a replace elsewhere also kept: refuse everything
+    if repeated:
         plan.rejected += [Rejected(op.op, op.p, "duplicate_token") for op in plan.accepted]
         plan.accepted = []
         return plan
@@ -287,16 +315,36 @@ def plan_operations(body: str, ops: list[ParagraphOp], index: CitationIndex | No
     return plan
 
 
-def _retokenize(text: str, masked: Masked) -> str:
-    """`text` with every protected span written out verbatim replaced by its
-    token (longest spans first; a citation written several times maps to its
-    first token, which is the same marker)."""
+_LABEL_RE = re.compile(r"^\s*\[\d+\]\s+")
+_TOKEN_OR_SPACE_RE = re.compile(r"⟦\d+⟧|\s")
+
+
+def _is_block(span: str) -> bool:
+    """A span that is a block of its own: it spans lines, or is a heading, table row, fenced or
+    indented code, display formula or figure placement."""
+    text = span.strip()
+    return "\n" in text or text.startswith(("#", "|", "```", "~~~", "$$", "\\[", "\\begin", "![")) or span.startswith(("    ", "\t"))
+
+
+def _retokenize(text: str, masked: Masked, prefer: set[int], only: set[int] | None) -> str:
+    """`text` with each protected span written out verbatim replaced by its token, longest
+    spans first; a span that occurs more than once maps to a token in `prefer` when it has
+    one. `only` limits which tokens may be taken back (a new paragraph: only citations). A
+    span ending in a word character or `/` matches only where the text does not go on (a URL
+    is not the start of a longer one)."""
     if not text:
         return text
-    for i in sorted(range(len(masked.spans)), key=lambda i: -len(masked.spans[i])):
-        span = masked.spans[i]
-        if span.strip() and span in text:
-            text = text.replace(span, masked.token(i))
+    by_span: dict[str, list[int]] = {}
+    for i, span in enumerate(masked.spans):
+        if span.strip() and (only is None or i in only):
+            by_span.setdefault(span, []).append(i)
+    for span in sorted(by_span, key=len, reverse=True):
+        if span not in text:
+            continue
+        candidates = by_span[span]
+        token = masked.token(next((i for i in candidates if i in prefer), candidates[0]))
+        tail = r"(?![\w/])" if re.search(r"[\w/]$", span) else ""
+        text = re.sub(re.escape(span) + tail, lambda _m: token, text)
     return text
 
 

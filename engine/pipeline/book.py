@@ -1462,9 +1462,11 @@ class BookRun:
                         "generate", f"Section {key}: {len(plan.rejected)} revision operation(s) refused "
                         f"({', '.join(sorted({r.reason for r in plan.rejected}))})", level="debug", node_key=key,
                     )
-                if plan.changed_share <= FULL_REWRITE_SHARE:
+                # A whole rewrite instead: when the operations would restructure most of the section,
+                # or when none of them applied (the round would be spent on an unchanged text).
+                if plan.accepted and plan.changed_share <= FULL_REWRITE_SHARE:
                     return plan.text, out.summary, report
-                report["fallback"] = "full_rewrite"
+                report["fallback"] = "full_rewrite" if plan.accepted else "nothing_applied"
         revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
         return revision.body_markdown, revision.summary, report
 

@@ -243,3 +243,14 @@ def test_a_revision_that_restructures_most_of_a_section_is_a_whole_rewrite(tmp_p
     run = run_cli(argv[2:], fake=fake, env={**env, **engine_env(tmp_path), "AUTOGENBOOK_REVISION_MODE": "full"})
     assert run.exit_code == 0, run.text
     assert not fake.chat_calls("TargetedRevision") and fake.chat_calls("SectionRevision")
+
+
+def test_a_targeted_revision_where_nothing_applies_is_redone_whole(tmp_path: Path) -> None:
+    fake = FakeLLM(overrides={"TargetedRevision": lambda call: {"operations": [], "summary": "", "changes_made": []}})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    targeted = {node_key_of(c.prompt) for c in fake.chat_calls("TargetedRevision")}
+    full = {node_key_of(c.prompt) for c in fake.chat_calls("SectionRevision") if "do not add new ones" not in c.user}
+    assert targeted and targeted == full
+    logs = [json.loads(p.read_text(encoding="utf-8")) for p in (run.out_dir / ".kb_cache" / "engine" / "versions").glob("*.json")]
+    assert {e["operations"]["fallback"] for log in logs for e in log["texts"].values() if e.get("operations")} == {"nothing_applied"}

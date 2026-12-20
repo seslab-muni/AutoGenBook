@@ -121,3 +121,50 @@ def test_a_protected_span_written_out_counts_as_its_token() -> None:
     ])
     assert plan.rejected == []
     assert "addition: $\\Delta f(x) = f(x+1) - f(x)$." in plan.text and "[kb_a_1_chunk_1], as his notes show" in plan.text
+
+
+BLOCKS = "## Sub\n\nText one [kb_a_1_chunk_1].\n\n![Cap](fig:fig_a_1)\n\n```\ncode\n```\n\nLast."
+
+
+def test_headings_figures_and_code_are_not_deleted_moved_into_prose_or_reordered() -> None:
+    assert [r.reason for r in plan_operations(BLOCKS, [op("delete", 1), op("delete", 3), op("delete", 4)]).rejected] == ["protected"] * 3
+    heading = "## Sub\nIntro words here."
+    assert [r.reason for r in plan_operations(heading, [op("rewrite", 1, text="Intro words here. ⟦0⟧ trailing")]).rejected] == ["protected"]
+    assert [r.reason for r in plan_operations(heading, [op("replace", 1, find="⟦0⟧\nIntro", text="⟦0⟧ extra\nIntro")]).rejected] == ["protected"]
+    table = "| a | b |\n|---|---|\n| 1 | 2 |"
+    shown = numbered(mask_section(table))
+    rows = [t for t in ("⟦0⟧", "⟦1⟧", "⟦2⟧") if t in shown]
+    if len(rows) == 3:  # one token per row
+        assert plan_operations(table, [op("rewrite", 1, text="⟦2⟧\n⟦0⟧\n⟦1⟧")]).rejected  # reordered rows
+    fence = "See:\n```\nx = 1\n```"
+    assert [r.reason for r in plan_operations(fence, [op("rewrite", 1, text="See the listing ⟦0⟧ which sets x.")]).rejected] == ["protected"]
+    # A block kept alone on its line, in its place, is fine.
+    plan = plan_operations(heading, [op("rewrite", 1, text="⟦0⟧\nA better introduction.")])
+    assert plan.rejected == [] and plan.text == "## Sub\nA better introduction."
+
+
+def test_written_out_spans_map_to_the_paragraphs_own_token_and_urls_by_whole_match() -> None:
+    body = "Let $n$ be the size.\n\nThen $n$ grows."
+    plan = plan_operations(body, [op("rewrite", 2, text="Then $n$ grows quickly.")])
+    assert plan.rejected == [] and plan.text == "Let $n$ be the size.\n\nThen $n$ grows quickly."
+    # A new paragraph takes back only citations; a formula it writes is new text.
+    plan = plan_operations(body, [op("insert_after", 1, text="Note that $n$ is positive.")])
+    assert plan.rejected == [] and "Note that $n$ is positive." in plan.text
+    url = "Docs: https://example.com here."
+    plan = plan_operations(url, [op("insert_after", 1, text="More at https://example.com/docs today.")])
+    assert plan.rejected == [] and plan.text.endswith("More at https://example.com/docs today.")
+
+
+def test_an_echoed_paragraph_label_is_dropped() -> None:
+    plan = plan_operations("A.\n\nB.", [op("rewrite", 2, text="[2] B revised."), op("insert_after", 2, text="[3] C.")])
+    assert plan.text == "A.\n\nB revised.\n\nC."
+
+
+def test_what_is_inserted_after_a_moved_paragraph_moves_with_it() -> None:
+    plan = plan_operations("A.\n\nB.\n\nC.", [op("move_after", 1, to=3), op("insert_after", 1, text="X.")])
+    assert plan.text == "B.\n\nC.\n\nA.\n\nX."
+
+
+def test_the_share_counts_prose_paragraphs_only() -> None:
+    plan = plan_operations(BLOCKS, [op("rewrite", 2, text="Text one, revised ⟦1⟧.")])
+    assert plan.paragraphs == 2 and plan.changed_share == 0.5  # heading, figure and code are not prose
