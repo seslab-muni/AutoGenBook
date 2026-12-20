@@ -107,9 +107,13 @@ delete is still the latest edit - and Ctrl+Z bring it back), Ctrl+Z / Ctrl+Shift
 opens a new sibling below (an empty new row disappears on Enter or Escape), Tab / Shift+Tab indent /
 outdent the row, Backspace in an emptied title removes the row if it has no sub-sections and no
 text; Tab never leaves a focused row trapped (it
-indents only while renaming). Rows can be dragged before, after or into another row. A new row is
-only created on the server once it has a title. Every row shows its page budget as an editable
-number; the selected row shows its brief (`summary`) below the title. The status bar shows the
+indents only while renaming). Rows can be dragged before, after or into another row. A new row
+opens only on an explicit action (the toolbar "+" for a chapter, a row's "+" for a sub-section, Enter
+after a rename for a sibling), numbered where it lands, with a "New chapter" / "New sub-section"
+placeholder; it is only created on the server once it has a title. A row's "+" and "Propose
+sections" are always shown - disabled, with the reason in their title, at the project's outline
+depth, during a run, or under a content-locked section (issue #258). Every row shows its page budget as an editable
+number; the selected row shows its brief (`summary`, placeholder "Brief") below the title. The status bar shows the
 top-level page total against the project budget and offers **Fit to budget**
 (`POST .../outline/fit-budget`) whenever the budgets do not add up at any level - nothing is
 rescaled without that click. A section added one at a time takes what its parent's budget leaves,

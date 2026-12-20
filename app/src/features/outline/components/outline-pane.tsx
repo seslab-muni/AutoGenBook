@@ -65,6 +65,7 @@ import {
   ancestorIds,
   buildTree,
   childrenOf,
+  depthOf,
   descendantIds,
   filterTree,
   nodeMatches,
@@ -480,8 +481,11 @@ export function OutlinePane({
     () => ({
       onSelect: onSelectNode,
       onToggleCollapse: (nodeId) => toggleCollapsed(projectId, nodeId),
-      onAddChild: (parentId) =>
-        openPending({ parentId, orderIndex: childrenOf(parentId, flat).length }),
+      // The row disables both at the depth limit; the guard keeps any other caller from asking.
+      onAddChild: (parentId) => {
+        if (depthOf(parentId, flat) >= maxOutlineLevels) return;
+        openPending({ parentId, orderIndex: childrenOf(parentId, flat).length });
+      },
       onDelete: removeNode,
       onStructural: structural,
       onStartEdit: (nodeId) => {
@@ -510,7 +514,9 @@ export function OutlinePane({
         removeNode(nodeId);
       },
       onUpdate: (nodeId, body) => editor.update(nodeId, body),
-      onPropose: (nodeId) => void proposal.start({ nodeId }),
+      onPropose: (nodeId) => {
+        if (depthOf(nodeId, flat) < maxOutlineLevels) void proposal.start({ nodeId });
+      },
       onDragStart: setDragId,
       onDragOver: (nodeId, position) => {
         const ok =

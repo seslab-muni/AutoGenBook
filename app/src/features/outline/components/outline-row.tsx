@@ -28,7 +28,7 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import type { DropPosition } from '@/features/outline/commands';
+import { depthLimitMessage, type DropPosition } from '@/features/outline/commands';
 import { NodeCountBadges } from '@/features/outline/components/node-count-badges';
 import {
   ADD_UNDER_LOCKED_MESSAGE,
@@ -100,6 +100,13 @@ interface OutlineRowProps {
  */
 export const STRUCTURE_LOCKED_MESSAGE =
   "A run is active — the outline's structure can't be changed until it finishes or is cancelled.";
+
+/** Hover actions: a disabled one stays visible and hoverable, so its title says why. */
+const ROW_ACTION_CLASS =
+  'rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground';
+
+/** A disabled menu item still takes the pointer, so its title (the reason) shows; Radix never selects it. */
+const REASON_ITEM_CLASS = 'data-[disabled]:pointer-events-auto data-[disabled]:cursor-not-allowed';
 
 function reportError(error: unknown, fallback: string) {
   const problem = error instanceof ApiError ? error.problem : undefined;
@@ -186,7 +193,15 @@ function SourceScopePill({ node, flat }: { node: OutlineNode; flat: readonly Out
 }
 
 /** The title being named: Enter, Tab, Shift+Tab, Escape and Backspace drive the outline pane. */
-function TitleInput({ node, actions }: { node: OutlineNode; actions: OutlineRowActions }) {
+function TitleInput({
+  node,
+  placeholder,
+  actions,
+}: {
+  node: OutlineNode;
+  placeholder: string | undefined;
+  actions: OutlineRowActions;
+}) {
   const doneRef = useRef(false);
   function finish(event: KeyboardEvent<HTMLInputElement>, intent: CommitIntent) {
     event.preventDefault();
@@ -199,7 +214,8 @@ function TitleInput({ node, actions }: { node: OutlineNode; actions: OutlineRowA
       autoFocus
       aria-label="Title"
       defaultValue={node.title}
-      className="min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0.5 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      placeholder={placeholder}
+      className="min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0.5 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50"
       onClick={(event) => event.stopPropagation()}
       onFocus={() => {
         doneRef.current = false;
@@ -296,7 +312,8 @@ function BriefInput({
   actions: OutlineRowActions;
 }) {
   return (
-    <div className="relative mt-0.5 mb-1 w-[calc(100%-1rem)]" style={{ marginLeft: `${indent}px` }}>
+    // Width from the margins, never `100%` on top of the indent: it stays inside the pane.
+    <div className="relative mt-0.5 mr-1.5 mb-1" style={{ marginLeft: `${indent}px` }}>
       <NotebookText
         aria-hidden="true"
         className="pointer-events-none absolute top-1.5 left-1.5 size-3 text-muted-foreground/70"
@@ -307,8 +324,9 @@ function BriefInput({
         title="Brief"
         tabIndex={tabbable ? 0 : -1}
         defaultValue={node.summary}
+        placeholder="Brief"
         rows={1}
-        className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-transparent bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none hover:border-input focus:border-input focus:bg-background focus:text-foreground"
+        className="field-sizing-content max-h-40 min-h-6 w-full resize-none rounded-sm border border-input/50 bg-transparent py-1 pr-1.5 pl-6 text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/70 hover:border-input focus:border-input focus:bg-background focus:text-foreground"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -354,7 +372,6 @@ function OutlineRowComponent({
   const isSelected = selectedNodeId === node.id;
   const isEditing = editingId === node.id;
   const isPending = pendingId === node.id;
-  const canAddChild = node.level < maxOutlineLevels;
   const generating = isGenerating?.(node) ?? false;
   const rowRef = useRef<HTMLDivElement>(null);
   const isTabStop = tabStopId === node.id;
@@ -366,12 +383,16 @@ function OutlineRowComponent({
   // children out of the visible tree, and a parent must never look lockable because of that.
   const contentLockDisabledMessage = contentLockDisabledReason(node, flat);
   const contentLockLabel = contentLockToggleLabel(node);
-  // The API 409s a create/move under a content-locked leaf (a lock means nothing on a parent).
+  // Adding (or proposing) sub-sections is always offered, disabled with the reason where the API
+  // would refuse it: during a run, at the project's depth limit (`level` is 1-based, as the API
+  // counts it), or under a content-locked leaf.
   const addChildDisabledMessage = structuralEditsDisabled
     ? STRUCTURE_LOCKED_MESSAGE
-    : node.contentLocked
-      ? ADD_UNDER_LOCKED_MESSAGE
-      : undefined;
+    : node.level >= maxOutlineLevels
+      ? depthLimitMessage(maxOutlineLevels)
+      : node.contentLocked
+        ? ADD_UNDER_LOCKED_MESSAGE
+        : undefined;
 
   function toggleContentLock() {
     updateMutation.mutate(
@@ -465,7 +486,13 @@ function OutlineRowComponent({
               </span>
 
               {isEditing ? (
-                <TitleInput node={node} actions={actions} />
+                <TitleInput
+                  node={node}
+                  placeholder={
+                    isPending ? (node.parentId ? 'New sub-section' : 'New chapter') : undefined
+                  }
+                  actions={actions}
+                />
               ) : (
                 <span
                   title={`${node.sectionNumber} ${node.title}`}
@@ -518,23 +545,22 @@ function OutlineRowComponent({
                 ?.focus();
             }}
           >
-            {canAddChild ? (
-              <ContextMenuItem
-                disabled={Boolean(addChildDisabledMessage)}
-                title={addChildDisabledMessage}
-                onSelect={() => actions.onAddChild(node.id)}
-              >
-                Add sub-section
-              </ContextMenuItem>
-            ) : null}
-            {canAddChild ? (
-              <ContextMenuItem
-                disabled={Boolean(addChildDisabledMessage)}
-                onSelect={() => actions.onPropose(node.id)}
-              >
-                Propose sections
-              </ContextMenuItem>
-            ) : null}
+            <ContextMenuItem
+              disabled={Boolean(addChildDisabledMessage)}
+              title={addChildDisabledMessage}
+              className={REASON_ITEM_CLASS}
+              onSelect={() => actions.onAddChild(node.id)}
+            >
+              Add sub-section
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={Boolean(addChildDisabledMessage)}
+              title={addChildDisabledMessage}
+              className={REASON_ITEM_CLASS}
+              onSelect={() => actions.onPropose(node.id)}
+            >
+              Propose sections
+            </ContextMenuItem>
             <ContextMenuItem
               onSelect={() => actions.onStartEdit(node.id)}
               disabled={Boolean(highlightQuery)}
@@ -545,6 +571,7 @@ function OutlineRowComponent({
             <ContextMenuItem
               disabled={Boolean(contentLockDisabledMessage)}
               title={contentLockDisabledMessage}
+              className={REASON_ITEM_CLASS}
               onSelect={toggleContentLock}
             >
               {contentLockLabel}
@@ -562,6 +589,7 @@ function OutlineRowComponent({
                 key={command}
                 disabled={!movable}
                 title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
+                className={structuralEditsDisabled ? REASON_ITEM_CLASS : undefined}
                 onSelect={() => actions.onStructural(node.id, command)}
               >
                 {label}
@@ -573,6 +601,7 @@ function OutlineRowComponent({
               variant="destructive"
               disabled={structuralEditsDisabled}
               title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined}
+              className={structuralEditsDisabled ? REASON_ITEM_CLASS : undefined}
               onSelect={() => actions.onDelete(node.id)}
             >
               Delete
@@ -591,47 +620,42 @@ function OutlineRowComponent({
             (isEditing || isPending) && 'hidden',
           )}
         >
-          {canAddChild ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              title={addChildDisabledMessage ?? 'Add sub-section'}
-              aria-label="Add sub-section"
-              disabled={Boolean(addChildDisabledMessage)}
-              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-              onClick={(event) => {
-                event.stopPropagation();
-                actions.onAddChild(node.id);
-              }}
-            >
-              <Plus className="size-3.5" />
-            </button>
-          ) : null}
-          {canAddChild ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              title={addChildDisabledMessage ?? 'Propose sections'}
-              aria-label="Propose sections"
-              disabled={Boolean(addChildDisabledMessage)}
-              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-              onClick={(event) => {
-                event.stopPropagation();
-                actions.onPropose(node.id);
-              }}
-            >
-              <Sparkles className="size-3.5" />
-            </button>
-          ) : null}
           <button
             type="button"
             tabIndex={-1}
-            // No `disabled:pointer-events-none`: the title explains why it is disabled.
+            title={addChildDisabledMessage ?? 'Add sub-section'}
+            aria-label="Add sub-section"
+            disabled={Boolean(addChildDisabledMessage)}
+            className={ROW_ACTION_CLASS}
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.onAddChild(node.id);
+            }}
+          >
+            <Plus className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            title={addChildDisabledMessage ?? 'Propose sections'}
+            aria-label="Propose sections"
+            disabled={Boolean(addChildDisabledMessage)}
+            className={ROW_ACTION_CLASS}
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.onPropose(node.id);
+            }}
+          >
+            <Sparkles className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
             title={contentLockDisabledMessage ?? contentLockLabel}
             aria-label={contentLockLabel}
             aria-pressed={node.contentLocked}
             disabled={Boolean(contentLockDisabledMessage)}
-            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            className={ROW_ACTION_CLASS}
             onClick={(event) => {
               event.stopPropagation();
               toggleContentLock();
@@ -645,7 +669,7 @@ function OutlineRowComponent({
             title={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Delete'}
             aria-label="Delete"
             disabled={structuralEditsDisabled}
-            className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
+            className={cn(ROW_ACTION_CLASS, 'hover:bg-destructive/10 hover:text-destructive')}
             onClick={(event) => {
               event.stopPropagation();
               actions.onDelete(node.id);

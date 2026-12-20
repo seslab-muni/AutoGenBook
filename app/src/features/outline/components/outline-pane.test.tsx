@@ -15,6 +15,7 @@ import {
   UNLOCK_CONTENT_LABEL,
 } from '../content-lock';
 import { OutlinePane } from './outline-pane';
+import { depthLimitMessage } from '../commands';
 import { STRUCTURE_LOCKED_MESSAGE } from './outline-row';
 
 // `useProjectRuns` (mounted by `OutlinePane`) keeps a live SSE subscription open for any active run
@@ -59,11 +60,11 @@ beforeEach(() => {
   mockedSubscribe.mockReturnValue(vi.fn());
 });
 
-function renderPane() {
+function renderPane({ maxOutlineLevels = 3 }: { maxOutlineLevels?: number } = {}) {
   return renderWithProviders(
     <OutlinePane
       projectId={PROJECT_ID}
-      maxOutlineLevels={3}
+      maxOutlineLevels={maxOutlineLevels}
       totalPagesBudget={350}
       equationFrequencyLevel={3}
       selectedNodeId={null}
@@ -277,5 +278,54 @@ describe('OutlinePane content locks (issue #113)', () => {
     await waitFor(() => expect(screen.queryByTestId('outline-locked-count')).toBeNull());
     expect(document.querySelector('[data-content-locked]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Unlock all' })).toBeNull();
+  });
+});
+
+describe('OutlinePane add sub-section at the depth limit (issue #258)', () => {
+  it('keeps "+" and "Propose sections" on every row, disabled with the reason at the limit', async () => {
+    renderPane({ maxOutlineLevels: 2 });
+
+    // A chapter (level 1) under a two-level limit takes sub-sections.
+    const chapter = await findRow('Foundations of Classical Asynchronous Consensus');
+    expect(within(chapter).getByRole('button', { name: 'Add sub-section' })).toBeEnabled();
+    expect(within(chapter).getByRole('button', { name: 'Propose sections' })).toBeEnabled();
+
+    // A section at level 2 is at the limit: both buttons are there, disabled, saying why.
+    const section = await findRow('Formal Safety and Liveness Definitions');
+    for (const name of ['Add sub-section', 'Propose sections']) {
+      const button = within(section).getByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('title', depthLimitMessage(2));
+    }
+
+    // The context menu offers the same, disabled with the same reason, and choosing it does nothing.
+    fireEvent.contextMenu(section.querySelector('[data-row-line]') as HTMLElement);
+    for (const name of [/^Add sub-section/, /^Propose sections/]) {
+      const item = await screen.findByRole('menuitem', { name });
+      expect(item).toHaveAttribute('data-disabled', '');
+      expect(item).toHaveAttribute('title', depthLimitMessage(2));
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Add sub-section/ }));
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+  });
+
+  it('an active run is the reason shown even at the depth limit', async () => {
+    seedActiveRun(PROJECT_ID);
+    renderPane({ maxOutlineLevels: 1 });
+    await screen.findByText(STRUCTURE_LOCKED_MESSAGE);
+    const chapter = await findRow(MIDDLE_CHAPTER_TITLE);
+    expect(within(chapter).getByRole('button', { name: 'Add sub-section' })).toHaveAttribute(
+      'title',
+      STRUCTURE_LOCKED_MESSAGE,
+    );
+  });
+
+  it('a one-level outline shows every chapter\'s "+" disabled, not missing', async () => {
+    renderPane({ maxOutlineLevels: 1 });
+    const chapter = await findRow(MIDDLE_CHAPTER_TITLE);
+    const add = within(chapter).getByRole('button', { name: 'Add sub-section' });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute('title', depthLimitMessage(1));
+    expect(depthLimitMessage(1)).toBe('Outline depth is 1 level (project settings)');
   });
 });
