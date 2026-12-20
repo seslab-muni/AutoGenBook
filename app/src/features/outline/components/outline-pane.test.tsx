@@ -491,9 +491,14 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     renderPane();
     const row = await findRow(LEAF);
     row.focus();
-    // What the browser fires for the keyboard: `contextmenu` on the focused element itself.
-    fireEvent.contextMenu(row);
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: /^Propose sections/ })).toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    // A browser's own keyboard `contextmenu`, fired on the focused row itself, opens it too.
+    fireEvent.contextMenu(row);
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
   });
 });

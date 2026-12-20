@@ -51,6 +51,14 @@ import {
   contentLockToggleLabel,
 } from '@/features/outline/content-lock';
 import { rolledUpStatus, type OutlineTree } from '@/features/outline/model';
+import { openRowMenu } from '@/features/outline/row-menu';
+import {
+  DOT_BELOW,
+  HIDE_BELOW,
+  rowFit,
+  SLOT_NARROW_BELOW,
+  stepAtLeast,
+} from '@/features/outline/row-fit';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
 import { cn } from '@/lib/utils';
 
@@ -447,6 +455,17 @@ function OutlineRowComponent({
   }
 
   const [moreOpen, setMoreOpen] = useState(false);
+  // What gives way first when this row's line is short (issue #259), from what the row holds.
+  const fit = rowFit({
+    sectionNumber: node.sectionNumber,
+    contentLocked: node.contentLocked,
+    countBadges:
+      Number((node.openCommentCount ?? 0) > 0) + Number((node.pendingSuggestionCount ?? 0) > 0),
+    hasScopePill:
+      node.sourceScope === 'all' || resolveSourceScope(node.id, flat).kind === 'selected',
+  });
+  const yieldsPages = HIDE_BELOW[stepAtLeast(fit.pagesBelow)];
+  const dotStep = stepAtLeast(fit.dotBelow);
   const status = rolledUpStatus(node, flat);
   // Actions take the status's place while the row is hovered or keyboard-focused (or its "More"
   // menu is open); never while its title is being typed.
@@ -576,21 +595,11 @@ function OutlineRowComponent({
         data-node-id={node.id}
         className="group relative rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
         onContextMenu={(event) => {
-          // Shift+F10 / the menu key fire `contextmenu` on the focused row itself, not on the line
-          // the menu is attached to: open it there, under the row's start.
+          // A `contextmenu` on the focused row itself (a browser's own Shift+F10 / menu key) goes
+          // on to the line the menu is attached to.
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
-          const line = event.currentTarget.querySelector<HTMLElement>('[data-row-line]');
-          if (!line) return;
-          const box = line.getBoundingClientRect();
-          line.dispatchEvent(
-            new globalThis.MouseEvent('contextmenu', {
-              bubbles: true,
-              cancelable: true,
-              clientX: box.left + 24,
-              clientY: box.bottom,
-            }),
-          );
+          openRowMenu(event.currentTarget);
         }}
         onClick={(event) => {
           // React bubbles a click in a portalled menu up to here: a menu item does its own thing
@@ -658,11 +667,12 @@ function OutlineRowComponent({
               ) : (
                 <FileText
                   aria-hidden="true"
-                  className="size-3.5 shrink-0 text-muted-foreground @max-[200px]:hidden"
+                  className={cn('size-3.5 shrink-0 text-muted-foreground', yieldsPages)}
                 />
               )}
 
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-foreground/70">
+              {/* Shrinks only once the title is at its minimum: the last thing to give way on a deep row. */}
+              <span className="min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/70">
                 {highlightQuery
                   ? highlightMatch(node.sectionNumber, highlightQuery)
                   : node.sectionNumber}
@@ -687,7 +697,7 @@ function OutlineRowComponent({
 
               {isPending ? null : (
                 <>
-                  <SourceScopePill node={node} flat={flat} className="@max-[200px]:hidden" />
+                  <SourceScopePill node={node} flat={flat} className={yieldsPages} />
                   <NodeCountBadges node={node} />
                   {node.contentLocked ? (
                     <span
@@ -704,7 +714,7 @@ function OutlineRowComponent({
                       node={node}
                       tabbable={isTabStop}
                       actions={actions}
-                      className="@max-[200px]:hidden"
+                      className={yieldsPages}
                     />
                   )}
 
@@ -713,7 +723,10 @@ function OutlineRowComponent({
                       and the page budgets line up. Narrower where the status is a dot. */}
                   <div
                     data-row-slot=""
-                    className="flex w-[5.5rem] shrink-0 items-center justify-end @max-[300px]/outline:w-[3.75rem] @max-[260px]:w-[3.75rem]"
+                    className={cn(
+                      'flex w-[5.5rem] shrink-0 items-center justify-end @max-[300px]/outline:w-[3.75rem]',
+                      SLOT_NARROW_BELOW[dotStep],
+                    )}
                   >
                     <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
                       {generating ? (
@@ -724,11 +737,14 @@ function OutlineRowComponent({
                       ) : null}
                       <StatusBadge
                         status={status}
-                        className="@max-[300px]/outline:hidden @max-[260px]:hidden"
+                        className={cn('@max-[300px]/outline:hidden', HIDE_BELOW[dotStep])}
                       />
                       <StatusDot
                         status={status}
-                        className="mx-1 hidden @max-[260px]:inline-block"
+                        className={cn(
+                          'mx-1 hidden @max-[300px]/outline:inline-block',
+                          DOT_BELOW[dotStep],
+                        )}
                       />
                     </span>
                     {showActions ? (
