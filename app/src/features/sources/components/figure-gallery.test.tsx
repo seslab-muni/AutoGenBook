@@ -46,6 +46,24 @@ describe('FigureGallery', () => {
     expect(within(gallery).getAllByRole('listitem')).toHaveLength(4);
   });
 
+  it('marks a table picture printed as a rebuilt table, and shows its cells in the single view', async () => {
+    db.figures.set('figure-lamport-1', {
+      ...figure('figure-lamport-1'),
+      kind: 'table',
+      table: [
+        ['General', 'Order'],
+        ['Lieutenant 3', 'Retreat'],
+      ],
+    });
+    const { user, gallery } = await openGallery();
+    const tile = within(gallery)
+      .getByRole('button', { name: 'Open Lieutenant 3 is a traitor' })
+      .closest('li')!;
+    expect(within(tile).getByRole('img', { name: 'Printed as a table' })).toBeInTheDocument();
+    await user.click(within(tile).getByRole('button', { name: 'Open Lieutenant 3 is a traitor' }));
+    expect(await within(gallery).findByRole('cell', { name: 'Retreat' })).toBeInTheDocument();
+  });
+
   it('excludes and includes a figure', async () => {
     const { user, gallery } = await openGallery();
     const tile = within(gallery)

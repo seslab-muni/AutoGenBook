@@ -86,6 +86,7 @@ describe('figures in MarkdownView', () => {
     );
     const figure = container.querySelector('figure')!;
     expect(figure.querySelector('figcaption')).toHaveTextContent('Tabulka 2.1: Pohledy na službu.');
+    expect(within(figure).getByRole('table', { name: /Tabulka 2\.1/ })).toBeInTheDocument();
     expect(within(figure).getByRole('columnheader', { name: 'Disciplína' })).toBeInTheDocument();
     expect(within(figure).getByRole('cell', { name: 'Sektor' })).toBeInTheDocument();
     expect(within(figure).queryByRole('img', { name: 'Pohledy na službu' })).toBeNull();

@@ -347,5 +347,5 @@ export function figureReferenceAt(text: string, index: number): boolean {
 
 /** A table picture the engine rebuilt as a table (its cells confirmed): printed as a table. */
 export function isRebuiltTable(figure: SourceFigure | undefined): boolean {
-  return (figure?.table?.length ?? 0) > 0;
+  return figure?.kind === 'table' && (figure.table?.length ?? 0) > 0;
 }

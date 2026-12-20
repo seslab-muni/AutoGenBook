@@ -13,7 +13,7 @@ import { HeaderIconButton } from '@/features/editor/components/header-icon-butto
 import { FiguresContext } from '@/features/editor/lib/figure-context';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { isRebuiltTable } from '@/features/editor/lib/figures';
-import { TableMark } from '@/features/sources/components/figure-gallery';
+import { PRINTED_AS_TABLE, TableMark } from '@/features/sources/components/figure-gallery';
 
 interface FigurePickerProps {
   projectId: string;
@@ -114,7 +114,14 @@ export function FigurePicker({
                 type="button"
                 title={caption}
                 aria-label={`${placed ? 'Refer to' : 'Place'} ${caption}`}
-                aria-description={placed ? `${label} ${number}` : undefined}
+                aria-description={
+                  [
+                    placed ? `${label} ${number}` : '',
+                    isRebuiltTable(figure) ? PRINTED_AS_TABLE : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || undefined
+                }
                 onClick={() => insert(figure, placed)}
                 className="flex w-full flex-col gap-1 rounded-md border p-1 text-left hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >

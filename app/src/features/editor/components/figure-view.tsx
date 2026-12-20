@@ -61,12 +61,25 @@ function creditKey(figure: SourceFigure, source: Source): string {
 const NO_CITATIONS: ReadonlyMap<string, RagCitation> = new Map();
 
 /** A rebuilt table's cells, header row first, as the book prints them. */
-export function FigureTable({ rows, compact = false }: { rows: string[][]; compact?: boolean }) {
+export function FigureTable({
+  rows,
+  compact = false,
+  labelledBy,
+}: {
+  rows: string[][];
+  compact?: boolean;
+  /** The id of the caption that names the table. */
+  labelledBy?: string;
+}) {
   const [header = [], ...body] = rows;
   const cell = compact ? 'px-1.5 py-0.5' : 'px-2 py-1';
   return (
-    <div className="max-w-full overflow-x-auto">
-      <table className={cn('border-collapse text-left', compact ? 'text-[11px]' : 'text-sm')}>
+    // A wide table scrolls: focusable so the keyboard can scroll it too.
+    <div className="max-w-full overflow-x-auto" tabIndex={compact ? undefined : 0}>
+      <table
+        aria-labelledby={labelledBy}
+        className={cn('border-collapse text-left', compact ? 'text-[11px]' : 'text-sm')}
+      >
         <thead>
           <tr>
             {header.map((text, index) => (
@@ -198,8 +211,12 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
     />
   );
 
+  const captionId = `${figureElementId(figureKey)}-caption`;
   const figcaption = (
-    <figcaption className="max-w-prose text-center text-sm leading-snug text-muted-foreground">
+    <figcaption
+      id={captionId}
+      className="max-w-prose text-center text-sm leading-snug text-muted-foreground"
+    >
       <span className="font-semibold text-foreground">
         {title}
         {text ? ':' : ''}
@@ -230,7 +247,7 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
         className={cn('group/figure my-5 flex flex-col items-center gap-2', className)}
       >
         {figcaption}
-        <FigureTable rows={figure.table ?? []} />
+        <FigureTable rows={figure.table ?? []} labelledBy={captionId} />
       </figure>
     );
   }
