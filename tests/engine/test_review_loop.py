@@ -114,8 +114,10 @@ def test_an_open_issue_points_only_at_text_that_is_still_there() -> None:
     assert first.quote == "The engine was planned" and (first.replace_from, first.replace_to) == ("", "")
     assert second.quote == ""  # neither quote is in the text: the card covers the whole section
     # The note of the latest verification replaces the earlier one instead of piling up.
-    again = SectionVerification(checks=[IssueCheck(id=1, fixed=False, note="Now this.")]).to_review(
+    noted = SectionVerification(checks=[IssueCheck(id=1, fixed=False, note="Cite (Smith 2020) properly.")]).to_review(
         SectionReview(ok_to_keep=False, issues=[first]), body)
+    again = SectionVerification(checks=[IssueCheck(id=1, fixed=False, note="Now this.")]).to_review(
+        SectionReview(ok_to_keep=False, issues=noted.issues), body)
     assert again.issues[0].required_fix == "Use 'machine'. (Still open after the revision: Now this.)"
     # An unchanged quote keeps its literal replacement.
     kept = SectionVerification(checks=[]).to_review(SectionReview(ok_to_keep=False, issues=[ReviewIssue(

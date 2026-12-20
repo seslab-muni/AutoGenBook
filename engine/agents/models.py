@@ -3,7 +3,6 @@ sent to the provider)."""
 
 from __future__ import annotations
 
-import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -202,7 +201,6 @@ class IssueCheck(BaseModel):
 
 
 STILL_OPEN = "Still open after the revision:"
-_STILL_OPEN_RE = re.compile(r"\s*\(" + re.escape(STILL_OPEN) + r"[^()]*\)\s*$")
 
 
 class SectionVerification(BaseModel):
@@ -233,7 +231,7 @@ class SectionVerification(BaseModel):
             if quote != issue.quote or (issue.replace_from and issue.replace_from not in quote):
                 update["replace_from"] = update["replace_to"] = ""  # a literal fix only for the passage it was made for
             if check is not None and check.note.strip():
-                base = _STILL_OPEN_RE.sub("", issue.required_fix).strip()
+                base = issue.required_fix.partition(f" ({STILL_OPEN}")[0].strip()
                 update["required_fix"] = f"{base} ({STILL_OPEN} {check.note.strip()})".strip()
             still_open.append(issue.model_copy(update=update))
         new = [i for i in self.new_issues if i.severity in SERIOUS]
