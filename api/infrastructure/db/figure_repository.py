@@ -20,7 +20,7 @@ _COLUMNS = (
     "caption_original", "caption", "context", "description", "kind", "origin", "width", "height",
     "sha256", "phash", "confidence", "mined_excluded", "mined_exclude_reason", "user_excluded",
     "bbox", "storage_key", "thumb_storage_key", "source_sha256", "miner", "created_at",
-    "updated_at", "deleted_at",
+    "updated_at", "deleted_at", "table_rows", "table_check",
 )
 # The user's decisions. Re-mining (`save_many`) writes them only for new rows
 # and the user's edits (`update_user_fields`) write nothing else, so a PATCH

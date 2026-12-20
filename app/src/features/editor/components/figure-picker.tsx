@@ -12,6 +12,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
 import { FiguresContext } from '@/features/editor/lib/figure-context';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { isRebuiltTable } from '@/features/editor/lib/figures';
+import { PRINTED_AS_TABLE, TableMark } from '@/features/sources/components/figure-gallery';
 
 interface FigurePickerProps {
   projectId: string;
@@ -103,6 +105,9 @@ export function FigurePicker({
           // refers to it instead of placing it again.
           const number = environment?.numbers.get(figure.key);
           const placed = number !== undefined;
+          const label = isRebuiltTable(figure)
+            ? (environment?.words.tableLabel ?? 'Table')
+            : (environment?.words.label ?? 'Figure');
           return (
             <li key={figure.id} className="group/tile relative">
               <button
@@ -110,7 +115,12 @@ export function FigurePicker({
                 title={caption}
                 aria-label={`${placed ? 'Refer to' : 'Place'} ${caption}`}
                 aria-description={
-                  placed ? `${environment?.words.label ?? 'Figure'} ${number}` : undefined
+                  [
+                    placed ? `${label} ${number}` : '',
+                    isRebuiltTable(figure) ? PRINTED_AS_TABLE : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || undefined
                 }
                 onClick={() => insert(figure, placed)}
                 className="flex w-full flex-col gap-1 rounded-md border p-1 text-left hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -122,9 +132,12 @@ export function FigurePicker({
                     loading="lazy"
                     className="aspect-[4/3] w-full rounded-sm bg-white object-contain"
                   />
+                  {isRebuiltTable(figure) ? (
+                    <TableMark className="absolute right-0.5 bottom-0.5" />
+                  ) : null}
                   {number ? (
                     <span
-                      title={`${environment?.words.label ?? 'Figure'} ${number}`}
+                      title={`${label} ${number}`}
                       className="absolute top-0.5 left-0.5 rounded-sm bg-primary px-1 font-mono text-[10px] text-primary-foreground"
                     >
                       {number}

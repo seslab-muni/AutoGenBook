@@ -408,6 +408,8 @@ class SourceFigureRecord(Base):
     thumb_storage_key: Mapped[str] = mapped_column(sa.Text, nullable=False)
     source_sha256: Mapped[str] = mapped_column(sa.CHAR(64), nullable=False)
     miner: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    table_rows: Mapped[list] = mapped_column(_jsonb(), nullable=False, server_default=sa.text("'[]'"))
+    table_check: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

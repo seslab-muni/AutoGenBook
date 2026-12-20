@@ -15,7 +15,9 @@ class SourceFigure(BaseSchema):
     route takes. `caption` is the user's caption when they set one, else the
     source's own (`originalCaption`). `excludeReason`: `user` when the user set
     the figure aside, else why the miner did (`repeated`, `duplicate`,
-    `blank`, `decorative`, `small`)."""
+    `blank`, `decorative`, `small`). `table`: a table picture rebuilt as a
+    table, its rows (header first) as the book prints them; empty for every
+    other figure and for a table printed as its picture."""
 
     id: uuid.UUID
     source_id: uuid.UUID
@@ -32,6 +34,7 @@ class SourceFigure(BaseSchema):
     excluded: bool
     exclude_reason: str | None = None
     updated_at: datetime
+    table: list[list[str]] = []
 
 
 class SourceFigureUpdate(BaseSchema):
@@ -59,4 +62,5 @@ def figure_to_schema(figure: SourceFigureDomain) -> SourceFigure:
         excluded=figure.excluded,
         exclude_reason=figure.exclude_reason,
         updated_at=figure.updated_at,
+        table=figure.table_rows,
     )

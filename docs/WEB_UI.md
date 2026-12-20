@@ -266,7 +266,12 @@ language as the engine resolves it from the spec (a `Language:` line in the requ
 else stopword detection over the title, topic, requirements and the outline's titles and briefs).
 `src/features/editor/__fixtures__/figure-rendering.json` is rendered by both the engine's tests
 (`tests/engine/test_figures_pipeline.py`) and the editor's (`lib/figure-rendering.test.ts`), so the
-two cannot drift apart.
+two cannot drift apart. A table picture the engine rebuilt as a table (issues #264/#281: its cells
+confirmed by a second vision model; `SourceFigure.table` holds the rows) is drawn as a real table
+in the Write view and on hover over its reference, under its own numbers and labels ("Tabulka 1.1",
+"tab. 1.1"), counted apart from the figures as the assembly counts them; its cells are not
+editable there. The source's figure gallery and the editor's figure picker mark it with a table
+icon ("Printed as a table"); the gallery's single view shows the rebuilt cells under the picture.
 
 - *Sources dialog.* A source with kept figures shows an image icon with their count next to its
   name (accessible name `12 figures`; the source list polls while any source job is queued or

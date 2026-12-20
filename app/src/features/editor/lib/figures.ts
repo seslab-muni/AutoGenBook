@@ -1,5 +1,5 @@
 import { figureImageUrl } from '@/api/queries/figures';
-import type { OutlineNode, Project } from '@/api/types';
+import type { OutlineNode, Project, SourceFigure } from '@/api/types';
 
 /**
  * Figures in section Markdown (issue #187), as the engine stores them (`engine/figures/markers.py`):
@@ -131,6 +131,32 @@ const FIGURE_REF: Record<string, string> = {
   hu: 'ábra',
   uk: 'рис.',
 };
+const TABLE_LABEL: Record<string, string> = {
+  cs: 'Tabulka',
+  sk: 'Tabuľka',
+  de: 'Tabelle',
+  pl: 'Tabela',
+  fr: 'Tableau',
+  es: 'Tabla',
+  it: 'Tabella',
+  pt: 'Tabela',
+  nl: 'Tabel',
+  hu: 'táblázat',
+  uk: 'Таблиця',
+};
+const TABLE_REF: Record<string, string> = {
+  cs: 'tab.',
+  sk: 'tab.',
+  de: 'Tab.',
+  pl: 'tab.',
+  fr: 'tabl.',
+  es: 'tabla',
+  it: 'tab.',
+  pt: 'tab.',
+  nl: 'tab.',
+  hu: 'táblázat',
+  uk: 'табл.',
+};
 const SOURCE_WORD: Record<string, string> = {
   cs: 'Zdroj:',
   sk: 'Zdroj:',
@@ -152,6 +178,10 @@ export interface FigureWords {
   reference: string;
   /** "Zdroj:", "Source:". */
   source: string;
+  /** A rebuilt table's: "Tabulka", "Table". */
+  tableLabel: string;
+  /** "tab.", "Tab.". */
+  tableReference: string;
 }
 
 export function figureWords(language: string): FigureWords {
@@ -159,14 +189,23 @@ export function figureWords(language: string): FigureWords {
     label: FIGURE_LABEL[language] ?? 'Figure',
     reference: FIGURE_REF[language] ?? 'Fig.',
     source: SOURCE_WORD[language] ?? 'Source:',
+    tableLabel: TABLE_LABEL[language] ?? 'Table',
+    tableReference: TABLE_REF[language] ?? 'Tab.',
   };
 }
 
-/** "obr. 3.2", "Obr. 3.2" at the start of a sentence (a no-break space before the number, as printed). */
-export function referenceText(words: FigureWords, number: string, sentenceStart: boolean): string {
-  const short = sentenceStart
-    ? words.reference.slice(0, 1).toUpperCase() + words.reference.slice(1)
-    : words.reference;
+/**
+ * "obr. 3.2", "Obr. 3.2" at the start of a sentence (a no-break space before the number, as
+ * printed); "tab. 1.1" for a rebuilt table.
+ */
+export function referenceText(
+  words: FigureWords,
+  number: string,
+  sentenceStart: boolean,
+  table = false,
+): string {
+  const word = table ? words.tableReference : words.reference;
+  const short = sentenceStart ? word.slice(0, 1).toUpperCase() + word.slice(1) : word;
   return `${short}\u00a0${number}`;
 }
 
@@ -304,4 +343,9 @@ export function parseFigrefLabel(label: string): { key: string; sentenceStart: b
 export function figureReferenceAt(text: string, index: number): boolean {
   const match = findFigureReferences(text.slice(Math.max(0, index - 1)));
   return match.some((ref) => ref.index === (index > 0 ? 1 : 0));
+}
+
+/** A table picture the engine rebuilt as a table (its cells confirmed): printed as a table. */
+export function isRebuiltTable(figure: SourceFigure | undefined): boolean {
+  return figure?.kind === 'table' && (figure.table?.length ?? 0) > 0;
 }

@@ -512,6 +512,47 @@ def test_merge_keeps_user_edits_revives_and_retires() -> None:
     assert all(row.source_sha256 == "e" * 64 for row in (a, b, c, e))
 
 
+def test_merge_keeps_rebuilt_table_rows_until_a_re_mine_decides_otherwise() -> None:
+    """Issue #281: a table picture's rebuilt rows follow the miner like its description: new rows
+    replace them, a re-mine that kept the picture clears them, one that did not try keeps them,
+    and a figure no longer classed as a table has none."""
+    now = datetime.now(timezone.utc)
+    rows = [["Discipline", "View"], ["Economics", "Sector"]]
+    keys_ = ("fig_a", "fig_b", "fig_c", "fig_d")
+    previous = [_row(key, kind="table", table_rows=rows, table_check="models") for key in keys_]
+    rebuilt = _record("fig_a")
+    rebuilt.kind, rebuilt.table, rebuilt.table_check = "table", [["Discipline", "View"], ["Economics", "Service sector"]], "models"
+    picture = _record("fig_b")
+    picture.kind = "table"
+    picture.extra["table"] = "picture: the check model read it differently"
+    untried = _record("fig_c")  # no vision model this time: kind and rows kept
+    reclassified = _record("fig_d")
+    reclassified.kind = "chart"
+    mined = SourceFigures(source_id="s", rel_path="s/x.pdf", sha256="e" * 64, directory=Path("."), figures=[rebuilt, picture, untried, reclassified])
+    keys = {key: (f"i/{key}", f"t/{key}") for key in keys_}
+    out = {r.figure_key: r for r in merge_mined(previous, mined, project_id=uuid.uuid4(), source_id=uuid.uuid4(), storage_keys=keys, now=now)}
+    assert (out["fig_a"].table_rows, out["fig_a"].table_check) == (rebuilt.table, "models")
+    assert (out["fig_b"].table_rows, out["fig_b"].table_check) == ([], "")
+    assert (out["fig_c"].kind, out["fig_c"].table_rows, out["fig_c"].table_check) == ("table", rows, "models")
+    assert (out["fig_d"].kind, out["fig_d"].table_rows) == ("chart", [])
+
+
+async def test_staged_sidecar_carries_rebuilt_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run gets the rows the API stored: it neither rebuilds the table again nor prints its picture."""
+    from api.application import figures as figures_module
+
+    row = _row("fig_t", kind="table", table_rows=[["A", "B"], ["1", "2"]], table_check="models", storage_key="figures/p/s/t.png")
+
+    async def fake_download(_storage, _key, path):  # noqa: ANN001, ANN202
+        path.write_bytes(b"png")
+
+    monkeypatch.setattr(figures_module, "_download", fake_download)
+    await stage_figures(tmp_path, [row], own_work=False, storage=None)  # type: ignore[arg-type]
+    manifest = json.loads((tmp_path / ".figures" / "figures.json").read_text())
+    [staged] = manifest["figures"]
+    assert (staged["kind"], staged["table"], staged["table_check"]) == ("table", [["A", "B"], ["1", "2"]], "models")
+
+
 def test_thumbnail_flattens_transparency(tmp_path: Path) -> None:
     from PIL import Image
 
@@ -711,6 +752,92 @@ def test_migration_0036_queues_figures_for_sources_that_never_had_them(monkeypat
             conn.execute(sa.text("DELETE FROM source_jobs WHERE source_id = :sid"), {"sid": ids["notes.md"]})
         command.upgrade(config, "head")
         assert queued() == {ids["old.pdf"], ids["deck.pptx"], ids["pic.png"]}
+    finally:
+        reset()
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+@pytest.mark.skipif(not _PG_URL.startswith("postgresql"), reason="the migrations run on Postgres only")
+def test_migration_0039_adds_table_rows_and_queues_sources_with_table_pictures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #281: the table columns appear; every live source of a live project with an active
+    figure of kind `table` gets one queued `figures` job; a second upgrade queues nothing more;
+    the downgrade removes only the unstarted backfill jobs and the columns."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    url = _PG_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "api" / "infrastructure" / "db" / "alembic"))
+
+    def reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+
+    reset()
+    try:
+        command.upgrade(config, "0038_backfill_locator_counts")
+        project, gone = uuid.uuid4(), uuid.uuid4()
+        # name: (figure kind, figure deleted, source deleted, project deleted)
+        rows = {
+            "tables.pdf": ("table", False, False, False), "charts.pdf": ("chart", False, False, False),
+            "old-table.pdf": ("table", True, False, False), "removed.pdf": ("table", False, True, False),
+            "gone.pdf": ("table", False, False, True),
+        }
+        ids = {name: uuid.uuid4() for name in rows}
+        with engine.begin() as conn:
+            for pid, deleted in ((project, None), (gone, "now()")):
+                conn.execute(sa.text(
+                    "INSERT INTO projects (id, title, subtitle, authors, topic, target_audience, total_pages_budget, "
+                    "equation_frequency_level, do_consider_outline, do_consider_previous_sections, output_format, "
+                    "max_outline_levels, llm_model, deleted_at) VALUES (:id, 't', 's', '[]', 'x', 'graduate', 10, 1, "
+                    f"true, true, 'markdown', 3, 'm', {deleted or 'NULL'})"
+                ), {"id": pid})
+            for name, (kind, figure_gone, removed, in_gone) in rows.items():
+                fid, pid = uuid.uuid4(), gone if in_gone else project
+                conn.execute(sa.text(
+                    "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, kb_eligible, created_at) "
+                    "VALUES (:id, :key, :name, 'application/pdf', 1, :sha, 'upload', true, now())"
+                ), {"id": fid, "key": f"k/{name}", "name": name, "sha": "0" * 64})
+                conn.execute(sa.text(
+                    "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at, deleted_at) "
+                    f"VALUES (:id, :pid, :fid, 'pdf', 'ready', now(), {'now()' if removed else 'NULL'})"
+                ), {"id": ids[name], "pid": pid, "fid": fid})
+                conn.execute(sa.text(
+                    "INSERT INTO source_figures (id, project_id, source_id, figure_key, locator, number, position, kind, origin, "
+                    "width, height, sha256, phash, confidence, mined_excluded, storage_key, thumb_storage_key, source_sha256, "
+                    f"miner, created_at, updated_at, deleted_at) VALUES (:id, :pid, :sid, 'fig_k', 'page', 1, 1, :kind, 'raster', "
+                    f"10, 10, :sha, '0', 0.5, false, 'k', 't', :sha, 'm', now(), now(), {'now()' if figure_gone else 'NULL'})"
+                ), {"id": uuid.uuid4(), "pid": pid, "sid": ids[name], "kind": kind, "sha": "0" * 64})
+
+        def queued() -> set[uuid.UUID]:
+            with engine.connect() as conn:
+                return set(conn.execute(sa.text(
+                    "SELECT source_id FROM source_jobs WHERE payload @> '{\"backfill\": \"0039\"}'"
+                )).scalars())
+
+        command.upgrade(config, "0039_figure_tables")
+        assert queued() == {ids["tables.pdf"]}
+        with engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT table_rows, table_check FROM source_figures LIMIT 1")).one() == ([], "")
+            now = conn.execute(sa.text("SELECT now()")).scalar_one()
+            due = conn.execute(sa.text("SELECT available_at FROM source_jobs WHERE payload @> '{\"backfill\": \"0039\"}'")).scalar_one()
+        assert (due - now).total_seconds() > 19 * 60  # not before the previous workers are gone
+        command.downgrade(config, "0038_backfill_locator_counts")
+        assert queued() == set()
+        with engine.connect() as conn:
+            assert "table_rows" not in {c["name"] for c in sa.inspect(conn).get_columns("source_figures")}
+        command.upgrade(config, "head")
+        with engine.begin() as conn:  # a started backfill job: the downgrade keeps it, the upgrade queues no second
+            conn.execute(sa.text("UPDATE source_jobs SET attempts = 1 WHERE payload @> '{\"backfill\": \"0039\"}'"))
+        command.downgrade(config, "0038_backfill_locator_counts")
+        command.upgrade(config, "head")
+        assert len(queued()) == 1
     finally:
         reset()
         engine.dispose()

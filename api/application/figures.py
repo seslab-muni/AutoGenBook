@@ -68,6 +68,9 @@ def merge_mined(
         previous = by_key.pop(record.id, None)
         image_key, thumb_key = storage_keys[record.id]
         same_image = previous is not None and previous.sha256 == record.sha256
+        kind = record.kind or (previous.kind if same_image and previous is not None else "")
+        # Rows follow the miner like the description, and only ever for a table.
+        keep_rows = same_image and previous is not None and not record.extra.get("table") and kind == "table"
         rows.append(SourceFigure(
             id=previous.id if previous is not None else uuid.uuid4(),
             project_id=project_id,
@@ -81,7 +84,7 @@ def merge_mined(
             caption=previous.caption if previous is not None else None,
             context=record.context,
             description=record.description or (previous.description if same_image else ""),
-            kind=record.kind or (previous.kind if same_image else ""),
+            kind=kind,
             origin=record.origin,
             width=record.width,
             height=record.height,
@@ -96,6 +99,8 @@ def merge_mined(
             thumb_storage_key=thumb_key,
             source_sha256=mined.sha256,
             miner=MINER_VERSION,
+            table_rows=record.table if record.table and kind == "table" else (previous.table_rows if keep_rows else []),  # type: ignore[union-attr]
+            table_check=record.table_check if record.table and kind == "table" else (previous.table_check if keep_rows else ""),  # type: ignore[union-attr]
             created_at=previous.created_at if previous is not None else now,
             updated_at=now,
             deleted_at=None,
@@ -234,6 +239,8 @@ async def _write_sidecar(
             confidence=figure.confidence,
             excluded=figure.excluded,
             exclude_reason=figure.exclude_reason or "",
+            table=figure.table_rows,
+            table_check=figure.table_check,
         ))
         if not figure.excluded:
             await _download(storage, figure.storage_key, directory / asset)

@@ -5761,6 +5761,14 @@ components:
           type: string
           format: date-time
           title: Updatedat
+        table:
+          items:
+            items:
+              type: string
+            type: array
+          type: array
+          title: Table
+          default: []
       type: object
       required:
       - id
@@ -5788,7 +5796,11 @@ components:
 
         the figure aside, else why the miner did (`repeated`, `duplicate`,
 
-        `blank`, `decorative`, `small`).'
+        `blank`, `decorative`, `small`). `table`: a table picture rebuilt as a
+
+        table, its rows (header first) as the book prints them; empty for every
+
+        other figure and for a table printed as its picture.'
     SourceFigureUpdate:
       properties:
         caption:

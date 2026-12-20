@@ -285,6 +285,10 @@ class SourceFigure:
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None = None
+    # A table picture rebuilt as a table (`engine.figures.tables`): its rows, header first,
+    # and the check that confirmed every cell; empty when the picture is printed instead.
+    table_rows: list[list[str]] = field(default_factory=list)
+    table_check: str = ""
 
     @property
     def effective_caption(self) -> str:

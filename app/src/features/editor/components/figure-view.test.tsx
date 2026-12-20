@@ -71,6 +71,28 @@ describe('figures in MarkdownView', () => {
     );
   });
 
+  it('prints a rebuilt table as a table under its own label, its reference too', () => {
+    const table = {
+      ...FIRST,
+      kind: 'table',
+      table: [
+        ['Disciplína', 'Pohled'],
+        ['Ekonomie', 'Sektor'],
+      ],
+    };
+    const { container } = renderWith(
+      `Viz [fig:${FIRST.key}].\n\n![Pohledy na službu](fig:${FIRST.key})`,
+      environment({ figures: new Map([[FIRST.key, table]]) }),
+    );
+    const figure = container.querySelector('figure')!;
+    expect(figure.querySelector('figcaption')).toHaveTextContent('Tabulka 2.1: Pohledy na službu.');
+    expect(within(figure).getByRole('table', { name: /Tabulka 2\.1/ })).toBeInTheDocument();
+    expect(within(figure).getByRole('columnheader', { name: 'Disciplína' })).toBeInTheDocument();
+    expect(within(figure).getByRole('cell', { name: 'Sektor' })).toBeInTheDocument();
+    expect(within(figure).queryByRole('img', { name: 'Pohledy na službu' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'tab.\u00a02.1' })).toBeInTheDocument();
+  });
+
   it("falls back to the figure's own caption, and credits nothing for own work", () => {
     const own = { ...SOURCE, ownWork: true };
     const { container } = renderWith(
