@@ -9,17 +9,23 @@
  */
 
 /** The narrowest a title gets while anything else on its line could still give way. */
-export const TITLE_MIN_PX = 40;
+export const TITLE_MIN_PX = 32;
 
-const GAP = 6;
 const ICON = 16;
 const NUMBER_CHAR = 6.7; // font-mono 11px
 const PAGES = 44;
-const SLOT_DOT = 60; // the three row actions; the dot sits inside the same width
 const SLOT_BADGE = 88; // the widest status badge ("Review ready")
 const LOCK_BADGE = 24;
 const COUNT_BADGE = 20;
 const SCOPE_PILL = 30;
+/** Text and borders round differently per browser and zoom: a little to spare. */
+const SPARE = 4;
+
+/** Per density: the gap between a line's items, and the slot's width with the three actions. */
+const DENSITY = {
+  dense: { gap: 6, slotDot: 60 },
+  normal: { gap: 8, slotDot: 76 },
+} as const;
 
 export interface RowContent {
   sectionNumber: string;
@@ -29,14 +35,18 @@ export interface RowContent {
 }
 
 /** Line widths (px) below which the row compacts: the status to a dot, then the page budget away. */
-export function rowFit(row: RowContent): { dotBelow: number; pagesBelow: number } {
+export function rowFit(
+  row: RowContent,
+  density: keyof typeof DENSITY = 'normal',
+): { dotBelow: number; pagesBelow: number } {
+  const { gap: GAP, slotDot: SLOT_DOT } = DENSITY[density];
   const number = Math.ceil(row.sectionNumber.length * NUMBER_CHAR);
   const badges =
     (row.contentLocked ? LOCK_BADGE + GAP : 0) +
     row.countBadges * (COUNT_BADGE + GAP) +
     (row.hasScopePill ? SCOPE_PILL + GAP : 0);
   const withPages =
-    ICON + GAP + number + GAP + TITLE_MIN_PX + badges + GAP + PAGES + GAP + SLOT_DOT;
+    ICON + GAP + number + GAP + TITLE_MIN_PX + badges + GAP + PAGES + GAP + SLOT_DOT + SPARE;
   return { pagesBelow: withPages, dotBelow: withPages - SLOT_DOT + SLOT_BADGE };
 }
 
@@ -103,4 +113,23 @@ export const SLOT_NARROW_BELOW: Record<Step, string> = {
   400: '@max-[400px]:w-[3.75rem]',
   420: '@max-[420px]:w-[3.75rem]',
   440: '@max-[440px]:w-[3.75rem]',
+};
+
+/** The same in normal density, whose actions are larger. */
+export const SLOT_NARROW_BELOW_NORMAL: Record<Step, string> = {
+  160: '@max-[160px]:w-[4.75rem]',
+  180: '@max-[180px]:w-[4.75rem]',
+  200: '@max-[200px]:w-[4.75rem]',
+  220: '@max-[220px]:w-[4.75rem]',
+  240: '@max-[240px]:w-[4.75rem]',
+  260: '@max-[260px]:w-[4.75rem]',
+  280: '@max-[280px]:w-[4.75rem]',
+  300: '@max-[300px]:w-[4.75rem]',
+  320: '@max-[320px]:w-[4.75rem]',
+  340: '@max-[340px]:w-[4.75rem]',
+  360: '@max-[360px]:w-[4.75rem]',
+  380: '@max-[380px]:w-[4.75rem]',
+  400: '@max-[400px]:w-[4.75rem]',
+  420: '@max-[420px]:w-[4.75rem]',
+  440: '@max-[440px]:w-[4.75rem]',
 };

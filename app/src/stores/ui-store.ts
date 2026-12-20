@@ -17,6 +17,9 @@ export type ModalKind =
 export const DEFAULT_OUTLINE_WIDTH = 320;
 export const MIN_OUTLINE_WIDTH = 240;
 export const MAX_OUTLINE_WIDTH = 560;
+/** How roomy the outline's rows are: `normal` (the default) or `dense` for long outlines. */
+export type OutlineDensity = 'normal' | 'dense';
+
 /** Default width (px) of the right pane (the margin workspace) beside the editor on wide screens. */
 export const DEFAULT_MARGIN_WIDTH = 376;
 export const MIN_MARGIN_WIDTH = 300;
@@ -29,6 +32,7 @@ interface UiState {
   /** Narrow screens show the right column as an overlay instead; this is its (unpersisted) open state. */
   rightOverlayOpen: boolean;
   outlineWidth: number;
+  outlineDensity: OutlineDensity;
   /** Width of the right pane in the side-by-side layout; the narrow-screen side sheet keeps the default. */
   marginWidth: number;
   activeModal: ModalKind | null;
@@ -38,6 +42,7 @@ interface UiState {
   toggleMargin: () => void;
   setRightOverlayOpen: (open: boolean) => void;
   setOutlineWidth: (width: number) => void;
+  setOutlineDensity: (density: OutlineDensity) => void;
   setMarginWidth: (width: number) => void;
   openModal: (modal: ModalKind) => void;
   closeModal: () => void;
@@ -51,6 +56,7 @@ interface PersistedUi {
   outlineOpen: boolean;
   marginOpen: boolean;
   outlineWidth: number;
+  outlineDensity: OutlineDensity;
   marginWidth: number;
 }
 
@@ -61,6 +67,7 @@ export const useUiStore = create<UiState>()(
       marginOpen: true,
       rightOverlayOpen: false,
       outlineWidth: DEFAULT_OUTLINE_WIDTH,
+      outlineDensity: 'normal',
       marginWidth: DEFAULT_MARGIN_WIDTH,
       activeModal: null,
       recordSourceId: null,
@@ -71,6 +78,7 @@ export const useUiStore = create<UiState>()(
         set({
           outlineWidth: Math.min(MAX_OUTLINE_WIDTH, Math.max(MIN_OUTLINE_WIDTH, width)),
         }),
+      setOutlineDensity: (outlineDensity) => set({ outlineDensity }),
       setMarginWidth: (width) =>
         set({
           marginWidth: Math.min(MAX_MARGIN_WIDTH, Math.max(MIN_MARGIN_WIDTH, width)),
@@ -106,6 +114,7 @@ export const useUiStore = create<UiState>()(
         outlineOpen: state.outlineOpen,
         marginOpen: state.marginOpen,
         outlineWidth: state.outlineWidth,
+        outlineDensity: state.outlineDensity,
         marginWidth: state.marginWidth,
       }),
     },
@@ -114,5 +123,14 @@ export const useUiStore = create<UiState>()(
 
 export const useOutlineOpen = (): boolean => useUiStore((state) => state.outlineOpen);
 export const useOutlineWidth = (): number => useUiStore((state) => state.outlineWidth);
+/** Anything but `dense` (an old or edited stored value too) reads as normal. */
+export const useOutlineDensity = (): OutlineDensity =>
+  useUiStore((state) => (state.outlineDensity === 'dense' ? 'dense' : 'normal'));
+
+/** Switches the outline between normal and dense rows (a plain action, e.g. for a command). */
+export function toggleOutlineDensity(): void {
+  const { outlineDensity, setOutlineDensity } = useUiStore.getState();
+  setOutlineDensity(outlineDensity === 'dense' ? 'normal' : 'dense');
+}
 export const useMarginWidth = (): number => useUiStore((state) => state.marginWidth);
 export const useActiveModal = (): ModalKind | null => useUiStore((state) => state.activeModal);

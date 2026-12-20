@@ -116,7 +116,23 @@ delete is still the latest edit - and Ctrl+Z bring it back), Ctrl+Z / Ctrl+Shift
 opens a new sibling below (an empty new row disappears on Enter or Escape), Tab / Shift+Tab indent /
 outdent the row, Backspace in an emptied title removes the row if it has no sub-sections and no
 text; Tab never leaves a focused row trapped (it
-indents only while renaming). Rows can be dragged before, after or into another row. A new row
+indents only while renaming). Rows are dragged by a **handle** left of their icon
+(issue #294): the row's full height and 24 px wide (20 px dense), shown on hover and on the
+selected row, the only drag source - so clicks, double-click rename and the page budget never start
+a drag - with the whole row as the drag image and the dragged row dimmed in place. Over a row, its
+upper half drops before it and its lower half after it, or - with the pointer right of the
+target's icon, as in file trees - inside it as its last sub-section; just below an open section it
+becomes its first sub-section, and the empty space below the last row takes it as the last chapter
+(`drop-zone.ts`; a drop on its own place sends nothing). An insertion line at the depth the row
+lands at marks before/after/first; a tinted, ringed row marks inside; a target the move cannot go to (depth limit, its own subtree, a run)
+shows the not-allowed cursor and no mark. Resting on a collapsed section it can go into for 0.6 s opens it, the dragged row hides its
+actions and dims with its sub-sections, and
+the pane scrolls near its top and bottom edges. HTML5 drag and drop does not work on touch
+screens; there, and from the keyboard, Alt+arrows move rows. The outline has two **densities**, a
+per-browser view preference (`ui-store` `outlineDensity`, toggled by the "Dense rows" button in the
+pane's status bar or the exported `toggleOutlineDensity`): normal (the default, about 36 px rows,
+24 px row actions and handle) and dense (about 28 px rows); the right-hand slot, what yields when
+narrow and the drop zones follow the row size. A new row
 opens only on an explicit action (the toolbar "+" for a chapter, a row's "+" for a sub-section, Enter
 after a rename for a sibling), numbered where it lands, with a "New chapter" / "New sub-section"
 placeholder; it is only created on the server once it has a title. A row's right end is one slot

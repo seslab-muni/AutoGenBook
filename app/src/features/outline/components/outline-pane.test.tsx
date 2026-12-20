@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeRunEvents } from '@/api/sse';
 import type { OutlineNode, Run } from '@/api/types';
 import { db } from '@/mocks/db';
+import { server } from '@/mocks/server';
 import { renderWithProviders } from '@/test/component-test-utils';
 import { DEFAULT_RUN_OPTIONS } from '@/test/run-options-fixture';
 
@@ -512,5 +513,220 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     const status = row.querySelector<HTMLElement>('[data-row-status]')!;
     await within(status).findByRole('img', { name: 'Generating' });
     expect(within(status).queryByText(/Not started|Drafting|Review ready|Compiled/)).toBeNull();
+  });
+});
+
+describe('OutlinePane drag and drop (issue #294)', () => {
+  const LEAF = 'Formal Safety and Liveness Definitions';
+  const OTHER = 'Byzantine Quorum Intersection & Threshold Bounds';
+
+  it('a row is dragged by its handle only: a pointer-only grip, not the line', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    const handle = row.querySelector<HTMLElement>('[data-drag-handle]')!;
+    expect(handle).toHaveAttribute('draggable', 'true');
+    expect(handle).toHaveAttribute('aria-hidden', 'true');
+    // Normal density (the default): 24 px wide, the row's full height.
+    expect(handle).toHaveClass('cursor-grab', 'active:cursor-grabbing', 'w-6', 'inset-y-0');
+    // Out of the accessibility tree and the tab order: keyboard moves are Alt+arrows.
+    expect(within(row).queryByRole('button', { name: /drag/i })).toBeNull();
+    expect(row.querySelector('[data-row-line]')).not.toHaveAttribute('draggable');
+  });
+
+  it('offers no handle while a run is active', async () => {
+    seedActiveRun(PROJECT_ID);
+    renderPane();
+    await screen.findByText(STRUCTURE_LOCKED_MESSAGE);
+    const row = await findRow(LEAF);
+    expect(row.querySelector('[data-drag-handle]')).toBeNull();
+  });
+
+  it('offers no handle while its title is typed', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    fireEvent.contextMenu(row.querySelector('[data-row-line]') as HTMLElement);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Rename/ }));
+    await within(row).findByRole('textbox', { name: 'Title' });
+    expect(row.querySelector('[data-drag-handle]')).toBeNull();
+  });
+
+  it('dragging a row dims it, shows where it lands, and dropping moves it there', async () => {
+    renderPane();
+    const source = await findRow(OTHER);
+    const target = await findRow('Surface Code Syndrome Extraction Cycles');
+    const handle = source.querySelector<HTMLElement>('[data-drag-handle]')!;
+    fireEvent.dragStart(handle, { dataTransfer: { setData: () => {}, setDragImage: () => {} } });
+    await waitFor(() => expect(source.querySelector('[data-row-line]')).toHaveClass('opacity-40'));
+
+    // jsdom has no pointer coordinates on drag events: this lands in the lower half, beside the row.
+    const line = target.querySelector<HTMLElement>('[data-row-line]')!;
+    const dataTransfer = { dropEffect: 'none' };
+    fireEvent.dragOver(line, { dataTransfer });
+    await waitFor(() => expect(target.querySelector('[data-drop-line]')).not.toBeNull());
+    expect(target.querySelector('[data-drop-line]')).toHaveAttribute('data-drop-line', 'after');
+    expect(dataTransfer.dropEffect).toBe('move');
+
+    const targetNode = [...db.outlineNodes.values()].find(
+      (node) => node.title === 'Surface Code Syndrome Extraction Cycles',
+    )!;
+    fireEvent.drop(line);
+    await waitFor(() => {
+      const moved = db.outlineNodes.get('sec-1-2');
+      expect(moved?.parentId).toBe(targetNode.parentId);
+      expect(moved?.orderIndex).toBe(targetNode.orderIndex + 1);
+    });
+    fireEvent.dragEnd(handle);
+    await waitFor(() => expect(document.querySelector('[data-row-line].opacity-40')).toBeNull());
+  });
+
+  it('an invalid target (into its own subtree) shows no line and refuses the drop', async () => {
+    renderPane();
+    const chapter = await findRow('Foundations of Classical Asynchronous Consensus');
+    const child = await findRow(LEAF);
+    const handle = chapter.querySelector<HTMLElement>('[data-drag-handle]')!;
+    fireEvent.dragStart(handle, { dataTransfer: { setData: () => {}, setDragImage: () => {} } });
+    const line = child.querySelector<HTMLElement>('[data-row-line]')!;
+    const dataTransfer = { dropEffect: 'move' };
+    fireEvent.dragOver(line, { dataTransfer });
+    expect(dataTransfer.dropEffect).toBe('none');
+    expect(child.querySelector('[data-drop-line]')).toBeNull();
+    expect(child.querySelector('[data-row-line]')).not.toHaveAttribute('data-drop');
+  });
+
+  async function startDrag(title: string) {
+    const row = await findRow(title);
+    fireEvent.dragStart(row.querySelector<HTMLElement>('[data-drag-handle]')!, {
+      dataTransfer: { setData: () => {}, setDragImage: () => {} },
+    });
+    await waitFor(() => expect(row.querySelector('[data-row-line]')).toHaveClass('opacity-40'));
+    return row;
+  }
+
+  it('just below an open section the row goes in as its first sub-section', async () => {
+    renderPane();
+    await startDrag(OTHER);
+    // Chapter 2 is open with sub-sections; jsdom puts the pointer in the lower half.
+    const chapter = await findRow(MIDDLE_CHAPTER_TITLE);
+    const line = chapter.querySelector<HTMLElement>('[data-row-line]')!;
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    await waitFor(() =>
+      expect(chapter.querySelector('[data-drop-line]')).toHaveAttribute('data-drop-line', 'first'),
+    );
+    fireEvent.drop(line);
+    await waitFor(() =>
+      expect(db.outlineNodes.get('sec-1-2')).toMatchObject({ parentId: 'ch-2', orderIndex: 0 }),
+    );
+  });
+
+  it('a drop on its own place sends nothing', async () => {
+    const writes: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      if (request.method !== 'GET') writes.push(`${request.method} ${request.url}`);
+    };
+    server.events.on('request:start', listen);
+    renderPane();
+    await startDrag(OTHER);
+    const before = { ...db.outlineNodes.get('sec-1-2') };
+    // After its previous sibling is where it already is.
+    const previous = await findRow(LEAF);
+    const line = previous.querySelector<HTMLElement>('[data-row-line]')!;
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    fireEvent.drop(line);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(db.outlineNodes.get('sec-1-2')).toMatchObject({
+      parentId: before.parentId,
+      orderIndex: before.orderIndex,
+    });
+    expect(writes).toEqual([]);
+    server.events.removeListener('request:start', listen);
+  });
+
+  it('dragged over nothing, no mark stays; below the last row it goes last among the chapters', async () => {
+    renderPane();
+    await startDrag(OTHER);
+    const target = await findRow('Surface Code Syndrome Extraction Cycles');
+    fireEvent.dragOver(target.querySelector<HTMLElement>('[data-row-line]')!, {
+      dataTransfer: { dropEffect: 'none' },
+    });
+    await waitFor(() => expect(target.querySelector('[data-drop-line]')).not.toBeNull());
+    fireEvent.dragOver(screen.getByRole('tree'));
+    await waitFor(() => expect(document.querySelector('[data-drop-line]')).toBeNull());
+
+    const end = document.querySelector<HTMLElement>('[data-drop-end]')!;
+    fireEvent.dragOver(end, { dataTransfer: { dropEffect: 'none' } });
+    await waitFor(() => expect(end.querySelector('[data-drop-line="end"]')).not.toBeNull());
+    fireEvent.drop(end);
+    const chapters = () =>
+      [...db.outlineNodes.values()].filter(
+        (node) => node.projectId === PROJECT_ID && node.parentId === null,
+      );
+    await waitFor(() =>
+      expect(db.outlineNodes.get('sec-1-2')).toMatchObject({
+        parentId: null,
+        orderIndex: chapters().length - 1,
+      }),
+    );
+  });
+
+  it('the dragged row hides its actions and dims its sub-sections; it never opens itself', async () => {
+    const now = vi.spyOn(performance, 'now');
+    renderPane();
+    const chapter = await findRow(MIDDLE_CHAPTER_TITLE);
+    const collapse = within(chapter).queryByRole('button', { name: 'Collapse' });
+    if (collapse) fireEvent.click(collapse);
+    await waitFor(() =>
+      expect(screen.queryByText('Surface Code Syndrome Extraction Cycles')).toBeNull(),
+    );
+    await startDrag(MIDDLE_CHAPTER_TITLE);
+    expect(chapter.querySelector('[data-row-actions]')).toBeNull();
+
+    const line = chapter.querySelector<HTMLElement>('[data-row-line]')!;
+    now.mockReturnValue(1000);
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    now.mockReturnValue(5000);
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    expect(screen.queryByText('Surface Code Syndrome Extraction Cycles')).toBeNull();
+    now.mockRestore();
+  });
+
+  it('resting on a collapsed section it can go into opens it', async () => {
+    const now = vi.spyOn(performance, 'now');
+    renderPane();
+    const chapter = await findRow(MIDDLE_CHAPTER_TITLE);
+    const collapse = within(chapter).queryByRole('button', { name: 'Collapse' });
+    if (collapse) fireEvent.click(collapse);
+    await waitFor(() =>
+      expect(screen.queryByText('Surface Code Syndrome Extraction Cycles')).toBeNull(),
+    );
+    await startDrag(LEAF);
+    const line = chapter.querySelector<HTMLElement>('[data-row-line]')!;
+    now.mockReturnValue(1000);
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    now.mockReturnValue(1300);
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    expect(screen.queryByText('Surface Code Syndrome Extraction Cycles')).toBeNull();
+    now.mockReturnValue(1700);
+    fireEvent.dragOver(line, { dataTransfer: { dropEffect: 'none' } });
+    expect(await screen.findByText('Surface Code Syndrome Extraction Cycles')).toBeInTheDocument();
+    now.mockRestore();
+  });
+
+  it('the footer switches the rows between normal and dense, and both keep 24/20 px handles', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    const toggle = screen.getByRole('button', { name: 'Dense rows' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(row.querySelector('[data-row-line]')).toHaveClass('h-9', 'gap-2');
+    // Normal: every row action is a 24 px target (14 px icon + 5 px padding).
+    for (const button of within(row).getAllByRole('button', { name: /Add sub-section|Brief|More/ }))
+      expect(button).toHaveClass('p-[5px]');
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
+    const dense = await findRow(LEAF);
+    expect(dense.querySelector('[data-row-line]')).toHaveClass('h-7', 'gap-1.5');
+    expect(dense.querySelector('[data-drag-handle]')).toHaveClass('w-5');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'));
   });
 });

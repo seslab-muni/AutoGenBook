@@ -45,6 +45,7 @@ import {
 import { isShortcutId, shortcutLabel } from '@/features/commands/bindings';
 import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import { depthLimitMessage, type DropPosition } from '@/features/outline/commands';
+import { dropZone } from '@/features/outline/drop-zone';
 import { NodeCountBadges } from '@/features/outline/components/node-count-badges';
 import {
   ADD_UNDER_LOCKED_MESSAGE,
@@ -59,10 +60,12 @@ import {
   HIDE_BELOW,
   rowFit,
   SLOT_NARROW_BELOW,
+  SLOT_NARROW_BELOW_NORMAL,
   stepAtLeast,
 } from '@/features/outline/row-fit';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
 import { cn } from '@/lib/utils';
+import type { OutlineDensity } from '@/stores/ui-store';
 
 /** How a title edit ended: each one is a different next step in the outline pane. */
 export type CommitIntent = 'enter' | 'blur' | 'indent' | 'outdent';
@@ -107,6 +110,11 @@ interface OutlineRowProps {
   /** Rows typed but not yet saved (a new row being named): no row actions yet. */
   pendingId: string | null;
   dropTarget: { nodeId: string; position: DropPosition } | null;
+  /** The row being dragged, if any: shown lifted out (dimmed) in place, with its sub-sections. */
+  draggingId: string | null;
+  /** An ancestor is being dragged. */
+  inDraggedSubtree?: boolean;
+  density: OutlineDensity;
   isCollapsed: (nodeId: string) => boolean;
   /** Whether the active run (if any) is still drafting this node — shows a spinner (issue #21). */
   isGenerating?: (node: OutlineNode) => boolean;
@@ -129,10 +137,48 @@ export const STRUCTURE_LOCKED_MESSAGE =
 
 /** Hover actions: a disabled one stays visible and hoverable, so its title says why. */
 const ROW_ACTION_CLASS =
-  'rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground';
+  'rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground';
 
 /** A disabled menu item still takes the pointer, so its title (the reason) shows; Radix never selects it. */
 const REASON_ITEM_CLASS = 'data-[disabled]:pointer-events-auto data-[disabled]:cursor-not-allowed';
+
+/**
+ * What changes with the outline's density (issue #294): normal rows are roomier (about 36 px, actions
+ * 24 px), dense rows are the compact ones (about 28 px). Everything else - the one slot on the
+ * right, what yields when narrow, the handle and drop zones - scales with them.
+ */
+const DENSITY_CLASSES = {
+  normal: {
+    // A fixed height: the actions (24 px) and the status badge (20 px) swap without a jump.
+    line: 'h-9 gap-2',
+    // A narrow pane indents 8 px per level here (10 px dense): the roomier row needs the width.
+    indent:
+      'pl-[calc(var(--row-depth)*16px+24px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*8px+24px)]',
+    dropLine:
+      'left-[calc(var(--row-depth)*16px+20px)] @max-[320px]/outline:left-[calc(var(--row-depth)*8px+20px)]',
+    dropLineChild:
+      'left-[calc(var(--row-depth)*16px+36px)] @max-[320px]/outline:left-[calc(var(--row-depth)*8px+28px)]',
+    handleLeft:
+      'left-[calc(var(--row-depth)*16px)] @max-[320px]/outline:left-[calc(var(--row-depth)*8px)]',
+    handle: 'w-6',
+    action: 'p-[5px]',
+    slot: 'w-[5.5rem] @max-[300px]/outline:w-[4.75rem]',
+  },
+  dense: {
+    line: 'h-7 gap-1.5',
+    indent:
+      'pl-[calc(var(--row-depth)*16px+20px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*10px+20px)]',
+    dropLine:
+      'left-[calc(var(--row-depth)*16px+16px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px+16px)]',
+    dropLineChild:
+      'left-[calc(var(--row-depth)*16px+32px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px+26px)]',
+    handleLeft:
+      'left-[calc(var(--row-depth)*16px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px)]',
+    handle: 'w-5',
+    action: 'p-0.5',
+    slot: 'w-[5.5rem] @max-[300px]/outline:w-[3.75rem]',
+  },
+} as const;
 
 /** Why the structure cannot change while the outline shows only what matches a filter. */
 export const FILTERED_OUTLINE_MESSAGE = 'Not while the outline is filtered.';
@@ -386,7 +432,7 @@ function PagesInput({
       tabIndex={tabbable ? 0 : -1}
       value={shown}
       className={cn(
-        'w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-foreground/70 tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none',
+        'h-6 w-11 shrink-0 [appearance:textfield] rounded-sm bg-transparent px-0.5 text-right font-mono text-[11px] text-foreground/70 tabular-nums outline-none hover:bg-muted focus:bg-background focus:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none',
         className,
       )}
       onClick={(event) => event.stopPropagation()}
@@ -411,10 +457,17 @@ function PagesInput({
   );
 }
 
-function dropPosition(event: DragEvent<HTMLElement>): DropPosition {
-  const box = event.currentTarget.getBoundingClientRect();
-  const y = (event.clientY - box.top) / Math.max(1, box.height);
-  return y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'inside';
+/** The drop zone under the pointer on a row's line (`drop-zone.ts`). */
+function dropPosition(event: DragEvent<HTMLElement>, open: boolean): DropPosition {
+  const line = event.currentTarget;
+  const box = line.getBoundingClientRect();
+  return dropZone({
+    x: event.clientX - box.left,
+    y: event.clientY - box.top,
+    height: box.height,
+    iconStart: parseFloat(getComputedStyle(line).paddingLeft) || 0,
+    open,
+  });
 }
 
 function OutlineRowComponent({
@@ -430,6 +483,9 @@ function OutlineRowComponent({
   editingId,
   pendingId,
   dropTarget,
+  draggingId,
+  inDraggedSubtree = false,
+  density,
   isCollapsed,
   isGenerating,
   highlightQuery,
@@ -449,6 +505,8 @@ function OutlineRowComponent({
   const isTabStop = tabStopId === node.id;
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
+  const isDragging = draggingId === node.id;
+  const dimmed = isDragging || inDraggedSubtree;
   const movable = !structuralEditsDisabled && !highlightQuery && !isPending;
 
   // Content lock (issue #113) - against `flat`, not `entry.children`: an active filter prunes
@@ -475,20 +533,31 @@ function OutlineRowComponent({
 
   const [moreOpen, setMoreOpen] = useState(false);
   // What gives way first when this row's line is short (issue #259), from what the row holds.
-  const fit = rowFit({
-    sectionNumber: node.sectionNumber,
-    contentLocked: node.contentLocked,
-    countBadges:
-      Number((node.openCommentCount ?? 0) > 0) + Number((node.pendingSuggestionCount ?? 0) > 0),
-    hasScopePill:
-      node.sourceScope === 'all' || resolveSourceScope(node.id, flat).kind === 'selected',
-  });
-  const yieldsPages = HIDE_BELOW[stepAtLeast(fit.pagesBelow)];
+  const sizes = DENSITY_CLASSES[density];
+  const actionClass = cn(ROW_ACTION_CLASS, sizes.action);
+  const fit = rowFit(
+    {
+      sectionNumber: node.sectionNumber,
+      contentLocked: node.contentLocked,
+      countBadges:
+        Number((node.openCommentCount ?? 0) > 0) + Number((node.pendingSuggestionCount ?? 0) > 0),
+      hasScopePill:
+        node.sourceScope === 'all' || resolveSourceScope(node.id, flat).kind === 'selected',
+    },
+    density,
+  );
+  const pagesStep = stepAtLeast(fit.pagesBelow);
+  const yieldsPages = HIDE_BELOW[pagesStep];
+  const showsWhenPagesYield = DOT_BELOW[pagesStep];
+  // "1.2.3" -> "…3"; nothing to shorten on a chapter or a section.
+  const numberParts = node.sectionNumber.split('.');
+  const shortNumber = numberParts.length > 2 ? `…${numberParts.at(-1)}` : null;
   const dotStep = stepAtLeast(fit.dotBelow);
   const status = rolledUpStatus(node, flat);
   // Actions take the status's place while the row is hovered or keyboard-focused (or its "More"
   // menu is open); never while its title is being typed.
-  const showActions = !isEditing && !isPending;
+  // No actions on a row being typed or being dragged (it keeps showing its status).
+  const showActions = !isEditing && !isPending && !dimmed;
 
   const menu: RowMenuEntry[] = [
     {
@@ -659,45 +728,92 @@ function OutlineRowComponent({
             <div
               data-row-line=""
               data-drop={drop ?? undefined}
-              draggable={movable && !isEditing}
               className={cn(
-                '@container relative flex items-center gap-1.5 rounded-md py-1 pr-1.5 text-sm',
-                'pl-[calc(var(--row-depth)*16px+6px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*10px+6px)]',
+                '@container relative flex items-center rounded-md pr-1.5 text-sm',
+                // The first 20-24 px are the drag handle's (at the row's indent, before its icon).
+                sizes.line,
+                sizes.indent,
                 isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
-                drop === 'inside' && 'ring-2 ring-primary/60',
-                drop === 'before' && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
-                drop === 'after' && 'shadow-[inset_0_-2px_0_0_var(--color-primary)]',
+                drop === 'inside' && 'bg-primary/10 ring-2 ring-primary ring-inset',
+                dimmed && 'opacity-40',
               )}
               style={{ '--row-depth': depth } as CSSProperties}
               onDoubleClick={() => {
                 if (!highlightQuery) actions.onStartEdit(node.id);
               }}
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', node.title);
-                actions.onDragStart(node.id);
-              }}
               onDragOver={(event) => {
-                if (actions.onDragOver(node.id, dropPosition(event))) event.preventDefault();
+                if (actions.onDragOver(node.id, dropPosition(event, hasChildren && !collapsed))) {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                } else {
+                  // Not here (depth limit, into itself, during a run): the not-allowed cursor.
+                  event.dataTransfer.dropEffect = 'none';
+                }
               }}
               onDrop={(event) => {
                 event.preventDefault();
-                actions.onDrop(node.id, dropPosition(event));
+                actions.onDrop(node.id, dropPosition(event, hasChildren && !collapsed));
               }}
-              onDragEnd={() => actions.onDragEnd()}
             >
-              {movable ? (
-                <GripVertical
+              {drop === 'before' || drop === 'after' || drop === 'first' ? (
+                // Where the row lands: a line at the depth it lands at, above or below this row
+                // (below it one level in for its first sub-section).
+                <span
                   aria-hidden="true"
-                  className="absolute top-1/2 left-0 size-3 -translate-y-1/2 cursor-grab text-muted-foreground/60 opacity-0 group-hover:opacity-100"
+                  data-drop-line={drop}
+                  className={cn(
+                    'pointer-events-none absolute right-1 z-10 h-0.5 rounded-full bg-primary',
+                    drop === 'first' ? sizes.dropLineChild : sizes.dropLine,
+                    "before:absolute before:top-1/2 before:-left-1.5 before:size-2 before:-translate-y-1/2 before:rounded-full before:border-2 before:border-primary before:bg-background before:content-['']",
+                    drop === 'before' ? '-top-px' : '-bottom-px',
+                  )}
                 />
+              ) : null}
+              {movable && !isEditing ? (
+                // The drag source: the full row height, 20 px wide, at the row's indent. Only it
+                // starts a drag, so where the pointer is says where the row goes (as a child to the
+                // right), and clicks, double-clicks and the page budget never start one. The drag
+                // image is the whole row.
+                <span
+                  aria-hidden="true"
+                  data-drag-handle=""
+                  draggable
+                  className={cn(
+                    'absolute inset-y-0 flex cursor-grab items-center justify-center rounded-l-md text-muted-foreground active:cursor-grabbing',
+                    sizes.handle,
+                    sizes.handleLeft,
+                    'invisible group-hover:visible hover:text-foreground',
+                    (isSelected || isDragging) && 'visible',
+                  )}
+                  onClick={(event) => event.stopPropagation()}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', node.title);
+                    const line = event.currentTarget.parentElement;
+                    if (line) {
+                      const box = line.getBoundingClientRect();
+                      event.dataTransfer.setDragImage(
+                        line,
+                        event.clientX - box.left,
+                        event.clientY - box.top,
+                      );
+                    }
+                    // After the browser has taken the drag image: the row dims only then.
+                    setTimeout(() => actions.onDragStart(node.id), 0);
+                  }}
+                  onDragEnd={() => actions.onDragEnd()}
+                >
+                  <GripVertical className="size-4" />
+                </span>
               ) : null}
               {hasChildren ? (
                 <button
                   type="button"
                   tabIndex={-1}
                   aria-label={collapsed ? 'Expand' : 'Collapse'}
-                  className="flex size-4 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                  // A 24 px target in a 16 px column (the margins give the extra back).
+                  className="-m-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
                   onClick={(event) => {
                     event.stopPropagation();
                     actions.onToggleCollapse(node.id);
@@ -713,12 +829,30 @@ function OutlineRowComponent({
                 <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
               )}
 
-              {/* Shrinks only once the title is at its minimum: the last thing to give way on a deep row. */}
-              <span className="min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/70">
+              {/* Where the line is short, a deep number shows its own last part ("…5"): the indent
+                  already says where it sits, and a cut "1.1." would read as another number. */}
+              <span
+                className={cn(
+                  // Still the last thing to give way (after the title's minimum) on the deepest rows.
+                  'min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/70',
+                  shortNumber && yieldsPages,
+                )}
+              >
                 {highlightQuery
                   ? highlightMatch(node.sectionNumber, highlightQuery)
                   : node.sectionNumber}
               </span>
+              {shortNumber ? (
+                <span
+                  className={cn(
+                    'hidden shrink-0 font-mono text-[11px] font-semibold text-foreground/70',
+                    showsWhenPagesYield,
+                  )}
+                >
+                  <span aria-hidden="true">{shortNumber}</span>
+                  <span className="sr-only">{node.sectionNumber}</span>
+                </span>
+              ) : null}
 
               {isEditing ? (
                 <TitleInput
@@ -731,7 +865,7 @@ function OutlineRowComponent({
               ) : (
                 <span
                   title={`${node.sectionNumber} ${node.title}`}
-                  className="min-w-10 flex-1 truncate text-sm"
+                  className="min-w-8 flex-1 truncate text-sm"
                 >
                   {highlightQuery ? highlightMatch(node.title, highlightQuery) : node.title}
                 </span>
@@ -766,8 +900,11 @@ function OutlineRowComponent({
                   <div
                     data-row-slot=""
                     className={cn(
-                      'flex w-[5.5rem] shrink-0 items-center justify-end @max-[300px]/outline:w-[3.75rem]',
-                      SLOT_NARROW_BELOW[dotStep],
+                      'flex shrink-0 items-center justify-end',
+                      sizes.slot,
+                      (density === 'normal' ? SLOT_NARROW_BELOW_NORMAL : SLOT_NARROW_BELOW)[
+                        dotStep
+                      ],
                     )}
                   >
                     <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
@@ -807,7 +944,7 @@ function OutlineRowComponent({
                           title={addChildDisabledMessage ?? 'Add sub-section'}
                           aria-label="Add sub-section"
                           disabled={Boolean(addChildDisabledMessage)}
-                          className={ROW_ACTION_CLASS}
+                          className={actionClass}
                           onClick={(event) => {
                             event.stopPropagation();
                             actions.onAddChild(node.id);
@@ -820,7 +957,7 @@ function OutlineRowComponent({
                           tabIndex={-1}
                           title="Brief"
                           aria-label="Brief"
-                          className={ROW_ACTION_CLASS}
+                          className={actionClass}
                           onClick={(event) => {
                             event.stopPropagation();
                             actions.onEditBrief(node.id);
@@ -835,7 +972,7 @@ function OutlineRowComponent({
                               tabIndex={-1}
                               title="More"
                               aria-label="More"
-                              className={ROW_ACTION_CLASS}
+                              className={actionClass}
                               onClick={(event) => event.stopPropagation()}
                             >
                               <MoreHorizontal className="size-3.5" />
@@ -881,6 +1018,9 @@ function OutlineRowComponent({
               editingId={editingId}
               pendingId={pendingId}
               dropTarget={dropTarget}
+              draggingId={draggingId}
+              inDraggedSubtree={dimmed}
+              density={density}
               isCollapsed={isCollapsed}
               {...(isGenerating ? { isGenerating } : {})}
               {...(highlightQuery ? { highlightQuery } : {})}
