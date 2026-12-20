@@ -118,6 +118,16 @@ test.describe('accessibility', () => {
       },
     ];
 
+    // The command palette (issue #288), both modes, from the keyboard.
+    await page.keyboard.press('Control+Shift+P');
+    await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
+    await expectNoSeriousViolations(page, 'command palette, commands', { inDialog: true });
+    await page.keyboard.press('Control+P');
+    await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
+    await expectNoSeriousViolations(page, 'command palette, go-to', { inDialog: true });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
     for (const dialog of dialogs) {
       await dialog.open();
       await expect(page.getByRole('dialog')).toBeVisible();

@@ -1,0 +1,133 @@
+import type { OutlineNode, Project } from '@/api/types';
+import { fuzzyMatch, type Range } from '@/lib/text-match';
+
+import type { Command, CommandChoice } from './registry';
+
+/** One row of the palette: what it stands for, and the parts of its label the query matched. */
+export interface Ranked<T> {
+  item: T;
+  ranges: Range[];
+}
+
+/** What a command row shows and is found by: `Group: Title`. */
+export function commandLabel(command: Pick<Command, 'group' | 'title'>): string {
+  return `${command.group}: ${command.title}`;
+}
+
+function byRecency(recent: readonly string[]) {
+  return (id: string) => {
+    const index = recent.indexOf(id);
+    return index < 0 ? recent.length : index;
+  };
+}
+
+/**
+ * Commands for `query`: with none, the recently run first, then the rest by label; else the matches
+ * best first (a recently run one first among equals). Keywords find a command too.
+ */
+export function rankCommands(
+  commands: readonly Command[],
+  query: string,
+  recent: readonly string[],
+): Ranked<Command>[] {
+  const recency = byRecency(recent);
+  if (!query.trim()) {
+    return [...commands]
+      .sort(
+        (a, b) => recency(a.id) - recency(b.id) || commandLabel(a).localeCompare(commandLabel(b)),
+      )
+      .map((item) => ({ item, ranges: [] }));
+  }
+  const matched: { item: Command; ranges: Range[]; score: number }[] = [];
+  for (const command of commands) {
+    const label = commandLabel(command);
+    const onLabel = fuzzyMatch(query, label);
+    const onKeywords = (command.keywords ?? [])
+      .map((keyword) => fuzzyMatch(query, keyword))
+      .reduce<number | null>(
+        (best, match) => (match && (best === null || match.score > best) ? match.score : best),
+        null,
+      );
+    if (!onLabel && onKeywords === null) continue;
+    const score = Math.max(onLabel?.score ?? -Infinity, (onKeywords ?? -Infinity) - 1);
+    matched.push({ item: command, ranges: onLabel?.ranges ?? [], score });
+  }
+  return matched
+    .sort((a, b) => b.score - a.score || recency(a.item.id) - recency(b.item.id))
+    .map(({ item, ranges }) => ({ item, ranges }));
+}
+
+/** The choices of a two-step command for `query`, in their own order with none. */
+export function rankChoices(
+  choices: readonly CommandChoice[],
+  query: string,
+): Ranked<CommandChoice>[] {
+  if (!query.trim()) return choices.map((item) => ({ item, ranges: [] }));
+  return choices
+    .map((item) => ({ item, match: fuzzyMatch(query, item.title) }))
+    .filter(
+      (entry): entry is { item: CommandChoice; match: NonNullable<typeof entry.match> } =>
+        entry.match !== null,
+    )
+    .sort((a, b) => b.match.score - a.match.score)
+    .map(({ item, match }) => ({ item, ranges: match.ranges }));
+}
+
+const SECTION_NUMBER = /^\d+(\.\d+)*\.?$/;
+
+/**
+ * Sections for `query`. A section number ("2.3") goes to that section first, then the sections under
+ * it; anything else matches titles, fuzzily and without accents ("uvod" finds "Úvod"). With no query:
+ * the recently visited sections, then the book in order.
+ */
+export function rankSections(
+  nodes: readonly OutlineNode[],
+  query: string,
+  recent: readonly string[],
+): Ranked<OutlineNode>[] {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    const recency = byRecency(recent);
+    const visited = nodes
+      .filter((node) => recent.includes(node.id))
+      .sort((a, b) => recency(a.id) - recency(b.id));
+    return [...visited, ...nodes.filter((node) => !recent.includes(node.id))].map((item) => ({
+      item,
+      ranges: [],
+    }));
+  }
+  const ranked: { item: OutlineNode; ranges: Range[]; score: number }[] = [];
+  const number = SECTION_NUMBER.test(trimmed) ? trimmed.replace(/\.$/, '') : null;
+  for (const node of nodes) {
+    if (number !== null) {
+      if (node.sectionNumber === number) {
+        ranked.push({ item: node, ranges: [], score: 10_000 });
+        continue;
+      }
+      if (node.sectionNumber.startsWith(`${number}.`)) {
+        ranked.push({ item: node, ranges: [], score: 5_000 - node.sectionNumber.length });
+        continue;
+      }
+    }
+    const match = fuzzyMatch(trimmed, node.title);
+    if (match) ranked.push({ item: node, ranges: match.ranges, score: match.score });
+  }
+  return ranked.sort((a, b) => b.score - a.score).map(({ item, ranges }) => ({ item, ranges }));
+}
+
+/** Projects for `query` by title, the open one left out; with no query, as listed (newest first). */
+export function rankProjects<P extends Pick<Project, 'id' | 'title'>>(
+  projects: readonly P[],
+  query: string,
+  currentId: string | null,
+): Ranked<P>[] {
+  const others = projects.filter((project) => project.id !== currentId);
+  if (!query.trim()) return others.map((item) => ({ item, ranges: [] }));
+  return others
+    .map((item) => ({ item, match: fuzzyMatch(query, item.title) }))
+    .filter(
+      (entry): entry is { item: P; match: NonNullable<typeof entry.match> } => entry.match !== null,
+    )
+    .sort((a, b) => b.match.score - a.match.score)
+    .map(({ item, match }) => ({ item, ranges: match.ranges }));
+}

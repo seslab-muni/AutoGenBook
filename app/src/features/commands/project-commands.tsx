@@ -1,0 +1,120 @@
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { useMemo } from 'react';
+
+import { citations } from '@/api/queries/citations';
+import { projects, useUpdateProjectMutation } from '@/api/queries/projects';
+import type { Project } from '@/api/types';
+import { useUiStore, type ExportFormat } from '@/stores/ui-store';
+
+import { useRegisterCommands, type Command } from './registry';
+
+const EXPORT_FORMATS: readonly { id: ExportFormat; title: string }[] = [
+  { id: 'markdown', title: 'Markdown' },
+  { id: 'bib', title: 'BibTeX' },
+  { id: 'tex', title: 'LaTeX' },
+  { id: 'pdf', title: 'PDF' },
+];
+
+/** The commands of an open project (mounted by its layout): its dialogs and settings. */
+export function ProjectCommands({ project, running }: { project: Project; running: boolean }) {
+  const navigate = useNavigate();
+  const openModal = useUiStore((state) => state.openModal);
+  const openExport = useUiStore((state) => state.openExport);
+  const { data: projectList } = useQuery(projects.list({ limit: 100 }));
+  const { data: styles } = useQuery(citations.styles());
+  const { mutate: updateProject } = useUpdateProjectMutation(project.id);
+  const currentStyle = project.citationStyle;
+
+  const commands = useMemo<readonly Command[]>(() => {
+    const others = (projectList?.items ?? []).filter((item) => item.id !== project.id);
+    return [
+      {
+        id: 'project.run',
+        title: running ? 'Queue another run' : 'Start a run',
+        group: 'Project',
+        keywords: ['generate', 'run'],
+        run: () => openModal('start-run'),
+      },
+      {
+        id: 'project.runHistory',
+        title: 'Run history',
+        group: 'Project',
+        keywords: ['runs', 'queue'],
+        run: () => openModal('run-history'),
+      },
+      {
+        id: 'project.sources',
+        title: 'Sources',
+        group: 'Project',
+        keywords: ['upload', 'bibliography'],
+        run: () => openModal('sources'),
+      },
+      {
+        id: 'project.export',
+        title: 'Export',
+        group: 'Project',
+        keywords: ['download', 'pdf', 'latex', 'markdown'],
+        choose: {
+          placeholder: 'Format',
+          choices: () => EXPORT_FORMATS,
+          run: (id) => openExport(id as ExportFormat),
+        },
+      },
+      {
+        id: 'project.citationStyle',
+        title: 'Citation style',
+        group: 'Project',
+        keywords: ['bibliography', 'references', 'csl'],
+        disabledReason:
+          styles && styles.length > 0 ? undefined : 'The citation styles are loading.',
+        choose: {
+          placeholder: 'Citation style',
+          choices: () =>
+            (styles ?? []).map((style) => ({
+              id: style.id,
+              title: style.title,
+              current: style.id === currentStyle,
+            })),
+          run: (citationStyle) => updateProject({ citationStyle }),
+        },
+      },
+      {
+        id: 'project.settings',
+        title: 'Project settings',
+        group: 'Project',
+        run: () => openModal('settings'),
+      },
+      {
+        id: 'project.switch',
+        title: 'Switch project',
+        group: 'Project',
+        disabledReason: others.length > 0 ? undefined : 'There is no other project.',
+        choose: {
+          placeholder: 'Project',
+          choices: () => others.map((item) => ({ id: item.id, title: item.title })),
+          run: (projectId) => void navigate({ to: '/p/$projectId', params: { projectId } }),
+        },
+      },
+      {
+        id: 'app.account',
+        title: 'Account settings',
+        group: 'App',
+        keywords: ['password', 'key'],
+        run: () => openModal('account'),
+      },
+    ];
+  }, [
+    projectList,
+    project.id,
+    running,
+    openModal,
+    openExport,
+    styles,
+    currentStyle,
+    updateProject,
+    navigate,
+  ]);
+  useRegisterCommands(commands);
+  return null;
+}

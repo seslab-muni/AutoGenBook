@@ -1,0 +1,40 @@
+import { create } from 'zustand';
+
+/**
+ * The command palette's open state (issue #288): `null` while closed, else what its box holds.
+ * As in VS Code the first character picks the mode: `>` commands, nothing go-to. Kept apart from
+ * the palette itself, which loads lazily on first open.
+ */
+interface PaletteState {
+  query: string | null;
+  /** Counts the opens (a key while open counts too): the palette starts over on each. */
+  opened: number;
+  /** What had the focus when the palette opened: it gets it back when the palette closes. */
+  returnFocus: HTMLElement | null;
+  openPalette: (query: string) => void;
+  setQuery: (query: string) => void;
+  closePalette: () => void;
+}
+
+export const usePaletteStore = create<PaletteState>()((set) => ({
+  query: null,
+  opened: 0,
+  returnFocus: null,
+  openPalette: (query) =>
+    set((state) => ({
+      query,
+      opened: state.opened + 1,
+      // Opened again while it fades out, the focus is still in the palette: keep where it came from.
+      returnFocus:
+        state.query === null &&
+        document.activeElement instanceof HTMLElement &&
+        !document.activeElement.closest('[data-palette]')
+          ? document.activeElement
+          : state.returnFocus,
+    })),
+  setQuery: (query) => set({ query }),
+  closePalette: () => set({ query: null }),
+}));
+
+/** The prefix of the commands mode. */
+export const COMMANDS_PREFIX = '>';

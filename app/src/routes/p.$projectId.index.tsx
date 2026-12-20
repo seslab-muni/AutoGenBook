@@ -14,8 +14,12 @@ import { OutlinePane } from '@/features/outline/components/outline-pane';
 import { useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineOpen, useUiStore } from '@/stores/ui-store';
 import { useDocumentTitle } from '@/lib/use-document-title';
+import { recordSection } from '@/features/commands/recents';
 
 import { Route as ProjectRoute } from './p.$projectId';
+
+/** How long a section stays selected before it counts as visited. */
+const VISIT_MS = 1500;
 
 export const Route = createFileRoute('/p/$projectId/')({
   component: StudioPage,
@@ -117,6 +121,13 @@ function StudioPage() {
   }
 
   const selectedNode = node ? (flatNodes.find((n) => n.id === node) ?? null) : null;
+  // The palette's go-to lists the sections visited lately first: one that stayed open a moment, not
+  // every row the arrow keys passed.
+  useEffect(() => {
+    if (!node) return undefined;
+    const timer = setTimeout(() => recordSection(projectId, node), VISIT_MS);
+    return () => clearTimeout(timer);
+  }, [projectId, node]);
 
   return (
     <MarginHostContext.Provider value={marginHost}>

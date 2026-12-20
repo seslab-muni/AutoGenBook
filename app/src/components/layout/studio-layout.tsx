@@ -1,10 +1,11 @@
 import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
 import { usePaneResize } from '@/components/layout/use-pane-resize';
 import { useRightColumn } from '@/components/layout/use-right-pane';
+import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import { cn } from '@/lib/utils';
 import {
   DEFAULT_MARGIN_WIDTH,
@@ -13,7 +14,9 @@ import {
   MAX_OUTLINE_WIDTH,
   MIN_MARGIN_WIDTH,
   MIN_OUTLINE_WIDTH,
+  toggleOutlineDensity,
   useMarginWidth,
+  useOutlineDensity,
   useOutlineOpen,
   useOutlineWidth,
   useUiStore,
@@ -51,7 +54,36 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
   const setOutlineWidth = useUiStore((state) => state.setOutlineWidth);
   const setMarginWidth = useUiStore((state) => state.setMarginWidth);
   const overlay = !wide && marginOpen;
+  const density = useOutlineDensity();
   const panelRef = useRef<HTMLDivElement>(null);
+
+  const commands = useMemo<readonly Command[]>(
+    () => [
+      {
+        id: 'view.outline',
+        title: outlineOpen ? 'Hide outline pane' : 'Show outline pane',
+        group: 'View',
+        keywords: ['sidebar', 'tree'],
+        run: toggleOutline,
+      },
+      {
+        id: 'view.rightPane',
+        title: marginOpen ? 'Hide right pane' : 'Show right pane',
+        group: 'View',
+        keywords: ['margin', 'comments', 'copilot'],
+        run: toggleRight,
+      },
+      {
+        id: 'view.outlineDensity',
+        title: density === 'dense' ? 'Normal outline rows' : 'Dense outline rows',
+        group: 'View',
+        keywords: ['density', 'compact'],
+        run: toggleOutlineDensity,
+      },
+    ],
+    [outlineOpen, marginOpen, toggleOutline, toggleRight, density],
+  );
+  useRegisterCommands(commands);
 
   // Below 1280px the right column is a non-modal side sheet: it closes on a press outside it and on
   // Escape from anywhere (the editor included), and the editor pane makes room for it, below.
