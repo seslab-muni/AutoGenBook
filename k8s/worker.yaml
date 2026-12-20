@@ -35,6 +35,8 @@ spec:
         fsGroup: 1000
         runAsNonRoot: true
         seccompProfile: {type: RuntimeDefault}
+      # It never talks to the Kubernetes API (issue #231): no token in a pod that parses uploads.
+      automountServiceAccountToken: false
       containers:
       - name: worker
         image: cerit.io/conerzyo/autogenbook-worker:88e4ecd

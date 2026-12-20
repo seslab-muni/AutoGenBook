@@ -880,6 +880,17 @@ class WorkerNetworkPolicyTests(unittest.TestCase):
         [policy] = [d for d in docs if d["spec"]["podSelector"] == {"matchLabels": {"app": "worker"}}]
         return policy["spec"]
 
+    def test_egress_ports_are_the_services_target_ports(self):
+        # A policy matches the pod's port (after the Service's DNAT), not the Service's.
+        import yaml
+
+        rules = self._policy()["egress"]
+        for rule, manifest in ((rules[0], "db.yaml"), (rules[1], "minio.yaml")):
+            docs = yaml.safe_load_all((REPO_ROOT / "k8s" / manifest).read_text())
+            [service] = [d for d in docs if d and d["kind"] == "Service"]
+            target_ports = {p.get("targetPort", p["port"]) for p in service["spec"]["ports"]}
+            self.assertIn(rule["ports"][0]["port"], target_ports, manifest)
+
     def test_no_ingress(self):
         spec = self._policy()
         self.assertEqual(spec["policyTypes"], ["Ingress", "Egress"])
@@ -894,7 +905,10 @@ class WorkerNetworkPolicyTests(unittest.TestCase):
         )
         self.assertEqual(rules[0]["to"], [{"podSelector": {"matchLabels": {"app": "db"}}}])
         self.assertEqual(rules[1]["to"], [{"podSelector": {"matchLabels": {"app": "minio"}}}])
-        self.assertNotIn("to", rules[2])
+        self.assertEqual(
+            rules[2]["to"],
+            [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}, {"ipBlock": {"cidr": "169.254.0.0/16"}}],
+        )
         blocks = {b["ipBlock"]["cidr"]: set(b["ipBlock"]["except"]) for b in rules[3]["to"]}
         self.assertLessEqual({"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}, blocks["0.0.0.0/0"])
         self.assertLessEqual({"fc00::/7", "fe80::/10"}, blocks["::/0"])

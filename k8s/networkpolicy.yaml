@@ -68,9 +68,12 @@ spec:
   - to:
     - podSelector: {matchLabels: {app: minio}}
     ports: [{protocol: TCP, port: 9000}]
-  # DNS, wherever the cluster's resolver runs (kube-dns pods, or a node-local cache on a
-  # link-local address that no selector would match).
-  - ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  # DNS: the cluster's resolver - kube-dns pods in kube-system, or a node-local cache on a
+  # link-local address that no selector matches. Not port 53 anywhere else.
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+    - ipBlock: {cidr: 169.254.0.0/16}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
   # HTTPS to the internet: every public address, no private, carrier-grade-NAT, link-local or
   # loopback one (the cluster's own pods and services live there).
   - to:
