@@ -12,6 +12,7 @@ services:
   fakellm:
     build:
       context: .
+      target: api
     command: python tests/engine/fake_llm.py serve --host 0.0.0.0 --port 8099
     networks:
       - backend

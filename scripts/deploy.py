@@ -347,6 +347,17 @@ def git_is_ancestor(ancestor: str, descendant: str) -> bool:
     return result.returncode == 0
 
 
+def dockerfile_has_target(commit: str, target: str) -> bool:
+    """Whether the root Dockerfile at `commit` defines stage `target` (False if unreadable)."""
+    result = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "show", f"{commit}:Dockerfile"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    return result.returncode == 0 and re.search(rf"(?mi)^FROM\s+\S+\s+AS\s+{re.escape(target)}\s*$", result.stdout) is not None
+
+
 def git_path_exists(commit: str, path: str) -> bool:
     result = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "cat-file", "-e", f"{commit}:{path}"],
@@ -927,6 +938,17 @@ def build_plan(stage: Stage, force: str | None, *, allow_missing: bool = False) 
         )
 
     image_tags = {"core": tags["api"] or tags["worker"], "web": tags["web"]}
+    # A Deployment --bootstrap creates takes its sibling's tag without a build - only if that
+    # commit's Dockerfile has the Deployment's target, i.e. its image was built and pushed with it.
+    for name in DEPLOYMENT_ORDER:
+        spec, group_tag = DEPLOYMENTS[name], image_tags[DEPLOYMENTS[name].image_key]
+        target = IMAGES[spec.image].target
+        if not tags[name] and group_tag and target and not dockerfile_has_target(group_tag, target):
+            realign[spec.image_key] = True
+            notes.append(
+                f"{name} is missing and {group_tag} predates the Dockerfile's {target} target - "
+                f"forcing a {spec.image_key} rebuild to create it."
+            )
     decisions = {
         image_key: _decide_image(image_key, tag, force, drifted=realign[image_key], notes=notes)
         for image_key, tag in image_tags.items()
@@ -1317,7 +1339,15 @@ def _rollback_baseline(d: DeploymentPlan, image_ref_prefix: str, render: Render 
         text, where, named = source.read_text(), str(source), image_ref_prefix
     if render is not None:
         text = render(d.name, text)
-    return replace_image_tag(text, named, d.current_tag, where=where, new_prefix=live).encode()
+    # The other repository as a fallback: a Deployment moved by hand (`kubectl set image`) runs
+    # another one than its manifest at that commit names.
+    *fallbacks, last = dict.fromkeys((named, live, image_ref_prefix))
+    for candidate in fallbacks:
+        try:
+            return replace_image_tag(text, candidate, d.current_tag, where=where, new_prefix=live).encode()
+        except DeployError:
+            pass
+    return replace_image_tag(text, last, d.current_tag, where=where, new_prefix=live).encode()
 
 
 def _commit_hint(plan: Plan, manifests: list[Path]) -> str:
