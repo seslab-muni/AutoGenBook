@@ -24,8 +24,35 @@ const owners = new Map<symbol, readonly Command[]>();
 const listeners = new Set<() => void>();
 let snapshot: readonly Command[] = [];
 
+/** What a listener can see of a command: everything but `run` (which may change on every render). */
+function shown(command: Command): string {
+  return JSON.stringify([
+    command.id,
+    command.title,
+    command.group,
+    command.keywords ?? [],
+    command.disabledReason ?? null,
+  ]);
+}
+
+function sameShown(a: readonly Command[] | undefined, b: readonly Command[]): boolean {
+  return (
+    a !== undefined && a.length === b.length && a.every((item, i) => shown(item) === shown(b[i]!))
+  );
+}
+
+/** The latest `run` of the command `id` registered by `owner`. */
+function latestRun(owner: symbol, id: string): void {
+  owners
+    .get(owner)
+    ?.find((item) => item.id === id)
+    ?.run();
+}
+
 function publish() {
-  snapshot = [...owners.values()].flat();
+  snapshot = [...owners.entries()].flatMap(([owner, commands]) =>
+    commands.map((command) => ({ ...command, run: () => latestRun(owner, command.id) })),
+  );
   for (const listener of listeners) listener();
 }
 
@@ -38,11 +65,19 @@ function getSnapshot(): readonly Command[] {
   return snapshot;
 }
 
-/** Puts `commands` in the registry under `owner`, replacing what it registered before. */
+/**
+ * Puts `commands` in the registry under `owner`, replacing what it registered before. Listeners are
+ * told only when something they can see changed: a component may hand in a new array (with new
+ * handlers) on every render, and the registry always runs the latest handler.
+ */
 export function setCommands(owner: symbol, commands: readonly Command[]): void {
-  if (owners.get(owner) === commands) return;
+  if (commands.length === 0) {
+    removeCommands(owner);
+    return;
+  }
+  const previous = owners.get(owner);
   owners.set(owner, commands);
-  publish();
+  if (!sameShown(previous, commands)) publish();
 }
 
 export function removeCommands(owner: symbol): void {
@@ -68,8 +103,8 @@ export function useCommands(): readonly Command[] {
 }
 
 /**
- * Registers `commands` while the calling component is mounted. Pass a memoised array: a new array
- * replaces the previous one (and tells every listener).
+ * Registers `commands` while the calling component is mounted. A new array on every render is fine:
+ * listeners hear of a change only when a title, group, keyword or reason changes.
  */
 export function useRegisterCommands(commands: readonly Command[]): void {
   const [owner] = useState(() => Symbol('commands'));

@@ -458,6 +458,8 @@ export function OutlinePane({
       else if (matchesShortcut(key, 'outline.menu')) openRowMenu(row);
       else if (matchesShortcut(key, 'outline.rename') && !isFiltering) setEditingId(nodeId);
       else if (matchesShortcut(key, 'outline.delete')) removeNode(nodeId);
+      // Alt with an arrow is a move; with other modifiers too it is nothing, not a step.
+      else if (event.altKey) handled = false;
       else if (event.key === 'ArrowUp') select(order[index - 1]);
       else if (event.key === 'ArrowDown') select(order[index + 1]);
       else if (event.key === 'Home') select(order[0]);

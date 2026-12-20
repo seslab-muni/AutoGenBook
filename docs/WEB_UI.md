@@ -1026,7 +1026,9 @@ hint - menus, tooltips, `aria-keyshortcuts`, the composers' "to send" line - wri
 platform (`shortcutLabel`: `Ctrl+Alt+K` on Windows and Linux, `⌥⌘K` on a Mac; `shortcutAria`).
 `Mod` is Ctrl, or ⌘ on a Mac. A key is the character it types, with TanStack Hotkeys' fallback to
 its place on a layout that types no Latin letter there (Cyrillic) and for a Mac's Option; a key in
-brackets (`[KeyM]`) is a physical key. Keys that only type or move the caret (Enter, Backspace,
+brackets (`[KeyM]`) is a physical key. A binding may list more keys for a Mac only (`mac`): where the
+app always took Ctrl as well as ⌘ (the outline's undo, `Ctrl+Enter` to send, `Ctrl+Alt+M`), Ctrl
+still works there. A character typed with AltGr never fires a Ctrl+Alt binding. Keys that only type or move the caret (Enter, Backspace,
 Tab, `Ctrl+A`) stay in the editors' own keymaps. `bindings.test.ts` checks that every key is valid,
 that no key means two things in one place, and the hints per platform.
 
@@ -1056,7 +1058,7 @@ layout produces, what a binding matches) is pinned by unit tests. ⌘ replaces C
 | Ctrl+Shift+7 .. Ctrl+Shift+9 | free | free | free | free (as above) | lists, quote (already) |
 | Ctrl+Alt+0 .. Ctrl+Alt+9 | free | free | ⌘⌥ digit free | **AltGr types** `~ ˇ ^ ˘ ° ˛`, `` ` ``, `˙ ´ ˝` (dead keys): the shortcut cannot fire (it must not take the character) | secondary only |
 | Ctrl+Alt+K | free | free; ⌘⌥K on a Mac opens the web console | ⌘⌥K: Firefox's console | **AltGr types `ł`** | secondary only |
-| Ctrl+Alt+M | free | free | **⌘⌥M minimises all the app's windows** (macOS) | AltGr layer of M (a physical binding fires and swallows it) | move |
+| Ctrl+Alt+M | free | free | **⌘⌥M minimises all the app's windows** (macOS) | AltGr types on M where the layout has a character there; TanStack Hotkeys then lets it through (an AltGr press is not Ctrl+Alt to it) | move |
 | Ctrl+Alt+P | free | free | free | AltGr layer of P | move |
 | Ctrl+Alt+T, Ctrl+Alt+arrows, Ctrl+Alt+L, Ctrl+Alt+Del | Linux desktops (terminal, workspaces, lock), Windows | | | | never |
 | Ctrl+Shift+U | **kept on Linux** (GTK/IBus Unicode entry) | same | free | free | never |

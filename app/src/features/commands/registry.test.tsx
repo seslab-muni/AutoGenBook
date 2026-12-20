@@ -55,4 +55,21 @@ describe('the command registry', () => {
     act(() => unmount());
     expect(list.result.current).toEqual([]);
   });
+
+  it('tells the listeners only of what they can see, and always runs the latest handler', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    setCommands(owner, [command('a', { run: first })]);
+    const list = renderHook(() => useCommands());
+    const before = list.result.current;
+    setCommands(owner, [command('a', { run: second })]);
+    expect(list.result.current).toBe(before);
+    expect(runCommand('a')).toBe(true);
+    expect(second).toHaveBeenCalledOnce();
+    expect(first).not.toHaveBeenCalled();
+    act(() => setCommands(owner, [command('a', { run: second, disabledReason: 'No.' })]));
+    expect(list.result.current).not.toBe(before);
+    act(() => setCommands(owner, []));
+    expect(list.result.current).toEqual([]);
+  });
 });

@@ -223,8 +223,9 @@ export function SelectionLayer({
     if (selection && selection.from !== selection.to) startPrompt();
     else toast.message('Select the text to prompt the copilot about.');
   };
-  // Keys anywhere in the pane, the editors included (their keymaps do not take these). Only the
-  // browser's own action is stopped, as before: the event still bubbles.
+  // Keys anywhere in the pane, the editors included (their keymaps do not take these): listened for
+  // on the pane in the capture phase, so no handler inside it can stop them first. Only the
+  // browser's own action is stopped; the event still goes on.
   useHotkeys(
     [
       ...shortcutKeys('selection.comment').map((hotkey) => ({ hotkey, callback: comment })),
@@ -234,7 +235,7 @@ export function SelectionLayer({
         options: { enabled: Boolean(onPrompt) },
       })),
     ],
-    { target: paneRef, stopPropagation: false, ignoreInputs: false },
+    { target: paneRef, capture: true, stopPropagation: false, ignoreInputs: false },
   );
   useEffect(() => {
     const pane = paneRef.current;

@@ -124,6 +124,10 @@ describe('outline tree editor (issue #185)', () => {
     renderWithProviders(<Harness />);
     const second = await select(SECOND);
     const id = byTitle(SECOND)?.id;
+    // Alt with another modifier is neither a move nor a step.
+    fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true, shiftKey: true });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(byTitle(SECOND)?.orderIndex).toBe(1);
     fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true });
     await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
 
@@ -178,6 +182,10 @@ describe('outline tree editor (issue #185)', () => {
   it('an undo after someone else changed the structure is refused, not applied', async () => {
     renderWithProviders(<Harness />);
     const second = await select(SECOND);
+    // Alt with another modifier is neither a move nor a step.
+    fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true, shiftKey: true });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(byTitle(SECOND)?.orderIndex).toBe(1);
     fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true });
     await waitFor(() => expect(byTitle(SECOND)?.orderIndex).toBe(0));
     db.bumpOutline(PROJECT_ID); // another tab's structural write

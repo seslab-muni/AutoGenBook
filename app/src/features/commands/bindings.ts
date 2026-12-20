@@ -22,6 +22,8 @@ export type ShortcutPlace = 'app' | 'outline' | 'write' | 'source' | 'pane' | 'c
 export interface Binding {
   /** The first one is the default, shown in menus and hints; the rest are secondary keys. */
   readonly keys: readonly [RegisterableHotkeyChord, ...RegisterableHotkeyChord[]];
+  /** More secondary keys on a Mac only (where Ctrl is not `Mod`, so they cannot repeat a key above). */
+  readonly mac?: readonly RegisterableHotkeyChord[];
   readonly where: readonly ShortcutPlace[];
 }
 
@@ -44,8 +46,13 @@ export const BINDINGS = {
   'outline.indent': { keys: ['Alt+ArrowRight'], where: ['outline'] },
   'outline.delete': { keys: ['Delete'], where: ['outline'] },
   'outline.menu': { keys: ['Shift+F10', 'ContextMenu'], where: ['outline'] },
-  'outline.undo': { keys: ['Mod+Z'], where: ['outline'] },
-  'outline.redo': { keys: ['Mod+Shift+Z', 'Mod+Y'], where: ['outline'] },
+  // (Ctrl as well as ⌘ on a Mac, as the tree always took them.)
+  'outline.undo': { keys: ['Mod+Z'], mac: ['Control+Z'], where: ['outline'] },
+  'outline.redo': {
+    keys: ['Mod+Shift+Z', 'Mod+Y'],
+    mac: ['Control+Shift+Z', 'Control+Y'],
+    where: ['outline'],
+  },
 
   // The Write view (ProseMirror) and the Source view (CodeMirror).
   'editor.save': { keys: ['Mod+S'], where: ['write', 'source'] },
@@ -68,12 +75,21 @@ export const BINDINGS = {
   'editor.quote': { keys: ['Mod+Shift+9'], where: ['write'] },
 
   // Around both editors: the selection's comment and copilot prompt. By the key's place, so a Mac's
-  // Option (which types µ or π on these keys) still takes them.
-  'selection.comment': { keys: ['Mod+Alt+[KeyM]'], where: ['pane'] },
-  'selection.prompt': { keys: ['Mod+Alt+[KeyP]'], where: ['pane'] },
+  // Option (which types µ or π on these keys) still takes them; on a Mac Ctrl works too (⌘⌥M is
+  // the system's "minimise all").
+  'selection.comment': {
+    keys: ['Mod+Alt+[KeyM]'],
+    mac: ['Control+Alt+[KeyM]'],
+    where: ['pane'],
+  },
+  'selection.prompt': {
+    keys: ['Mod+Alt+[KeyP]'],
+    mac: ['Control+Alt+[KeyP]'],
+    where: ['pane'],
+  },
 
   // A comment or prompt being written.
-  'composer.send': { keys: ['Mod+Enter'], where: ['composer'] },
+  'composer.send': { keys: ['Mod+Enter'], mac: ['Control+Enter'], where: ['composer'] },
 } as const satisfies Record<string, Binding>;
 
 export type ShortcutId = keyof typeof BINDINGS;
@@ -81,8 +97,13 @@ export type ShortcutId = keyof typeof BINDINGS;
 /** The platform the keys are resolved and shown for (`Mod` is ⌘ on `mac`, Ctrl elsewhere). */
 export const PLATFORM: HotkeyPlatform = detectPlatform();
 
-export function shortcutKeys(id: ShortcutId): readonly RegisterableHotkeyChord[] {
-  return BINDINGS[id].keys;
+/** Every key of `id` on `platform`: the default first. */
+export function shortcutKeys(
+  id: ShortcutId,
+  platform: HotkeyPlatform = PLATFORM,
+): readonly RegisterableHotkeyChord[] {
+  const binding: Binding = BINDINGS[id];
+  return platform === 'mac' && binding.mac ? [...binding.keys, ...binding.mac] : binding.keys;
 }
 
 /** Whether `event` is one of the keys bound to `id`. */
@@ -91,7 +112,7 @@ export function matchesShortcut(
   id: ShortcutId,
   platform: HotkeyPlatform = PLATFORM,
 ): boolean {
-  return BINDINGS[id].keys.some((key) => matchesKeyboardEvent(event, key, platform));
+  return shortcutKeys(id, platform).some((key) => matchesKeyboardEvent(event, key, platform));
 }
 
 /**
@@ -107,7 +128,7 @@ export function shortcutLabel(id: ShortcutId, platform: HotkeyPlatform = PLATFOR
 
 /** Every key of `id` for `aria-keyshortcuts` (space-separated alternatives). */
 export function shortcutAria(id: ShortcutId, platform: HotkeyPlatform = PLATFORM): string {
-  return BINDINGS[id].keys
+  return shortcutKeys(id, platform)
     .map((key) => formatForAria(key, { platform }))
     .filter((value): value is string => Boolean(value))
     .join(' ');
@@ -144,7 +165,7 @@ export function editorKeyName(key: RegisterableHotkeyChord): string {
 
 /** Every key of `id` in the editors' keymap notation (see `editorKeyName`). */
 export function editorKeys(id: ShortcutId): string[] {
-  return BINDINGS[id].keys.map(editorKeyName);
+  return shortcutKeys(id).map(editorKeyName);
 }
 
 /** A ProseMirror / CodeMirror keymap object: each key of `id` runs `command`. */

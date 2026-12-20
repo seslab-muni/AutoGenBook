@@ -164,4 +164,55 @@ describe('SelectionLayer', () => {
       expect(onPrompt).not.toHaveBeenCalled();
     });
   });
+
+  it('takes the keys only inside the pane, before any handler in it, and leaves Ctrl+Alt+P alone without a copilot', () => {
+    const onComment = vi.fn();
+    render(
+      <>
+        <Harness text="hello world" onComment={onComment} />
+        <input aria-label="Elsewhere" />
+      </>,
+    );
+    select(0, 5);
+    const outside = new KeyboardEvent('keydown', {
+      key: 'm',
+      code: 'KeyM',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    screen.getByRole('textbox', { name: 'Elsewhere' }).dispatchEvent(outside);
+    expect(onComment).not.toHaveBeenCalled();
+    expect(outside.defaultPrevented).toBe(false);
+
+    // A handler inside the pane that stops the key cannot keep it from the pane.
+    const inner = document.createElement('span');
+    inner.addEventListener('keydown', (event) => event.stopPropagation());
+    screen.getByTestId('pane').append(inner);
+    const inside = new KeyboardEvent('keydown', {
+      key: 'm',
+      code: 'KeyM',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      inner.dispatchEvent(inside);
+    });
+    expect(onComment).toHaveBeenCalledOnce();
+    expect(inside.defaultPrevented).toBe(true);
+
+    const prompt = new KeyboardEvent('keydown', {
+      key: 'p',
+      code: 'KeyP',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    screen.getByTestId('pane').dispatchEvent(prompt);
+    expect(prompt.defaultPrevented).toBe(false);
+  });
 });

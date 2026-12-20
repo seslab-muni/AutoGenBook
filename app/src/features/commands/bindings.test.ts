@@ -7,6 +7,7 @@ import {
   editorKeys,
   isShortcutId,
   matchesShortcut,
+  shortcutKeys,
   shortcutAria,
   shortcutLabel,
   type ShortcutId,
@@ -35,7 +36,7 @@ describe('the table of key bindings', () => {
     const seen = new Map<string, ShortcutId>();
     for (const id of ids) {
       for (const place of BINDINGS[id].where as readonly ShortcutPlace[]) {
-        for (const hotkey of BINDINGS[id].keys) {
+        for (const hotkey of new Set([...shortcutKeys(id, 'linux'), ...shortcutKeys(id, 'mac')])) {
           // `app` keys work everywhere: they must not clash with any place.
           const slots = place === 'app' ? ['app'] : [place, 'app'];
           for (const slot of slots) {
@@ -85,7 +86,7 @@ describe('shortcut hints', () => {
 
   it('list every key for assistive technology', () => {
     expect(shortcutAria('selection.comment', 'windows')).toBe('Control+Alt+M');
-    expect(shortcutAria('selection.comment', 'mac')).toBe('Alt+Meta+M');
+    expect(shortcutAria('selection.comment', 'mac')).toBe('Alt+Meta+M Control+Alt+M');
     expect(shortcutAria('outline.redo', 'linux')).toBe('Control+Shift+Z Control+Y');
   });
 });
@@ -146,5 +147,30 @@ describe('matching a key press', () => {
         'mac',
       ),
     ).toBe(true);
+  });
+
+  it('on a Mac takes Ctrl too where the app always did (Ctrl+Z in the outline, Ctrl+Enter, Ctrl+Alt+M)', () => {
+    const ctrlZ = key({ key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect(matchesShortcut(ctrlZ, 'outline.undo', 'mac')).toBe(true);
+    expect(matchesShortcut(key({ key: 'Enter', ctrlKey: true }), 'composer.send', 'mac')).toBe(
+      true,
+    );
+    expect(
+      matchesShortcut(
+        key({ key: 'µ', code: 'KeyM', ctrlKey: true, altKey: true }),
+        'selection.comment',
+        'mac',
+      ),
+    ).toBe(true);
+    // Not twice elsewhere: Ctrl is Mod there already.
+    expect(shortcutKeys('selection.comment', 'windows')).toEqual(['Mod+Alt+[KeyM]']);
+  });
+
+  it('lets a character AltGr types through (Windows: AltGr is Ctrl+Alt)', () => {
+    const altGr = key({ key: 'ł', code: 'KeyK', ctrlKey: true, altKey: true });
+    Object.defineProperty(altGr, 'getModifierState', {
+      value: (name: string) => name === 'AltGraph',
+    });
+    expect(matchesShortcut(altGr, 'editor.cite', 'windows')).toBe(false);
   });
 });
