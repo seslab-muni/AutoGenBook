@@ -26,7 +26,6 @@ from api.presentation.schemas.projects import (
     ProjectSummary,
     ProjectUpdate,
 )
-from api.presentation.schemas.sources import source_to_schema
 from api.presentation.schemas.spec import BookStructure
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -48,7 +47,7 @@ async def _to_schema(
     project: ProjectDomain,
     source_service: SourceService,
 ) -> Project:
-    rows = await source_service.list_for_embed(project.id)
+    sources_count = await source_service.count(project.id)
     return Project(
         id=project.id,
         owner_id=project.owner_id,
@@ -69,7 +68,7 @@ async def _to_schema(
         language=project.language,  # type: ignore[arg-type]
         citation_style=project.citation_style,
         extended_reviews=project.extended_reviews,
-        sources=[source_to_schema(source, file) for source, file in rows],
+        sources_count=sources_count,
         last_run_id=project.last_run_id,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -176,7 +175,7 @@ async def duplicate_project(
     source_service: SourceService = Depends(get_source_service),
     outline_service: OutlineService = Depends(get_outline_service),
 ) -> Project:
-    original_sources = await source_service.list_for_embed(project_id)
+    original_sources = await source_service.list_all(project_id)
     project = await service.duplicate(project_id, owner_id=user.id)
     source_id_map: dict[uuid.UUID, uuid.UUID] = {}
     for source, _file in original_sources:

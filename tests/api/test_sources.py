@@ -74,7 +74,8 @@ async def test_attach_list_get_update_detach_round_trip(authed_client: AsyncClie
 
     project_response = await authed_client.get(f"/api/v1/projects/{project['id']}")
     assert project_response.status_code == 200
-    assert project_response.json()["sources"] == [source]
+    assert project_response.json()["sourcesCount"] == 1
+    assert "sources" not in project_response.json()
 
     summaries = await authed_client.get("/api/v1/projects")
     assert summaries.json()["items"][0]["sourcesCount"] == 1
@@ -141,18 +142,15 @@ async def test_list_sources_query_count_stays_flat_as_sources_grow(
 async def test_get_project_query_count_stays_flat_as_sources_grow(
     authed_client: AsyncClient, count_statements
 ) -> None:
-    """Regression for issue #51: `SourceService.list_for_embed` (used to
-    embed the full `sources` array on `GET/POST/PATCH /projects/{id}` and on
-    `duplicate`) has the same per-source `SELECT files` pattern as `list`
-    above - this covers the embed path specifically, since it runs on every
-    project read, not just `GET .../sources`."""
+    """Regression for issue #51: a project read stays a fixed number of
+    statements however many sources it has (it carries only `sourcesCount`)."""
     project = await _create_project(authed_client)
     await _attach_source(authed_client, project["id"], "one.txt")
 
     with count_statements() as statements:
         response = await authed_client.get(f"/api/v1/projects/{project['id']}")
     assert response.status_code == 200
-    assert len(response.json()["sources"]) == 1
+    assert response.json()["sourcesCount"] == 1
     first_get_statement_count = len(statements)
 
     for i in range(9):
@@ -161,7 +159,7 @@ async def test_get_project_query_count_stays_flat_as_sources_grow(
     with count_statements() as statements:
         response = await authed_client.get(f"/api/v1/projects/{project['id']}")
     assert response.status_code == 200
-    assert len(response.json()["sources"]) == 10
+    assert response.json()["sourcesCount"] == 10
     assert len(statements) == first_get_statement_count
 
 
@@ -397,9 +395,11 @@ async def test_create_project_with_sources_attaches_them_atomically(
 
     assert response.status_code == 201, response.text
     body = response.json()
-    assert len(body["sources"]) == 1
-    assert body["sources"][0]["fileId"] == file["id"]
-    assert body["sources"][0]["authors"] == "Ada"
+    assert body["sourcesCount"] == 1
+    listed = (await authed_client.get(f"/api/v1/projects/{body['id']}/sources")).json()["items"]
+    assert len(listed) == 1
+    assert listed[0]["fileId"] == file["id"]
+    assert listed[0]["authors"] == "Ada"
 
 
 async def test_create_project_with_invalid_source_rolls_back_project(
@@ -430,13 +430,16 @@ async def test_duplicate_project_copies_sources_pointing_at_same_files(
 
     assert response.status_code == 201
     body = response.json()
-    assert len(body["sources"]) == 1
-    duplicated_source = body["sources"][0]
+    assert body["sourcesCount"] == 1
+    [duplicated_source] = (
+        await authed_client.get(f"/api/v1/projects/{body['id']}/sources")
+    ).json()["items"]
     assert duplicated_source["fileId"] == file["id"]
     assert duplicated_source["authors"] == "Ada"
 
-    original = await authed_client.get(f"/api/v1/projects/{project['id']}")
-    original_source = original.json()["sources"][0]
+    [original_source] = (
+        await authed_client.get(f"/api/v1/projects/{project['id']}/sources")
+    ).json()["items"]
     assert duplicated_source["id"] != original_source["id"]
 
 
@@ -454,7 +457,7 @@ async def test_duplicate_project_does_not_copy_soft_deleted_sources(
     response = await authed_client.post(f"/api/v1/projects/{project['id']}/duplicate")
 
     assert response.status_code == 201
-    assert response.json()["sources"] == []
+    assert response.json()["sourcesCount"] == 0
 
 
 async def test_removed_source_row_is_soft_deleted_not_erased(
@@ -479,7 +482,7 @@ async def test_removed_source_row_is_soft_deleted_not_erased(
     list_response = await authed_client.get(f"/api/v1/projects/{project['id']}/sources")
     assert list_response.json()["total"] == 0
     project_response = await authed_client.get(f"/api/v1/projects/{project['id']}")
-    assert project_response.json()["sources"] == []
+    assert project_response.json()["sourcesCount"] == 0
 
     # ...but the row itself is still in the database, with `deleted_at` set.
     async with session_factory() as session:

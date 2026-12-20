@@ -177,7 +177,7 @@ Source: `api/application/files.py:FileService.delete`
 
 ## Projects
 
-A project is a book/paper spec: metadata, its sources, and its outline, all addressable through their own sub-resources below. `ProjectSummary` (the list shape) omits `sources`/`outline` and instead reports counts; `Project` (the detail shape) embeds `sources` in full but not the outline (issue #240: every node's text made it ~2 MB on a big book, and the studio reads `GET /outline` anyway).
+A project is a book/paper spec: metadata, its sources, and its outline, all addressable through their own sub-resources below. Neither shape embeds them: `ProjectSummary` (the list shape) reports `sourcesCount`/`outlineNodeCount`, `Project` (the detail shape) `sourcesCount` (the live sources). Read the sources from `GET .../sources` and the outline from `GET .../outline` (issue #240: the embedded outline made the detail ~2 MB on a big book; the embedded sources ~79 kB at 100 sources).
 
 Shared fields (both `ProjectCreate`/`ProjectUpdate` and the `Project`/`ProjectSummary` responses): `title`, `subtitle` (default `""`), `authors: string[]` (on create, default `[the creator's display name]`), `topic`, `language` (issue #185: the book's output language, one of `cs|sk|en|de|pl|fr|es|it|pt|nl|hu|uk` (`engine.spec.language.LANGUAGE_NAMES`); on create, default the creator's most recent live project's language, else the language `title` + `topic` are written in (`engine.spec.language.detect_language`); rendered into the engine's spec as `Language:` and `book_structure.json`'s `language`; `null` only on projects from before it, which leaves the engine to detect it - `Project` only), `targetAudience` (`undergraduate|graduate|phd_researcher|industry_practitioner`, default `graduate`), `totalPagesBudget` (5–2000, default 350), `equationFrequencyLevel` (1–5, default 4), `doConsiderOutline`/`doConsiderPreviousSections` (booleans, default `true`), `outputFormat` (`markdown|latex|pdf`, default `markdown`), `maxOutlineLevels` (1–5, default 3), `additionalRequirements` (nullable string).
 
@@ -201,7 +201,7 @@ Body: the shared fields above, plus two wizard-only conveniences popped off befo
 - `sources: SourceCreate[]` — attached atomically with creation; if any entry fails (unknown `fileId`, not KB-eligible, duplicate), the just-created project is deleted and the error is re-raised so the client never sees a half-populated project.
 - `outline: OutlineTreeReplaceNode[]` — authored atomically via `OutlineService.replace`.
 
-Returns the full `Project` (with `sources` embedded; read the outline from `GET .../outline`).
+Returns the full `Project` (`sourcesCount`, no sources or outline).
 
 Status codes: `201`; `422` on validation failure (including a source that isn't KB-eligible); `409` if a source's file is already attached to the project.
 
@@ -209,7 +209,7 @@ Source: `api/presentation/routers/projects.py:create_project`
 
 #### `GET /api/v1/projects/{projectId}`
 
-Returns the full `Project`, with `sources` as the full `Source` list; the outline is `GET /projects/{projectId}/outline` (issue #240).
+Returns the full `Project` with `sourcesCount`; the sources are `GET /projects/{projectId}/sources`, the outline `GET /projects/{projectId}/outline` (issue #240).
 
 Status codes: `200`; `404` if the id doesn't exist.
 
@@ -274,7 +274,7 @@ Items: a source's `bibRecord` when its `bibStatus` is not `missing` (the record 
 
 ## Sources
 
-Files attached to a project as RAG sources, mounted under `/api/v1/projects/{projectId}/sources`. Soft-deleted: `remove` sets `deletedAt` rather than issuing a SQL `DELETE`, so a removed source disappears from every read (`get`/`list`/the project's embedded `sources`) but the row (and its `fileId` reference) survives for audit and so a file can't be re-attached over a stale row.
+Files attached to a project as RAG sources, mounted under `/api/v1/projects/{projectId}/sources`. Soft-deleted: `remove` sets `deletedAt` rather than issuing a SQL `DELETE`, so a removed source disappears from every read (`get`/`list`/the project's `sourcesCount`) but the row (and its `fileId` reference) survives for audit and so a file can't be re-attached over a stale row.
 
 `Source` fields: `id`, `fileId`, `name`/`sizeBytes` (from the referenced `File`), `type` (`pdf|doc|ppt|md|txt|slides|arxiv|notes|bibtex|latex|url|book|dataset|image` — inferred from the file extension when omitted on create; `image` for a png/jpg/jpeg/webp/gif picture, which yields one figure and no text chunks), `chunksCount` (nullable — populated once a run indexes it into the KB), `status` (`ready|indexed|error`), `uploadDate`, plus free-text `authors`/`year`/`doi`/`url`/`description`, `kbSourceId` (read-only — the engine's KB `source_id` of the file as a run stages it, `engine.retrieval.ids.source_id_from_path("<source id>/<file name>")`: every citation marker of this source reads `[kb_<kbSourceId>_…]`, and `[kb_<kbSourceId>]` cites the source as a whole), the bibliographic record (issue #175): `bibStatus` (`verified` from a DOI/ISBN/arXiv lookup or a title search whose DOI record agrees on title, first author and printed year, `suggested` from another title-search hit or the LLM and awaiting confirmation - runs and the citation preview cite it by the file name until it is confirmed (issue #241), `manual` entered or confirmed by a user, `missing`), `bibRecord` (nullable — one CSL-JSON item, keys as CSL spells them (`container-title`, `DOI`), `id` always the `kbSourceId`; `type` and `title` always present), `bibSource` (nullable — `doi|isbn|arxiv|crossref-search|openalex-search|llm|bibtex|user`) and `bibResolvedAt` (nullable — when the record was last stored), `ownWork` (the user made the source's pictures: its figures get no credit line in generated text), `figuresCount` (its kept figures, see **Figures** below), `locatorCount` (nullable - pages of a PDF or slides of a PPTX, 0 for a format without pages, recorded by the `bibliography` job when it reads the file, for sources attached before that existed by the `locators` job a migration queued; the citation picker checks page numbers against it), and `jobs`: the latest background job of each kind on the source (issue #175; upload-time kinds, plus `locators` where a migration queued it), each a `SourceJob` `{id, kind, status, attempts, maxAttempts, error, availableAt, updatedAt}` with `status` one of `queued|running|succeeded|failed|cancelled`; `error` is the last failed attempt's user-facing message (never raw exception text) and stays set while a retry is queued, which becomes due at `availableAt`. Attaching a source queues one job for every registered kind that applies to the file (`api/application/source_job_kinds.py:SOURCE_JOB_HANDLERS`: `bibliography` for PDF/DOCX/PPTX/MD/TXT files, which resolves the record and stores it - never over a `manual` record, never replacing a record with none - and fills the free-text authors/year/DOI/URL from it where they are empty, and `figures` for PDF/PPTX/DOCX and pictures); the worker runs them (see **Source jobs** in `docs/OPERATIONS.md`). Removing the source cancels its queued and running jobs.
 

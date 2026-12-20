@@ -158,8 +158,8 @@ class SourceService:
     async def _pair_with_files(self, sources: list[Source]) -> list[tuple[Source, File]]:
         # One batched `SELECT ... WHERE id IN (...)` each for the files and
         # the latest jobs instead of one per source (issue #51) -
-        # `list_for_embed` in particular runs on every `GET/POST/PATCH
-        # /projects/{id}` and on `duplicate`.
+        # `list_all` in particular runs on every citations render and on a
+        # project's `duplicate`.
         files_by_id = await self._files.get_many(
             [source.file_id for source in sources if source.file_id is not None]
         )
@@ -186,11 +186,17 @@ class SourceService:
         rows = await self._pair_with_files(sources)
         return rows, total
 
-    async def list_for_embed(self, project_id: uuid.UUID) -> list[tuple[Source, File]]:
-        # Used to embed the full `sources` array on a `Project` response; the
-        # caller has already resolved the project, so no existence check here.
+    async def list_all(self, project_id: uuid.UUID) -> list[tuple[Source, File]]:
+        # Every live source of a project, unpaginated (citations render,
+        # project duplicate); the caller has already resolved the project, so
+        # no existence check here.
         sources = await self._sources.list_all(project_id)
         return await self._pair_with_files(sources)
+
+    async def count(self, project_id: uuid.UUID) -> int:
+        # The `sourcesCount` of a `Project` response; the caller has already
+        # resolved the project.
+        return await self._sources.count(project_id)
 
     async def get(self, project_id: uuid.UUID, source_id: uuid.UUID) -> tuple[Source, File]:
         await self._require_project(project_id)
@@ -285,7 +291,7 @@ class SourceService:
     async def remove(self, project_id: uuid.UUID, source_id: uuid.UUID) -> None:
         # Soft delete: the row stays around (for audit, and so `is_referenced`
         # can tell a truly-active reference apart from a removed one) but
-        # disappears from `get`/`list`/`list_for_embed`, which all filter
+        # disappears from `get`/`list`/`list_all`/`count`, which all filter
         # `deleted_at IS NULL`. `file_id` is also nulled out here: the FK on
         # `project_sources.file_id` is `ON DELETE RESTRICT`, so as long as a
         # soft-deleted row keeps pointing at the file, Postgres still refuses

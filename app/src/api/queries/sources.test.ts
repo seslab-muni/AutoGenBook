@@ -49,6 +49,7 @@ describe('sources queries', () => {
     await waitFor(() =>
       expect(result.current.list.isSuccess && result.current.detail.isSuccess).toBe(true),
     );
+    const countBefore = result.current.detail.data?.sourcesCount ?? 0;
 
     result.current.add.mutate({ fileId: file });
     await waitFor(() => expect(result.current.add.isSuccess).toBe(true));
@@ -56,11 +57,7 @@ describe('sources queries', () => {
     await waitFor(() =>
       expect(result.current.list.data?.items.some((s) => s.name === 'extra-notes.md')).toBe(true),
     );
-    await waitFor(() =>
-      expect(result.current.detail.data?.sources?.some((s) => s.name === 'extra-notes.md')).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(result.current.detail.data?.sourcesCount).toBe(countBefore + 1));
   });
 
   it('removing a source invalidates the source list', async () => {

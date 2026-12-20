@@ -220,11 +220,6 @@ async def test_adding_a_source_enqueues_every_applying_kind(
 
     listed = (await authed_client.get(f"/api/v1/projects/{project_id}/sources")).json()["items"]
     assert {item["name"]: len(item["jobs"]) for item in listed} == {"paper.pdf": 1, "notes.txt": 0}
-    embedded = (await authed_client.get(f"/api/v1/projects/{project_id}")).json()["sources"]
-    assert {item["name"]: len(item["jobs"]) for item in embedded} == {
-        "paper.pdf": 1,
-        "notes.txt": 0,
-    }
     fetched = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{pdf['id']}")).json()
     assert fetched["jobs"] == pdf["jobs"]
 

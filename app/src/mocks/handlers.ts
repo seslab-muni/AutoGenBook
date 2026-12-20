@@ -673,7 +673,7 @@ const projectHandlers = [
         : {}),
     });
     db.projects.set(row.id, row);
-    for (const src of source.sources ?? []) {
+    for (const src of db.sourcesForProject(source.id)) {
       const id = db.nextId();
       db.sources.set(id, { ...src, id, projectId: row.id });
     }

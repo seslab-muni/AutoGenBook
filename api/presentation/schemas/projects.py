@@ -11,7 +11,7 @@ from api.domain.models import OutputFormat, TargetAudience
 from api.presentation.schemas.citations import CitationStyleId
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 from api.presentation.schemas.outline import OutlineTreeReplace
-from api.presentation.schemas.sources import Source, SourceCreate
+from api.presentation.schemas.sources import SourceCreate
 
 
 # Issue #185: the languages the engine writes in (`engine.spec.language.
@@ -103,7 +103,8 @@ class Project(BaseSchema):
     # Issue #249: "Extended reviews" - a second revision round of a section
     # whenever a major issue is still open after the first.
     extended_reviews: bool = False
-    sources: list[Source] = Field(default_factory=list)
+    # The sources themselves: `GET /projects/{id}/sources`.
+    sources_count: int = 0
     last_run_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime

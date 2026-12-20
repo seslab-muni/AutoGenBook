@@ -108,7 +108,7 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
         <Button variant="outline" size="sm" onClick={() => openModal('sources')}>
           <Database />
           Sources
-          <Badge variant="secondary">{project.sources?.length ?? 0}</Badge>
+          <Badge variant="secondary">{project.sourcesCount ?? 0}</Badge>
         </Button>
 
         <Button

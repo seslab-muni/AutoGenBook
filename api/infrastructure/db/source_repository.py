@@ -117,11 +117,7 @@ class SqlAlchemySourceRepository:
     async def list(
         self, project_id: uuid.UUID, limit: int, offset: int
     ) -> tuple[list[Source], int]:
-        total = await self._session.scalar(
-            select(func.count())
-            .select_from(SourceRecord)
-            .where(SourceRecord.project_id == project_id, SourceRecord.deleted_at.is_(None))
-        )
+        total = await self.count(project_id)
         result = await self._session.execute(
             select(SourceRecord)
             .where(SourceRecord.project_id == project_id, SourceRecord.deleted_at.is_(None))
@@ -130,7 +126,7 @@ class SqlAlchemySourceRepository:
             .offset(offset)
         )
         records = result.scalars().all()
-        return [_to_domain(record) for record in records], total or 0
+        return [_to_domain(record) for record in records], total
 
     async def list_all(self, project_id: uuid.UUID) -> list[Source]:
         result = await self._session.execute(
@@ -139,6 +135,14 @@ class SqlAlchemySourceRepository:
             .order_by(SourceRecord.created_at.desc())
         )
         return [_to_domain(record) for record in result.scalars().all()]
+
+    async def count(self, project_id: uuid.UUID) -> int:
+        total = await self._session.scalar(
+            select(func.count())
+            .select_from(SourceRecord)
+            .where(SourceRecord.project_id == project_id, SourceRecord.deleted_at.is_(None))
+        )
+        return int(total or 0)
 
     async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source:
         """Persist `source`; with `fields`, only those attributes (so a PATCH
