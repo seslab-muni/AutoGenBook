@@ -36,7 +36,9 @@ describe('command palette (routed, MSW-backed)', () => {
     const palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
     const box = within(palette).getByRole('combobox');
     expect(box).toHaveValue('>');
-    await user.type(box, 'hide outline');
+    // Typing at once goes after the `>`, not over it.
+    await user.keyboard('hide outline');
+    expect(box).toHaveValue('>hide outline');
     expect(option(/Hide outline pane/)).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: 'Show outline pane' })).toBeInTheDocument();

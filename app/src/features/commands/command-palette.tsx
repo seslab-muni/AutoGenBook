@@ -107,6 +107,7 @@ export default function CommandPalette() {
   // What runs once the palette has closed and the focus is back where it was. Done as soon as it
   // closes (Radix lets the focus go during the fade-out), so a quick reopen cannot hold it back.
   const pendingRef = useRef<(() => void) | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const finish = (action: () => void) => {
     pendingRef.current = action;
     closePalette();
@@ -287,6 +288,13 @@ export default function CommandPalette() {
         // The focus goes back where it was in the effect above (Radix would give it to a trigger,
         // and there is none).
         onCloseAutoFocus={(event) => event.preventDefault()}
+        // Radix would select the box's text (the `>`), and the first key typed would replace it.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          const input = inputRef.current;
+          input?.focus();
+          input?.setSelectionRange(input.value.length, input.value.length);
+        }}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <Command
@@ -299,6 +307,7 @@ export default function CommandPalette() {
           label={title}
         >
           <CommandInput
+            ref={inputRef}
             value={step ? stepQuery : text}
             onValueChange={(value) => (step ? setStepQuery(value) : setQuery(value))}
             onKeyDown={onInputKeyDown}
