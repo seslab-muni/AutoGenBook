@@ -74,8 +74,11 @@ export function FigureTable({
   const [header = [], ...body] = rows;
   const cell = compact ? 'px-1.5 py-0.5' : 'px-2 py-1';
   return (
-    // A wide table scrolls: focusable so the keyboard can scroll it too.
-    <div className="max-w-full overflow-x-auto" tabIndex={compact ? undefined : 0}>
+    // A wide table scrolls: a named, focusable region so the keyboard can scroll it too.
+    <div
+      className="max-w-full overflow-x-auto"
+      {...(compact ? {} : { tabIndex: 0, role: 'region', 'aria-labelledby': labelledBy })}
+    >
       <table
         aria-labelledby={labelledBy}
         className={cn('border-collapse text-left', compact ? 'text-[11px]' : 'text-sm')}

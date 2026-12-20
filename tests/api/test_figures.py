@@ -833,8 +833,10 @@ def test_migration_0039_adds_table_rows_and_queues_sources_with_table_pictures(m
         with engine.connect() as conn:
             assert "table_rows" not in {c["name"] for c in sa.inspect(conn).get_columns("source_figures")}
         command.upgrade(config, "head")
+        with engine.begin() as conn:  # a started backfill job: the downgrade keeps it, the upgrade queues no second
+            conn.execute(sa.text("UPDATE source_jobs SET attempts = 1 WHERE payload @> '{\"backfill\": \"0039\"}'"))
         command.downgrade(config, "0038_backfill_locator_counts")
-        command.upgrade(config, "head")  # the jobs of a started backfill stay; nothing is queued twice
+        command.upgrade(config, "head")
         assert len(queued()) == 1
     finally:
         reset()
