@@ -1,0 +1,406 @@
+"""Search in a book's own text (issue #292): an author paraphrases what they
+are looking for and gets the passages of their book that say it.
+
+The corpus is the book's sections, split into *passages* (`split_passages`):
+a paragraph, a list, a table, a code block or a figure, each with its
+character range in the section's Markdown so a hit can be opened at its place.
+Short blocks join the next one (a list keeps the sentence that introduces it)
+and a paragraph over the token budget is cut at sentence boundaries. What is
+indexed is the passage's plain text (`Passage.text`: markup, citation markers
+and image targets removed) behind its heading path - the book's section titles
+and the body headings above the passage.
+
+`BookSearch` ranks passages with the retrieval the engine uses for sources:
+lemmatised BM25 (every inflected form of a Czech word matches) and dense
+embeddings, fused by reciprocal rank fusion, optionally reranked. Embeddings
+are optional per passage, so a partly embedded book is searched over what is
+embedded plus the word index; when the query cannot be embedded the word index
+answers alone. Each hit says which signal found it: `exact` (every query word
+occurs in the passage's text, in some form) and/or `meaning` (embeddings ranked it
+among the candidates, above `min_similarity`).
+
+Defaults (`SEARCH_CANDIDATES`, `MIN_SIMILARITY`, no reranker,
+`BOOK_SEARCH_INSTRUCTION`) are the measured ones: see
+`scripts/bench_book_search.py` and issue #292.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from typing import Iterable, Sequence
+
+import numpy as np
+
+from engine.assemble.citations import KEY_PREFIXES
+from engine.retrieval.chunking import count_tokens, sentence_spans
+from engine.retrieval.context import best_window
+from engine.retrieval.dense import EmbeddingBackend, normalize_rows
+from engine.retrieval.fusion import rrf
+from engine.retrieval.lexical import LexicalIndex, lemma_tokens
+from engine.retrieval.rerank import Reranker
+
+PASSAGE_VERSION = 1  # bump when splitting or `Passage.text` changes: stored passages are rebuilt
+PASSAGE_TOKENS = 220  # a paragraph longer than this is cut at sentence boundaries
+MIN_PASSAGE_TOKENS = 25  # a shorter block joins the next one
+SEARCH_CANDIDATES = 30
+MIN_SIMILARITY = 0.0
+BOOK_SEARCH_INSTRUCTION = "Given what an author is looking for in their own book, retrieve the passages of the book that say it"
+SNIPPET_CHARS = 300
+
+_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+_LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_TABLE_RE = re.compile(r"^\s*\|")
+_TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
+_IMAGE_LINE_RE = re.compile(r"^\s*!\[(?P<alt>[^\]]*)\]\([^)]*\)\s*(?:\{[^}]*\})?\s*$")
+_IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]]*)\]\([^)]*\)(?:\{[^}]*\})?")
+_LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]]+)\]\([^)]*\)")
+# Citation markers as the engine writes them (`[kb_...]`, `[web_...; ...]`) and
+# numbered references of an exported book (`[3]`, `[3, 7]`).
+_MARKER_RE = re.compile(r"\s?\[(?P<body>[A-Za-z0-9_.:\-]+(?:\s*[,;]\s*[A-Za-z0-9_.:\-]+)*)\](?![(\[])")
+_EMPHASIS_RE = re.compile(r"(\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w))")
+_SPACES_RE = re.compile(r"[ \t]+")
+
+
+@dataclass(frozen=True)
+class Passage:
+    """One searchable piece of a section. `start`/`end` are offsets (code points)
+    into the section's Markdown; `text` is what is indexed and shown."""
+
+    section: str
+    start: int
+    end: int
+    text: str
+    heading: tuple[str, ...] = ()
+    kind: str = "paragraph"  # paragraph | list | table | code | figure
+
+    @property
+    def index_text(self) -> str:
+        path = " › ".join(h for h in self.heading if h)
+        return f"{path}\n{self.text}" if path else self.text
+
+    @property
+    def digest(self) -> str:
+        """Identifies the indexed input: a passage whose digest is unchanged needs
+        no new embedding, wherever in the book it moved."""
+        return hashlib.sha256(f"{PASSAGE_VERSION}\x1f{self.index_text}".encode("utf-8")).hexdigest()
+
+
+def _is_marker(body: str) -> bool:
+    tokens = [t.strip() for t in re.split(r"[,;]", body) if t.strip()]
+    return bool(tokens) and all(t.startswith(KEY_PREFIXES) or t.isdigit() for t in tokens)
+
+
+def plain_text(markdown: str) -> str:
+    """The words of a Markdown block: emphasis, link and image targets, table
+    rules and pipes, list bullets and citation markers removed."""
+    text = _MARKER_RE.sub(lambda m: "" if _is_marker(m.group("body")) else m.group(0), markdown)
+    text = _IMAGE_RE.sub(lambda m: m.group("alt"), text)
+    text = _LINK_RE.sub(lambda m: m.group("text"), text)
+    lines: list[str] = []
+    for line in text.split("\n"):
+        if _TABLE_RULE_RE.match(line) and "-" in line:
+            continue
+        if _FENCE_RE.match(line):
+            continue
+        line = _LIST_RE.sub("", line)
+        if _TABLE_RE.match(line):
+            line = " ".join(cell.strip() for cell in line.strip().strip("|").split("|"))
+        lines.append(line)
+    text = "\n".join(lines).replace("`", "")
+    text = _EMPHASIS_RE.sub("", text)
+    text = _SPACES_RE.sub(" ", text)
+    return re.sub(r"\n\s*", "\n", text).strip()
+
+
+@dataclass
+class _Block:
+    start: int
+    end: int
+    kind: str
+    heading: tuple[str, ...]
+
+
+def _blocks(markdown: str, titles: tuple[str, ...]) -> list[_Block]:
+    """Blank-line separated blocks with their kind; a fenced block is one block
+    whatever it contains; heading lines become the heading path, not blocks."""
+    blocks: list[_Block] = []
+    inner: list[tuple[int, str]] = []  # (level, text) of body headings
+    offset = 0
+    lines = markdown.split("\n")
+    current: tuple[int, int, str] | None = None  # (start, end, kind)
+    fence: str | None = None
+
+    def heading() -> tuple[str, ...]:
+        return titles + tuple(text for _level, text in inner)
+
+    def close() -> None:
+        nonlocal current
+        if current is not None:
+            blocks.append(_Block(current[0], current[1], current[2], heading()))
+            current = None
+
+    for line in lines:
+        start, end = offset, offset + len(line)
+        offset = end + 1
+        if fence is not None:
+            assert current is not None
+            current = (current[0], end, current[2])
+            if line.strip().startswith(fence):
+                fence = None
+                close()
+            continue
+        fence_match = _FENCE_RE.match(line)
+        if fence_match:
+            close()
+            fence = fence_match.group(1)
+            current = (start, end, "code")
+            continue
+        if not line.strip():
+            close()
+            continue
+        heading_match = _HEADING_RE.match(line)
+        if heading_match:
+            close()
+            level = len(heading_match.group(1))
+            while inner and inner[-1][0] >= level:
+                inner.pop()
+            inner.append((level, plain_text(heading_match.group(2))))
+            continue
+        if current is None:
+            if _IMAGE_LINE_RE.match(line):
+                kind = "figure"
+            elif _TABLE_RE.match(line):
+                kind = "table"
+            elif _LIST_RE.match(line):
+                kind = "list"
+            else:
+                kind = "paragraph"
+            current = (start, end, kind)
+        else:
+            current = (current[0], end, current[2])
+    close()
+    return blocks
+
+
+def split_passages(
+    section: str,
+    markdown: str,
+    titles: Sequence[str] = (),
+    *,
+    budget: int = PASSAGE_TOKENS,
+    min_tokens: int = MIN_PASSAGE_TOKENS,
+) -> list[Passage]:
+    """The passages of one section. `titles` is the section's heading path (the
+    chapter and section titles), prefixed to every passage's index text."""
+    titles = tuple(t.strip() for t in titles if t and t.strip())
+    blocks = [b for b in _blocks(markdown, titles) if plain_text(markdown[b.start : b.end])]
+    passages: list[Passage] = []
+
+    def emit(start: int, end: int, kind: str, heading: tuple[str, ...]) -> None:
+        text = plain_text(markdown[start:end])
+        if text:
+            passages.append(Passage(section, start, end, text, heading, kind))
+
+    index = 0
+    while index < len(blocks):
+        block = blocks[index]
+        start, end, kind = block.start, block.end, block.kind
+        tokens = count_tokens(plain_text(markdown[start:end]))
+        # Join the following blocks while this one is short or introduces a list/table.
+        while index + 1 < len(blocks):
+            following = blocks[index + 1]
+            if following.heading != block.heading or kind == "code" or following.kind == "code":
+                break
+            introduces = markdown[start:end].rstrip().endswith(":") and following.kind in {"list", "table"}
+            following_tokens = count_tokens(plain_text(markdown[following.start : following.end]))
+            if not (tokens < min_tokens or introduces) or tokens + following_tokens > budget:
+                break
+            index += 1
+            end = following.end
+            tokens += following_tokens
+            if kind == "paragraph" and following.kind != "paragraph":
+                kind = following.kind
+        index += 1
+        if tokens <= budget or kind != "paragraph":
+            emit(start, end, kind, block.heading)
+            continue
+        # A long paragraph: consecutive sentences up to the budget.
+        group_start = group_end = None
+        group_tokens = 0
+        for a, b in sentence_spans(markdown[start:end]):
+            n = count_tokens(plain_text(markdown[start + a : start + b]))
+            if group_start is not None and group_tokens + n > budget:
+                emit(group_start, group_end, kind, block.heading)  # type: ignore[arg-type]
+                group_start, group_tokens = None, 0
+            if group_start is None:
+                group_start = start + a
+            group_end = start + b
+            group_tokens += n
+        if group_start is not None:
+            emit(group_start, group_end, kind, block.heading)  # type: ignore[arg-type]
+    return passages
+
+
+def truncate_dims(matrix: np.ndarray, dims: int | None) -> np.ndarray:
+    """The first `dims` components, renormalised (Matryoshka-trained models such
+    as Qwen3-Embedding keep their ranking when cut); unchanged when None."""
+    matrix = np.asarray(matrix, dtype=np.float32)
+    if dims is None or matrix.ndim != 2 or dims >= matrix.shape[1]:
+        return matrix
+    return normalize_rows(matrix[:, :dims])
+
+
+def snippet(passage: Passage, query: str, lang: str = "en", chars: int = SNIPPET_CHARS) -> str:
+    """The passage's text, or its run of sentences that shares most words with
+    `query` when it is longer than `chars`."""
+    text = re.sub(r"\s+", " ", passage.text).strip()
+    return best_window(text, query, chars, lang)
+
+
+@dataclass(frozen=True)
+class BookHit:
+    passage: int  # index into `BookSearch.passages`
+    score: float
+    exact: bool
+    meaning: bool
+
+
+@dataclass
+class BookSearchResult:
+    hits: list[BookHit]
+    dense_used: bool  # False: the query was not embedded (no backend, nothing embedded, or the request failed)
+    dense_error: str | None = None
+    timings: dict[str, float] = field(default_factory=dict)
+
+
+class BookSearch:
+    """Hybrid search over a book's passages.
+
+    `vectors` holds one row per passage (normalised), `None` for the whole
+    book or a row of zeros for a passage not embedded yet; `tokens`, when
+    given, are the passages' `lemma_tokens(index_text, lang)` (stored ones),
+    saving the tokenisation."""
+
+    def __init__(
+        self,
+        passages: Sequence[Passage],
+        *,
+        lang: str = "en",
+        vectors: np.ndarray | None = None,
+        tokens: Sequence[Sequence[str]] | None = None,
+        embedder: EmbeddingBackend | None = None,
+        reranker: Reranker | None = None,
+        dims: int | None = None,
+        candidates: int = SEARCH_CANDIDATES,
+        min_similarity: float = MIN_SIMILARITY,
+    ) -> None:
+        self.passages = list(passages)
+        self.lang = lang
+        corpus = [list(t) for t in tokens] if tokens is not None else [passage_tokens(p, lang) for p in self.passages]
+        if len(corpus) != len(self.passages):
+            raise ValueError("tokens must have one entry per passage")
+        self.lexical = LexicalIndex.from_tokens(corpus) if corpus else None
+        self.matrix: np.ndarray | None = None
+        self.embedded = np.zeros(len(self.passages), dtype=bool)
+        if vectors is not None and len(self.passages):
+            matrix = truncate_dims(np.asarray(vectors, dtype=np.float32), dims)
+            if matrix.shape[0] != len(self.passages):
+                raise ValueError("vectors must have one row per passage")
+            self.embedded = np.linalg.norm(matrix, axis=1) > 0
+            self.matrix = matrix
+        self.embedder = embedder
+        self.reranker = reranker
+        self.dims = dims
+        self.candidates = candidates
+        self.min_similarity = min_similarity
+
+    def query_tokens(self, query: str) -> list[str]:
+        return lemma_tokens(query, self.lang)
+
+    def lexical_ranking(self, query: str) -> list[int]:
+        if self.lexical is None:
+            return []
+        tokens = self.query_tokens(query)
+        if not tokens:
+            return []
+        scores = np.asarray(self.lexical._bm25.get_scores(tokens), dtype=np.float32)
+        order = np.argsort(-scores, kind="stable")[: self.candidates]
+        return [int(i) for i in order if scores[i] > 0]
+
+    async def dense_ranking(self, query: str) -> list[int]:
+        """Raises what the embedding request raises."""
+        if self.matrix is None or self.embedder is None or not self.embedded.any():
+            return []
+        vector = truncate_dims(await self.embedder.embed([query], kind="query"), self.dims)[0]
+        similarities = np.where(self.embedded, self.matrix @ vector, -np.inf)
+        order = np.argsort(-similarities, kind="stable")[: self.candidates]
+        return [int(i) for i in order if np.isfinite(similarities[i]) and similarities[i] >= self.min_similarity]
+
+    def is_exact(self, query: str, index: int) -> bool:
+        """Every word of `query` occurs in the passage's own text (in any form;
+        its headings do not count)."""
+        tokens = set(self.query_tokens(query))
+        return bool(tokens) and tokens <= set(lemma_tokens(self.passages[index].text, self.lang))
+
+    async def search(
+        self, query: str, *, limit: int = 20, lexical: bool = True, dense: bool = True, rerank: bool = True
+    ) -> BookSearchResult:
+        import time
+
+        query = query.strip()
+        timings: dict[str, float] = {}
+        if not query or not self.passages or limit <= 0:
+            return BookSearchResult([], dense_used=False, timings=timings)
+        t0 = time.perf_counter()
+        lexical_ids = self.lexical_ranking(query) if lexical else []
+        timings["lexical_s"] = time.perf_counter() - t0
+        dense_ids: list[int] = []
+        dense_used = False
+        dense_error: str | None = None
+        if dense and self.embedder is not None and self.matrix is not None and self.embedded.any():
+            t0 = time.perf_counter()
+            try:
+                dense_ids = await self.dense_ranking(query)
+                dense_used = True
+            except Exception as exc:  # noqa: BLE001 - the word index still answers
+                dense_error = f"{type(exc).__name__}: {exc}"[:300]
+            timings["dense_s"] = time.perf_counter() - t0
+        rankings = [r for r in (lexical_ids, dense_ids) if r]
+        if not rankings:
+            return BookSearchResult([], dense_used=dense_used, dense_error=dense_error, timings=timings)
+        fused = rankings[0] if len(rankings) == 1 else [i for i, _s in rrf(rankings)]
+        fused = fused[: self.candidates]
+        scores = [1.0 / (60 + rank) for rank in range(1, len(fused) + 1)]
+        if rerank and self.reranker is not None and len(fused) > 1:
+            t0 = time.perf_counter()
+            try:
+                reranked = await self.reranker.rerank(query, [self.passages[i].index_text[:2000] for i in fused])
+                order = sorted(range(len(fused)), key=lambda j: -reranked[j])
+                fused = [fused[j] for j in order]
+                scores = [float(reranked[j]) for j in order]
+            except Exception:  # noqa: BLE001 - the fused order stands
+                pass
+            timings["rerank_s"] = time.perf_counter() - t0
+        meaning = set(dense_ids)
+        hits = [
+            BookHit(passage=i, score=s, exact=self.is_exact(query, i), meaning=i in meaning)
+            for i, s in zip(fused[:limit], scores[:limit])
+        ]
+        return BookSearchResult(hits, dense_used=dense_used, dense_error=dense_error, timings=timings)
+
+
+def passage_tokens(passage: Passage, lang: str) -> list[str]:
+    """What the word index stores for a passage."""
+    return lemma_tokens(passage.index_text, lang)
+
+
+def book_passages(sections: Iterable[tuple[str, Sequence[str], str]]) -> list[Passage]:
+    """Every passage of a book given as `(section key, heading path, Markdown)`
+    in reading order."""
+    out: list[Passage] = []
+    for key, titles, markdown in sections:
+        out.extend(split_passages(key, markdown, titles))
+    return out

@@ -88,10 +88,21 @@ class LexicalIndex:
     """BM25 over a fixed corpus; `mode` is `lemma` (default) or `plain`."""
 
     def __init__(self, texts: Sequence[str], langs: Sequence[str], *, mode: str = "lemma") -> None:
+        self.mode = mode
+        self._index([self.tokenize(text, lang) for text, lang in zip(texts, langs)])
+
+    @classmethod
+    def from_tokens(cls, corpus: Sequence[Sequence[str]], *, mode: str = "lemma") -> "LexicalIndex":
+        """An index over documents tokenised already (by `tokenize` in the same
+        `mode`), e.g. tokens stored next to the text they came from."""
+        index = cls.__new__(cls)
+        index.mode = mode
+        index._index([list(tokens) for tokens in corpus])
+        return index
+
+    def _index(self, corpus: list[list[str]]) -> None:
         import bm25s
 
-        self.mode = mode
-        corpus = [self.tokenize(text, lang) for text, lang in zip(texts, langs)]
         self.size = len(corpus)
         self._bm25 = bm25s.BM25(k1=1.5, b=0.75)
         if self.size:
