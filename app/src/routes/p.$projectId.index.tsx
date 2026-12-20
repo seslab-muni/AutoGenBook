@@ -98,6 +98,8 @@ function StudioPage() {
       search: (prev) => {
         const rest = { ...prev };
         delete rest.node;
+        // A brief request nobody consumed (its section never opened) must not follow to this one.
+        delete rest.options;
         return nodeId ? { ...rest, node: nodeId } : rest;
       },
       // Walking the outline with the arrow keys must not fill the browser history.

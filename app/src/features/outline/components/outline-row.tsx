@@ -334,6 +334,8 @@ function OutlineRowComponent({
   const isPending = pendingId === node.id;
   const generating = isGenerating?.(node) ?? false;
   const rowRef = useRef<HTMLDivElement>(null);
+  /** Edit brief was chosen in the context menu: its close must not take focus back. */
+  const briefRequestedRef = useRef(false);
   const isTabStop = tabStopId === node.id;
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
@@ -379,7 +381,11 @@ function OutlineRowComponent({
         tabIndex={isTabStop ? 0 : -1}
         data-node-id={node.id}
         className="group relative rounded-md outline-none [&:focus-visible>[data-row-line]]:ring-[2px] [&:focus-visible>[data-row-line]]:ring-ring/50"
-        onClick={() => actions.onSelect(node.id)}
+        onClick={(event) => {
+          // React bubbles a click in the portalled context menu up to here: a menu item does its own
+          // thing (Edit brief selects the row with the brief request, which this would drop).
+          if (event.currentTarget.contains(event.target as Node)) actions.onSelect(node.id);
+        }}
       >
         <ContextMenu>
           <ContextMenuTrigger asChild>
@@ -496,6 +502,13 @@ function OutlineRowComponent({
           </ContextMenuTrigger>
           <ContextMenuContent
             onCloseAutoFocus={(event) => {
+              // Edit brief opens Chapter options, which takes focus itself: handing it back to this
+              // row afterwards would close the popover again (focus outside).
+              if (briefRequestedRef.current) {
+                briefRequestedRef.current = false;
+                event.preventDefault();
+                return;
+              }
               // Rename and Add sub-section open a title field: focus goes there, not back to this row.
               if (editingId === null) return;
               event.preventDefault();
@@ -528,7 +541,12 @@ function OutlineRowComponent({
               Rename
               <ContextMenuShortcut>F2</ContextMenuShortcut>
             </ContextMenuItem>
-            <ContextMenuItem onSelect={() => actions.onEditBrief(node.id)}>
+            <ContextMenuItem
+              onSelect={() => {
+                briefRequestedRef.current = true;
+                actions.onEditBrief(node.id);
+              }}
+            >
               Edit brief
               <ContextMenuShortcut>Alt+Enter</ContextMenuShortcut>
             </ContextMenuItem>

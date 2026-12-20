@@ -85,6 +85,28 @@ describe('Studio editor header and status bar (routed, MSW-backed)', () => {
     expect(row).toHaveAttribute('aria-selected', 'true');
   }, 15000);
 
+  it("the context menu's Edit brief opens Chapter options on the brief and it stays open", async () => {
+    const user = userEvent.setup();
+    // The section is already open: the popover opens at once, before the menu hands focus back.
+    renderRouterApp(ROUTE);
+    await screen.findByRole('button', { name: 'Chapter options' }, LONG);
+
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const line = within(tree)
+      .getByText('Formal Safety and Liveness Definitions')
+      .closest<HTMLElement>('[data-row-line]')!;
+    await user.pointer({ keys: '[MouseRight]', target: line });
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit brief/ }));
+
+    const popover = await screen.findByRole('dialog', { name: 'Chapter options' }, LONG);
+    const brief = within(popover).getByRole('textbox', { name: 'Brief' });
+    await vi.waitFor(() => expect(brief).toHaveFocus());
+    // The menu's close hands focus nowhere: the popover is still open a moment later.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByRole('dialog', { name: 'Chapter options' })).toBeVisible();
+    expect(brief).toHaveFocus();
+  }, 15000);
+
   it('Alt+Enter on a focused outline row opens its brief', async () => {
     const user = userEvent.setup();
     renderRouterApp('/p/book-consensus-quantum-2026');

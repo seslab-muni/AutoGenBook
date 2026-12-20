@@ -129,6 +129,12 @@ const CITE_SHORTCUT =
     : 'Ctrl+Alt+K';
 
 /** A source as the Write view's citation picker lists it. */
+/** The section a location's search selects (`?node=`). */
+function sectionOf(search: unknown): string | undefined {
+  const node = (search as { node?: unknown } | null)?.node;
+  return typeof node === 'string' ? node : undefined;
+}
+
 function citableSource(source: Source): CitableSource {
   const summary = referenceSummary(source);
   return {
@@ -864,7 +870,12 @@ export function ManuscriptSheet({
     [],
   );
   const blocker = useBlocker({
-    shouldBlockFn: unsavedWork,
+    // Only a way out of this section: a change of search that stays on it (opening its Chapter
+    // options from the outline, consuming `?copilot=rewrite`) leaves the draft as it is.
+    shouldBlockFn: ({ current, next }) =>
+      (current.pathname !== next.pathname ||
+        sectionOf(current.search) !== sectionOf(next.search)) &&
+      unsavedWork(),
     enableBeforeUnload: unsavedWork,
     disabled: readOnly,
     withResolver: true,
