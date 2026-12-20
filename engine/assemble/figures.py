@@ -28,7 +28,17 @@ from pathlib import Path
 from typing import Literal, Sequence
 
 from engine.figures.kb import RunFigures
-from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE, clean_caption, code_spans, remove_references, sub_outside, table_markdown
+from engine.figures.markers import (
+    LONE_REFERENCES_RE,
+    PLACEMENT_RE,
+    REFERENCE_RE,
+    clean_caption,
+    code_spans,
+    remove_references,
+    sub_outside,
+    table_markdown,
+    tidy_references,
+)
 
 FIGURES_DIR = "figures"
 FIGURE_LABEL = {
@@ -195,6 +205,9 @@ class FigureRenderer:
                 short = short[:1].upper() + short[1:]
             return f"{short} {number}"
 
+        # Hand edits and texts written before the draft tidied them: no reference stands as a
+        # paragraph of its own, a bare one closing a clause goes into parentheses, repeats go.
+        body = tidy_references(LONE_REFERENCES_RE.sub("", body))
         text = PLACEMENT_RE.sub(placement, body)
         text, _gone = remove_references(text, set(self.numbers))
         text = sub_outside(REFERENCE_RE, reference, text, code_spans(text))

@@ -58,6 +58,65 @@ export function findFigureReferences(value: string): FigureReferenceMatch[] {
   return out;
 }
 
+/**
+ * How a reference prints (`engine/figures/markers.py:tidy_references`, the same rules): `paren`
+ * - a bare reference closing a clause with no carrier word before it ("... improvement
+ * [fig:x].") goes into parentheses; `drop` - a reference standing as a paragraph of its own, or
+ * a second one to the same figure in a paragraph that stands alone in parentheses or would go
+ * into them, is not printed; `keep` otherwise. `before`/`after`: the source text of its
+ * paragraph before and after the marker.
+ */
+export type ReferenceForm = 'keep' | 'paren' | 'drop';
+
+// Right before the marker / up to three words before it (`CARRIER_WORDS`, `CLAUSE_CARRIERS`).
+const CARRIER_WORDS = new Set(
+  (
+    'see in on as from of and or with cf to by at under per like than ' +
+    'viz v ve na z ze a i s se podle dle jak do k ke o než nebo srov'
+  ).split(' '),
+);
+const CLAUSE_CARRIERS = new Set(['as', 'see', 'cf', 'like', 'jak', 'viz', 'srov', 'podle', 'dle']);
+const TRAILING = /^[ \t]*(?:[.,;:!?…]|$)/;
+const CLAUSE = /[^,;:.!?()\n]*$/;
+const LONE_REFERENCES = /^[ \t]*(?:\(?\[fig:[A-Za-z0-9_]+\]\)?[ \t.,;]*)+[ \t]*$/;
+
+/** A paragraph that is nothing but references: a placement the writer botched, never printed. */
+export function isLoneReferences(paragraph: string): boolean {
+  return LONE_REFERENCES.test(paragraph);
+}
+
+export function referenceForm(before: string, after: string, key: string): ReferenceForm {
+  if (LONE_REFERENCES.test(before + `[fig:${key}]` + after)) return 'drop';
+  const alone = before.endsWith('(') && after.startsWith(')');
+  const clause = (CLAUSE.exec(before)?.[0] ?? '').match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const last = clause.at(-1)?.toLocaleLowerCase();
+  const bare =
+    !alone &&
+    !before.endsWith('(') &&
+    last !== undefined &&
+    !CARRIER_WORDS.has(last) &&
+    !clause.slice(-3).some((word) => CLAUSE_CARRIERS.has(word.toLocaleLowerCase())) &&
+    TRAILING.test(after);
+  const seen = findFigureReferences(before).some((ref) => ref.key === key);
+  if (seen && (alone || bare)) return 'drop';
+  return bare ? 'paren' : 'keep';
+}
+
+/** The paragraph around source offset `index` of `text`: its text before and after `index`. */
+export function paragraphAround(text: string, index: number, end = index): [string, string] {
+  const gap = /\n[ \t]*\n/g;
+  let start = 0;
+  let stop = text.length;
+  for (const match of text.matchAll(gap)) {
+    if (match.index + match[0].length <= index) start = match.index + match[0].length;
+    else if (match.index >= end) {
+      stop = match.index;
+      break;
+    }
+  }
+  return [text.slice(start, index), text.slice(end, stop)];
+}
+
 /** Whether a reference preceded by `before` starts a sentence (its abbreviation is capitalised). */
 export function startsSentence(before: string): boolean {
   return SENTENCE_START.test(before);
@@ -328,15 +387,33 @@ export function documentLanguage(
 
 // ---- the Write view's reference atoms ------------------------------------------------------
 
-/** The label of a reference atom: its key, marked when the reference starts a sentence. */
-export function figrefLabel(key: string, sentenceStart: boolean): string {
-  return sentenceStart ? `^${key}` : key;
+/**
+ * The label of a reference atom: its key, marked when the reference starts a sentence (`^`), is
+ * printed in parentheses (`(`) or is not printed (`~`) - see `referenceForm`.
+ */
+export function figrefLabel(
+  key: string,
+  sentenceStart: boolean,
+  form: ReferenceForm = 'keep',
+): string {
+  const mark = form === 'paren' ? '(' : form === 'drop' ? '~' : '';
+  return `${mark}${sentenceStart ? '^' : ''}${key}`;
 }
 
-export function parseFigrefLabel(label: string): { key: string; sentenceStart: boolean } {
-  return label.startsWith('^')
-    ? { key: label.slice(1), sentenceStart: true }
-    : { key: label, sentenceStart: false };
+export function parseFigrefLabel(label: string): {
+  key: string;
+  sentenceStart: boolean;
+  form: ReferenceForm;
+} {
+  const form: ReferenceForm = label.startsWith('(')
+    ? 'paren'
+    : label.startsWith('~')
+      ? 'drop'
+      : 'keep';
+  const rest = form === 'keep' ? label : label.slice(1);
+  return rest.startsWith('^')
+    ? { key: rest.slice(1), sentenceStart: true, form }
+    : { key: rest, sentenceStart: false, form };
 }
 
 /** Whether a `[fig:key]` reference starts at `index` of `text` (the serializer keeps its `[`). */

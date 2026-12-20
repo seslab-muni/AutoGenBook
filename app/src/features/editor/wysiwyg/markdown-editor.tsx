@@ -116,8 +116,8 @@ function AtomPortals({
       return <FigureInline figureKey={record.source} caption={record.label} />;
     }
     if (record.kind === 'inline-figref') {
-      const { key, sentenceStart } = parseFigrefLabel(record.label);
-      return <FigureRef figureKey={key} sentenceStart={sentenceStart} />;
+      const { key, sentenceStart, form } = parseFigrefLabel(record.label);
+      return <FigureRef figureKey={key} sentenceStart={sentenceStart} form={form} />;
     }
     const view = (
       <MarkdownView

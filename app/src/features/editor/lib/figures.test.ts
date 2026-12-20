@@ -148,8 +148,26 @@ describe('figure markers', () => {
   });
 
   it('round-trips the reference atom label', () => {
-    expect(parseFigrefLabel(figrefLabel('k', true))).toEqual({ key: 'k', sentenceStart: true });
-    expect(parseFigrefLabel(figrefLabel('k', false))).toEqual({ key: 'k', sentenceStart: false });
+    expect(parseFigrefLabel(figrefLabel('k', true))).toEqual({
+      key: 'k',
+      sentenceStart: true,
+      form: 'keep',
+    });
+    expect(parseFigrefLabel(figrefLabel('k', false))).toEqual({
+      key: 'k',
+      sentenceStart: false,
+      form: 'keep',
+    });
+    expect(parseFigrefLabel(figrefLabel('k', true, 'paren'))).toEqual({
+      key: 'k',
+      sentenceStart: true,
+      form: 'paren',
+    });
+    expect(parseFigrefLabel(figrefLabel('k', false, 'drop'))).toEqual({
+      key: 'k',
+      sentenceStart: false,
+      form: 'drop',
+    });
   });
 });
 

@@ -131,6 +131,16 @@ describe('figures in the Write view (issue #187)', () => {
     expect(label()).toBe('^k');
   });
 
+  it('marks a bare reference as printed in parentheses and a repeat as not printed, as the book', () => {
+    expect(
+      atoms('Economics sees growth [fig:k]. Science too [fig:k]. As in [fig:k], yes.\n'),
+    ).toEqual([
+      { type: 'atom_inline', kind: 'figref', label: '(k', source: '[fig:k]' },
+      { type: 'atom_inline', kind: 'figref', label: '~k', source: '[fig:k]' },
+      { type: 'atom_inline', kind: 'figref', label: 'k', source: '[fig:k]' },
+    ]);
+  });
+
   it('leaves the flag of a reference in a list item as parsed', () => {
     const h = open('Intro.\n\n- x [fig:a]\n- [fig:b] item\n');
     select(h.view, posOf(h.view, 'Intro', 5));

@@ -75,6 +75,8 @@ export const mathAwareSchema: Schema = {
       'figurecaption',
     ],
     figure: ['figurekey', 'figurecaption', 'figurerepeat'],
+    // A paragraph of nothing but figure references is not printed (`remarkFigures`).
+    p: [...(defaultSchema.attributes?.p ?? []), 'hidden'],
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), 'calloutkind', 'calloutlabel'],
     math: ['xmlns', 'display'],
     annotation: ['encoding'],
