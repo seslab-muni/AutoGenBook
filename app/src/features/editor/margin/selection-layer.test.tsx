@@ -76,6 +76,21 @@ describe('SelectionLayer', () => {
     expect(onComment).toHaveBeenCalledWith(expect.objectContaining({ quote: 'hello world' }));
   });
 
+  it('Ctrl+Shift+M comments and Ctrl+Shift+Space prompts (the defaults; Ctrl+Alt stays secondary)', async () => {
+    const user = userEvent.setup();
+    const onComment = vi.fn();
+    const onPrompt = vi.fn();
+    render(<Harness text="hello world" onComment={onComment} onPrompt={onPrompt} />);
+    select(0, 5);
+    await screen.findByRole('toolbar');
+    screen.getByTestId('pane').focus();
+    await user.keyboard('{Control>}{Shift>}M{/Shift}{/Control}');
+    expect(onComment).toHaveBeenCalledWith(expect.objectContaining({ quote: 'hello' }));
+    select(0, 5);
+    await user.keyboard('{Control>}{Shift>} {/Shift}{/Control}');
+    expect(onPrompt).toHaveBeenCalledWith(expect.objectContaining({ quote: 'hello' }));
+  });
+
   it('brings the bar back when the same text is selected again after the selection collapsed', async () => {
     const user = userEvent.setup();
     render(<Harness text="hello world" />);

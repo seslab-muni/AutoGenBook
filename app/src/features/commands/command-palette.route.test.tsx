@@ -115,4 +115,38 @@ describe('command palette (routed, MSW-backed)', () => {
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
     expect(within(screen.getByRole('dialog')).getByRole('combobox')).toHaveValue('>');
   }, 20000);
+
+  it('lists every shortcut with ?, grouped by where it works, searchable', async () => {
+    const { user } = await studio();
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    await user.type(within(palette).getByRole('combobox'), 'keyboard');
+    await user.keyboard('{Enter}');
+    const list = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' }, LONG);
+    expect(within(list).getByRole('combobox')).toHaveValue('?');
+    for (const group of ['Anywhere', 'Outline', 'Write view', 'Source view']) {
+      expect(within(list).getByRole('group', { name: group })).toBeInTheDocument();
+    }
+    const write = within(list).getByRole('group', { name: 'Write view' });
+    expect(
+      within(write).getByRole('option', { name: 'Heading 2: Ctrl+Shift+2, or Ctrl+Alt+2' }),
+    ).toBeInTheDocument();
+    await user.keyboard('citation');
+    expect(within(list).getAllByRole('option')).toHaveLength(1);
+    expect(within(list).getByRole('option')).toHaveAccessibleName(
+      'Insert citation: Ctrl+Shift+B, or Ctrl+Alt+K',
+    );
+    // `?` typed in the box is the same list.
+    const box = within(list).getByRole('combobox');
+    await user.clear(box);
+    await user.type(box, '>');
+    await user.clear(box);
+    await user.type(box, '?save');
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual(['Save now: Ctrl+S', 'Save now: Ctrl+S']);
+  }, 20000);
 });

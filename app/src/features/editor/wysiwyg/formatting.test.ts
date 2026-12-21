@@ -235,6 +235,29 @@ describe('keyboard shortcuts', () => {
     check(driver);
   });
 
+  it('Ctrl+Shift+1..6 / +0 (the defaults) set headings and a paragraph, on a US and a Czech keyboard', () => {
+    // US: Shift on the digit row types a symbol (the digit's key code comes with it); Czech: the digit.
+    const us = ['!', '@', '#', '$', '%', '^'];
+    for (const [layout, keyOf] of [
+      ['US', (n: number) => us[n - 1]!],
+      ['Czech', (n: number) => String(n)],
+    ] as const) {
+      const driver = open('Text here\n', 'here', { firstHeadingLevel: 1 });
+      for (let n = 1; n <= 6; n += 1) {
+        expect(
+          mod(driver, keyOf(n), { shift: true, keyCode: 48 + n }).handled,
+          `${layout} ${n}`,
+        ).toBe(true);
+        expect(driver.core.text).toBe(`${'#'.repeat(n)} Text here\n`);
+        check(driver);
+      }
+      expect(mod(driver, layout === 'US' ? ')' : '0', { shift: true, keyCode: 48 }).handled).toBe(
+        true,
+      );
+      expect(driver.core.text).toBe('Text here\n');
+    }
+  });
+
   it('a heading shortcut on several paragraphs makes them all headings, and undo restores the source', () => {
     const text = 'One\n\nTwo\n\nThree\n';
     const driver = open(text, 'One', { length: text.indexOf('Two') + 1 });

@@ -18,16 +18,17 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import type { Range } from '@/lib/text-match';
 import { cn } from '@/lib/utils';
 
-import { isShortcutId, shortcutLabel } from './bindings';
+import { isShortcutId, shortcutAria, shortcutLabel, shortcutLabels } from './bindings';
 import {
   commandLabel,
   rankChoices,
   rankCommands,
   rankProjects,
   rankSections,
+  shortcutGroups,
   type Ranked,
 } from './palette-items';
-import { COMMANDS_PREFIX, usePaletteStore } from './palette-store';
+import { COMMANDS_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
 import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
 import { useCommands, type Command as PaletteCommand } from './registry';
 
@@ -62,6 +63,8 @@ function clip(ranges: readonly Range[], start: number, end: number): Range[] {
 /** One row: what `Enter` does is the row's `onSelect`, not cmdk's (a refused command does nothing). */
 interface Row {
   value: string;
+  /** The row's accessible name, where its text alone does not read well. */
+  label?: string;
   onSelect: () => void;
 }
 
@@ -88,7 +91,8 @@ export default function CommandPalette() {
   if (query !== null && query !== shown) setShown(query);
   const text = query ?? shown;
   const commandsMode = text.startsWith(COMMANDS_PREFIX);
-  const search = commandsMode ? text.slice(COMMANDS_PREFIX.length) : text;
+  const shortcutsMode = text.startsWith(SHORTCUTS_PREFIX);
+  const search = commandsMode || shortcutsMode ? text.slice(1) : text;
 
   // A two-step command waiting for its choice; it and the selection start over on every open.
   const [step, setStep] = useState<PaletteCommand | null>(null);
@@ -124,14 +128,14 @@ export default function CommandPalette() {
   const commands = useCommands();
   const { data: flat } = useQuery({
     ...outline.flat(projectId ?? ''),
-    enabled: open && projectId !== null && !commandsMode,
+    enabled: open && projectId !== null && !commandsMode && !shortcutsMode,
   });
   const { data: projectList } = useQuery({
     ...projectQueries.list({ limit: 100 }),
-    enabled: open && !commandsMode,
+    enabled: open && !commandsMode && !shortcutsMode,
   });
 
-  const groups: { key: string; rows: (Row & { content: ReactNode })[] }[] = [];
+  const groups: { key: string; heading?: string; rows: (Row & { content: ReactNode })[] }[] = [];
 
   if (step?.choose) {
     const chooser = step.choose;
@@ -153,6 +157,51 @@ export default function CommandPalette() {
         ),
       })),
     });
+  } else if (shortcutsMode) {
+    // Every key of the table, grouped by where it works; Enter runs it where it is a command now.
+    for (const group of shortcutGroups(
+      search,
+      (id) => shortcutLabels(id),
+      (id) => shortcutAria(id),
+    )) {
+      groups.push({
+        key: `keys:${group.place}`,
+        heading: group.title,
+        rows: group.rows.map((row) => {
+          const command = commands.find((item) => item.id === row.id);
+          return {
+            value: `key:${group.place}:${row.id}`,
+            label: `${row.title}: ${row.keys.join(', or ')}`,
+            onSelect: () => {
+              if (!command?.run || command.disabledReason) return;
+              recordCommand(command.id);
+              const run = command.run;
+              finish(() => run());
+            },
+            content: (
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="truncate">
+                  <Highlighted text={row.title} ranges={row.ranges} />
+                </span>
+                <span className="ml-auto flex shrink-0 gap-1">
+                  {row.keys.map((label, index) => (
+                    <kbd
+                      key={label}
+                      className={cn(
+                        'rounded border px-1.5 py-0.5 font-sans text-[11px]',
+                        index === 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      {label}
+                    </kbd>
+                  ))}
+                </span>
+              </div>
+            ),
+          };
+        }),
+      });
+    }
   } else if (commandsMode) {
     groups.push({
       key: 'commands',
@@ -261,14 +310,22 @@ export default function CommandPalette() {
   const active = rows.some((row) => row.value === selected) ? selected : (rows[0]?.value ?? '');
 
   // A second step is named after its command, so it is announced.
-  const title = step ? step.title : commandsMode ? 'Commands' : 'Go to';
+  const title = step
+    ? step.title
+    : commandsMode
+      ? 'Commands'
+      : shortcutsMode
+        ? 'Keyboard shortcuts'
+        : 'Go to';
   const placeholder = step?.choose
     ? step.choose.placeholder
     : commandsMode
       ? 'Run a command'
-      : projectId
-        ? 'Go to a section or project'
-        : 'Go to a project';
+      : shortcutsMode
+        ? 'Search the shortcuts'
+        : projectId
+          ? 'Go to a section or project'
+          : 'Go to a project';
 
   function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Backspace in the empty second step goes back to the commands.
@@ -319,9 +376,18 @@ export default function CommandPalette() {
               .filter((group) => group.rows.length > 0)
               .map((group, index) => (
                 // A line between the groups, not a separator element: a listbox may hold options only.
-                <CommandGroup key={group.key} className={cn(index > 0 && 'border-t')}>
+                <CommandGroup
+                  key={group.key}
+                  heading={group.heading}
+                  className={cn(index > 0 && 'border-t')}
+                >
                   {group.rows.map((row) => (
-                    <CommandItem key={row.value} value={row.value} onSelect={row.onSelect}>
+                    <CommandItem
+                      key={row.value}
+                      value={row.value}
+                      aria-label={row.label}
+                      onSelect={row.onSelect}
+                    >
                       {row.content}
                     </CommandItem>
                   ))}

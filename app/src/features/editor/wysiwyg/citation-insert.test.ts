@@ -134,13 +134,16 @@ describe('citing a source from the Write view', () => {
     expect(lastChange(harness.props)).not.toContain('kb_');
   });
 
-  it('Ctrl+Alt+K opens the picker at the caret; without sources nothing happens', async () => {
+  it('Ctrl+Shift+B (and the old Ctrl+Alt+K) opens the picker at the caret; without sources nothing happens', async () => {
     const requestCitation = picker(`[kb_${SID}]`);
     harness = mount('Text.', { requestCitation });
     caretAtEnd(harness);
-    expect(press(harness.view, 'k', { ctrl: true, alt: true })).toBe(true);
+    expect(press(harness.view, 'b', { ctrl: true, shift: true })).toBe(true);
     await settled();
     expect(lastChange(harness.props)).toBe(`Text.[kb_${SID}]`);
+    expect(press(harness.view, 'k', { ctrl: true, alt: true })).toBe(true);
+    await settled();
+    expect(requestCitation).toHaveBeenCalledTimes(2);
 
     harness.destroy();
     harness = mount('Text.');

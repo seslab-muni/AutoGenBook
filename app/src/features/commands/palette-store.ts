@@ -2,7 +2,8 @@ import { create } from 'zustand';
 
 /**
  * The command palette's open state (issue #288): `null` while closed, else what its box holds.
- * As in VS Code the first character picks the mode: `>` commands, nothing go-to. Kept apart from
+ * As in VS Code the first character picks the mode: `>` commands, `?` the shortcut list, nothing
+ * go-to. Kept apart from
  * the palette itself, which loads lazily on first open.
  */
 interface PaletteState {
@@ -38,3 +39,5 @@ export const usePaletteStore = create<PaletteState>()((set) => ({
 
 /** The prefix of the commands mode. */
 export const COMMANDS_PREFIX = '>';
+/** The prefix of the shortcut list. */
+export const SHORTCUTS_PREFIX = '?';

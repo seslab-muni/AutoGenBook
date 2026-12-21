@@ -1,6 +1,7 @@
 import type { OutlineNode, Project } from '@/api/types';
 import { fuzzyMatch, type Range } from '@/lib/text-match';
 
+import { BINDINGS, type Binding, type ShortcutId, type ShortcutPlace } from './keys';
 import type { Command, CommandChoice } from './registry';
 
 /** One row of the palette: what it stands for, and the parts of its label the query matched. */
@@ -130,4 +131,58 @@ export function rankProjects<P extends Pick<Project, 'id' | 'title'>>(
     )
     .sort((a, b) => b.match.score - a.match.score)
     .map(({ item, match }) => ({ item, ranges: match.ranges }));
+}
+
+/** Where a shortcut works, as the shortcut list groups them. */
+export const PLACE_TITLES: Record<ShortcutPlace, string> = {
+  app: 'Anywhere',
+  outline: 'Outline',
+  write: 'Write view',
+  source: 'Source view',
+  pane: 'Selected text in either view',
+  composer: 'Comment and prompt boxes',
+};
+
+export interface ShortcutRow {
+  id: ShortcutId;
+  title: string;
+  /** Every key on the platform as it writes them, the default first. */
+  keys: string[];
+  ranges: Range[];
+}
+
+/**
+ * The shortcut list: every binding of the table, grouped by where it works (a binding of two places
+ * is in both), each with all its keys. A query matches the title, the place or a key ("ctrl+shift").
+ */
+export function shortcutGroups(
+  query: string,
+  labels: (id: ShortcutId) => string[],
+  /** The keys spelled out (`Shift+Meta+B`), so "cmd shift" finds ⇧⌘B on a Mac. */
+  spelled: (id: ShortcutId) => string = () => '',
+): { place: ShortcutPlace; title: string; rows: ShortcutRow[] }[] {
+  const ids = Object.keys(BINDINGS) as ShortcutId[];
+  return (Object.keys(PLACE_TITLES) as ShortcutPlace[])
+    .map((place) => {
+      const rows: ShortcutRow[] = [];
+      for (const id of ids) {
+        const binding: Binding = BINDINGS[id];
+        if (!binding.where.includes(place)) continue;
+        const keys = labels(id);
+        const onTitle = fuzzyMatch(query, binding.title);
+        const elsewhere =
+          onTitle ??
+          fuzzyMatch(query, PLACE_TITLES[place]) ??
+          keys.map((key) => fuzzyMatch(query, key)).find((match) => match !== null) ??
+          fuzzyMatch(
+            query,
+            spelled(id).replaceAll('Meta', 'Cmd Command').replaceAll('Alt', 'Alt Option'),
+          ) ??
+          null;
+        if (!elsewhere) continue;
+        rows.push({ id, title: binding.title, keys, ranges: onTitle?.ranges ?? [] });
+      }
+      return { place, title: PLACE_TITLES[place], rows };
+    })
+    .filter((group) => group.rows.length > 0);
 }

@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { signOut } from '@/auth/session';
 import { useUiStore } from '@/stores/ui-store';
 
+import { SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
 import { useRegisterCommands, type Command } from './registry';
 
 const THEMES = [
@@ -50,6 +51,13 @@ export function AppCommands() {
             THEMES.map((item) => ({ ...item, current: item.id === (theme ?? 'system') })),
           run: setTheme,
         },
+      },
+      {
+        id: 'app.shortcuts',
+        title: 'Keyboard shortcuts',
+        group: 'App',
+        keywords: ['keys', 'hotkeys', 'help'],
+        run: () => usePaletteStore.getState().openPalette(SHORTCUTS_PREFIX),
       },
       { id: 'app.signOut', title: 'Sign out', group: 'App', keywords: ['log out'], run: signOut },
     ],

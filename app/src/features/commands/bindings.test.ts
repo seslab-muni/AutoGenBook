@@ -10,6 +10,7 @@ import {
   shortcutKeys,
   shortcutAria,
   shortcutLabel,
+  shortcutLabels,
   type ShortcutId,
   type ShortcutPlace,
 } from './bindings';
@@ -23,7 +24,7 @@ function key(init: KeyboardEventInit): KeyboardEvent {
 describe('the table of key bindings', () => {
   it('holds only keys TanStack Hotkeys accepts', () => {
     for (const id of ids) {
-      for (const hotkey of BINDINGS[id].keys) {
+      for (const hotkey of new Set([...shortcutKeys(id, 'linux'), ...shortcutKeys(id, 'mac')])) {
         expect(validateHotkey(hotkey as string), `${id}: ${String(hotkey)}`).toMatchObject({
           valid: true,
           warnings: [],
@@ -32,21 +33,55 @@ describe('the table of key bindings', () => {
     }
   });
 
-  it('never gives one key two meanings in one place', () => {
-    const seen = new Map<string, ShortcutId>();
-    for (const id of ids) {
-      for (const place of BINDINGS[id].where as readonly ShortcutPlace[]) {
-        for (const hotkey of new Set([...shortcutKeys(id, 'linux'), ...shortcutKeys(id, 'mac')])) {
-          // `app` keys work everywhere: they must not clash with any place.
-          const slots = place === 'app' ? ['app'] : [place, 'app'];
-          for (const slot of slots) {
-            const other = seen.get(`${slot} ${String(hotkey)}`);
-            expect(other, `${String(hotkey)} is bound to ${other} and ${id}`).toBeUndefined();
-          }
-          seen.set(`${place} ${String(hotkey)}`, id);
+  it('never gives one key two meanings where both are listened for', () => {
+    // `app` keys work everywhere; the pane's keys are listened for around both editors.
+    const overlap = (a: ShortcutPlace, b: ShortcutPlace) =>
+      a === b ||
+      a === 'app' ||
+      b === 'app' ||
+      (a === 'pane' && (b === 'write' || b === 'source')) ||
+      (b === 'pane' && (a === 'write' || a === 'source'));
+    for (const platform of ['linux', 'mac'] as const) {
+      const entries = ids.flatMap((id) =>
+        (BINDINGS[id].where as readonly ShortcutPlace[]).flatMap((place) =>
+          shortcutKeys(id, platform).map((hotkey) => ({ id, place, hotkey: String(hotkey) })),
+        ),
+      );
+      for (const a of entries) {
+        for (const b of entries) {
+          if (a.id === b.id || a.hotkey !== b.hotkey || !overlap(a.place, b.place)) continue;
+          expect.fail(`${platform}: ${a.hotkey} is bound to ${a.id} and ${b.id}`);
         }
       }
     }
+  });
+
+  it('has no Ctrl+Alt default on Windows and Linux (AltGr there); the old keys stay as secondary', () => {
+    for (const platform of ['windows', 'linux'] as const) {
+      for (const id of ids) {
+        const primary = String(shortcutKeys(id, platform)[0]);
+        const parts = primary.split('+');
+        expect(
+          parts.includes('Alt') && (parts.includes('Mod') || parts.includes('Control')),
+          `${id}: ${primary}`,
+        ).toBe(false);
+      }
+    }
+    expect(shortcutKeys('editor.cite', 'windows')).toEqual(['Mod+Shift+B', 'Mod+Alt+K']);
+    expect(shortcutKeys('editor.heading2', 'linux')).toEqual(['Mod+Shift+2', 'Mod+Alt+2']);
+    expect(shortcutKeys('selection.comment', 'windows')).toEqual(['Mod+Shift+M', 'Mod+Alt+[KeyM]']);
+    expect(shortcutKeys('selection.prompt', 'windows')).toEqual([
+      'Mod+Shift+Space',
+      'Mod+Alt+[KeyP]',
+    ]);
+  });
+
+  it('gives a Mac ⌘⌥ for the headings: macOS keeps ⌘⇧3, ⌘⇧4 and ⌘⇧5 for screenshots', () => {
+    for (const n of [0, 1, 2, 3, 4, 5, 6]) {
+      const id = (n === 0 ? 'editor.paragraph' : `editor.heading${n}`) as ShortcutId;
+      expect(shortcutKeys(id, 'mac')).toEqual([`Mod+Alt+${n}`]);
+    }
+    expect(shortcutLabel('editor.heading3', 'mac')).toBe('⌥⌘3');
   });
 
   it('writes every key of the editors in their keymap notation', () => {
@@ -58,7 +93,8 @@ describe('the table of key bindings', () => {
     expect(editorIds.length).toBeGreaterThan(0);
     for (const id of editorIds) expect(() => editorKeys(id)).not.toThrow();
     expect(editorKeys('editor.redo')).toEqual(['Mod-Shift-z', 'Mod-y']);
-    expect(editorKeys('editor.heading3')).toEqual(['Mod-Alt-3']);
+    expect(editorKeys('editor.heading3')).toEqual(['Mod-Shift-3', 'Mod-Alt-3']);
+    expect(editorKeys('editor.cite')).toEqual(['Mod-Shift-b', 'Mod-Alt-k']);
     expect(editorKeys('editor.orderedList')).toEqual(['Mod-Shift-7']);
     expect(editorKeyName('Alt+ArrowUp')).toBe('Alt-ArrowUp');
     expect(() => editorKeyName('Mod+Alt+[KeyM]')).toThrow(/physical/);
@@ -73,21 +109,24 @@ describe('the table of key bindings', () => {
 
 describe('shortcut hints', () => {
   it('are written as the platform writes them', () => {
-    expect(shortcutLabel('editor.cite', 'windows')).toBe('Ctrl+Alt+K');
-    expect(shortcutLabel('editor.cite', 'linux')).toBe('Ctrl+Alt+K');
-    expect(shortcutLabel('editor.cite', 'mac')).toBe('⌥⌘K');
+    expect(shortcutLabel('editor.cite', 'windows')).toBe('Ctrl+Shift+B');
+    expect(shortcutLabel('editor.cite', 'linux')).toBe('Ctrl+Shift+B');
+    expect(shortcutLabel('editor.cite', 'mac')).toBe('⇧⌘B');
+    expect(shortcutLabel('editor.heading1', 'windows')).toBe('Ctrl+Shift+1');
+    expect(shortcutLabel('selection.prompt', 'linux')).toBe('Ctrl+Shift+Space');
+    expect(shortcutLabels('editor.cite', 'linux')).toEqual(['Ctrl+Shift+B', 'Ctrl+Alt+K']);
     expect(shortcutLabel('outline.redo', 'mac')).toBe('⇧⌘Z');
     expect(shortcutLabel('outline.delete', 'windows')).toBe('Del');
     expect(shortcutLabel('outline.brief', 'linux')).toBe('Alt+Enter');
     expect(shortcutLabel('outline.moveUp', 'linux')).toBe('Alt+↑');
     expect(shortcutLabel('composer.send', 'windows')).toBe('Ctrl+Enter');
-    expect(shortcutLabel('selection.comment', 'linux')).toBe('Ctrl+Alt+M');
+    expect(shortcutLabel('selection.comment', 'linux')).toBe('Ctrl+Shift+M');
   });
 
   it('list every key for assistive technology', () => {
-    expect(shortcutAria('selection.comment', 'windows')).toBe('Control+Alt+M');
-    expect(shortcutAria('selection.comment', 'mac')).toBe('Control+Alt+M Alt+Meta+M');
-    expect(shortcutLabel('selection.comment', 'mac')).toBe('⌃⌥M');
+    expect(shortcutAria('selection.comment', 'windows')).toBe('Control+Shift+M Control+Alt+M');
+    expect(shortcutAria('selection.comment', 'mac')).toBe('Shift+Meta+M Control+Alt+M Alt+Meta+M');
+    expect(shortcutLabel('selection.comment', 'mac')).toBe('⇧⌘M');
     expect(shortcutAria('outline.redo', 'linux')).toBe('Control+Shift+Z Control+Y');
   });
 });
@@ -164,7 +203,7 @@ describe('matching a key press', () => {
       ),
     ).toBe(true);
     // Not twice elsewhere: Ctrl is Mod there already.
-    expect(shortcutKeys('selection.comment', 'windows')).toEqual(['Mod+Alt+[KeyM]']);
+    expect(shortcutKeys('selection.comment', 'windows')).toEqual(['Mod+Shift+M', 'Mod+Alt+[KeyM]']);
   });
 
   it('lets a character AltGr types through (Windows: AltGr is Ctrl+Alt)', () => {
