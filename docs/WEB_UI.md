@@ -1087,7 +1087,7 @@ and a hundred in all; Enter goes to the section and selects the hit, scrolled in
 current view (`reveal-store.ts`, taken by `ManuscriptSheet`; a Write view that cannot be edited there
 - LaTeX, a section with sub-sections, read-only - shows it in the Source view). It runs in the
 browser over the outline already loaded (each section's `contentMarkdown`), folded once per section
-text and searched on the deferred query: a book of 140 sections of 13 kB is folded in about 8 ms and
+text and searched as typed: a book of 140 sections of 13 kB is folded in about 8 ms and
 searched in under 3 ms a query (measured in `book-search.test.ts`). A result has the shape the
 semantic search of #292 answers with (section, offsets into `contentMarkdown`, snippet, `match`), so
 passages found by meaning can join the list after the exact hits (`mergeHits`). The same accent-

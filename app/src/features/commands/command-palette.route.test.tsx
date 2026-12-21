@@ -165,5 +165,9 @@ describe('command palette (routed, MSW-backed)', () => {
     );
     // The open section takes the request: the hit is selected in its editor.
     await waitFor(() => expect(useRevealStore.getState().request).toBeNull(), LONG);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Search in the book' })).toBeNull(),
+    );
+    expect(usePaletteStore.getState().query).toBeNull();
   }, 30000);
 });

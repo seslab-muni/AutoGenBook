@@ -1,15 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Check, ChevronRight, FileText, FolderOpen, Sparkles, TextSearch } from 'lucide-react';
-import {
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
 import { projects as projectQueries } from '@/api/queries/projects';
@@ -104,8 +96,9 @@ export default function CommandPalette() {
   const shortcutsMode = text.startsWith(SHORTCUTS_PREFIX);
   const searchMode = text.startsWith(SEARCH_PREFIX);
   const search = commandsMode || shortcutsMode || searchMode ? text.slice(1) : text;
-  // The book's text is searched on what was typed a moment ago: typing never waits for it.
-  const bookQuery = useDeferredValue(searchMode ? search : '');
+  // Searched as typed: a 140-section book takes under 3 ms a query (`book-search.test.ts`). (React's
+  // deferred value was tried and left the closed dialog on screen after a hit was opened.)
+  const bookQuery = searchMode ? search : '';
 
   // A two-step command waiting for its choice; it and the selection start over on every open.
   const [step, setStep] = useState<PaletteCommand | null>(null);
