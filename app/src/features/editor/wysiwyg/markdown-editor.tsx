@@ -19,6 +19,8 @@ import { CitationRenderingContext } from '@/features/editor/lib/citation-renderi
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EditorSelection } from '@/stores/editor-selection-store';
 
+import type { EditorCommandId } from '@/features/commands/keys';
+
 import { EditorController, type ControllerProps } from './controller';
 import type { HighlightInput } from './editor-highlights';
 import { FigureCaptionPopover, type CaptionRequest } from './figure-caption-popover';
@@ -43,6 +45,8 @@ export interface MarkdownEditorHandle {
   cite: () => boolean;
   /** Selects source offsets `[from, to)` (UTF-16) and scrolls them into view. */
   select: (from: number, to: number) => void;
+  /** Runs a Write view command by its id (what its keys do) on the selection; false when it cannot. */
+  run: (id: EditorCommandId) => boolean;
 }
 
 export interface MarkdownEditorProps {
@@ -297,6 +301,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       insertFigureReference: (key) => controller.insertFigureReference(key),
       cite: () => controller.cite(),
       select: (from, to) => controller.select(from, to),
+      run: (id) => controller.run(id),
     });
     return () => {
       readyRef.current?.(null);

@@ -42,6 +42,7 @@ import {
   type FirstHeadingLevel,
 } from './formatting';
 import { editorKeymap } from '@/features/commands/bindings';
+import type { EditorCommandId } from '@/features/commands/keys';
 import {
   figrefLabel,
   parseFigrefLabel,
@@ -391,6 +392,46 @@ function figureReferenceCase(): Plugin {
   });
 }
 
+/**
+ * The Write view's commands by id: its keymap binds each to the keys of the same id, and the editor
+ * handle runs them by id (the command palette).
+ */
+export type { EditorCommandId };
+
+export function editorCommands(callbacks: EditorCallbacks): Record<EditorCommandId, Command> {
+  const firstHeadingLevel = () => callbacks.firstHeadingLevel?.() ?? 1;
+  const heading = (level: number) => toggleHeading(level, firstHeadingLevel);
+  return {
+    // Right after a Markdown conversion, undo gives the typed characters back (as Backspace).
+    'editor.undo': chainCommands(revertInputRule, undo),
+    'editor.redo': redo,
+    'editor.bold': wrapMarks(marks['strong']!),
+    'editor.italic': wrapMarks(marks['em']!),
+    'editor.code': toggleCode,
+    'editor.link': linkCommand(callbacks),
+    'editor.cite': citeCommand(() => callbacks.requestCitation?.()),
+    'editor.paragraph': heading(0),
+    'editor.heading1': heading(1),
+    'editor.heading2': heading(2),
+    'editor.heading3': heading(3),
+    'editor.heading4': heading(4),
+    'editor.heading5': heading(5),
+    'editor.heading6': heading(6),
+    'editor.orderedList': toggleList(nodes['ordered_list']!, {
+      start: 1,
+      delim: '.',
+      step: 1,
+      tight: true,
+    }),
+    'editor.bulletList': toggleList(nodes['bullet_list']!, { marker: '-', tight: true }),
+    'editor.quote': toggleQuote,
+    'editor.save': () => {
+      callbacks.onFlush();
+      return true;
+    },
+  };
+}
+
 export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): Plugin[] {
   const listItem = nodes['list_item']!;
   // (A selection between top-level blocks, which ProseMirror's own commands do not expect, does nothing.)
@@ -412,47 +453,15 @@ export function buildPlugins(callbacks: EditorCallbacks, placeholder: string): P
   );
   const del = chainCommands(deleteSelection, joinForward, selectNodeForward);
   const firstHeadingLevel = () => callbacks.firstHeadingLevel?.() ?? 1;
-  const headings = (
-    [
-      'editor.paragraph',
-      'editor.heading1',
-      'editor.heading2',
-      'editor.heading3',
-      'editor.heading4',
-      'editor.heading5',
-      'editor.heading6',
-    ] as const
-  ).map((id, level) => editorKeymap(id, toggleHeading(level, firstHeadingLevel)));
+  const shortcuts = Object.entries(editorCommands(callbacks)).flatMap(([id, command]) =>
+    Object.entries(editorKeymap(id as EditorCommandId, command)),
+  );
   return [
     inputRulesPlugin(firstHeadingLevel),
     history(),
     keymap({
-      // The shortcuts, from the app's one table of keys (`features/commands/bindings.ts`).
-      // Right after a Markdown conversion, undo gives the typed characters back (as Backspace).
-      ...editorKeymap('editor.undo', chainCommands(revertInputRule, undo)),
-      ...editorKeymap('editor.redo', redo),
-      ...editorKeymap('editor.bold', wrapMarks(marks['strong']!)),
-      ...editorKeymap('editor.italic', wrapMarks(marks['em']!)),
-      ...editorKeymap('editor.code', toggleCode),
-      ...editorKeymap('editor.link', linkCommand(callbacks)),
-      ...editorKeymap(
-        'editor.cite',
-        citeCommand(() => callbacks.requestCitation?.()),
-      ),
-      ...Object.assign({}, ...headings),
-      ...editorKeymap(
-        'editor.orderedList',
-        toggleList(nodes['ordered_list']!, { start: 1, delim: '.', step: 1, tight: true }),
-      ),
-      ...editorKeymap(
-        'editor.bulletList',
-        toggleList(nodes['bullet_list']!, { marker: '-', tight: true }),
-      ),
-      ...editorKeymap('editor.quote', toggleQuote),
-      ...editorKeymap('editor.save', () => {
-        callbacks.onFlush();
-        return true;
-      }),
+      // The shortcuts, from the app's one table of keys (`features/commands/keys.ts`).
+      ...Object.fromEntries(shortcuts),
       // Keys that type or move the caret, not shortcuts.
       Tab: tabCommand(sinkListItem(listItem)),
       'Shift-Tab': tabCommand(liftListItem(listItem)),

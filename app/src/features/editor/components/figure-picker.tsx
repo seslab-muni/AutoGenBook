@@ -25,6 +25,9 @@ interface FigurePickerProps {
   onPlace: (figure: SourceFigure) => void;
   /** Puts a reference to the figure at the caret. */
   onReference: (figure: SourceFigure) => void;
+  /** Open state, when the caller drives it (the command palette's "Insert figure"). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 function captionOf(figure: SourceFigure): string {
@@ -43,9 +46,16 @@ export function FigurePicker({
   disabledReason,
   onPlace,
   onReference,
+  open: openProp,
+  onOpenChange,
 }: FigurePickerProps) {
   const environment = useContext(FiguresContext);
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [search, setSearch] = useState('');
   const query = useDebouncedValue(search.trim());
   /** An insertion moved focus into the editor: the popover must not take it back to its trigger. */

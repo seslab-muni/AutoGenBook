@@ -182,3 +182,26 @@ export function matchesShortcut(
 export function isShortcutId(id: string): id is ShortcutId {
   return Object.hasOwn(BINDINGS, id);
 }
+
+/** The Write view's commands that have a key in the app's table (and a palette entry, #289). */
+export type EditorCommandId = Extract<
+  ShortcutId,
+  | 'editor.undo'
+  | 'editor.redo'
+  | 'editor.bold'
+  | 'editor.italic'
+  | 'editor.code'
+  | 'editor.link'
+  | 'editor.cite'
+  | 'editor.paragraph'
+  | 'editor.heading1'
+  | 'editor.heading2'
+  | 'editor.heading3'
+  | 'editor.heading4'
+  | 'editor.heading5'
+  | 'editor.heading6'
+  | 'editor.orderedList'
+  | 'editor.bulletList'
+  | 'editor.quote'
+  | 'editor.save'
+>;

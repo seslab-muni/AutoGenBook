@@ -2,6 +2,7 @@ import {
   NodeSelection,
   Selection,
   TextSelection,
+  type Command,
   type Plugin,
   type Transaction,
 } from 'prosemirror-state';
@@ -50,7 +51,12 @@ import {
 import { AtomHost, nodeViews } from './node-views';
 import { pastedHeadings } from './formatting';
 import { citeCommand, type RequestCitation } from './citation-insert';
-import { buildPlugins } from './plugins';
+import {
+  buildPlugins,
+  editorCommands,
+  type EditorCallbacks,
+  type EditorCommandId,
+} from './plugins';
 import { schema } from './schema';
 
 export interface ControllerProps {
@@ -243,26 +249,26 @@ export class EditorController {
   private destroyed = false;
   private readonly custom = supportsCustomHighlights();
   private readonly firstHeadingLevel = () => this.props.firstHeadingLevel;
+  private readonly commands: Record<EditorCommandId, Command>;
 
   constructor(container: HTMLElement, props: ControllerProps, host: AtomHost) {
     this.props = props;
     this.host = host;
     this.tracked = trackedFrom(props.highlights, props.value.length);
+    const callbacks: EditorCallbacks = {
+      onFlush: () => this.props.onFlush(),
+      onEditInSource: (pos) => this.editInSource(pos),
+      onCitation: (label) => {
+        const key = label.split(', ')[0];
+        if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
+      },
+      requestLink: (current) => this.props.requestLink(current),
+      requestCitation: () => (this.props.readOnly ? undefined : this.props.requestCitation),
+      firstHeadingLevel: this.firstHeadingLevel,
+    };
+    this.commands = editorCommands(callbacks);
     const plugins: Plugin[] = [
-      ...buildPlugins(
-        {
-          onFlush: () => this.props.onFlush(),
-          onEditInSource: (pos) => this.editInSource(pos),
-          onCitation: (label) => {
-            const key = label.split(', ')[0];
-            if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
-          },
-          requestLink: (current) => this.props.requestLink(current),
-          requestCitation: () => (this.props.readOnly ? undefined : this.props.requestCitation),
-          firstHeadingLevel: this.firstHeadingLevel,
-        },
-        props.placeholder,
-      ),
+      ...buildPlugins(callbacks, props.placeholder),
       highlightDecorations(() => ({
         tracked: this.tracked,
         focusedId: this.props.focusedId,
@@ -450,6 +456,16 @@ export class EditorController {
 
   focus() {
     this.view.focus();
+  }
+
+  /**
+   * Runs the command `id` (the one its keys run) on the selection, with the focus in the text;
+   * false when it does nothing there (read-only, a heading in a list ...).
+   */
+  run(id: EditorCommandId): boolean {
+    if (this.props.readOnly && id !== 'editor.save') return false;
+    this.view.focus();
+    return this.commands[id](this.view.state, (tr) => this.view.dispatch(tr), this.view);
   }
 
   /** Selects `[from, to)` of the source and scrolls it into view (the book search's hit). */
