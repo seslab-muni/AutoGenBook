@@ -17,7 +17,7 @@ describe('SelectionToolbar', () => {
     expect(onComment).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Comment' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'Control+Alt+M',
+      'Control+Shift+M Control+Alt+M',
     );
   });
 

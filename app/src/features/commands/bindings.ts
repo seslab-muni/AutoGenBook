@@ -15,14 +15,29 @@ import { PLATFORM, shortcutKeys, type ShortcutId } from './keys';
 export * from './keys';
 
 /**
- * The default key of `id` as the platform writes it: `Ctrl+Alt+K` on Windows and Linux, `⌥⌘K` on a
- * Mac (its menus write the symbols without spaces).
+ * `key` as the platform writes it: `Ctrl+Shift+B` on Windows and Linux, `⇧⌘B` on a Mac (its menus
+ * write the symbols without spaces).
  */
-export function shortcutLabel(id: ShortcutId, platform: HotkeyPlatform = PLATFORM): string {
-  const key = shortcutKeys(id, platform)[0]!;
+export function keyLabel(
+  key: RegisterableHotkeyChord,
+  platform: HotkeyPlatform = PLATFORM,
+): string {
   return platform === 'mac'
-    ? formatForDisplay(key, { platform, separatorToken: '' })
-    : formatForDisplay(key, { platform, keyLabels: { Delete: 'Del', Enter: 'Enter' } });
+    ? formatForDisplay(key, { platform, separatorToken: '', keyLabels: { Space: 'Space' } })
+    : formatForDisplay(key, {
+        platform,
+        keyLabels: { Delete: 'Del', Enter: 'Enter', Space: 'Space' },
+      });
+}
+
+/** The default key of `id` as the platform writes it (menus and hints show only this one). */
+export function shortcutLabel(id: ShortcutId, platform: HotkeyPlatform = PLATFORM): string {
+  return keyLabel(shortcutKeys(id, platform)[0]!, platform);
+}
+
+/** Every key of `id` as the platform writes it, the default first (the shortcut list). */
+export function shortcutLabels(id: ShortcutId, platform: HotkeyPlatform = PLATFORM): string[] {
+  return shortcutKeys(id, platform).map((key) => keyLabel(key, platform));
 }
 
 /** Every key of `id` for `aria-keyshortcuts` (space-separated alternatives). */

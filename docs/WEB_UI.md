@@ -251,7 +251,7 @@ focusable) or moving the Write view's selection onto a citation atom (the atom f
 locator (in the book language's terms: `s. 5` in Czech, `p. 5` in English) and passage
 (`ragCitations` snippet) of each key; it never takes focus and closes on
 Escape, scroll, or when the pointer/focus/selection leaves (it follows a chip a new rendering
-replaces). Typing `[@` in the Write view, pressing Ctrl+Alt+K (⌥⌘K) or the editor menu's
+replaces). Typing `[@` in the Write view, pressing Ctrl+Shift+B (⇧⌘B; Ctrl+Alt+K still works where AltGr does not take it) or the editor menu's
 "Insert citation" opens `CitationPicker` (`wysiwyg/citation-picker.tsx`) at the caret: the
 section's sources searched by author, title, year or file name, arrows and Enter (or a click) to
 cite one, a small field for a page (a slide for a deck; placeholder in the book language's term,
@@ -482,9 +482,9 @@ to the selection store. `margin/selection-layer.tsx` owns everything that follow
 selection (the store subscription, the toolbar, the shortcuts), so a selection change
 re-renders only it, never the sheet. The toolbar floats over a non-blank selection in
 either view and is hidden while the selection is out of view; it offers **Comment**
-(`Ctrl+Alt+M` with the text focused; with only a caret inside a highlight the same
+(`Ctrl+Shift+M` with the text focused, `Ctrl+Alt+M` as a secondary key; with only a caret inside a highlight the same
 shortcut instead moves keyboard focus to that highlight's card; Escape dismisses the
-bar), **Prompt…** (`Ctrl+Alt+P`) and the quick chips (`Add proof`, `More rigorous`,
+bar), **Prompt…** (`Ctrl+Shift+Space`, `Ctrl+Alt+P` as a secondary key) and the quick chips (`Add proof`, `More rigorous`,
 `Shorter`, `Cite`), and never takes focus or the selection. The copilot's buttons render
 only with their handler in the card context (there is no feature flag any more), so a LaTeX-only
 section, which the server cannot anchor, shows none.
@@ -869,19 +869,19 @@ editable region is a tab stop and a formula/chip/table has an accessible name
 *Editing.* Typing, `Enter`/`Backspace`/`Delete` (split, join, leave a list), `Shift+Enter` (hard break),
 `Tab`/`Shift+Tab` in lists only (everywhere else `Tab` belongs to the browser; `Escape` makes the next `Tab`, only that one,
 pass even in a list), `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` inline code, `Ctrl+K` link (a small form by the selection: Enter applies, Escape cancels, an empty address removes the link, an
-address with another scheme than `http(s):`, `mailto:`, relative or `#` is refused with a message), `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+S` (save now), `Ctrl+Alt+M` /
-`Ctrl+Alt+P` (the selection layer's, unchanged). Markdown input rules: `#`..`######` + space, `- `/`* `/`+ `,
+address with another scheme than `http(s):`, `mailto:`, relative or `#` is refused with a message), `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+S` (save now), `Ctrl+Shift+M` /
+`Ctrl+Shift+Space` (the selection layer's). Markdown input rules: `#`..`######` + space, `- `/`* `/`+ `,
 `1. ` (any number, `.` or `)`), `> `, ```` ``` ```` + space, `**x**`, `__x__`, `*x*`, `_x_`, `~~x~~`, `` `x` ``;
 `Backspace` or `Ctrl+Z` right after a rule gives the typed characters back (the next `Ctrl+Z` goes on to
 what was before the typing, never back to the conversion). Nothing converts inside code
 (a code span or block), and `_` never inside a word (`snake_case` stays text). Block shortcuts
-(`wysiwyg/formatting.ts`; each is one undo step and the same shortcut again takes it off): `Ctrl+Alt+1`..`6`
-heading, `Ctrl+Alt+0` paragraph, `Ctrl+Shift+7` numbered list, `Ctrl+Shift+8` bullet list (on the other
+(`wysiwyg/formatting.ts`; each is one undo step and the same shortcut again takes it off): `Ctrl+Shift+1`..`6`
+heading, `Ctrl+Shift+0` paragraph (⌘⌥1..6 / ⌘⌥0 on a Mac, which keeps ⌘⇧3/4/5 for screenshots; the old `Ctrl+Alt` digits stay as secondary keys), `Ctrl+Shift+7` numbered list, `Ctrl+Shift+8` bullet list (on the other
 kind of list they switch it; a list made next to one of its kind joins it), `Ctrl+Shift+9` block quote
 (`Cmd` for `Ctrl` on macOS). Keys are matched by character, so `AltGr` (`Ctrl+Alt` on Windows) still types
 `~` or `` ` `` on layouts that put them there. *Headings are relative to the section*: the assembled
 document gives a section of outline level L the heading `#` x (L+1) (`engine/assemble/markdown.py`), so a
-body heading 1 (`# ` or `Ctrl+Alt+1`) is written one level below that, heading 2 the next, capped at
+body heading 1 (`# ` or `Ctrl+Shift+1`) is written one level below that, heading 2 the next, capped at
 `######`, and a section at outline level 5 or deeper has none (`#` stays text). A pasted heading above the
 section's first level moves down to it (a paste inside a list or quote, or into a section without levels,
 gives a paragraph). Headings are top-level blocks only (not in a list or quote; lists and quotes, by key or
@@ -1039,12 +1039,12 @@ comment or prompt box). Everything else is made from it: the Write view's ProseM
 the Source view's CodeMirror keymap (`editorKeymap`, `editorKeys`), the outline tree's key handler
 and the selection layer's listener (TanStack Hotkeys: `matchesShortcut`, `useHotkeys`), and every
 hint - menus, tooltips, `aria-keyshortcuts`, the composers' "to send" line - written for the
-platform (`shortcutLabel`: `Ctrl+Alt+K` on Windows and Linux, `⌥⌘K` on a Mac; `shortcutAria`).
+platform (`shortcutLabel`: `Ctrl+Shift+B` on Windows and Linux, `⇧⌘B` on a Mac; menus and hints show the default key only; `shortcutAria` lists them all).
 `Mod` is Ctrl, or ⌘ on a Mac. A key is the character it types, with TanStack Hotkeys' fallback to
 its place on a layout that types no Latin letter there (Cyrillic) and for a Mac's Option; a key in
-brackets (`[KeyM]`) is a physical key. A binding may list more keys for a Mac only (`mac`): where the
-app always took Ctrl as well as ⌘ (the outline's undo, `Ctrl+Enter` to send, `Ctrl+Alt+M`), Ctrl
-still works there. A character typed with AltGr never fires a Ctrl+Alt binding. Keys that only type or move the caret (Enter, Backspace,
+brackets (`[KeyM]`) is a physical key. A binding may have a Mac's own keys (`mac`, in place of `keys` there):
+where macOS keeps a key (⌘⇧3/4/5) or the app always took Ctrl as well as ⌘ (the outline's undo,
+`Ctrl+Enter` to send, Ctrl+⌥M). A character typed with AltGr never fires a Ctrl+Alt binding. Keys that only type or move the caret (Enter, Backspace,
 Tab, `Ctrl+A`) stay in the editors' own keymaps. `bindings.test.ts` checks that every key is valid,
 that no key means two things in one place, and the hints per platform.
 
@@ -1059,7 +1059,7 @@ context menu and "More" button show, with the same reasons when an action is ref
 anywhere once signed in - inside both editors and the outline's title fields too (`palette-keys.tsx`:
 a capture-phase listener on the document, eagerly loaded and small: the key table and TanStack
 Hotkeys' matcher; the palette itself, `command-palette.tsx` with `cmdk`, loads on first use). One box
-with VS Code's modes: a leading `>` lists the registered commands, no prefix goes to a section of the
+with VS Code's modes: a leading `>` lists the registered commands, `?` the shortcut list (below), no prefix goes to a section of the
 open book or to another project (on the hub, projects). Pressing either key while it is open switches
 the mode (cmdk's own Ctrl+N/P bindings are off for that). Up/Down move through the list and wrap,
 Home/End jump, Enter runs, Escape closes; the focus goes back where it was and only then does the
@@ -1108,9 +1108,27 @@ layout produces, what a binding matches) is pinned by unit tests. ⌘ replaces C
 | Ctrl+Shift+L, Ctrl+Shift+Space, Ctrl+Shift+Enter | free | free | free | free | possible |
 | Ctrl+B, I, E, K, S, Z, Y, Ctrl+Shift+Z | browser actions the page may take (bookmarks, page info, search, save) | same | same | Czech QWERTZ swaps Z and Y: matched by the character, Ctrl+Z is undo on both | as today |
 
-What follows (decided in #290): no default on Ctrl+Alt (AltGr on Windows); the palette opens with
-Ctrl+Shift+P, Ctrl+P and F1 (#288), and since Ctrl+P is free everywhere it needs no other key (in Firefox,
-Ctrl+P then `>` reaches the commands); on a Mac the digit-row shortcuts cannot use ⌘⇧ (screenshots).
+What follows (#290): no default on Ctrl+Alt (AltGr on Windows; `bindings.test.ts` fails on one),
+the old Ctrl+Alt keys stay as secondary keys (a character AltGr types never fires them). The palette
+opens with Ctrl+Shift+P, Ctrl+P and F1 (#288); since Ctrl+P is free everywhere it needs no other key
+(in Firefox, Ctrl+P then `>` reaches the commands). The moved defaults, each checked against the
+browsers (table above), the Write view's keymap and the Source view's CodeMirror keymaps (which take
+Ctrl+Shift+K to delete a line and Ctrl+Shift+L to select every match):
+
+| Shortcut | Windows, Linux | macOS | Secondary |
+| --- | --- | --- | --- |
+| Paragraph, heading 1..6 | Ctrl+Shift+0..6 | ⌘⌥0..6 (⌘⇧3/4/5 are screenshots) | Ctrl+Alt+0..6 |
+| Insert citation | Ctrl+Shift+B (B for bibliography; K is the Source view's delete line and Firefox's console, C the browsers' element picker) | ⇧⌘B | Ctrl+Alt+K / ⌥⌘K |
+| Comment on the selection | Ctrl+Shift+M (Chrome's profile menu, which a page may take; Firefox's responsive design view uses it too, so Ctrl+Alt+M stays) | ⇧⌘M | Ctrl+Alt+M, Ctrl+⌥M / ⌥⌘M |
+| Prompt the copilot | Ctrl+Shift+Space (free everywhere; Ctrl+Shift+P is the palette) | ⇧⌘Space | Ctrl+Alt+P, Ctrl+⌥P / ⌥⌘P |
+
+### The shortcut list
+
+`?` in the palette, or its "Keyboard shortcuts" command, lists every key of the table - the editors'
+too, whether or not they are commands yet - grouped by where it works (Anywhere, Outline, Write view,
+Source view, Selected text, Comment and prompt boxes), each with all its keys in the platform's
+notation (the default first). Typing filters by name, place or key; Enter runs the shortcut's command
+where one is registered (`shortcutGroups` in `palette-items.ts`).
 
 ## State ownership
 
