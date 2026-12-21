@@ -188,6 +188,12 @@ describe('command palette (routed, MSW-backed)', () => {
     expect(within(palette).getAllByRole('option')[0]).toHaveTextContent(
       'Editor: BoldOnly in the Write view.',
     );
+    // The shortcut list says why too.
+    await user.clear(within(palette).getByRole('combobox'));
+    await user.type(within(palette).getByRole('combobox'), '?bold');
+    expect(within(palette).getByRole('option')).toHaveAccessibleName(
+      'Bold: Ctrl+B. Only in the Write view.',
+    );
     await user.keyboard('{Escape}');
 
     // The shortcut list runs a shortcut's command where one is registered (no selection: it says so).

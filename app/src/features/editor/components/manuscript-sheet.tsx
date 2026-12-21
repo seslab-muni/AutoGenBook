@@ -932,11 +932,13 @@ export function ManuscriptSheet({
   const notInWrite =
     view !== 'write'
       ? 'Only in the Write view.'
-      : !writeEditable
-        ? 'This section is not edited in the Write view.'
-        : !editor
-          ? 'The editor is still loading.'
-          : undefined;
+      : readOnly
+        ? 'Not while a run is writing this section.'
+        : !writeEditable
+          ? 'This section is not edited in the Write view.'
+          : !editor
+            ? 'The editor is still loading.'
+            : undefined;
   const figureReason =
     view === 'write' && editor
       ? null
@@ -949,7 +951,13 @@ export function ManuscriptSheet({
     group: 'Editor',
     keywords,
     disabledReason: notInWrite,
-    run: () => void editor?.run(id),
+    run: () => {
+      // A command that does nothing where the caret is (a heading in a list, a link with nothing
+      // selected) says so instead of closing the palette silently.
+      if (editor && !editor.run(id)) {
+        toast.message(`${BINDINGS[id].title} does not apply here.`);
+      }
+    },
   });
   const sectionCommands: Command[] = [
     {
