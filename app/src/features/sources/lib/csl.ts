@@ -1,4 +1,5 @@
 import type { CslItem, CslName, Source } from '@/api/types';
+import { fold } from '@/lib/text-match';
 
 /** A name's sort part: a person's family name (with its particle), or an organisation. */
 export function nameFamily(name: CslName): string {
@@ -64,6 +65,6 @@ export function sourceSearchText(
     source.description,
   ]
     .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
+    .map((part) => fold(part!))
+    .join(' ');
 }

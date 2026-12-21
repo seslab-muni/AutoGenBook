@@ -46,6 +46,8 @@ export const BINDINGS = {
   // Ctrl+Shift+P for a private window: F1 there, or Ctrl+P and `>`.
   'palette.commands': { title: 'Commands', keys: ['Mod+Shift+P', 'F1'], where: ['app'] },
   'palette.goto': { title: 'Go to a section or project', keys: ['Mod+P'], where: ['app'] },
+  // Free in the three browsers; the Source view's own Ctrl+F still searches the open section.
+  'palette.search': { title: 'Search in the book', keys: ['Mod+Shift+F'], where: ['app'] },
 
   // The outline tree (issue #185): the row with focus.
   'outline.rename': { title: 'Rename', keys: ['F2', 'Enter'], where: ['outline'] },

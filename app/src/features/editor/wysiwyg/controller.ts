@@ -452,6 +452,11 @@ export class EditorController {
     this.view.focus();
   }
 
+  /** Selects `[from, to)` of the source and scrolls it into view (the book search's hit). */
+  select(from: number, to: number) {
+    this.placeSelection(from, to, true);
+  }
+
   destroy() {
     this.destroyed = true;
     if (this.paintFrame !== null) cancelAnimationFrame(this.paintFrame);

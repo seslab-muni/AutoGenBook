@@ -41,6 +41,8 @@ export interface MarkdownEditorHandle {
   insertFigureReference: (key: string) => boolean;
   /** Open the citation picker at the selection (what Ctrl/Cmd+Alt+K does); false when it cannot. */
   cite: () => boolean;
+  /** Selects source offsets `[from, to)` (UTF-16) and scrolls them into view. */
+  select: (from: number, to: number) => void;
 }
 
 export interface MarkdownEditorProps {
@@ -294,6 +296,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       insertFigure: (key, caption) => controller.insertFigure(key, caption),
       insertFigureReference: (key) => controller.insertFigureReference(key),
       cite: () => controller.cite(),
+      select: (from, to) => controller.select(from, to),
     });
     return () => {
       readyRef.current?.(null);

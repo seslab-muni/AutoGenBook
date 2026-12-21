@@ -1059,7 +1059,7 @@ context menu and "More" button show, with the same reasons when an action is ref
 anywhere once signed in - inside both editors and the outline's title fields too (`palette-keys.tsx`:
 a capture-phase listener on the document, eagerly loaded and small: the key table and TanStack
 Hotkeys' matcher; the palette itself, `command-palette.tsx` with `cmdk`, loads on first use). One box
-with VS Code's modes: a leading `>` lists the registered commands, `?` the shortcut list (below), no prefix goes to a section of the
+with VS Code's modes: a leading `>` lists the registered commands, `?` the shortcut list and `%` the search in the book (below), no prefix goes to a section of the
 open book or to another project (on the hub, projects). Pressing either key while it is open switches
 the mode (cmdk's own Ctrl+N/P bindings are off for that). Up/Down move through the list and wrap,
 Home/End jump, Enter runs, Escape closes; the focus goes back where it was and only then does the
@@ -1074,6 +1074,25 @@ project (start or queue a run, run history, sources, export, citation style, set
 project, account), the studio (hide or show the outline and the right pane) and the outline (the
 selected section's menu, undo, redo, add chapter). Going to a section is a navigation like any
 other: the unsaved-edits prompt applies as before.
+
+### Search in the book
+
+`Ctrl+Shift+F` (⇧⌘F), `%` in the palette, or its "Search in the book" command searches the text of
+every section of the open book (issue #291; the Source view's own `Ctrl+F` still searches the open
+section). Words and phrases as typed, case- and accent-insensitive, never fuzzy: a hit starts at the
+beginning of a word and may end inside one ("konsens" finds "konsensu"), the words of a phrase may be
+split by any whitespace, three characters at least (`features/commands/book-search.ts`). Each result
+shows the section's number and title over a one-line snippet with the hit marked, three per section
+and a hundred in all; Enter goes to the section and selects the hit, scrolled into view, in the
+current view (`reveal-store.ts`, taken by `ManuscriptSheet`; a Write view that cannot be edited there
+- LaTeX, a section with sub-sections, read-only - shows it in the Source view). It runs in the
+browser over the outline already loaded (each section's `contentMarkdown`), folded once per section
+text and searched on the deferred query: a book of 140 sections of 13 kB is folded in about 8 ms and
+searched in under 3 ms a query (measured in `book-search.test.ts`). A result has the shape the
+semantic search of #292 answers with (section, offsets into `contentMarkdown`, snippet, `match`), so
+passages found by meaning can join the list after the exact hits (`mergeHits`). The same accent-
+insensitive matcher (`lib/text-match.ts`) now filters the outline, the projects hub and the citation
+picker ("uvod" finds "Úvod").
 
 ### Which combinations reach the page
 

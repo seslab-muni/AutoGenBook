@@ -1,4 +1,5 @@
 import type { NodeStatus, OutlineNode } from '@/api/types';
+import { includesFolded } from '@/lib/text-match';
 
 /**
  * Pure functions over outline nodes — no React, no network. Mirrors
@@ -147,13 +148,10 @@ export function descendantIds(nodeId: string, flat: readonly OutlineNode[]): Set
  * does. Returns `tree` unchanged (same reference) when `query` is blank.
  */
 export function filterTree(tree: readonly OutlineTree[], query: string): OutlineTree[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return tree as OutlineTree[];
+  if (!query.trim()) return tree as OutlineTree[];
 
   function filterEntry(entry: OutlineTree): OutlineTree | null {
-    const selfMatches =
-      entry.node.title.toLowerCase().includes(normalized) ||
-      entry.node.sectionNumber.toLowerCase().includes(normalized);
+    const selfMatches = nodeMatches(entry.node, query);
     const filteredChildren = entry.children
       .map(filterEntry)
       .filter((child): child is OutlineTree => child !== null);
@@ -164,14 +162,10 @@ export function filterTree(tree: readonly OutlineTree[], query: string): Outline
   return tree.map(filterEntry).filter((entry): entry is OutlineTree => entry !== null);
 }
 
-/** Whether `node` (by title or section number) matches `query`, case-insensitively. */
+/** Whether `node` (by title or section number) matches `query`, case- and accent-insensitively. */
 export function nodeMatches(node: OutlineNode, query: string): boolean {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return false;
-  return (
-    node.title.toLowerCase().includes(normalized) ||
-    node.sectionNumber.toLowerCase().includes(normalized)
-  );
+  if (!query.trim()) return false;
+  return includesFolded(node.title, query) || includesFolded(node.sectionNumber, query);
 }
 
 /** `orderIndex` a new last-sibling child of `parentId` should get. */

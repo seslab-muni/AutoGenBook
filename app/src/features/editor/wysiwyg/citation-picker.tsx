@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
+import { fold } from '@/lib/text-match';
 import { cn } from '@/lib/utils';
 import { locatorTerms, sourceMarker } from '@/features/editor/lib/citation-keys';
 import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
@@ -50,7 +51,7 @@ export function CitationPicker({
   const rangeId = useId();
 
   const shown = useMemo(() => {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = fold(query).split(/\s+/).filter(Boolean);
     return sources
       .filter((source) => terms.every((term) => source.search.includes(term)))
       .slice(0, MAX_SHOWN);

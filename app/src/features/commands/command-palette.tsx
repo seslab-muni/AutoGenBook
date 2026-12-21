@@ -1,7 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronRight, FileText, FolderOpen } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, ChevronRight, FileText, FolderOpen, Sparkles, TextSearch } from 'lucide-react';
+import {
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
 import { outline } from '@/api/queries/outline';
 import { projects as projectQueries } from '@/api/queries/projects';
@@ -28,7 +35,9 @@ import {
   shortcutGroups,
   type Ranked,
 } from './palette-items';
-import { COMMANDS_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
+import { COMMANDS_PREFIX, SEARCH_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
+import { searchBook } from './book-search';
+import { useRevealStore } from './reveal-store';
 import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
 import { useCommands, type Command as PaletteCommand } from './registry';
 
@@ -92,7 +101,10 @@ export default function CommandPalette() {
   const text = query ?? shown;
   const commandsMode = text.startsWith(COMMANDS_PREFIX);
   const shortcutsMode = text.startsWith(SHORTCUTS_PREFIX);
-  const search = commandsMode || shortcutsMode ? text.slice(1) : text;
+  const searchMode = text.startsWith(SEARCH_PREFIX);
+  const search = commandsMode || shortcutsMode || searchMode ? text.slice(1) : text;
+  // The book's text is searched on what was typed a moment ago: typing never waits for it.
+  const bookQuery = useDeferredValue(searchMode ? search : '');
 
   // A two-step command waiting for its choice; it and the selection start over on every open.
   const [step, setStep] = useState<PaletteCommand | null>(null);
@@ -132,7 +144,7 @@ export default function CommandPalette() {
   });
   const { data: projectList } = useQuery({
     ...projectQueries.list({ limit: 100 }),
-    enabled: open && !commandsMode && !shortcutsMode,
+    enabled: open && !commandsMode && !shortcutsMode && !searchMode,
   });
 
   const groups: { key: string; heading?: string; rows: (Row & { content: ReactNode })[] }[] = [];
@@ -157,6 +169,43 @@ export default function CommandPalette() {
         ),
       })),
     });
+  } else if (searchMode) {
+    if (projectId && flat) {
+      groups.push({
+        key: 'hits',
+        rows: searchBook(flat.items, bookQuery).map((hit) => ({
+          value: `hit:${hit.nodeId}:${hit.start}`,
+          label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
+          onSelect: () => {
+            recordSection(projectId, hit.nodeId);
+            finish(() => {
+              useRevealStore
+                .getState()
+                .reveal({ nodeId: hit.nodeId, start: hit.start, end: hit.end });
+              void navigate({
+                to: '/p/$projectId',
+                params: { projectId },
+                search: { node: hit.nodeId },
+              });
+            });
+          },
+          content: (
+            <>
+              {hit.match === 'meaning' ? <Sparkles /> : <TextSearch />}
+              <div className="min-w-0 flex-1">
+                <div className="flex gap-2 text-xs text-muted-foreground">
+                  <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
+                  <span className="truncate">{hit.title}</span>
+                </div>
+                <div className="line-clamp-2 text-sm">
+                  <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
+                </div>
+              </div>
+            </>
+          ),
+        })),
+      });
+    }
   } else if (shortcutsMode) {
     // Every key of the table, grouped by where it works; Enter runs it where it is a command now.
     for (const group of shortcutGroups(
@@ -316,16 +365,20 @@ export default function CommandPalette() {
       ? 'Commands'
       : shortcutsMode
         ? 'Keyboard shortcuts'
-        : 'Go to';
+        : searchMode
+          ? 'Search in the book'
+          : 'Go to';
   const placeholder = step?.choose
     ? step.choose.placeholder
     : commandsMode
       ? 'Run a command'
       : shortcutsMode
         ? 'Search the shortcuts'
-        : projectId
-          ? 'Go to a section or project'
-          : 'Go to a project';
+        : searchMode
+          ? 'Search in the book'
+          : projectId
+            ? 'Go to a section or project'
+            : 'Go to a project';
 
   function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Backspace in the empty second step goes back to the commands.
