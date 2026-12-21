@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useEditorStore } from '@/stores/editor-store';
 import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
@@ -15,6 +16,7 @@ beforeEach(() => {
   localStorage.removeItem('autogenbook-recents');
   usePaletteStore.getState().closePalette();
   useUiStore.setState({ outlineOpen: true, activeModal: null, exportFormat: null });
+  useEditorStore.getState().setView('write');
 });
 
 async function studio() {
@@ -175,13 +177,13 @@ describe('command palette (routed, MSW-backed)', () => {
     const { user } = await studio();
     await screen.findByRole('radio', { name: 'Write', checked: true }, LONG);
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
-    let palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    await screen.findByRole('dialog', { name: 'Commands' }, LONG);
     await user.keyboard('switch to the source');
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('radio', { name: 'Source', checked: true })).toBeInTheDocument();
 
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
-    palette = await screen.findByRole('dialog', { name: 'Commands' });
+    const palette = await screen.findByRole('dialog', { name: 'Commands' });
     await user.keyboard('editor bold');
     expect(within(palette).getAllByRole('option')[0]).toHaveTextContent(
       'Editor: BoldOnly in the Write view.',
