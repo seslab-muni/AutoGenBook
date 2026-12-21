@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useEditorStore } from '@/stores/editor-store';
 import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
@@ -15,6 +16,7 @@ beforeEach(() => {
   localStorage.removeItem('autogenbook-recents');
   usePaletteStore.getState().closePalette();
   useUiStore.setState({ outlineOpen: true, activeModal: null, exportFormat: null });
+  useEditorStore.getState().setView('write');
 });
 
 async function studio() {
@@ -169,5 +171,43 @@ describe('command palette (routed, MSW-backed)', () => {
       expect(screen.queryByRole('dialog', { name: 'Search in the book' })).toBeNull(),
     );
     expect(usePaletteStore.getState().query).toBeNull();
+  }, 30000);
+
+  it("runs the open section's commands: view switch, refused in the wrong view, Chapter options, and from the shortcut list", async () => {
+    const { user } = await studio();
+    await screen.findByRole('radio', { name: 'Write', checked: true }, LONG);
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    await user.keyboard('switch to the source');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('radio', { name: 'Source', checked: true })).toBeInTheDocument();
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Commands' });
+    await user.keyboard('editor bold');
+    expect(within(palette).getAllByRole('option')[0]).toHaveTextContent(
+      'Editor: BoldOnly in the Write view.',
+    );
+    // The shortcut list says why too.
+    await user.clear(within(palette).getByRole('combobox'));
+    await user.type(within(palette).getByRole('combobox'), '?bold');
+    expect(within(palette).getByRole('option')).toHaveAccessibleName(
+      'Bold: Ctrl+B. Only in the Write view.',
+    );
+    await user.keyboard('{Escape}');
+
+    // The shortcut list runs a shortcut's command where one is registered (no selection: it says so).
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    const list = await screen.findByRole('dialog', { name: 'Commands' });
+    await user.clear(within(list).getByRole('combobox'));
+    await user.type(within(list).getByRole('combobox'), '?comment on');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/Select the text to comment on/, {}, LONG)).toBeInTheDocument();
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    await screen.findByRole('dialog', { name: 'Commands' });
+    await user.keyboard('chapter options');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Chapter options' }, LONG)).toBeVisible();
   }, 30000);
 });

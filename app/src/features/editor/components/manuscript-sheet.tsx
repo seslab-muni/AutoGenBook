@@ -35,7 +35,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { shortcutLabel } from '@/features/commands/bindings';
+import { BINDINGS, shortcutLabel } from '@/features/commands/bindings';
+import type { EditorCommandId } from '@/features/commands/keys';
+import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import {
   ChapterOptionsPopover,
   type ChapterOptionsFocus,
@@ -923,6 +925,139 @@ export function ManuscriptSheet({
     withResolver: true,
   });
 
+  // The section's actions as commands (issue #289): the palette lists them and the shortcut list
+  // runs them. The palette gives the focus back to the text before a command runs, so the selection
+  // they act on is the one the author left.
+  const [figuresOpen, setFiguresOpen] = useState(false);
+  const notInWrite =
+    view !== 'write'
+      ? 'Only in the Write view.'
+      : readOnly
+        ? 'Not while a run is writing this section.'
+        : !writeEditable
+          ? 'This section is not edited in the Write view.'
+          : !editor
+            ? 'The editor is still loading.'
+            : undefined;
+  const figureReason =
+    view === 'write' && editor
+      ? null
+      : !nodeIsLeaf
+        ? 'Figures go into the text of a section; select a leaf section'
+        : 'Figures are placed in the Write view of a Markdown section';
+  const writeCommand = (id: EditorCommandId, keywords: string[] = []): Command => ({
+    id,
+    title: BINDINGS[id].title,
+    group: 'Editor',
+    keywords,
+    disabledReason: notInWrite,
+    run: () => {
+      // A command that does nothing where the caret is (a heading in a list, a link with nothing
+      // selected) says so instead of closing the palette silently.
+      if (editor && !editor.run(id)) {
+        toast.message(`${BINDINGS[id].title} does not apply here.`);
+      }
+    },
+  });
+  const sectionCommands: Command[] = [
+    {
+      id: 'editor.toggleView',
+      title: view === 'write' ? 'Switch to the Source view' : 'Switch to the Write view',
+      group: 'Editor',
+      keywords: ['markdown', 'source', 'write', 'view'],
+      run: () => changeView(view === 'write' ? 'source' : 'write'),
+    },
+    writeCommand('editor.bold'),
+    writeCommand('editor.italic'),
+    writeCommand('editor.code'),
+    writeCommand('editor.link', ['url']),
+    writeCommand('editor.paragraph', ['text', 'normal']),
+    writeCommand('editor.heading1', ['title']),
+    writeCommand('editor.heading2', ['title']),
+    writeCommand('editor.heading3', ['title']),
+    writeCommand('editor.heading4', ['title']),
+    writeCommand('editor.heading5', ['title']),
+    writeCommand('editor.heading6', ['title']),
+    writeCommand('editor.bulletList'),
+    writeCommand('editor.orderedList'),
+    writeCommand('editor.quote', ['blockquote']),
+    writeCommand('editor.undo'),
+    writeCommand('editor.redo'),
+    {
+      ...writeCommand('editor.cite', ['reference', 'source', 'bibliography']),
+      disabledReason:
+        notInWrite ?? (citableSources.length === 0 ? 'No source to cite here.' : undefined),
+    },
+    {
+      id: 'editor.figure',
+      title: 'Insert figure or figure reference',
+      group: 'Editor',
+      keywords: ['image', 'picture', 'table'],
+      disabledReason: figureReason ?? undefined,
+      run: () => setFiguresOpen(true),
+    },
+    {
+      id: 'editor.copilot',
+      title: 'Prompt the copilot about this section',
+      group: 'Editor',
+      keywords: ['ai', 'rewrite', 'revise'],
+      disabledReason: nodeIsLeaf ? undefined : 'The copilot works on the text of a leaf section.',
+      run: () =>
+        copilot.openPrompt(null, 'header', { verb: anchorsEnabled ? 'revise' : 'rewrite' }),
+    },
+    {
+      id: 'editor.proofread',
+      title: nodeIsLeaf ? 'Proofread this section' : 'Proofread every section of this chapter',
+      group: 'Editor',
+      keywords: ['spelling', 'grammar'],
+      disabledReason:
+        nodeIsLeaf && !anchorsEnabled
+          ? 'Proofreading works on Markdown, not LaTeX.'
+          : proofreading
+            ? 'Proofreading is running.'
+            : undefined,
+      run: () => void copilot.proofreadNode(),
+    },
+    {
+      id: 'editor.chapterOptions',
+      title: 'Chapter options',
+      group: 'Editor',
+      keywords: ['brief', 'instructions', 'sources', 'scope'],
+      run: () => setOptionsOpen(true),
+    },
+    {
+      id: 'editor.save',
+      title: BINDINGS['editor.save'].title,
+      group: 'Editor',
+      disabledReason: readOnly ? 'This section is read-only.' : undefined,
+      run: () => {
+        flush();
+        restoreEditorFocus();
+      },
+    },
+    {
+      id: 'editor.copy',
+      title: 'Copy the section as Markdown',
+      group: 'Editor',
+      keywords: ['clipboard'],
+      run: handleCopy,
+    },
+    {
+      id: 'editor.download',
+      title: 'Download the section as Markdown',
+      group: 'Editor',
+      disabledReason: sectionArtifact ? undefined : 'No run has written this section yet.',
+      run: () => {
+        if (!sectionArtifact) return;
+        const link = document.createElement('a');
+        link.href = fileContentUrl(sectionArtifact.fileId);
+        link.download = sectionArtifact.filename;
+        link.click();
+      },
+    },
+  ];
+  useRegisterCommands(sectionCommands);
+
   return (
     <FiguresContext.Provider value={figureEnvironment}>
       <div className="flex h-full min-h-0 flex-col">
@@ -984,13 +1119,9 @@ export function ManuscriptSheet({
             <FigurePicker
               projectId={projectId}
               preferredSourceIds={sectionSourceIds}
-              disabledReason={
-                view === 'write' && editor
-                  ? null
-                  : !nodeIsLeaf
-                    ? 'Figures go into the text of a section; select a leaf section'
-                    : 'Figures are placed in the Write view of a Markdown section'
-              }
+              disabledReason={figureReason}
+              open={figuresOpen}
+              onOpenChange={setFiguresOpen}
               onPlace={(figure) => editor?.insertFigure(figure.key, '')}
               onReference={(figure) => editor?.insertFigureReference(figure.key)}
             />

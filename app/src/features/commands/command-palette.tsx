@@ -234,7 +234,9 @@ export default function CommandPalette() {
           const command = commands.find((item) => item.id === row.id);
           return {
             value: `key:${group.place}:${row.id}`,
-            label: `${row.title}: ${row.keys.join(', or ')}`,
+            label: `${row.title}: ${row.keys.join(', or ')}${
+              command?.disabledReason ? `. ${command.disabledReason}` : ''
+            }`,
             onSelect: () => {
               if (!command?.run || command.disabledReason) return;
               recordCommand(command.id);
@@ -246,6 +248,11 @@ export default function CommandPalette() {
                 <span className="truncate">
                   <Highlighted text={row.title} ranges={row.ranges} />
                 </span>
+                {command?.disabledReason ? (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {command.disabledReason}
+                  </span>
+                ) : null}
                 <span className="ml-auto flex shrink-0 gap-1">
                   {row.keys.map((label, index) => (
                     <kbd

@@ -3,7 +3,8 @@ import type { EditorView } from '@codemirror/view';
 import { useHotkeys } from '@tanstack/react-hotkeys';
 import { toast } from 'sonner';
 
-import { shortcutKeys } from '@/features/commands/bindings';
+import { BINDINGS, shortcutKeys } from '@/features/commands/bindings';
+import { useRegisterCommands } from '@/features/commands/registry';
 
 import { useWriteSelection } from '@/features/editor/hooks/use-write-selection';
 import { CodePointIndex, makeAnchor, type Anchor } from '@/features/editor/lib/anchors';
@@ -237,6 +238,26 @@ export function SelectionLayer({
     ],
     { target: paneRef, capture: true, stopPropagation: false, ignoreInputs: false },
   );
+  // The same two as commands (issue #289): the palette gives the focus back to the text first, so
+  // they act on the selection the author left.
+  useRegisterCommands([
+    {
+      id: 'selection.comment',
+      title: BINDINGS['selection.comment'].title,
+      group: 'Editor',
+      keywords: ['note', 'review'],
+      disabledReason: enabled ? undefined : 'Comments are on Markdown text only.',
+      run: comment,
+    },
+    {
+      id: 'selection.prompt',
+      title: BINDINGS['selection.prompt'].title,
+      group: 'Editor',
+      keywords: ['ai', 'copilot', 'revise'],
+      disabledReason: onPrompt ? undefined : 'The copilot cannot revise this text.',
+      run: prompt,
+    },
+  ]);
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) return undefined;
