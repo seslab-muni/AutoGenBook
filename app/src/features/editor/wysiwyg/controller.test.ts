@@ -179,6 +179,20 @@ describe('Markdown input rules and shortcuts', () => {
     expect(h.controller.core.text).toBe('plain `word` here\n');
   });
 
+  it('runs the same commands by id as its keys do, on the selection (the command palette)', () => {
+    const h = open('plain word here\n');
+    const from = posOf(h.view, 'word');
+    select(h.view, from, from + 4);
+    expect(h.controller.run('editor.bold')).toBe(true);
+    expect(h.controller.core.text).toBe('plain **word** here\n');
+    expect(h.controller.run('editor.heading2')).toBe(true);
+    expect(h.controller.core.text).toBe('## plain **word** here\n');
+    // The selection stays where the author left it.
+    expect(h.controller.sourceSelection()).toEqual({ from: 11, to: 15 });
+    expect(h.controller.run('editor.undo')).toBe(true);
+    expect(h.controller.core.text).toBe('plain **word** here\n');
+  });
+
   it('Ctrl+K links the selection to what the owner answers, and removes it on an empty answer', async () => {
     const answers = ['https://linked.example', ''];
     const requestLink = vi.fn(async () => answers.shift() ?? null);

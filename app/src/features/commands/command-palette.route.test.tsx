@@ -170,4 +170,36 @@ describe('command palette (routed, MSW-backed)', () => {
     );
     expect(usePaletteStore.getState().query).toBeNull();
   }, 30000);
+
+  it("runs the open section's commands: view switch, refused in the wrong view, Chapter options, and from the shortcut list", async () => {
+    const { user } = await studio();
+    await screen.findByRole('radio', { name: 'Write', checked: true }, LONG);
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    let palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    await user.keyboard('switch to the source');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('radio', { name: 'Source', checked: true })).toBeInTheDocument();
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    palette = await screen.findByRole('dialog', { name: 'Commands' });
+    await user.keyboard('editor bold');
+    expect(within(palette).getAllByRole('option')[0]).toHaveTextContent(
+      'Editor: BoldOnly in the Write view.',
+    );
+    await user.keyboard('{Escape}');
+
+    // The shortcut list runs a shortcut's command where one is registered (no selection: it says so).
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    const list = await screen.findByRole('dialog', { name: 'Commands' });
+    await user.clear(within(list).getByRole('combobox'));
+    await user.type(within(list).getByRole('combobox'), '?comment on');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/Select the text to comment on/, {}, LONG)).toBeInTheDocument();
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    await screen.findByRole('dialog', { name: 'Commands' });
+    await user.keyboard('chapter options');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Chapter options' }, LONG)).toBeVisible();
+  }, 30000);
 });

@@ -1072,7 +1072,15 @@ focus -, Citation style, Switch project) asks for it in a second step, Backspace
 goes back. Commands come from the app (new project, theme, go to projects, sign out), the open
 project (start or queue a run, run history, sources, export, citation style, settings, switch
 project, account), the studio (hide or show the outline and the right pane) and the outline (the
-selected section's menu, undo, redo, add chapter). Going to a section is a navigation like any
+selected section's menu, undo, redo, add chapter), and the open section (issue #289): switch between
+Write and Source, the Write view's formatting (bold, italic, code, link, paragraph and headings,
+lists, quote, undo, redo - the same commands its keys run, by id: `editorCommands` in
+`wysiwyg/plugins.ts`, reached through the editor handle's `run`, so nothing imports the editor chunk),
+insert citation, insert figure or figure reference, comment on the selection and prompt the copilot
+about it (registered by the selection layer), prompt the copilot about the section, proofread,
+Chapter options, save, copy and download the section. Formatting is refused, with the reason, in the
+Source view or where the Write view cannot be edited. Enter on a row of the shortcut list runs its
+command where one is registered. Going to a section is a navigation like any
 other: the unsaved-edits prompt applies as before.
 
 ### Search in the book
