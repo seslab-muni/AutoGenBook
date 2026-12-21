@@ -49,7 +49,7 @@ interface SelectionLayerProps {
  * `selectionchange` re-renders only this component, never the sheet, so dragging a selection in the
  * rendered Markdown cannot disturb the DOM the selection lives in. Renders the floating toolbar
  * (hidden while the selection is blank, out of view, or dismissed with Escape) and handles the
- * comment shortcut (`selection.comment`, Ctrl+Alt+M): with a selection it starts a comment; with only a caret inside a highlight
+ * comment shortcut (`selection.comment`, Ctrl+Shift+M): with a selection it starts a comment; with only a caret inside a highlight
  * it moves keyboard focus to that highlight's card.
  */
 export function SelectionLayer({

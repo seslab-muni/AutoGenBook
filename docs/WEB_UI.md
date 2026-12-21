@@ -1117,7 +1117,7 @@ Ctrl+Shift+K to delete a line and Ctrl+Shift+L to select every match):
 
 | Shortcut | Windows, Linux | macOS | Secondary |
 | --- | --- | --- | --- |
-| Paragraph, heading 1..6 | Ctrl+Shift+0..6 | ⌘⌥0..6 (⌘⇧3/4/5 are screenshots) | Ctrl+Alt+0..6 |
+| Paragraph, heading 1..6 | Ctrl+Shift+0..6 (Windows can keep Ctrl+Shift+0 for its input-language hotkey where two layouts are installed; the heading's own key again also gives the paragraph back) | ⌘⌥0..6 (⌘⇧3/4/5 are screenshots) | Ctrl+Alt+0..6 |
 | Insert citation | Ctrl+Shift+B (B for bibliography; K is the Source view's delete line and Firefox's console, C the browsers' element picker) | ⇧⌘B | Ctrl+Alt+K / ⌥⌘K |
 | Comment on the selection | Ctrl+Shift+M (Chrome's profile menu, which a page may take; Firefox's responsive design view uses it too, so Ctrl+Alt+M stays) | ⇧⌘M | Ctrl+Alt+M, Ctrl+⌥M / ⌥⌘M |
 | Prompt the copilot | Ctrl+Shift+Space (free everywhere; Ctrl+Shift+P is the palette) | ⇧⌘Space | Ctrl+Alt+P, Ctrl+⌥P / ⌥⌘P |
@@ -1126,8 +1126,8 @@ Ctrl+Shift+K to delete a line and Ctrl+Shift+L to select every match):
 
 `?` in the palette, or its "Keyboard shortcuts" command, lists every key of the table - the editors'
 too, whether or not they are commands yet - grouped by where it works (Anywhere, Outline, Write view,
-Source view, Selected text, Comment and prompt boxes), each with all its keys in the platform's
-notation (the default first). Typing filters by name, place or key; Enter runs the shortcut's command
+Source view, Selected text in either view, Comment and prompt boxes), each with all its keys in the platform's
+notation (the default first). Typing filters by name, place or key (spelled out too: "cmd shift" finds ⇧⌘B); Enter runs the shortcut's command
 where one is registered (`shortcutGroups` in `palette-items.ts`).
 
 ## State ownership

@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import type { Range } from '@/lib/text-match';
 import { cn } from '@/lib/utils';
 
-import { isShortcutId, shortcutLabel, shortcutLabels } from './bindings';
+import { isShortcutId, shortcutAria, shortcutLabel, shortcutLabels } from './bindings';
 import {
   commandLabel,
   rankChoices,
@@ -63,6 +63,8 @@ function clip(ranges: readonly Range[], start: number, end: number): Range[] {
 /** One row: what `Enter` does is the row's `onSelect`, not cmdk's (a refused command does nothing). */
 interface Row {
   value: string;
+  /** The row's accessible name, where its text alone does not read well. */
+  label?: string;
   onSelect: () => void;
 }
 
@@ -157,7 +159,11 @@ export default function CommandPalette() {
     });
   } else if (shortcutsMode) {
     // Every key of the table, grouped by where it works; Enter runs it where it is a command now.
-    for (const group of shortcutGroups(search, (id) => shortcutLabels(id))) {
+    for (const group of shortcutGroups(
+      search,
+      (id) => shortcutLabels(id),
+      (id) => shortcutAria(id),
+    )) {
       groups.push({
         key: `keys:${group.place}`,
         heading: group.title,
@@ -165,6 +171,7 @@ export default function CommandPalette() {
           const command = commands.find((item) => item.id === row.id);
           return {
             value: `key:${group.place}:${row.id}`,
+            label: `${row.title}: ${row.keys.join(', or ')}`,
             onSelect: () => {
               if (!command?.run || command.disabledReason) return;
               recordCommand(command.id);
@@ -181,8 +188,8 @@ export default function CommandPalette() {
                     <kbd
                       key={label}
                       className={cn(
-                        'rounded border px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground',
-                        index > 0 && 'opacity-70',
+                        'rounded border px-1.5 py-0.5 font-sans text-[11px]',
+                        index === 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
                       )}
                     >
                       {label}
@@ -375,7 +382,12 @@ export default function CommandPalette() {
                   className={cn(index > 0 && 'border-t')}
                 >
                   {group.rows.map((row) => (
-                    <CommandItem key={row.value} value={row.value} onSelect={row.onSelect}>
+                    <CommandItem
+                      key={row.value}
+                      value={row.value}
+                      aria-label={row.label}
+                      onSelect={row.onSelect}
+                    >
                       {row.content}
                     </CommandItem>
                   ))}

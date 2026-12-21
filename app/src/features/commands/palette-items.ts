@@ -139,7 +139,7 @@ export const PLACE_TITLES: Record<ShortcutPlace, string> = {
   outline: 'Outline',
   write: 'Write view',
   source: 'Source view',
-  pane: 'Selected text, either view',
+  pane: 'Selected text in either view',
   composer: 'Comment and prompt boxes',
 };
 
@@ -158,6 +158,8 @@ export interface ShortcutRow {
 export function shortcutGroups(
   query: string,
   labels: (id: ShortcutId) => string[],
+  /** The keys spelled out (`Shift+Meta+B`), so "cmd shift" finds ⇧⌘B on a Mac. */
+  spelled: (id: ShortcutId) => string = () => '',
 ): { place: ShortcutPlace; title: string; rows: ShortcutRow[] }[] {
   const ids = Object.keys(BINDINGS) as ShortcutId[];
   return (Object.keys(PLACE_TITLES) as ShortcutPlace[])
@@ -172,6 +174,10 @@ export function shortcutGroups(
           onTitle ??
           fuzzyMatch(query, PLACE_TITLES[place]) ??
           keys.map((key) => fuzzyMatch(query, key)).find((match) => match !== null) ??
+          fuzzyMatch(
+            query,
+            spelled(id).replaceAll('Meta', 'Cmd Command').replaceAll('Alt', 'Alt Option'),
+          ) ??
           null;
         if (!elsewhere) continue;
         rows.push({ id, title: binding.title, keys, ranges: onTitle?.ranges ?? [] });

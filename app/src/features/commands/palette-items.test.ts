@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { OutlineNode } from '@/api/types';
 
-import { rankChoices, rankCommands, rankProjects, rankSections } from './palette-items';
+import { shortcutAria, shortcutLabels, type ShortcutId } from './bindings';
+import {
+  rankChoices,
+  rankCommands,
+  rankProjects,
+  rankSections,
+  shortcutGroups,
+} from './palette-items';
 import type { Command } from './registry';
 
 function node(id: string, sectionNumber: string, title: string): OutlineNode {
@@ -66,5 +73,22 @@ describe('palette ranking', () => {
     ];
     expect(rankProjects(projects, 'kvantova', null).map((row) => row.item.id)).toEqual(['p1']);
     expect(rankProjects(projects, '', 'p1').map((row) => row.item.id)).toEqual(['p2']);
+  });
+
+  it('finds a shortcut by name, place or key, spelled out on a Mac too', () => {
+    const labels = (id: ShortcutId) => shortcutLabels(id, 'mac');
+    const spelled = (id: ShortcutId) => shortcutAria(id, 'mac');
+    const ids = (query: string) =>
+      shortcutGroups(query, labels, spelled).flatMap((group) => group.rows.map((row) => row.id));
+    expect(ids('insert citation')).toEqual(['editor.cite']);
+    expect(ids('cmd shift b')).toContain('editor.cite');
+    expect(shortcutGroups('', labels, spelled).map((group) => group.title)).toEqual([
+      'Anywhere',
+      'Outline',
+      'Write view',
+      'Source view',
+      'Selected text in either view',
+      'Comment and prompt boxes',
+    ]);
   });
 });

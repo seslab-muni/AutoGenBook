@@ -24,7 +24,7 @@ interface SelectionToolbarProps {
 /**
  * The floating bar over a non-empty text selection (either view). It must never take focus or
  * the selection away from the text: pointer presses are cancelled before they move focus, and the
- * same actions are reachable from the keyboard (`selection.comment`, Ctrl+Alt+M, comments on the selection; `Escape`
+ * same actions are reachable from the keyboard (`selection.comment`, Ctrl+Shift+M, comments on the selection; `Escape`
  * dismisses it), so the buttons are an extra, not the only path.
  */
 export function SelectionToolbar({

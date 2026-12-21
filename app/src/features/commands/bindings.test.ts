@@ -24,7 +24,7 @@ function key(init: KeyboardEventInit): KeyboardEvent {
 describe('the table of key bindings', () => {
   it('holds only keys TanStack Hotkeys accepts', () => {
     for (const id of ids) {
-      for (const hotkey of BINDINGS[id].keys) {
+      for (const hotkey of new Set([...shortcutKeys(id, 'linux'), ...shortcutKeys(id, 'mac')])) {
         expect(validateHotkey(hotkey as string), `${id}: ${String(hotkey)}`).toMatchObject({
           valid: true,
           warnings: [],
