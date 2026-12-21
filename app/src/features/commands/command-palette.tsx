@@ -122,6 +122,17 @@ export default function CommandPalette() {
     pendingRef.current = action;
     closePalette();
   };
+  // Every open puts the caret at the end of the box. Radix does that only when its dialog mounts, and
+  // a palette opened again before its closing animation ended is the same dialog: the focus would stay
+  // where it was, and typing would go there.
+  useEffect(() => {
+    if (!open) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [open, opened]);
+
   useEffect(() => {
     if (open) return;
     const target = usePaletteStore.getState().returnFocus;
