@@ -65,6 +65,7 @@ import {
 } from '@/features/outline/row-fit';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
 import { cn } from '@/lib/utils';
+import { findFolded } from '@/lib/text-match';
 import type { OutlineDensity } from '@/stores/ui-store';
 
 /** How a title edit ended: each one is a different next step in the outline pane. */
@@ -261,21 +262,14 @@ function formatPages(pages: number): string {
   return Number.isInteger(pages) ? String(pages) : pages.toFixed(1);
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
- * Wraps the first case-insensitive match of (already-trimmed) `query` in `text` with `<mark>`, or
- * returns `text` unchanged if there's no match. Matches with a regex against the original-case
- * `text` directly (rather than comparing lowercased copies) so the returned slice indices can't
- * desync from a case-fold that changes string length (e.g. Turkish İ under `.toLowerCase()`).
+ * Wraps the first case- and accent-insensitive match of `query` in `text` with `<mark>`, or returns
+ * `text` unchanged if there's no match (`findFolded` maps the match back to `text`'s own indices).
  */
 function highlightMatch(text: string, query: string): React.ReactNode {
-  const match = new RegExp(escapeRegExp(query), 'i').exec(text);
+  const match = findFolded(text, query);
   if (!match) return text;
-  const start = match.index;
-  const end = start + match[0].length;
+  const [start, end] = match;
   return (
     <>
       {text.slice(0, start)}

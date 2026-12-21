@@ -1,0 +1,185 @@
+import { foldWithMap, fold, type Folded, type Range } from '@/lib/text-match';
+
+/**
+ * Search in the book's text (issue #291): words and phrases as typed, case- and
+ * diacritic-insensitive, never fuzzy (in a mostly generated text scattered letters would match
+ * anything). A hit starts at the beginning of a word and may end inside one, so "konsens" finds
+ * "konsensu" (Czech inflects); the words of a phrase may be split by any whitespace, a line break
+ * included.
+ *
+ * A hit has the shape the semantic search of #292 answers with (`POST /projects/{id}/search`), so
+ * its passages can join the same list later (`mergeHits`): a section, offsets into its
+ * `contentMarkdown` in UTF-16 code units, a plain snippet and how it was found.
+ */
+export interface BookHit {
+  nodeId: string;
+  sectionNumber: string;
+  title: string;
+  /** `[start, end)` in the section's `contentMarkdown`. */
+  start: number;
+  end: number;
+  snippet: string;
+  /** The hit's place in `snippet` (empty for a passage found by meaning). */
+  snippetRanges: Range[];
+  /** `exact`: these words; `meaning`: found by the semantic index only; `both`. */
+  match: 'exact' | 'meaning' | 'both';
+}
+
+export interface SearchableSection {
+  id: string;
+  sectionNumber: string;
+  title: string;
+  contentMarkdown: string;
+}
+
+/** Shorter queries list nothing: two letters are in every section. */
+export const MIN_QUERY_LENGTH = 3;
+const MAX_HITS_PER_SECTION = 3;
+const MAX_HITS = 100;
+const CONTEXT_BEFORE = 50;
+const CONTEXT_AFTER = 110;
+
+// Folding a whole book takes a moment: once per section text (the outline query's objects are
+// replaced when a section changes, so this never serves stale text).
+const folded = new WeakMap<object, Folded>();
+
+/**
+ * `fold` with its way back. Most text keeps its length when folded (Czech and other Latin letters
+ * lose only their marks), and then the positions are the same: no map is built.
+ */
+function foldSection(section: SearchableSection): Folded {
+  const cached = folded.get(section);
+  if (cached) return cached;
+  const text = section.contentMarkdown;
+  // (Only where no mark stands on its own: a decomposed accent shrinks, a Hangul syllable grows,
+  // and the two could cancel out.)
+  const quick = fold(text);
+  const result =
+    quick.length === text.length && !/\p{M}/u.test(text)
+      ? { text: quick, source: [] as number[] }
+      : foldWithMap(text);
+  folded.set(section, result);
+  return result;
+}
+
+function sourceAt(map: Folded, index: number): number {
+  return map.source.length === 0 ? index : map.source[index]!;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** The query as a pattern: its words in order, any whitespace between, starting at a word. */
+export function queryPattern(query: string): RegExp | null {
+  const words = fold(query).trim().split(/\s+/).filter(Boolean);
+  if (words.join(' ').length < MIN_QUERY_LENGTH) return null;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words.map(escapeRegExp).join('\\s+')}`, 'gu');
+}
+
+function snippetOf(
+  text: string,
+  start: number,
+  end: number,
+): Pick<BookHit, 'snippet' | 'snippetRanges'> {
+  let from = Math.max(0, start - CONTEXT_BEFORE);
+  let to = Math.min(text.length, end + CONTEXT_AFTER);
+  // Whole words at both ends.
+  if (from > 0) {
+    const space = text.indexOf(' ', from);
+    if (space >= 0 && space < start) from = space + 1;
+  }
+  if (to < text.length) {
+    const space = text.lastIndexOf(' ', to);
+    if (space > end) to = space;
+  }
+  const raw = text.slice(from, to);
+  // One line: whitespace runs become one space, and the hit's place moves with them.
+  let snippet = '';
+  let hitStart = 0;
+  let hitEnd = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    if (from + i === start) hitStart = snippet.length;
+    if (from + i === end) hitEnd = snippet.length;
+    const char = raw[i]!;
+    if (/\s/.test(char)) {
+      if (!snippet.endsWith(' ')) snippet += ' ';
+    } else snippet += char;
+  }
+  if (from + raw.length === end) hitEnd = snippet.length;
+  const prefix = from > 0 ? '…' : '';
+  const suffix = to < text.length ? '…' : '';
+  return {
+    snippet: `${prefix}${snippet}${suffix}`,
+    snippetRanges: [[hitStart + prefix.length, hitEnd + prefix.length]],
+  };
+}
+
+/** The exact hits of `query` in `sections`, in book order, a few per section at most. */
+export function searchBook(sections: readonly SearchableSection[], query: string): BookHit[] {
+  const pattern = queryPattern(query);
+  if (!pattern) return [];
+  const hits: BookHit[] = [];
+  for (const section of sections) {
+    const map = foldSection(section);
+    pattern.lastIndex = 0;
+    let count = 0;
+    for (let match = pattern.exec(map.text); match; match = pattern.exec(map.text)) {
+      const start = sourceAt(map, match.index);
+      const end = sourceAt(map, match.index + match[0].length);
+      hits.push({
+        nodeId: section.id,
+        sectionNumber: section.sectionNumber,
+        title: section.title,
+        start,
+        end,
+        ...snippetOf(section.contentMarkdown, start, end),
+        match: 'exact',
+      });
+      count += 1;
+      if (count >= MAX_HITS_PER_SECTION || hits.length >= MAX_HITS) break;
+    }
+    if (hits.length >= MAX_HITS) break;
+  }
+  return hits;
+}
+
+/**
+ * The exact hits, then passages found otherwise (by meaning, #292) in their own order, leaving out a
+ * passage that holds one of the exact hits of its section: the list shows that one already, with a
+ * sharper range.
+ */
+export function mergeHits(exact: readonly BookHit[], others: readonly BookHit[]): BookHit[] {
+  const kept = others.filter(
+    (other) =>
+      !exact.some(
+        (hit) => hit.nodeId === other.nodeId && hit.start >= other.start && hit.start < other.end,
+      ),
+  );
+  return [...exact, ...kept];
+}
+
+/**
+ * Where the hit `[start, end)` of `query` is in `text`, a section's text as the editor has it now:
+ * the same place when it still holds the words there, else the occurrence nearest to it (the draft
+ * may have moved on since the outline was loaded, or have its line ends normalised); `null` when the
+ * words are gone.
+ */
+export function locateHit(
+  text: string,
+  query: string,
+  start: number,
+  end: number,
+): readonly [number, number] | null {
+  const pattern = queryPattern(query);
+  if (!pattern) return null;
+  let best: [number, number] | null = null;
+  const map = foldWithMap(text);
+  for (let match = pattern.exec(map.text); match; match = pattern.exec(map.text)) {
+    const from = map.source[match.index]!;
+    const to = map.source[match.index + match[0].length]!;
+    if (!best || Math.abs(from - start) < Math.abs(best[0] - start)) best = [from, to];
+    if (from === start && to === end) break;
+  }
+  return best;
+}

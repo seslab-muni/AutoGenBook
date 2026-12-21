@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { fold } from '@/lib/text-match';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Database, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -244,7 +245,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
       const matchesType = typeFilter === 'all' || source.type === typeFilter;
       const matchesIndex = indexFilter === 'all' || indexState(source) === indexFilter;
       const matchesRecord = !attentionOnly || needsAttention(recordState(source));
-      const needle = search.trim().toLowerCase();
+      const needle = fold(search.trim());
       const matchesSearch = !needle || sourceSearchText(source).includes(needle);
       return matchesType && matchesIndex && matchesRecord && matchesSearch;
     }),

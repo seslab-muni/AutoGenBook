@@ -10,18 +10,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectCard } from '@/features/projects/components/project-card';
+import { includesFolded } from '@/lib/text-match';
 import { useUiStore } from '@/stores/ui-store';
 
 const LIST_PARAMS = { limit: 100 };
 
 function matchesSearch(project: ProjectSummary, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return (
-    project.title.toLowerCase().includes(needle) ||
-    project.subtitle.toLowerCase().includes(needle) ||
-    project.topic.toLowerCase().includes(needle) ||
-    project.authors.some((author) => author.toLowerCase().includes(needle))
+  if (!query.trim()) return true;
+  return [project.title, project.subtitle, project.topic, ...project.authors].some((text) =>
+    includesFolded(text, query),
   );
 }
 

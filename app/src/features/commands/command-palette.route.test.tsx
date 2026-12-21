@@ -6,6 +6,7 @@ import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
 import { usePaletteStore } from './palette-store';
+import { useRevealStore } from './reveal-store';
 
 const LONG = { timeout: 10000 };
 const ROUTE = '/p/book-consensus-quantum-2026?node=sec-1-1';
@@ -149,4 +150,24 @@ describe('command palette (routed, MSW-backed)', () => {
         .map((item) => item.getAttribute('aria-label')),
     ).toEqual(['Save now: Ctrl+S', 'Save now: Ctrl+S']);
   }, 20000);
+
+  it('searches the book with Ctrl+Shift+F and opens the section with the hit selected', async () => {
+    const { user, router } = await studio();
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Search in the book' }, LONG);
+    expect(within(palette).getByRole('combobox')).toHaveValue('%');
+    await user.keyboard('ROTATED lattice');
+    const hit = await within(palette).findByRole('option', { name: /^2\.1 Surface Code/ }, LONG);
+    expect(within(hit).getByText('rotated lattice', { selector: 'mark' })).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect((router.state.location.search as { node?: string }).node).toBe('sec-2-1'),
+    );
+    // The open section takes the request: the hit is selected in its editor.
+    await waitFor(() => expect(useRevealStore.getState().request).toBeNull(), LONG);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Search in the book' })).toBeNull(),
+    );
+    expect(usePaletteStore.getState().query).toBeNull();
+  }, 30000);
 });

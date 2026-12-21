@@ -7,6 +7,7 @@ import { projects, useUpdateProjectMutation } from '@/api/queries/projects';
 import type { Project } from '@/api/types';
 import { useUiStore, type ExportFormat } from '@/stores/ui-store';
 
+import { SEARCH_PREFIX, usePaletteStore } from './palette-store';
 import { useRegisterCommands, type Command } from './registry';
 
 const EXPORT_FORMATS: readonly { id: ExportFormat; title: string }[] = [
@@ -78,6 +79,13 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
             })),
           run: (citationStyle) => updateProject({ citationStyle }),
         },
+      },
+      {
+        id: 'palette.search',
+        title: 'Search in the book',
+        group: 'Project',
+        keywords: ['find', 'text'],
+        run: () => usePaletteStore.getState().openPalette(SEARCH_PREFIX),
       },
       {
         id: 'project.settings',

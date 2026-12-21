@@ -56,6 +56,9 @@ import {
   entriesForClusters,
 } from '@/features/editor/lib/citation-rendering';
 import { SectionEditor } from '@/features/editor/components/section-editor';
+import { selectSourceRange } from '@/features/editor/lib/select-source-range';
+import { locateHit } from '@/features/commands/book-search';
+import { REVEAL_TTL_MS, useRevealStore } from '@/features/commands/reveal-store';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
@@ -649,6 +652,48 @@ export function ManuscriptSheet({
     else if (editor) editor.focus();
     else region?.focus();
   }, [view, cmView, editor, region]);
+
+  // A hit of the book search (issue #291): selected and scrolled into view in the current view, once
+  // its editor is there. A Write view that cannot be edited here (a LaTeX section, a section with
+  // sub-sections, a read-only one) has no selection to show it with: the Source view does.
+  const revealRequest = useRevealStore((state) =>
+    state.request?.nodeId === node.id ? state.request : null,
+  );
+  const revealDone = useRevealStore((state) => state.done);
+  useEffect(() => {
+    if (!revealRequest) return;
+    if (Date.now() - revealRequest.at > REVEAL_TTL_MS) {
+      revealDone();
+      return;
+    }
+    const range = locateHit(
+      draftRef.current,
+      revealRequest.query,
+      revealRequest.start,
+      revealRequest.end,
+    );
+    if (!range) {
+      revealDone();
+      return;
+    }
+    const [from, to] = range;
+    if (view === 'write' && !writeEditable) {
+      setSourceSelection({ from, to, reveal: true });
+      setView('source');
+      revealDone();
+      return;
+    }
+    if (view === 'source') {
+      if (!cmView) return;
+      selectSourceRange(cmView, from, to);
+      cmView.focus();
+    } else {
+      if (!editor) return;
+      editor.select(from, to);
+      editor.focus();
+    }
+    revealDone();
+  }, [revealRequest, revealDone, view, writeEditable, cmView, editor, setView]);
 
   const statusRef = useRef(status);
   useEffect(() => {

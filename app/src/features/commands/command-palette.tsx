@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronRight, FileText, FolderOpen } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, ChevronRight, FileText, FolderOpen, Sparkles, TextSearch } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
 import { projects as projectQueries } from '@/api/queries/projects';
@@ -28,7 +28,9 @@ import {
   shortcutGroups,
   type Ranked,
 } from './palette-items';
-import { COMMANDS_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
+import { COMMANDS_PREFIX, SEARCH_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
+import { searchBook } from './book-search';
+import { useRevealStore } from './reveal-store';
 import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
 import { useCommands, type Command as PaletteCommand } from './registry';
 
@@ -92,7 +94,11 @@ export default function CommandPalette() {
   const text = query ?? shown;
   const commandsMode = text.startsWith(COMMANDS_PREFIX);
   const shortcutsMode = text.startsWith(SHORTCUTS_PREFIX);
-  const search = commandsMode || shortcutsMode ? text.slice(1) : text;
+  const searchMode = text.startsWith(SEARCH_PREFIX);
+  const search = commandsMode || shortcutsMode || searchMode ? text.slice(1) : text;
+  // Searched as typed: a 140-section book takes under 3 ms a query (`book-search.test.ts`). (React's
+  // deferred value was tried and left the closed dialog on screen after a hit was opened.)
+  const bookQuery = searchMode ? search : '';
 
   // A two-step command waiting for its choice; it and the selection start over on every open.
   const [step, setStep] = useState<PaletteCommand | null>(null);
@@ -116,6 +122,17 @@ export default function CommandPalette() {
     pendingRef.current = action;
     closePalette();
   };
+  // Every open puts the caret at the end of the box. Radix does that only when its dialog mounts, and
+  // a palette opened again before its closing animation ended is the same dialog: the focus would stay
+  // where it was, and typing would go there.
+  useEffect(() => {
+    if (!open) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [open, opened]);
+
   useEffect(() => {
     if (open) return;
     const target = usePaletteStore.getState().returnFocus;
@@ -132,8 +149,13 @@ export default function CommandPalette() {
   });
   const { data: projectList } = useQuery({
     ...projectQueries.list({ limit: 100 }),
-    enabled: open && !commandsMode && !shortcutsMode,
+    enabled: open && !commandsMode && !shortcutsMode && !searchMode,
   });
+
+  const bookHits = useMemo(
+    () => (flat && bookQuery ? searchBook(flat.items, bookQuery) : []),
+    [flat, bookQuery],
+  );
 
   const groups: { key: string; heading?: string; rows: (Row & { content: ReactNode })[] }[] = [];
 
@@ -157,6 +179,47 @@ export default function CommandPalette() {
         ),
       })),
     });
+  } else if (searchMode) {
+    if (projectId && flat) {
+      groups.push({
+        key: 'hits',
+        rows: bookHits.map((hit) => ({
+          value: `hit:${hit.nodeId}:${hit.start}`,
+          label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
+          onSelect: () => {
+            recordSection(projectId, hit.nodeId);
+            finish(() => {
+              useRevealStore.getState().reveal({
+                nodeId: hit.nodeId,
+                start: hit.start,
+                end: hit.end,
+                query: bookQuery,
+                at: Date.now(),
+              });
+              void navigate({
+                to: '/p/$projectId',
+                params: { projectId },
+                search: { node: hit.nodeId },
+              });
+            });
+          },
+          content: (
+            <>
+              {hit.match === 'meaning' ? <Sparkles /> : <TextSearch />}
+              <div className="min-w-0 flex-1">
+                <div className="flex gap-2 text-xs text-muted-foreground">
+                  <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
+                  <span className="truncate">{hit.title}</span>
+                </div>
+                <div className="line-clamp-2 text-sm">
+                  <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
+                </div>
+              </div>
+            </>
+          ),
+        })),
+      });
+    }
   } else if (shortcutsMode) {
     // Every key of the table, grouped by where it works; Enter runs it where it is a command now.
     for (const group of shortcutGroups(
@@ -316,16 +379,20 @@ export default function CommandPalette() {
       ? 'Commands'
       : shortcutsMode
         ? 'Keyboard shortcuts'
-        : 'Go to';
+        : searchMode
+          ? 'Search in the book'
+          : 'Go to';
   const placeholder = step?.choose
     ? step.choose.placeholder
     : commandsMode
       ? 'Run a command'
       : shortcutsMode
         ? 'Search the shortcuts'
-        : projectId
-          ? 'Go to a section or project'
-          : 'Go to a project';
+        : searchMode
+          ? 'Search in the book'
+          : projectId
+            ? 'Go to a section or project'
+            : 'Go to a project';
 
   function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Backspace in the empty second step goes back to the commands.

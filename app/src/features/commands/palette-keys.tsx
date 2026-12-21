@@ -2,7 +2,7 @@ import { useRouterState } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useState } from 'react';
 
 import { matchesShortcut } from './keys';
-import { COMMANDS_PREFIX, usePaletteStore } from './palette-store';
+import { COMMANDS_PREFIX, SEARCH_PREFIX, usePaletteStore } from './palette-store';
 
 const CommandPalette = lazy(() => import('./command-palette'));
 
@@ -34,13 +34,14 @@ export function CommandPaletteHost() {
     }
     const onKeyDown = (event: KeyboardEvent) => {
       const commands = matchesShortcut(event, 'palette.commands');
-      if (!commands && !matchesShortcut(event, 'palette.goto')) return;
+      const search = !commands && matchesShortcut(event, 'palette.search');
+      if (!commands && !search && !matchesShortcut(event, 'palette.goto')) return;
       // The browser's own action (print, help) never runs, even where the palette does not open.
       event.preventDefault();
       event.stopPropagation();
       const palette = usePaletteStore.getState();
       if (palette.query === null && otherDialogOpen()) return;
-      palette.openPalette(commands ? COMMANDS_PREFIX : '');
+      palette.openPalette(commands ? COMMANDS_PREFIX : search ? SEARCH_PREFIX : '');
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
