@@ -28,7 +28,8 @@ export const CLIPBOARD_SESSION: string =
     ? crypto.randomUUID()
     : `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
 
-const P_CLASS = 'my-2.5 leading-relaxed';
+/** A paragraph's classes; its line height is what the manuscript serif's metrics are fitted to (`index.css`). */
+export const P_CLASS = 'my-2.5 leading-relaxed';
 const HEADING_CLASS: Record<number, string> = {
   1: 'mt-6 mb-3 font-serif text-2xl font-bold tracking-tight',
   2: 'mt-5 mb-2 font-serif text-xl font-semibold tracking-tight',

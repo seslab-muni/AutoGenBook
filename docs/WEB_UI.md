@@ -470,7 +470,12 @@ off it (the theme's own low-contrast tokens, such as its comment grey at 3.9:1, 
 touched); every underline is at least 3:1 against the page. In dark the fill keeps the
 lightness of its surface (relative colour on `--anchor-surface`, registered with
 `@property` so `::highlight()` receives a resolved colour) and only moves hue and chroma,
-so the tint is modest there and the underline style carries the distinction. Clicking a highlight
+so the tint is modest there and the underline style carries the distinction. A fill spans the whole
+line and runs on unbroken across wrapped lines: `::highlight()` can only paint the text's content
+area, so the manuscript serif (STIX Two Text, 1em of ascent + descent) is re-declared in `index.css`
+with `ascent-override`/`descent-override` adding up to the prose line height (1.625em) and keeping
+ascent - descent as it was - the baseline does not move at any line height; the Source view's marks
+are padded out to their line instead. Clicking a highlight
 focuses its card and focusing a card (Tab or click) reveals and focuses its highlight.
 
 *Selection.* In the Write view every positioned text piece carries its Markdown
