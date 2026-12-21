@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { fold } from '@/lib/text-match';
 import { AlertTriangle, Search } from 'lucide-react';
 
 import type { OutlineNode, Source, SourceType } from '@/api/types';
@@ -68,7 +69,7 @@ function PickerBody({
     () => [...new Set(sources.map((source) => source.type))].sort((a, b) => a.localeCompare(b)),
     [sources],
   );
-  const needle = search.trim().toLowerCase();
+  const needle = fold(search.trim());
   const shown = sources.filter(
     (source) =>
       (typeFilter === 'all' || source.type === typeFilter) &&

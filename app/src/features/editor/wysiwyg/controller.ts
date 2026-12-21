@@ -455,6 +455,7 @@ export class EditorController {
   /** Selects `[from, to)` of the source and scrolls it into view (the book search's hit). */
   select(from: number, to: number) {
     this.placeSelection(from, to, true);
+    this.scheduleSelection();
   }
 
   destroy() {

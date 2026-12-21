@@ -51,9 +51,13 @@ function foldSection(section: SearchableSection): Folded {
   const cached = folded.get(section);
   if (cached) return cached;
   const text = section.contentMarkdown;
+  // (Only where no mark stands on its own: a decomposed accent shrinks, a Hangul syllable grows,
+  // and the two could cancel out.)
   const quick = fold(text);
   const result =
-    quick.length === text.length ? { text: quick, source: [] as number[] } : foldWithMap(text);
+    quick.length === text.length && !/\p{M}/u.test(text)
+      ? { text: quick, source: [] as number[] }
+      : foldWithMap(text);
   folded.set(section, result);
   return result;
 }
@@ -153,4 +157,29 @@ export function mergeHits(exact: readonly BookHit[], others: readonly BookHit[])
       ),
   );
   return [...exact, ...kept];
+}
+
+/**
+ * Where the hit `[start, end)` of `query` is in `text`, a section's text as the editor has it now:
+ * the same place when it still holds the words there, else the occurrence nearest to it (the draft
+ * may have moved on since the outline was loaded, or have its line ends normalised); `null` when the
+ * words are gone.
+ */
+export function locateHit(
+  text: string,
+  query: string,
+  start: number,
+  end: number,
+): readonly [number, number] | null {
+  const pattern = queryPattern(query);
+  if (!pattern) return null;
+  let best: [number, number] | null = null;
+  const map = foldWithMap(text);
+  for (let match = pattern.exec(map.text); match; match = pattern.exec(map.text)) {
+    const from = map.source[match.index]!;
+    const to = map.source[match.index + match[0].length]!;
+    if (!best || Math.abs(from - start) < Math.abs(best[0] - start)) best = [from, to];
+    if (from === start && to === end) break;
+  }
+  return best;
 }

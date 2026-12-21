@@ -4,6 +4,7 @@ import { Check, ChevronRight, FileText, FolderOpen, Sparkles, TextSearch } from 
 import {
   useDeferredValue,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -147,6 +148,11 @@ export default function CommandPalette() {
     enabled: open && !commandsMode && !shortcutsMode && !searchMode,
   });
 
+  const bookHits = useMemo(
+    () => (flat && bookQuery ? searchBook(flat.items, bookQuery) : []),
+    [flat, bookQuery],
+  );
+
   const groups: { key: string; heading?: string; rows: (Row & { content: ReactNode })[] }[] = [];
 
   if (step?.choose) {
@@ -173,15 +179,19 @@ export default function CommandPalette() {
     if (projectId && flat) {
       groups.push({
         key: 'hits',
-        rows: searchBook(flat.items, bookQuery).map((hit) => ({
+        rows: bookHits.map((hit) => ({
           value: `hit:${hit.nodeId}:${hit.start}`,
           label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
           onSelect: () => {
             recordSection(projectId, hit.nodeId);
             finish(() => {
-              useRevealStore
-                .getState()
-                .reveal({ nodeId: hit.nodeId, start: hit.start, end: hit.end });
+              useRevealStore.getState().reveal({
+                nodeId: hit.nodeId,
+                start: hit.start,
+                end: hit.end,
+                query: bookQuery,
+                at: Date.now(),
+              });
               void navigate({
                 to: '/p/$projectId',
                 params: { projectId },

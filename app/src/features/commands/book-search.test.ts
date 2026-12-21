@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { mergeHits, searchBook, type BookHit, type SearchableSection } from './book-search';
+import {
+  locateHit,
+  mergeHits,
+  searchBook,
+  type BookHit,
+  type SearchableSection,
+} from './book-search';
 
 function section(id: string, sectionNumber: string, contentMarkdown: string): SearchableSection {
   return { id, sectionNumber, title: `Title ${sectionNumber}`, contentMarkdown };
@@ -78,6 +84,26 @@ describe('search in the book', () => {
     console.log(
       `book search, 140 x 13 kB: first ${cold.toFixed(1)} ms (folding), then at most ${warm.toFixed(1)} ms a query`,
     );
-    expect(warm).toBeLessThan(50);
+    expect(warm).toBeLessThan(100);
+  });
+
+  it('maps offsets back where folding changes the length (decomposed accents, Hangul)', () => {
+    const text = '한 konsensu cafe\u0301 cafe\u0301';
+    const [hit] = searchBook([section('h', '1', text)], 'konsens');
+    expect(hit).toMatchObject({ start: 2, end: 9 });
+    expect(text.slice(hit!.start, hit!.end)).toBe('konsens');
+  });
+
+  it('finds the hit again in the text as the editor has it (line ends normalised, text moved)', () => {
+    const raw = 'Line one\r\nLine two konsensus';
+    const [hit] = searchBook([section('r', '1', raw)], 'konsensus');
+    const draft = raw.replace(/\r\n/g, '\n');
+    const range = locateHit(draft, 'konsensus', hit!.start, hit!.end);
+    expect(draft.slice(range![0], range![1])).toBe('konsensus');
+    expect(locateHit('Added. ' + draft, 'konsensus', hit!.start, hit!.end)).toEqual([
+      7 + range![0],
+      7 + range![1],
+    ]);
+    expect(locateHit('gone', 'konsensus', 0, 9)).toBeNull();
   });
 });

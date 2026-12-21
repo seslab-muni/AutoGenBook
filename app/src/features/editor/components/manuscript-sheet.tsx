@@ -57,7 +57,8 @@ import {
 } from '@/features/editor/lib/citation-rendering';
 import { SectionEditor } from '@/features/editor/components/section-editor';
 import { selectSourceRange } from '@/features/editor/lib/select-source-range';
-import { useRevealStore } from '@/features/commands/reveal-store';
+import { locateHit } from '@/features/commands/book-search';
+import { REVEAL_TTL_MS, useRevealStore } from '@/features/commands/reveal-store';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
@@ -661,9 +662,21 @@ export function ManuscriptSheet({
   const revealDone = useRevealStore((state) => state.done);
   useEffect(() => {
     if (!revealRequest) return;
-    const length = draftRef.current.length;
-    const from = Math.min(revealRequest.start, length);
-    const to = Math.min(revealRequest.end, length);
+    if (Date.now() - revealRequest.at > REVEAL_TTL_MS) {
+      revealDone();
+      return;
+    }
+    const range = locateHit(
+      draftRef.current,
+      revealRequest.query,
+      revealRequest.start,
+      revealRequest.end,
+    );
+    if (!range) {
+      revealDone();
+      return;
+    }
+    const [from, to] = range;
     if (view === 'write' && !writeEditable) {
       setSourceSelection({ from, to, reveal: true });
       setView('source');

@@ -5,7 +5,14 @@ export interface RevealRequest {
   nodeId: string;
   start: number;
   end: number;
+  /** The words searched for: the open text is searched again for them (it may have moved on). */
+  query: string;
+  /** When it was asked for: a request nobody took soon (a navigation refused) is dropped. */
+  at: number;
 }
+
+/** How long a request waits for its section and editor. */
+export const REVEAL_TTL_MS = 10_000;
 
 /**
  * What the book search asks the open section to show (issue #291): the section's sheet selects the
