@@ -2,7 +2,6 @@
 @import 'tw-animate-css';
 
 @import '@fontsource-variable/plus-jakarta-sans';
-@import '@fontsource-variable/stix-two-text';
 @import '@fontsource-variable/crimson-pro';
 @import '@fontsource-variable/jetbrains-mono';
 
@@ -15,7 +14,8 @@
  * the prose line height (1.625em) and keep ascent - descent (0.52em) as it was, so the baseline sits
  * exactly where it did at any line height: nothing moves, but every inline fill - the highlight,
  * the `<mark>` fallback, the selection - now spans the whole line and meets the next line's.
- * The faces are the package's own (`@fontsource-variable/stix-two-text`), same files and ranges.
+ * The faces are the package's own (`@fontsource-variable/stix-two-text`, whose CSS is therefore not
+ * imported), same files and ranges.
  */
 @font-face {
   font-family: 'STIX Two Text Variable';
@@ -452,7 +452,8 @@
 }
 
 /* In the Source view the marks are spans in a monospace line: padded out to the line box (each
- * wrapped fragment on its own), so a range is one block of colour from line to line, as in Write. */
+ * wrapped fragment on its own), so a range is one block of colour from line to line, as in Write.
+ * 1.32em is JetBrains Mono's content area (ascent 1.02em + descent 0.30em, measured). */
 .cm-content .anchor-mark {
   padding-block: calc((1lh - 1.32em) / 2);
   box-decoration-break: clone;

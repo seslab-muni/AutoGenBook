@@ -475,7 +475,9 @@ line and runs on unbroken across wrapped lines: `::highlight()` can only paint t
 area, so the manuscript serif (STIX Two Text, 1em of ascent + descent) is re-declared in `index.css`
 with `ascent-override`/`descent-override` adding up to the prose line height (1.625em) and keeping
 ascent - descent as it was - the baseline does not move at any line height; the Source view's marks
-are padded out to their line instead. Clicking a highlight
+are padded out to their line instead. Side effects, intended: the caret in serif prose is as tall as
+the line, and a margin card aligns with the top of the line its range starts on; a fill still breaks
+around math and citation chips, which keep their own tint and ring. Clicking a highlight
 focuses its card and focusing a card (Tab or click) reveals and focuses its highlight.
 
 *Selection.* In the Write view every positioned text piece carries its Markdown
