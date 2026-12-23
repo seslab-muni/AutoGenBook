@@ -371,7 +371,8 @@ server answers. Every write refetches the node's threads and the outline lists, 
 successful `contentMarkdown` save also refetches the node's comments (the server
 re-anchors on save). MSW mocks (`mocks/handlers.ts`) implement the endpoints,
 including a stand-in for that re-anchoring. Outline rows show **open comments**
-(yellow, round) and **pending suggestions** (amber, square) as count-only pills from
+(yellow, round, a message bubble) and **pending suggestions** (amber, square, a bot - the
+margin cards' icons, issue #307) as icon-and-count pills from
 `openCommentCount` / `pendingSuggestionCount`
 (`features/outline/components/node-count-badges.tsx`, `role="img"` with the kind in
 the accessible name and tooltip).
@@ -1099,6 +1100,8 @@ typed on it opens the palette, the character going into its box. The palette ope
 (the same centre, at least its width) whatever opened it, so there is one palette in one place. The
 field takes the room left between the title and the actions and, below about 8 rem of it, becomes an
 icon button with the same name (a container query), before anything else in the header has to give.
+Where a paper is shown it shares the paper's horizontal centre (issue #306, published by the
+manuscript from `features/commands/paper-center.ts`), kept within that room; elsewhere it is centred.
 
 What it opens is the palette's box without a prefix, which is also what `Ctrl+P` opens: one box for
 everything. Empty: the ways in (Search in the book, Commands, Keyboard shortcuts, with their keys)

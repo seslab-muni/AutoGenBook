@@ -1,9 +1,11 @@
+import { useEffect, useRef } from 'react';
 import { Search } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
 import { shortcutAria, shortcutLabel } from './bindings';
 import { usePaletteStore } from './palette-store';
+import { paperCenter, subscribePaperCenter } from './paper-center';
 
 /**
  * The header's search field (issue #304): what the palette is for people who never press its keys.
@@ -11,7 +13,8 @@ import { usePaletteStore } from './palette-store';
  * palette's own box, and could lose it - that opens the palette under itself (the palette reads
  * where it is: `data-command-field`). A printable key typed on it goes into the palette's box. It
  * takes the free middle of the header and, when there is too little room, becomes an icon button
- * with the same name (a container query on its wrapper).
+ * with the same name (a container query on its wrapper). Where a paper is shown it shares the
+ * paper's centre (issue #306), kept inside the free middle; elsewhere it sits in the middle.
  */
 function preloadPalette() {
   void import('./command-palette');
@@ -20,9 +23,46 @@ function preloadPalette() {
 export function CommandField({ className }: { className?: string }) {
   const openPalette = usePaletteStore((state) => state.openPalette);
   const key = shortcutLabel('palette.goto');
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const field = fieldRef.current;
+    if (!wrap || !field) return;
+    // A transform, set straight on the element: it moves the field without a re-render or a
+    // layout pass, in the same frame as the pane it follows.
+    const place = () => {
+      const center = paperCenter();
+      let shift = 0;
+      if (center !== null) {
+        const box = wrap.getBoundingClientRect();
+        const width = field.offsetWidth;
+        const free = box.width - width;
+        const left = Math.min(Math.max(center - box.left - width / 2, 0), Math.max(free, 0));
+        shift = Math.round(left - free / 2);
+      }
+      field.style.transform = shift ? `translateX(${shift}px)` : '';
+      // An open palette stays under the field.
+      const palette = usePaletteStore.getState();
+      if (palette.query !== null) palette.reanchor();
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(wrap);
+    observer.observe(field);
+    const unsubscribe = subscribePaperCenter(place);
+    return () => {
+      observer.disconnect();
+      unsubscribe();
+    };
+  }, []);
   return (
-    <div className={cn('@container flex min-w-8 flex-1 basis-0 justify-center', className)}>
+    <div
+      ref={wrapRef}
+      className={cn('@container flex min-w-8 flex-1 basis-0 justify-center', className)}
+    >
       <button
+        ref={fieldRef}
         type="button"
         data-command-field=""
         aria-haspopup="dialog"

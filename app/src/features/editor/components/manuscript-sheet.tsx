@@ -87,6 +87,7 @@ import type { RewriteBlock } from '@/features/editor/margin/card-registry';
 import { toServerAnchor } from '@/features/editor/lib/server-anchor';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { MarginPanel } from '@/features/editor/margin/margin-panel';
+import { observePaperRegion } from '@/features/commands/paper-center';
 import { useCopilot } from '@/features/editor/margin/use-copilot';
 import { useSuggestionStreams } from '@/features/editor/margin/suggestion-progress';
 import { parseReviewSummary } from '@/features/editor/lib/card-payloads';
@@ -196,6 +197,8 @@ export function ManuscriptSheet({
   // The text pane's scroll container (Write) and the CodeMirror view (Source): what the margin
   // measures anchors against.
   const [region, setRegion] = useState<HTMLElement | null>(null);
+  // The header's search field lines up with the paper, which is centred in this region (#306).
+  useEffect(() => (region ? observePaperRegion(region) : undefined), [region]);
   const [cmView, setCmView] = useState<EditorView | null>(null);
   /** The editable Write view, once it exists (the read-only first paint has none). */
   const [editor, setEditor] = useState<MarkdownEditorHandle | null>(null);
