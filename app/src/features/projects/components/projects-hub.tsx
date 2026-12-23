@@ -6,6 +6,7 @@ import { projects } from '@/api/queries/projects';
 import type { ProjectSummary } from '@/api/types';
 import { EmptyState } from '@/components/empty-state';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
+import { CommandField } from '@/features/commands/command-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -79,6 +80,7 @@ export function ProjectsHub() {
           </span>
           <h1 className="text-sm font-bold tracking-tight text-foreground">AutoGenBook Studio</h1>
         </div>
+        <CommandField />
         <div className="flex shrink-0 items-center gap-2">
           <Button size="sm" onClick={() => openModal('new-project')}>
             <Plus />

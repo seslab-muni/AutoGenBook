@@ -7,6 +7,8 @@ import {
   type BookHit,
   type SearchableSection,
 } from './book-search';
+import type { OutlineNode } from '@/api/types';
+import { rankSections } from './palette-items';
 
 function section(id: string, sectionNumber: string, contentMarkdown: string): SearchableSection {
   return { id, sectionNumber, title: `Title ${sectionNumber}`, contentMarkdown };
@@ -105,5 +107,23 @@ describe('search in the book', () => {
       7 + range![1],
     ]);
     expect(locateHit('gone', 'konsensus', 0, 9)).toBeNull();
+  });
+
+  it('keeps the combined view quick: sections by title and the text together (140 x 13 kB)', () => {
+    const paragraph = 'Bezpečnost distribuovaných systémů závisí na shodě uzlů a replik. ';
+    const large = Array.from({ length: 140 }, (_, i) => ({
+      ...section(`s${i}`, `${Math.floor(i / 10) + 1}.${(i % 10) + 1}`, paragraph.repeat(200)),
+      title: `Kapitola o systémech číslo ${i}`,
+    }));
+    searchBook(large, 'warm up');
+    const times: number[] = [];
+    for (const query of ['sys', 'syst', 'system', 'systemu zavisi']) {
+      const t = performance.now();
+      rankSections(large as unknown as OutlineNode[], query, []);
+      searchBook(large, query);
+      times.push(performance.now() - t);
+    }
+    console.log(`combined view, 140 x 13 kB: at most ${Math.max(...times).toFixed(1)} ms a query`);
+    expect(Math.max(...times)).toBeLessThan(100);
   });
 });

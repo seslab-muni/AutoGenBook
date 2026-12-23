@@ -1090,6 +1090,26 @@ Source view or where the Write view cannot be edited. Enter on a row of the shor
 command where one is registered. Going to a section is a navigation like any
 other: the unsaved-edits prompt applies as before.
 
+### The search field in the header
+
+The middle of the header, on the hub and in a project, holds a search field (issue #304,
+`features/commands/command-field.tsx`): a button dressed as a search box (an icon, "Search", the
+`Ctrl+P` / `⌘P` hint), named "Search" and announced as opening a dialog. A click, Enter, or a character
+typed on it opens the palette, the character going into its box. The palette opens under the field
+(the same centre, at least its width) whatever opened it, so there is one palette in one place. The
+field takes the room left between the title and the actions and, below about 8 rem of it, becomes an
+icon button with the same name (a container query), before anything else in the header has to give.
+
+What it opens is the palette's box without a prefix, which is also what `Ctrl+P` opens: one box for
+everything. Empty: the ways in (Search in the book, Commands, Keyboard shortcuts, with their keys)
+and the sections visited lately; typed: the sections (and projects) by title, the commands by name
+(fuzzy), and from three characters the hits in the book's text (words and phrases), in that order,
+each kind capped (five, projects three) with a "Show all" row that lists the rest of the sections or
+projects in place, or switches to the commands (`>`) or the search (`%`). The go-to group stays first
+so `Ctrl+P` users find what they found before; sections, commands and text together take about 3 ms
+a query on a book of 140 sections of 13 kB (`book-search.test.ts`). The prefixes and the other keys
+work as before.
+
 ### Search in the book
 
 `Ctrl+Shift+F` (⇧⌘F), `%` in the palette, or its "Search in the book" command searches the text of
