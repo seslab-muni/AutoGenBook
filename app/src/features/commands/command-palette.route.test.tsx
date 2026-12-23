@@ -117,6 +117,12 @@ describe('command palette (routed, MSW-backed)', () => {
       ).toHaveTextContent('Surface Code Syndrome Extraction Cycles'),
     );
     expect(within(again).getByRole('option', { name: /Search in the book/ })).toBeInTheDocument();
+    // Enter on the empty box still goes to the section visited last.
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull());
+    expect((router.state.location.search as { node?: string }).node).toBe('sec-2-1');
+    await user.keyboard('{Control>}p{/Control}');
+    await screen.findByRole('dialog', { name: 'Search' });
     // Ctrl+Shift+P while open switches to the commands.
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
     expect(within(screen.getByRole('dialog')).getByRole('combobox')).toHaveValue('>');
@@ -221,11 +227,12 @@ describe('command palette (routed, MSW-backed)', () => {
     expect(field).toHaveTextContent('Ctrl+P');
     // A character typed on the field starts the search with it.
     field.focus();
-    await user.keyboard('s');
+    // Two keys before the palette is up: both arrive.
+    await user.keyboard('se');
     const palette = await screen.findByRole('dialog', { name: 'Search' }, LONG);
     const box = within(palette).getByRole('combobox');
-    expect(box).toHaveValue('s');
-    await user.keyboard('ection');
+    expect(box).toHaveValue('se');
+    await user.keyboard('ction');
     await waitFor(() =>
       expect(within(palette).getByRole('group', { name: 'In the text' })).toBeInTheDocument(),
     );
@@ -240,7 +247,7 @@ describe('command palette (routed, MSW-backed)', () => {
     expect(within(palette).getByRole('group', { name: 'Commands' })).toBeInTheDocument();
     // Capped: five of each kind and a row to see all of it.
     const commands = within(palette).getByRole('group', { name: 'Commands' });
-    const more = within(commands).getByRole('option', { name: /^Show all \d+$/ });
+    const more = within(commands).getByRole('option', { name: 'Show all commands' });
     expect(within(commands).getAllByRole('option')).toHaveLength(6);
     await user.click(more);
     expect(box).toHaveValue('>section');

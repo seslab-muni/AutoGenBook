@@ -52,7 +52,7 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
 
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-background px-3 sm:px-5">
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex max-w-[40%] min-w-0 items-center gap-2.5">
         <Link
           to="/"
           title="Back to projects"

@@ -98,6 +98,7 @@ export default function CommandPalette() {
   const query = usePaletteStore((state) => state.query);
   const opened = usePaletteStore((state) => state.opened);
   const anchor = usePaletteStore((state) => state.anchor);
+  const reanchor = usePaletteStore((state) => state.reanchor);
   const setQuery = usePaletteStore((state) => state.setQuery);
   const closePalette = usePaletteStore((state) => state.closePalette);
   const navigate = useNavigate();
@@ -147,6 +148,13 @@ export default function CommandPalette() {
   // Every open puts the caret at the end of the box. Radix does that only when its dialog mounts, and
   // a palette opened again before its closing animation ended is the same dialog: the focus would stay
   // where it was, and typing would go there.
+  // Under the field again when the window changes size while it is open.
+  useEffect(() => {
+    if (!open) return undefined;
+    window.addEventListener('resize', reanchor);
+    return () => window.removeEventListener('resize', reanchor);
+  }, [open, reanchor]);
+
   useEffect(() => {
     if (!open) return;
     const input = inputRef.current;
@@ -422,14 +430,14 @@ export default function CommandPalette() {
     // none buries the others, with a row that shows all of it. With an empty box: the ways in, then
     // the sections visited lately. The prefixes still go straight to one kind.
     const typed = search.trim().length > 0;
-    const more = (key: string, count: number, onSelect: () => void): PaletteRow => ({
+    const more = (key: string, kind: string, onSelect: () => void): PaletteRow => ({
       value: `more:${key}`,
-      label: `Show all ${count}`,
+      label: `Show all ${kind}`,
       onSelect,
       content: (
         <>
           <ChevronDown />
-          <span className="text-muted-foreground">Show all {count}</span>
+          <span className="text-muted-foreground">Show all</span>
         </>
       ),
     });
@@ -439,16 +447,30 @@ export default function CommandPalette() {
       items: readonly T[],
       cap: number,
       row: (item: T) => PaletteRow,
-      showAll: () => void = () => setExpanded(key),
+      showAll?: () => void,
     ) => {
       if (items.length === 0) return;
       const open = expanded === key || items.length <= cap;
+      const kind = heading.toLowerCase();
       groups.push({
         key,
         heading,
         rows: [
           ...items.slice(0, open ? items.length : cap).map(row),
-          ...(open ? [] : [more(key, items.length, showAll)]),
+          ...(open
+            ? []
+            : [
+                more(
+                  key,
+                  kind,
+                  showAll ??
+                    (() => {
+                      setExpanded(key);
+                      const next = items[cap];
+                      if (next !== undefined) setSelected(row(next).value);
+                    }),
+                ),
+              ]),
         ],
       });
     };
@@ -514,7 +536,11 @@ export default function CommandPalette() {
   }
 
   const rows = groups.flatMap((group) => group.rows);
-  const active = rows.some((row) => row.value === selected) ? selected : (rows[0]?.value ?? '');
+  // With an empty box Enter still goes to the section visited last (the ways in are listed above
+  // it for those who do not know the keys).
+  const active = rows.some((row) => row.value === selected)
+    ? selected
+    : (rows.find((row) => !row.value.startsWith('way:'))?.value ?? rows[0]?.value ?? '');
 
   // A second step is named after its command, so it is announced.
   const title = step
@@ -555,11 +581,7 @@ export default function CommandPalette() {
         // it), at least as wide as the field.
         style={
           anchor
-            ? {
-                top: anchor.top,
-                left: anchor.centerX,
-                width: `max(${anchor.width}px, min(36rem, 100vw - 2rem))`,
-              }
+            ? { top: anchor.top, left: anchor.left, width: anchor.width, transform: 'none' }
             : undefined
         }
         // The focus goes back where it was in the effect above (Radix would give it to a trigger,
