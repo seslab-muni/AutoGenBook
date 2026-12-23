@@ -16,7 +16,7 @@ const NUMBER_CHAR = 6.7; // font-mono 11px
 const PAGES = 44;
 const SLOT_BADGE = 88; // the widest status badge ("Review ready")
 const LOCK_BADGE = 24;
-const COUNT_BADGE = 20;
+const COUNT_BADGE = 28; // icon and a digit or two
 const SCOPE_PILL = 30;
 /** Text and borders round differently per browser and zoom: a little to spare. */
 const SPARE = 4;
