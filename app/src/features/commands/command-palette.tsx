@@ -581,7 +581,7 @@ export default function CommandPalette() {
         // it), at least as wide as the field.
         style={
           anchor
-            ? { top: anchor.top, left: anchor.left, width: anchor.width, transform: 'none' }
+            ? { top: anchor.top, left: anchor.left, width: anchor.width, translate: 'none' }
             : undefined
         }
         // The focus goes back where it was in the effect above (Radix would give it to a trigger,

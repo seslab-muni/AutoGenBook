@@ -1097,7 +1097,7 @@ The middle of the header, on the hub and in a project, holds a search field (iss
 `Ctrl+P` / `⌘P` hint), named "Search" and announced as opening a dialog. A click, Enter, or a character
 typed on it opens the palette, the character going into its box. The palette opens under the field
 (the same centre, at least its width) whatever opened it, so there is one palette in one place. The
-field takes the room left between the title and the actions and, below about 11 rem of it, becomes an
+field takes the room left between the title and the actions and, below about 8 rem of it, becomes an
 icon button with the same name (a container query), before anything else in the header has to give.
 
 What it opens is the palette's box without a prefix, which is also what `Ctrl+P` opens: one box for

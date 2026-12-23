@@ -52,14 +52,14 @@ export function CommandField({ className }: { className?: string }) {
           'flex h-8 items-center gap-2 rounded-md text-sm text-muted-foreground outline-none',
           'focus-visible:ring-[3px] focus-visible:ring-ring/50',
           // Room enough: a search box; else an icon button.
-          'w-8 justify-center hover:bg-accent @min-[11rem]:w-full @min-[11rem]:max-w-md',
-          '@min-[11rem]:justify-start @min-[11rem]:border @min-[11rem]:border-input',
-          '@min-[11rem]:bg-background @min-[11rem]:px-2.5 @min-[11rem]:hover:bg-accent',
+          'w-8 justify-center hover:bg-accent @min-[8rem]:w-full @min-[8rem]:max-w-md',
+          '@min-[8rem]:justify-start @min-[8rem]:border @min-[8rem]:border-input',
+          '@min-[8rem]:bg-background @min-[8rem]:px-2.5 @min-[8rem]:hover:bg-accent',
         )}
       >
         <Search className="size-4 shrink-0" />
         {/* The name, in words: shown in the box, read out from the icon button too. */}
-        <span className="sr-only truncate @min-[11rem]:not-sr-only">Search</span>
+        <span className="sr-only truncate @min-[8rem]:not-sr-only">Search</span>
         <kbd
           aria-hidden="true"
           className="ml-auto hidden rounded border bg-background px-1.5 font-sans text-[11px] @min-[16rem]:inline"
