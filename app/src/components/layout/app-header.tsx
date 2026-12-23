@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
+import { CommandField } from '@/features/commands/command-field';
 import { useUiStore } from '@/stores/ui-store';
 
 interface AppHeaderProps {
@@ -103,6 +104,8 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           </p>
         </div>
       </div>
+
+      <CommandField />
 
       <div className="flex shrink-0 items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => openModal('sources')}>

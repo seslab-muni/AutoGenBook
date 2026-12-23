@@ -118,13 +118,29 @@ test.describe('accessibility', () => {
       },
     ];
 
+    // The header's search field (issue #304): axe on the header with it, and on the box it opens.
+    const field = page.getByRole('button', { name: 'Search', exact: true });
+    await expect(field).toBeVisible();
+    await field.click();
+    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+    await page.keyboard.type('key');
+    await expectNoSeriousViolations(page, 'search from the header', { inDialog: true });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    // Narrow: the field becomes an icon button with the same name, nothing else is pushed out.
+    await page.setViewportSize({ width: 700, height: 800 });
+    await expect(field).toBeVisible();
+    expect((await field.boundingBox())?.width).toBeLessThan(48);
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeInViewport();
+    await page.setViewportSize({ width: 1280, height: 720 });
+
     // The command palette (issue #288), both modes, from the keyboard.
     await page.keyboard.press('Control+Shift+P');
     await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
     await expectNoSeriousViolations(page, 'command palette, commands', { inDialog: true });
     await page.keyboard.press('Control+P');
-    await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'command palette, go-to', { inDialog: true });
+    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+    await expectNoSeriousViolations(page, 'command palette, search', { inDialog: true });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 

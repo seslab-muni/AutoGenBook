@@ -1,6 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronRight, FileText, FolderOpen, Sparkles, TextSearch } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Keyboard,
+  Sparkles,
+  SquareChevronRight,
+  TextSearch,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
@@ -15,6 +25,7 @@ import {
   CommandShortcut,
 } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import type { OutlineNode, ProjectSummary } from '@/api/types';
 import type { Range } from '@/lib/text-match';
 import { cn } from '@/lib/utils';
 
@@ -29,13 +40,18 @@ import {
   type Ranked,
 } from './palette-items';
 import { COMMANDS_PREFIX, SEARCH_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
-import { searchBook } from './book-search';
+import { MIN_QUERY_LENGTH, searchBook, type BookHit } from './book-search';
+import type { ShortcutId } from './keys';
 import { useRevealStore } from './reveal-store';
 import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
 import { useCommands, type Command as PaletteCommand } from './registry';
 
 const MAX_SECTIONS = 50;
 const MAX_PROJECTS = 20;
+/** How many of each kind the combined view shows before its "Show all" row. */
+const CAP_TYPED = 5;
+const CAP_PROJECTS = 3;
+const CAP_EMPTY = 8;
 
 /** `text` with the matched ranges marked. */
 function Highlighted({ text, ranges }: { text: string; ranges: readonly Range[] }) {
@@ -81,6 +97,7 @@ interface Row {
 export default function CommandPalette() {
   const query = usePaletteStore((state) => state.query);
   const opened = usePaletteStore((state) => state.opened);
+  const anchor = usePaletteStore((state) => state.anchor);
   const setQuery = usePaletteStore((state) => state.setQuery);
   const closePalette = usePaletteStore((state) => state.closePalette);
   const navigate = useNavigate();
@@ -98,14 +115,19 @@ export default function CommandPalette() {
   const search = commandsMode || shortcutsMode || searchMode ? text.slice(1) : text;
   // Searched as typed: a 140-section book takes under 3 ms a query (`book-search.test.ts`). (React's
   // deferred value was tried and left the closed dialog on screen after a hit was opened.)
-  const bookQuery = searchMode ? search : '';
+  const combinedMode = !commandsMode && !shortcutsMode && !searchMode;
+  const bookQuery =
+    searchMode || (combinedMode && search.trim().length >= MIN_QUERY_LENGTH) ? search : '';
 
   // A two-step command waiting for its choice; it and the selection start over on every open.
   const [step, setStep] = useState<PaletteCommand | null>(null);
   const [stepQuery, setStepQuery] = useState('');
   const [selected, setSelected] = useState('');
+  /** A kind of result shown in full in the combined view ("Show all"). */
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [seen, setSeen] = useState({ opened, text, step });
   if (seen.opened !== opened || seen.text !== text || seen.step !== step) {
+    if (seen.text !== text || seen.opened !== opened) setExpanded(null);
     if (seen.opened !== opened) {
       setStep(null);
       setStepQuery('');
@@ -149,7 +171,7 @@ export default function CommandPalette() {
   });
   const { data: projectList } = useQuery({
     ...projectQueries.list({ limit: 100 }),
-    enabled: open && !commandsMode && !shortcutsMode && !searchMode,
+    enabled: open && combinedMode,
   });
 
   const bookHits = useMemo(
@@ -157,7 +179,158 @@ export default function CommandPalette() {
     [flat, bookQuery],
   );
 
-  const groups: { key: string; heading?: string; rows: (Row & { content: ReactNode })[] }[] = [];
+  type PaletteRow = Row & { content: ReactNode };
+  // (Sections and hits are listed only with a book open.)
+  const bookId = projectId ?? '';
+
+  function hitRow(hit: BookHit): PaletteRow {
+    return {
+      value: `hit:${hit.nodeId}:${hit.start}`,
+      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
+      onSelect: () => {
+        recordSection(bookId, hit.nodeId);
+        finish(() => {
+          useRevealStore.getState().reveal({
+            nodeId: hit.nodeId,
+            start: hit.start,
+            end: hit.end,
+            query: bookQuery,
+            at: Date.now(),
+          });
+          void navigate({
+            to: '/p/$projectId',
+            params: { projectId: bookId },
+            search: { node: hit.nodeId },
+          });
+        });
+      },
+      content: (
+        <>
+          {hit.match === 'meaning' ? <Sparkles /> : <TextSearch />}
+          <div className="min-w-0 flex-1">
+            <div className="flex gap-2 text-xs text-muted-foreground">
+              <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
+              <span className="truncate">{hit.title}</span>
+            </div>
+            <div className="line-clamp-2 text-sm">
+              <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
+            </div>
+          </div>
+        </>
+      ),
+    };
+  }
+
+  function commandRow({ item, ranges }: Ranked<PaletteCommand>): PaletteRow {
+    const label = commandLabel(item);
+    const titleAt = label.length - item.title.length;
+    const shortcut = isShortcutId(item.id) ? shortcutLabel(item.id) : null;
+    return {
+      value: `command:${item.id}`,
+      onSelect: () => {
+        if (item.disabledReason) return;
+        if (item.choose) {
+          setStep(item);
+          setStepQuery('');
+          return;
+        }
+        recordCommand(item.id);
+        const run = item.run;
+        finish(() => run?.());
+      },
+      content: (
+        <div
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-2',
+            item.disabledReason && 'opacity-60',
+          )}
+        >
+          <span className="truncate">
+            <span className="text-muted-foreground">
+              <Highlighted text={label.slice(0, titleAt)} ranges={clip(ranges, 0, titleAt)} />
+            </span>
+            <Highlighted text={item.title} ranges={clip(ranges, titleAt, label.length)} />
+          </span>
+          {item.disabledReason ? (
+            <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground">
+              {item.disabledReason}
+            </span>
+          ) : item.choose ? (
+            <ChevronRight className="ml-auto" />
+          ) : shortcut ? (
+            <CommandShortcut>{shortcut}</CommandShortcut>
+          ) : null}
+        </div>
+      ),
+    };
+  }
+
+  function sectionRow({ item, ranges }: Ranked<OutlineNode>): PaletteRow {
+    return {
+      value: `section:${item.id}`,
+      onSelect: () => {
+        recordSection(bookId, item.id);
+        finish(
+          () =>
+            void navigate({
+              to: '/p/$projectId',
+              params: { projectId: bookId },
+              search: { node: item.id },
+            }),
+        );
+      },
+      content: (
+        <>
+          <FileText />
+          <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+            {item.sectionNumber}
+          </span>
+          <span className="truncate">
+            <Highlighted text={item.title} ranges={ranges} />
+          </span>
+        </>
+      ),
+    };
+  }
+
+  function projectRow({ item, ranges }: Ranked<ProjectSummary>): PaletteRow {
+    return {
+      value: `project:${item.id}`,
+      onSelect: () =>
+        finish(() => void navigate({ to: '/p/$projectId', params: { projectId: item.id } })),
+      content: (
+        <>
+          <FolderOpen />
+          <span className="truncate">
+            <Highlighted text={item.title} ranges={ranges} />
+          </span>
+        </>
+      ),
+    };
+  }
+
+  /** A way into one kind of result (the empty box): it switches to that kind's prefix. */
+  function wayRow(
+    key: string,
+    title: string,
+    icon: ReactNode,
+    shortcut: ShortcutId | null,
+    prefix: string,
+  ): PaletteRow {
+    return {
+      value: `way:${key}`,
+      onSelect: () => setQuery(prefix),
+      content: (
+        <>
+          {icon}
+          <span className="truncate">{title}</span>
+          {shortcut ? <CommandShortcut>{shortcutLabel(shortcut)}</CommandShortcut> : null}
+        </>
+      ),
+    };
+  }
+
+  const groups: { key: string; heading?: string; rows: PaletteRow[] }[] = [];
 
   if (step?.choose) {
     const chooser = step.choose;
@@ -183,41 +356,7 @@ export default function CommandPalette() {
     if (projectId && flat) {
       groups.push({
         key: 'hits',
-        rows: bookHits.map((hit) => ({
-          value: `hit:${hit.nodeId}:${hit.start}`,
-          label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
-          onSelect: () => {
-            recordSection(projectId, hit.nodeId);
-            finish(() => {
-              useRevealStore.getState().reveal({
-                nodeId: hit.nodeId,
-                start: hit.start,
-                end: hit.end,
-                query: bookQuery,
-                at: Date.now(),
-              });
-              void navigate({
-                to: '/p/$projectId',
-                params: { projectId },
-                search: { node: hit.nodeId },
-              });
-            });
-          },
-          content: (
-            <>
-              {hit.match === 'meaning' ? <Sparkles /> : <TextSearch />}
-              <div className="min-w-0 flex-1">
-                <div className="flex gap-2 text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
-                  <span className="truncate">{hit.title}</span>
-                </div>
-                <div className="line-clamp-2 text-sm">
-                  <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
-                </div>
-              </div>
-            </>
-          ),
-        })),
+        rows: bookHits.map(hitRow),
       });
     }
   } else if (shortcutsMode) {
@@ -275,104 +414,102 @@ export default function CommandPalette() {
   } else if (commandsMode) {
     groups.push({
       key: 'commands',
-      rows: rankCommands(commands, search, recentCommands()).map(
-        ({ item, ranges }: Ranked<PaletteCommand>) => {
-          const label = commandLabel(item);
-          const titleAt = label.length - item.title.length;
-          const shortcut = isShortcutId(item.id) ? shortcutLabel(item.id) : null;
-          return {
-            value: `command:${item.id}`,
-            onSelect: () => {
-              if (item.disabledReason) return;
-              if (item.choose) {
-                setStep(item);
-                setStepQuery('');
-                return;
-              }
-              recordCommand(item.id);
-              const run = item.run;
-              finish(() => run?.());
-            },
-            content: (
-              <div
-                className={cn(
-                  'flex min-w-0 flex-1 items-center gap-2',
-                  item.disabledReason && 'opacity-60',
-                )}
-              >
-                <span className="truncate">
-                  <span className="text-muted-foreground">
-                    <Highlighted text={label.slice(0, titleAt)} ranges={clip(ranges, 0, titleAt)} />
-                  </span>
-                  <Highlighted text={item.title} ranges={clip(ranges, titleAt, label.length)} />
-                </span>
-                {item.disabledReason ? (
-                  <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground">
-                    {item.disabledReason}
-                  </span>
-                ) : item.choose ? (
-                  <ChevronRight className="ml-auto" />
-                ) : shortcut ? (
-                  <CommandShortcut>{shortcut}</CommandShortcut>
-                ) : null}
-              </div>
-            ),
-          };
-        },
-      ),
+      rows: rankCommands(commands, search, recentCommands()).map(commandRow),
     });
   } else {
-    if (projectId && flat) {
+    // Go-to and everything else in one box (issue #304): the sections and projects first (this is
+    // what Ctrl+P opens), then the commands, then the hits in the book's text; each kind capped so
+    // none buries the others, with a row that shows all of it. With an empty box: the ways in, then
+    // the sections visited lately. The prefixes still go straight to one kind.
+    const typed = search.trim().length > 0;
+    const more = (key: string, count: number, onSelect: () => void): PaletteRow => ({
+      value: `more:${key}`,
+      label: `Show all ${count}`,
+      onSelect,
+      content: (
+        <>
+          <ChevronDown />
+          <span className="text-muted-foreground">Show all {count}</span>
+        </>
+      ),
+    });
+    const capped = <T,>(
+      key: string,
+      heading: string,
+      items: readonly T[],
+      cap: number,
+      row: (item: T) => PaletteRow,
+      showAll: () => void = () => setExpanded(key),
+    ) => {
+      if (items.length === 0) return;
+      const open = expanded === key || items.length <= cap;
       groups.push({
-        key: 'sections',
-        rows: rankSections(flat.items, search, recentSections(projectId))
-          .slice(0, MAX_SECTIONS)
-          .map(({ item, ranges }) => ({
-            value: `section:${item.id}`,
-            onSelect: () => {
-              recordSection(projectId, item.id);
-              finish(
-                () =>
-                  void navigate({
-                    to: '/p/$projectId',
-                    params: { projectId },
-                    search: { node: item.id },
-                  }),
-              );
-            },
-            content: (
-              <>
-                <FileText />
-                <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                  {item.sectionNumber}
-                </span>
-                <span className="truncate">
-                  <Highlighted text={item.title} ranges={ranges} />
-                </span>
-              </>
-            ),
-          })),
+        key,
+        heading,
+        rows: [
+          ...items.slice(0, open ? items.length : cap).map(row),
+          ...(open ? [] : [more(key, items.length, showAll)]),
+        ],
+      });
+    };
+    if (!typed) {
+      groups.push({
+        key: 'ways',
+        rows: [
+          ...(projectId
+            ? [
+                wayRow(
+                  'search',
+                  'Search in the book',
+                  <TextSearch />,
+                  'palette.search',
+                  SEARCH_PREFIX,
+                ),
+              ]
+            : []),
+          wayRow(
+            'commands',
+            'Commands',
+            <SquareChevronRight />,
+            'palette.commands',
+            COMMANDS_PREFIX,
+          ),
+          wayRow('keys', 'Keyboard shortcuts', <Keyboard />, null, SHORTCUTS_PREFIX),
+        ],
       });
     }
-    if (projectList) {
-      groups.push({
-        key: 'projects',
-        rows: rankProjects(projectList.items, search, projectId)
-          .slice(0, MAX_PROJECTS)
-          .map(({ item, ranges }) => ({
-            value: `project:${item.id}`,
-            onSelect: () =>
-              finish(() => void navigate({ to: '/p/$projectId', params: { projectId: item.id } })),
-            content: (
-              <>
-                <FolderOpen />
-                <span className="truncate">
-                  <Highlighted text={item.title} ranges={ranges} />
-                </span>
-              </>
-            ),
-          })),
-      });
+    if (projectId && flat) {
+      capped(
+        'sections',
+        'Sections',
+        rankSections(flat.items, search, recentSections(projectId)).slice(0, MAX_SECTIONS),
+        typed ? CAP_TYPED : CAP_EMPTY,
+        sectionRow,
+      );
+    }
+    if (projectList && (typed || !projectId)) {
+      capped(
+        'projects',
+        'Projects',
+        rankProjects(projectList.items, search, projectId).slice(0, MAX_PROJECTS),
+        typed && projectId ? CAP_PROJECTS : CAP_EMPTY,
+        projectRow,
+      );
+    }
+    if (typed) {
+      capped(
+        'commands',
+        'Commands',
+        rankCommands(commands, search, recentCommands()),
+        CAP_TYPED,
+        commandRow,
+        () => setQuery(COMMANDS_PREFIX + search),
+      );
+      if (projectId) {
+        capped('hits', 'In the text', bookHits, CAP_TYPED, hitRow, () =>
+          setQuery(SEARCH_PREFIX + search),
+        );
+      }
     }
   }
 
@@ -388,7 +525,7 @@ export default function CommandPalette() {
         ? 'Keyboard shortcuts'
         : searchMode
           ? 'Search in the book'
-          : 'Go to';
+          : 'Search';
   const placeholder = step?.choose
     ? step.choose.placeholder
     : commandsMode
@@ -397,9 +534,7 @@ export default function CommandPalette() {
         ? 'Search the shortcuts'
         : searchMode
           ? 'Search in the book'
-          : projectId
-            ? 'Go to a section or project'
-            : 'Go to a project';
+          : 'Search';
 
   function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Backspace in the empty second step goes back to the commands.
@@ -416,6 +551,17 @@ export default function CommandPalette() {
         showCloseButton={false}
         aria-describedby={undefined}
         className="top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+        // Under the header's search field when there is one (one palette, one place, whatever opened
+        // it), at least as wide as the field.
+        style={
+          anchor
+            ? {
+                top: anchor.top,
+                left: anchor.centerX,
+                width: `max(${anchor.width}px, min(36rem, 100vw - 2rem))`,
+              }
+            : undefined
+        }
         // The focus goes back where it was in the effect above (Radix would give it to a trigger,
         // and there is none).
         onCloseAutoFocus={(event) => event.preventDefault()}

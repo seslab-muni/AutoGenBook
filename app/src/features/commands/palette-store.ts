@@ -12,19 +12,31 @@ interface PaletteState {
   opened: number;
   /** What had the focus when the palette opened: it gets it back when the palette closes. */
   returnFocus: HTMLElement | null;
+  /** Where the header's search field is (the palette opens under it), or null without one. */
+  anchor: { centerX: number; top: number; width: number } | null;
   openPalette: (query: string) => void;
   setQuery: (query: string) => void;
   closePalette: () => void;
+}
+
+/** The header's search field, if one is on screen: the palette opens under it, whatever opened it. */
+function fieldAnchor(): PaletteState['anchor'] {
+  const field = document.querySelector<HTMLElement>('[data-command-field]');
+  const box = field?.getBoundingClientRect();
+  if (!box || box.width === 0) return null;
+  return { centerX: box.left + box.width / 2, top: box.bottom + 6, width: box.width };
 }
 
 export const usePaletteStore = create<PaletteState>()((set) => ({
   query: null,
   opened: 0,
   returnFocus: null,
+  anchor: null,
   openPalette: (query) =>
     set((state) => ({
       query,
       opened: state.opened + 1,
+      anchor: fieldAnchor(),
       // Opened again while it fades out, the focus is still in the palette: keep where it came from.
       returnFocus:
         state.query === null &&

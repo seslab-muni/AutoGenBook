@@ -92,28 +92,31 @@ describe('command palette (routed, MSW-backed)', () => {
   it('goes to a section by number with Ctrl+P, and lists it first next time', async () => {
     const { user, router } = await studio();
     await user.keyboard('{Control>}p{/Control}');
-    const palette = await screen.findByRole('dialog', { name: 'Go to' }, LONG);
+    const palette = await screen.findByRole('dialog', { name: 'Search' }, LONG);
     const box = within(palette).getByRole('combobox');
     expect(box).toHaveValue('');
     await user.type(box, '2.1');
+    // The section goes first; the text's hits come after it.
     await waitFor(() =>
-      expect(option(/Surface Code Syndrome Extraction Cycles/)).toHaveAttribute(
-        'aria-selected',
-        'true',
+      expect(within(palette).getAllByRole('option')[0]).toHaveTextContent(
+        'Surface Code Syndrome Extraction Cycles',
       ),
     );
+    expect(within(palette).getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Enter}');
     await waitFor(() =>
       expect((router.state.location.search as { node?: string }).node).toBe('sec-2-1'),
     );
 
     await user.keyboard('{Control>}p{/Control}');
-    const again = await screen.findByRole('dialog', { name: 'Go to' });
+    const again = await screen.findByRole('dialog', { name: 'Search' });
+    // The ways in first, then the sections visited lately.
     await waitFor(() =>
-      expect(within(again).getAllByRole('option')[0]).toHaveTextContent(
-        'Surface Code Syndrome Extraction Cycles',
-      ),
+      expect(
+        within(within(again).getByRole('group', { name: 'Sections' })).getAllByRole('option')[0],
+      ).toHaveTextContent('Surface Code Syndrome Extraction Cycles'),
     );
+    expect(within(again).getByRole('option', { name: /Search in the book/ })).toBeInTheDocument();
     // Ctrl+Shift+P while open switches to the commands.
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
     expect(within(screen.getByRole('dialog')).getByRole('combobox')).toHaveValue('>');
@@ -209,5 +212,37 @@ describe('command palette (routed, MSW-backed)', () => {
     await user.keyboard('chapter options');
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('dialog', { name: 'Chapter options' }, LONG)).toBeVisible();
+  }, 30000);
+
+  it('opens from the header field under it, and one box finds sections, commands and text, each capped', async () => {
+    const { user } = await studio();
+    const field = screen.getByRole('button', { name: 'Search' });
+    expect(field).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(field).toHaveTextContent('Ctrl+P');
+    // A character typed on the field starts the search with it.
+    field.focus();
+    await user.keyboard('s');
+    const palette = await screen.findByRole('dialog', { name: 'Search' }, LONG);
+    const box = within(palette).getByRole('combobox');
+    expect(box).toHaveValue('s');
+    await user.keyboard('ection');
+    await waitFor(() =>
+      expect(within(palette).getByRole('group', { name: 'In the text' })).toBeInTheDocument(),
+    );
+    const groups = within(palette)
+      .getAllByRole('group')
+      .map(
+        (group) =>
+          group.getAttribute('aria-labelledby') && group.textContent?.split(/(?=[A-Z])/)[0],
+      );
+    expect(groups.length).toBeGreaterThan(1);
+    expect(within(palette).getByRole('group', { name: 'Sections' })).toBeInTheDocument();
+    expect(within(palette).getByRole('group', { name: 'Commands' })).toBeInTheDocument();
+    // Capped: five of each kind and a row to see all of it.
+    const commands = within(palette).getByRole('group', { name: 'Commands' });
+    const more = within(commands).getByRole('option', { name: /^Show all \d+$/ });
+    expect(within(commands).getAllByRole('option')).toHaveLength(6);
+    await user.click(more);
+    expect(box).toHaveValue('>section');
   }, 30000);
 });
