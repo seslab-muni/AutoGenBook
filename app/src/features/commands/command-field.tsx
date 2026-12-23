@@ -26,7 +26,6 @@ export function CommandField({ className }: { className?: string }) {
         type="button"
         data-command-field=""
         aria-haspopup="dialog"
-        aria-label="Search"
         aria-keyshortcuts={shortcutAria('palette.goto')}
         onClick={() => openPalette('')}
         // The palette loads on first use: start fetching it when the field is about to be used.
@@ -59,8 +58,12 @@ export function CommandField({ className }: { className?: string }) {
         )}
       >
         <Search className="size-4 shrink-0" />
-        <span className="hidden truncate @min-[11rem]:inline">Search</span>
-        <kbd className="ml-auto hidden rounded border bg-background px-1.5 font-sans text-[11px] @min-[16rem]:inline">
+        {/* The name, in words: shown in the box, read out from the icon button too. */}
+        <span className="sr-only truncate @min-[11rem]:not-sr-only">Search</span>
+        <kbd
+          aria-hidden="true"
+          className="ml-auto hidden rounded border bg-background px-1.5 font-sans text-[11px] @min-[16rem]:inline"
+        >
           {key}
         </kbd>
       </button>
