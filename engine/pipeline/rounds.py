@@ -23,10 +23,9 @@ it gave none (the loop keeps such an issue open). Offsets are code points.
 
 `after` is the revised text as the verifier saw it, with the citations of keys
 the reviser invented already removed (`dropped_citations`, issue #319). A round
-whose `after` is graver than its `before` (`SectionReview.gravity`: more
-critical, else more serious issues open) is undone: `kept` is false, the text
+that left the section worse (`made_worse`) is undone: `kept` is false, the text
 stays `before` and the next round, if any, starts from it - so its `before` is
-this round's `before`, not its `after`.
+this round's `before`, not its `after` - and is told what the undone one broke.
 
 The engine never reads this back. It is reset with the section (its draft
 deletes it, like the review files), and a resumed revise pass drops the rounds
@@ -59,6 +58,23 @@ def _issue(issue: ReviewIssue, text: str) -> dict[str, Any]:
         "type": issue.type, "severity": issue.severity, "description": issue.description,
         "required_fix": issue.required_fix, "quote": issue.quote, "start": start, "end": end,
     }
+
+
+def made_worse(previous: SectionReview, verification: SectionVerification, before: str) -> list[ReviewIssue]:
+    """The serious problems a round introduced when it left the section worse
+    than it found it, else []: worse is fixing none of the serious issues it
+    answered while introducing a serious problem of its own. A "new" issue
+    whose quote the text before the round already had is not the round's (the
+    verifier reads the whole text and may report an old problem as new). A
+    round that fixed a serious issue is kept even when it also broke something:
+    what it broke is open in its review, for the next round (issue #319)."""
+    fixed = {check.id for check in verification.checks if check.fixed}
+    if any(issue.severity in SERIOUS for number, issue in enumerate(previous.issues, start=1) if number in fixed):
+        return []
+    return [
+        issue for issue in verification.new_issues
+        if issue.severity in SERIOUS and not (issue.quote.strip() and resolve_quote(before, issue.quote)["start"] is not None)
+    ]
 
 
 def round_record(

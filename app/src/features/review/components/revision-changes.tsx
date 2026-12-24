@@ -332,9 +332,13 @@ function RevisionChanges({
           </p>
           {round.kept ? null : (
             // The engine undid this round: it left the section worse (issue #319).
-            <p className="flex items-center gap-1.5 text-xs text-foreground/75" data-undone="">
+            <p
+              className="flex items-center gap-1.5 text-xs text-foreground/75"
+              data-undone=""
+              title="The section kept its text from before this round"
+            >
               <Undo2 aria-hidden="true" className="size-3.5" />
-              Undone: the text before it was kept
+              Undone
             </p>
           )}
           {edited ? (

@@ -120,9 +120,7 @@ describe('what the review changed (issues #310, #321)', () => {
       'aria-pressed',
       'true',
     );
-    expect(panel.querySelector('[data-undone]')).toHaveTextContent(
-      'Undone: the text before it was kept',
-    );
+    expect(panel.querySelector('[data-undone]')).toHaveTextContent('Undone');
     // "Fixed" in the discarded text only: the issue keeps its card's actions.
     const [fixedInAttempt] = within(panel).getAllByRole('listitem');
     expect(fixedInAttempt).toHaveTextContent('Fixed');
@@ -130,6 +128,24 @@ describe('what the review changed (issues #310, #321)', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Round 2' }));
     expect(panel.querySelector('[data-undone]')).toBeNull();
+  });
+
+  it('marks a single undone round without a round switch', async () => {
+    await seedRevised();
+    const [round] = db.reviewRounds.get(NODE)!;
+    db.reviewRounds.set(NODE, [{ ...round!, kept: false }]);
+    const { user } = await openSection();
+    const { dialog } = await openFromStrip(user);
+    const panel = await within(dialog).findByRole(
+      'complementary',
+      { name: 'What the revision addressed' },
+      LONG,
+    );
+    expect(within(panel).queryByRole('group', { name: 'Round' })).toBeNull();
+    expect(panel.querySelector('[data-undone]')).toHaveAttribute(
+      'title',
+      'The section kept its text from before this round',
+    );
   });
 
   it('is a dialog over the studio: the diff, numbers in place, the outcomes beside', async () => {

@@ -185,7 +185,11 @@ def load_run(out: Path) -> dict[str, Leaf]:
         fallback = str(data.get("context") or (data.get("draft") or {}).get("context") or "")
         contexts = {label: str(entry.get("context") or fallback) for label, entry in entries.items()}
         contexts["draft"] = str((data.get("draft") or {}).get("context") or contexts.get("draft") or fallback)
-        rounds = sorted((label for label in texts if label.startswith("round")), key=lambda s: int(s[5:] or 0))
+        # The rounds the loop kept (an undone one, issue #319, never became the section's text).
+        rounds = sorted(
+            (label for label in texts if label.startswith("round") and entries[label].get("kept") is not False),
+            key=lambda s: int(s[5:] or 0),
+        )
         last = rounds[-1] if rounds else "draft"
         texts["last"], contexts["last"] = texts.get(last, ""), contexts.get(last, fallback)
         contexts["final"] = contexts["last"]

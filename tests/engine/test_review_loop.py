@@ -425,24 +425,30 @@ def test_a_key_the_reviser_invents_never_reaches_the_text(tmp_path: Path) -> Non
         assert "the revision cited 1 key(s) that are not in the knowledge base; removed: " + INVENTED in run.text
 
 
-def test_a_round_that_leaves_the_section_worse_is_undone(tmp_path: Path) -> None:
-    """Issue #319: a round whose text is graver than the one it revised does not replace it. The
-    rounds still show what the reviser wrote (`after`) and that it was not kept; the next round
-    starts from the text before it and answers the same review."""
+def _undoing_verifier(rounds_to_undo: int = 1):
+    """Round n <= `rounds_to_undo` of every leaf fixes nothing and introduces a critical problem."""
     seen: dict[str | None, int] = {}
 
     def verifier(call):
         out = responders.respond(call)
         key = node_key_of(call.prompt)
         seen[key] = seen.get(key, 0) + 1
-        if seen[key] == 1:  # round 1: nothing fixed, a critical problem added
+        if seen[key] <= rounds_to_undo:
             out["checks"] = [{**check, "fixed": False, "quote": "", "note": "Still there."} for check in out["checks"]]
             out["new_issues"] = [{"type": "grounding", "severity": "critical", "description": "Invented figure.",
                                   "required_fix": "Remove it.", "quote": "", "replace_from": "", "replace_to": ""}]
         return out
 
-    run = api_run(make_work_dir(tmp_path), FakeLLM(overrides={"SectionVerification": verifier}), outline="generate",
-                  extra=["--extended-reviews"])
+    return verifier
+
+
+def test_a_round_that_leaves_the_section_worse_is_undone_and_redone_knowing_why(tmp_path: Path) -> None:
+    """Issue #319: a round that fixed none of its serious issues and introduced a serious problem
+    does not replace the text. The rounds still show what the reviser wrote (`after`) and that it
+    was not kept; the next round starts from the text before it, answers the same review and is
+    told what the undone attempt introduced."""
+    fake = FakeLLM(overrides={"SectionVerification": _undoing_verifier()})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate", extra=["--extended-reviews"])
     assert run.exit_code == 0, run.text
     revisions = _revisions(run)
     assert revisions
@@ -452,14 +458,78 @@ def test_a_round_that_leaves_the_section_worse_is_undone(tmp_path: Path) -> None
         assert [i["type"] for i in first["new_issues"]] == ["grounding"]
         assert second["before"] == first["before"] and second["kept"] is True
         assert [i["description"] for i in second["issues"]] == [i["description"] for i in first["issues"]]
-        assert (run.out_dir / "sections" / f"{key}.md").read_text(encoding="utf-8").strip().endswith(second["after"].strip()[-40:])
-    assert "left the section worse" in run.text
+        # The version log pairs what round 1 wrote with the verifier's review of it, and says it was undone.
+        versions = json.loads((run.out_dir / ".kb_cache" / "engine" / "versions" / f"{key}.json").read_text(encoding="utf-8"))
+        assert versions["texts"]["round1"]["kept"] is False and versions["texts"]["round2"]["kept"] is True
+        assert "(revised)" in versions["texts"]["round1"]["body"]
+        assert any(i["description"] == "Invented figure." for i in versions["texts"]["round1"]["review"]["issues"])
+    redos = [c for c in fake.chat_calls("SectionRevision") if "an_earlier_revision_was_undone_for_introducing" in c.user]
+    assert len(redos) == len(revisions) and all("Invented figure." in c.user for c in redos)
+    assert "fixed none of its serious issues and introduced 1 serious problem(s); kept the text before it" in run.text
 
 
-def test_gravity_counts_critical_issues_first() -> None:
-    def review(*severities: str) -> SectionReview:
-        return SectionReview(ok_to_keep=False, issues=[ReviewIssue(type="coverage", severity=s) for s in severities])
+def test_an_undone_last_round_leaves_the_text_and_review_it_found(tmp_path: Path) -> None:
+    """The default loop gives no second round for the fake review's coverage issue: the section
+    ends with the text and the review from before the undone round."""
+    run = api_run(make_work_dir(tmp_path), FakeLLM(overrides={"SectionVerification": _undoing_verifier()}), outline="generate")
+    assert run.exit_code == 0, run.text
+    revisions = _revisions(run)
+    assert revisions
+    for key, rounds in revisions.items():
+        (only,) = rounds
+        assert only["kept"] is False
+        assert "(revised)" not in (run.out_dir / "sections" / f"{key}.md").read_text(encoding="utf-8")
+        review = json.loads((run.out_dir / "section_reviews" / f"{key}.json").read_text(encoding="utf-8"))
+        revised = json.loads((run.out_dir / "section_reviews" / f"{key}_revised.json").read_text(encoding="utf-8"))
+        assert [i["description"] for i in revised["issues"] if not i["type"].startswith("consistency")] == [
+            i["description"] for i in review["issues"]
+        ]
+        assert revised["revision_rounds"] == 1
 
-    assert review("critical", "minor").gravity == (1, 1)
-    assert review("major", "major", "minor").gravity == (0, 2)
-    assert review("major", "major", "major").gravity < review("critical").gravity
+
+def test_a_round_that_fixed_a_serious_issue_is_kept_even_if_it_broke_something() -> None:
+    from engine.pipeline.rounds import made_worse
+
+    previous = SectionReview(ok_to_keep=False, issues=[
+        ReviewIssue(type="coverage", severity="major", description="a"),
+        ReviewIssue(type="coverage", severity="major", description="b"),
+    ])
+    broke = ReviewIssue(type="grounding", severity="critical", description="Invented figure.", quote="")
+    old = ReviewIssue(type="grounding", severity="critical", description="Old claim.", quote="In 1820")
+    one_fixed = SectionVerification(checks=[IssueCheck(id=1, fixed=True), IssueCheck(id=2, fixed=False)], new_issues=[broke])
+    assert made_worse(previous, one_fixed, BODY) == []
+    none_fixed = SectionVerification(checks=[IssueCheck(id=1, fixed=False)], new_issues=[broke, old])
+    # "In 1820" is in the text before the round: the verifier's "new" issue is an old one.
+    assert made_worse(previous, none_fixed, BODY) == [broke]
+    minor_only = SectionVerification(checks=[], new_issues=[ReviewIssue(type="style", severity="minor", description="x")])
+    assert made_worse(previous, minor_only, BODY) == []
+
+
+def test_a_revision_that_is_not_taken_drops_nothing(tmp_path: Path) -> None:
+    """A revision made only of an invented citation is empty once it is removed: the text is not
+    replaced, so nothing was removed from it and the verifier is told nothing about it."""
+    def reviser(call):
+        out = responders.respond(call)
+        out["body_markdown"] = f"[{INVENTED}]"
+        return out
+
+    fake = FakeLLM(overrides={"SectionRevision": reviser})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    for rounds in _revisions(run).values():
+        assert all(r["dropped_citations"] == [] and r["after"] == r["before"] for r in rounds)
+    assert "not in the knowledge base; removed" not in run.text
+
+
+def test_a_targeted_revision_cannot_invent_a_key_either(tmp_path: Path) -> None:
+    def reviser(call):
+        out = responders.respond(call)
+        out["operations"][0]["text"] += f" As the report shows [{INVENTED}]."
+        return out
+
+    run = _targeted_run(tmp_path, FakeLLM(overrides={"TargetedRevision": reviser}))
+    assert run.exit_code == 0, run.text
+    revisions = _revisions(run)
+    assert revisions
+    for rounds in revisions.values():
+        assert all(INVENTED not in r["after"] for r in rounds)

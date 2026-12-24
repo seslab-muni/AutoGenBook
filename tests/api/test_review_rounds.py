@@ -183,7 +183,7 @@ async def test_an_undone_round_is_served_with_kept_false_and_its_fixed_issue_kee
     work = tmp_path / "run"
     # The undone round "fixed" issue 1 in a text that was not kept: the card is still open.
     _write(work, _review(_issue(description="Issue 1.", quote=Q1)), revised=True)
-    _write_rounds(work, _round(1, BEFORE, BODY, "fixed", new=1, kept=False))
+    _write_rounds(work, _round(1, BEFORE, BODY, "fixed", new=1, kept=False), _round(2, BEFORE, BODY, "open"))
     async with session_factory() as session:
         project = await SqlAlchemyProjectRepository(session).get(uuid.UUID(project_id))
         outline = SqlAlchemyOutlineRepository(session)
@@ -195,9 +195,10 @@ async def test_an_undone_round_is_served_with_kept_false_and_its_fixed_issue_kee
             comment_repository=SqlAlchemyCommentRepository(session), run_id=uuid.uuid4(),
         )
 
-    (served,) = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/review-rounds")).json()["rounds"]
+    served, redo = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/review-rounds")).json()["rounds"]
+    assert redo["kept"] is True and redo["before"] == served["before"]
     card = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/comments?kind=review")).json()["items"][0]
     assert served["kept"] is False and served["issues"][0]["outcome"] == "fixed"
     assert served["issues"][0]["commentId"] == card["id"]
     summary = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()["reviewSummary"]
-    assert (summary["revisionRounds"], summary["raisedIssues"], summary["fixedIssues"]) == (1, 1, 0)
+    assert (summary["revisionRounds"], summary["raisedIssues"], summary["fixedIssues"]) == (2, 1, 0)

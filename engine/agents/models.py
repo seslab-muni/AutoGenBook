@@ -193,15 +193,6 @@ class SectionReview(BaseModel):
             i.severity == "critical" or (i.severity == "major" and i.type.strip().lower() in GROUNDING_TYPES) for i in self.issues
         )
 
-    @property
-    def gravity(self) -> tuple[int, int]:
-        """(critical issues, serious issues): how bad the reviewed text is, critical ones first.
-        A revision round whose result is graver than the text it revised is undone (issue #319)."""
-        return (
-            sum(1 for i in self.issues if i.severity == "critical"),
-            sum(1 for i in self.issues if i.severity in SERIOUS),
-        )
-
     def for_reviser(self) -> dict[str, Any]:
         """The review as the reviser prompt shows it: offsets are meaningless
         to a model and empty optional fields are noise, so issues carry
