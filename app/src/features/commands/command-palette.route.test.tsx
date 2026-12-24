@@ -58,22 +58,39 @@ describe('command palette (routed, MSW-backed)', () => {
     expect(screen.queryByRole('dialog', { name: 'Commands' })).toBeNull();
   }, 20000);
 
-  it('opened from the header field, gives the focus back to where the user was, not to the field', async () => {
+  it('opened by a click on the header field, gives the focus back to where the user was', async () => {
     const { user } = await studio();
     const row = screen.getByRole('treeitem', { selected: true });
+    const field = screen.getByRole('button', { name: 'Search' });
     row.focus();
-    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.click(field);
     await screen.findByRole('dialog', { name: 'Search' }, LONG);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(row).toHaveFocus());
 
-    // A command that moves nothing (it acts on the row) leaves the focus at the row too.
-    await user.click(screen.getByRole('button', { name: 'Search' }));
+    // A command that moves nothing (it acts on the rows) leaves the focus at the row too.
+    await user.click(field);
     await screen.findByRole('dialog', { name: 'Search' }, LONG);
     await user.keyboard('>dense outline');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Commands' })).toBeNull());
     expect(screen.getByRole('treeitem', { selected: true })).toHaveFocus();
+  }, 20000);
+
+  it('opened from the field by keyboard, or clicked with nothing focused, gives it back to the field', async () => {
+    const { user } = await studio();
+    const field = screen.getByRole('button', { name: 'Search' });
+    field.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog', { name: 'Search' }, LONG);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field).toHaveFocus());
+
+    (document.activeElement as HTMLElement).blur();
+    await user.click(field);
+    await screen.findByRole('dialog', { name: 'Search' }, LONG);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field).toHaveFocus());
   }, 20000);
 
   it('shows why a command cannot run, in its row, and Enter on it does nothing', async () => {

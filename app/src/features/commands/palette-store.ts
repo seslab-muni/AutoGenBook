@@ -11,8 +11,8 @@ interface PaletteState {
   /** Counts the opens (a key while open counts too): the palette starts over on each. */
   opened: number;
   /**
-   * What had the focus when the palette opened (for the header's search field: what had it before,
-   * `lastWorkFocus`): it gets it back when the palette closes.
+   * What had the focus when the palette opened (for a click on the header's search field: what had
+   * it before, `clickedFrom`): it gets it back when the palette closes.
    */
   returnFocus: HTMLElement | null;
   /** Where the palette opens: under the header's search field, or null (centred) without one. */
@@ -39,26 +39,33 @@ function fieldAnchor(): PaletteState['anchor'] {
 }
 
 /**
- * The last element focused outside the palette and the header's search field. A command run from
- * the field gives the focus back here, not to the field: to the text, the outline row or the
- * button the user was at, where they continue (a command that opens a dialog or popover moves the
- * focus into it on its own).
+ * What had the focus when the header's search field was pressed (`rememberFocusBeforeClick`, from
+ * its `pointerdown`, before the click moves the focus to the field - or, in Safari and Firefox on
+ * macOS, to nothing). The palette that click opens gives the focus back there: to the text, the
+ * outline row or the button the user was at, where they continue. Opened from the keyboard (the
+ * field reached by Tab, a shortcut), the palette gives it back to what had it, the field included.
  */
-let lastWorkFocus: HTMLElement | null = null;
-if (typeof document !== 'undefined') {
-  document.addEventListener('focusin', (event) => {
-    const target = event.target;
-    if (target instanceof HTMLElement && !target.closest('[data-palette], [data-command-field]')) {
-      lastWorkFocus = target;
-    }
-  });
+let clickedFrom: { element: HTMLElement; at: number } | null = null;
+/** A press older than this opened nothing (it was dragged away): it is not used. */
+const CLICK_WINDOW_MS = 5_000;
+
+export function rememberFocusBeforeClick(): void {
+  const active = document.activeElement;
+  clickedFrom =
+    active instanceof HTMLElement && active !== document.body && !active.closest('[data-palette]')
+      ? { element: active, at: Date.now() }
+      : null;
 }
 
-/** Where the focus goes back when the palette closes (see `lastWorkFocus`). */
+/** Where the focus goes back when the palette closes (see `clickedFrom`). */
 function focusToReturn(): HTMLElement | null {
+  const from = clickedFrom;
+  clickedFrom = null;
+  if (from && Date.now() - from.at < CLICK_WINDOW_MS && from.element.isConnected) {
+    return from.element;
+  }
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || active.closest('[data-palette]')) return null;
-  if (active.closest('[data-command-field]') && lastWorkFocus?.isConnected) return lastWorkFocus;
   return active;
 }
 

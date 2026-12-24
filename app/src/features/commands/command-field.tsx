@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 import { shortcutAria, shortcutLabel } from './bindings';
-import { usePaletteStore } from './palette-store';
+import { rememberFocusBeforeClick, usePaletteStore } from './palette-store';
 import { paperCenter, subscribePaperCenter } from './paper-center';
 
 /**
@@ -67,6 +67,8 @@ export function CommandField({ className }: { className?: string }) {
         data-command-field=""
         aria-haspopup="dialog"
         aria-keyshortcuts={shortcutAria('palette.goto')}
+        // Before the click moves the focus here: the palette gives it back to where the user was.
+        onPointerDown={rememberFocusBeforeClick}
         onClick={() => openPalette('')}
         // The palette loads on first use: start fetching it when the field is about to be used.
         onPointerEnter={preloadPalette}
