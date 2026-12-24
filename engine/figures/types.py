@@ -12,7 +12,9 @@ Ids are positions, stable for one file content and one `MINER_VERSION` (the
 miner is deterministic and its results are cached by content). A new miner
 version may number figures differently: whoever stores ids (section Markdown,
 the API) keeps `sha256`/`phash` next to them and remaps by those when a
-source is mined again.
+source is mined again. Exception: #232 changed the rules without a new
+version (see `mine.MINER_VERSION`), so a file mined afresh - no cache entry -
+can number a page's figures differently from the same file mined before.
 """
 
 from __future__ import annotations

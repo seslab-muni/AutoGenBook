@@ -577,8 +577,8 @@ the API's `figures` source job passes `FIGURES_MINE_MEMORY_MB`). PyMuPDF is not 
   drawing separated only by white space are merged; a wide line of the neighbouring column beside
   a drawing does not join it. Regions that are small or invisible (clipped away: nothing but text
   shows when rendered) are dropped. A caption ("Figure 3.2:", "Obr. 3", "Abb. 2", ...) above or
-  below is attached, the side chosen per page so that the most regions get one; a caption's
-  continuation lines share its type size. Boxed text, ruled tables and drawings of one to three
+  below is attached, the side chosen per page so that the most regions get one; a short line set
+  apart from a caption (neither aligned nor centred with it) does not continue it. Boxed text, ruled tables and drawings of one to three
   paths (counted by segments, so a diagram drawn as one path is no "lone box") are kept only when
   a figure caption no other region claims sits next to them (#232: outlined flowcharts, one-path
   diagrams); with such a caption, a drawing of grey hairlines counts its strokes thickened, which

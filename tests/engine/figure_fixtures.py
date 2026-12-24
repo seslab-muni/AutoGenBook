@@ -279,3 +279,43 @@ def make_outline_pdf(path: Path) -> Path:
             pdf.savefig(fig)
             plt.close(fig)
     return path
+
+
+def make_caption_race_pdf(path: Path) -> Path:
+    """One A4 page (review of #232): "Table 1: ..." over a dense ruled table, then "Figure 2: ..."
+    over a flowchart of boxes full of text. Both drawings are doubtful (a ruled table, boxed text);
+    the table must claim its own caption, not the figure's, and the flowchart gets "Figure 2". The
+    figure caption's short second line, aligned with the first, continues it."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.patches import Rectangle
+
+    plt.rcParams["pdf.fonttype"] = 42
+    with PdfPages(path) as pdf:
+        fig = plt.figure(figsize=A4)
+        top = _paragraph(fig, 0.9)
+        fig.text(0.1, top - 0.02, "Table 1: Revenue by segment.", fontsize=9, va="top")
+        y0, rows = top - 0.04, 6
+        for r in range(rows + 1):
+            fig.add_artist(Rectangle((0.1, y0 - r * 0.016), 0.45, 0.0005, transform=fig.transFigure, color="k", lw=0))
+            if r < rows:
+                for c, word in enumerate(["Model A", "Owner X", "Revenue", "Risk Hi"]):
+                    fig.text(0.105 + c * 0.11, y0 - r * 0.016 - 0.003, f"{word}{r}", fontsize=9, va="top")
+        bottom = y0 - rows * 0.016
+        fig.text(0.1, bottom - 0.02, "Figure 2: The service desk process, from the initial request", fontsize=9, va="top")
+        fig.text(0.1, bottom - 0.034, "on our own crews", fontsize=9, va="top")
+        yb = bottom - 0.13
+        for i in range(3):
+            x = 0.1 + i * 0.17
+            fig.add_artist(Rectangle((x, yb), 0.10, 0.06, transform=fig.transFigure, fill=False, lw=0.8))
+            for k, word in enumerate(["Receive the", "customer's", "request now"]):
+                fig.text(x + 0.005, yb + 0.058 - k * 0.019, word, fontsize=12, va="top")
+            if i:
+                fig.add_artist(Rectangle((x - 0.04, yb + 0.035), 0.04, 0.0008, transform=fig.transFigure, color="k"))
+        _paragraph(fig, yb - 0.05)
+        pdf.savefig(fig)
+        plt.close(fig)
+    return path

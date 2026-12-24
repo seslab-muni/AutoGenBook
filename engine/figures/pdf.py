@@ -79,13 +79,11 @@ def mine_pdf(path: Path, options: PdfMineOptions | None = None, *, on_figure: Ca
 
 
 def _page_box(page: Any) -> tuple[float, float, float, float]:
-    """The visible page: the crop box within the media box. A crop box larger than
-    the media box (a malformed file) is rendered as the media box, so geometry in
-    the crop box's frame would put every crop off by the difference."""
-    c_left, c_bottom, c_right, c_top = page.get_cropbox()
-    m_left, m_bottom, m_right, m_top = page.get_mediabox()
-    left, bottom, right, top = max(c_left, m_left), max(c_bottom, m_bottom), min(c_right, m_right), min(c_top, m_top)
-    return (left, bottom, right, top) if right > left and top > bottom else (c_left, c_bottom, c_right, c_top)
+    """The visible page as pdfium renders it: the crop box clipped to the media
+    box, both inherited from the page tree (`FPDF_GetPageBoundingBox`). A crop
+    box reaching past the media box (a malformed file) would otherwise put every
+    crop off by the difference."""
+    return tuple(page.get_bbox())  # type: ignore[return-value]
 
 
 def _signature(graphic: Graphic) -> tuple[str, int, int, int, int]:
@@ -256,7 +254,7 @@ def _is_panel(box: Box, lines: list[TextLine], page_area: float) -> bool:
     return covered / box.area >= 0.12
 
 
-def _absorb_labels(region: Region, lines: list[TextLine], skip: set[int]) -> None:
+def _absorb_labels(region: Region, lines: list[TextLine], skip: set[int], page_width: float) -> None:
     """Short text lines touching a region (tick labels, then the axis titles
     beyond them, node labels, legends) become part of it, in two passes.
     Running text (`skip`: paragraph lines and captions) never does, so a
@@ -268,7 +266,7 @@ def _absorb_labels(region: Region, lines: list[TextLine], skip: set[int]) -> Non
                 continue
             beside = line.box.top >= box.top - 2.0 and line.box.bottom <= box.bottom + 2.0
             outside = line.box.x1 <= box.x0 + 2.0 or line.box.x0 >= box.x1 - 2.0
-            if beside and outside and line.box.width > 0.5 * box.width:
+            if beside and outside and line.box.width > max(0.5 * box.width, 0.25 * page_width):
                 continue  # a line of the neighbouring column, not a label beside the drawing
             if beside or line.box.width <= 0.6 * box.width:
                 region.box = region.box.union(line.box)
@@ -335,7 +333,7 @@ def _figure_regions(
         return []
     running = paragraph_lines(lines) | set(captions)
     for region in regions:
-        _absorb_labels(region, lines, running)
+        _absorb_labels(region, lines, running, width)
     candidates: list[Region] = []
     # Drawings the rules below would take for a box, boxed text or a ruled table: kept only
     # when a figure caption no other drawing claims sits next to them (#232 - outlined
@@ -345,7 +343,7 @@ def _figure_regions(
         lone = region.n_images == 0 and region.n_paths < 4
         if lone and region.n_segments < _DRAWING_SEGMENTS:
             continue  # a lone box or underline
-        _absorb_labels(region, lines, running)  # a merged drawing reaches labels its parts did not
+        _absorb_labels(region, lines, running, width)  # a merged drawing reaches labels its parts did not
         box = region.box
         if box.width < options.min_width or box.height < options.min_height or box.area < options.min_area_share * width * height:
             continue
@@ -372,9 +370,11 @@ def _figure_regions(
             continue  # a vector table: kept as a table by text extraction
         out.append((region, caption, caption_box))
     taken = {i for i in chosen.values() if i is not None}
-    free = {i: p for i, p in paragraphs.items() if i not in taken and not p[0].is_table}
+    # Table captions stay in the pool: a ruled table next to its own "Table 1" claims it (and is
+    # dropped) instead of reaching for a figure caption further away.
+    free = {i: p for i, p in paragraphs.items() if i not in taken}
     for n, index in _best_assignment(doubtful, free).items():
-        if index is not None:
+        if index is not None and not free[index][0].is_table:
             out.append((doubtful[n], *free[index]))
     return out
 
@@ -437,8 +437,10 @@ def _caption_paragraph(lines: list[TextLine], index: int, caption: Caption) -> t
         gap = line.box.top - previous.box.bottom
         if gap > 0.8 * max(previous.box.height, 1.0) or gap < -2.0 or line.box.horizontal_overlap(first.box.expand(40)) <= 0:
             break
-        if abs(line.box.height - first.box.height) > 0.25 * max(first.box.height, 1.0):
-            break  # another type size: the drawing's first label, not the caption going on
+        aligned = min(abs(line.box.x0 - first.box.x0), abs(line.box.x0 - previous.box.x0)) <= 3.0
+        centred = abs((line.box.x0 + line.box.x1) - (first.box.x0 + first.box.x1)) / 2 <= 0.1 * first.box.width
+        if not aligned and not centred and line.box.width < 0.5 * first.box.width:
+            break  # a short line set apart from the caption: the drawing's first label
         if parse_caption(line.text) is not None:
             break
         texts.append(line.text)
