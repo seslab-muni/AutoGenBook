@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   CircleAlert,
   CircleCheck,
+  LocateFixed,
   Pencil,
   Sparkles,
   TriangleAlert,
@@ -14,6 +15,13 @@ import { review } from '@/api/queries/review';
 import type { ReviewRound } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
 import { changePieces, outcomeCounts, wordCounts } from '@/features/review/changes-model';
@@ -78,56 +86,99 @@ function OutcomeBadge({ outcome }: { outcome: Issue['outcome'] }) {
   );
 }
 
-/** Scrolls to an issue of the panel and gives it the focus (its number in the text leads there). */
-function focusIssue(number: number) {
-  const item = document.getElementById(`round-issue-${number}`);
-  item?.scrollIntoView({ block: 'nearest' });
-  item?.focus();
+/** The issue a pointer or a key last asked for; a new `nonce` scrolls to its change again. */
+interface ActiveIssue {
+  number: number;
+  nonce: number;
+  /** Bring its change into view in the text (not when its number in the text asked for it). */
+  scroll: boolean;
 }
 
+/** Gives the focus to an issue of the panel: its jump to the text, else the item itself. */
+function focusIssue(number: number) {
+  const item = document.getElementById(`round-issue-${number}`);
+  const target = item?.querySelector<HTMLElement>('[data-jump]') ?? item;
+  target?.scrollIntoView({ block: 'nearest' });
+  target?.focus();
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+/** Marks a run of the text as the active issue's change: an outline, not colour alone. */
+const ACTIVE_RUN = 'outline-2 outline-offset-2 outline-foreground';
+
 /** The round's text: removed words struck through, added ones underlined, issue numbers in place. */
-function ChangedText({ round }: { round: ReviewRound }) {
+function ChangedText({
+  round,
+  active,
+  onMarker,
+}: {
+  round: ReviewRound;
+  active: number | null;
+  onMarker: (number: number) => void;
+}) {
   const pieces = useMemo(() => changePieces(round), [round]);
   return (
     <div className="font-serif text-[15px] leading-7 whitespace-pre-wrap text-foreground">
       {pieces.map((piece, index) => {
-        if (piece.kind === 'same') return <span key={index}>{piece.text}</span>;
+        if (piece.kind === 'marker') {
+          const on = piece.number === active;
+          return (
+            <button
+              key={index}
+              type="button"
+              aria-label={`Issue ${piece.number}, ${OUTCOME_LABEL[piece.outcome].toLowerCase()}`}
+              data-marker={piece.number}
+              data-active={on ? '' : undefined}
+              onClick={() => onMarker(piece.number)}
+              className={cn(
+                'mx-0.5 inline-flex size-5 -translate-y-1.5 items-center justify-center rounded-full font-sans text-[10px] font-bold',
+                piece.outcome === 'fixed'
+                  ? 'bg-success/20 text-success-text'
+                  : 'bg-warning/25 text-warning-text ring-1 ring-warning-text',
+                on && 'ring-2 ring-foreground ring-offset-1 ring-offset-card',
+              )}
+            >
+              {piece.number}
+            </button>
+          );
+        }
+        const on = active !== null && piece.issues.includes(active);
+        const mark = on ? { 'data-active': '' } : {};
+        if (piece.kind === 'same')
+          return (
+            <span key={index} {...mark} className={cn(on && cn(ACTIVE_RUN, 'rounded-sm bg-muted'))}>
+              {piece.text}
+            </span>
+          );
         if (piece.kind === 'removed')
           return (
             <del
               key={index}
-              className="rounded-sm bg-destructive/10 text-foreground/70 decoration-destructive-text decoration-2"
+              {...mark}
+              className={cn(
+                'rounded-sm bg-destructive/10 text-foreground/70 decoration-destructive-text decoration-2',
+                on && ACTIVE_RUN,
+              )}
             >
               <span className="sr-only">Removed: </span>
               {piece.text}
             </del>
           );
-        if (piece.kind === 'added')
-          return (
-            <ins
-              key={index}
-              className="rounded-sm bg-success/15 underline decoration-success-text decoration-2 underline-offset-2"
-            >
-              <span className="sr-only">Added: </span>
-              {piece.text}
-            </ins>
-          );
         return (
-          <button
+          <ins
             key={index}
-            type="button"
-            aria-label={`Issue ${piece.number}, ${OUTCOME_LABEL[piece.outcome].toLowerCase()}`}
-            data-marker={piece.number}
-            onClick={() => focusIssue(piece.number)}
+            {...mark}
             className={cn(
-              'mx-0.5 inline-flex size-5 -translate-y-1.5 items-center justify-center rounded-full font-sans text-[10px] font-bold',
-              piece.outcome === 'fixed'
-                ? 'bg-success/20 text-success-text'
-                : 'bg-warning/25 text-warning-text ring-1 ring-warning-text',
+              'rounded-sm bg-success/15 underline decoration-success-text decoration-2 underline-offset-2',
+              on && ACTIVE_RUN,
             )}
           >
-            {piece.number}
-          </button>
+            <span className="sr-only">Added: </span>
+            {piece.text}
+          </ins>
         );
       })}
     </div>
@@ -149,27 +200,32 @@ interface RevisionChangesProps {
  * What the review changed (issue #310): the text before a revision round against the revised text,
  * word by word, with each issue's number where it was addressed, and beside it the issues of the
  * round - fixed or still open, as the verifier found them after the revision - with the round's
- * numbers. Still-open issues keep their card's Fix with Copilot / Dismiss. The rounds are what the
- * engine's revision did, never a diff against today's text: when the text was edited since the run
- * imported it, the view says so.
+ * numbers. A number in the text goes to its issue; an issue with a place in the text brings its
+ * change into view and marks it (issue #321). Still-open issues keep their card's Fix with Copilot /
+ * Dismiss. The rounds are what the engine's revision did, never a diff against today's text: when
+ * the text was edited since the run imported it, the panel says so.
  */
-export function RevisionChanges({
-  projectId,
-  nodeId,
-  currentText,
-  importedHash,
-  onFix,
-}: RevisionChangesProps) {
+function RevisionChanges({ projectId, nodeId, currentText, importedHash, onFix }: RevisionChangesProps) {
   const { data: rounds, isPending, isError } = useQuery(review.rounds(projectId, nodeId));
   const [selected, setSelected] = useState<number | null>(null);
+  const [active, setActive] = useState<ActiveIssue | null>(null);
   const dismiss = useResolveCommentMutation(projectId, nodeId);
   const edited = useEditedSince(currentText, importedHash);
+  const text = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!active?.scroll) return;
+    text.current?.querySelector('[data-active]')?.scrollIntoView({
+      block: 'center',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  }, [active]);
 
   if (isPending) {
     return (
-      <div role="status" aria-label="Loading" className="flex flex-col gap-3 p-4">
+      <div role="status" aria-label="Loading" className="flex flex-1 flex-col gap-3">
         <Skeleton className="h-6 w-1/3" />
-        <Skeleton className="h-64 w-full" />
+        <Skeleton className="w-full flex-1" />
       </div>
     );
   }
@@ -183,18 +239,38 @@ export function RevisionChanges({
   const round = rounds.find((r) => r.round === selected) ?? rounds[0]!;
   const { raised, fixed, open } = outcomeCounts(round);
   const { added, removed } = wordCounts(round);
+  const activeNumber = active?.number ?? null;
+  const show = (number: number, scroll: boolean) =>
+    setActive((previous) => ({ number, scroll, nonce: (previous?.nonce ?? 0) + 1 }));
 
   return (
-    <div className="grid gap-4 p-2 md:p-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    // Narrow: the text above, the issues below it, each scrolling on its own; wide: side by side.
+    <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-4">
       <article
-        aria-label={`Round ${round.round}: the text before and after the revision`}
-        className="rounded-xl border bg-card p-6 shadow-xs md:p-10"
+        ref={text}
+        // Scrolls by itself: focusable, so the keyboard scrolls it too.
+        tabIndex={0}
+        aria-labelledby="round-text"
+        className="custom-scrollbar min-h-0 flex-1 overflow-auto rounded-xl border bg-card p-5 shadow-xs outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50 md:p-8"
       >
-        <h2 className="sr-only">Round {round.round}: the text before and after the revision</h2>
-        <ChangedText round={round} />
+        <h3 id="round-text" className="sr-only">
+          Round {round.round}: the text before and after the revision
+        </h3>
+        <ChangedText
+          round={round}
+          active={activeNumber}
+          onMarker={(number) => {
+            show(number, false);
+            focusIssue(number);
+          }}
+        />
       </article>
 
-      <aside aria-label="What the revision addressed" className="flex flex-col gap-3">
+      <aside
+        aria-label="What the revision addressed"
+        tabIndex={0}
+        className="custom-scrollbar flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 overflow-auto rounded-sm outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50 lg:max-h-none"
+      >
         <section className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
           {rounds.length > 1 ? (
             <div
@@ -210,7 +286,10 @@ export function RevisionChanges({
                   size="sm"
                   aria-pressed={r.round === round.round}
                   className="h-7 rounded-md px-2.5 aria-pressed:bg-background aria-pressed:shadow-sm"
-                  onClick={() => setSelected(r.round)}
+                  onClick={() => {
+                    setSelected(r.round);
+                    setActive(null);
+                  }}
                 >
                   Round {r.round}
                 </Button>
@@ -248,13 +327,24 @@ export function RevisionChanges({
           {round.issues.map((issue) => {
             const card = issue.commentId ?? null;
             const live = card !== null && issue.commentStatus !== 'resolved';
+            // Whole-section issues have no place in the text: nothing to jump to.
+            const placed = issue.start != null && issue.end != null;
+            const on = issue.number === activeNumber;
             return (
               <li
                 key={issue.number}
                 id={`round-issue-${issue.number}`}
                 // The target of its number in the text, and where focus goes after a dismiss.
                 tabIndex={-1}
-                className="flex scroll-mt-4 flex-col gap-2 rounded-lg border bg-card p-3 text-sm outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50"
+                data-active={on ? '' : undefined}
+                className={cn(
+                  'relative flex scroll-mt-4 flex-col gap-2 rounded-lg border bg-card p-3 text-sm outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50',
+                  placed &&
+                    'hover:bg-accent/50 has-[[data-jump]:focus-visible]:ring-[2px] has-[[data-jump]:focus-visible]:ring-ring/50',
+                  // The issue whose change is marked: a bar at its edge, as the text has its outline.
+                  on &&
+                    'border-foreground/60 before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-foreground',
+                )}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
@@ -270,13 +360,33 @@ export function RevisionChanges({
                   {card !== null && issue.commentStatus === 'resolved' ? (
                     <Badge variant="secondary">Dismissed</Badge>
                   ) : null}
+                  {placed ? (
+                    <LocateFixed
+                      aria-hidden="true"
+                      className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+                    />
+                  ) : null}
                 </div>
-                <p className="break-words">{issue.description}</p>
+                {placed ? (
+                  <button
+                    type="button"
+                    data-jump=""
+                    aria-current={on ? 'true' : undefined}
+                    onClick={() => show(issue.number, true)}
+                    // The whole card answers the pointer; the keyboard reaches it here.
+                    className="text-left break-words outline-none after:absolute after:inset-0 after:rounded-lg after:content-['']"
+                  >
+                    <span className="sr-only">Show in the text: </span>
+                    {issue.description}
+                  </button>
+                ) : (
+                  <p className="break-words">{issue.description}</p>
+                )}
                 {issue.outcome !== 'fixed' && issue.note ? (
                   <p className="text-xs break-words text-foreground/75">{issue.note}</p>
                 ) : null}
                 {issue.outcome !== 'fixed' && live ? (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="relative z-10 flex flex-wrap gap-1.5">
                     {onFix ? (
                       <Button type="button" variant="outline" size="xs" onClick={() => onFix(card)}>
                         <Sparkles />
@@ -307,9 +417,9 @@ export function RevisionChanges({
 
         {round.newIssues.length > 0 ? (
           <section aria-labelledby="round-new" className="flex flex-col gap-2">
-            <h2 id="round-new" className="text-xs font-semibold text-foreground/75">
+            <h3 id="round-new" className="text-xs font-semibold text-foreground/75">
               Introduced by the revision
-            </h2>
+            </h3>
             <ul className="flex flex-col gap-2">
               {round.newIssues.map((issue, index) => (
                 <li
@@ -330,3 +440,49 @@ export function RevisionChanges({
     </div>
   );
 }
+
+interface RevisionChangesDialogProps extends RevisionChangesProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The section, which the title names. */
+  sectionNumber: string;
+  title: string;
+  /** Where the focus goes on close; by default back to the control that opened it. */
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
+}
+
+/**
+ * What the review changed, as a dialog over the studio (issue #321): opened from the section's
+ * review strip, its Fixed cell in the review overview or the palette, never a view of the editor
+ * (whose Write/Source state it leaves alone). Loaded lazily with the first opening.
+ */
+export function RevisionChangesDialog({
+  open,
+  onOpenChange,
+  sectionNumber,
+  title,
+  onCloseAutoFocus,
+  ...body
+}: RevisionChangesDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="flex h-[calc(100dvh-2rem)] flex-col gap-4 overflow-hidden p-4 sm:max-w-6xl sm:p-6"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <DialogHeader className="flex-row flex-wrap items-baseline gap-x-3 gap-y-0.5 pr-8 text-left">
+          <DialogTitle className="min-w-0 text-lg break-words">
+            <span className="mr-2 font-mono text-sm font-medium text-muted-foreground">
+              {sectionNumber}
+            </span>
+            {title}
+          </DialogTitle>
+          <DialogDescription>What the review changed</DialogDescription>
+        </DialogHeader>
+        {open ? <RevisionChanges {...body} /> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default RevisionChangesDialog;

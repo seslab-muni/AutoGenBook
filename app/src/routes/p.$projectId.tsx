@@ -27,6 +27,8 @@ export interface ProjectSearch {
   instruction?: string;
   /** `brief`: open the section's Chapter options on its brief (the outline row's brief action). */
   options?: 'brief';
+  /** `changes`: open the section with what the review changed over it (the overview's Fixed cell). */
+  review?: 'changes';
 }
 
 // Old links may still carry `?tab=copilot|review|citations|settings` from when the right pane had
@@ -41,6 +43,7 @@ function validateSearch(search: Record<string, unknown>): ProjectSearch {
     if (typeof search.instruction === 'string') result.instruction = search.instruction;
   }
   if (search.options === 'brief') result.options = 'brief';
+  if (search.review === 'changes') result.review = 'changes';
   return result;
 }
 

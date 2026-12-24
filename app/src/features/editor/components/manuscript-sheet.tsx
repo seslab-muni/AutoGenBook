@@ -1,4 +1,13 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
@@ -91,7 +100,6 @@ import { observePaperRegion } from '@/features/commands/paper-center';
 import { useCopilot } from '@/features/editor/margin/use-copilot';
 import { useSuggestionStreams } from '@/features/editor/margin/suggestion-progress';
 import { parseReviewSummary } from '@/features/editor/lib/card-payloads';
-import { RevisionChanges } from '@/features/review/components/revision-changes';
 import { useMarginStore } from '@/features/editor/margin/margin-store';
 import { SelectionLayer } from '@/features/editor/margin/selection-layer';
 import { isUnsavedStatus } from '@/features/editor/lib/save-status';
@@ -105,6 +113,9 @@ import { useEditorStore, useEditorView } from '@/stores/editor-store';
 
 const SOURCES_DRAWER_ID = 'editor-sources-drawer';
 const NO_CITATIONS: readonly RagCitation[] = [];
+
+// What the review changed (issue #321): a dialog loaded with its first opening.
+const RevisionChangesDialog = lazy(() => import('@/features/review/components/revision-changes'));
 
 interface ManuscriptSheetProps {
   projectId: string;
@@ -120,6 +131,9 @@ interface ManuscriptSheetProps {
   /** Open Chapter options on this field (the outline row's brief action). */
   openOptions?: ChapterOptionsFocus | null;
   onOpenOptionsConsumed?: () => void;
+  /** Open what the review changed (the review overview's Fixed cell). */
+  openChanges?: boolean;
+  onOpenChangesConsumed?: () => void;
 }
 
 /**
@@ -168,6 +182,8 @@ export function ManuscriptSheet({
   onInitialRewriteConsumed,
   openOptions = null,
   onOpenOptionsConsumed,
+  openChanges = false,
+  onOpenChangesConsumed,
 }: ManuscriptSheetProps) {
   const view = useEditorView();
   const setView = useEditorStore((state) => state.setView);
@@ -520,10 +536,18 @@ export function ManuscriptSheet({
     [liveNode.reviewSummary],
   );
 
-  // What the review changed (issue #310): offered only where the engine kept the revision's rounds.
+  // What the review changed (issues #310, #321): offered only where the engine kept the revision's
+  // rounds; a dialog, loaded with its first opening and kept for the close animation.
   const hasRounds = (reviewSummary?.revisionRounds ?? 0) > 0;
   const [changesOpen, setChangesOpen] = useState(false);
-  const showChanges = changesOpen && hasRounds;
+  const [changesLoaded, setChangesLoaded] = useState(false);
+  // Where the focus goes when it closes, if not back to the control that opened it.
+  const changesReturn = useRef<(() => void) | null>(null);
+  function showChanges() {
+    changesReturn.current = null;
+    setChangesLoaded(true);
+    setChangesOpen(true);
+  }
 
   // A section reviewed before review rows existed has only the old flattened notes: no summary and no cards.
   const legacyNotes =
@@ -765,16 +789,23 @@ export function ManuscriptSheet({
     serverAnchor,
   });
   useSuggestionStreams(projectId, node.id, section.threads);
-  // Fix with Copilot from the Changes view: the suggestion comes in the margin over the text.
-  const fixFromChanges = useCallback(
-    (commentId: string) => {
-      const thread = section.threads.find((t) => t.id === commentId);
-      if (!thread) return;
-      setChangesOpen(false);
-      copilot.fixWithCopilot(thread);
-    },
-    [section.threads, copilot],
-  );
+
+  // The review overview's Fixed cell lands here (one navigation, like the brief below): the dialog
+  // opens over this section, then the request is dropped from the URL. Its opener is gone with the
+  // overview, so closing it gives the focus to the text.
+  const [seenChanges, setSeenChanges] = useState(false);
+  if (openChanges !== seenChanges) {
+    setSeenChanges(openChanges);
+    if (openChanges && hasRounds) {
+      setChangesLoaded(true);
+      setChangesOpen(true);
+    }
+  }
+  useEffect(() => {
+    if (!openChanges) return;
+    if (hasRounds) changesReturn.current = restoreEditorFocus;
+    onOpenChangesConsumed?.();
+  }, [openChanges, hasRounds, onOpenChangesConsumed, restoreEditorFocus]);
 
   // The outline row's brief action lands here: Chapter options opens on the brief (state adjusted
   // while rendering, when the request arrives), then the request is dropped from the URL.
@@ -917,6 +948,15 @@ export function ManuscriptSheet({
     },
     [revealMargin, focusCard],
   );
+  // Fix with Copilot from what the review changed: the dialog closes onto the issue's card in the
+  // margin, where the suggestion comes in over the text.
+  function fixFromChanges(commentId: string) {
+    const thread = section.threads.find((t) => t.id === commentId);
+    if (!thread) return;
+    changesReturn.current = () => focusThreadCard(commentId);
+    setChangesOpen(false);
+    copilot.fixWithCopilot(thread);
+  }
 
   // Leaving with work the server does not have - typed and not yet saved, a save that failed, an
   // incoming version the person has not chosen about - asks first, for every way out of the section
@@ -947,7 +987,7 @@ export function ManuscriptSheet({
   // they act on is the one the author left.
   const [figuresOpen, setFiguresOpen] = useState(false);
   const notInWrite =
-    view !== 'write' || showChanges
+    view !== 'write'
       ? 'Only in the Write view.'
       : readOnly
         ? 'Not while a run is writing this section.'
@@ -957,7 +997,7 @@ export function ManuscriptSheet({
             ? 'The editor is still loading.'
             : undefined;
   const figureReason =
-    view === 'write' && editor && !showChanges
+    view === 'write' && editor
       ? null
       : !nodeIsLeaf
         ? 'Figures go into the text of a section; select a leaf section'
@@ -982,10 +1022,15 @@ export function ManuscriptSheet({
       title: view === 'write' ? 'Switch to the Source view' : 'Switch to the Write view',
       group: 'Editor',
       keywords: ['markdown', 'source', 'write', 'view'],
-      run: () => {
-        setChangesOpen(false);
-        changeView(view === 'write' ? 'source' : 'write');
-      },
+      run: () => changeView(view === 'write' ? 'source' : 'write'),
+    },
+    {
+      id: 'editor.changes',
+      title: 'What the review changed',
+      group: 'Editor',
+      keywords: ['review', 'revision', 'diff', 'fixed', 'issues'],
+      disabledReason: hasRounds ? undefined : 'The review did not revise this section.',
+      run: () => showChanges(),
     },
     writeCommand('editor.bold'),
     writeCommand('editor.italic'),
@@ -1086,19 +1131,13 @@ export function ManuscriptSheet({
             <LockContentButton projectId={projectId} node={liveNode} flat={flatNodes} />
             <ToggleGroup
               aria-label="Editor view"
-              value={showChanges ? 'changes' : view}
+              value={view}
               onValueChange={(value) => {
-                if (value === 'changes') setChangesOpen(true);
-                else if (value === 'write' || value === 'source') {
-                  setChangesOpen(false);
-                  if (value !== view) changeView(value);
-                }
+                if (value === 'write' || value === 'source') changeView(value);
               }}
             >
               <ToggleGroupItem value="write">Write</ToggleGroupItem>
               <ToggleGroupItem value="source">Source</ToggleGroupItem>
-              {/* Issue #310: only a section whose review revised it has rounds to show. */}
-              {hasRounds ? <ToggleGroupItem value="changes">Changes</ToggleGroupItem> : null}
             </ToggleGroup>
             <ChapterOptionsPopover
               projectId={projectId}
@@ -1263,88 +1302,75 @@ export function ManuscriptSheet({
               role="region"
               aria-label="Manuscript"
             >
-              {showChanges ? (
-                <RevisionChanges
-                  projectId={projectId}
-                  nodeId={node.id}
-                  currentText={draft}
-                  // The hash is of the imported Markdown: a LaTeX section's text is not comparable.
-                  importedHash={useLatex ? null : (reviewSummary?.textHash ?? null)}
-                  onFix={anchorsEnabled ? fixFromChanges : undefined}
+              {view === 'source' ? (
+                <SectionEditor
+                  value={draft}
+                  onChange={handleChange}
+                  onFlush={flush}
+                  readOnly={readOnly}
+                  language={useLatex ? 'latex' : 'markdown'}
+                  theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                  onSelectionChange={setSelection}
+                  onCreateEditor={setCmView}
+                  onHighlightClick={handleHighlightClick}
+                  onHighlightsMapped={handleHighlightsMapped}
+                  initialSelection={sourceSelection}
+                  onInitialSelectionApplied={clearSourceSelection}
+                  className="h-full"
                 />
-              ) : null}
-              {/* Kept mounted under the Changes view: the editor, its selection and highlights stay. */}
-              <div className={showChanges ? 'hidden' : 'contents'}>
-                {view === 'source' ? (
-                  <SectionEditor
-                    value={draft}
-                    onChange={handleChange}
-                    onFlush={flush}
-                    readOnly={readOnly}
-                    language={useLatex ? 'latex' : 'markdown'}
-                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                    onSelectionChange={setSelection}
-                    onCreateEditor={setCmView}
-                    onHighlightClick={handleHighlightClick}
-                    onHighlightsMapped={handleHighlightsMapped}
-                    initialSelection={sourceSelection}
-                    onInitialSelectionApplied={clearSourceSelection}
-                    className="h-full"
-                  />
-                ) : (
-                  <div className="p-2 md:p-4">
-                    <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
-                      <div className="mb-8 border-b pb-6 text-center">
-                        <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                          {projectTitle}
-                        </div>
-                        <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                          {node.title}
-                        </h1>
-                        <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
-                          Section {node.sectionNumber}
-                        </div>
+              ) : (
+                <div className="p-2 md:p-4">
+                  <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
+                    <div className="mb-8 border-b pb-6 text-center">
+                      <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                        {projectTitle}
                       </div>
-
-                      {draft.trim().length === 0 && !writeEditable ? (
-                        <p className="text-center text-sm text-muted-foreground italic">Empty</p>
-                      ) : (
-                        <WriteBody
-                          editable={writeEditable}
-                          markdown={draft}
-                          citations={citations}
-                          sourceNames={effectiveSources.sourceNames}
-                          anchorMarks={writeMarks}
-                          focusedAnchorId={focusedId}
-                          highlights={section.highlights}
-                          onCitationClick={handleCitationClick}
-                          onAnchorClick={handleHighlightClick}
-                          emptyNote={null}
-                          editorProps={{
-                            onChange: handleChange,
-                            onFlush: flush,
-                            onHighlightsMapped: handleHighlightsMapped,
-                            onSelectionChange: setSelection,
-                            onEditInSource: handleEditInSource,
-                            onRefused: handleRefused,
-                            onReady: setEditor,
-                            citableSources,
-                            initialSelection: initialWriteSelection,
-                            // The section's heading is `#` x (level + 1) in the assembled document.
-                            firstHeadingLevel: node.level + 2,
-                          }}
-                        />
-                      )}
-
-                      <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
-                        <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
-                        <span>{node.title}</span>
-                        <span>§{node.sectionNumber}</span>
+                      <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+                        {node.title}
+                      </h1>
+                      <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
+                        Section {node.sectionNumber}
                       </div>
                     </div>
+
+                    {draft.trim().length === 0 && !writeEditable ? (
+                      <p className="text-center text-sm text-muted-foreground italic">Empty</p>
+                    ) : (
+                      <WriteBody
+                        editable={writeEditable}
+                        markdown={draft}
+                        citations={citations}
+                        sourceNames={effectiveSources.sourceNames}
+                        anchorMarks={writeMarks}
+                        focusedAnchorId={focusedId}
+                        highlights={section.highlights}
+                        onCitationClick={handleCitationClick}
+                        onAnchorClick={handleHighlightClick}
+                        emptyNote={null}
+                        editorProps={{
+                          onChange: handleChange,
+                          onFlush: flush,
+                          onHighlightsMapped: handleHighlightsMapped,
+                          onSelectionChange: setSelection,
+                          onEditInSource: handleEditInSource,
+                          onRefused: handleRefused,
+                          onReady: setEditor,
+                          citableSources,
+                          initialSelection: initialWriteSelection,
+                          // The section's heading is `#` x (level + 1) in the assembled document.
+                          firstHeadingLevel: node.level + 2,
+                        }}
+                      />
+                    )}
+
+                    <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
+                      <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
+                      <span>{node.title}</span>
+                      <span>§{node.sectionNumber}</span>
+                    </div>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
             <SelectionLayer
               view={view}
@@ -1386,6 +1412,7 @@ export function ManuscriptSheet({
                 composerQuote={section.composerQuote}
                 geometry={geometry}
                 reviewSummary={reviewSummary}
+                onShowChanges={hasRounds ? showChanges : undefined}
                 reviewerScore={liveNode.reviewerScore ?? null}
                 legacyNotes={legacyNotes}
                 anchorNote={
@@ -1427,6 +1454,30 @@ export function ManuscriptSheet({
               sourcesButtonRef.current?.focus();
             }}
           />
+        ) : null}
+
+        {changesLoaded && hasRounds ? (
+          <Suspense fallback={null}>
+            <RevisionChangesDialog
+              open={changesOpen}
+              onOpenChange={setChangesOpen}
+              sectionNumber={node.sectionNumber}
+              title={liveNode.title}
+              projectId={projectId}
+              nodeId={node.id}
+              currentText={draft}
+              // The hash is of the imported Markdown: a LaTeX section's text is not comparable.
+              importedHash={useLatex ? null : (reviewSummary?.textHash ?? null)}
+              onFix={anchorsEnabled ? fixFromChanges : undefined}
+              onCloseAutoFocus={(event) => {
+                const target = changesReturn.current;
+                changesReturn.current = null;
+                if (!target) return;
+                event.preventDefault();
+                target();
+              }}
+            />
+          </Suspense>
         ) : null}
 
         <ConfirmDialog

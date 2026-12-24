@@ -52,6 +52,8 @@ interface MarginPanelProps {
   geometry: MarginGeometry | null;
   /** The section's latest review verdict (`OutlineNode.reviewSummary`); shown with the All and Review filters. */
   reviewSummary?: ReviewSummary | null | undefined;
+  /** Opens what the review changed; absent for a section the review did not revise. */
+  onShowChanges?: (() => void) | undefined;
   reviewerScore?: number | null | undefined;
   /** Notes of a review from before review rows existed (`reviewerNotes`), shown only when there is no summary. */
   legacyNotes?: string | null | undefined;
@@ -119,6 +121,7 @@ export function MarginPanel({
   composerQuote,
   geometry,
   reviewSummary = null,
+  onShowChanges,
   reviewerScore = null,
   legacyNotes = null,
   anchorNote,
@@ -560,6 +563,7 @@ export function MarginPanel({
       {showStrip ? (
         <ReviewSummaryStrip
           summary={reviewSummary}
+          onShowChanges={onShowChanges}
           threads={threads}
           score={reviewerScore}
           legacyNotes={legacyNotes}

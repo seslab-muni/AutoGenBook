@@ -7,6 +7,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   CircleAlert,
+  FileDiff,
   TriangleAlert,
 } from 'lucide-react';
 
@@ -115,10 +116,13 @@ function SectionRow({
   row,
   onToggle,
   onOpen,
+  onChanges,
 }: {
   row: OverviewRow;
   onToggle: (nodeId: string) => void;
   onOpen: (nodeId: string) => void;
+  /** Opens the section with what the review changed over it. */
+  onChanges: (nodeId: string) => void;
 }) {
   const { entry, depth, expandable, expanded } = row;
   const { node, firstIssue } = entry;
@@ -173,6 +177,25 @@ function SectionRow({
             </span>
             <span className="sr-only">No data</span>
           </>
+        ) : entry.revised ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                className="inline-flex items-center gap-1 rounded-sm hover:text-primary hover:underline focus-visible:ring-[2px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                onClick={() => onChanges(node.id)}
+              >
+                <FileDiff aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                {entry.fixed}
+                <span className="sr-only">
+                  {' '}
+                  fixed, what the review changed in {node.sectionNumber} {node.title}
+                </span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>What the review changed</TooltipContent>
+          </Tooltip>
         ) : (
           entry.fixed
         )}
@@ -266,9 +289,13 @@ function ReviewOverviewBody({
     });
   }
 
-  function openSection(nodeId: string) {
+  function openSection(nodeId: string, request: { review?: 'changes' } = {}) {
     closeModal();
-    void navigate({ to: '/p/$projectId', params: { projectId }, search: { node: nodeId } });
+    void navigate({
+      to: '/p/$projectId',
+      params: { projectId },
+      search: { node: nodeId, ...request },
+    });
   }
 
   const header = (
@@ -450,6 +477,7 @@ function ReviewOverviewBody({
                   row={row}
                   onToggle={toggle}
                   onOpen={openSection}
+                  onChanges={(nodeId) => openSection(nodeId, { review: 'changes' })}
                 />
               ))}
             </tbody>

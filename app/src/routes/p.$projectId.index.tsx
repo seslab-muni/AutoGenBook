@@ -27,7 +27,7 @@ export const Route = createFileRoute('/p/$projectId/')({
 
 function StudioPage() {
   const { projectId } = Route.useParams();
-  const { node, copilot, instruction, options } = ProjectRoute.useSearch();
+  const { node, copilot, instruction, options, review } = ProjectRoute.useSearch();
   const { project: loaderProject } = ProjectRoute.useLoaderData();
   // Re-subscribe (rather than relying on the loader snapshot alone) so a run finishing — which
   // sets/updates `lastRunId` — is reflected here without a full route reload; see `p.$projectId.tsx`.
@@ -97,6 +97,20 @@ function StudioPage() {
     if (options && !node) consumeOptions();
   }, [options, node, consumeOptions]);
 
+  const consumeChanges = useCallback(() => {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.review;
+        return rest;
+      },
+      replace: true,
+    });
+  }, [navigate]);
+  useEffect(() => {
+    if (review && !node) consumeChanges();
+  }, [review, node, consumeChanges]);
+
   function handleSelectNode(nodeId: string | null) {
     void navigate({
       search: (prev) => {
@@ -104,6 +118,7 @@ function StudioPage() {
         delete rest.node;
         // A brief request nobody consumed (its section never opened) must not follow to this one.
         delete rest.options;
+        delete rest.review;
         return nodeId ? { ...rest, node: nodeId } : rest;
       },
       // Walking the outline with the arrow keys must not fill the browser history.
@@ -159,6 +174,8 @@ function StudioPage() {
               onInitialRewriteConsumed={consumeRewrite}
               openOptions={options ?? null}
               onOpenOptionsConsumed={consumeOptions}
+              openChanges={review === 'changes'}
+              onOpenChangesConsumed={consumeChanges}
             />
           )
         }
