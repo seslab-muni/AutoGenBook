@@ -117,7 +117,8 @@ opens a new sibling below (an empty new row disappears on Enter or Escape), Tab 
 outdent the row, Backspace in an emptied title removes the row if it has no sub-sections and no
 text; Tab never leaves a focused row trapped (it
 indents only while renaming). Rows are dragged by a **handle** left of their icon
-(issue #294): the row's full height and 24 px wide (20 px dense), shown on hover and on the
+(issue #294): the row's full height and 24 px wide in both densities (it was 20 px dense, under
+WCAG 2.5.8's 24 px; #310), shown on hover and on the
 selected row, the only drag source - so clicks, double-click rename and the page budget never start
 a drag - with the whole row as the drag image and the dragged row dimmed in place. Over a row, its
 upper half drops before it and its lower half after it, or - with the pointer right of the
@@ -130,21 +131,39 @@ actions and dims with its sub-sections, and
 the pane scrolls near its top and bottom edges. HTML5 drag and drop does not work on touch
 screens; there, and from the keyboard, Alt+arrows move rows. The outline has two **densities**, a
 per-browser view preference (`ui-store` `outlineDensity`, toggled by the "Dense rows" button in the
-pane's status bar or the exported `toggleOutlineDensity`): normal (the default, about 36 px rows,
-24 px row actions and handle) and dense (about 28 px rows); the right-hand slot, what yields when
-narrow and the drop zones follow the row size. A new row
+pane's status bar or the exported `toggleOutlineDensity`). **Normal** (the default, issue #310) rows
+are two lines, 56 px: the number and title have the first line to themselves, and the second holds
+the status, the badges, the three actions in a place of their own (shown on hover, so the status
+never swaps out) and the page budget. **Dense** rows are today's single 28 px line whose right-hand
+slot swaps the status for the actions on hover. Both have 24 px actions and drag handle (a chevron's
+24 px box extends to the right, never under the handle); what yields when narrow and the drop zones
+follow the row size. A new row
 opens only on an explicit action (the toolbar "+" for a chapter, a row's "+" for a sub-section, Enter
 after a rename for a sibling), numbered where it lands, with a "New chapter" / "New sub-section"
-placeholder; it is only created on the server once it has a title. A row's right end is one slot
+placeholder; it is only created on the server once it has a title. A dense row's right end is one slot
 with two faces, never both (issue #285, after #258): at rest its **status** (and the generating
-spinner), on hover its three **actions** - "+" (add a sub-section; always shown,
+spinner), on hover its three **actions** (a normal row shows both, side by side) - "+" (add a sub-section; always shown,
 disabled with the reason in its title at the project's outline depth, during a run or under a
 content-locked section), **Brief**, and **More**, a menu with the same entries as the row's context
 menu (Propose sections, Rename, Edit brief, Lock/Unlock content, moves, Delete; Shift+F10 or the
-menu key open it on a focused row, which keeps showing its status). The slot has a fixed width, so
-nothing moves when the faces swap and the page budgets line up. State stays visible at rest: the page budget (editable in place), the content-lock badge,
+menu key open it on a focused row, which keeps showing its status). The dense slot has a fixed width, so
+nothing moves when the faces swap and the page budgets line up.
+
+**The review in the outline (issue #310).** No item of its own on the row: the status badge speaks
+for the review. A section with open review issues (`openMajorIssueCount` / `openMinorIssueCount`,
+the open `kind=review` cards) shows "2 major" (destructive tint, the margin cards' triangle) or, with
+no major open, "3 minor" (warning tint, circle) in place of its status; with nothing open its status
+stays ("Review ready"). A chapter shows the worst of the tree below it, summed
+(`model.ts:rolledUpIssues`). Word and shape, never colour alone: the badge's accessible text is the
+full count ("2 major and 1 minor review issues open"), and where the line is too short for the badge
+the severity's icon stands in for the dot, with the same name (`components/row-status.tsx`). Beside
+the filter field a pill with the book's two totals (shown while anything is open) toggles **only
+the sections with open issues** and the chapters above them; like the text filter it opens every
+branch and disables moves, and the arrow keys walk only the rows shown (with either filter). It
+turns itself off when nothing is left open. Dismissing a review card moves the counts at once. State stays visible at rest: the page budget (editable in place), the content-lock badge,
 comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
-what it holds (`row-fit.ts`: its section number's length, its badges): when the width left after
+what it holds (`row-fit.ts`: its section number's length (dense), its badges, the status badge's own
+words (normal)): when the width left after
 the indent is short the status badge becomes a dot in its colour (named for
 assistive tech), then the page budget and the source-scope pill give way, the section number last, and the
 title keeps at least a few characters; a narrow pane also indents less per level, so no row
