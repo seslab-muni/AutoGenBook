@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import type { MarginCardContext } from './card-registry';
 import { COMPOSER_KINDS } from './composer-registry';
 import type { AnchorMeasure, MarginGeometry } from './geometry';
+import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
 import { cardRegionName } from './card-name';
 import { MarginCard } from './margin-card';
 import { ReviewSummaryStrip } from './review-summary-strip';
@@ -293,11 +294,12 @@ export function MarginPanel({
   }, [ordered, measures, snapId, heights, inset]);
 
   // Landmarks need distinct names: cards that would read the same ("Comment by Ada on “x”") are numbered.
+  const labels = useCitationLabels();
   const suffixes = useMemo(() => {
     const groups = new Map<string, string[]>();
     for (const item of ordered) {
       if (!item.thread) continue;
-      const name = cardRegionName(item.thread);
+      const name = cardRegionName(item.thread, labels);
       groups.set(name, [...(groups.get(name) ?? []), item.id]);
     }
     const result = new Map<string, string>();
@@ -305,7 +307,7 @@ export function MarginPanel({
       if (ids.length > 1) ids.forEach((id, i) => result.set(id, ` (${i + 1} of ${ids.length})`));
     }
     return result;
-  }, [ordered]);
+  }, [ordered, labels]);
 
   const extent = useMemo(() => {
     let bottom = 0;

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CitationLabelContext } from '@/features/editor/lib/citation-rendering';
 import { db } from '@/mocks/db';
 import { renderWithProviders } from '@/test/component-test-utils';
 
@@ -66,6 +67,71 @@ describe('review card', () => {
     expect(screen.getByText('Consistency: term')).toBeInTheDocument();
     expect(screen.getByText('Consistency check')).toBeInTheDocument();
     expect(screen.getByText('Whole section')).toBeInTheDocument();
+  });
+
+  it("names the citations in the reviewer's text as the chips do, not as raw markers", () => {
+    const review = makeReview(
+      { bodyMarkdown: 'The excerpt [kb_a_1a2b3c4d_page_11_1] says otherwise.' },
+      {
+        requiredFix: 'Cite [kb_a_1a2b3c4d_page_11_1] correctly.',
+        replaceFrom: 'as [kb_a_1a2b3c4d_page_11_1] shows',
+        replaceTo: 'as shown',
+      },
+    );
+    db.comments.set(review.id, review);
+    renderWithProviders(
+      <CitationLabelContext.Provider value={() => '(Vargo, 2008, p. 11)'}>
+        <MarginCard
+          thread={makeThread(review, { replies: [], range: { start: 4, end: 20 } })}
+          ctx={makeContext()}
+          register={() => {}}
+          top={0}
+          focused={false}
+          onFocusCard={vi.fn()}
+        />
+      </CitationLabelContext.Provider>,
+    );
+    expect(
+      screen.getByText('The excerpt (Vargo, 2008, p. 11) says otherwise.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Cite (Vargo, 2008, p. 11) correctly.')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Replace “as (Vargo, 2008, p. 11) shows” with “as shown”'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/kb_a_/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('region', {
+        name: /^Review issue, major Coverage: The excerpt \(Vargo, 2008/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('names citations in the quote too, and shows a page-only citation fix as written', () => {
+    const review = makeReview(
+      {},
+      { replaceFrom: 'p. [kb_a_1a2b3c4d_page_3_1]', replaceTo: 'p. [kb_a_1a2b3c4d_page_3_2]' },
+    );
+    db.comments.set(review.id, review);
+    const thread = makeThread(review, { replies: [], range: { start: 4, end: 20 } });
+    renderWithProviders(
+      <CitationLabelContext.Provider value={() => '(report.pdf, p. 3)'}>
+        <MarginCard
+          thread={{ ...thread, quote: 'as [kb_a_1a2b3c4d_page_3_1] shows' }}
+          ctx={makeContext()}
+          register={() => {}}
+          top={0}
+          focused={false}
+          onFocusCard={vi.fn()}
+        />
+      </CitationLabelContext.Provider>,
+    );
+    expect(screen.getByText('as (report.pdf, p. 3) shows')).toBeInTheDocument();
+    // Both halves would read "p. (report.pdf, p. 3)": the markers say what changes.
+    expect(
+      screen.getByLabelText(
+        'Replace “p. [kb_a_1a2b3c4d_page_3_1]” with “p. [kb_a_1a2b3c4d_page_3_2]”',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('renders the citation provenance', () => {

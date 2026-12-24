@@ -4,6 +4,7 @@ import { ArrowRight, CircleAlert, TriangleAlert, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
 import {
   reviewPayload,
   reviewTypeLabel,
@@ -100,11 +101,16 @@ function ClampedText({ text, className }: { text: string; className: string }) {
 export function ReviewCardBody(props: MarginCardPartProps) {
   const { thread } = props;
   const payload = reviewPayload(thread.root);
+  const labels = useCitationLabels();
   const hasReplacement = payload.replaceFrom !== '' && payload.replaceTo !== '';
+  // A fix that only changes a citation's page would read the same labelled: then it shows as written.
+  const labelled = [labels(payload.replaceFrom), labels(payload.replaceTo)] as const;
+  const [replaceFrom, replaceTo] =
+    labelled[0] === labelled[1] ? [payload.replaceFrom, payload.replaceTo] : labelled;
   return (
     <div className="flex flex-col gap-2">
       <ClampedText
-        text={thread.root.bodyMarkdown}
+        text={labels(thread.root.bodyMarkdown)}
         className="text-sm leading-snug break-words whitespace-pre-wrap"
       />
       {payload.requiredFix ? (
@@ -114,7 +120,7 @@ export function ReviewCardBody(props: MarginCardPartProps) {
             Required fix
           </p>
           <ClampedText
-            text={payload.requiredFix}
+            text={labels(payload.requiredFix)}
             className="text-xs leading-snug break-words whitespace-pre-wrap"
           />
         </div>
@@ -122,14 +128,14 @@ export function ReviewCardBody(props: MarginCardPartProps) {
       {hasReplacement ? (
         <p
           className="flex flex-wrap items-center gap-1.5 font-mono text-xs"
-          aria-label={`Replace “${payload.replaceFrom}” with “${payload.replaceTo}”`}
+          aria-label={`Replace “${replaceFrom}” with “${replaceTo}”`}
         >
           <span className="max-w-full min-w-0 rounded border border-destructive/40 bg-destructive/15 px-1.5 py-0.5 [overflow-wrap:anywhere] text-foreground line-through decoration-destructive">
-            {payload.replaceFrom}
+            {replaceFrom}
           </span>
           <ArrowRight className="size-3 text-muted-foreground" aria-hidden="true" />
           <span className="max-w-full min-w-0 rounded border border-success/50 bg-success/15 px-1.5 py-0.5 [overflow-wrap:anywhere] text-foreground underline decoration-success decoration-2 underline-offset-2">
-            {payload.replaceTo}
+            {replaceTo}
           </span>
         </p>
       ) : null}

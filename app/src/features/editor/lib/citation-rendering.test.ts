@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { BibliographyEntry } from '@/api/types';
 
 import {
+  citationsAsLabels,
   citationSignatures,
+  clusterLabeler,
   clusterReferences,
   describeCluster,
   entriesForClusters,
@@ -118,5 +120,42 @@ describe('entriesForClusters', () => {
         (entry) => entry.kbSourceId,
       ),
     ).toEqual(['vargo_1a2b3c4d', 'web_x']);
+  });
+});
+
+describe('citationsAsLabels', () => {
+  const rendering = toRendering({
+    style: 'apa',
+    language: 'cs',
+    clusters: { kb_a_1a2b3c4d_page_11_1: { text: '(Vargo, 2008, s. 11)' } },
+    bibliography: [],
+  } as never);
+  const names = new Map([['b_1a2b3c4d', 'report.pdf']]);
+  const label = clusterLabeler(names, rendering);
+
+  it('writes each cluster out as the style renders it, else its source and page in brackets', () => {
+    expect(
+      citationsAsLabels(
+        'The excerpt [kb_a_1a2b3c4d_page_11_1] contradicts [kb_b_1a2b3c4d_page_3] [kb_b_1a2b3c4d_page_4].',
+        label,
+      ),
+    ).toBe('The excerpt (Vargo, 2008, s. 11) contradicts (report.pdf, s. 3; report.pdf, s. 4).');
+  });
+
+  it('keeps a marker nothing names, code, and brackets that are no citation as they are', () => {
+    expect(
+      citationsAsLabels(
+        'See [1], [sic], [kb_gone_9f9f9f9f_page_2], `[kb_b_1a2b3c4d_page_3]` and [kb_b_1a2b3c4d_page_3].',
+        label,
+      ),
+    ).toBe(
+      'See [1], [sic], [kb_gone_9f9f9f9f_page_2], `[kb_b_1a2b3c4d_page_3]` and (report.pdf, s. 3).',
+    );
+  });
+
+  it('leaves every marker alone without a labeler', () => {
+    expect(citationsAsLabels('A [kb_b_1a2b3c4d_page_3].', () => null)).toBe(
+      'A [kb_b_1a2b3c4d_page_3].',
+    );
   });
 });

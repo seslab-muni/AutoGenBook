@@ -2,6 +2,7 @@ import { memo, useCallback } from 'react';
 
 import { cn } from '@/lib/utils';
 import { cardKind, type MarginCardContext } from './card-registry';
+import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
 import { cardRegionName } from './card-name';
 import { DefaultQuote, DefaultStatus } from './default-parts';
 import type { MarginThread } from './threads';
@@ -61,6 +62,7 @@ function MarginCardInner({
   } = cardKind(thread.kind);
   const closed = thread.status === 'resolved';
   const part = { thread, ctx, approximate };
+  const labels = useCitationLabels();
 
   return (
     <section
@@ -68,7 +70,7 @@ function MarginCardInner({
       data-thread-id={thread.id}
       data-kind={thread.kind}
       data-focused={focused || undefined}
-      aria-label={`${cardRegionName(thread)}${labelSuffix}`}
+      aria-label={`${cardRegionName(thread, labels)}${labelSuffix}`}
       tabIndex={0}
       onFocus={(event) =>
         onFocusCard(thread.id, event.target === event.currentTarget ? 'card' : 'control')

@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
 import { cn } from '@/lib/utils';
 import type { MarginCardPartProps } from './card-registry';
 
@@ -18,6 +19,7 @@ export function DefaultStatus({ thread, approximate }: MarginCardPartProps) {
 
 /** Default quote area: the quoted text, struck through when orphaned. */
 export function DefaultQuote({ thread }: MarginCardPartProps) {
+  const labels = useCitationLabels();
   return (
     <>
       {!thread.sectionLevel && thread.quote ? (
@@ -27,7 +29,7 @@ export function DefaultQuote({ thread }: MarginCardPartProps) {
             thread.orphaned && 'line-through decoration-muted-foreground/60',
           )}
         >
-          {thread.quote}
+          {labels(thread.quote)}
         </blockquote>
       ) : null}
       {thread.orphaned ? (
