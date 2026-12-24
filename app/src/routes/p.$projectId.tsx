@@ -17,6 +17,7 @@ import { AccountDialog } from '@/features/account/components/account-dialog';
 import { ProjectCommands } from '@/features/commands/project-commands';
 import { StartRunDialog } from '@/features/runs/components/start-run-dialog';
 import { SourcesDialog } from '@/features/sources/components/sources-dialog';
+import { ReviewOverviewDialog } from '@/features/review/components/review-overview-dialog';
 
 export interface ProjectSearch {
   node?: string;
@@ -93,6 +94,7 @@ function ProjectLayout() {
       <StartRunDialog project={current} />
       <AccountDialog />
       <ExportDialog project={current} />
+      <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
       <RunsPanel projectId={projectId} />
       <ProjectCommands project={current} running={runningRun !== undefined} />
     </div>

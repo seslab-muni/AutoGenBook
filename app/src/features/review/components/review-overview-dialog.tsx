@@ -1,0 +1,402 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  CircleAlert,
+  TriangleAlert,
+} from 'lucide-react';
+
+import { outline } from '@/api/queries/outline';
+import { review } from '@/api/queries/review';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
+import { issueTotals } from '@/features/outline/model';
+import {
+  buildOverview,
+  isReviewed,
+  overviewRows,
+  parentIds,
+  sectionCounts,
+  type OverviewEntry,
+  type OverviewRow,
+} from '@/features/review/overview-model';
+import { cn } from '@/lib/utils';
+import { useUiStore } from '@/stores/ui-store';
+
+function formatPages(pages: number): string {
+  return Number.isInteger(pages) ? String(pages) : pages.toFixed(1);
+}
+
+function StatCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border bg-card px-4 py-3">
+      <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function SeverityCount({
+  severity,
+  count,
+  size = 'sm',
+}: {
+  severity: 'major' | 'minor';
+  count: number;
+  size?: 'sm' | 'lg';
+}) {
+  const Icon = severity === 'major' ? TriangleAlert : CircleAlert;
+  return (
+    <span className="flex items-center gap-1">
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          'shrink-0',
+          size === 'lg' ? 'size-4' : 'size-3.5',
+          severity === 'major' ? 'text-destructive-text' : 'text-warning-text',
+        )}
+      />
+      <span className={cn('tabular-nums', size === 'lg' && 'text-2xl font-bold')}>{count}</span>
+      <span className={cn(size === 'lg' ? 'text-sm text-muted-foreground' : 'sr-only')}>
+        {severity}
+      </span>
+    </span>
+  );
+}
+
+/** What the "First open issue" cell says when there is none. */
+function quietText(entry: OverviewEntry): string {
+  if (entry.children.length > 0) return entry.reviewed === 0 ? 'Not reviewed' : '';
+  if (isReviewed(entry.node)) return 'Nothing open';
+  return entry.node.status === 'drafting' ? 'Drafting' : 'Not reviewed';
+}
+
+function CountCell({ count, severity }: { count: number; severity: 'major' | 'minor' }) {
+  const Icon = severity === 'major' ? TriangleAlert : CircleAlert;
+  return (
+    <td className="px-3 text-right">
+      <span
+        className={cn(
+          'inline-flex items-center justify-end gap-1 tabular-nums',
+          count > 0 ? 'font-semibold' : 'text-muted-foreground',
+        )}
+      >
+        {count > 0 ? (
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              'size-3.5',
+              severity === 'major' ? 'text-destructive-text' : 'text-warning-text',
+            )}
+          />
+        ) : null}
+        {count}
+      </span>
+    </td>
+  );
+}
+
+function SectionRow({
+  row,
+  onToggle,
+  onOpen,
+}: {
+  row: OverviewRow;
+  onToggle: (nodeId: string) => void;
+  onOpen: (nodeId: string) => void;
+}) {
+  const { entry, depth, expandable, expanded } = row;
+  const { node, firstIssue } = entry;
+  const parent = entry.children.length > 0;
+  const quiet = quietText(entry);
+  return (
+    <tr className="h-9 border-b last:border-b-0" data-node-id={node.id}>
+      <th scope="row" className="px-3 text-left font-normal">
+        <div
+          className={cn('flex min-w-0 items-center gap-1.5', parent && 'font-semibold')}
+          style={{ paddingLeft: depth * 20 }}
+        >
+          {expandable ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.sectionNumber} ${node.title}`}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={() => onToggle(node.id)}
+            >
+              {expanded ? (
+                <ChevronDown className="size-3.5" />
+              ) : (
+                <ChevronRight className="size-3.5" />
+              )}
+            </button>
+          ) : (
+            <span className="w-6 shrink-0" />
+          )}
+          <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">
+            {node.sectionNumber}
+          </span>
+          <button
+            type="button"
+            title={node.title}
+            className="min-w-0 truncate rounded-sm text-left hover:text-primary hover:underline focus-visible:ring-[2px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            onClick={() => onOpen(node.id)}
+          >
+            {node.title}
+          </button>
+        </div>
+      </th>
+      <td className="px-3 text-right font-mono text-xs text-muted-foreground tabular-nums">
+        {formatPages(node.targetPages)}
+      </td>
+      <CountCell count={entry.major} severity="major" />
+      <CountCell count={entry.minor} severity="minor" />
+      <td className="px-3">
+        {firstIssue ? (
+          <div className="flex min-w-0 items-center gap-2" title={firstIssue.description}>
+            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold">
+              {reviewTypeLabel(firstIssue.type)}
+            </span>
+            <span className="min-w-0 truncate">{firstIssue.description}</span>
+          </div>
+        ) : quiet ? (
+          <span className="text-muted-foreground">{quiet}</span>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The book-wide review (issue #310): how much was reviewed, what is open by severity and by type,
+ * and one tree table of chapters > sections > sub-sections with their open issues and the first
+ * one of each section. "Open issues" (the default) hides the clean branches; a section's title
+ * opens it in the editor.
+ */
+export function ReviewOverviewDialog({
+  projectId,
+  projectTitle,
+}: {
+  projectId: string;
+  projectTitle: string;
+}) {
+  const open = useUiStore((state) => state.activeModal === 'review');
+  const closeModal = useUiStore((state) => state.closeModal);
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && closeModal()}>
+      <DialogContent className="flex h-[calc(100vh-4rem)] flex-col gap-5 overflow-hidden sm:max-w-5xl">
+        {open ? <ReviewOverviewBody projectId={projectId} projectTitle={projectTitle} /> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReviewOverviewBody({
+  projectId,
+  projectTitle,
+}: {
+  projectId: string;
+  projectTitle: string;
+}) {
+  const closeModal = useUiStore((state) => state.closeModal);
+  const navigate = useNavigate();
+  const { data: outlinePage } = useQuery(outline.flat(projectId));
+  const { data: overview } = useQuery(review.overview(projectId));
+  const flat = useMemo(() => outlinePage?.items ?? [], [outlinePage]);
+  const tree = useMemo(() => buildOverview(flat, overview), [flat, overview]);
+  const totals = useMemo(() => issueTotals(flat), [flat]);
+  const counts = useMemo(() => sectionCounts(tree), [tree]);
+  const reviewed = tree.reduce((sum, entry) => sum + entry.reviewed, 0);
+  const parents = useMemo(() => parentIds(tree), [tree]);
+
+  const [showAll, setShowAll] = useState(false);
+  // Every chapter starts open; this holds the ones closed.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const openOnly = !showAll && counts.open > 0;
+  const rows = useMemo(
+    () =>
+      overviewRows(tree, {
+        openOnly,
+        expanded: new Set(parents.filter((id) => !collapsed.has(id))),
+      }),
+    [tree, openOnly, parents, collapsed],
+  );
+  const allExpanded = collapsed.size === 0;
+  const types = overview?.types ?? [];
+  const widest = Math.max(1, ...types.map((t) => t.major + t.minor));
+
+  function toggle(nodeId: string) {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  }
+
+  function openSection(nodeId: string) {
+    closeModal();
+    void navigate({ to: '/p/$projectId', params: { projectId }, search: { node: nodeId } });
+  }
+
+  return (
+    <>
+      <DialogHeader className="flex-row items-baseline gap-3">
+        <DialogTitle className="text-xl">Review</DialogTitle>
+        <DialogDescription className="truncate">{projectTitle}</DialogDescription>
+      </DialogHeader>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <StatCard title="Reviewed">
+          <p className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums">{reviewed}</span>
+            <span className="text-sm text-muted-foreground">of {counts.all} sections</span>
+          </p>
+          <div aria-hidden="true" className="h-1.5 rounded-full bg-muted">
+            <div
+              className="h-1.5 rounded-full bg-primary"
+              style={{ width: `${counts.all ? (reviewed / counts.all) * 100 : 0}%` }}
+            />
+          </div>
+        </StatCard>
+        <StatCard title="Open issues">
+          <p className="flex items-baseline gap-5">
+            <SeverityCount severity="major" count={totals.major} size="lg" />
+            <SeverityCount severity="minor" count={totals.minor} size="lg" />
+          </p>
+        </StatCard>
+      </div>
+
+      {types.length > 0 ? (
+        <section aria-labelledby="review-types" className="flex flex-col gap-2">
+          <h3 id="review-types" className="text-sm font-semibold">
+            Open by type
+          </h3>
+          <ul className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+            {types.map((t) => (
+              <li key={t.type} className="flex min-w-0 flex-col gap-1.5 text-sm">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate" title={reviewTypeLabel(t.type)}>
+                    {reviewTypeLabel(t.type)}
+                  </span>
+                  {t.major > 0 ? <SeverityCount severity="major" count={t.major} /> : null}
+                  {t.minor > 0 ? <SeverityCount severity="minor" count={t.minor} /> : null}
+                </div>
+                <div aria-hidden="true" className="flex h-2 gap-0.5 rounded-sm bg-muted">
+                  {t.major > 0 ? (
+                    <span
+                      className="rounded-sm bg-destructive"
+                      style={{ width: `${(t.major / widest) * 100}%` }}
+                    />
+                  ) : null}
+                  {t.minor > 0 ? (
+                    <span
+                      className="rounded-sm border border-warning-text bg-warning"
+                      style={{ width: `${(t.minor / widest) * 100}%` }}
+                    />
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section aria-labelledby="review-sections" className="flex min-h-0 flex-1 flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <h3 id="review-sections" className="flex-1 text-sm font-semibold">
+            Sections
+          </h3>
+          <div className="flex gap-0.5 rounded-lg border bg-muted p-0.5">
+            {(
+              [
+                [false, 'Open issues', counts.open],
+                [true, 'All', counts.all],
+              ] as const
+            ).map(([all, label, count]) => (
+              <Button
+                key={label}
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-pressed={all ? !openOnly : openOnly}
+                disabled={!all && counts.open === 0}
+                className="h-7 gap-1.5 rounded-md px-2.5 aria-pressed:bg-background aria-pressed:shadow-sm"
+                onClick={() => setShowAll(all)}
+              >
+                {label}
+                <span className="font-mono text-xs text-muted-foreground">{count}</span>
+              </Button>
+            ))}
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label={allExpanded ? 'Collapse every chapter' : 'Expand every chapter'}
+                onClick={() => setCollapsed(allExpanded ? new Set(parents) : new Set())}
+              >
+                {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{allExpanded ? 'Collapse all' : 'Expand all'}</TooltipContent>
+          </Tooltip>
+        </div>
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-auto rounded-xl border">
+          <table aria-labelledby="review-sections" className="w-full table-fixed text-sm">
+            <colgroup>
+              <col className="w-[38%]" />
+              <col className="w-[8%]" />
+              <col className="w-[9%]" />
+              <col className="w-[9%]" />
+              <col />
+            </colgroup>
+            <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
+              <tr className="h-9 border-b">
+                <th scope="col" className="px-3 text-left font-semibold">
+                  Section
+                </th>
+                <th scope="col" className="px-3 text-right font-semibold">
+                  Pages
+                </th>
+                <th scope="col" className="px-3 text-right font-semibold">
+                  Major
+                </th>
+                <th scope="col" className="px-3 text-right font-semibold">
+                  Minor
+                </th>
+                <th scope="col" className="px-3 text-left font-semibold">
+                  First open issue
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <SectionRow
+                  key={row.entry.node.id}
+                  row={row}
+                  onToggle={toggle}
+                  onOpen={openSection}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

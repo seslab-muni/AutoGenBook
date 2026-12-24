@@ -1,0 +1,110 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { db } from '@/mocks/db';
+import { seedReviewCard } from '@/mocks/fixtures';
+import { useUiStore } from '@/stores/ui-store';
+import { renderRouterApp } from '@/test/router-test-utils';
+
+const LONG = { timeout: 10000 };
+
+beforeEach(() => {
+  useUiStore.setState({ outlineOpen: true, activeModal: null, exportFormat: null });
+});
+
+function seed(nodeId: string, severity: 'major' | 'minor', type: string, description: string) {
+  seedReviewCard(
+    db.outlineNodes.get(nodeId)!,
+    { type, severity, description, requiredFix: 'Fix it.' },
+    null,
+  );
+}
+
+async function openOverview() {
+  const user = userEvent.setup();
+  const app = renderRouterApp('/p/book-consensus-quantum-2026');
+  await screen.findByRole('tree', { name: 'Outline' }, LONG);
+  await user.click(screen.getByRole('button', { name: 'Review overview' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Review' });
+  return { user, dialog, ...app };
+}
+
+describe('the review overview (issue #310)', () => {
+  it('shows the totals, the types and one tree table; open issues by default, then all', async () => {
+    seed('sec-1-1', 'major', 'grounding', 'The date has no source.');
+    seed('sec-1-1', 'minor', 'style', 'A filler sentence.');
+    seed('sec-2-2', 'minor', 'consistency:term', 'Two names for one thing.');
+    const { user, dialog } = await openOverview();
+
+    const types = await within(dialog).findByRole('region', { name: 'Open by type' });
+    expect(
+      within(types)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Grounding1major', 'Consistency1minor', 'Style1minor']);
+
+    const table = within(dialog).getByRole('table', { name: 'Sections' });
+    const rowNames = () =>
+      within(table)
+        .getAllByRole('rowheader')
+        .map((cell) => cell.textContent);
+    // Open issues: only the branches with something open, chapters summing their sections.
+    await waitFor(() =>
+      expect(rowNames()).toEqual([
+        '1Foundations of Classical Asynchronous Consensus',
+        '1.1Formal Safety and Liveness Definitions',
+        '2Quantum State Sharing & Stabilizer Codes',
+        '2.2Quantum Byzantine Agreement (QBA) Protocols',
+      ]),
+    );
+    const leaf = within(table).getAllByRole('row')[2]!;
+    expect(
+      within(leaf)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual(expect.arrayContaining(['1', '1', 'GroundingThe date has no source.']));
+
+    // A chapter that opens says so, and closes.
+    const collapse = within(table).getByRole('button', {
+      name: 'Collapse 1 Foundations of Classical Asynchronous Consensus',
+    });
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    await user.click(collapse);
+    expect(rowNames()).toHaveLength(3);
+
+    await user.click(within(dialog).getByRole('button', { name: /^All/ }));
+    expect(within(dialog).getByRole('button', { name: /^All/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(rowNames().length).toBeGreaterThan(4);
+    await user.click(within(dialog).getByRole('button', { name: 'Expand every chapter' }));
+    expect(rowNames()).toContain('1.2Byzantine Quorum Intersection & Threshold Bounds');
+    await user.click(within(dialog).getByRole('button', { name: 'Collapse every chapter' }));
+    expect(rowNames().every((name) => !name?.includes('.'))).toBe(true);
+  });
+
+  it("a section's title opens it in the editor", async () => {
+    seed('sec-2-2', 'major', 'coverage', 'No example.');
+    const { user, dialog, router } = await openOverview();
+    await user.click(
+      await within(dialog).findByRole('button', {
+        name: 'Quantum Byzantine Agreement (QBA) Protocols',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review' })).toBeNull());
+    expect(router.state.location.search).toMatchObject({ node: 'sec-2-2' });
+  });
+
+  it('is a palette command too', async () => {
+    const user = userEvent.setup();
+    renderRouterApp('/p/book-consensus-quantum-2026');
+    await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    await user.keyboard('{F1}');
+    const palette = await screen.findByRole('dialog', { name: 'Commands' }, LONG);
+    await user.type(within(palette).getByRole('combobox'), 'review overview');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Review' })).toBeInTheDocument();
+  });
+});

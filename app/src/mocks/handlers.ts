@@ -2031,6 +2031,61 @@ const commentHandlers = [
     return HttpResponse.json(commentPage(threadRows(rows, new URL(request.url)), true));
   }),
 
+  // The book-wide review overview (issue #310), as `api/application/review_overview.py` builds it.
+  http.get('*/api/v1/projects/:projectId/review', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    if (!db.projects.has(projectId)) return notFound('Project', new URL(request.url).pathname);
+    const open = [...db.comments.values()].filter(
+      (row) =>
+        row.projectId === projectId &&
+        row.kind === 'review' &&
+        row.parentId === null &&
+        (row.status === 'open' || row.status === 'orphaned'),
+    );
+    const severity = (row: Comment) => (row.payload['severity'] === 'major' ? 'major' : 'minor');
+    const type = (row: Comment) => {
+      const value = row.payload['type'];
+      return typeof value === 'string' && value.trim() ? value.trim() : 'other';
+    };
+    const order = (row: Comment) =>
+      [severity(row) === 'major' ? 0 : 1, row.anchor?.start ?? -1, row.createdAt] as const;
+    const firstByNode = new Map<string, Comment>();
+    const byType = new Map<string, { major: number; minor: number }>();
+    for (const row of open) {
+      const known = firstByNode.get(row.nodeId);
+      const [s1, p1, c1] = order(row);
+      if (!known) firstByNode.set(row.nodeId, row);
+      else {
+        const [s2, p2, c2] = order(known);
+        if (s1 < s2 || (s1 === s2 && (p1 < p2 || (p1 === p2 && c1 < c2))))
+          firstByNode.set(row.nodeId, row);
+      }
+      const family = type(row).split(':')[0]!.trim().toLowerCase() || 'other';
+      const counts = byType.get(family) ?? { major: 0, minor: 0 };
+      counts[severity(row)] += 1;
+      byType.set(family, counts);
+    }
+    return HttpResponse.json({
+      sections: [...firstByNode.entries()].map(([nodeId, row]) => ({
+        nodeId,
+        firstIssue: {
+          commentId: row.id,
+          type: type(row),
+          severity: severity(row),
+          description: row.bodyMarkdown.slice(0, 280),
+        },
+      })),
+      types: [...byType.entries()]
+        .map(([t, c]) => ({ type: t, ...c }))
+        .sort(
+          (a, b) =>
+            b.major + b.minor - (a.major + a.minor) ||
+            b.major - a.major ||
+            a.type.localeCompare(b.type),
+        ),
+    });
+  }),
+
   http.get('*/api/v1/projects/:projectId/outline/:nodeId/comments', ({ params, request }) => {
     const node = projectNode(params.projectId as string, params.nodeId as string);
     if (!node) return notFound('Outline node', new URL(request.url).pathname);

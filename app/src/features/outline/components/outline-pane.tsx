@@ -16,6 +16,7 @@ import {
   Lock,
   LockOpen,
   FileInput,
+  LayoutGrid,
   Plus,
   Redo2,
   Rows4,
@@ -86,7 +87,7 @@ import {
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineStore } from '@/stores/outline-store';
-import { toggleOutlineDensity, useOutlineDensity } from '@/stores/ui-store';
+import { toggleOutlineDensity, useOutlineDensity, useUiStore } from '@/stores/ui-store';
 
 /** Outlines above this size default to collapsed on first load (issue #115). */
 const SEED_COLLAPSE_THRESHOLD = 30;
@@ -223,6 +224,7 @@ export function OutlinePane({
   const [filterQuery, setFilterQuery] = useState('');
   /** Show only the sections with open review issues (issue #310); off by itself once none are left. */
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const openModal = useUiStore((state) => state.openModal);
   const issues = useMemo(() => issueTotals(flat), [flat]);
   const hasIssues = issues.major + issues.minor > 0;
   // Once nothing is open the filter is off for good: issues a later run brings do not turn it on.
@@ -833,6 +835,9 @@ export function OutlinePane({
               <TooltipContent>Only sections with open issues</TooltipContent>
             </Tooltip>
           ) : null}
+          <ToolbarIcon label="Review overview" onClick={() => openModal('review')}>
+            <LayoutGrid className="size-3.5" />
+          </ToolbarIcon>
         </div>
       ) : null}
 
