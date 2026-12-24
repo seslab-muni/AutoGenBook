@@ -29,17 +29,21 @@ export interface EffectiveSources {
 const FIELD = '\u0000';
 const ROW = '\u0001';
 
+interface ProjectSources {
+  /** Every project source, all pages fetched so far. */
+  all: Source[];
+  /** Every project source's name by `kbSourceId`, for labelling citations. */
+  sourceNames: SourceNames;
+  loading: boolean;
+  error: boolean;
+  retry: () => void;
+}
+
 /**
- * The project sources a section effectively retrieves from: its resolved scope (own selection,
- * the nearest scoped ancestor's, or every project source) and the matching `Source` rows. Shares
- * the project source list's cache entry with `useNodeSourceScope` and `SourcesDialog`, and pages
- * through the rest when the project has more sources than the first page holds.
+ * Every source of the project: the shared first page of the list (one cache entry with
+ * `useNodeSourceScope` and `SourcesDialog`) and the rest page by page when the project has more.
  */
-export function useEffectiveSources(
-  projectId: string,
-  nodeId: string,
-  flat: readonly OutlineNode[],
-): EffectiveSources {
+export function useProjectSources(projectId: string): ProjectSources {
   const first = useQuery(sourcesQueries.list(projectId));
   const total = first.data?.total ?? 0;
   const firstCount = first.data?.items.length ?? 0;
@@ -50,15 +54,7 @@ export function useEffectiveSources(
       sourcesQueries.list(projectId, { limit: MAX_PAGE, offset }),
     ),
   });
-
-  const scope = resolveSourceScope(nodeId, flat);
-  const scopeFrom = scope.fromNodeId
-    ? flat.find((item) => item.id === scope.fromNodeId)
-    : undefined;
   const all = [...(first.data?.items ?? []), ...extra.flatMap((query) => query.data?.items ?? [])];
-  const wanted = scope.kind === 'selected' ? new Set(scope.sourceIds) : null;
-  const inScope = wanted ? all.filter((source) => wanted.has(source.id)) : all;
-
   const error = first.isError || extra.some((query) => query.isError);
   // A new map only when a source is added, removed or renamed (the chips re-label on a new map).
   const namesKey = all.map((source) => `${source.kbSourceId}${FIELD}${source.name}`).join(ROW);
@@ -69,17 +65,42 @@ export function useEffectiveSources(
       ),
     [namesKey],
   );
-
   return {
-    scope,
-    sources: inScope.filter((source) => source.status !== 'error'),
-    failedSources: inScope.filter((source) => source.status === 'error'),
+    all,
+    sourceNames,
     loading: !error && (first.isPending || extra.some((query) => query.isPending)),
     error,
     retry: () => {
       if (first.isError) void first.refetch();
       for (const query of extra) if (query.isError) void query.refetch();
     },
+  };
+}
+
+/**
+ * The project sources a section effectively retrieves from: its resolved scope (own selection,
+ * the nearest scoped ancestor's, or every project source) and the matching `Source` rows.
+ */
+export function useEffectiveSources(
+  projectId: string,
+  nodeId: string,
+  flat: readonly OutlineNode[],
+): EffectiveSources {
+  const { all, sourceNames, loading, error, retry } = useProjectSources(projectId);
+  const scope = resolveSourceScope(nodeId, flat);
+  const scopeFrom = scope.fromNodeId
+    ? flat.find((item) => item.id === scope.fromNodeId)
+    : undefined;
+  const wanted = scope.kind === 'selected' ? new Set(scope.sourceIds) : null;
+  const inScope = wanted ? all.filter((source) => wanted.has(source.id)) : all;
+
+  return {
+    scope,
+    sources: inScope.filter((source) => source.status !== 'error'),
+    failedSources: inScope.filter((source) => source.status === 'error'),
+    loading,
+    error,
+    retry,
     scopeFrom,
     sourceNames,
   };

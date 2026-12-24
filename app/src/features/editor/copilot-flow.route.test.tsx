@@ -538,6 +538,28 @@ describe('review cards in the margin (routed, MSW-backed)', () => {
     expect(io.bodies.get(key)).not.toHaveProperty('threadId');
   }, 45000);
 
+  it("names a citation in the reviewer's text by its source, in the card and its region name", async () => {
+    seedReviewDemo();
+    const source = [...db.sources.values()].find(
+      (row) => row.projectId === 'book-consensus-quantum-2026',
+    )!;
+    const issue = [...db.comments.values()].find(
+      (row) => row.kind === 'review' && (row.payload as { type?: string }).type === 'coverage',
+    )!;
+    const marker = `[kb_${source.kbSourceId}_page_4_1]`;
+    db.comments.set(issue.id, { ...issue, bodyMarkdown: `The excerpt ${marker} says otherwise.` });
+    renderRouterApp('/p/book-consensus-quantum-2026?node=sec-1-1');
+    const card = await screen.findByRole(
+      'region',
+      { name: new RegExp(`^Review issue, major Coverage: The excerpt \\(${source.name}`) },
+      LONG,
+    );
+    expect(
+      within(card).getByText(`The excerpt (${source.name}, p. 4) says otherwise.`),
+    ).toBeInTheDocument();
+    expect(within(card).queryByText(/\[kb_/)).not.toBeInTheDocument();
+  }, 45000);
+
   it('Dismiss resolves an issue and the open counts follow; Show resolved brings it back', async () => {
     const user = userEvent.setup();
     seedReviewDemo();

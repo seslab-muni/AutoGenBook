@@ -24,6 +24,13 @@ import {
 } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
+import { useCitationRendering } from '@/features/editor/hooks/use-citation-rendering';
+import { useProjectSources } from '@/features/editor/hooks/use-effective-sources';
+import {
+  CitationLabelContext,
+  clusterLabeler,
+  useCitationLabels,
+} from '@/features/editor/lib/citation-rendering';
 import { issueTotals } from '@/features/outline/model';
 import {
   buildOverview,
@@ -128,6 +135,7 @@ function SectionRow({
   const { node, firstIssue } = entry;
   const parent = entry.children.length > 0;
   const quiet = quietText(entry);
+  const labels = useCitationLabels();
   return (
     <tr className="h-9 border-b align-middle last:border-b-0" data-node-id={node.id}>
       <th scope="row" className="px-3 text-left font-normal">
@@ -206,7 +214,7 @@ function SectionRow({
               {reviewTypeLabel(firstIssue.type)}
             </span>
             {/* Wraps: the whole description (the API cuts it at 280 characters) for every reader. */}
-            <span className="min-w-0 break-words">{firstIssue.description}</span>
+            <span className="min-w-0 break-words">{labels(firstIssue.description)}</span>
           </div>
         ) : quiet ? (
           <span className="text-muted-foreground">{quiet}</span>
@@ -249,6 +257,13 @@ function ReviewOverviewBody({
 }) {
   const closeModal = useUiStore((state) => state.closeModal);
   const navigate = useNavigate();
+  // The first issues name their citations as the book's chips do.
+  const { sourceNames } = useProjectSources(projectId);
+  const { rendering } = useCitationRendering(projectId, '');
+  const labelCluster = useMemo(
+    () => clusterLabeler(sourceNames, rendering),
+    [sourceNames, rendering],
+  );
   const { data: outlinePage, isPending: outlinePending } = useQuery(outline.flat(projectId));
   const { data: overview, isPending: overviewPending } = useQuery(review.overview(projectId));
   const flat = useMemo(() => outlinePage?.items ?? [], [outlinePage]);
@@ -470,15 +485,17 @@ function ReviewOverviewBody({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <SectionRow
-                  key={row.entry.node.id}
-                  row={row}
-                  onToggle={toggle}
-                  onOpen={openSection}
-                  onChanges={(nodeId) => openSection(nodeId, { review: 'changes' })}
-                />
-              ))}
+              <CitationLabelContext.Provider value={labelCluster}>
+                {rows.map((row) => (
+                  <SectionRow
+                    key={row.entry.node.id}
+                    row={row}
+                    onToggle={toggle}
+                    onOpen={openSection}
+                    onChanges={(nodeId) => openSection(nodeId, { review: 'changes' })}
+                  />
+                ))}
+              </CitationLabelContext.Provider>
             </tbody>
           </table>
         </div>

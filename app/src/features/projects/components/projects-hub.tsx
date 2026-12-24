@@ -78,7 +78,7 @@ export function ProjectsHub() {
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
             Ω
           </span>
-          <h1 className="text-sm font-bold tracking-tight text-foreground">AutoGenBook Studio</h1>
+          <h1 className="text-sm font-bold text-foreground">AutoGenBook Studio</h1>
         </div>
         <CommandField />
         <div className="flex shrink-0 items-center gap-2">

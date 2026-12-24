@@ -1,4 +1,4 @@
-import { createContext } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 
 import type { BibliographyEntry, ProjectCitations, RenderedCitation } from '@/api/types';
 import {
@@ -155,4 +155,56 @@ export function citationSignatures(markdown: string): string[] {
   // Code is blanked with a non-space character, so markers on either side never merge across it.
   const prose = markdown.replace(CODE, (code) => '\u0000'.repeat(code.length));
   return mergeAdjacent(prose, findCitations(prose)).map((match) => clusterSignature(match.keys));
+}
+
+/** How a cluster reads in running text, or null to leave its marker as it stands (nothing names it). */
+export type ClusterLabeler = (signature: string) => string | null;
+
+/**
+ * `text` with each citation cluster written out the way the chips name it (`label`, by signature):
+ * reviewer issues and their fixes quote the section's markers (`[kb_<source>_page_11_1]`), and are
+ * shown as plain text. Code spans keep their markers, as for the engine.
+ */
+export function citationsAsLabels(text: string, label: ClusterLabeler): string {
+  const prose = text.replace(CODE, (code) => '\u0000'.repeat(code.length));
+  let out = '';
+  let position = 0;
+  for (const match of mergeAdjacent(prose, findCitations(prose))) {
+    const named = label(clusterSignature(match.keys));
+    if (named === null) continue;
+    out += text.slice(position, match.index) + named;
+    position = match.index + match.length;
+  }
+  return out + text.slice(position);
+}
+
+/**
+ * The cluster's in-text form when the API rendered it in the project's style; else its sources'
+ * names and pages in parentheses (a chip's border sets them apart, running text needs the
+ * brackets); null while no key of it names a known source (a stale key, or the sources loading).
+ */
+export function clusterLabeler(
+  sourceNames: SourceNames,
+  rendering: CitationRendering,
+  citationsById: ReadonlyMap<string, RagCitation> = new Map(),
+): ClusterLabeler {
+  return (signature) => {
+    const rendered = rendering.clusters[signature]?.text;
+    if (rendered) return rendered;
+    const { label, resolved } = describeCluster(signature, citationsById, sourceNames, rendering);
+    return resolved ? `(${label})` : null;
+  };
+}
+
+/**
+ * How the text around the cards names a citation cluster (`clusterLabeler`): provided by the
+ * manuscript sheet for the margin and the Changes view, and by the review overview for its rows.
+ * Without one, markers stay as they are.
+ */
+export const CitationLabelContext = createContext<ClusterLabeler>(() => null);
+
+/** `citationsAsLabels` with the labels of the surrounding `CitationLabelContext`. */
+export function useCitationLabels(): (text: string) => string {
+  const label = useContext(CitationLabelContext);
+  return useCallback((text: string) => citationsAsLabels(text, label), [label]);
 }

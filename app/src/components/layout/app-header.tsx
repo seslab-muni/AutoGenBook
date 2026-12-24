@@ -63,9 +63,7 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
 
         <div className="min-w-0">
           <div className="flex items-center gap-1">
-            <h1 className="truncate text-sm font-bold tracking-tight text-foreground">
-              {project.title}
-            </h1>
+            <h1 className="truncate text-sm font-bold text-foreground">{project.title}</h1>
             <LanguageMenu projectId={project.id} language={project.language ?? null} />
             {projectList && projectList.items.length > 1 ? (
               <DropdownMenu>

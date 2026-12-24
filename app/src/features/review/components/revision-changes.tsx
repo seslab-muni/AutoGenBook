@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
 import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
 import { changePieces, outcomeCounts, wordCounts } from '@/features/review/changes-model';
 import { sha256Hex } from '@/lib/content-hash';
@@ -231,6 +232,7 @@ function RevisionChanges({
       ?.querySelector<HTMLElement>(`[data-marker="${active.number}"]`)
       ?.focus({ preventScroll: true });
   }, [active]);
+  const labels = useCitationLabels();
 
   if (isPending) {
     return (
@@ -387,13 +389,13 @@ function RevisionChanges({
                     // The whole card answers the pointer; the keyboard reaches it here.
                     className="text-left break-words outline-none after:absolute after:inset-0 after:rounded-lg after:content-['']"
                   >
-                    <span className="sr-only">Show in the text:</span> {issue.description}
+                    <span className="sr-only">Show in the text:</span> {labels(issue.description)}
                   </button>
                 ) : (
-                  <p className="break-words">{issue.description}</p>
+                  <p className="break-words">{labels(issue.description)}</p>
                 )}
                 {issue.outcome !== 'fixed' && issue.note ? (
-                  <p className="text-xs break-words text-foreground/75">{issue.note}</p>
+                  <p className="text-xs break-words text-foreground/75">{labels(issue.note)}</p>
                 ) : null}
                 {issue.outcome !== 'fixed' && live ? (
                   <div className="relative z-10 flex flex-wrap gap-1.5">
@@ -440,7 +442,7 @@ function RevisionChanges({
                     <Badge variant="secondary">{reviewTypeLabel(issue.type)}</Badge>
                     <SeverityBadge severity={issue.severity} />
                   </div>
-                  <p className="break-words">{issue.description}</p>
+                  <p className="break-words">{labels(issue.description)}</p>
                 </li>
               ))}
             </ul>
