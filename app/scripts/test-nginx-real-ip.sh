@@ -50,7 +50,7 @@ docker run -d --name "$name-api" --network "$name" --network-alias api \
 
 # The list mixes separators and families on purpose: only the /32 matches a client here.
 docker run -d --name "$name-web" --network "$name" --ip "$web_ip" -e MAX_UPLOAD_MB=200 \
-    -e WEB_TRUSTED_PROXIES="192.0.2.1, $proxy_ip/32 fd00::/8" "$image" >/dev/null
+    -e WEB_TRUSTED_PROXIES="192.0.2.1, $proxy_ip/32 fd00::/64" "$image" >/dev/null
 docker run -d --name "$name-web-default" --network "$name" --ip "$default_ip" -e MAX_UPLOAD_MB=200 "$image" >/dev/null
 
 # client <source address> <curl args...>: one request from that address.
@@ -60,9 +60,11 @@ client() {
     docker run --rm --network "$name" --ip "$ip" --entrypoint curl "$image" -s --max-time 10 "$@"
 }
 
-for target in "$web_ip" "$default_ip"; do
+for target in web web-default; do
     for _ in $(seq 30); do
-        client "$proxy_ip" -o /dev/null "http://$target:8080/" && break
+        [ "$(docker inspect -f '{{.State.Running}}' "$name-$target")" = true ] \
+            || { echo "the $target container stopped:"; docker logs "$name-$target" 2>&1 | tail -20; exit 1; }
+        client "$proxy_ip" -o /dev/null --max-time 2 "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-$target"):8080/" && break
         sleep 1
     done
 done
@@ -121,8 +123,23 @@ check "another visitor behind the same proxy: not limited" "200" \
 check "untrusted peer forging the limited visitor's address: not limited" "200" \
     "$(client "$outsider_ip" -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 203.0.113.50' "$web")"
 
+# The login zone (5/min, burst 5) is per visitor too: one visitor's failed logins lock out only them.
+login_statuses=$(docker run --rm --network "$name" --ip "$proxy_ip" --entrypoint sh "$image" -c '
+    for i in $(seq 8); do
+        curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "X-Forwarded-For: 203.0.113.60" "$1"
+    done' sh "http://$web_ip:8080/api/v1/auth/login")
+check "one visitor's first login: admitted" "200" "$(head -1 <<<"$login_statuses")"
+if [ "$(tail -1 <<<"$login_statuses")" = "200" ]; then
+    echo "FAIL one visitor's 8 logins: none refused"
+    failures=$((failures + 1))
+else
+    echo "ok   one visitor's 8 logins: the 8th refused ($(tail -1 <<<"$login_statuses"))"
+fi
+check "another visitor's login behind the same proxy: not refused" "200" \
+    "$(client "$proxy_ip" -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 203.0.113.61' "http://$web_ip:8080/api/v1/auth/login")"
+
 # A value that would let anyone choose their bucket, or is not an address, stops the container.
-for bad in "0.0.0.0/0" "::/0" "10.42.0.0/16 ingress"; do
+for bad in "0.0.0.0/0" "10.0.0.0/00" "::/0" "::/000" "0.0.0.0/1 128.0.0.0/1" "2000::/3" "10.42.0.0/16 ingress"; do
     docker rm -f "$name-bad" >/dev/null 2>&1 || true
     if out=$(timeout 30 docker run --rm --name "$name-bad" --network "$name" -e MAX_UPLOAD_MB=200 \
         -e WEB_TRUSTED_PROXIES="$bad" "$image" 2>&1); then

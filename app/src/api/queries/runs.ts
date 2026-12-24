@@ -87,6 +87,8 @@ export function useCreateRunMutation(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
+      // The hub's cards show each project's last run from the list (issue #327).
+      void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
     },
   });
 }
@@ -120,6 +122,7 @@ export function useCancelRunMutation() {
     onSuccess: (run) => {
       queryClient.setQueryData(runKeys.detail(run.id), run);
       void queryClient.invalidateQueries({ queryKey: projectKeys.runs(run.projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
     },
   });
 }
@@ -138,6 +141,7 @@ export function useExportRunMutation(runId: string, projectId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(runId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
     },
   });
 }
@@ -161,6 +165,7 @@ export function useRetryRunMutation(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
     },
   });
 }

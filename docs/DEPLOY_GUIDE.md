@@ -735,7 +735,8 @@ spec:
         - name: MAX_UPLOAD_MB
           valueFrom: {configMapKeyRef: {name: autogenbook-config, key: MAX_UPLOAD_MB}}
         - name: WEB_TRUSTED_PROXIES
-          valueFrom: {configMapKeyRef: {name: autogenbook-config, key: WEB_TRUSTED_PROXIES}}
+          # Optional: until `--bootstrap` adds the key to a stage's ConfigMap, web trusts no proxy.
+          valueFrom: {configMapKeyRef: {name: autogenbook-config, key: WEB_TRUSTED_PROXIES, optional: true}}
         ports: [{containerPort: 8080}]
         resources:
           requests: {cpu: 100m, memory: 128Mi}
@@ -773,8 +774,10 @@ peers whose header is believed - addresses or CIDR ranges, separated by commas o
   visitor put in their own `X-Forwarded-For` sits to the left of it and is never used, so a
   visitor cannot pick a bucket - not even by naming an address in the trusted range.
 - From any other peer, the header is ignored and the client is the peer.
-- Empty (Docker Compose's default): nothing is trusted, the behaviour from before.
-  `0.0.0.0/0`, `::/0` and anything that is not an address or range stop the container.
+- Empty or unset (Docker Compose's default): nothing is trusted, the behaviour from before.
+  A range wider than an IPv4 `/8` or an IPv6 `/16` (it would trust much of the internet) and
+  anything that is not an address or range stop the container: the script refuses them, nginx
+  an address it cannot parse (`999.1.1.1`).
 - The API receives the resulting address alone in `X-Real-IP` and `X-Forwarded-For`
   (nothing in `api/` reads them today).
 
@@ -782,8 +785,9 @@ The value for CERIT-SC is the pod network, `10.42.0.0/16`, where the controller'
 (dev, 2026-12-24). The controller's pod addresses change, so no narrower range is stable - and
 that range holds every other pod of the cluster too. A pod that connects to `web` directly could
 therefore name any visitor in the header; the `web-allow-ingress-controller-only` NetworkPolicy
-(section 13) is what keeps other pods from reaching `web` at all, so it must be in place
-(`kubectl -n $NS get networkpolicy`). On another cluster, read the controller's pod addresses
+(section 13) is what keeps other pods from reaching `web` at all - it admits only pods in
+`kube-system`, the controller's namespace, which only the cluster's administrators control - so it
+must be in place (`kubectl -n $NS get networkpolicy`). On another cluster, read the controller's pod addresses
 from `web`'s access log before setting the value (the first field of each line; with the value
 set, the first field is the visitor and the last, `$http_x_forwarded_for`, what arrived):
 
@@ -792,8 +796,10 @@ kubectl -n $NS logs deploy/web --tail=200 | awk '{print $1}' | sort | uniq -c
 ```
 
 The node addresses that also show up there (`10.16.62.x` on CERIT-SC) are the kubelet's
-readiness probes; they send no `X-Forwarded-For` and need no trust. A change of the value reaches
-`web` with `deploy.py --bootstrap`, which restarts `web` when the ConfigMap changed. The checks
+readiness probes; they send no `X-Forwarded-For` and need no trust. The value reaches `web` with
+`deploy.py --bootstrap`, which restarts `web` when the ConfigMap changed; `web` reads the key as
+optional, so a plain deploy or a promotion to a stage whose ConfigMap lacks it still starts `web`,
+trusting no proxy, until a `--bootstrap` adds it. The checks
 run in CI against the built image: `app/scripts/test-nginx-real-ip.sh <image>`.
 
 What this cannot fix: if the controller passed a visitor's own `X-Forwarded-For` through
