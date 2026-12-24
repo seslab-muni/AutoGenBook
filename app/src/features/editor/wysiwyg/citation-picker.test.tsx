@@ -55,6 +55,17 @@ describe('CitationPicker', () => {
     expect(resolve).toHaveBeenCalledWith('[kb_spohrer_pdf_5e6f7a8b]');
   });
 
+  it('opened while the sources load, it shows that and fills when they come (issue #255)', async () => {
+    const resolve = vi.fn();
+    const request = { x: 10, y: 10, resolve };
+    const { rerender } = render(<CitationPicker request={request} sources={[]} loading />);
+    expect(screen.getByRole('status', { name: 'Loading sources' })).toBeInTheDocument();
+    await userEvent.setup().keyboard('2022');
+    rerender(<CitationPicker request={request} sources={SOURCES} loading={false} />);
+    expect(screen.queryByRole('status', { name: 'Loading sources' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+  });
+
   it('arrows move the choice; a page goes into the marker', async () => {
     const { resolve, user } = open();
     await user.keyboard('{ArrowDown}');

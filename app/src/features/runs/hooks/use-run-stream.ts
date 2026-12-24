@@ -19,6 +19,50 @@ interface StreamRegistryEntry {
   unsubscribe: () => void;
 }
 
+/**
+ * How often, at most, landed sections refresh what shows them (issue #255): a run whose sections
+ * land in quick succession (parallel drafting, a resumed run, the CI's fake CLI) refetched the
+ * artifacts, the outline and the project row once per section and ran past the API's rate limit
+ * (10 requests a second): a refresh is about a dozen requests (one per artifact kind among them).
+ */
+export const SECTION_REFRESH_MS = 2_000;
+
+/**
+ * The refresh after a section event: at once when none ran in the last `SECTION_REFRESH_MS`, else
+ * once at the end of that window for every section that landed meanwhile. `cancel` drops a pending
+ * one (the run ended: `invalidateForDone` refreshes everything).
+ */
+function sectionRefresher(
+  queryClient: QueryClient,
+  runId: string,
+  projectId: string | undefined,
+): { request: () => void; cancel: () => void } {
+  let last = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const refresh = () => {
+    timer = undefined;
+    last = Date.now();
+    void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(runId) });
+    if (projectId) {
+      // The outline and the project row, not every query of the project.
+      void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
+    }
+  };
+  return {
+    request: () => {
+      if (timer !== undefined) return;
+      const wait = last + SECTION_REFRESH_MS - Date.now();
+      if (wait <= 0) refresh();
+      else timer = setTimeout(refresh, wait);
+    },
+    cancel: () => {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
 const registry = new Map<string, StreamRegistryEntry>();
 
 function appendLiveEvent(queryClient: QueryClient, runId: string, event: RunEvent): void {
@@ -86,7 +130,11 @@ function invalidateForDone(
     void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
-    void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+    // The review cards and the citations of the new text; the project row on its own (`exact`), not
+    // every query under it again (issue #255).
+    void queryClient.invalidateQueries({ queryKey: projectKeys.comments(projectId) });
+    void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
+    void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
   }
 }
 
@@ -118,7 +166,8 @@ function acquire(
   const cached = queryClient.getQueryData<RunEvent[]>(runKeys.liveEvents(runId));
   const lastEventId = cached && cached.length > 0 ? cached[cached.length - 1]?.seq : undefined;
 
-  const unsubscribe = subscribeRunEvents(runId, {
+  const sections = sectionRefresher(queryClient, runId, projectId);
+  const unsubscribeEvents = subscribeRunEvents(runId, {
     ...(lastEventId !== undefined ? { lastEventId } : {}),
     onEvent: (event: RunEvent) => {
       appendLiveEvent(queryClient, runId, event);
@@ -130,15 +179,12 @@ function acquire(
       // list live instead of only once the run finishes (issue #129).
       if (event.stage === 'section') {
         rememberSectionNode(queryClient, runId, event);
-        void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(runId) });
-        if (projectId) {
-          void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
-          void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
-        }
+        sections.request();
       }
     },
     onDone: (event: RunEvent) => {
       appendLiveEvent(queryClient, runId, event);
+      sections.cancel();
       invalidateForDone(queryClient, runId, projectId);
       void queryClient
         .fetchQuery(runs.detail(runId))
@@ -149,6 +195,10 @@ function acquire(
     },
   });
 
+  const unsubscribe = () => {
+    sections.cancel();
+    unsubscribeEvents();
+  };
   registry.set(runId, { refCount: 1, unsubscribe });
   return () => release(runId);
 }

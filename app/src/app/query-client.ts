@@ -4,8 +4,12 @@ import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
 import { reportError } from '@/lib/report-error';
 
+/** A 4xx other than 429: retrying cannot help. A 429 still refused after `fetchWithRateLimitRetry`
+ * is handled like a 5xx (one more retry, the error view when nothing is cached). */
 function isClientError(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+  return (
+    error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429
+  );
 }
 
 export function createQueryClient(): QueryClient {

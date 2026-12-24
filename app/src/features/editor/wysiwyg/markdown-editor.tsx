@@ -69,6 +69,11 @@ export interface MarkdownEditorProps {
   requestLink?: (current: string | null) => Promise<string | null> | string | null;
   /** The sources the section can cite: `[@` and Ctrl/Cmd+Alt+K pick one. Empty: no picker. */
   citableSources?: readonly CitableSource[];
+  /**
+   * The section's sources are still loading: `[@` opens the picker anyway and they fill it when
+   * they come (a citation typed right after the section opened used to be plain text, issue #255).
+   */
+  citableSourcesLoading?: boolean;
   onReady?: (handle: MarkdownEditorHandle | null) => void;
   /**
    * The document level of the section's heading 1: its body's headings sit below the section's own
@@ -263,7 +268,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     onEditInSource: (range) => p.onEditInSource?.(range),
     onRefused: () => p.onRefused?.(),
     requestLink: p.requestLink ?? askForLink,
-    requestCitation: p.citableSources?.length ? askForCitation : undefined,
+    requestCitation:
+      p.citableSources?.length || p.citableSourcesLoading ? askForCitation : undefined,
     firstHeadingLevel: p.firstHeadingLevel ?? 1,
     placeholder: p.placeholder ?? 'Start writing…',
     ariaLabel: p.ariaLabel ?? 'Section text',
@@ -326,6 +332,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
           key={citationSeq}
           request={citationRequest}
           sources={props.citableSources ?? []}
+          loading={props.citableSourcesLoading ?? false}
         />
       ) : null}
       <AtomPortals

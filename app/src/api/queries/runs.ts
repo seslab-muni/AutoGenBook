@@ -85,7 +85,8 @@ export function useCreateRunMutation(projectId: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
-      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
     },
   });
 }
@@ -158,7 +159,8 @@ export function useRetryRunMutation(projectId: string) {
     onSuccess: (newRun) => {
       queryClient.setQueryData(runKeys.detail(newRun.id), newRun);
       void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
-      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
     },
   });
 }

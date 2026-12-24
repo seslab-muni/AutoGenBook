@@ -75,8 +75,16 @@ function enqueue(
       queue.pending -= 1;
       if (queue.pending === 0) {
         setOutlineBusy(projectId, 'queue', false);
+        // What an outline edit changes: the outline, the project row (its version and totals), the
+        // cards of removed sections and the citations they held. Not every query of the project: a
+        // burst of edits refetching all of them ran past the API's rate limit (issue #255).
         void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
-        void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+        void queryClient.invalidateQueries({
+          queryKey: projectKeys.detail(projectId),
+          exact: true,
+        });
+        void queryClient.invalidateQueries({ queryKey: projectKeys.comments(projectId) });
+        void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
       }
     });
   return queue.tail;
