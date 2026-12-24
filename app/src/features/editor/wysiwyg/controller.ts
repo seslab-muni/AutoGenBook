@@ -235,6 +235,16 @@ function holdScroll(el: HTMLElement, ms: number) {
 /** How long a hit opened by the book search is kept in view while its section lays out. */
 const REVEAL_SETTLE_MS = 1000;
 
+/** The nearest ancestor of `element` that scrolls vertically. */
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight)
+      return node;
+  }
+  return null;
+}
+
 export class EditorController {
   readonly host: AtomHost;
   readonly core: EditorCore;
@@ -482,16 +492,23 @@ export class EditorController {
   /**
    * A section just opened is still laying out (its text, figures and formulas take their height
    * after the selection is placed), so the scroll of `placeSelection` can land short: the start of
-   * the selection is centred again while the editor grows, for at most `REVEAL_SETTLE_MS`, until the
+   * the selection is put a third down the view again while the editor grows, for at most `REVEAL_SETTLE_MS`, until the
    * user scrolls, clicks or types.
    */
   private keepRevealed() {
     this.stopRevealing?.();
     const centre = () => {
       if (this.destroyed) return;
-      const { node } = this.view.domAtPos(this.view.state.selection.from);
-      const element = node instanceof Element ? node : node.parentElement;
-      element?.scrollIntoView?.({ block: 'center' }); // (jsdom has none)
+      const scroller = scrollParent(this.view.dom);
+      if (!scroller) return;
+      let top: number;
+      try {
+        top = this.view.coordsAtPos(this.view.state.selection.from).top;
+      } catch {
+        return; // (not laid out: jsdom)
+      }
+      const box = scroller.getBoundingClientRect();
+      scroller.scrollTop += top - box.top - scroller.clientHeight / 3;
     };
     const frame = requestAnimationFrame(centre);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(centre);

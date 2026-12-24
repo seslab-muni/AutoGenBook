@@ -150,22 +150,41 @@ export function searchBook(sections: readonly SearchableSection[], query: string
   return hits;
 }
 
-/** Where the query's words stand in `text` (a snippet), as typed: the marks of a passage. */
+/**
+ * Where the query's words stand in `text` (a server passage's snippet): each word on its own, from the
+ * start of a word, its last letters free (the server matched every inflected form: "služeb" marks
+ * "služby").
+ */
 function wordRanges(text: string, query: string): Range[] {
-  const pattern = queryPattern(query);
-  if (!pattern) return [];
+  const stems = fold(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= MIN_QUERY_LENGTH)
+    .map((word) => (word.length > 4 ? word.slice(0, Math.max(4, word.length - 2)) : word));
+  if (stems.length === 0) return [];
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${stems.map(escapeRegExp).join('|')})[\\p{L}\\p{N}]*`,
+    'gu',
+  );
   const map = foldWithMap(text);
   const ranges: Range[] = [];
-  for (let match = pattern.exec(map.text); match; match = pattern.exec(map.text)) {
+  for (const match of map.text.matchAll(pattern)) {
     ranges.push([map.source[match.index]!, map.source[match.index + match[0].length]!]);
   }
   return ranges;
 }
 
+/** The words of `text` (folded), for comparing a passage with its snippet. */
+function words(text: string): string[] {
+  return fold(text)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 1);
+}
+
 /**
  * The server's passages (#292) as hits of the list. `passage` is the passage's Markdown as the
- * outline loaded here has it (what the editor looks for when the hit is opened); a passage of a
- * section the outline does not have (any more) is left out.
+ * outline loaded here has it (what the editor looks for when the hit is opened). A passage of a
+ * section the outline does not have (any more), or whose text there is not the one the server cut
+ * its snippet from (the two saw different versions of the section), is left out.
  */
 export function passageHits(
   results: readonly BookSearchResult[],
@@ -176,6 +195,11 @@ export function passageHits(
   return results.flatMap((result) => {
     const section = byId.get(result.nodeId);
     if (!section) return [];
+    const passage = section.contentMarkdown.slice(result.start, result.end);
+    const have = new Set(words(passage));
+    // (Its last word may be cut short.)
+    const expected = words(result.snippet).slice(0, -1).slice(0, 8);
+    if (expected.length === 0 || !expected.every((word) => have.has(word))) return [];
     return [
       {
         nodeId: result.nodeId,
@@ -186,7 +210,7 @@ export function passageHits(
         snippet: result.snippet,
         snippetRanges: result.match === 'meaning' ? [] : wordRanges(result.snippet, query),
         match: result.match,
-        passage: section.contentMarkdown.slice(result.start, result.end),
+        passage,
       },
     ];
   });

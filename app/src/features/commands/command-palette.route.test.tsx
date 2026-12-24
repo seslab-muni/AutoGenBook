@@ -209,7 +209,7 @@ describe('command palette (routed, MSW-backed)', () => {
               start: 0,
               end: 0,
               snippet:
-                'Validity: If all correct processes propose v0, then any decided value must be v0.',
+                'Validity: If all correct processes propose $v_0$, then any decided value must be $v_0$.',
               score: 0.4,
               match: 'meaning',
             },
@@ -243,6 +243,49 @@ describe('command palette (routed, MSW-backed)', () => {
       expect((router.state.location.search as { node?: string }).node).toBe('sec-1-1'),
     );
     await waitFor(() => expect(useRevealStore.getState().request).toBeNull(), LONG);
+  }, 30000);
+
+  it('keeps the exact hits when the server search fails, and drops an answer once the query changes', async () => {
+    let fail = true;
+    server.use(
+      http.post('*/api/v1/projects/:projectId/search', () =>
+        fail
+          ? HttpResponse.json({ title: 'Bad Gateway', status: 502 }, { status: 502 })
+          : HttpResponse.json({
+              results: [
+                {
+                  nodeId: 'sec-1-1',
+                  sectionNumber: '1.1',
+                  title: 'Formal Safety and Liveness Definitions',
+                  start: 4,
+                  end: 46,
+                  snippet: '1.1 Formal Safety and Liveness Definitions',
+                  score: 0.4,
+                  match: 'meaning',
+                },
+              ],
+              index: { state: 'ready', sections: 6, indexed: 6 },
+            }),
+      ),
+    );
+    const { user } = await studio();
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Search in the book' }, LONG);
+    await user.keyboard('rotated lattice');
+    await within(palette).findByRole('option', { name: /^2\.1 Surface Code/ }, LONG);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    // No error page: the exact hit stays, alone.
+    expect(within(palette).getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByText('Something went wrong')).toBeNull();
+    expect(screen.getByRole('tree', { name: 'Outline', hidden: true })).toBeInTheDocument();
+
+    fail = false;
+    await user.keyboard(' code');
+    const meaning = await within(palette).findByRole('option', { name: /found by meaning/ }, LONG);
+    expect(meaning).toHaveAccessibleName(/^1\.1 Formal Safety/);
+    // Typing again: the answer for the words before is not shown with the new ones.
+    await user.keyboard('x');
+    expect(within(palette).queryByRole('option', { name: /found by meaning/ })).toBeNull();
   }, 30000);
 
   it("runs the open section's commands: view switch, refused in the wrong view, Chapter options, and from the shortcut list", async () => {

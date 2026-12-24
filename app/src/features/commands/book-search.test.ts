@@ -166,6 +166,27 @@ describe("the server's passages", () => {
     expect(hits[1]!.snippetRanges).toEqual([[0, 8]]);
   });
 
+  it('are left out when the text here is not the one the server cut them from', () => {
+    // The server answered for the text before "Nový úvod. " was added: its offsets now point elsewhere.
+    const intro = 'Úplně nový a dlouhý úvodní odstavec. ';
+    const edited = [section('b', '2', `${intro}${book[1]!.contentMarkdown}`)];
+    expect(passageHits([result('b', 0, 32, 'meaning')], edited, 'x')).toEqual([]);
+    const moved = result('b', intro.length, intro.length + 32, 'meaning');
+    expect(passageHits([moved], edited, 'x')).toHaveLength(1);
+  });
+
+  it('mark every query word in the snippet, in other forms too', () => {
+    const [hit] = passageHits(
+      [{ ...result('b', 0, 32, 'both'), snippet: 'Konsensu se dosahuje hlasováním.' }],
+      book,
+      'hlasování konsensus',
+    );
+    expect(hit!.snippetRanges).toEqual([
+      [0, 8],
+      [21, 31],
+    ]);
+  });
+
   it('are found again in an edited text, nearest to where they were, or not at all', () => {
     const passage = 'Konsensu se dosahuje.';
     expect(locatePassage(`${passage} x`, passage, 0)).toEqual([0, passage.length]);
@@ -179,7 +200,10 @@ describe("the server's passages", () => {
   it('join after the exact hits, unless they hold one', () => {
     const exact = searchBook(book, 'hlasovanim');
     const others = passageHits(
-      [result('b', 0, 32, 'meaning'), result('a', 0, 17, 'meaning')],
+      [
+        result('b', 0, 32, 'meaning'),
+        { ...result('a', 0, 17, 'meaning'), snippet: 'Úvod do problému.' },
+      ],
       book,
       'x',
     );

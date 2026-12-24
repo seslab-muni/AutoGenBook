@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   Check,
@@ -14,7 +14,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
-import { search as searchQueries } from '@/api/queries/search';
+import { projectKeys } from '@/api/queries/keys';
+import { outlineTextVersion, search as searchQueries } from '@/api/queries/search';
 import { projects as projectQueries } from '@/api/queries/projects';
 import {
   Command,
@@ -186,27 +187,37 @@ export default function CommandPalette() {
     enabled: open && combinedMode,
   });
 
-  // The server's passages (#292: found by meaning too) join the exact hits once they come: asked
-  // for when typing pauses, the request of an older query cancelled.
-  const serverQuery = useDebouncedValue(bookQuery.trim(), SERVER_SEARCH_DELAY_MS);
-  const { data: found } = useQuery({
-    ...searchQueries.book(projectId ?? '', serverQuery),
-    enabled:
-      open &&
-      projectId !== null &&
-      serverQuery.length >= MIN_QUERY_LENGTH &&
-      serverQuery === bookQuery.trim(),
-  });
   const exactHits = useMemo(
     () => (flat && bookQuery ? searchBook(flat.items, bookQuery) : []),
     [flat, bookQuery],
   );
+  // The server's passages (#292: found by meaning too) join the exact hits once they come, asked
+  // for when typing pauses - in the combined view only while its few rows of hits can show them.
+  const serverQuery = useDebouncedValue(bookQuery.trim(), SERVER_SEARCH_DELAY_MS);
+  const typing = serverQuery !== bookQuery.trim();
+  const textVersion = useMemo(() => (flat ? outlineTextVersion(flat.items) : ''), [flat]);
+  const { data: found } = useQuery({
+    ...searchQueries.book(projectId ?? '', serverQuery, textVersion),
+    enabled:
+      open &&
+      projectId !== null &&
+      flat !== undefined &&
+      !typing &&
+      serverQuery.length >= MIN_QUERY_LENGTH &&
+      (searchMode || expanded === 'hits' || exactHits.length < CAP_TYPED),
+  });
+  // Typing again drops the request of the query before (a disabled query is not cancelled).
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (typing && projectId)
+      void queryClient.cancelQueries({ queryKey: projectKeys.search(projectId) });
+  }, [typing, projectId, queryClient]);
   const bookHits = useMemo(
     () =>
-      flat && found && serverQuery === bookQuery.trim()
+      flat && found && !typing
         ? mergeHits(exactHits, passageHits(found.results, flat.items, bookQuery))
         : exactHits,
-    [flat, found, serverQuery, bookQuery, exactHits],
+    [flat, found, typing, bookQuery, exactHits],
   );
 
   type PaletteRow = Row & { content: ReactNode };
@@ -216,7 +227,8 @@ export default function CommandPalette() {
   function hitRow(hit: BookHit): PaletteRow {
     return {
       value: `hit:${hit.nodeId}:${hit.start}`,
-      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
+      // The icon's meaning, for those who do not see it.
+      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}${hit.match === 'meaning' ? ' (found by meaning)' : ''}`,
       onSelect: () => {
         recordSection(bookId, hit.nodeId);
         finish(() => {
