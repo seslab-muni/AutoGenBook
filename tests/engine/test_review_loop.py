@@ -91,10 +91,12 @@ def test_round_two_only_for_what_must_not_stay_unless_extended(tmp_path: Path) -
     assert [(i["type"], i["severity"]) for i in data["issues"] if not i["type"].startswith("consistency")] == [("coverage", "major")]
     assert "Still open after the revision" in data["issues"][0]["required_fix"] and data["ok_to_keep"] is False
 
-    # A major grounding issue left open gets round two by default.
+    # A major grounding issue left open gets round two by default (the round fixed the rest, so it
+    # is not graver than its text before and stays).
     def verifier(call):
         out = responders.respond(call)
         if "(revised)" in call.prompt and call.prompt.count("(revised)") == 1:
+            out["checks"] = [{**check, "fixed": True, "quote": "", "note": ""} for check in out["checks"]]
             out["new_issues"] = [{"type": "grounding", "severity": "major", "description": "Unsupported figure.", "required_fix": "Cite it."}]
         return out
 
@@ -379,3 +381,85 @@ def test_the_round_log_redoes_a_round_and_forgets_rounds_a_resume_redoes(tmp_pat
     log.drop_after("1-1", 0)
     assert not log.path("1-1").exists()
     log.reset("1-1")  # nothing to remove: fine
+
+
+INVENTED = "kb_report_ab12cd34_page_3_1"  # the example key of `common/citations`
+
+
+def _inventing_reviser(call):
+    out = responders.respond(call)
+    out["body_markdown"] = out["body_markdown"].rstrip() + f" As the report shows [{INVENTED}]."
+    return out
+
+
+def _revisions(run) -> dict[str, list[dict]]:
+    return {
+        path.stem: json.loads(path.read_text(encoding="utf-8"))["rounds"]
+        for path in (run.out_dir / "section_revisions").glob("*.json")
+    }
+
+
+def test_a_key_the_reviser_invents_never_reaches_the_text(tmp_path: Path) -> None:
+    """Issue #319: with no sources, the reviser copied the prompt's example key into the text;
+    the verifier flagged it, but the round's text kept it until the section was written. The
+    revision is now held to the writer's rule at once: the key is removed before the verifier
+    sees the text, the verifier is told, and the rounds say what was removed."""
+    for with_kb in (False, True):
+        fake = FakeLLM(overrides={"SectionRevision": _inventing_reviser})
+        run = api_run(make_work_dir(tmp_path, name=f"kb{with_kb}", with_kb=with_kb), fake, outline="generate")
+        assert run.exit_code == 0, run.text
+        revisions = _revisions(run)
+        assert revisions
+        for key, rounds in revisions.items():
+            for entry in rounds:
+                assert INVENTED not in entry["after"] and entry["dropped_citations"] == [INVENTED]
+                assert entry["kept"] is True
+            assert INVENTED not in (run.out_dir / "sections" / f"{key}.md").read_text(encoding="utf-8")
+            review = json.loads((run.out_dir / "section_reviews" / f"{key}_revised.json").read_text(encoding="utf-8"))
+            # Nothing left to remove when the section is written: no card about an unknown key.
+            assert not any("not in the knowledge base" in i["description"] for i in review["issues"])
+        verifications = [c for c in fake.chat_calls("SectionVerification")]
+        assert verifications and all(
+            f"not in the knowledge base ({INVENTED})" in c.user and "have no citation now" in c.user for c in verifications
+        )
+        assert "the revision cited 1 key(s) that are not in the knowledge base; removed: " + INVENTED in run.text
+
+
+def test_a_round_that_leaves_the_section_worse_is_undone(tmp_path: Path) -> None:
+    """Issue #319: a round whose text is graver than the one it revised does not replace it. The
+    rounds still show what the reviser wrote (`after`) and that it was not kept; the next round
+    starts from the text before it and answers the same review."""
+    seen: dict[str | None, int] = {}
+
+    def verifier(call):
+        out = responders.respond(call)
+        key = node_key_of(call.prompt)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] == 1:  # round 1: nothing fixed, a critical problem added
+            out["checks"] = [{**check, "fixed": False, "quote": "", "note": "Still there."} for check in out["checks"]]
+            out["new_issues"] = [{"type": "grounding", "severity": "critical", "description": "Invented figure.",
+                                  "required_fix": "Remove it.", "quote": "", "replace_from": "", "replace_to": ""}]
+        return out
+
+    run = api_run(make_work_dir(tmp_path), FakeLLM(overrides={"SectionVerification": verifier}), outline="generate",
+                  extra=["--extended-reviews"])
+    assert run.exit_code == 0, run.text
+    revisions = _revisions(run)
+    assert revisions
+    for key, rounds in revisions.items():
+        first, second = rounds  # extended reviews: the undone round's review earns round 2
+        assert first["kept"] is False and "(revised)" in first["after"] and "(revised)" not in first["before"]
+        assert [i["type"] for i in first["new_issues"]] == ["grounding"]
+        assert second["before"] == first["before"] and second["kept"] is True
+        assert [i["description"] for i in second["issues"]] == [i["description"] for i in first["issues"]]
+        assert (run.out_dir / "sections" / f"{key}.md").read_text(encoding="utf-8").strip().endswith(second["after"].strip()[-40:])
+    assert "left the section worse" in run.text
+
+
+def test_gravity_counts_critical_issues_first() -> None:
+    def review(*severities: str) -> SectionReview:
+        return SectionReview(ok_to_keep=False, issues=[ReviewIssue(type="coverage", severity=s) for s in severities])
+
+    assert review("critical", "minor").gravity == (1, 1)
+    assert review("major", "major", "minor").gravity == (0, 2)
+    assert review("major", "major", "major").gravity < review("critical").gravity

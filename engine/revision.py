@@ -73,11 +73,10 @@ from engine.llm.client import LLMClient
 from engine.llm.usage import UsageLedger
 from engine.pipeline.text import (
     equation_guidance,
-    invalid_citations,
     lines_to_words,
     repair_citation_markers,
     single_key_citations,
-    strip_citations,
+    strip_new_invalid_citations,
     target_lines,
     unwrap_fence,
 )
@@ -322,12 +321,9 @@ def _clean_model_text(new: str, reference: str, index: CitationIndex | None, lan
     new = repair_citation_markers(new, index or CitationIndex())
     if index is None:
         return normalize_typography(new, language), []
-    new = single_key_citations(new, index)
-    known = set(invalid_citations(reference, index))
-    bad = [k for k in invalid_citations(new, index) if k not in known]
+    new, bad = strip_new_invalid_citations(single_key_citations(new, index), reference, index)
     if bad:
         sink.emit("revise", f"Removed {len(bad)} citation(s) of unknown keys: {', '.join(bad[:10])}", level="warning")
-        new = strip_citations(new, bad, index)
     return normalize_typography(new, language, index), bad
 
 
