@@ -12,6 +12,10 @@ from api.presentation.schemas.comments import (
     CommentCreate,
     CommentResolve,
     CommentUpdate,
+    ReviewFirstIssue,
+    ReviewIssueTypeCount,
+    ReviewOverview,
+    ReviewOverviewSection,
 )
 from api.presentation.schemas.common import Page
 
@@ -58,6 +62,33 @@ async def list_project_comments(
     )
     return Page[Comment](
         items=[to_schema(c) for c in rows], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get("/projects/{project_id}/review", response_model=ReviewOverview)
+async def get_review_overview(
+    project_id: uuid.UUID, service: CommentService = Depends(get_comment_service)
+) -> ReviewOverview:
+    """The book-wide review overview: each section's first open review
+    issue and the project's open issues by type. Counts per section are on
+    the outline (`openMajorIssueCount`/`openMinorIssueCount`)."""
+    overview = await service.review_overview(project_id)
+    return ReviewOverview(
+        sections=[
+            ReviewOverviewSection(
+                node_id=section.node_id,
+                first_issue=ReviewFirstIssue(
+                    comment_id=section.first_issue.comment_id,
+                    type=section.first_issue.type,
+                    severity=section.first_issue.severity,
+                    description=section.first_issue.description,
+                ),
+            )
+            for section in overview.sections
+        ],
+        types=[
+            ReviewIssueTypeCount(type=t.type, major=t.major, minor=t.minor) for t in overview.types
+        ],
     )
 
 

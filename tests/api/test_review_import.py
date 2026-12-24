@@ -292,6 +292,8 @@ async def test_review_rows_follow_a_patch_and_do_not_count_in_badges(
     outline_items = (await authed_client.get(f"/api/v1/projects/{project_id}/outline")).json()["items"]
     assert outline_items[0]["openCommentCount"] == 0 and outline_items[0]["pendingSuggestionCount"] == 0
     assert outline_items[0]["reviewSummary"]["issueCount"] == 1
+    # ...but in their own counts (issue #310).
+    assert (outline_items[0]["openMajorIssueCount"], outline_items[0]["openMinorIssueCount"]) == (1, 0)
 
     # The card follows an edit of the text, and "dismiss" is the resolve endpoint.
     shifted = "New opening.\n\n" + BODY
@@ -300,6 +302,8 @@ async def test_review_rows_follow_a_patch_and_do_not_count_in_badges(
     assert card["anchor"]["start"] == shifted.index(Q1)
     resolved = await authed_client.post(f"/api/v1/comments/{card['id']}/resolve")
     assert resolved.status_code == 200 and resolved.json()["status"] == "resolved"
+    node = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()
+    assert (node["openMajorIssueCount"], node["openMinorIssueCount"]) == (0, 0)
 
 
 async def test_generate_mode_import_creates_cards_for_new_nodes(

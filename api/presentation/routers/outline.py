@@ -68,6 +68,8 @@ def to_schema(node: OutlineNodeDomain) -> OutlineNode:
         source_ids=node.source_ids,
         open_comment_count=node.open_comment_count,
         pending_suggestion_count=node.pending_suggestion_count,
+        open_major_issue_count=node.open_major_issue_count,
+        open_minor_issue_count=node.open_minor_issue_count,
         created_at=node.created_at,
         updated_at=node.updated_at,
     )

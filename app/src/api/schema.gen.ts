@@ -629,6 +629,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Overview
+         * @description The book-wide review overview: each section's first open review
+         *     issue and the project's open issues by type. Counts per section are on
+         *     the outline (`openMajorIssueCount`/`openMinorIssueCount`).
+         */
+        get: operations["comments-get_review_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{comment_id}": {
         parameters: {
             query?: never;
@@ -1652,6 +1674,16 @@ export interface components {
              * @default 0
              */
             pendingSuggestionCount?: number;
+            /**
+             * Openmajorissuecount
+             * @default 0
+             */
+            openMajorIssueCount?: number;
+            /**
+             * Openminorissuecount
+             * @default 0
+             */
+            openMinorIssueCount?: number;
             /** Contenthash */
             contentHash?: string | null;
             /**
@@ -1754,6 +1786,16 @@ export interface components {
              * @default 0
              */
             pendingSuggestionCount?: number;
+            /**
+             * Openmajorissuecount
+             * @default 0
+             */
+            openMajorIssueCount?: number;
+            /**
+             * Openminorissuecount
+             * @default 0
+             */
+            openMinorIssueCount?: number;
             /** Contenthash */
             contentHash?: string | null;
             /**
@@ -2238,6 +2280,58 @@ export interface components {
             markdown: string;
             /** Text */
             text: string;
+        };
+        /**
+         * ReviewFirstIssue
+         * @description The open issue a reader meets first: majors before minors, then the
+         *     margin's order (whole-section issues, then by position in the text).
+         */
+        ReviewFirstIssue: {
+            /**
+             * Commentid
+             * Format: uuid
+             */
+            commentId: string;
+            /** Type */
+            type: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "major" | "minor";
+            /** Description */
+            description: string;
+        };
+        /** ReviewIssueTypeCount */
+        ReviewIssueTypeCount: {
+            /** Type */
+            type: string;
+            /** Major */
+            major: number;
+            /** Minor */
+            minor: number;
+        };
+        /**
+         * ReviewOverview
+         * @description What the outline does not carry for the book-wide review view (issue
+         *     #310). Per-node open counts by severity are `OutlineNode.
+         *     openMajorIssueCount`/`openMinorIssueCount`; the tree, pages and reviewed
+         *     state (`reviewSummary`) are the outline's too.
+         */
+        ReviewOverview: {
+            /** Sections */
+            sections: components["schemas"]["ReviewOverviewSection"][];
+            /** Types */
+            types: components["schemas"]["ReviewIssueTypeCount"][];
+        };
+        /** ReviewOverviewSection */
+        ReviewOverviewSection: {
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            firstIssue: components["schemas"]["ReviewFirstIssue"];
         };
         /**
          * RevisionCreate
@@ -4343,6 +4437,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Comment_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "comments-get_review_overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOverview"];
                 };
             };
             /** @description Validation Error */
