@@ -98,6 +98,7 @@ export type LanguageCode = NonNullable<components['schemas']['ProjectCreate']['l
 /** Margin cards (issue #182): human comments and replies now; suggestions and review issues later. */
 export type Comment = components['schemas']['Comment'];
 export type CommentKind = components['schemas']['CommentKind'];
+export type ReviewOverview = components['schemas']['ReviewOverview'];
 /** Response anchor: every field may be missing or `null` (orphaned) — see `features/editor/lib/anchors.ts`. */
 export type CommentAnchor = components['schemas']['CommentAnchorOut'];
 export type CommentAnchorIn = components['schemas']['CommentAnchorIn'];

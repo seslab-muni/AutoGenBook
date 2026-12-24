@@ -45,6 +45,13 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
         run: () => openModal('run-history'),
       },
       {
+        id: 'project.review',
+        title: 'Review overview',
+        group: 'Project',
+        keywords: ['issues', 'reviewer', 'major', 'minor'],
+        run: () => openModal('review'),
+      },
+      {
         id: 'project.sources',
         title: 'Sources',
         group: 'Project',

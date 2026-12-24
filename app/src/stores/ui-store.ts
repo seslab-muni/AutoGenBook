@@ -14,7 +14,14 @@ import { persist } from 'zustand/middleware';
 export type ExportFormat = 'markdown' | 'bib' | 'tex' | 'pdf';
 
 export type ModalKind =
-  'new-project' | 'settings' | 'sources' | 'export' | 'start-run' | 'run-history' | 'account';
+  | 'new-project'
+  | 'settings'
+  | 'sources'
+  | 'export'
+  | 'start-run'
+  | 'run-history'
+  | 'account'
+  | 'review';
 
 /** Default width (px) of the outline pane — matches the old fixed `lg:w-80`. */
 export const DEFAULT_OUTLINE_WIDTH = 320;

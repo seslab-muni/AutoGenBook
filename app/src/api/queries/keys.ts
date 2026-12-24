@@ -27,6 +27,8 @@ export const projectKeys = {
   nodeComments: (projectId: string, nodeId: string) =>
     [...projectKeys.comments(projectId), 'node', nodeId] as const,
   runs: (projectId: string) => [...projectKeys.detail(projectId), 'runs'] as const,
+  /** The book-wide review overview (`GET .../review`): moves with the review cards. */
+  review: (projectId: string) => [...projectKeys.comments(projectId), 'review'] as const,
 };
 
 export const runKeys = {
