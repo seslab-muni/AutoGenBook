@@ -280,9 +280,9 @@ export function RevisionChanges({
 
         {round.newIssues.length > 0 ? (
           <section aria-labelledby="round-new" className="flex flex-col gap-2">
-            <h3 id="round-new" className="text-xs font-semibold text-foreground/75">
+            <h2 id="round-new" className="text-xs font-semibold text-foreground/75">
               Introduced by the revision
-            </h3>
+            </h2>
             <ul className="flex flex-col gap-2">
               {round.newIssues.map((issue, index) => (
                 <li
