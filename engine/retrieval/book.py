@@ -21,11 +21,11 @@ occurs in the passage's text, in some form) and/or `meaning` (embeddings ranked 
 among the candidates, above `min_similarity`).
 
 Defaults are the measured ones (`scripts/bench_book_search.py`, issue #292):
-the word side contributes only passages holding every query word
-(`LEXICAL_EXACT_ONLY`), meaning hits need cosine `MIN_SIMILARITY`, queries are
-embedded with `BOOK_SEARCH_INSTRUCTION`, all dimensions are kept (cutting
-them cost recall) and no reranker is used (no better, 0.6-1.3 s slower, and
-worse on the Czech book).
+once the embeddings ran, the word side contributes only passages holding every
+query word (`LEXICAL_EXACT_ONLY`), meaning hits need cosine `MIN_SIMILARITY`,
+queries are embedded with `BOOK_SEARCH_INSTRUCTION`, all dimensions are kept
+(cutting them cost recall) and no reranker is used (0.6-1.4 s slower and worse
+recall at 5 on both books).
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ PASSAGE_TOKENS = 220  # a paragraph longer than this is cut at sentence boundari
 MIN_PASSAGE_TOKENS = 25  # a shorter block joins the next one
 SEARCH_CANDIDATES = 30
 # qwen3-embedding-4b with BOOK_SEARCH_INSTRUCTION: questions a book does not answer topped out at
-# cosine 0.36 (Czech) / 0.27 (English); 0.35 left one of 20 with results and cost one English
+# cosine 0.36 (Czech) / 0.28 (English); 0.35 left one of 20 with results and cost one English
 # answer at rank 5 (scripts/bench_book_search.py, issue #292). Model-specific.
 MIN_SIMILARITY = 0.35
 BOOK_SEARCH_INSTRUCTION = "Given what an author is looking for in their own book, retrieve the passages of the book that say it"

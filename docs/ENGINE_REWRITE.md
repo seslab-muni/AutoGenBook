@@ -332,14 +332,16 @@ Decided design, all behind a `Retriever` protocol:
 - **Search in the book** (issue #292, `engine/retrieval/book.py`): the same pieces over a second
   corpus, the book's own sections. `split_passages` cuts a section's Markdown into passages (a
   paragraph, a list with the sentence introducing it, a table, a code block, a figure caption; a
-  paragraph over 220 tokens at sentence boundaries) that keep their character range in the
-  section, so a hit opens at its place; citation and figure markers are not indexed.
+  paragraph, list or table over 220 tokens between sentences, items or rows) that keep their
+  character range in the section, so a hit opens at its place; citation and figure markers are not
+  indexed.
   `BookSearch` fuses lemmatised BM25 and dense cosine by RRF, with two measured differences from
   source retrieval: the word side contributes only passages that hold every query word in some
-  form (partial word matches pushed paraphrases down), and meaning hits need cosine 0.35 (questions
-  the book does not answer then come back empty). Queries carry their own instruction, all 2560
+  form once the embeddings ran (partial word matches pushed paraphrases down; without embeddings
+  they are kept), and meaning hits need cosine 0.35 (questions the book does not answer then come
+  back empty). Queries carry their own instruction, all 2560
   dimensions are kept (cutting them cost recall; float16 storage did not), and there is no
-  reranker. Measured in appendix A.7.
+  reranker (slower and worse on both books). Measured in appendix A.7.
 
 ### 4.6 Citations and assembly
 
@@ -931,34 +933,41 @@ python scripts/bench_book_search.py --book cs=<engine out dir> --questions cs=<q
     --book en=<book.md> --questions en=<questions.json>
 ```
 
-Results of December 2026 (`qwen3-embedding-4b`, 50 questions per book, 41 paraphrases and 9 keywords; latency is
-the whole query, the embedding request included, sequential, from this machine):
+Results of 24 December 2026 (`qwen3-embedding-4b`, the book-search query instruction, all 2560 dimensions, 50
+questions per book, 41 paraphrases and 9 keywords; latency is the whole query, the embedding request included,
+sequential, from this machine). Every row runs without a similarity floor (0) except the default and the reranked
+default, which run at the default floor 0.35:
 
-| book | variant | R@1 | R@5 | R@10 | paraphrase R@5 | keyword R@5 | p50 / p95 ms |
-|---|---|---|---|---|---|---|---|
-| Czech, generated, 60 pages (16 sections, 195 passages, 23k words) | words only (lemmatised BM25) | 0.56 | 0.82 | 0.88 | 0.78 | 1.00 | 30 / 64 |
-| | embeddings only | 0.78 | 0.88 | 0.92 | 0.88 | 0.89 | 162 / 1333 |
-| | hybrid, every word match fused | 0.78 | 0.90 | 0.96 | 0.88 | 1.00 | 189 / 1369 |
-| | **hybrid, only passages with every word (default)** | 0.78 | 0.90 | 0.94 | 0.88 | 1.00 | 174 / 1352 |
-| | default + reranker (`qwen3-reranker-4b`) | 0.44 | 0.80 | 0.88 | 0.85 | 0.56 | 1482 / 2658 |
-| English, the PA194 textbook (51 sections, 416 passages, 48k words) | words only | 0.34 | 0.52 | 0.58 | 0.41 | 1.00 | 7 / 8 |
-| | embeddings only | 0.54 | 0.80 | 0.90 | 0.80 | 0.78 | 158 / 503 |
-| | hybrid, every word match fused | 0.48 | 0.72 | 0.84 | 0.66 | 1.00 | 172 / 496 |
-| | **hybrid, only passages with every word (default)** | 0.58 | 0.84 | 0.90 | 0.80 | 1.00 | 171 / 506 |
-| | default + reranker | 0.54 | 0.80 | 0.90 | 0.78 | 0.89 | 852 / 1625 |
+| book | variant | floor | R@1 | R@5 | R@10 | paraphrase R@5 | keyword R@5 | p50 / p95 ms |
+|---|---|---|---|---|---|---|---|---|
+| Czech, generated, 60 pages (16 sections, 195 passages, 23k words) | words only (lemmatised BM25) | - | 0.56 | 0.82 | 0.88 | 0.78 | 1.00 | 9 / 10 |
+| | embeddings only | 0 | 0.78 | 0.88 | 0.92 | 0.88 | 0.89 | 182 / 1259 |
+| | hybrid, every word match fused | 0 | 0.78 | 0.90 | 0.96 | 0.88 | 1.00 | 190 / 1262 |
+| | hybrid, only passages with every word | 0 | 0.78 | 0.90 | 0.94 | 0.88 | 1.00 | 191 / 1274 |
+| | **the same at floor 0.35 (default)** | 0.35 | 0.78 | 0.90 | 0.94 | 0.88 | 1.00 | 188 / 1262 |
+| | default + reranker (`qwen3-reranker-4b`) | 0.35 | 0.42 | 0.76 | 0.90 | 0.80 | 0.56 | 1439 / 3734 |
+| English, the PA194 textbook (51 sections, 420 passages, 48k words) | words only | - | 0.34 | 0.52 | 0.58 | 0.41 | 1.00 | 4 / 5 |
+| | embeddings only | 0 | 0.54 | 0.80 | 0.88 | 0.80 | 0.78 | 160 / 359 |
+| | hybrid, every word match fused | 0 | 0.48 | 0.72 | 0.82 | 0.66 | 1.00 | 164 / 363 |
+| | hybrid, only passages with every word | 0 | 0.56 | 0.84 | 0.90 | 0.80 | 1.00 | 164 / 363 |
+| | **the same at floor 0.35 (default)** | 0.35 | 0.56 | 0.82 | 0.88 | 0.78 | 1.00 | 170 / 367 |
+| | default + reranker | 0.35 | 0.60 | 0.76 | 0.88 | 0.73 | 0.89 | 760 / 1614 |
 
 - The query instruction written for this task beat the source-retrieval one (embeddings only, R@1 0.78 vs 0.72 Czech,
   0.54 vs 0.48 English).
-- Fewer dimensions cost recall (embeddings only, English R@5: 2560 0.80, 1024 0.72, 512 0.76, 256 0.62); float16
-  storage of the 2560 dimensions changed no rank. A 48k-word book is 2.1 MB of float16 vectors.
-- The reranker adds 0.6-1.3 s per query and is no better in English and worse in Czech.
-- Questions the book does not answer (10 per book): their best passage scored at most 0.36 (Czech) and 0.27 (English)
-  against at least 0.41 and 0.32 for the answered ones; with a 0.35 floor 1 of 20 returned anything, at the cost of
-  one English answer at rank 5.
+- Fewer dimensions cost recall (embeddings only, English R@5: 2560 0.80, 1024 0.74, 512 0.76, 256 0.62); float16
+  storage of the 2560 dimensions changed no rank. A 48k-word book is 2.2 MB of float16 vectors.
+- The reranker over the default adds 0.6-1.4 s per query (p50) and loses recall at 5 in both books (Czech 0.90 to
+  0.76, keywords 1.00 to 0.56; English 0.82 to 0.76).
+- Questions the book does not answer (10 per book): their best passage scored at most 0.36 (Czech) and 0.28 (English)
+  against at least 0.41 and 0.32 for the answered ones; with the 0.35 floor 1 of 20 returned anything (0.30: 7 of
+  20), at the cost of one English answer at rank 5.
 - Czech inflection: the word index lemmatises (`engine/retrieval/lexical.py`, simplemma), so "služeb" finds
   "služby". Without it (accent-folded spellings only) Czech words-only R@5 fell from 0.82 to 0.68 (paraphrases 0.78
   to 0.61); English moved within noise (0.52 vs 0.56). A hit counts as `exact` when every query word occurs in the
   passage as its lemma or its spelling.
+- When the query is not embedded (nothing embedded yet, no usable key, a failed request) the word side keeps its
+  partial matches: the every-word limit applies only once the embeddings ran.
 - Caveats: one generated Czech book and one English book, 50 questions each (a difference of 0.04 is two questions);
   a 60-page book makes recall at 10 easier than a 300-page one would.
 
