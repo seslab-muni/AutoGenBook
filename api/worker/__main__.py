@@ -5,6 +5,7 @@ import logging
 import os
 import signal
 import socket
+import uuid
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -68,6 +69,12 @@ async def _claim_and_execute(
         return False
 
     logger.info("claimed run %s (project %s)", run.id, run.project_id)
+
+    async def renew_lease(run_id: uuid.UUID, lease_holder: str | None) -> bool:
+        # Its own session: the lease is renewed beside the run's work, which holds `session`.
+        async with session_factory() as lease_session:
+            return await SqlAlchemyRunQueue(lease_session).heartbeat(run_id, lease_holder)
+
     async with session_factory() as session:
         service = GenerationService(
             run_repository=SqlAlchemyRunRepository(session),
@@ -84,6 +91,7 @@ async def _claim_and_execute(
             user_repository=SqlAlchemyUserRepository(session),
             comment_repository=SqlAlchemyCommentRepository(session),
             figure_repository=SqlAlchemySourceFigureRepository(session),
+            renew_lease=renew_lease,
         )
         try:
             finished = await service.execute(run, shutdown_event=stop_event)
