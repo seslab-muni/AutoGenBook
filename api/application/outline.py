@@ -184,8 +184,9 @@ class OutlineService:
     async def _with_counts(
         self, project_id: uuid.UUID, nodes: Sequence[OutlineNode]
     ) -> list[OutlineNode]:
-        """Fill `open_comment_count` / `pending_suggestion_count` (issue #182)
-        from one grouped `node_comments` query for the whole project."""
+        """Fill the badge counts (open comments and pending suggestions,
+        issue #182; open review issues by severity, #310) from one grouped
+        `node_comments` query for the whole project."""
         if self._comment_repository is None:
             return list(nodes)
         counts = await self._comment_repository.counts_for_project(project_id)
@@ -194,8 +195,10 @@ class OutlineService:
         return [
             dataclass_replace(
                 node,
-                open_comment_count=counts[node.id][0],
-                pending_suggestion_count=counts[node.id][1],
+                open_comment_count=counts[node.id].open_comments,
+                pending_suggestion_count=counts[node.id].pending_suggestions,
+                open_major_issue_count=counts[node.id].open_major_issues,
+                open_minor_issue_count=counts[node.id].open_minor_issues,
             )
             if node.id in counts
             else node

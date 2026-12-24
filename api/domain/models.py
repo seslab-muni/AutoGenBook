@@ -379,6 +379,11 @@ class OutlineNode:
     # `OutlineService` from one grouped `node_comments` query per request.
     open_comment_count: int = 0
     pending_suggestion_count: int = 0
+    # Issue #310: open (not dismissed) `review` rows of this node by severity,
+    # from the same grouped query. Counts of the node's own rows only; a
+    # parent's roll-up is the client's (it has the tree).
+    open_major_issue_count: int = 0
+    open_minor_issue_count: int = 0
     # Issue #182: the latest reviewer verdict for this section, set by the
     # graph import (`api.application.review_import`): `{okToKeep, issueCount,
     # suggestedEdits[], retrievalQueries[], runId, reviewedAt}`; None = never
@@ -412,6 +417,20 @@ class CommentStatus(str, enum.Enum):
 # Suggestion statuses that still await the user (badge count): the job is in
 # flight or its result awaits accept/reject.
 SUGGESTION_ACTIVE_STATUSES = (CommentStatus.RUNNING, CommentStatus.PENDING)
+# Review and comment rows that still await the user: not resolved/dismissed.
+OPEN_STATUSES = (CommentStatus.OPEN, CommentStatus.ORPHANED)
+
+
+@dataclass(frozen=True)
+class NodeCounts:
+    """A node's derived badge counts, all from one grouped `node_comments`
+    query per project: open root comments (#182), suggestions awaiting the
+    user (#182), open review issues by severity (#310)."""
+
+    open_comments: int = 0
+    pending_suggestions: int = 0
+    open_major_issues: int = 0
+    open_minor_issues: int = 0
 
 
 @dataclass

@@ -1629,6 +1629,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/review:
+    get:
+      tags:
+      - comments
+      summary: Get Review Overview
+      description: 'The book-wide review overview: each section''s first open review
+
+        issue and the project''s open issues by type. Counts per section are on
+
+        the outline (`openMajorIssueCount`/`openMinorIssueCount`).'
+      operationId: comments-get_review_overview
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewOverview'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/comments/{comment_id}:
     get:
       tags:
@@ -2695,7 +2729,6 @@ components:
       properties:
         file:
           type: string
-          format: binary
           contentMediaType: application/octet-stream
           title: File
       type: object
@@ -3816,6 +3849,14 @@ components:
           type: integer
           title: Pendingsuggestioncount
           default: 0
+        openMajorIssueCount:
+          type: integer
+          title: Openmajorissuecount
+          default: 0
+        openMinorIssueCount:
+          type: integer
+          title: Openminorissuecount
+          default: 0
         contentHash:
           anyOf:
           - type: string
@@ -4024,6 +4065,14 @@ components:
         pendingSuggestionCount:
           type: integer
           title: Pendingsuggestioncount
+          default: 0
+        openMajorIssueCount:
+          type: integer
+          title: Openmajorissuecount
+          default: 0
+        openMinorIssueCount:
+          type: integer
+          title: Openminorissuecount
           default: 0
         contentHash:
           anyOf:
@@ -5029,6 +5078,90 @@ components:
       - markdown
       - text
       title: RenderedCitation
+    ReviewFirstIssue:
+      properties:
+        commentId:
+          type: string
+          format: uuid
+          title: Commentid
+        type:
+          type: string
+          title: Type
+        severity:
+          type: string
+          enum:
+          - major
+          - minor
+          title: Severity
+        description:
+          type: string
+          title: Description
+      type: object
+      required:
+      - commentId
+      - type
+      - severity
+      - description
+      title: ReviewFirstIssue
+      description: 'The open issue a reader meets first: majors before minors, then
+        the
+
+        margin''s order (whole-section issues, then by position in the text).'
+    ReviewIssueTypeCount:
+      properties:
+        type:
+          type: string
+          title: Type
+        major:
+          type: integer
+          title: Major
+        minor:
+          type: integer
+          title: Minor
+      type: object
+      required:
+      - type
+      - major
+      - minor
+      title: ReviewIssueTypeCount
+    ReviewOverview:
+      properties:
+        sections:
+          items:
+            $ref: '#/components/schemas/ReviewOverviewSection'
+          type: array
+          title: Sections
+        types:
+          items:
+            $ref: '#/components/schemas/ReviewIssueTypeCount'
+          type: array
+          title: Types
+      type: object
+      required:
+      - sections
+      - types
+      title: ReviewOverview
+      description: 'What the outline does not carry for the book-wide review view
+        (issue
+
+        #310). Per-node open counts by severity are `OutlineNode.
+
+        openMajorIssueCount`/`openMinorIssueCount`; the tree, pages and reviewed
+
+        state (`reviewSummary`) are the outline''s too.'
+    ReviewOverviewSection:
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        firstIssue:
+          $ref: '#/components/schemas/ReviewFirstIssue'
+      type: object
+      required:
+      - nodeId
+      - firstIssue
+      title: ReviewOverviewSection
     RevisionCreate:
       properties:
         verb:

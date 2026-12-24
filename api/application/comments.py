@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from api.application.comment_anchors import is_resolved, resolve_anchor
 from api.application.reanchor import reanchored_status
+from api.application.review_overview import ReviewOverview, build_overview
 from api.core.errors import Conflict, Forbidden, NotFound
 from api.domain.models import CommentKind, CommentStatus, NodeComment, OutlineNode, User
 from api.domain.ports import CommentRepository, OutlineRepository, ProjectRepository
@@ -124,6 +125,12 @@ class CommentService:
             project_id, kind=kind, status=status, limit=limit, offset=offset
         )
         return [self._trim(c) for c in self._present(rows)], total
+
+    async def review_overview(self, project_id: uuid.UUID) -> ReviewOverview:
+        """Each section's first open review issue and the project's open
+        issues by type (issue #310)."""
+        await self._get_project(project_id)
+        return build_overview(await self._comments.list_open_reviews_for_project(project_id))
 
     async def create(
         self,

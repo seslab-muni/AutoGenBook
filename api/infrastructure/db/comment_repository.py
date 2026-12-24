@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
 from api.domain.models import (
+    OPEN_STATUSES,
     SUGGESTION_ACTIVE_STATUSES,
     CommentKind,
     CommentStatus,
     NodeComment,
+    NodeCounts,
 )
 from api.infrastructure.db.models import (
     NodeCommentRecord,
@@ -515,27 +517,28 @@ class SqlAlchemyCommentRepository:
         )
         await self._session.commit()
 
-    async def counts_for_project(
-        self, project_id: uuid.UUID
-    ) -> dict[uuid.UUID, tuple[int, int]]:
-        """`{node_id: (open_comment_count, pending_suggestion_count)}` in one
-        grouped query. Open = root `comment` rows that are open/orphaned; pending =
-        `suggestion` rows (any depth) that are running/pending."""
-        is_open_comment = (
-            (NodeCommentRecord.kind == CommentKind.COMMENT.value)
-            & NodeCommentRecord.parent_id.is_(None)
-            & NodeCommentRecord.status.in_(
-                [CommentStatus.OPEN.value, CommentStatus.ORPHANED.value]
-            )
+    async def counts_for_project(self, project_id: uuid.UUID) -> dict[uuid.UUID, NodeCounts]:
+        """`{node_id: NodeCounts}` in one grouped query. Open comments = root
+        `comment` rows that are open/orphaned; pending suggestions =
+        `suggestion` rows (any depth) that are running/pending; open issues =
+        open/orphaned `review` roots by their payload's severity (the import
+        folds it into `major`/`minor`, minor by default)."""
+        is_open = NodeCommentRecord.parent_id.is_(None) & NodeCommentRecord.status.in_(
+            [s.value for s in OPEN_STATUSES]
         )
+        is_open_comment = (NodeCommentRecord.kind == CommentKind.COMMENT.value) & is_open
         is_pending_suggestion = (NodeCommentRecord.kind == CommentKind.SUGGESTION.value) & (
             NodeCommentRecord.status.in_([s.value for s in SUGGESTION_ACTIVE_STATUSES])
         )
+        is_open_issue = (NodeCommentRecord.kind == CommentKind.REVIEW.value) & is_open
+        is_major = NodeCommentRecord.payload["severity"].as_string() == "major"
         statement = (
             select(
                 NodeCommentRecord.node_id,
                 func.sum(case((is_open_comment, 1), else_=0)),
                 func.sum(case((is_pending_suggestion, 1), else_=0)),
+                func.sum(case((is_open_issue & is_major, 1), else_=0)),
+                func.sum(case((is_open_issue, 1), else_=0)),
             )
             .where(
                 NodeCommentRecord.project_id == project_id,
@@ -544,4 +547,24 @@ class SqlAlchemyCommentRepository:
             .group_by(NodeCommentRecord.node_id)
         )
         rows = (await self._session.execute(statement)).all()
-        return {node_id: (int(opened or 0), int(pending or 0)) for node_id, opened, pending in rows}
+        return {
+            node_id: NodeCounts(
+                open_comments=int(opened or 0),
+                pending_suggestions=int(pending or 0),
+                open_major_issues=int(major or 0),
+                open_minor_issues=int(issues or 0) - int(major or 0),
+            )
+            for node_id, opened, pending, major, issues in rows
+        }
+
+    async def list_open_reviews_for_project(self, project_id: uuid.UUID) -> list[NodeComment]:
+        """The open/orphaned `review` roots of the project's live nodes, without
+        replies, oldest first."""
+        statement = self._select().where(
+            NodeCommentRecord.project_id == project_id,
+            NodeCommentRecord.kind == CommentKind.REVIEW.value,
+            NodeCommentRecord.parent_id.is_(None),
+            NodeCommentRecord.status.in_([s.value for s in OPEN_STATUSES]),
+        )
+        rows = (await self._session.execute(statement)).all()
+        return [_to_domain(record, name) for record, name in rows]

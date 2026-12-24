@@ -109,6 +109,10 @@ class OutlineNode(BaseSchema):
     # that are `running` or `pending`. Soft-deleted rows are not counted.
     open_comment_count: int = 0
     pending_suggestion_count: int = 0
+    # Issue #310: this node's own open (not dismissed) `kind=review` issues by
+    # severity; a parent's roll-up is the client's. Not counted in the badges.
+    open_major_issue_count: int = 0
+    open_minor_issue_count: int = 0
     # sha256 hex of the UTF-8 `contentMarkdown` (the same hash as a suggestion's
     # `baseContentHash`). Only on the single-node responses (GET/PATCH node,
     # accept); null in lists and trees. Send it back as `expectedContentHash`.

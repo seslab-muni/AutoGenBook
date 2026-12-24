@@ -14,6 +14,7 @@ from api.domain.models import (
     CommentStatus,
     LlmModelInfo,
     NodeComment,
+    NodeCounts,
     OutlineNode,
     Project,
     Run,
@@ -348,10 +349,11 @@ class CommentRepository(Protocol):
 
     async def soft_delete(self, comment_id: uuid.UUID) -> None: ...
 
-    # {node_id: (open_comment_count, pending_suggestion_count)}, one grouped query.
-    async def counts_for_project(
-        self, project_id: uuid.UUID
-    ) -> dict[uuid.UUID, tuple[int, int]]: ...
+    # {node_id: badge counts}, one grouped query.
+    async def counts_for_project(self, project_id: uuid.UUID) -> dict[uuid.UUID, NodeCounts]: ...
+
+    # Open/orphaned `review` roots of the project's live nodes (no replies).
+    async def list_open_reviews_for_project(self, project_id: uuid.UUID) -> list[NodeComment]: ...
 
 
 class RunRepository(Protocol):

@@ -55,8 +55,9 @@ review. Issues are matched to existing rows by `issueKey`:
   (`payload.superseded = true`, so a later import can tell it from a user's
   delete).
 
-Reviews never count in the outline badges (those are open comments and pending
-suggestions only).
+Reviews never count in the comment/suggestion badges; the outline carries
+them as their own per-node counts (`openMajorIssueCount`/`openMinorIssueCount`,
+issue #310), and `GET /projects/{id}/review` serves the book-wide overview.
 """
 from __future__ import annotations
 

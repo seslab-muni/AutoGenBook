@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, ConfigDict, Field, model_validator
 
@@ -134,3 +134,39 @@ class CommentResolve(BaseSchema):
     model_config = ConfigDict(extra="forbid")
 
     resolved: bool = True
+
+
+class ReviewFirstIssue(BaseSchema):
+    """The open issue a reader meets first: majors before minors, then the
+    margin's order (whole-section issues, then by position in the text)."""
+
+    comment_id: uuid.UUID
+    # The reviewer's type as imported (`coverage`, `consistency:term`, ...).
+    type: str
+    severity: Literal["major", "minor"]
+    # The issue's description, whitespace-collapsed and cut to 280 characters.
+    description: str
+
+
+class ReviewOverviewSection(BaseSchema):
+    node_id: uuid.UUID
+    first_issue: ReviewFirstIssue
+
+
+class ReviewIssueTypeCount(BaseSchema):
+    # The type family, lower case: `consistency:term` counts as `consistency`.
+    type: str
+    major: int
+    minor: int
+
+
+class ReviewOverview(BaseSchema):
+    """What the outline does not carry for the book-wide review view (issue
+    #310). Per-node open counts by severity are `OutlineNode.
+    openMajorIssueCount`/`openMinorIssueCount`; the tree, pages and reviewed
+    state (`reviewSummary`) are the outline's too."""
+
+    # One entry per live section that has open review issues (no order).
+    sections: list[ReviewOverviewSection]
+    # Open issues of the project by type family, most frequent first.
+    types: list[ReviewIssueTypeCount]
