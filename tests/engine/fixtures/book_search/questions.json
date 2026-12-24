@@ -1,0 +1,8 @@
+{"lang": "en",
+ "questions": [
+  {"kind": "paraphrase", "q": "an empty room tonight is revenue gone forever", "section": "1-1", "answer": "cannot be sold tomorrow"},
+  {"kind": "paraphrase", "q": "controlling demand with prices and overbooking", "section": "1-1", "answer": "manage demand instead of inventory"},
+  {"kind": "paraphrase", "q": "waiting feels shorter when you have something to do", "section": "1-2", "answer": "an occupied wait feels shorter"},
+  {"kind": "keyword", "q": "patient symptoms diagnosis", "section": "2-1", "answer": "A patient who describes symptoms precisely"}
+ ],
+ "negatives": ["the rules of offside in football"]}

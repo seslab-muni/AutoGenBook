@@ -7,13 +7,17 @@ from typing import Callable, Hashable, Sequence, TypeVar
 T = TypeVar("T", bound=Hashable)
 
 
-def rrf(rankings: Sequence[Sequence[T]], *, k: int = 60) -> list[tuple[T, float]]:
-    """Fuse ranked lists: score(d) = sum 1 / (k + rank). Ties keep first-seen order."""
+def rrf(
+    rankings: Sequence[Sequence[T]], *, k: int = 60, weights: Sequence[float] | None = None
+) -> list[tuple[T, float]]:
+    """Fuse ranked lists: score(d) = sum w / (k + rank), each list's weight `w`
+    1 unless `weights` says otherwise. Ties keep first-seen order."""
     scores: dict[T, float] = {}
     order: dict[T, int] = {}
-    for ranking in rankings:
+    for index, ranking in enumerate(rankings):
+        weight = 1.0 if weights is None else float(weights[index])
         for rank, doc in enumerate(ranking, start=1):
-            scores[doc] = scores.get(doc, 0.0) + 1.0 / (k + rank)
+            scores[doc] = scores.get(doc, 0.0) + weight / (k + rank)
             order.setdefault(doc, len(order))
     return sorted(scores.items(), key=lambda kv: (-kv[1], order[kv[0]]))
 

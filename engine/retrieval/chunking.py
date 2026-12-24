@@ -30,13 +30,19 @@ def count_tokens(text: str) -> int:
     return len(_TOKEN_RE.findall(text))
 
 
-def split_sentences(text: str) -> list[str]:
-    """Regex sentence splitter that keeps abbreviations and decimals intact."""
-    text = re.sub(r"\s+", " ", text).strip()
-    if not text:
-        return []
-    sentences: list[str] = []
+def sentence_spans(text: str) -> list[tuple[int, int]]:
+    """`(start, end)` of every sentence of `text` (offsets into `text` itself,
+    surrounding whitespace excluded); abbreviations and decimals do not end one."""
+    spans: list[tuple[int, int]] = []
     start = 0
+
+    def add(begin: int, end: int) -> None:
+        piece = text[begin:end]
+        stripped = piece.strip()
+        if stripped:
+            lead = len(piece) - len(piece.lstrip())
+            spans.append((begin + lead, begin + lead + len(stripped)))
+
     for match in _SENTENCE_END_RE.finditer(text):
         candidate = text[start : match.start()].strip()
         last_word = re.findall(r"([\w.]+)[.!?…][\"'”’»)\]]*$", candidate)
@@ -44,13 +50,16 @@ def split_sentences(text: str) -> list[str]:
             word = last_word[0].rstrip(".").casefold()
             if word in _ABBREVIATIONS or (len(word) == 1 and word.isalpha()):
                 continue
-        if candidate:
-            sentences.append(candidate)
+        add(start, match.start())
         start = match.end()
-    tail = text[start:].strip()
-    if tail:
-        sentences.append(tail)
-    return sentences
+    add(start, len(text))
+    return spans
+
+
+def split_sentences(text: str) -> list[str]:
+    """Regex sentence splitter that keeps abbreviations and decimals intact."""
+    text = re.sub(r"\s+", " ", text).strip()
+    return [text[a:b] for a, b in sentence_spans(text)]
 
 
 class _Builder:

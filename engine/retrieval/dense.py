@@ -28,11 +28,12 @@ import numpy as np
 QUERY_INSTRUCTION = "Given a question or a section brief, retrieve passages from reference documents that answer or support it"
 
 
-def prefixes_for(model: str) -> tuple[str, str]:
-    """(query prefix, document prefix) for an embedding model id."""
+def prefixes_for(model: str, instruction: str = QUERY_INSTRUCTION) -> tuple[str, str]:
+    """(query prefix, document prefix) for an embedding model id; `instruction`
+    is the task description of instruction-tuned models (Qwen3, e5-instruct)."""
     name = model.lower()
     if "qwen" in name or ("e5" in name and "instruct" in name) or "gte-qwen" in name:
-        return f"Instruct: {QUERY_INSTRUCTION}\nQuery: ", ""
+        return f"Instruct: {instruction}\nQuery: ", ""
     if "embeddinggemma" in name:
         return "task: search result | query: ", "title: none | text: "
     if "e5" in name or "nemotron" in name:
@@ -62,7 +63,7 @@ class EmbeddingBackend(Protocol):
 
 class RemoteEmbeddings:
     def __init__(self, llm: "object", *, model: str, base_url: str, api_key: str | None, max_chars: int = 8000,
-                 limited: bool = True, parallel: int = 1) -> None:
+                 limited: bool = True, parallel: int = 1, instruction: str = QUERY_INSTRUCTION) -> None:
         self.llm = llm
         self.limited = limited
         self.parallel = parallel
@@ -71,7 +72,7 @@ class RemoteEmbeddings:
         self.base_url = base_url
         self.api_key = api_key
         self.max_chars = max_chars
-        self.query_prefix, self.doc_prefix = prefixes_for(model)
+        self.query_prefix, self.doc_prefix = prefixes_for(model, instruction)
 
     async def embed(self, texts: Sequence[str], *, kind: str) -> np.ndarray:
         prefix = self.query_prefix if kind == "query" else self.doc_prefix
