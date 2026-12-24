@@ -14,6 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
+import { search as searchQueries } from '@/api/queries/search';
 import { projects as projectQueries } from '@/api/queries/projects';
 import {
   Command,
@@ -27,6 +28,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import type { OutlineNode, ProjectSummary } from '@/api/types';
 import type { Range } from '@/lib/text-match';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 
 import { isShortcutId, shortcutAria, shortcutLabel, shortcutLabels } from './bindings';
@@ -40,7 +42,7 @@ import {
   type Ranked,
 } from './palette-items';
 import { COMMANDS_PREFIX, SEARCH_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
-import { MIN_QUERY_LENGTH, searchBook, type BookHit } from './book-search';
+import { MIN_QUERY_LENGTH, mergeHits, passageHits, searchBook, type BookHit } from './book-search';
 import type { ShortcutId } from './keys';
 import { useRevealStore } from './reveal-store';
 import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
@@ -50,6 +52,8 @@ const MAX_SECTIONS = 50;
 const MAX_PROJECTS = 20;
 /** How many of each kind the combined view shows before its "Show all" row. */
 const CAP_TYPED = 5;
+/** The server search is asked once typing has paused this long. */
+const SERVER_SEARCH_DELAY_MS = 300;
 const CAP_PROJECTS = 3;
 const CAP_EMPTY = 8;
 
@@ -182,9 +186,27 @@ export default function CommandPalette() {
     enabled: open && combinedMode,
   });
 
-  const bookHits = useMemo(
+  // The server's passages (#292: found by meaning too) join the exact hits once they come: asked
+  // for when typing pauses, the request of an older query cancelled.
+  const serverQuery = useDebouncedValue(bookQuery.trim(), SERVER_SEARCH_DELAY_MS);
+  const { data: found } = useQuery({
+    ...searchQueries.book(projectId ?? '', serverQuery),
+    enabled:
+      open &&
+      projectId !== null &&
+      serverQuery.length >= MIN_QUERY_LENGTH &&
+      serverQuery === bookQuery.trim(),
+  });
+  const exactHits = useMemo(
     () => (flat && bookQuery ? searchBook(flat.items, bookQuery) : []),
     [flat, bookQuery],
+  );
+  const bookHits = useMemo(
+    () =>
+      flat && found && serverQuery === bookQuery.trim()
+        ? mergeHits(exactHits, passageHits(found.results, flat.items, bookQuery))
+        : exactHits,
+    [flat, found, serverQuery, bookQuery, exactHits],
   );
 
   type PaletteRow = Row & { content: ReactNode };
@@ -203,6 +225,7 @@ export default function CommandPalette() {
             start: hit.start,
             end: hit.end,
             query: bookQuery,
+            ...(hit.passage !== undefined ? { passage: hit.passage } : {}),
             at: Date.now(),
           });
           void navigate({

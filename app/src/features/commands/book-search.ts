@@ -1,3 +1,4 @@
+import type { BookSearchResult } from '@/api/types';
 import { foldWithMap, fold, type Folded, type Range } from '@/lib/text-match';
 
 /**
@@ -23,6 +24,8 @@ export interface BookHit {
   snippetRanges: Range[];
   /** `exact`: these words; `meaning`: found by the semantic index only; `both`. */
   match: 'exact' | 'meaning' | 'both';
+  /** A passage the server found: its text, which the editor finds again when it is opened. */
+  passage?: string;
 }
 
 export interface SearchableSection {
@@ -142,6 +145,66 @@ export function searchBook(sections: readonly SearchableSection[], query: string
     if (hits.length >= MAX_HITS) break;
   }
   return hits;
+}
+
+/** Where the query's words stand in `text` (a snippet), as typed: the marks of a passage. */
+function wordRanges(text: string, query: string): Range[] {
+  const pattern = queryPattern(query);
+  if (!pattern) return [];
+  const map = foldWithMap(text);
+  const ranges: Range[] = [];
+  for (let match = pattern.exec(map.text); match; match = pattern.exec(map.text)) {
+    ranges.push([map.source[match.index]!, map.source[match.index + match[0].length]!]);
+  }
+  return ranges;
+}
+
+/**
+ * The server's passages (#292) as hits of the list. `passage` is the passage's Markdown as the
+ * outline loaded here has it (what the editor looks for when the hit is opened); a passage of a
+ * section the outline does not have (any more) is left out.
+ */
+export function passageHits(
+  results: readonly BookSearchResult[],
+  sections: readonly SearchableSection[],
+  query: string,
+): BookHit[] {
+  const byId = new Map(sections.map((section) => [section.id, section]));
+  return results.flatMap((result) => {
+    const section = byId.get(result.nodeId);
+    if (!section) return [];
+    return [
+      {
+        nodeId: result.nodeId,
+        sectionNumber: section.sectionNumber,
+        title: section.title,
+        start: result.start,
+        end: result.end,
+        snippet: result.snippet,
+        snippetRanges: result.match === 'meaning' ? [] : wordRanges(result.snippet, query),
+        match: result.match,
+        passage: section.contentMarkdown.slice(result.start, result.end),
+      },
+    ];
+  });
+}
+
+/**
+ * Where a passage found by the server is in `text`, a section's text as the editor has it now: in
+ * place, else its occurrence nearest to `start`; `null` when it is gone (edited since).
+ */
+export function locatePassage(
+  text: string,
+  passage: string,
+  start: number,
+): readonly [number, number] | null {
+  if (!passage) return null;
+  if (text.startsWith(passage, start)) return [start, start + passage.length];
+  let best: number | null = null;
+  for (let at = text.indexOf(passage); at >= 0; at = text.indexOf(passage, at + 1)) {
+    if (best === null || Math.abs(at - start) < Math.abs(best - start)) best = at;
+  }
+  return best === null ? null : [best, best + passage.length];
 }
 
 /**

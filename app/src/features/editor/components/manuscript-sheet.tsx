@@ -59,7 +59,7 @@ import {
 } from '@/features/editor/lib/citation-rendering';
 import { SectionEditor } from '@/features/editor/components/section-editor';
 import { selectSourceRange } from '@/features/editor/lib/select-source-range';
-import { locateHit } from '@/features/commands/book-search';
+import { locateHit, locatePassage } from '@/features/commands/book-search';
 import { REVEAL_TTL_MS, useRevealStore } from '@/features/commands/reveal-store';
 import { SectionJumpSelect } from '@/features/editor/components/section-jump-select';
 import { useEffectiveSources } from '@/features/editor/hooks/use-effective-sources';
@@ -671,12 +671,10 @@ export function ManuscriptSheet({
       revealDone();
       return;
     }
-    const range = locateHit(
-      draftRef.current,
-      revealRequest.query,
-      revealRequest.start,
-      revealRequest.end,
-    );
+    const range =
+      revealRequest.passage !== undefined
+        ? locatePassage(draftRef.current, revealRequest.passage, revealRequest.start)
+        : locateHit(draftRef.current, revealRequest.query, revealRequest.start, revealRequest.end);
     if (!range) {
       revealDone();
       return;

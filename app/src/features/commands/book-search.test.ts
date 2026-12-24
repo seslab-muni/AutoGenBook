@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   locateHit,
+  locatePassage,
   mergeHits,
+  passageHits,
   searchBook,
   type BookHit,
   type SearchableSection,
@@ -125,5 +127,66 @@ describe('search in the book', () => {
     }
     console.log(`combined view, 140 x 13 kB: at most ${Math.max(...times).toFixed(1)} ms a query`);
     expect(Math.max(...times)).toBeLessThan(100);
+  });
+});
+
+describe("the server's passages", () => {
+  const result = (
+    nodeId: string,
+    start: number,
+    end: number,
+    match: 'exact' | 'meaning' | 'both',
+  ) => ({
+    nodeId,
+    sectionNumber: 'stale',
+    title: 'stale',
+    start,
+    end,
+    snippet: 'Konsensu se dosahuje hlasováním.',
+    score: 0.5,
+    match,
+  });
+
+  it('become hits of the list with the passage as the outline has it; unknown sections are left out', () => {
+    const hits = passageHits(
+      [result('b', 0, 32, 'meaning'), result('gone', 0, 5, 'meaning'), result('b', 0, 32, 'both')],
+      book,
+      'konsensu',
+    );
+    expect(hits).toHaveLength(2);
+    expect(hits[0]).toMatchObject({
+      nodeId: 'b',
+      sectionNumber: '2',
+      title: 'Title 2',
+      passage: 'Konsensu se dosahuje hlasováním.',
+      snippetRanges: [],
+      match: 'meaning',
+    });
+    // Found by its words as well: they are marked in the snippet.
+    expect(hits[1]!.snippetRanges).toEqual([[0, 8]]);
+  });
+
+  it('are found again in an edited text, nearest to where they were, or not at all', () => {
+    const passage = 'Konsensu se dosahuje.';
+    expect(locatePassage(`${passage} x`, passage, 0)).toEqual([0, passage.length]);
+    expect(locatePassage(`Nový úvod. ${passage}`, passage, 0)).toEqual([11, 11 + passage.length]);
+    const twice = `${passage} a ${passage}`;
+    expect(locatePassage(twice, passage, 20)).toEqual([24, 24 + passage.length]);
+    expect(locatePassage('Jiný text.', passage, 0)).toBeNull();
+    expect(locatePassage('cokoli', '', 0)).toBeNull();
+  });
+
+  it('join after the exact hits, unless they hold one', () => {
+    const exact = searchBook(book, 'hlasovanim');
+    const others = passageHits(
+      [result('b', 0, 32, 'meaning'), result('a', 0, 17, 'meaning')],
+      book,
+      'x',
+    );
+    const merged = mergeHits(exact, others);
+    expect(merged.map((hit) => [hit.nodeId, hit.match])).toEqual([
+      ['b', 'exact'],
+      ['a', 'meaning'],
+    ]);
   });
 });
