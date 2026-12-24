@@ -1,5 +1,11 @@
 import type { OutlineNode, ReviewOverview } from '@/api/types';
+import { parseReviewSummary } from '@/features/editor/lib/card-payloads';
 import { buildTree, rolledUpIssues, type OutlineTree } from '@/features/outline/model';
+
+function sum(values: readonly (number | null)[]): number | null {
+  const known = values.filter((value): value is number => value !== null);
+  return known.length > 0 ? known.reduce((a, b) => a + b, 0) : null;
+}
 
 /** A section's first open issue, as the overview lists it (`GET .../review`). */
 export type FirstIssue = ReviewOverview['sections'][number]['firstIssue'];
@@ -13,6 +19,12 @@ export interface OverviewEntry {
   /** Sections (leaves) below it, the node itself for a leaf; and how many of them were reviewed. */
   sections: number;
   reviewed: number;
+  /**
+   * Issues the revision fixed and issues raised, over the sections whose review carries the
+   * numbers (issue #310; `null` where none does: reviewed before the engine kept its rounds).
+   */
+  fixed: number | null;
+  raised: number | null;
   firstIssue: FirstIssue | null;
   children: OverviewEntry[];
 }
@@ -41,6 +53,7 @@ export function buildOverview(
     const children = entry.children.map(walk);
     const counts = issues.get(entry.node.id) ?? { major: 0, minor: 0 };
     const leaf = children.length === 0;
+    const summary = leaf ? parseReviewSummary(entry.node.reviewSummary) : null;
     return {
       node: entry.node,
       major: counts.major,
@@ -49,6 +62,8 @@ export function buildOverview(
       reviewed: leaf
         ? Number(isReviewed(entry.node))
         : children.reduce((sum, child) => sum + child.reviewed, 0),
+      fixed: leaf ? (summary?.fixedIssues ?? null) : sum(children.map((child) => child.fixed)),
+      raised: leaf ? (summary?.raisedIssues ?? null) : sum(children.map((child) => child.raised)),
       firstIssue: first.get(entry.node.id) ?? null,
       children,
     };

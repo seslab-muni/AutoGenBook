@@ -99,6 +99,7 @@ export type LanguageCode = NonNullable<components['schemas']['ProjectCreate']['l
 export type Comment = components['schemas']['Comment'];
 export type CommentKind = components['schemas']['CommentKind'];
 export type ReviewOverview = components['schemas']['ReviewOverview'];
+export type ReviewRound = components['schemas']['ReviewRoundOut'];
 /** Response anchor: every field may be missing or `null` (orphaned) — see `features/editor/lib/anchors.ts`. */
 export type CommentAnchor = components['schemas']['CommentAnchorOut'];
 export type CommentAnchorIn = components['schemas']['CommentAnchorIn'];

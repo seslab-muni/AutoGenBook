@@ -69,6 +69,20 @@ export interface ReviewSummary {
   suggestedEdits: string[];
   retrievalQueries: string[];
   reviewedAt: string | null;
+  /**
+   * Issue #310, `null` on a review imported before the engine kept its rounds: the revision rounds
+   * the section went through, the issues raised (the first review's and those the rounds
+   * introduced) and the ones the verifier found fixed.
+   */
+  revisionRounds: number | null;
+  raisedIssues: number | null;
+  fixedIssues: number | null;
+  /** sha256 of the text the run imported with this review: tells an author's later edits. */
+  textHash: string | null;
+}
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 /** `OutlineNode.reviewSummary`: `null` = never reviewed. */
@@ -81,6 +95,10 @@ export function parseReviewSummary(raw: unknown): ReviewSummary | null {
     suggestedEdits: strings(summary['suggestedEdits']),
     retrievalQueries: strings(summary['retrievalQueries']),
     reviewedAt: typeof summary['reviewedAt'] === 'string' ? summary['reviewedAt'] : null,
+    revisionRounds: count(summary['revisionRounds']),
+    raisedIssues: count(summary['raisedIssues']),
+    fixedIssues: count(summary['fixedIssues']),
+    textHash: typeof summary['textHash'] === 'string' ? summary['textHash'] : null,
   };
 }
 

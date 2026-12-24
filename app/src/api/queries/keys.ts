@@ -31,6 +31,9 @@ export const projectKeys = {
   review: (projectId: string) => [...projectKeys.comments(projectId), 'review'] as const,
   /** Server-side searches in the book's text (`search.book`), every query. */
   search: (projectId: string) => [...projectKeys.detail(projectId), 'search'] as const,
+  /** A section's revision rounds (`GET .../review-rounds`): their cards' states move with the cards. */
+  reviewRounds: (projectId: string, nodeId: string) =>
+    [...projectKeys.review(projectId), 'rounds', nodeId] as const,
 };
 
 export const runKeys = {

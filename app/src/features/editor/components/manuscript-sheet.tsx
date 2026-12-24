@@ -91,6 +91,7 @@ import { observePaperRegion } from '@/features/commands/paper-center';
 import { useCopilot } from '@/features/editor/margin/use-copilot';
 import { useSuggestionStreams } from '@/features/editor/margin/suggestion-progress';
 import { parseReviewSummary } from '@/features/editor/lib/card-payloads';
+import { RevisionChanges } from '@/features/review/components/revision-changes';
 import { useMarginStore } from '@/features/editor/margin/margin-store';
 import { SelectionLayer } from '@/features/editor/margin/selection-layer';
 import { isUnsavedStatus } from '@/features/editor/lib/save-status';
@@ -519,6 +520,11 @@ export function ManuscriptSheet({
     [liveNode.reviewSummary],
   );
 
+  // What the review changed (issue #310): offered only where the engine kept the revision's rounds.
+  const hasRounds = (reviewSummary?.revisionRounds ?? 0) > 0;
+  const [changesOpen, setChangesOpen] = useState(false);
+  const showChanges = changesOpen && hasRounds;
+
   // A section reviewed before review rows existed has only the old flattened notes: no summary and no cards.
   const legacyNotes =
     !reviewSummary &&
@@ -759,6 +765,16 @@ export function ManuscriptSheet({
     serverAnchor,
   });
   useSuggestionStreams(projectId, node.id, section.threads);
+  // Fix with Copilot from the Changes view: the suggestion comes in the margin over the text.
+  const fixFromChanges = useCallback(
+    (commentId: string) => {
+      const thread = section.threads.find((t) => t.id === commentId);
+      if (!thread) return;
+      setChangesOpen(false);
+      copilot.fixWithCopilot(thread);
+    },
+    [section.threads, copilot],
+  );
 
   // The outline row's brief action lands here: Chapter options opens on the brief (state adjusted
   // while rendering, when the request arrives), then the request is dropped from the URL.
@@ -1067,13 +1083,19 @@ export function ManuscriptSheet({
             <LockContentButton projectId={projectId} node={liveNode} flat={flatNodes} />
             <ToggleGroup
               aria-label="Editor view"
-              value={view}
+              value={showChanges ? 'changes' : view}
               onValueChange={(value) => {
-                if (value === 'write' || value === 'source') changeView(value);
+                if (value === 'changes') setChangesOpen(true);
+                else if (value === 'write' || value === 'source') {
+                  setChangesOpen(false);
+                  if (value !== view) changeView(value);
+                }
               }}
             >
               <ToggleGroupItem value="write">Write</ToggleGroupItem>
               <ToggleGroupItem value="source">Source</ToggleGroupItem>
+              {/* Issue #310: only a section whose review revised it has rounds to show. */}
+              {hasRounds ? <ToggleGroupItem value="changes">Changes</ToggleGroupItem> : null}
             </ToggleGroup>
             <ChapterOptionsPopover
               projectId={projectId}
@@ -1238,75 +1260,87 @@ export function ManuscriptSheet({
               role="region"
               aria-label="Manuscript"
             >
-              {view === 'source' ? (
-                <SectionEditor
-                  value={draft}
-                  onChange={handleChange}
-                  onFlush={flush}
-                  readOnly={readOnly}
-                  language={useLatex ? 'latex' : 'markdown'}
-                  theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                  onSelectionChange={setSelection}
-                  onCreateEditor={setCmView}
-                  onHighlightClick={handleHighlightClick}
-                  onHighlightsMapped={handleHighlightsMapped}
-                  initialSelection={sourceSelection}
-                  onInitialSelectionApplied={clearSourceSelection}
-                  className="h-full"
+              {showChanges ? (
+                <RevisionChanges
+                  projectId={projectId}
+                  nodeId={node.id}
+                  currentText={draft}
+                  importedHash={reviewSummary?.textHash ?? null}
+                  onFix={anchorsEnabled ? fixFromChanges : undefined}
                 />
-              ) : (
-                <div className="p-2 md:p-4">
-                  <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
-                    <div className="mb-8 border-b pb-6 text-center">
-                      <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                        {projectTitle}
+              ) : null}
+              {/* Kept mounted under the Changes view: the editor, its selection and highlights stay. */}
+              <div className={showChanges ? 'hidden' : 'contents'}>
+                {view === 'source' ? (
+                  <SectionEditor
+                    value={draft}
+                    onChange={handleChange}
+                    onFlush={flush}
+                    readOnly={readOnly}
+                    language={useLatex ? 'latex' : 'markdown'}
+                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                    onSelectionChange={setSelection}
+                    onCreateEditor={setCmView}
+                    onHighlightClick={handleHighlightClick}
+                    onHighlightsMapped={handleHighlightsMapped}
+                    initialSelection={sourceSelection}
+                    onInitialSelectionApplied={clearSourceSelection}
+                    className="h-full"
+                  />
+                ) : (
+                  <div className="p-2 md:p-4">
+                    <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
+                      <div className="mb-8 border-b pb-6 text-center">
+                        <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                          {projectTitle}
+                        </div>
+                        <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+                          {node.title}
+                        </h1>
+                        <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
+                          Section {node.sectionNumber}
+                        </div>
                       </div>
-                      <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                        {node.title}
-                      </h1>
-                      <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
-                        Section {node.sectionNumber}
+
+                      {draft.trim().length === 0 && !writeEditable ? (
+                        <p className="text-center text-sm text-muted-foreground italic">Empty</p>
+                      ) : (
+                        <WriteBody
+                          editable={writeEditable}
+                          markdown={draft}
+                          citations={citations}
+                          sourceNames={effectiveSources.sourceNames}
+                          anchorMarks={writeMarks}
+                          focusedAnchorId={focusedId}
+                          highlights={section.highlights}
+                          onCitationClick={handleCitationClick}
+                          onAnchorClick={handleHighlightClick}
+                          emptyNote={null}
+                          editorProps={{
+                            onChange: handleChange,
+                            onFlush: flush,
+                            onHighlightsMapped: handleHighlightsMapped,
+                            onSelectionChange: setSelection,
+                            onEditInSource: handleEditInSource,
+                            onRefused: handleRefused,
+                            onReady: setEditor,
+                            citableSources,
+                            initialSelection: initialWriteSelection,
+                            // The section's heading is `#` x (level + 1) in the assembled document.
+                            firstHeadingLevel: node.level + 2,
+                          }}
+                        />
+                      )}
+
+                      <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
+                        <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
+                        <span>{node.title}</span>
+                        <span>§{node.sectionNumber}</span>
                       </div>
-                    </div>
-
-                    {draft.trim().length === 0 && !writeEditable ? (
-                      <p className="text-center text-sm text-muted-foreground italic">Empty</p>
-                    ) : (
-                      <WriteBody
-                        editable={writeEditable}
-                        markdown={draft}
-                        citations={citations}
-                        sourceNames={effectiveSources.sourceNames}
-                        anchorMarks={writeMarks}
-                        focusedAnchorId={focusedId}
-                        highlights={section.highlights}
-                        onCitationClick={handleCitationClick}
-                        onAnchorClick={handleHighlightClick}
-                        emptyNote={null}
-                        editorProps={{
-                          onChange: handleChange,
-                          onFlush: flush,
-                          onHighlightsMapped: handleHighlightsMapped,
-                          onSelectionChange: setSelection,
-                          onEditInSource: handleEditInSource,
-                          onRefused: handleRefused,
-                          onReady: setEditor,
-                          citableSources,
-                          initialSelection: initialWriteSelection,
-                          // The section's heading is `#` x (level + 1) in the assembled document.
-                          firstHeadingLevel: node.level + 2,
-                        }}
-                      />
-                    )}
-
-                    <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
-                      <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
-                      <span>{node.title}</span>
-                      <span>§{node.sectionNumber}</span>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
             <SelectionLayer
               view={view}
