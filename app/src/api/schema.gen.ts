@@ -1146,7 +1146,7 @@ export interface components {
         BookSearchIndex: {
             /**
              * State
-             * @description `ready`: every section is indexed; `building`: some are not yet (results come from what is); `unavailable`: no meaning search (no usable LLM key, or the embedding request failed) - results come from the word index alone.
+             * @description `ready`: every section is indexed; `building`: some are not yet (results come from what is); `unavailable`: no meaning search (no usable LLM key for the query or for the project's passages, or the embedding request failed) - results come from the word index alone.
              * @enum {string}
              */
             state: "ready" | "building" | "unavailable";
@@ -1213,10 +1213,10 @@ export interface components {
             score: number;
             /**
              * Match
-             * @description `exact`: every query word occurs in the passage (in some form); `meaning`: only the embeddings found it; `both`.
+             * @description `exact`: every query word occurs in the passage (in some form); `partial`: some of them do (listed only while the query could not be embedded, or for passages not embedded yet); `meaning`: only the embeddings found it; `both`: exact and found by the embeddings.
              * @enum {string}
              */
-            match: "exact" | "meaning" | "both";
+            match: "exact" | "partial" | "meaning" | "both";
         };
         /** BookStructure */
         BookStructure: {

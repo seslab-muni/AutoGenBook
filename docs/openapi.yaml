@@ -2790,8 +2790,8 @@ components:
           title: State
           description: '`ready`: every section is indexed; `building`: some are not
             yet (results come from what is); `unavailable`: no meaning search (no
-            usable LLM key, or the embedding request failed) - results come from the
-            word index alone.'
+            usable LLM key for the query or for the project''s passages, or the embedding
+            request failed) - results come from the word index alone.'
         sections:
           type: integer
           title: Sections
@@ -2869,11 +2869,14 @@ components:
           type: string
           enum:
           - exact
+          - partial
           - meaning
           - both
           title: Match
           description: '`exact`: every query word occurs in the passage (in some form);
-            `meaning`: only the embeddings found it; `both`.'
+            `partial`: some of them do (listed only while the query could not be embedded,
+            or for passages not embedded yet); `meaning`: only the embeddings found
+            it; `both`: exact and found by the embeddings.'
       type: object
       required:
       - nodeId

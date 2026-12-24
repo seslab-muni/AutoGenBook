@@ -896,7 +896,10 @@ class BookIndexStateRecord(Base):
 
     `indexed_through` is the newest outline row (`max(outline_nodes.updated_at)`,
     deleted ones included) the passages were built from; `checked_at` when that
-    was done; `version` grows whenever the passages or vectors change (the API
+    was done; `dirty_since` when the loop first saw the index behind (the max
+    delay counts from it); `bare_sections` the sections with text but no
+    passage (`{node_id: section_digest}`: only headings, a rule, ...), indexed
+    as they are; `version` grows whenever the passages or vectors change (the API
     caches a project's index per version). `embedded_model`: every passage has
     a vector of this model (None: embedding is due). `embed_note` says why vectors are
     missing (`no_key`, `failed`), `retry_at` when embedding is tried next,
@@ -909,6 +912,10 @@ class BookIndexStateRecord(Base):
     )
     indexed_through: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    dirty_since: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    bare_sections: Mapped[dict[str, str]] = mapped_column(
+        _jsonb(), nullable=False, default=dict, server_default="{}"
+    )
     version: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
     embedded_model: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     embed_note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)

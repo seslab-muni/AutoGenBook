@@ -34,12 +34,14 @@ offsets returned in UTF-16 code units (JavaScript string indices).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import logging
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
@@ -54,6 +56,7 @@ from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.core.settings import Settings
 from api.domain.models import OutlineNode, Project, User
 from api.domain.outline import assign_positions
+from api.infrastructure.db.models import BookIndexStateRecord
 from api.infrastructure.db.book_index_repository import (
     IndexCandidate,
     SqlAlchemyBookIndexRepository,
@@ -79,6 +82,7 @@ from engine.retrieval.book import (
     vectors_from_bytes,
 )
 from engine.retrieval.dense import EmbeddingBackend, RemoteEmbeddings
+from engine.revision import interactive_client
 from engine.spec.language import detect_language, normalize_language
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -92,15 +96,15 @@ QUERY_MIN_CHARS = 3
 NO_KEY_RETRY_S = 600.0  # a key may be stored later
 BACKOFF_BASE_S = 30.0
 BACKOFF_MAX_S = 3600.0
-# One project does not hold the loop longer than this per tick; the rest of its
-# backlog continues next tick, after the other due projects.
-EMBED_BUDGET_S = 60.0
+# Embedding work per pass of the loop; the rest continues next pass, after the words step of
+# every project again (fresh edits never wait behind a long backlog).
+EMBED_TICK_BUDGET_S = 30.0
 # `pg_try_advisory_lock` key of the book-index loop: one replica at a time. Outside
 # `hashtext()`'s int4 range, like the housekeeping sweep's key (api/worker/__main__.py).
 _INDEX_ADVISORY_LOCK_KEY = 2**40 + 292
 
 IndexState = Literal["ready", "building", "unavailable"]
-Match = Literal["exact", "meaning", "both"]
+Match = Literal["exact", "partial", "meaning", "both"]
 
 
 # ------------------------------------------------------------- shared pieces
@@ -207,7 +211,13 @@ def _aware(value: datetime | None) -> datetime | None:
 # ------------------------------------------------------------------ indexer
 class BookIndexer:
     """The worker's book-index loop (see the module docstring). `tick()` does
-    one pass; `run()` repeats it every `BOOK_INDEX_POLL_S` until `stop`."""
+    one pass; `run()` repeats it every `BOOK_INDEX_POLL_S` until `stop`.
+
+    A pass runs the words step of every due project, then embeds due projects
+    for at most `EMBED_TICK_BUDGET_S`, so fresh edits never wait behind a long
+    embedding backlog (the next pass starts with words again). A project whose
+    step raises is set aside (doubling, at most an hour) without stopping the
+    others."""
 
     def __init__(
         self,
@@ -227,6 +237,7 @@ class BookIndexer:
         self._env = os.environ if env is None else env
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._transport = transport
+        self._set_aside: dict[uuid.UUID, tuple[int, datetime]] = {}  # project -> (failures, until)
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -234,7 +245,7 @@ class BookIndexer:
                 await self.tick(stop)
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 - a DB/gateway hiccup must not kill the loop
+            except Exception:  # noqa: BLE001 - a DB hiccup must not kill the loop
                 logger.exception("book index: tick failed")
             try:
                 await asyncio.wait_for(stop.wait(), timeout=self._settings.book_index_poll_s)
@@ -244,10 +255,15 @@ class BookIndexer:
     async def tick(self, stop: asyncio.Event | None = None) -> None:
         async with self._engine.connect() as lock_conn:
             postgres = lock_conn.dialect.name == "postgresql"
-            if postgres and not await lock_conn.scalar(
-                text("SELECT pg_try_advisory_lock(:key)"), {"key": _INDEX_ADVISORY_LOCK_KEY}
-            ):
-                return
+            if postgres:
+                acquired = await lock_conn.scalar(
+                    text("SELECT pg_try_advisory_lock(:key)"), {"key": _INDEX_ADVISORY_LOCK_KEY}
+                )
+                # A session-level lock outlives the transaction: the connection does not sit
+                # idle in a transaction for the whole pass.
+                await lock_conn.commit()
+                if not acquired:
+                    return
             try:
                 await self._tick(stop)
             finally:
@@ -258,28 +274,62 @@ class BookIndexer:
                     except Exception:  # noqa: BLE001 - a closed connection releases the lock anyway
                         logger.exception("book index: failed to release the advisory lock")
 
-    async def _tick(self, stop: asyncio.Event | None) -> None:
+    async def _candidates(self) -> list[IndexCandidate]:
         async with self._session_factory() as session:
             candidates = await SqlAlchemyBookIndexRepository(session).candidates()
         candidates.sort(key=lambda c: c.changed, reverse=True)  # most recently edited first
-        for candidate in candidates:
-            if stop is not None and stop.is_set():
+        return [c for c in candidates if not self._is_set_aside(c.project_id)]
+
+    def _is_set_aside(self, project_id: uuid.UUID) -> bool:
+        entry = self._set_aside.get(project_id)
+        return entry is not None and entry[1] > self._clock()
+
+    def _set_project_aside(self, project_id: uuid.UUID, step: str) -> None:
+        failures = self._set_aside.get(project_id, (0, self._clock()))[0] + 1
+        delay = min(BACKOFF_MAX_S, BACKOFF_BASE_S * 2 ** (failures - 1))
+        logger.exception("book index: project %s: %s step failed; set aside for %.0f s", project_id, step, delay)
+        self._set_aside[project_id] = (failures, self._clock() + timedelta(seconds=delay))
+
+    async def _tick(self, stop: asyncio.Event | None) -> None:
+        def stopped() -> bool:
+            return stop is not None and stop.is_set()
+
+        for candidate in await self._candidates():
+            if stopped():
                 return
-            if self._words_due(candidate, self._clock()):
-                await self.index_words(candidate.project_id, candidate.changed)
-        if stop is not None and stop.is_set():
-            return
-        async with self._session_factory() as session:
-            candidates = await SqlAlchemyBookIndexRepository(session).candidates()
-        candidates.sort(key=lambda c: c.changed, reverse=True)
+            try:
+                await self._words(candidate)
+                self._set_aside.pop(candidate.project_id, None)
+            except Exception:  # noqa: BLE001 - one project must not stop the others
+                self._set_project_aside(candidate.project_id, "words")
         model = embed_model(self._env)
-        for candidate in candidates:
-            if stop is not None and stop.is_set():
+        started = time.monotonic()
+        busy_keys: set[object] = set()  # keys a running run uses that had their one batch this pass
+        for candidate in await self._candidates():
+            left = EMBED_TICK_BUDGET_S - (time.monotonic() - started)
+            if stopped() or left <= 0:
                 return
-            if self._embed_due(candidate, model, self._clock()):
-                await self.embed(candidate.project_id, candidate.owner_id, stop)
+            if not self._embed_due(candidate, model, self._clock()):
+                continue
+            try:
+                await self.embed(candidate.project_id, candidate.owner_id, stop, budget_s=left, busy_keys=busy_keys)
+            except Exception:  # noqa: BLE001 - one project must not stop the others
+                self._set_project_aside(candidate.project_id, "embedding")
 
     # ------------------------------------------------------------- words
+    async def _words(self, candidate: IndexCandidate) -> None:
+        now = self._clock()
+        state = candidate.state
+        if state is not None and state.indexed_through is not None and state.dirty_since is None:
+            if candidate.changed > _aware(state.indexed_through):  # type: ignore[operator]
+                # The first time the loop sees the index behind: `BOOK_INDEX_MAX_DELAY_S` counts from here.
+                async with self._session_factory() as session:
+                    repo = SqlAlchemyBookIndexRepository(session)
+                    await repo.save_state(candidate.project_id, dirty_since=now)
+                    await repo.commit()
+        if self._words_due(candidate, now):
+            await self.index_words(candidate.project_id, candidate.changed)
+
     def _words_due(self, candidate: IndexCandidate, now: datetime) -> bool:
         state = candidate.state
         indexed_through = _aware(state.indexed_through) if state is not None else None
@@ -287,8 +337,9 @@ class BookIndexer:
         if indexed_through is None or checked_at is None:
             return True
         if candidate.changed > indexed_through:
+            behind_since = _aware(state.dirty_since) or now  # type: ignore[union-attr]
             quiet = now - candidate.changed >= timedelta(seconds=self._settings.book_index_quiet_s)
-            late = now - checked_at >= timedelta(seconds=self._settings.book_index_max_delay_s)
+            late = now - behind_since >= timedelta(seconds=self._settings.book_index_max_delay_s)
             return quiet or late
         recheck = candidate.changed + timedelta(seconds=self._settings.book_index_recheck_s)
         return checked_at < recheck <= now
@@ -305,15 +356,22 @@ class BookIndexer:
             lang = book_language(project, nodes)
             titles = section_titles(nodes)
             current = current_digests(nodes, lang)
-            stored = await repo.node_digests(project_id)
+            state = await repo.state(project_id)
+            stored_bare = {uuid.UUID(k): v for k, v in ((state.bare_sections if state is not None else None) or {}).items()}
+            stored = {**stored_bare, **await repo.node_digests(project_id)}
             drop = [node_id for node_id, digest in stored.items() if current.get(node_id) != digest]
             rows: list[dict[str, object]] = []
+            # Sections with text but no passage (only headings, a rule, an image without a caption).
+            bare = {node_id: digest for node_id, digest in stored_bare.items() if current.get(node_id) == digest}
             for node in nodes:
                 digest = current.get(node.id)
                 if digest is None or stored.get(node.id) == digest:
                     continue
                 markdown = node.content_markdown
-                for position, passage in enumerate(split_passages(str(node.id), markdown, titles[node.id])):
+                passages = split_passages(str(node.id), markdown, titles[node.id])
+                if not passages:
+                    bare[node.id] = digest
+                for position, passage in enumerate(passages):
                     rows.append({
                         "node_id": node.id,
                         "position": position,
@@ -327,9 +385,12 @@ class BookIndexer:
                         "digest": passage.digest,
                         "node_digest": digest,
                     })
-            touched = bool(drop or rows)
-            values: dict[str, object] = {"indexed_through": changed, "checked_at": self._clock()}
-            if touched:
+            touched = bool(drop or rows) or bare != stored_bare
+            values: dict[str, object] = {
+                "indexed_through": changed, "checked_at": self._clock(), "dirty_since": None,
+                "bare_sections": {str(k): v for k, v in bare.items()},
+            }
+            if drop or rows:
                 await repo.replace_passages(project_id, drop, rows)
                 await repo.prune_vectors(project_id)
                 values["embedded_model"] = None
@@ -364,10 +425,19 @@ class BookIndexer:
         client = LLMClient(llm, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1, transport=self._transport)
         return embedder(client, endpoint), endpoint, client
 
-    async def embed(self, project_id: uuid.UUID, owner_id: uuid.UUID | None, stop: asyncio.Event | None = None) -> int:
-        """Step 2 for one project: embed what has no vector (within
-        `EMBED_BUDGET_S`, one batch while a run on the same key runs).
-        Returns the number of passages embedded."""
+    async def embed(
+        self,
+        project_id: uuid.UUID,
+        owner_id: uuid.UUID | None,
+        stop: asyncio.Event | None = None,
+        *,
+        budget_s: float = EMBED_TICK_BUDGET_S,
+        busy_keys: set[object] | None = None,
+    ) -> int:
+        """Step 2 for one project: embed what has no vector, for at most
+        `budget_s`. While a run on the same key runs, one batch per key and
+        pass (`busy_keys`), then a pause. Returns the passages embedded."""
+        busy_keys = set() if busy_keys is None else busy_keys
         async with self._session_factory() as session:
             key = await stored_key(self._settings, session, owner_id)
         made = self._embedder(key) if key.usable else None
@@ -378,23 +448,31 @@ class BookIndexer:
                 await repo.commit()
             return 0
         backend, endpoint, client = made
+        key_id: object = ("owner", owner_id) if key.api_key else ("deployment",)
         done = 0
         try:
             async with self._session_factory() as session:
                 repo = SqlAlchemyBookIndexRepository(session)
                 missing = await repo.missing_vectors(project_id, endpoint.model)
-                busy = not endpoint.dedicated and await repo.running_runs_on_key(owner_id if key.api_key else None) > 0
                 if not missing:
                     await repo.save_state(project_id, embedded_model=endpoint.model, embed_note=None, failures=0, retry_at=None)
                     await repo.commit()
                     return 0
+                busy = not endpoint.dedicated and await repo.running_runs_on_key(owner_id if key.api_key else None) > 0
+                if busy and key_id in busy_keys:
+                    return 0  # this key's one batch of the pass went to another project
                 started = time.monotonic()
                 for at in range(0, len(missing), EMBED_BATCH):
                     batch = missing[at : at + EMBED_BATCH]
                     texts = [Passage("", 0, 0, text_, tuple(heading)).index_text for _digest, heading, text_ in batch]
                     try:
                         matrix = np.asarray(await backend.embed(texts, kind="document"), dtype=np.float32)
-                    except Exception as exc:  # noqa: BLE001 - the gateway: back off
+                        if matrix.ndim != 2 or matrix.shape[0] != len(batch) or not matrix.shape[1]:
+                            raise ValueError(f"{matrix.shape} vectors for {len(batch)} passages")
+                        vectors = {digest: vector_bytes(row) for (digest, _h, _t), row in zip(batch, matrix)}
+                        await repo.add_vectors(project_id, endpoint.model, int(matrix.shape[1]), vectors)
+                    except Exception as exc:  # noqa: BLE001 - the gateway or a bad answer: back off
+                        await session.rollback()
                         state = await repo.state(project_id)
                         failures = (state.failures if state is not None else 0) + 1
                         delay = min(BACKOFF_MAX_S, BACKOFF_BASE_S * 2 ** (failures - 1))
@@ -402,18 +480,17 @@ class BookIndexer:
                         await repo.save_state(project_id, embed_note="failed", failures=failures, retry_at=self._clock() + timedelta(seconds=delay))
                         await repo.commit()
                         return done
-                    vectors = {digest: vector_bytes(row) for (digest, _h, _t), row in zip(batch, matrix)}
-                    await repo.add_vectors(project_id, endpoint.model, int(matrix.shape[1]), vectors)
                     done += len(batch)
                     finished = at + EMBED_BATCH >= len(missing)
                     values: dict[str, object] = {"embed_note": None, "failures": 0, "retry_at": None}
                     if finished:
                         values["embedded_model"] = endpoint.model
                     elif busy:
+                        busy_keys.add(key_id)
                         values["retry_at"] = self._clock() + timedelta(seconds=self._settings.book_index_busy_pause_s)
                     await repo.save_state(project_id, bump=True, **values)
                     await repo.commit()
-                    if finished or busy or time.monotonic() - started > EMBED_BUDGET_S or (stop is not None and stop.is_set()):
+                    if finished or busy or time.monotonic() - started > budget_s or (stop is not None and stop.is_set()):
                         break
         finally:
             await client.aclose()
@@ -427,9 +504,9 @@ class _LoadedIndex:
     model: str
     search: BookSearch
     passages: list[StoredPassage]
-    node_digests: dict[uuid.UUID, str]
-    nodes_with_passages: set[uuid.UUID]
-    embedded_nodes: set[uuid.UUID]  # nodes all of whose passages have a vector
+    node_digests: dict[uuid.UUID, str]  # the section digest each indexed section was built from
+    embedded_nodes: set[uuid.UUID]  # sections all of whose passages have a vector
+    bare_nodes: set[uuid.UUID]  # sections with text but no passage
 
 
 class IndexCache:
@@ -480,7 +557,8 @@ class SearchOutcome:
     indexed: int  # of those, indexed by words and embeddings as they are now
 
 
-QueryEmbedder = Callable[[EmbedKey], EmbeddingBackend | None]
+# The embedding backend of one query, opened for it and closed after; None when no key is usable.
+QueryEmbedder = Callable[[EmbedKey], AbstractAsyncContextManager[EmbeddingBackend] | None]
 
 
 class BookSearchService:
@@ -500,7 +578,8 @@ class BookSearchService:
         self._cache = cache
         self._repo = SqlAlchemyBookIndexRepository(session)
 
-    async def _load(self, project_id: uuid.UUID, version: int, lang: str) -> _LoadedIndex:
+    async def _load(self, project_id: uuid.UUID, state: BookIndexStateRecord | None, lang: str) -> _LoadedIndex:
+        version = state.version if state is not None else -1
         cached = self._cache.get(project_id, version, self._model)
         if cached is not None and cached.search.lang == lang:
             return cached
@@ -515,14 +594,15 @@ class BookSearchService:
             tokens=[p.tokens for p in passages],
         )
         missing = {p.node_id for p in passages if p.digest not in blobs}
+        bare = {uuid.UUID(k): v for k, v in ((state.bare_sections if state is not None else None) or {}).items()}
         item = _LoadedIndex(
             version=version,
             model=self._model,
             search=search,
             passages=passages,
-            node_digests=await self._repo.node_digests(project_id),
-            nodes_with_passages={p.node_id for p in passages},
+            node_digests={**bare, **await self._repo.node_digests(project_id)},
             embedded_nodes={p.node_id for p in passages} - missing,
+            bare_nodes=set(bare),
         )
         self._cache.put(project_id, item)
         return item
@@ -535,36 +615,41 @@ class BookSearchService:
         lang = book_language(project, nodes)
         current = current_digests(nodes, lang)
         state = await self._repo.state(project_id)
-        index = await self._load(project_id, state.version if state is not None else -1, lang)
-        words_current = {node_id for node_id, digest in current.items() if index.node_digests.get(node_id) == digest}
-        # A section with text but no passage (only headings) is indexed when its words are.
-        indexed = {
-            node_id for node_id in words_current
-            if node_id in index.embedded_nodes or node_id not in index.nodes_with_passages
-        }
+        index = await self._load(project_id, state, lang)
         user_key = await stored_key(self._settings, self._session, user.id)
-        backend = self._query_embedder(user_key) if user_key.usable else None
-        # No meaning hits at all: the query cannot be embedded, or the passages never can be.
-        cannot_embed = state is not None and state.embed_note == "no_key" and not index.search.embedded.any()
-        unavailable = backend is None or cannot_embed
+        # Everything is read: the connection goes back to the pool before the gateway call.
+        await self._session.commit()
+
+        words_current = {node_id for node_id, digest in current.items() if index.node_digests.get(node_id) == digest}
+        indexed = {node_id for node_id in words_current if node_id in index.embedded_nodes or node_id in index.bare_nodes}
+        opened = self._query_embedder(user_key) if user_key.usable else None
+        # No meaning search: the query cannot be embedded, or the passages cannot be (any more).
+        unavailable = opened is None or (state is not None and state.embed_note == "no_key")
         query = query.strip()
         hits: list[SearchHit] = []
         dense_failed = False
         if len(query) >= QUERY_MIN_CHARS and index.passages:
-            result = await index.search.search(query, limit=limit, rerank=False, embedder=backend)
-            dense_failed = backend is not None and index.search.embedded.any() and not result.dense_used
+            # More than `limit`: hits whose passage was edited away are left out below.
+            wanted = min(len(index.passages), 2 * limit)
+            if opened is not None:
+                async with opened as backend:
+                    result = await index.search.search(query, limit=wanted, rerank=False, embedder=backend)
+                dense_failed = bool(index.search.embedded.any()) and not result.dense_used
+            else:
+                result = await index.search.search(query, limit=wanted, rerank=False, dense=False)
             by_id = {node.id: node for node in nodes}
             for hit in result.hits:
                 stored = index.passages[hit.passage]
                 node = by_id.get(stored.node_id)
-                if node is None:
+                place = locate(node.content_markdown, stored.start, stored.end, stored.raw) if node is not None else None
+                if node is None or place is None:
                     continue
                 content = node.content_markdown
-                place = locate(content, stored.start, stored.end, stored.raw)
-                if place is None:
-                    continue
                 start, end = place
-                match: Match = "both" if hit.exact and hit.meaning else ("meaning" if hit.meaning else "exact")
+                if hit.meaning:
+                    match: Match = "both" if hit.exact else "meaning"
+                else:
+                    match = "exact" if hit.exact else "partial"
                 hits.append(SearchHit(
                     node_id=node.id,
                     section_number=node.section_number or "",
@@ -575,6 +660,8 @@ class BookSearchService:
                     score=round(float(hit.score), 6),
                     match=match,
                 ))
+                if len(hits) >= limit:
+                    break
         if unavailable or dense_failed:
             index_state: IndexState = "unavailable"
         elif len(indexed) < len(current):
@@ -585,11 +672,12 @@ class BookSearchService:
 
 
 def runner_query_embedder(runner: "RevisionRunner") -> QueryEmbedder:
-    """Query embeddings from the API process, on the revision runner's shared
-    clients (one per endpoint and key): the user's key, else the deployment
-    key, a dedicated embedding key winning. A query is one short request."""
+    """Query embeddings from the API process, on a fork of the revision
+    runner's shared client for the endpoint and key (its own usage ledger, held
+    while the request is in flight): the user's key, else the deployment key, a
+    dedicated embedding key winning. A query is one short request."""
 
-    def make(key: EmbedKey) -> EmbeddingBackend | None:
+    def make(key: EmbedKey) -> AbstractAsyncContextManager[EmbeddingBackend] | None:
         try:
             llm = runner.llm_settings(model=None, api_key=key.api_key)
         except (ConfigError, ReviseConfigError) as exc:
@@ -599,7 +687,13 @@ def runner_query_embedder(runner: "RevisionRunner") -> QueryEmbedder:
         endpoint = embed_target(runner.environment, llm)
         if endpoint is None:
             return None
-        return embedder(runner.pool.client_for(llm), endpoint)
+
+        @contextlib.asynccontextmanager
+        async def opened() -> AsyncIterator[EmbeddingBackend]:
+            async with interactive_client(llm, MemorySink(), UsageLedger(None), pool=runner.pool) as client:
+                yield embedder(client, endpoint)
+
+        return opened()
 
     return make
 
