@@ -2,6 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { http, HttpResponse } from 'msw';
+
+import { server } from '@/mocks/server';
 import { useEditorStore } from '@/stores/editor-store';
 import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
@@ -11,6 +14,13 @@ import { useRevealStore } from './reveal-store';
 
 const LONG = { timeout: 10000 };
 const ROUTE = '/p/book-consensus-quantum-2026?node=sec-1-1';
+/** `sec-1-1`'s text in the fixtures. */
+const SAFETY =
+  '### 1.1 Formal Safety and Liveness Definitions\n\n' +
+  'A protocol $\\Pi$ satisfies **Byzantine Consensus** if for all executions the following three properties hold:\n\n' +
+  '1. **Agreement (Safety):** If correct processes $p_i$ and $p_j$ decide on values $v_i, v_j$, then $v_i = v_j$.\n' +
+  '2. **Validity:** If all correct processes propose $v_0$, then any decided value must be $v_0$.\n' +
+  '3. **Termination (Liveness):** Every correct process eventually decides on some value $v \\in \\mathcal{V}$.';
 
 beforeEach(() => {
   localStorage.removeItem('autogenbook-recents');
@@ -180,6 +190,102 @@ describe('command palette (routed, MSW-backed)', () => {
       expect(screen.queryByRole('dialog', { name: 'Search in the book' })).toBeNull(),
     );
     expect(usePaletteStore.getState().query).toBeNull();
+  }, 30000);
+
+  it('lists the passages the server finds by meaning after the exact hits, and opens one at its place', async () => {
+    const passage =
+      '2. **Validity:** If all correct processes propose $v_0$, then any decided value must be $v_0$.';
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/v1/projects/:projectId/search', async ({ request }) => {
+        const { query } = (await request.json()) as { query: string };
+        asked.push(query);
+        return HttpResponse.json({
+          results: [
+            {
+              nodeId: 'sec-1-1',
+              sectionNumber: '1.1',
+              title: 'Formal Safety and Liveness Definitions',
+              start: 0,
+              end: 0,
+              snippet:
+                'Validity: If all correct processes propose $v_0$, then any decided value must be $v_0$.',
+              score: 0.4,
+              match: 'meaning',
+            },
+          ].map((hit) => ({
+            ...hit,
+            start: SAFETY.indexOf(passage),
+            end: SAFETY.indexOf(passage) + passage.length,
+          })),
+          index: { state: 'ready', sections: 6, indexed: 6 },
+        });
+      }),
+    );
+    const { user, router } = await studio();
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Search in the book' }, LONG);
+    await user.keyboard('rotated lattice');
+    // The exact hit at once; the server's passage joins under it when its answer comes.
+    await within(palette).findByRole('option', { name: /^2\.1 Surface Code/ }, LONG);
+    const meaning = await within(palette).findByRole(
+      'option',
+      { name: /^1\.1 Formal Safety/ },
+      LONG,
+    );
+    const options = within(palette).getAllByRole('option');
+    expect(options.indexOf(meaning)).toBe(options.length - 1);
+    expect(asked).toEqual(['rotated lattice']); // once typing paused, not per keystroke
+    await user.keyboard('{ArrowDown}');
+    expect(meaning).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect((router.state.location.search as { node?: string }).node).toBe('sec-1-1'),
+    );
+    await waitFor(() => expect(useRevealStore.getState().request).toBeNull(), LONG);
+  }, 30000);
+
+  it('keeps the exact hits when the server search fails, and drops an answer once the query changes', async () => {
+    let fail = true;
+    server.use(
+      http.post('*/api/v1/projects/:projectId/search', () =>
+        fail
+          ? HttpResponse.json({ title: 'Bad Gateway', status: 502 }, { status: 502 })
+          : HttpResponse.json({
+              results: [
+                {
+                  nodeId: 'sec-1-1',
+                  sectionNumber: '1.1',
+                  title: 'Formal Safety and Liveness Definitions',
+                  start: 4,
+                  end: 46,
+                  snippet: '1.1 Formal Safety and Liveness Definitions',
+                  score: 0.4,
+                  match: 'meaning',
+                },
+              ],
+              index: { state: 'ready', sections: 6, indexed: 6 },
+            }),
+      ),
+    );
+    const { user } = await studio();
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Search in the book' }, LONG);
+    await user.keyboard('rotated lattice');
+    await within(palette).findByRole('option', { name: /^2\.1 Surface Code/ }, LONG);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    // No error page: the exact hit stays, alone.
+    expect(within(palette).getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByText('Something went wrong')).toBeNull();
+    expect(screen.getByRole('tree', { name: 'Outline', hidden: true })).toBeInTheDocument();
+
+    fail = false;
+    await user.keyboard(' code');
+    const meaning = await within(palette).findByRole('option', { name: /found by meaning/ }, LONG);
+    expect(meaning).toHaveAccessibleName(/^1\.1 Formal Safety/);
+    // Typing again: the answer for the words before is not shown with the new ones.
+    await user.keyboard('x');
+    expect(within(palette).queryByRole('option', { name: /found by meaning/ })).toBeNull();
   }, 30000);
 
   it("runs the open section's commands: view switch, refused in the wrong view, Chapter options, and from the shortcut list", async () => {

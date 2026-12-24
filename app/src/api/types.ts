@@ -143,3 +143,7 @@ export type AuthUser = components['schemas']['UserOut'];
 export type LoginRequest = components['schemas']['LoginRequest'];
 /** The user's own LLM API key as the API reveals it: last four characters + when it was set, never the key. */
 export type LlmKeyInfo = components['schemas']['LlmKeyOut'];
+
+/** `POST /projects/{id}/search` (issue #292): passages of the book found by words and by meaning. */
+export type BookSearchResponse = components['schemas']['BookSearchResponse'];
+export type BookSearchResult = components['schemas']['BookSearchResult'];

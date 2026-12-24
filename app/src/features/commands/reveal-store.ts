@@ -7,6 +7,8 @@ export interface RevealRequest {
   end: number;
   /** The words searched for: the open text is searched again for them (it may have moved on). */
   query: string;
+  /** A passage found by the server search (#292): looked for as it is instead of the words. */
+  passage?: string;
   /** When it was asked for: a request nobody took soon (a navigation refused) is dropped. */
   at: number;
 }

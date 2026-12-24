@@ -2911,7 +2911,51 @@ const streamHandler = sse<Record<'log' | 'stage' | 'section' | 'done', RunEvent>
   },
 );
 
+/**
+ * `POST /projects/{id}/search` (issue #292). A stand-in for the server's hybrid search: every
+ * paragraph sharing a word of four letters or more with the query, as a passage found by meaning
+ * (offsets into `contentMarkdown`, which are UTF-16 indices as in the API).
+ */
+const searchHandlers = [
+  http.post('*/api/v1/projects/:projectId/search', async ({ params, request }) => {
+    const projectId = params.projectId as string;
+    if (!db.projects.has(projectId)) return notFound('Project', new URL(request.url).pathname);
+    const { query, limit = 20 } = (await request.json()) as { query: string; limit?: number };
+    const sections = db
+      .outlineFlatForProject(projectId)
+      .filter((node) => node.contentMarkdown.trim());
+    const words = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((word) => word.length >= 4);
+    const results = [];
+    if (query.trim().length >= 3) {
+      for (const node of sections) {
+        for (const match of node.contentMarkdown.matchAll(/[^\n]+(?:\n[^\n]+)*/g)) {
+          const text = match[0];
+          if (!words.some((word) => text.toLowerCase().includes(word))) continue;
+          results.push({
+            nodeId: node.id,
+            sectionNumber: node.sectionNumber,
+            title: node.title,
+            start: match.index,
+            end: match.index + text.length,
+            snippet: text.replace(/\s+/g, ' ').slice(0, 300),
+            score: 1 / (61 + results.length),
+            match: 'meaning' as const,
+          });
+        }
+      }
+    }
+    return HttpResponse.json({
+      results: results.slice(0, limit),
+      index: { state: 'ready', sections: sections.length, indexed: sections.length },
+    });
+  }),
+];
+
 export const handlers = [
+  ...searchHandlers,
   ...systemHandlers,
   ...citationHandlers,
   ...authHandlers,

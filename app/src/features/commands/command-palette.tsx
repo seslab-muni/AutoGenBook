@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   Check,
@@ -14,6 +14,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { outline } from '@/api/queries/outline';
+import { projectKeys } from '@/api/queries/keys';
+import { outlineTextVersion, search as searchQueries } from '@/api/queries/search';
 import { projects as projectQueries } from '@/api/queries/projects';
 import {
   Command,
@@ -27,6 +29,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import type { OutlineNode, ProjectSummary } from '@/api/types';
 import type { Range } from '@/lib/text-match';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 
 import { isShortcutId, shortcutAria, shortcutLabel, shortcutLabels } from './bindings';
@@ -40,7 +43,7 @@ import {
   type Ranked,
 } from './palette-items';
 import { COMMANDS_PREFIX, SEARCH_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
-import { MIN_QUERY_LENGTH, searchBook, type BookHit } from './book-search';
+import { MIN_QUERY_LENGTH, mergeHits, passageHits, searchBook, type BookHit } from './book-search';
 import type { ShortcutId } from './keys';
 import { useRevealStore } from './reveal-store';
 import { recentCommands, recentSections, recordCommand, recordSection } from './recents';
@@ -50,6 +53,8 @@ const MAX_SECTIONS = 50;
 const MAX_PROJECTS = 20;
 /** How many of each kind the combined view shows before its "Show all" row. */
 const CAP_TYPED = 5;
+/** The server search is asked once typing has paused this long. */
+const SERVER_SEARCH_DELAY_MS = 300;
 const CAP_PROJECTS = 3;
 const CAP_EMPTY = 8;
 
@@ -182,9 +187,38 @@ export default function CommandPalette() {
     enabled: open && combinedMode,
   });
 
-  const bookHits = useMemo(
+  const exactHits = useMemo(
     () => (flat && bookQuery ? searchBook(flat.items, bookQuery) : []),
     [flat, bookQuery],
+  );
+  // The server's passages (#292: found by meaning too) join the exact hits once they come, asked
+  // for when typing pauses - in the combined view only while its few rows of hits can show them
+  // (its "Show all" goes to the search mode).
+  const serverQuery = useDebouncedValue(bookQuery.trim(), SERVER_SEARCH_DELAY_MS);
+  const typing = serverQuery !== bookQuery.trim();
+  const textVersion = useMemo(() => (flat ? outlineTextVersion(flat.items) : ''), [flat]);
+  const { data: found } = useQuery({
+    ...searchQueries.book(projectId ?? '', serverQuery, textVersion),
+    enabled:
+      open &&
+      projectId !== null &&
+      flat !== undefined &&
+      !typing &&
+      serverQuery.length >= MIN_QUERY_LENGTH &&
+      (searchMode || exactHits.length < CAP_TYPED),
+  });
+  // Typing again drops the request of the query before (a disabled query is not cancelled).
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (typing && projectId)
+      void queryClient.cancelQueries({ queryKey: projectKeys.search(projectId) });
+  }, [typing, projectId, queryClient]);
+  const bookHits = useMemo(
+    () =>
+      flat && found && !typing
+        ? mergeHits(exactHits, passageHits(found.results, flat.items, bookQuery))
+        : exactHits,
+    [flat, found, typing, bookQuery, exactHits],
   );
 
   type PaletteRow = Row & { content: ReactNode };
@@ -194,7 +228,8 @@ export default function CommandPalette() {
   function hitRow(hit: BookHit): PaletteRow {
     return {
       value: `hit:${hit.nodeId}:${hit.start}`,
-      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}`,
+      // The icon's meaning, for those who do not see it.
+      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}${hit.match === 'meaning' ? ' (found by meaning)' : ''}`,
       onSelect: () => {
         recordSection(bookId, hit.nodeId);
         finish(() => {
@@ -203,6 +238,7 @@ export default function CommandPalette() {
             start: hit.start,
             end: hit.end,
             query: bookQuery,
+            ...(hit.passage !== undefined ? { passage: hit.passage } : {}),
             at: Date.now(),
           });
           void navigate({

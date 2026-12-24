@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   locateHit,
+  locatePassage,
   mergeHits,
+  passageHits,
   searchBook,
   type BookHit,
   type SearchableSection,
@@ -125,5 +127,125 @@ describe('search in the book', () => {
     }
     console.log(`combined view, 140 x 13 kB: at most ${Math.max(...times).toFixed(1)} ms a query`);
     expect(Math.max(...times)).toBeLessThan(100);
+  });
+});
+
+describe("the server's passages", () => {
+  const result = (
+    nodeId: string,
+    start: number,
+    end: number,
+    match: 'exact' | 'meaning' | 'both',
+  ) => ({
+    nodeId,
+    sectionNumber: 'stale',
+    title: 'stale',
+    start,
+    end,
+    snippet: 'Konsensu se dosahuje hlasováním.',
+    score: 0.5,
+    match,
+  });
+
+  it('become hits of the list with the passage as the outline has it; unknown sections are left out', () => {
+    const hits = passageHits(
+      [result('b', 0, 32, 'meaning'), result('gone', 0, 5, 'meaning'), result('b', 0, 32, 'both')],
+      book,
+      'konsensu',
+    );
+    expect(hits).toHaveLength(2);
+    expect(hits[0]).toMatchObject({
+      nodeId: 'b',
+      sectionNumber: '2',
+      title: 'Title 2',
+      passage: 'Konsensu se dosahuje hlasováním.',
+      snippetRanges: [],
+      match: 'meaning',
+    });
+    // Found by its words as well: they are marked in the snippet.
+    expect(hits[1]!.snippetRanges).toEqual([[0, 8]]);
+  });
+
+  it('are left out when the text here is not the one the server cut them from', () => {
+    // The server answered for the text before "Nový úvod. " was added: its offsets now point elsewhere.
+    const intro = 'Úplně nový a dlouhý úvodní odstavec. ';
+    const edited = [section('b', '2', `${intro}${book[1]!.contentMarkdown}`)];
+    expect(passageHits([result('b', 0, 32, 'meaning')], edited, 'x')).toEqual([]);
+    const moved = result('b', intro.length, intro.length + 32, 'meaning');
+    expect(passageHits([moved], edited, 'x')).toHaveLength(1);
+  });
+
+  it("are kept when the server's plain text differs from the Markdown only in markup", () => {
+    const passages = [
+      section('f', '4', '![Architektura](figures/arch.png)'),
+      section(
+        'c',
+        '5',
+        'Každý `Promise`s se **při**pojí k frontě [kb_alter_2008_1a2b3c4d_page_3] a [odkazu](http://x).',
+      ),
+    ];
+    const at = (id: string, snippet: string, end: number) => ({
+      ...result(id, 0, end, 'meaning'),
+      snippet,
+    });
+    const hits = passageHits(
+      [
+        at('f', 'Architektura', passages[0]!.contentMarkdown.length),
+        at(
+          'c',
+          'Každý Promises se připojí k frontě a odkazu.',
+          passages[1]!.contentMarkdown.length,
+        ),
+      ],
+      passages,
+      'x',
+    );
+    expect(hits.map((hit) => hit.nodeId)).toEqual(['f', 'c']);
+  });
+
+  it('mark every query word in the snippet, in other forms too', () => {
+    const [hit] = passageHits(
+      [{ ...result('b', 0, 32, 'both'), snippet: 'Konsensu se dosahuje hlasováním.' }],
+      book,
+      'hlasování konsensus',
+    );
+    expect(hit!.snippetRanges).toEqual([
+      [0, 8],
+      [21, 31],
+    ]);
+    // A short word only whole: "for" does not mark "format".
+    const [short] = passageHits(
+      [{ ...result('b', 0, 32, 'exact'), snippet: 'Konsensu se dosahuje hlasováním.' }],
+      book,
+      'konsensu dos',
+    );
+    expect(short!.snippetRanges).toEqual([[0, 8]]);
+  });
+
+  it('are found again in an edited text, nearest to where they were, or not at all', () => {
+    const passage = 'Konsensu se dosahuje.';
+    expect(locatePassage(`${passage} x`, passage, 0)).toEqual([0, passage.length]);
+    expect(locatePassage(`Nový úvod. ${passage}`, passage, 0)).toEqual([11, 11 + passage.length]);
+    const twice = `${passage} a ${passage}`;
+    expect(locatePassage(twice, passage, 20)).toEqual([24, 24 + passage.length]);
+    expect(locatePassage('Jiný text.', passage, 0)).toBeNull();
+    expect(locatePassage('cokoli', '', 0)).toBeNull();
+  });
+
+  it('join after the exact hits, unless they hold one', () => {
+    const exact = searchBook(book, 'hlasovanim');
+    const others = passageHits(
+      [
+        result('b', 0, 32, 'meaning'),
+        { ...result('a', 0, 17, 'meaning'), snippet: 'Úvod do problému.' },
+      ],
+      book,
+      'x',
+    );
+    const merged = mergeHits(exact, others);
+    expect(merged.map((hit) => [hit.nodeId, hit.match])).toEqual([
+      ['b', 'exact'],
+      ['a', 'meaning'],
+    ]);
   });
 });
