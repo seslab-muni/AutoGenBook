@@ -156,15 +156,18 @@ export function searchBook(sections: readonly SearchableSection[], query: string
  * "služby").
  */
 function wordRanges(text: string, query: string): Range[] {
-  const stems = fold(query)
+  // A word of four letters or fewer is marked whole ("for" is not "format"); a longer one by its
+  // stem, whatever ending follows.
+  const alternatives = fold(query)
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word.length >= MIN_QUERY_LENGTH)
-    .map((word) => (word.length > 4 ? word.slice(0, Math.max(4, word.length - 2)) : word));
-  if (stems.length === 0) return [];
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${stems.map(escapeRegExp).join('|')})[\\p{L}\\p{N}]*`,
-    'gu',
-  );
+    .map((word) =>
+      word.length > 4
+        ? `${escapeRegExp(word.slice(0, Math.max(4, word.length - 2)))}[\\p{L}\\p{N}]*`
+        : `${escapeRegExp(word)}(?![\\p{L}\\p{N}])`,
+    );
+  if (alternatives.length === 0) return [];
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join('|')})`, 'gu');
   const map = foldWithMap(text);
   const ranges: Range[] = [];
   for (const match of map.text.matchAll(pattern)) {
@@ -173,12 +176,21 @@ function wordRanges(text: string, query: string): Range[] {
   return ranges;
 }
 
-/** The words of `text` (folded), for comparing a passage with its snippet. */
-function words(text: string): string[] {
+/**
+ * `text` as letters and digits only (folded), for comparing a passage's Markdown with the plain text
+ * the server cut its snippet from: link and image targets and citation markers go first (the plain
+ * text has none), then everything that is neither a letter nor a digit (markup, spaces), so that
+ * "`Promise`s" and "Promises" compare equal.
+ */
+function bare(text: string): string {
   return fold(text)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 1);
+    .replace(/\]\([^)]*\)/g, ']')
+    .replace(/\[(?:kb_|web_|fig:|\d)[^\]]*\]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
 }
+
+/** How much of a snippet's start must be found in its passage. */
+const SNIPPET_CHECK_CHARS = 40;
 
 /**
  * The server's passages (#292) as hits of the list. `passage` is the passage's Markdown as the
@@ -196,10 +208,9 @@ export function passageHits(
     const section = byId.get(result.nodeId);
     if (!section) return [];
     const passage = section.contentMarkdown.slice(result.start, result.end);
-    const have = new Set(words(passage));
-    // (Its last word may be cut short.)
-    const expected = words(result.snippet).slice(0, -1).slice(0, 8);
-    if (expected.length === 0 || !expected.every((word) => have.has(word))) return [];
+    // The snippet's start, without its last word (it may be cut short), must be the passage's text.
+    const head = bare(result.snippet.replace(/\s*\S*$/, '')).slice(0, SNIPPET_CHECK_CHARS);
+    if (head && !bare(passage).includes(head)) return [];
     return [
       {
         nodeId: result.nodeId,

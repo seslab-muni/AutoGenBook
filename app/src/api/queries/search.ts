@@ -29,6 +29,12 @@ export const search = {
       staleTime: 60_000,
       retry: false,
       throwOnError: false,
+      // The text changed under the same query (a run, a collaborator, an autosave): the previous
+      // answer stays on screen until the new one comes (`passageHits` drops what no longer fits).
+      placeholderData: (previous, previousQuery) =>
+        previousQuery?.queryKey[2] === projectId && previousQuery.queryKey.at(-1) === query
+          ? previous
+          : undefined,
     }),
 };
 

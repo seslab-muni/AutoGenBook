@@ -175,6 +175,34 @@ describe("the server's passages", () => {
     expect(passageHits([moved], edited, 'x')).toHaveLength(1);
   });
 
+  it("are kept when the server's plain text differs from the Markdown only in markup", () => {
+    const passages = [
+      section('f', '4', '![Architektura](figures/arch.png)'),
+      section(
+        'c',
+        '5',
+        'Každý `Promise`s se **při**pojí k frontě [kb_alter_2008_1a2b3c4d_page_3] a [odkazu](http://x).',
+      ),
+    ];
+    const at = (id: string, snippet: string, end: number) => ({
+      ...result(id, 0, end, 'meaning'),
+      snippet,
+    });
+    const hits = passageHits(
+      [
+        at('f', 'Architektura', passages[0]!.contentMarkdown.length),
+        at(
+          'c',
+          'Každý Promises se připojí k frontě a odkazu.',
+          passages[1]!.contentMarkdown.length,
+        ),
+      ],
+      passages,
+      'x',
+    );
+    expect(hits.map((hit) => hit.nodeId)).toEqual(['f', 'c']);
+  });
+
   it('mark every query word in the snippet, in other forms too', () => {
     const [hit] = passageHits(
       [{ ...result('b', 0, 32, 'both'), snippet: 'Konsensu se dosahuje hlasováním.' }],
@@ -185,6 +213,13 @@ describe("the server's passages", () => {
       [0, 8],
       [21, 31],
     ]);
+    // A short word only whole: "for" does not mark "format".
+    const [short] = passageHits(
+      [{ ...result('b', 0, 32, 'exact'), snippet: 'Konsensu se dosahuje hlasováním.' }],
+      book,
+      'konsensu dos',
+    );
+    expect(short!.snippetRanges).toEqual([[0, 8]]);
   });
 
   it('are found again in an edited text, nearest to where they were, or not at all', () => {

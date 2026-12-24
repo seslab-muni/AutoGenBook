@@ -1163,11 +1163,11 @@ semantic search of #292 answers with (section, offsets into `contentMarkdown`, s
 The server's passages (`POST /projects/{id}/search`, issue #292: found by their words in any
 inflected form and by meaning) join the same list after the exact hits once typing has paused for
 300 ms (`api/queries/search.ts`; typing again cancels the request in flight; in the combined view
-only while its few rows of hits can show them, i.e. under five exact hits or with "Show all" open),
+only while its few rows of hits can show them, i.e. under five exact hits),
 leaving out a passage that holds one of the exact hits (`mergeHits`). An answer is tied to the book's
-text as loaded here (its key carries the sections' newest `updatedAt`), and a passage whose text here
-is not the one the server cut its snippet from is left out, so offsets are never applied to other
-text. A passage found by meaning is marked with the sparkles icon (its accessible name ends in
+text as loaded here (its key carries the sections' newest `updatedAt`; the previous answer stays on
+screen while a new one loads), and a passage whose text here does not start with the server's
+snippet (letters and digits compared) is left out, so offsets are never applied to other text. A passage found by meaning is marked with the sparkles icon (its accessible name ends in
 "found by meaning"), any other hit with the text-search icon, the query's words marked in the
 snippet; no other label, and nothing says whether the server answered, failed, is still indexing or
 has no key (the exact hits are there either way). Enter on a passage looks for its text in the

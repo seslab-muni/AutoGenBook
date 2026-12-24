@@ -192,7 +192,8 @@ export default function CommandPalette() {
     [flat, bookQuery],
   );
   // The server's passages (#292: found by meaning too) join the exact hits once they come, asked
-  // for when typing pauses - in the combined view only while its few rows of hits can show them.
+  // for when typing pauses - in the combined view only while its few rows of hits can show them
+  // (its "Show all" goes to the search mode).
   const serverQuery = useDebouncedValue(bookQuery.trim(), SERVER_SEARCH_DELAY_MS);
   const typing = serverQuery !== bookQuery.trim();
   const textVersion = useMemo(() => (flat ? outlineTextVersion(flat.items) : ''), [flat]);
@@ -204,7 +205,7 @@ export default function CommandPalette() {
       flat !== undefined &&
       !typing &&
       serverQuery.length >= MIN_QUERY_LENGTH &&
-      (searchMode || expanded === 'hits' || exactHits.length < CAP_TYPED),
+      (searchMode || exactHits.length < CAP_TYPED),
   });
   // Typing again drops the request of the query before (a disabled query is not cancelled).
   const queryClient = useQueryClient();
