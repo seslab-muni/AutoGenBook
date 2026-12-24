@@ -1,7 +1,7 @@
 """node_review_rounds: what each revision round of a section did
 
-Revision ID: 0040_review_rounds
-Revises: 0039_figure_tables
+Revision ID: 0041_review_rounds
+Revises: 0040_book_search
 Create Date: 2026-12-24 20:00:00.000000
 
 Issue #310: the engine writes `out/section_revisions/<key>.json` (one entry
@@ -20,8 +20,8 @@ from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0040_review_rounds'
-down_revision: Union[str, None] = '0039_figure_tables'
+revision: str = '0041_review_rounds'
+down_revision: Union[str, None] = '0040_book_search'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
