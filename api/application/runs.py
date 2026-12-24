@@ -16,11 +16,12 @@ import re
 import shutil
 import threading
 import uuid
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import asdict as dataclass_asdict
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from starlette.concurrency import run_in_threadpool
 
@@ -75,10 +76,25 @@ from engine.bibliography.sidecar import SIDECAR_NAME, write_sidecar
 logger = logging.getLogger("api.application.runs")
 
 # How many events the drain loop batches per DB write / how often (seconds)
-# it polls for new events, cancellation, and sends a heartbeat while a
-# subprocess is running.
+# it polls for new events and cancellation while a subprocess is running.
 _EVENT_BATCH_SIZE = 50
 _DRAIN_POLL_INTERVAL_S = 1.0
+# A claimed run's lease is renewed this many times per `WORKER_STALE_S`, from
+# the claim to the outcome (issue #197), so one missed or slow renewal never
+# lets `requeue_stale` take a live run away.
+_LEASE_RENEWALS_PER_STALE_PERIOD = 10
+
+# Renews a run's lease (`RunQueue.heartbeat(run_id, worker_id)`) on a
+# database connection of its own: it runs beside the run's own work, which
+# holds the run's session (`api.worker`).
+LeaseRenewer = Callable[[uuid.UUID, str | None], Awaitable[bool]]
+_T = TypeVar("_T")
+
+
+class _Interrupted(Exception):
+    """Preparation stopped because the worker is shutting down or lost the
+    run's lease; `GenerationService._interrupted` decides what that means."""
+
 
 # A drain-loop iteration can fail on a transient DB error (a Postgres
 # restart, a connection reset, ...) - retry a bounded number of times with a
@@ -1191,6 +1207,7 @@ class GenerationService:
         user_repository: UserRepository | None = None,
         comment_repository: CommentRepository | None = None,
         figure_repository: SourceFigureRepository | None = None,
+        renew_lease: LeaseRenewer | None = None,
     ) -> None:
         self._runs = run_repository
         self._events = run_event_repository
@@ -1214,7 +1231,11 @@ class GenerationService:
         # behavior. The real worker (`api/worker/__main__.py`) always
         # passes the same id it claimed the run with.
         self._worker_id = worker_id
-        self._lease_lost = False
+        # Issue #197: renews the lease from the claim to the outcome, beside
+        # the run's work (`_keep_lease`); None = a run that holds no lease
+        # (tests driving `execute` against an unclaimed run).
+        self._renew_lease = renew_lease
+        self._lease_lost = asyncio.Event()
         # Set by `_prepare_regenerate` for a `regenerate_section` run, so
         # `_rollback_regenerate` (from `_fail`/`_finalize`) knows which
         # `regen_history/` backups are this attempt's own (issue #58).
@@ -1264,9 +1285,43 @@ class GenerationService:
         return plain, (user.llm_api_key_last4 or ""), concurrency
 
     async def execute(self, run: Run, *, shutdown_event: asyncio.Event | None = None) -> Run:
-        project = await self._projects.get(run.project_id)
-        self._lease_lost = False
+        """Drive one claimed run to its outcome. `shutdown_event` set (the worker got SIGTERM)
+        hands the run back to the queue without using up an attempt, in preparation as while the
+        CLI runs; the lease is renewed throughout (issue #197)."""
+        self._lease_lost = asyncio.Event()
         self._cli_started = False
+        shutdown = shutdown_event if shutdown_event is not None else asyncio.Event()
+        keeper = (
+            asyncio.create_task(self._keep_lease(run), name=f"run-lease-{run.id}")
+            if self._renew_lease is not None
+            else None
+        )
+        try:
+            return await self._execute(run, shutdown)
+        finally:
+            if keeper is not None:
+                keeper.cancel()
+                await asyncio.gather(keeper, return_exceptions=True)
+
+    async def _keep_lease(self, run: Run) -> None:
+        """Renew the run's lease until cancelled; a rejected renewal (`requeue_stale` handed the
+        run to another worker) sets `_lease_lost` and ends the loop."""
+        assert self._renew_lease is not None
+        interval_s = self._settings.worker_stale_s / _LEASE_RENEWALS_PER_STALE_PERIOD
+        while True:
+            await asyncio.sleep(interval_s)
+            try:
+                # Bounded: a renewal hanging on a dead connection must not stop the next ones.
+                renewed = await asyncio.wait_for(self._renew_lease(run.id, self._worker_id), timeout=interval_s)
+            except Exception:  # noqa: BLE001 - a DB hiccup or a timeout; the next renewal retries
+                logger.exception("run %s: lease renewal failed", run.id)
+                continue
+            if not renewed:
+                self._lease_lost.set()
+                return
+
+    async def _execute(self, run: Run, shutdown: asyncio.Event) -> Run:
+        project = await self._projects.get(run.project_id)
         if project is None:
             return await self._fail(run, "project no longer exists")
         if run.cancel_requested:
@@ -1284,45 +1339,7 @@ class GenerationService:
                 run, f"the worker stopped {lost_attempts} times while running this run (out of memory?)", project
             )
         try:
-            user_llm_key = await self._resolve_user_llm_key(run)
-            if run.kind == RunKind.full:
-                if run.options.resume and run.base_run_id is not None:
-                    # A retry (issue #124): closes the TOCTOU window
-                    # between `RunService.retry` validating the work dir
-                    # and this worker actually claiming the run -
-                    # `sweep_stale_work_dirs` could have `rmtree`'d it in
-                    # between. Without this check, `_prepare_work_dir`
-                    # below would silently `mkdir` a fresh directory and
-                    # the "resume" would become a full-cost run with no
-                    # warning.
-                    work_dir = Path(run.work_dir)
-                    graph_path = work_dir / book_command.OUT_DIRNAME / "structure_graph.json"
-                    resumable = await run_in_threadpool(
-                        lambda: work_dir.is_dir() and graph_path.is_file()
-                    )
-                    if not resumable:
-                        raise RuntimeError(
-                            "work directory no longer exists; start a full run"
-                        )
-                flat_nodes = await self._outline.list(run.project_id)
-                outline_tree = build_tree(flat_nodes)
-                await self._prepare_work_dir(run, project, outline_tree)
-                if run.options.resume:
-                    # `--resume` reads the previous attempt's
-                    # `structure_graph.json`, not the `book_structure.json`
-                    # just rewritten - carry current source scopes and
-                    # content locks (issue #113) into it.
-                    await self._sync_kb_scopes(run, flat_nodes)
-                    await self._sync_content_locks(run, flat_nodes)
-                await self._download_sources(run)
-            elif run.kind == RunKind.regenerate_section:
-                await self._prepare_regenerate(run)
-            elif run.kind == RunKind.export:
-                await self._prepare_export(run)
-            elif run.kind == RunKind.plan:
-                await self._prepare_plan(run, project)
-            else:  # pragma: no cover - exhaustive over RunKind
-                raise ValueError(f"unknown run kind: {run.kind!r}")
+            user_llm_key = await self._unless_interrupted(self._prepare(run, project), shutdown)
             # `run.options.llm_model` is only ever unset for a run row persisted before issue
             # #128 (`_run_options_from_json`'s dataclass-default tolerance) - fall back to the
             # project's current model rather than letting `book_command.build_command` see
@@ -1345,36 +1362,31 @@ class GenerationService:
                 await self._emit_user_key_event(run, user_llm_key[1], user_llm_key[2])
             self._cli_started = True
             exit_code, timed_out = await self._run_subprocess_and_drain(
-                run, argv, env, cwd, shutdown_event=shutdown_event
+                run, argv, env, cwd, shutdown_event=shutdown
             )
-
-            if shutdown_event is not None and shutdown_event.is_set():
-                # The worker container is stopping: the CLI subprocess was
-                # already SIGTERM'd (via `should_cancel` below), so hand the
-                # run back to the queue right away instead of leaving it
-                # `running` until `WORKER_STALE_S` elapses and
-                # `requeue_stale` reclaims it (issue #52).
-                return await self._release_for_shutdown(run)
-            if self._lease_lost:
-                # `requeue_stale` already reassigned this run to another
-                # worker while we were still executing it (our own
-                # heartbeats stopped being accepted, see
-                # `_run_subprocess_and_drain`'s drain loop) - the new owner
-                # is responsible for finalizing it now, not us; writing our
-                # own outcome here would race (and could clobber) theirs.
-                logger.warning(
-                    "run %s: lost worker lease mid-execution; abandoning without finalizing",
-                    run.id,
-                )
-                current = await self._runs.get(run.id)
-                return current if current is not None else run
-
+            if shutdown.is_set() or self._lease_lost.is_set():
+                # The CLI subprocess was already SIGTERM'd (via `should_cancel`).
+                raise _Interrupted
             return await self._finalize(run, exit_code, project, timed_out=timed_out)
+        except _Interrupted:
+            # Outside the handlers below on purpose: a failed hand-back must not fail the run
+            # (the worker logs it, and `requeue_stale` requeues the run).
+            return await self._interrupted(run)
         except _LlmKeyUnavailable as exc:
             # A user-facing refusal, not a crash: no traceback, message stored as-is.
             logger.warning("run %s: %s", run.id, exc)
             return await self._fail(run, str(exc), project)
         except Exception as exc:  # noqa: BLE001 - any prep/run/finalize failure -> failed run
+            if self._lease_lost.is_set():
+                # Not ours to fail (nor to roll a regenerate back in a work
+                # dir the new owner uses): the worker holding the lease now
+                # decides the outcome.
+                logger.warning("run %s: failed after losing its lease: %s", run.id, exc)
+                try:
+                    await self._runs.rollback()
+                except Exception:  # noqa: BLE001 - `_interrupted` only reads the run
+                    logger.exception("run %s: rollback after losing the lease failed", run.id)
+                return await self._interrupted(run)
             logger.exception("run %s failed before/while executing the CLI", run.id)
             # A failed commit (e.g. `append_batch` hitting a duplicate
             # `seq` on a re-claimed run, see `_run_subprocess_and_drain`'s
@@ -1387,6 +1399,100 @@ class GenerationService:
             # can actually persist a terminal status.
             await self._runs.rollback()
             return await self._fail(run, _sanitize_run_error(str(exc)), project)
+
+    async def _unless_interrupted(self, work: Coroutine[Any, Any, _T], shutdown: asyncio.Event) -> _T:
+        """`work`'s result, unless the worker starts shutting down or loses the lease first:
+        then `work` is cancelled and `_Interrupted` raised (issue #197). Preparation can take
+        long (a large source on a slow object store) and runs no CLI whose `should_cancel`
+        would notice either."""
+        task = asyncio.create_task(work)
+        watchers = [asyncio.create_task(shutdown.wait()), asyncio.create_task(self._lease_lost.wait())]
+        try:
+            await asyncio.wait({task, *watchers}, return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise
+        finally:
+            for watcher in watchers:
+                watcher.cancel()
+            await asyncio.gather(*watchers, return_exceptions=True)
+        if task.done() and not (shutdown.is_set() or self._lease_lost.is_set()):
+            return task.result()  # re-raises: a preparation failure fails the run
+        if not task.done():
+            task.cancel()
+        # Retrieved, so a failure that coincided with the interruption is not left unobserved.
+        await asyncio.gather(task, return_exceptions=True)
+        try:
+            # The cancelled step may have left a statement half-done on the run's session.
+            await self._runs.rollback()
+        except Exception:  # noqa: BLE001 - `_interrupted` still gets its chance
+            logger.exception("rollback after an interrupted preparation failed")
+        raise _Interrupted
+
+    async def _interrupted(self, run: Run) -> Run:
+        """The worker is shutting down or lost the run's lease, mid-preparation or with the CLI
+        torn down: hand the run back to the queue (an attempt that does not count), or leave it
+        to the worker that holds the lease now."""
+        if self._lease_lost.is_set():
+            # `requeue_stale` already reassigned this run to another worker
+            # while we were still executing it - the new owner is
+            # responsible for finalizing it now, not us; writing our own
+            # outcome here would race (and could clobber) theirs.
+            logger.warning(
+                "run %s: lost worker lease mid-execution; abandoning without finalizing",
+                run.id,
+            )
+            current = await self._runs.get(run.id)
+            return current if current is not None else run
+        # The worker container is stopping: hand the run back to the queue
+        # right away instead of leaving it `running` until `WORKER_STALE_S`
+        # elapses and `requeue_stale` reclaims it (issue #52).
+        return await self._release_for_shutdown(run)
+
+    async def _prepare(self, run: Run, project: Project) -> tuple[str, str, int] | None:
+        """Everything before the CLI starts: the work directory for the run's kind and the
+        user's LLM key (`_resolve_user_llm_key`), which is returned."""
+        user_llm_key = await self._resolve_user_llm_key(run)
+        if run.kind == RunKind.full:
+            if run.options.resume and run.base_run_id is not None:
+                # A retry (issue #124): closes the TOCTOU window
+                # between `RunService.retry` validating the work dir
+                # and this worker actually claiming the run -
+                # `sweep_stale_work_dirs` could have `rmtree`'d it in
+                # between. Without this check, `_prepare_work_dir`
+                # below would silently `mkdir` a fresh directory and
+                # the "resume" would become a full-cost run with no
+                # warning.
+                work_dir = Path(run.work_dir)
+                graph_path = work_dir / book_command.OUT_DIRNAME / "structure_graph.json"
+                resumable = await run_in_threadpool(
+                    lambda: work_dir.is_dir() and graph_path.is_file()
+                )
+                if not resumable:
+                    raise RuntimeError(
+                        "work directory no longer exists; start a full run"
+                    )
+            flat_nodes = await self._outline.list(run.project_id)
+            outline_tree = build_tree(flat_nodes)
+            await self._prepare_work_dir(run, project, outline_tree)
+            if run.options.resume:
+                # `--resume` reads the previous attempt's
+                # `structure_graph.json`, not the `book_structure.json`
+                # just rewritten - carry current source scopes and
+                # content locks (issue #113) into it.
+                await self._sync_kb_scopes(run, flat_nodes)
+                await self._sync_content_locks(run, flat_nodes)
+            await self._download_sources(run)
+        elif run.kind == RunKind.regenerate_section:
+            await self._prepare_regenerate(run)
+        elif run.kind == RunKind.export:
+            await self._prepare_export(run)
+        elif run.kind == RunKind.plan:
+            await self._prepare_plan(run, project)
+        else:  # pragma: no cover - exhaustive over RunKind
+            raise ValueError(f"unknown run kind: {run.kind!r}")
+        return user_llm_key
 
     async def _outline_unchanged_since_import(self, project: Project, work_dir: Path) -> bool:
         """The outline still has the structure the last full run's import left in `work_dir`
@@ -1833,20 +1939,6 @@ class GenerationService:
                     own_work=source.own_work,
                     storage=self._storage,
                 )
-            # This loop is the "before the CLI even starts" phase
-            # `_run_subprocess_and_drain`'s drain loop isn't running yet to
-            # cover - a project with many KB sources on a slow object-store
-            # volume can spend well over `WORKER_STALE_S` here alone.
-            # Heartbeating between files (not just once at the very end)
-            # keeps `requeue_stale` from handing this run to a second
-            # worker while this one is still downloading (issue #52); a
-            # rejected heartbeat means our lease is already gone, so bail
-            # out now instead of finishing a download nobody will use.
-            if not await self._queue.heartbeat(run.id, self._worker_id):
-                self._lease_lost = True
-                raise RuntimeError(
-                    f"worker lease for run {run.id} was lost while downloading sources"
-                )
 
     async def _stage_bib_records(self, run: Run) -> None:
         """Re-stage every live source's record sidecar in a reused work dir
@@ -1951,12 +2043,11 @@ class GenerationService:
                     current = await self._runs.get(run.id)
                     if current is not None and current.cancel_requested:
                         cancel_event.set()
-                    # Compare-and-set: `False` means `requeue_stale` already
-                    # decided our lease was gone and handed this run to
-                    # another worker - tear our own subprocess down instead
-                    # of racing that worker to the finish line (issue #52).
-                    if not await self._queue.heartbeat(run.id, self._worker_id):
-                        self._lease_lost = True
+                    if self._lease_lost.is_set():
+                        # `requeue_stale` handed this run to another worker
+                        # (`_keep_lease`): tear our own subprocess down
+                        # instead of racing that worker to the finish line
+                        # (issue #52).
                         cancel_event.set()
                     # Issue #129: as soon as a `"section"` event is
                     # persisted, upload that leaf's `sections/<key>.md`
@@ -2158,8 +2249,15 @@ class GenerationService:
         options = (
             dataclass_asdict(dataclass_replace(run.options, resume=True)) if resume else None
         )
-        released = await self._queue.release(run.id, self._worker_id, options=options)
-        if not released:
+        released = await self._queue.release(
+            run.id,
+            self._worker_id,
+            options=options,
+            note=("warning", "worker", "The worker is stopping; the run goes back to the queue and continues"),
+        )
+        if released:
+            logger.info("run %s: worker stopping; handed back to the queue", run.id)
+        else:
             logger.warning(
                 "run %s: could not release for shutdown (lease already lost); "
                 "leaving it to requeue_stale",
