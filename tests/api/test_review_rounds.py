@@ -116,3 +116,40 @@ async def test_rounds_are_imported_served_and_replaced_by_the_next_review(
     assert summary["revisionRounds"] == 0 and summary["fixedIssues"] == 0
 
     assert (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{uuid.uuid4()}/review-rounds")).status_code == 404
+
+
+def test_offsets_and_hunks_are_code_points() -> None:
+    before = "The set \U0001d4ae is closed. Old words here.\n"
+    after = "The set \U0001d4ae is closed. New words here.\n"
+    raw = _round(1, before, after, "fixed")
+    raw["issues"][0].update(quote="Old words", start=before.index("Old"), end=before.index("Old") + 9)
+    (parsed,) = parse_rounds({"rounds": [raw]})
+    issue = parsed.issues[0]
+    assert before[issue["start"]:issue["end"]] == "Old words"
+    (hunk,) = parsed.hunks
+    assert before[hunk["start"]:hunk["end"]] == hunk["removed"] and "Old" in hunk["removed"]
+
+
+async def test_a_malformed_or_missing_rounds_file_keeps_the_cards(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    from tests.api.test_review_import import _env
+
+    session, env = await _env(session_factory, tmp_path)
+    async with session:
+        revised = {**_review(_issue()), "revision_rounds": 1}
+        _write(env.work, revised, revised=True)
+        folder = env.work / "out" / "section_revisions"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "1.json").write_text('{"rounds": [{"round": 1, "issues": 5}]}', encoding="utf-8")
+        await env.full()
+        assert len(await env.rows()) == 1
+        node = await env.outline.get(env.node.id)
+        # Revised, but no usable rounds: no numbers rather than wrong ones.
+        assert node is not None and "fixedIssues" not in node.review_summary
+        assert await env.comments.list_review_rounds(env.node.id) == []
+
+        (folder / "1.json").unlink()
+        await env.full()
+        node = await env.outline.get(env.node.id)
+        assert node is not None and "revisionRounds" not in node.review_summary

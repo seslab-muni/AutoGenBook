@@ -364,3 +364,18 @@ def test_section_revisions_hold_every_round_of_the_loop(tmp_path: Path) -> None:
     # A leaf the loop kept as drafted has no file.
     revised = {p.stem for p in (run.out_dir / "section_revisions").glob("*.json")}
     assert revised == set(rounds)
+
+
+def test_the_round_log_redoes_a_round_and_forgets_rounds_a_resume_redoes(tmp_path: Path) -> None:
+    from engine.pipeline.rounds import RoundLog
+
+    log = RoundLog(tmp_path / "section_revisions")
+    for number in (1, 2):
+        log.record("1-1", {"round": number, "before": str(number), "after": str(number + 1)})
+    log.record("1-1", {"round": 2, "before": "2", "after": "redone"})
+    assert [(r["round"], r["after"]) for r in log.rounds("1-1")] == [(1, "2"), (2, "redone")]
+    log.drop_after("1-1", 1)
+    assert [r["round"] for r in log.rounds("1-1")] == [1]
+    log.drop_after("1-1", 0)
+    assert not log.path("1-1").exists()
+    log.reset("1-1")  # nothing to remove: fine

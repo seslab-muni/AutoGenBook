@@ -41,6 +41,8 @@ MAX_TEXT = 1_000_000
 MAX_FIELD = 20_000
 MAX_ISSUES = 200
 OUTCOMES = ("fixed", "open", "unchecked")
+# The `reviewSummary` keys `round_counts` adds.
+ROUND_COUNT_KEYS = ("revisionRounds", "raisedIssues", "fixedIssues")
 
 
 def _text(value: Any, limit: int = MAX_FIELD) -> str:
@@ -144,15 +146,16 @@ def round_counts(rounds: list[ParsedRound], open_issue_count: int) -> dict[str, 
 
 
 def link_cards(issues: list[dict[str, Any]], cards: list[NodeComment]) -> list[dict[str, Any]]:
-    """Each issue with `commentId`/`commentStatus` of the section's review
-    card for it (same type and description), null when there is none."""
+    """Each issue the round did not fix with `commentId`/`commentStatus` of
+    the section's review card for it (same type and description), null when
+    there is none - and always for a fixed one."""
     by_issue: dict[tuple[str, str], NodeComment] = {}
     for card in cards:
         key = (str(card.payload.get("type") or ""), card.body_markdown.strip())
         by_issue.setdefault(key, card)
     out = []
     for issue in issues:
-        card = by_issue.get((issue["type"], issue["description"]))
+        card = None if issue["outcome"] == "fixed" else by_issue.get((issue["type"], issue["description"]))
         out.append(
             {
                 **issue,

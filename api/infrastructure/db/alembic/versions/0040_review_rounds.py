@@ -50,14 +50,17 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["node_id"], ["outline_nodes.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
+    # One live row per round of a node: two imports racing cannot both add it.
     op.create_index(
-        "ix_node_review_rounds_node_id_active",
+        "uq_node_review_rounds_node_round_active",
         "node_review_rounds",
-        ["node_id"],
+        ["node_id", "round"],
+        unique=True,
         postgresql_where=sa.text("deleted_at IS NULL"),
+        sqlite_where=sa.text("deleted_at IS NULL"),
     )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_node_review_rounds_node_id_active", table_name="node_review_rounds")
+    op.drop_index("uq_node_review_rounds_node_round_active", table_name="node_review_rounds")
     op.drop_table("node_review_rounds")

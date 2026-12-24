@@ -662,9 +662,12 @@ class NodeReviewRoundRecord(Base):
 
     __tablename__ = "node_review_rounds"
     __table_args__ = (
+        # One live row per round of a node: two imports racing cannot both add it.
         sa.Index(
-            "ix_node_review_rounds_node_id_active",
+            "uq_node_review_rounds_node_round_active",
             "node_id",
+            "round",
+            unique=True,
             postgresql_where=sa.text("deleted_at IS NULL"),
             sqlite_where=sa.text("deleted_at IS NULL"),
         ),

@@ -55,7 +55,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.application.reanchor import reanchor_node_cards
 from api.application.review_import import ImportedReview, parse_review, sync_node_reviews
-from api.application.review_rounds import parse_rounds, round_counts
+from api.application.review_rounds import ROUND_COUNT_KEYS, ParsedRound, parse_rounds, round_counts
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceStatus, SourceType
 from api.domain.outline import assign_positions, word_budget_for
 from api.domain.ports import CommentRepository, OutlineRepository, SourceRepository
@@ -210,13 +210,23 @@ async def _leaf_content_changes(
     if review_data is not None:
         try:
             issues, summary = await run_in_threadpool(parse_review, review_data, content, run_id)
-            revisions = await _load_json(out_dir / "section_revisions" / f"{cli_key}.json")
-            rounds = await run_in_threadpool(parse_rounds, revisions)
         except Exception:  # noqa: BLE001 - a malformed review must not abort the import
             logger.exception("skipping the malformed reviewer output of section %s", cli_key)
         else:
-            changes["review_summary"] = {**summary, **round_counts(rounds, len(issues))}
-            imported = ImportedReview(issues=issues, rounds=rounds, run_id=run_id)
+            rounds: list[ParsedRound] | None
+            try:
+                revisions = await _load_json(out_dir / "section_revisions" / f"{cli_key}.json")
+                rounds = await run_in_threadpool(parse_rounds, revisions)
+            except Exception:  # noqa: BLE001 - the rounds are not worth the cards
+                logger.exception("skipping the malformed revision rounds of section %s", cli_key)
+                rounds = None
+            revised = review_data.get("revision_rounds")
+            if not rounds and isinstance(revised, int) and revised > 0:
+                rounds = None  # revised, but its rounds are missing (an older run): no numbers
+            if rounds is not None:
+                summary = {**summary, **round_counts(rounds, len(issues))}
+            changes["review_summary"] = summary
+            imported = ImportedReview(issues=issues, rounds=rounds or [], run_id=run_id)
     return changes, imported
 
 
@@ -344,6 +354,14 @@ async def _write_node(
     except Exception:  # noqa: BLE001 - cards are best-effort, the content is not
         logger.exception("syncing the margin cards of outline node %s failed", updated.id)
         await outline_repository.rollback()
+        if updated.review_summary:
+            # The rounds were not stored either: their numbers must not claim they were.
+            updated = dataclass_replace(
+                updated,
+                review_summary={
+                    k: v for k, v in updated.review_summary.items() if k not in ROUND_COUNT_KEYS
+                },
+            )
         await outline_repository.update(updated)
 
 
