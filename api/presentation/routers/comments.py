@@ -16,6 +16,8 @@ from api.presentation.schemas.comments import (
     ReviewIssueTypeCount,
     ReviewOverview,
     ReviewOverviewSection,
+    ReviewRoundOut,
+    ReviewRounds,
 )
 from api.presentation.schemas.common import Page
 
@@ -89,6 +91,38 @@ async def get_review_overview(
         types=[
             ReviewIssueTypeCount(type=t.type, major=t.major, minor=t.minor) for t in overview.types
         ],
+    )
+
+
+@router.get(
+    "/projects/{project_id}/outline/{node_id}/review-rounds", response_model=ReviewRounds
+)
+async def get_review_rounds(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    service: CommentService = Depends(get_comment_service),
+) -> ReviewRounds:
+    """What each revision round of the section did: the text before and after
+    it, word-level hunks, each reviewer issue's outcome (linked to its review
+    card) and the serious problems it introduced. Replaced whenever a run
+    reviews the section again; the author's later edits do not touch it."""
+    rounds = await service.review_rounds(project_id, node_id)
+    return ReviewRounds(
+        rounds=[
+            ReviewRoundOut.model_validate(
+                {
+                    "round": r.round,
+                    "runId": r.run_id,
+                    "summary": r.summary,
+                    "before": r.before_markdown,
+                    "after": r.after_markdown,
+                    "hunks": r.hunks,
+                    "issues": r.issues,
+                    "newIssues": r.new_issues,
+                }
+            )
+            for r in rounds
+        ]
     )
 
 

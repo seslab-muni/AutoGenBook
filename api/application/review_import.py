@@ -63,14 +63,15 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 from engine.agents.models import normalize_severity
 from engine.util.anchors import make_anchor, resolve_quote
 
-from api.domain.models import CommentKind, CommentStatus, NodeComment
+from api.application.review_rounds import ParsedRound
+from api.domain.models import CommentKind, CommentStatus, NodeComment, ReviewRound
 from api.domain.ports import CommentRepository
 
 MAX_BODY = 20_000
@@ -84,6 +85,16 @@ class ParsedIssue:
     body: str
     anchor: dict | None
     payload: dict
+
+
+@dataclass
+class ImportedReview:
+    """A section's review as one run delivered it: its issues (the cards) and
+    its revision rounds (`api.application.review_rounds`)."""
+
+    issues: list[ParsedIssue]
+    rounds: list[ParsedRound] = field(default_factory=list)
+    run_id: uuid.UUID | None = None
 
 
 def _text(value: Any, limit: int = MAX_BODY) -> str:
@@ -207,12 +218,35 @@ async def sync_node_reviews(
     *,
     project_id: uuid.UUID,
     node_id: uuid.UUID,
-    issues: list[ParsedIssue],
+    review: ImportedReview,
     now: datetime | None = None,
 ) -> None:
-    """Make the node's review rows match `issues` (see the module docstring).
-    Writes without committing; the caller commits with its other writes."""
+    """Make the node's review rows match the review's issues (see the module
+    docstring) and replace its revision rounds with the review's. Writes
+    without committing; the caller commits with its other writes."""
     now = now or datetime.now(timezone.utc)
+    issues = review.issues
+    await comments.replace_review_rounds(
+        project_id,
+        node_id,
+        [
+            ReviewRound(
+                id=uuid.uuid4(),
+                project_id=project_id,
+                node_id=node_id,
+                run_id=review.run_id,
+                round=r.round,
+                before_markdown=r.before,
+                after_markdown=r.after,
+                summary=r.summary,
+                issues=r.issues,
+                new_issues=r.new_issues,
+                hunks=r.hunks,
+                created_at=now,
+            )
+            for r in review.rounds
+        ],
+    )
     roots, reply_counts = await comments.list_reviews_for_node(node_id)
 
     live: dict[str, NodeComment] = {}
@@ -303,6 +337,7 @@ async def sync_node_reviews(
 
 
 __all__ = [
+    "ImportedReview",
     "ParsedIssue",
     "issue_key",
     "parse_review",

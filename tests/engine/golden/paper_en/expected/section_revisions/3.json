@@ -1,0 +1,44 @@
+{
+ "rounds": [
+  {
+   "after": "Fake generated content for Method (3), part 1: the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_2].\n\nFake generated content for Method (3), part 2: assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3].\n\nFake generated content for Method (3), part 3: concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice.\n\nFake generated content for Method (3), part 4: of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the.\n\nFake generated content for Method (3), part 5: yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in.\n\nFake generated content for Method (3), part 6: want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the.\n\nFake generated content for Method (3), part 7: of the each to consequences yet in careful how assumptions.\n\nFake generated content for Method (3), part 8: want the approach concept.\n\nFake generated content (revised) with the example the review asked for.",
+   "before": "Fake generated content for Method (3), part 1: the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_2].\n\nFake generated content for Method (3), part 2: assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3].\n\nFake generated content for Method (3), part 3: concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice.\n\nFake generated content for Method (3), part 4: of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the.\n\nFake generated content for Method (3), part 5: yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in.\n\nFake generated content for Method (3), part 6: want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the.\n\nFake generated content for Method (3), part 7: of the each to consequences yet in careful how assumptions.\n\nFake generated content for Method (3), part 8: want the approach concept.",
+   "issues": [
+    {
+     "description": "Section 3 should give one more example.",
+     "end": 96,
+     "note": "",
+     "number": 1,
+     "open_end": null,
+     "open_quote": "",
+     "open_start": null,
+     "outcome": "fixed",
+     "quote": "Fake generated content for Method (3), part 1: the approach concept practice for accessible this…",
+     "required_fix": "Add a concrete example.",
+     "severity": "major",
+     "start": 0,
+     "type": "coverage"
+    },
+    {
+     "description": "Section 3 says 'generated' where the glossary has another term.",
+     "end": 3660,
+     "note": "",
+     "number": 2,
+     "open_end": null,
+     "open_quote": "",
+     "open_start": null,
+     "outcome": "fixed",
+     "quote": "Fake generated content for Method (3), part 8: want the approach concept.",
+     "required_fix": "Use the glossary term.",
+     "severity": "minor",
+     "start": 3587,
+     "type": "terminology"
+    }
+   ],
+   "new_issues": [],
+   "round": 1,
+   "summary": "Revised section."
+  }
+ ],
+ "version": 1
+}

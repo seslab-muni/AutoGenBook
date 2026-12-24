@@ -321,3 +321,61 @@ def test_a_whole_rewrite_that_drops_a_figure_gets_it_back(tmp_path: Path, monkey
     for log in with_figures:
         for label, entry in log["texts"].items():
             assert set(placed_ids(log["texts"]["draft"]["body"])) <= set(placed_ids(entry["body"])), label
+
+
+def test_a_round_records_the_text_before_and_after_and_each_issues_outcome() -> None:
+    """Issue #310: what the web app shows as "what the review changed"."""
+    from engine.pipeline.rounds import round_record
+
+    after = "The engine was planned. For instance, a table of squares. It is important to say more."
+    verification = SectionVerification(
+        checks=[IssueCheck(id=1, fixed=True), IssueCheck(id=2, fixed=False, quote="For instance", note="No source.")],
+        new_issues=[
+            ReviewIssue(type="redundancy", severity="major", description="Repeats.", quote="It is important"),
+            ReviewIssue(type="style", severity="minor", description="A nit."),
+        ],
+    )
+    record = round_record(1, BODY, after, "Dropped the date.", _review(), verification)
+    assert record["round"] == 1 and record["before"] == BODY and record["after"] == after
+    assert [(i["number"], i["outcome"]) for i in record["issues"]] == [(1, "fixed"), (2, "open"), (3, "unchecked")]
+    first, second, third = record["issues"]
+    assert BODY[first["start"]:first["end"]] == "In 1820"
+    assert second["start"] is None and second["note"] == "No source."
+    assert after[second["open_start"]:second["open_end"]] == "For instance"
+    assert third["open_quote"] == "" and third["open_start"] is None
+    # Only the serious new problems, placed in the revised text.
+    assert [(i["type"], after[i["start"]:i["end"]]) for i in record["new_issues"]] == [("redundancy", "It is important")]
+
+
+def test_section_revisions_hold_every_round_of_the_loop(tmp_path: Path) -> None:
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate", extra=["--extended-reviews"])
+    assert run.exit_code == 0, run.text
+    rounds = _rounds(run)
+    assert rounds
+    for key, count in rounds.items():
+        data = json.loads((run.out_dir / "section_revisions" / f"{key}.json").read_text(encoding="utf-8"))
+        assert data["version"] == 1 and [r["round"] for r in data["rounds"]] == list(range(1, count + 1))
+        for previous, current in zip(data["rounds"], data["rounds"][1:]):
+            assert current["before"] == previous["after"]
+        assert all(r["before"] != r["after"] for r in data["rounds"])
+        assert all(i["outcome"] in {"fixed", "open", "unchecked"} for r in data["rounds"] for i in r["issues"])
+        # The fake verifier fixes everything in the end.
+        assert all(i["outcome"] == "fixed" for i in data["rounds"][-1]["issues"])
+    # A leaf the loop kept as drafted has no file.
+    revised = {p.stem for p in (run.out_dir / "section_revisions").glob("*.json")}
+    assert revised == set(rounds)
+
+
+def test_the_round_log_redoes_a_round_and_forgets_rounds_a_resume_redoes(tmp_path: Path) -> None:
+    from engine.pipeline.rounds import RoundLog
+
+    log = RoundLog(tmp_path / "section_revisions")
+    for number in (1, 2):
+        log.record("1-1", {"round": number, "before": str(number), "after": str(number + 1)})
+    log.record("1-1", {"round": 2, "before": "2", "after": "redone"})
+    assert [(r["round"], r["after"]) for r in log.rounds("1-1")] == [(1, "2"), (2, "redone")]
+    log.drop_after("1-1", 1)
+    assert [r["round"] for r in log.rounds("1-1")] == [1]
+    log.drop_after("1-1", 0)
+    assert not log.path("1-1").exists()
+    log.reset("1-1")  # nothing to remove: fine

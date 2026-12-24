@@ -1,0 +1,114 @@
+"""What each revision round of a section did (issue #310), as a run artifact.
+
+`out/section_revisions/<key>.json`::
+
+    {"version": 1,
+     "rounds": [{"round": 1,
+                 "before": <the text the round revised>, "after": <the revised text>,
+                 "summary": <the reviser's summary>,
+                 "issues": [{"number", "type", "severity", "description", "required_fix", "quote",
+                             "start", "end",            # the quote in `before` (null: whole section / not found)
+                             "outcome",                  # "fixed" | "open" | "unchecked"
+                             "note", "open_quote",       # the verifier's: what is missing, where it still is
+                             "open_start", "open_end"}], # `open_quote` in `after` (null: not found / none)
+                 "new_issues": [{"type", "severity", "description", "required_fix", "quote",
+                                 "start", "end"}]}]}      # serious problems the round introduced, in `after`
+
+One entry per round of the review loop (`BookPipeline._pass_revise`): the
+issues are the review the round answered, numbered as the verifier saw them;
+each one's outcome is the verifier's verdict (`IssueCheck`), "unchecked" when
+it gave none (the loop keeps such an issue open). Offsets are code points.
+
+The engine never reads this back. It is reset with the section (its draft
+deletes it, like the review files), and a resumed revise pass drops the rounds
+it redoes. Unlike the version log it is a deliverable (the web app shows what
+the review changed), so a failed write fails the pass like a review file would.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from engine.agents.models import SERIOUS, ReviewIssue, SectionReview, SectionVerification
+from engine.util.anchors import resolve_quote
+from engine.util.fs import atomic_write_json, read_json
+
+VERSION = 1
+
+
+def _span(text: str, quote: str) -> tuple[int | None, int | None]:
+    if not quote.strip():
+        return None, None
+    anchor = resolve_quote(text, quote)
+    return anchor["start"], anchor["end"]
+
+
+def _issue(issue: ReviewIssue, text: str) -> dict[str, Any]:
+    start, end = _span(text, issue.quote)
+    return {
+        "type": issue.type, "severity": issue.severity, "description": issue.description,
+        "required_fix": issue.required_fix, "quote": issue.quote, "start": start, "end": end,
+    }
+
+
+def round_record(
+    number: int, before: str, after: str, summary: str, previous: SectionReview, verification: SectionVerification,
+) -> dict[str, Any]:
+    """One round: `previous` is the review the round answered, `verification`
+    the verifier's verdict on the revised text `after`."""
+    checks = {check.id: check for check in verification.checks}
+    issues = []
+    for index, issue in enumerate(previous.issues, start=1):
+        check = checks.get(index)
+        outcome = "unchecked" if check is None else "fixed" if check.fixed else "open"
+        open_quote = check.quote if check is not None and not check.fixed else ""
+        open_start, open_end = _span(after, open_quote)
+        issues.append({
+            "number": index, **_issue(issue, before), "outcome": outcome,
+            "note": check.note if check is not None and not check.fixed else "",
+            "open_quote": open_quote, "open_start": open_start, "open_end": open_end,
+        })
+    # As `SectionVerification.to_review` keeps them: only the serious ones count.
+    serious = [issue for issue in verification.new_issues if issue.severity in SERIOUS]
+    return {
+        "round": number, "before": before, "after": after, "summary": summary,
+        "issues": issues, "new_issues": [_issue(issue, after) for issue in serious],
+    }
+
+
+class RoundLog:
+    """`section_revisions/<key>.json`, one file per leaf (see the module doc)."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    def path(self, key: str) -> Path:
+        return self.folder / f"{key}.json"
+
+    def rounds(self, key: str) -> list[dict[str, Any]]:
+        data = read_json(self.path(key))
+        rounds = data.get("rounds") if isinstance(data, dict) else None
+        return [r for r in rounds if isinstance(r, dict)] if isinstance(rounds, list) else []
+
+    def record(self, key: str, entry: dict[str, Any]) -> None:
+        """Add round `entry["round"]`, dropping any later or equal one (a redo)."""
+        kept = [r for r in self.rounds(key) if int(r.get("round") or 0) < entry["round"]]
+        self.folder.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(self.path(key), {"version": VERSION, "rounds": [*kept, entry]})
+
+    def drop_after(self, key: str, rounds: int) -> None:
+        """Forget the rounds after `rounds` (a resumed revise pass redoes them)."""
+        if not self.path(key).exists():
+            return
+        kept = [r for r in self.rounds(key) if int(r.get("round") or 0) <= rounds]
+        if kept:
+            atomic_write_json(self.path(key), {"version": VERSION, "rounds": kept})
+        else:
+            self.reset(key)
+
+    def reset(self, key: str) -> None:
+        try:
+            self.path(key).unlink()
+        except FileNotFoundError:
+            pass

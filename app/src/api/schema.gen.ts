@@ -651,6 +651,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/outline/{node_id}/review-rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Rounds
+         * @description What each revision round of the section did: the text before and after
+         *     it, word-level hunks, each reviewer issue's outcome (linked to its review
+         *     card) and the serious problems it introduced. Replaced whenever a run
+         *     reviews the section again; the author's later edits do not touch it.
+         */
+        get: operations["comments-get_review_rounds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{comment_id}": {
         parameters: {
             query?: never;
@@ -2432,6 +2455,112 @@ export interface components {
              */
             nodeId: string;
             firstIssue: components["schemas"]["ReviewFirstIssue"];
+        };
+        /**
+         * ReviewRoundHunk
+         * @description One word-level edit `before` -> `after`: `before[start:end] == removed`
+         *     (code points), replaced by `added`.
+         */
+        ReviewRoundHunk: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Removed */
+            removed: string;
+            /** Added */
+            added: string;
+        };
+        /**
+         * ReviewRoundIssue
+         * @description A reviewer issue the round answered (issue #310).
+         */
+        ReviewRoundIssue: {
+            /** Number */
+            number: number;
+            /** Type */
+            type: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "major" | "minor";
+            /** Description */
+            description: string;
+            /** Requiredfix */
+            requiredFix: string;
+            /** Quote */
+            quote: string;
+            /** Start */
+            start?: number | null;
+            /** End */
+            end?: number | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "fixed" | "open" | "unchecked";
+            /**
+             * Note
+             * @default
+             */
+            note?: string;
+            /** Openstart */
+            openStart?: number | null;
+            /** Openend */
+            openEnd?: number | null;
+            /** Commentid */
+            commentId?: string | null;
+            commentStatus?: components["schemas"]["CommentStatus"] | null;
+        };
+        /**
+         * ReviewRoundNewIssue
+         * @description A serious problem the round introduced; offsets into `after`.
+         */
+        ReviewRoundNewIssue: {
+            /** Type */
+            type: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "major" | "minor";
+            /** Description */
+            description: string;
+            /** Requiredfix */
+            requiredFix: string;
+            /** Start */
+            start?: number | null;
+            /** End */
+            end?: number | null;
+        };
+        /** ReviewRoundOut */
+        ReviewRoundOut: {
+            /** Round */
+            round: number;
+            /** Runid */
+            runId: string | null;
+            /** Summary */
+            summary: string;
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
+            /** Hunks */
+            hunks: components["schemas"]["ReviewRoundHunk"][];
+            /** Issues */
+            issues: components["schemas"]["ReviewRoundIssue"][];
+            /** Newissues */
+            newIssues: components["schemas"]["ReviewRoundNewIssue"][];
+        };
+        /**
+         * ReviewRounds
+         * @description What the revision rounds of a section did (issue #310), oldest first;
+         *     empty for a section never revised (or reviewed before rounds were kept).
+         */
+        ReviewRounds: {
+            /** Rounds */
+            rounds: components["schemas"]["ReviewRoundOut"][];
         };
         /**
          * RevisionCreate
@@ -4568,6 +4697,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "comments-get_review_rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRounds"];
                 };
             };
             /** @description Validation Error */

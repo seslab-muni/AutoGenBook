@@ -54,7 +54,9 @@ from typing import Any, Literal
 from starlette.concurrency import run_in_threadpool
 
 from api.application.reanchor import reanchor_node_cards
-from api.application.review_import import ParsedIssue, parse_review, sync_node_reviews
+from api.application.review_import import ImportedReview, parse_review, sync_node_reviews
+from api.application.revision_apply import content_hash
+from api.application.review_rounds import ROUND_COUNT_KEYS, ParsedRound, parse_rounds, round_counts
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceStatus, SourceType
 from api.domain.outline import assign_positions, word_budget_for
 from api.domain.ports import CommentRepository, OutlineRepository, SourceRepository
@@ -179,11 +181,12 @@ async def _leaf_content_changes(
     cli_key: str,
     citations: CitationIndex | None,
     run_id: uuid.UUID | None = None,
-) -> tuple[dict[str, Any], list[ParsedIssue] | None]:
-    """`(column changes, reviewer issues)` of one leaf: the section text and
-    everything derived from it, and the parsed `kind=review` issues of its
-    review file (None when it has none - an existing review is then left
-    alone)."""
+) -> tuple[dict[str, Any], ImportedReview | None]:
+    """`(column changes, review)` of one leaf: the section text and
+    everything derived from it, and its review - the parsed `kind=review`
+    issues of its review file and the revision rounds of
+    `section_revisions/<key>.json` (None when it has no review file - an
+    existing review and its rounds are then left alone)."""
     content_path = out_dir / "sections" / f"{cli_key}.md"
     content = await run_in_threadpool(_read_section_sync, content_path)
     if content is None:
@@ -203,23 +206,37 @@ async def _leaf_content_changes(
         changes["reviewer_notes"] = (
             review["notes"].replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
         )
-    issues: list[ParsedIssue] | None = None
+    imported: ImportedReview | None = None
     review_data = await _read_section_review(out_dir, cli_key)
     if review_data is not None:
         try:
             issues, summary = await run_in_threadpool(parse_review, review_data, content, run_id)
         except Exception:  # noqa: BLE001 - a malformed review must not abort the import
             logger.exception("skipping the malformed reviewer output of section %s", cli_key)
-            issues = None
         else:
+            rounds: list[ParsedRound] | None
+            try:
+                revisions = await _load_json(out_dir / "section_revisions" / f"{cli_key}.json")
+                rounds = await run_in_threadpool(parse_rounds, revisions)
+            except Exception:  # noqa: BLE001 - the rounds are not worth the cards
+                logger.exception("skipping the malformed revision rounds of section %s", cli_key)
+                rounds = None
+            revised = review_data.get("revision_rounds")
+            if not rounds and isinstance(revised, int) and revised > 0:
+                rounds = None  # revised, but its rounds are missing (an older run): no numbers
+            if rounds is not None:
+                summary = {**summary, **round_counts(rounds, len(issues))}
+            # The text this review came with: the app tells an author's later edits by it.
+            summary["textHash"] = content_hash(content)
             changes["review_summary"] = summary
-    return changes, issues
+            imported = ImportedReview(issues=issues, rounds=rounds or [], run_id=run_id)
+    return changes, imported
 
 
 async def _matched_node_changes(
     node: OutlineNode, cli_node: dict[str, Any], out_dir: Path, cli_key: str,
     citations: CitationIndex | None, run_id: uuid.UUID | None = None,
-) -> tuple[dict[str, Any], list[ParsedIssue] | None]:
+) -> tuple[dict[str, Any], ImportedReview | None]:
     changes: dict[str, Any] = {}
     cli_title = str(cli_node.get("title", "")).strip()
     if cli_title and cli_title != node.title:
@@ -270,7 +287,7 @@ async def _new_node(
     project: Project, cli_node: dict[str, Any], parent_id: uuid.UUID | None, cli_key: str,
     out_dir: Path, citations: CitationIndex | None, order_index: int, now: datetime,
     run_id: uuid.UUID | None = None,
-) -> tuple[OutlineNode, list[ParsedIssue] | None]:
+) -> tuple[OutlineNode, ImportedReview | None]:
     title = str(cli_node.get("title", "")).strip() or cli_key
     summary = str(cli_node.get("summary", "")).strip()
     cli_pages = cli_node.get("n_pages")
@@ -316,10 +333,10 @@ async def _write_node(
     updated: OutlineNode,
     *,
     content_changed: bool,
-    issues: list[ParsedIssue] | None,
+    issues: ImportedReview | None,
 ) -> None:
     """Write an imported node and, in the same transaction, re-anchor its
-    cards (when its text changed) and sync its reviewer issues. A failure of
+    cards (when its text changed) and sync its review (issues and rounds). A failure of
     the card work must not lose the import: it is logged and the node is
     written on its own."""
     if comment_repository is None or not (content_changed or issues is not None):
@@ -334,12 +351,20 @@ async def _write_node(
                 comment_repository,
                 project_id=updated.project_id,
                 node_id=updated.id,
-                issues=issues,
+                review=issues,
             )
         await outline_repository.commit()
     except Exception:  # noqa: BLE001 - cards are best-effort, the content is not
         logger.exception("syncing the margin cards of outline node %s failed", updated.id)
         await outline_repository.rollback()
+        if updated.review_summary:
+            # The rounds were not stored either: their numbers must not claim they were.
+            updated = dataclass_replace(
+                updated,
+                review_summary={
+                    k: v for k, v in updated.review_summary.items() if k not in ROUND_COUNT_KEYS
+                },
+            )
         await outline_repository.update(updated)
 
 
@@ -492,7 +517,7 @@ async def _replace_outline_from_cli_graph(
     /outline` already uses, so the previous outline stays recoverable in
     the database rather than merged/clobbered in place."""
     flat_nodes: list[OutlineNode] = []
-    reviewed: list[tuple[OutlineNode, list[ParsedIssue]]] = []
+    reviewed: list[tuple[OutlineNode, ImportedReview]] = []
 
     async def build(cli_key: str, parent_id: uuid.UUID | None, order_index: int) -> None:
         cli_node = nodes_json.get(cli_key) or {}
@@ -518,13 +543,13 @@ async def _write_new_node_reviews(
     outline_repository: OutlineRepository,
     comment_repository: CommentRepository,
     node: OutlineNode,
-    issues: list[ParsedIssue],
+    issues: ImportedReview,
 ) -> None:
-    """Reviewer issues of a node created by this import (no cards to
-    re-anchor; none to merge with)."""
+    """The review of a node created by this import (no cards to re-anchor;
+    none to merge with)."""
     try:
         await sync_node_reviews(
-            comment_repository, project_id=node.project_id, node_id=node.id, issues=issues
+            comment_repository, project_id=node.project_id, node_id=node.id, review=issues
         )
         await outline_repository.commit()
     except Exception:  # noqa: BLE001 - cards are best-effort
