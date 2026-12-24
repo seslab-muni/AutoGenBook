@@ -10,7 +10,8 @@ from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.core.errors import NotFound
-from api.infrastructure.db.models import ProjectRecord
+from api.domain.models import RunKind, RunStatus
+from api.infrastructure.db.models import ProjectRecord, RunRecord
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 
 MINIMAL_PAYLOAD = {
@@ -307,6 +308,57 @@ async def test_list_projects_query_count_stays_flat_as_projects_grow(
     assert response.status_code == 200
     assert response.json()["total"] == 10
     assert len(statements) == first_page_statement_count
+
+
+async def test_list_projects_carries_each_last_run_in_the_same_query(
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    count_statements,
+) -> None:
+    """Issue #327: the projects hub fetched every card's last run on its own (N + ~5 requests
+    for N projects). The list carries the last run's status, times and cost instead, from an
+    outer join in the page query - so a project with a run costs no extra statement."""
+    with_run = await _create_project(authed_client, title="With a run")
+    await _create_project(authed_client, title="Without")
+    with count_statements() as statements:
+        await authed_client.get("/api/v1/projects")
+    statements_before = len(statements)
+
+    run_id = uuid.uuid4()
+    queued = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    finished = datetime(2026, 12, 24, 10, 30, tzinfo=timezone.utc)
+    async with session_factory() as session:
+        session.add(
+            RunRecord(
+                id=run_id,
+                project_id=uuid.UUID(with_run["id"]),
+                kind=RunKind.full,
+                status=RunStatus.succeeded,
+                options={},
+                work_dir=f"/app/runs/{run_id}",
+                queued_at=queued,
+                started_at=queued,
+                finished_at=finished,
+                total_cost_usd=6.42,
+            )
+        )
+        await session.flush()
+        record = await session.get(ProjectRecord, uuid.UUID(with_run["id"]))
+        assert record is not None
+        record.last_run_id = run_id
+        await session.commit()
+
+    with count_statements() as statements:
+        response = await authed_client.get("/api/v1/projects")
+    assert response.status_code == 200
+    assert len(statements) == statements_before
+    items = {item["title"]: item for item in response.json()["items"]}
+    assert items["Without"]["lastRun"] is None
+    last_run = items["With a run"]["lastRun"]
+    assert last_run["status"] == "succeeded"
+    assert last_run["totalCostUsd"] == 6.42
+    assert datetime.fromisoformat(last_run["queuedAt"]) == queued
+    assert datetime.fromisoformat(last_run["finishedAt"]) == finished
 
 
 async def test_get_project_record_does_not_eagerly_load_sources_relationship(

@@ -189,7 +189,7 @@ Shared fields (both `ProjectCreate`/`ProjectUpdate` and the `Project`/`ProjectSu
 
 #### `GET /api/v1/projects`
 
-Query: `limit` (default 50, max 200), `offset` (default 0). Returns a `Page<ProjectSummary>`, each row adding `sourcesCount`, `outlineNodeCount`, `lastRunId`, `createdAt`, `updatedAt`.
+Query: `limit` (default 50, max 200), `offset` (default 0). Returns a `Page<ProjectSummary>`, each row adding `sourcesCount`, `outlineNodeCount`, `lastRunId`, `lastRun` (that run's `status`, `queuedAt`, `startedAt`, `finishedAt` and `totalCostUsd`, or `null` without one - read in the page query, so the projects hub needs no request per card; issue #327), `createdAt`, `updatedAt`.
 
 Status codes: `200`.
 

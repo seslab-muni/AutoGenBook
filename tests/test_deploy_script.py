@@ -1741,7 +1741,7 @@ class BootstrapStepsTests(unittest.TestCase):
         restarted: list[str] = []
         with patch.object(deploy, "run", side_effect=lambda cmd: restarted.append(cmd[3])), patch.object(deploy, "_wait_for_rollout"):
             deploy.restart_for_config(plan, "ns", TIMEOUTS)
-        self.assertEqual(restarted, ["deployment/worker"])
+        self.assertEqual(restarted, ["deployment/worker", "deployment/web"])
 
 
 if __name__ == "__main__":

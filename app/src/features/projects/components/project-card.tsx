@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Copy,
@@ -14,8 +13,7 @@ import {
 import { toast } from 'sonner';
 
 import { useDeleteProjectMutation, useDuplicateProjectMutation } from '@/api/queries/projects';
-import { runs as runQueries } from '@/api/queries/runs';
-import type { ProjectSummary, Run } from '@/api/types';
+import type { LastRun, ProjectSummary } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -72,7 +70,7 @@ function StatChip({
   );
 }
 
-function LastRunStatus({ run, hasRun }: { run: Run | undefined; hasRun: boolean }) {
+function LastRunStatus({ run, hasRun }: { run: LastRun | null | undefined; hasRun: boolean }) {
   if (!hasRun) {
     return (
       <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
@@ -103,12 +101,8 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const duplicateMutation = useDuplicateProjectMutation(project.id);
   const deleteMutation = useDeleteProjectMutation(project.id);
-  // `ProjectSummary` (this card's prop) has no cost/status field of its own — a light query keyed
-  // off `lastRunId` is the minimal way to surface them without the API adding one just for this card.
-  const { data: lastRun } = useQuery({
-    ...runQueries.detail(project.lastRunId ?? ''),
-    enabled: project.lastRunId !== null,
-  });
+  // In the list response itself: a fetch per card made a hub of N projects N + ~5 requests (#327).
+  const lastRun = project.lastRun;
   const lastRunCost = lastRun ? formatCost(lastRun.totalCostUsd) : null;
 
   function open() {

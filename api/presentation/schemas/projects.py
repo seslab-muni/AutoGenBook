@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from api.domain.models import OutputFormat, TargetAudience
+from api.domain.models import OutputFormat, RunStatus, TargetAudience
 from api.presentation.schemas.citations import CitationStyleId
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 from api.presentation.schemas.outline import OutlineTreeReplace
@@ -110,6 +110,16 @@ class Project(BaseSchema):
     updated_at: datetime
 
 
+class LastRun(BaseSchema):
+    """The project's last run as the projects hub shows it: status, when, and what it cost."""
+
+    status: RunStatus
+    queued_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    total_cost_usd: float | None
+
+
 class ProjectSummary(BaseSchema):
     id: uuid.UUID
     owner_id: uuid.UUID | None = None
@@ -123,5 +133,6 @@ class ProjectSummary(BaseSchema):
     sources_count: int
     outline_node_count: int
     last_run_id: uuid.UUID | None = None
+    last_run: LastRun | None = None
     created_at: datetime
     updated_at: datetime

@@ -126,6 +126,8 @@ function invalidateForDone(
 ): void {
   void queryClient.invalidateQueries({ queryKey: runKeys.detail(runId) });
   void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(runId) });
+  // The hub's cards show each project's last run from the list (issue #327).
+  void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
   if (projectId) {
     void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });

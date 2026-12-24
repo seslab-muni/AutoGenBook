@@ -224,8 +224,9 @@ BOOTSTRAP_WAIT = ("db", "minio")
 BOOTSTRAP_JOB_MANIFEST, BOOTSTRAP_JOB_NAME = "minio-init-job", "minio-init"
 BOOTSTRAP_AFTER = ("ingress",)
 BOOTSTRAP_TIMEOUT = "300s"  # db/minio: a fresh PVC is provisioned and attached on first start
-# The deployments that read autogenbook-config (envFrom) and so need a restart when it changes.
-CONFIG_CONSUMERS = ("api", "worker")
+# The deployments that read autogenbook-config (api/worker through envFrom, web single keys through
+# configMapKeyRef) and so need a restart when it changes.
+CONFIG_CONSUMERS = ("api", "worker", "web")
 
 # Alembic migration files. api's container entrypoint (k8s/api.yaml) runs `alembic upgrade head`
 # on every start, so the moment a new core image's api pod has started the database is at that
@@ -1629,9 +1630,9 @@ def bootstrap_after(stage: Stage) -> None:
 
 
 def restart_for_config(plan: Plan, namespace: str, rollout_timeouts: dict[str, str]) -> None:
-    """After a ConfigMap change, restarts the Deployments that read it (envFrom is only read at
-    container start) - except any this run already moved to a new image, or created, whose pods
-    started with the new config anyway."""
+    """After a ConfigMap change, restarts the Deployments that read it (a container reads its
+    environment only at start) - except any this run already moved to a new image, or created,
+    whose pods started with the new config anyway."""
     for name in CONFIG_CONSUMERS:
         d = plan.deployments[name]
         if d.current_tag and d.target_tag(plan.head_short) in (None, d.current_tag):
