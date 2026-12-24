@@ -18,7 +18,8 @@ are optional per passage, so a partly embedded book is searched over what is
 embedded plus the word index; when the query cannot be embedded the word index
 answers alone. Each hit says which signal found it: `exact` (every query word
 occurs in the passage's text, in some form) and/or `meaning` (embeddings ranked it
-among the candidates, above `min_similarity`).
+among the candidates, above `min_similarity`). When the embeddings ran and
+neither found anything, the closest passages are listed as `weak` matches.
 
 Defaults are the measured ones (`scripts/bench_book_search.py`, issue #292):
 once the embeddings ran, the word side contributes only passages holding every
@@ -42,10 +43,12 @@ from engine.retrieval.chunking import count_tokens, sentence_spans
 from engine.retrieval.context import best_window
 from engine.retrieval.dense import EmbeddingBackend, normalize_rows
 from engine.retrieval.fusion import rrf
-from engine.retrieval.lexical import LexicalIndex, lemma_tokens, word_forms
+from engine.retrieval.lexical import TOKENS_VERSION, LexicalIndex, lemma_tokens, word_forms
 from engine.retrieval.rerank import Reranker
 
-PASSAGE_VERSION = 1  # bump when splitting or `Passage.text` changes: stored passages are rebuilt
+# Bump when splitting or `Passage.text` changes: stored passages are rebuilt and, their digests
+# changing, embedded again. A tokeniser change (`lexical.TOKENS_VERSION`) rebuilds the words only.
+PASSAGE_VERSION = 1
 PASSAGE_TOKENS = 220  # a paragraph longer than this is cut at sentence boundaries
 MIN_PASSAGE_TOKENS = 25  # a shorter block joins the next one
 SEARCH_CANDIDATES = 30
@@ -58,6 +61,12 @@ LEXICAL_WEIGHT = 1.0
 # The word side contributes only passages holding every query word (in some form): fusing
 # partial word matches with the embeddings lost paraphrases (English recall@5 0.72 vs 0.84).
 LEXICAL_EXACT_ONLY = True
+# When nothing is found, the closest passages are listed as weak matches: at most WEAK_HITS,
+# none more than WEAK_MARGIN under the closest. No cosine bound: questions the books do not
+# answer at all (sourdough, offside) reached 0.342 in Czech, above the owner's English case
+# (0.328), so a bound hides that case or keeps the off-topic ones (scripts/bench_book_search.py).
+WEAK_HITS = 3
+WEAK_MARGIN = 0.05
 SNIPPET_CHARS = 300
 
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -363,6 +372,7 @@ class BookHit:
     score: float
     exact: bool
     meaning: bool
+    weak: bool = False  # one of the closest passages, listed because nothing else was found
 
 
 @dataclass
@@ -395,6 +405,8 @@ class BookSearch:
         min_similarity: float = MIN_SIMILARITY,
         lexical_weight: float = LEXICAL_WEIGHT,
         lexical_exact_only: bool = LEXICAL_EXACT_ONLY,
+        weak_hits: int = WEAK_HITS,
+        weak_margin: float = WEAK_MARGIN,
     ) -> None:
         self.passages = list(passages)
         self.lang = lang
@@ -417,6 +429,8 @@ class BookSearch:
         self.min_similarity = min_similarity
         self.lexical_weight = lexical_weight
         self.lexical_exact_only = lexical_exact_only
+        self.weak_hits = weak_hits
+        self.weak_margin = weak_margin
 
     def query_tokens(self, query: str) -> list[str]:
         return lemma_tokens(query, self.lang)
@@ -431,16 +445,30 @@ class BookSearch:
         order = np.argsort(-scores, kind="stable")[: self.candidates]
         return [int(i) for i in order if scores[i] > 0]
 
-    async def dense_ranking(self, query: str, embedder: EmbeddingBackend | None = None) -> list[int]:
-        """Raises what the embedding request raises. `embedder` overrides the
-        search's own (one shared index, a key per caller)."""
+    async def similarities(self, query: str, embedder: EmbeddingBackend | None = None) -> np.ndarray | None:
+        """The query's cosine with every passage (-inf: not embedded), None when
+        nothing can be compared. Raises what the embedding request raises.
+        `embedder` overrides the search's own (one shared index, a key per caller)."""
         embedder = embedder or self.embedder
         if self.matrix is None or embedder is None or not self.embedded.any():
-            return []
+            return None
         vector = truncate_dims(await embedder.embed([query], kind="query"), self.dims)[0]
-        similarities = np.where(self.embedded, self.matrix @ vector, -np.inf)
+        return np.where(self.embedded, self.matrix @ vector, -np.inf)
+
+    def dense_ranking(self, similarities: np.ndarray) -> list[int]:
+        """The candidates at or above the similarity floor, best first."""
         order = np.argsort(-similarities, kind="stable")[: self.candidates]
         return [int(i) for i in order if np.isfinite(similarities[i]) and similarities[i] >= self.min_similarity]
+
+    def closest(self, similarities: np.ndarray) -> list[int]:
+        """The weak matches: the `weak_hits` closest passages, best first, none
+        more than `weak_margin` under the best, none at a cosine of 0 or below
+        (nothing in common)."""
+        order = np.argsort(-similarities, kind="stable")[: self.weak_hits]
+        if not len(order) or not similarities[order[0]] > 0:
+            return []
+        bound = float(similarities[order[0]]) - self.weak_margin
+        return [int(i) for i in order if similarities[i] > 0 and similarities[i] >= bound]
 
     def is_exact(self, query: str, index: int) -> bool:
         """Every word of `query` occurs in the passage's own text, in any form
@@ -470,17 +498,19 @@ class BookSearch:
         exact = {i for i in lexical_ids if self.is_exact(query, i)}
         timings["lexical_s"] = time.perf_counter() - t0
         dense_ids: list[int] = []
-        dense_used = False
+        similarities: np.ndarray | None = None
         dense_error: str | None = None
-        embedder = embedder or self.embedder
-        if dense and embedder is not None and self.matrix is not None and self.embedded.any():
+        if dense:
             t0 = time.perf_counter()
             try:
-                dense_ids = await self.dense_ranking(query, embedder)
-                dense_used = True
+                similarities = await self.similarities(query, embedder)
             except Exception as exc:  # noqa: BLE001 - the word index still answers
                 dense_error = f"{type(exc).__name__}: {exc}"[:300]
-            timings["dense_s"] = time.perf_counter() - t0
+            if similarities is not None:
+                dense_ids = self.dense_ranking(similarities)
+            if similarities is not None or dense_error is not None:
+                timings["dense_s"] = time.perf_counter() - t0
+        dense_used = similarities is not None
         if self.lexical_exact_only and dense_used:
             # Passages that share only some of the words are what the embeddings rank better -
             # once they ran: without them (no vectors, a failed request) partial matches are all
@@ -491,7 +521,13 @@ class BookSearch:
         else:
             fused = lexical_ids or dense_ids
         if not fused:
-            return BookSearchResult([], dense_used=dense_used, dense_error=dense_error, timings=timings)
+            # Nothing holds every word and nothing reaches the floor: the closest passages, flagged
+            # weak, tell "the book does not say this" from "search found nothing". Without the
+            # embeddings the partial word matches above answer instead.
+            weak = self.closest(similarities) if similarities is not None else []
+            hits = [BookHit(passage=i, score=1.0 / (60 + rank), exact=False, meaning=False, weak=True)
+                    for rank, i in enumerate(weak[:limit], start=1)]
+            return BookSearchResult(hits, dense_used=dense_used, dense_error=dense_error, timings=timings)
         fused = fused[: self.candidates]
         scores = [1.0 / (60 + rank) for rank in range(1, len(fused) + 1)]
         if rerank and self.reranker is not None and len(fused) > 1:
@@ -514,9 +550,10 @@ class BookSearch:
 
 def section_digest(markdown: str, titles: Sequence[str], lang: str) -> str:
     """Identifies what a section's passages and their word tokens are built
-    from (its Markdown, heading path and language, and the splitter version):
+    from (its Markdown, heading path and language, the splitter's and the
+    tokeniser's versions):
     a section whose digest is unchanged needs no new split."""
-    parts = [str(PASSAGE_VERSION), lang, *(t.strip() for t in titles if t and t.strip())]
+    parts = [f"{PASSAGE_VERSION}.{TOKENS_VERSION}", lang, *(t.strip() for t in titles if t and t.strip())]
     return hashlib.sha256(("\x1f".join(parts) + "\x1e" + markdown).encode("utf-8")).hexdigest()
 
 

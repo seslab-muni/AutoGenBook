@@ -1190,7 +1190,11 @@ text as loaded here (its key carries the sections' newest `updatedAt`; the previ
 screen while a new one loads), and a passage whose text here does not start with the server's
 snippet (letters and digits compared) is left out, so offsets are never applied to other text. A passage found by meaning is marked with the sparkles icon (its accessible name ends in
 "found by meaning"), any other hit with the text-search icon, the query's words marked in the
-snippet; no other label, and nothing says whether the server answered, failed, is still indexing or
+snippet. When the server found nothing it answers with the closest passages as weak matches
+(`match: weak`): they are listed only in the search mode and only where the list would otherwise be
+empty (in the combined view a command's name typed there would pull in unrelated passages), with a
+dashed-circle icon, muted text, no words marked and an accessible name ending in "weak match"; Enter
+opens them like any passage. No other label, and nothing says whether the server answered, failed, is still indexing or
 has no key (the exact hits are there either way). Enter on a passage looks for its text in the
 section as the editor has it (`locatePassage`), selects it and keeps its start in view while the
 section lays out (`controller.select`). The same accent-

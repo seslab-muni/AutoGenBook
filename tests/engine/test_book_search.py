@@ -326,7 +326,8 @@ async def test_partial_matches_stay_without_dense_and_with_zero_vectors() -> Non
     assert embedder.calls == 0 and {hit.passage for hit in result.hits} == {0, 1}
 
 
-def test_section_digest_covers_text_titles_and_language() -> None:
+def test_section_digest_covers_text_titles_and_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    import engine.retrieval.book as book
     from engine.retrieval.book import section_digest
 
     base = section_digest("Text.", ["A", "B"], "cs")
@@ -334,6 +335,52 @@ def test_section_digest_covers_text_titles_and_language() -> None:
     assert base != section_digest("Text!", ["A", "B"], "cs")
     assert base != section_digest("Text.", ["A", "C"], "cs")
     assert base != section_digest("Text.", ["A", "B"], "en")
+    # A tokeniser change re-splits every section, but a passage's digest (its vector's key) stays.
+    passage = Passage("1", 0, 5, "Text.", ("A", "B"))
+    digest = passage.digest
+    monkeypatch.setattr(book, "TOKENS_VERSION", book.TOKENS_VERSION + 1)
+    assert section_digest("Text.", ["A", "B"], "cs") != base and passage.digest == digest
+
+
+def _weak_book() -> tuple[list[Passage], KeywordEmbedder, np.ndarray]:
+    passages = book_passages([
+        ("1", ["Týmy"], "Interdisciplinární kompetence pomáhají týmům spolupracovat napříč obory."),
+        ("2", ["Návrh"], "Blueprint služby propojuje role, kroky a podpůrné procesy."),
+        ("3", ["Ceny"], "Dynamické ceny posouvají poptávku."),
+        ("4", ["Fronty"], "Fronty zákazníků snižují spokojenost."),
+    ])
+    embedder = KeywordEmbedder(["obor", "kompetenc", "role", "procesy", "ceny", "front"])
+    vectors = np.vstack([embedder.vector(p.index_text) for p in passages])
+    return passages, embedder, vectors
+
+
+async def test_closest_passages_are_weak_matches_when_nothing_is_found() -> None:
+    passages, embedder, vectors = _weak_book()
+    search = BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder, min_similarity=0.9)
+    # No passage holds both words, no cosine reaches the floor: the closest ones, flagged weak.
+    result = await search.search("kompetence a role")
+    assert result.dense_used and [hit.passage for hit in result.hits] == [0, 1]  # nothing else is above 0
+    assert all(hit.weak and not hit.exact and not hit.meaning for hit in result.hits)
+    assert result.hits[0].score > result.hits[1].score
+    # At most `weak_hits`, none more than `weak_margin` under the closest.
+    assert len((await BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder, min_similarity=0.9,
+                                 weak_hits=1).search("kompetence a role")).hits) == 1
+    one = np.vstack([vectors[0], 0.6 * vectors[0] + 0.8 * vectors[2], vectors[2], vectors[3]])
+    narrow = BookSearch(passages, lang="cs", vectors=one, embedder=embedder, min_similarity=1.01, weak_margin=0.05)
+    hits = (await narrow.search("kompetence obor zákazník")).hits
+    assert [hit.passage for hit in hits] == [0] and hits[0].weak
+    # A real hit leaves no room for weak ones.
+    assert not any(hit.weak for hit in (await search.search("dynamické ceny")).hits)
+    # Nothing in common (cosine 0 everywhere): nothing.
+    assert (await search.search("úplně cizí dotaz")).hits == []
+
+
+async def test_no_weak_matches_without_the_embeddings() -> None:
+    passages, embedder, vectors = _weak_book()
+    embedder.fail = True
+    failed = await BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder, min_similarity=0.9).search("kompetence a role")
+    assert not failed.dense_used and failed.hits and not any(hit.weak for hit in failed.hits)  # partial word matches
+    assert (await BookSearch(passages, lang="cs").search("úplně cizí dotaz")).hits == []
 
 
 def test_vectors_round_trip_as_float16() -> None:

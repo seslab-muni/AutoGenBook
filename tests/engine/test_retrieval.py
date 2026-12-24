@@ -612,3 +612,25 @@ async def test_failing_document_raises_the_real_error_and_keeps_finished_cache(t
         await embed_documents(backend, docs, cache)
     assert cache.load("e", docs[1]) is None
     await llm.aclose()
+
+
+def test_a_compound_with_a_one_letter_part_keeps_its_letter() -> None:
+    from engine.retrieval.lexical import lemma_tokens, word_forms
+
+    assert word_forms("T-shape is important", "en") == [("tshape",), ("important",)]
+    # Every form of the compound is the same word; the long part alone is another one.
+    assert lemma_tokens("T-shaped professionals", "en")[0] == "tshape"
+    assert "shape" not in lemma_tokens("T-shaped professionals", "en")
+    assert "tshape" not in lemma_tokens("Change the shape of the offer", "en")
+    assert lemma_tokens("X-rays, e-mails, S-D logic, 3-D, x-axis", "en") == ["xray", "email", "sd", "logic", "3d", "xaxis"]
+    assert lemma_tokens("e\u2011mail", "en") == ["email"]  # a non-breaking hyphen too
+    # Compounds of longer words and possessives stay as they were.
+    assert lemma_tokens("well-known data-driven COVID-19", "en") == ["well", "know", "data", "drive", "covid", "19"]
+    assert lemma_tokens("an arm's-length deal", "en") == ["arm", "length", "deal"]
+    # A quote is no apostrophe; a letter between two words is a word of its own.
+    assert lemma_tokens("the 'T-shaped' model", "en") == ["tshape", "model"]
+    assert lemma_tokens("one-to-a-customer", "en") == ["one", "customer"]
+    assert lemma_tokens("Česko-a-Slovensko", "cs")[-1] == "slovensko"
+    assert lemma_tokens("vitamin-C, Gen-Z", "en") == ["vitaminc", "genz"]
+    # Czech: the surface form next to the lemma, as for any word.
+    assert word_forms("T-shaped profesionálové", "cs")[0] == ("tshape", "tshaped")

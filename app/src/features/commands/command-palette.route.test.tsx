@@ -245,6 +245,54 @@ describe('command palette (routed, MSW-backed)', () => {
     await waitFor(() => expect(useRevealStore.getState().request).toBeNull(), LONG);
   }, 30000);
 
+  it("shows the server's weak matches only in the search mode, where nothing else was found", async () => {
+    const passage =
+      '2. **Validity:** If all correct processes propose $v_0$, then any decided value must be $v_0$.';
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/v1/projects/:projectId/search', async ({ request }) => {
+        asked.push(((await request.json()) as { query: string }).query);
+        return HttpResponse.json({
+          results: [
+            {
+              nodeId: 'sec-1-1',
+              sectionNumber: '1.1',
+              title: 'Formal Safety and Liveness Definitions',
+              start: SAFETY.indexOf(passage),
+              end: SAFETY.indexOf(passage) + passage.length,
+              snippet:
+                'Validity: If all correct processes propose $v_0$, then any decided value must be $v_0$.',
+              score: 0.016,
+              match: 'weak',
+            },
+          ],
+          index: { state: 'ready', sections: 6, indexed: 6 },
+        });
+      }),
+    );
+    const { user, router } = await studio();
+    // The combined view: a typed command name must not pull in unrelated passages.
+    await user.keyboard('{Control>}p{/Control}');
+    const combined = await screen.findByRole('dialog', { name: 'Search' }, LONG);
+    await user.keyboard('xylophone tuning');
+    await waitFor(() => expect(asked).toEqual(['xylophone tuning']), LONG);
+    await new Promise((resolve) => setTimeout(resolve, 800)); // the answer applied, as above
+    expect(within(combined).queryByRole('option', { name: /weak match/ })).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull());
+
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Search in the book' }, LONG);
+    await user.keyboard('xylophone tuning');
+    const weak = await within(palette).findByRole('option', { name: /\(weak match\)$/ }, LONG);
+    expect(weak).toHaveAccessibleName(/^1\.1 Formal Safety/);
+    expect(within(palette).getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect((router.state.location.search as { node?: string }).node).toBe('sec-1-1'),
+    );
+  }, 30000);
+
   it('keeps the exact hits when the server search fails, and drops an answer once the query changes', async () => {
     let fail = true;
     server.use(

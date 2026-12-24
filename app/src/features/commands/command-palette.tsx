@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   FileText,
   FolderOpen,
   Keyboard,
@@ -53,6 +54,11 @@ const MAX_SECTIONS = 50;
 const MAX_PROJECTS = 20;
 /** How many of each kind the combined view shows before its "Show all" row. */
 const CAP_TYPED = 5;
+/** What a hit's icon says, in its accessible name. */
+const HIT_SUFFIX: Partial<Record<BookHit['match'], string>> = {
+  meaning: ' (found by meaning)',
+  weak: ' (weak match)',
+};
 /** The server search is asked once typing has paused this long. */
 const SERVER_SEARCH_DELAY_MS = 300;
 const CAP_PROJECTS = 3;
@@ -193,7 +199,8 @@ export default function CommandPalette() {
   );
   // The server's passages (#292: found by meaning too) join the exact hits once they come, asked
   // for when typing pauses - in the combined view only while its few rows of hits can show them
-  // (its "Show all" goes to the search mode).
+  // (its "Show all" goes to the search mode). Its weak matches only in the search mode: in the
+  // combined view a command's name typed there would pull in unrelated passages.
   const serverQuery = useDebouncedValue(bookQuery.trim(), SERVER_SEARCH_DELAY_MS);
   const typing = serverQuery !== bookQuery.trim();
   const textVersion = useMemo(() => (flat ? outlineTextVersion(flat.items) : ''), [flat]);
@@ -216,9 +223,11 @@ export default function CommandPalette() {
   const bookHits = useMemo(
     () =>
       flat && found && !typing
-        ? mergeHits(exactHits, passageHits(found.results, flat.items, bookQuery))
+        ? mergeHits(exactHits, passageHits(found.results, flat.items, bookQuery), {
+            weak: searchMode,
+          })
         : exactHits,
-    [flat, found, typing, bookQuery, exactHits],
+    [flat, found, typing, bookQuery, exactHits, searchMode],
   );
 
   type PaletteRow = Row & { content: ReactNode };
@@ -229,7 +238,7 @@ export default function CommandPalette() {
     return {
       value: `hit:${hit.nodeId}:${hit.start}`,
       // The icon's meaning, for those who do not see it.
-      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}${hit.match === 'meaning' ? ' (found by meaning)' : ''}`,
+      label: `${hit.sectionNumber} ${hit.title}: ${hit.snippet}${HIT_SUFFIX[hit.match] ?? ''}`,
       onSelect: () => {
         recordSection(bookId, hit.nodeId);
         finish(() => {
@@ -250,8 +259,21 @@ export default function CommandPalette() {
       },
       content: (
         <>
-          {hit.match === 'meaning' ? <Sparkles /> : <TextSearch />}
-          <div className="min-w-0 flex-1">
+          {hit.match === 'weak' ? (
+            <CircleDashed />
+          ) : hit.match === 'meaning' ? (
+            <Sparkles />
+          ) : (
+            <TextSearch />
+          )}
+          <div
+            className={cn(
+              'min-w-0 flex-1',
+              // Muted, but legible on the selected row's background too.
+              hit.match === 'weak' &&
+                'text-muted-foreground in-data-[selected=true]:text-accent-foreground',
+            )}
+          >
             <div className="flex gap-2 text-xs text-muted-foreground">
               <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
               <span className="truncate">{hit.title}</span>

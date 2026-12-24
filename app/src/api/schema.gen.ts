@@ -1239,10 +1239,10 @@ export interface components {
             score: number;
             /**
              * Match
-             * @description `exact`: every query word occurs in the passage (in some form); `partial`: some of them do (listed only while the query could not be embedded, or for passages not embedded yet); `meaning`: only the embeddings found it; `both`: exact and found by the embeddings.
+             * @description `exact`: every query word occurs in the passage (in some form); `partial`: some of them do (listed only while the query could not be embedded, or for passages not embedded yet); `meaning`: only the embeddings found it; `both`: exact and found by the embeddings; `weak`: one of the closest passages (at most three), listed only when nothing else was found and the query was embedded - no passage holds every word, none is similar enough.
              * @enum {string}
              */
-            match: "exact" | "partial" | "meaning" | "both";
+            match: "exact" | "partial" | "meaning" | "both" | "weak";
         };
         /** BookStructure */
         BookStructure: {

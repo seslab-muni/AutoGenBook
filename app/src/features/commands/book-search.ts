@@ -20,11 +20,12 @@ export interface BookHit {
   start: number;
   end: number;
   snippet: string;
-  /** The hit's place in `snippet` (empty for a passage found by meaning). */
+  /** The hit's place in `snippet` (empty for a passage found by meaning, or a weak match). */
   snippetRanges: Range[];
   /**
    * `exact`: these words (in some form); `partial`: some of them (the server, while it cannot search
-   * by meaning); `meaning`: found by the semantic index only; `both`.
+   * by meaning); `meaning`: found by the semantic index only; `both`; `weak`: one of the closest
+   * passages, which the server lists when it found nothing else.
    */
   match: BookSearchResult['match'];
   /** A passage the server found: its text, which the editor finds again when it is opened. */
@@ -219,7 +220,10 @@ export function passageHits(
         start: result.start,
         end: result.end,
         snippet: result.snippet,
-        snippetRanges: result.match === 'meaning' ? [] : wordRanges(result.snippet, query),
+        snippetRanges:
+          result.match === 'meaning' || result.match === 'weak'
+            ? []
+            : wordRanges(result.snippet, query),
         match: result.match,
         passage,
       },
@@ -248,16 +252,23 @@ export function locatePassage(
 /**
  * The exact hits, then passages found otherwise (by meaning, #292) in their own order, leaving out a
  * passage that holds one of the exact hits of its section: the list shows that one already, with a
- * sharper range.
+ * sharper range. The server's weak matches (the closest passages when it found nothing) only with
+ * `weak` and only where the list would otherwise be empty.
  */
-export function mergeHits(exact: readonly BookHit[], others: readonly BookHit[]): BookHit[] {
+export function mergeHits(
+  exact: readonly BookHit[],
+  others: readonly BookHit[],
+  { weak = false }: { weak?: boolean } = {},
+): BookHit[] {
   const kept = others.filter(
     (other) =>
+      other.match !== 'weak' &&
       !exact.some(
         (hit) => hit.nodeId === other.nodeId && hit.start >= other.start && hit.start < other.end,
       ),
   );
-  return [...exact, ...kept];
+  const merged = [...exact, ...kept];
+  return merged.length || !weak ? merged : others.filter((other) => other.match === 'weak');
 }
 
 /**

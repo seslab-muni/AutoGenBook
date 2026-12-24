@@ -69,6 +69,27 @@ describe('search in the book', () => {
     ]);
   });
 
+  it("lists the server's weak matches only where the list would be empty, and only when asked", () => {
+    const hit = (nodeId: string, match: BookHit['match']): BookHit => ({
+      nodeId,
+      sectionNumber: '',
+      title: '',
+      start: 0,
+      end: 10,
+      snippet: '',
+      snippetRanges: [],
+      match,
+    });
+    const weak = [hit('a', 'weak'), hit('b', 'weak')];
+    expect(mergeHits([], weak, { weak: true }).map((h) => h.nodeId)).toEqual(['a', 'b']);
+    expect(mergeHits([], weak)).toEqual([]); // the combined view
+    const exact = searchBook(book, 'hlasováním');
+    expect(mergeHits(exact, weak, { weak: true }).map((h) => h.match)).toEqual(['exact']);
+    expect(
+      mergeHits([], [hit('a', 'meaning'), ...weak], { weak: true }).map((h) => h.match),
+    ).toEqual(['meaning']);
+  });
+
   it('stays quick on a large book (140 sections of 13 kB)', () => {
     const paragraph =
       'Bezpečnost distribuovaných systémů závisí na shodě uzlů; Byzantská odolnost vyžaduje 3f+1 replik. ';
@@ -135,7 +156,7 @@ describe("the server's passages", () => {
     nodeId: string,
     start: number,
     end: number,
-    match: 'exact' | 'meaning' | 'both',
+    match: 'exact' | 'meaning' | 'both' | 'weak',
   ) => ({
     nodeId,
     sectionNumber: 'stale',
@@ -164,6 +185,10 @@ describe("the server's passages", () => {
     });
     // Found by its words as well: they are marked in the snippet.
     expect(hits[1]!.snippetRanges).toEqual([[0, 8]]);
+    // A weak match marks nothing, even a word it shares with the query.
+    expect(passageHits([result('b', 0, 32, 'weak')], book, 'konsensu')[0]!.snippetRanges).toEqual(
+      [],
+    );
   });
 
   it('are left out when the text here is not the one the server cut them from', () => {

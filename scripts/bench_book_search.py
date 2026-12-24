@@ -293,6 +293,7 @@ async def run_variant(
         key = question.q.strip()
         cached = embedder is not None and key in embedder.cache
         result = await search.search(question.q, limit=10, lexical=lexical, dense=dense, rerank=rerank)
+        hits = [hit for hit in result.hits if not hit.weak]  # weak matches: `weak_profile`
         if dense and not result.dense_used:
             raise RuntimeError(f"{variant}: the query was not embedded ({result.dense_error})")
         latency = sum(result.timings.values())
@@ -300,10 +301,10 @@ async def run_variant(
             # Every variant pays one live embedding request, whether or not it was cached here.
             latency += embedder.latency[key] if cached else 0.0
         latencies.append(latency)
-        rank = next((r for r, hit in enumerate(result.hits, start=1) if hit.passage in wanted), None)
+        rank = next((r for r, hit in enumerate(hits, start=1) if hit.passage in wanted), None)
         ranks.append(rank)
         if rank == 1:
-            exact_top.append(result.hits[0].exact)
+            exact_top.append(hits[0].exact)
         if rank is None:
             misses.append(question.q)
     n = len(questions)
@@ -313,7 +314,7 @@ async def run_variant(
         answered = 0
         for negative in negatives:
             result = await search.search(negative, limit=10, lexical=lexical, dense=dense, rerank=rerank)
-            answered += bool(result.hits)
+            answered += any(not hit.weak for hit in result.hits)
         row.unanswered_with_hits = answered / len(negatives)
     row.recall = {k: sum(1 for r in ranks if r is not None and r <= k) / n for k in (1, 5, 10)}
     for kind in sorted({q.kind for q in questions}):
@@ -352,6 +353,47 @@ async def similarity_profile(search: BookSearch, passages: Sequence[Passage], qu
         return {"min": min(values), "p10": percentile(values, 0.1), "median": statistics.median(values), "max": max(values)}
 
     return {"right_passage": summary(right), "top1_answered": summary(top_positive), "top1_unanswered": summary(top_negative)}
+
+
+async def weak_profile(search: BookSearch, passages: Sequence[Passage], questions: Sequence[Question], negatives: Sequence[str]) -> dict[str, Any]:
+    """The queries the default search answers with weak matches only (nothing holds every
+    word, nothing reaches the floor): the closest passages' cosines (`kept`: within the
+    default `weak_margin`), and for answerable questions whether the right passage is among
+    them; and how many answerable questions have their right passage under the floor."""
+    assert search.embedder is not None
+    margin = search.weak_margin
+    search.min_similarity, search.lexical_exact_only, search.lexical_weight = MIN_SIMILARITY, True, 1.0
+    cases: list[dict[str, Any]] = []
+    under_floor = 0
+    for kind, query, wanted in [*[("answerable", q.q, targets(passages, q)) for q in questions],
+                                *[("unanswerable", n, set()) for n in negatives]]:
+        sims = await search.similarities(query)
+        assert sims is not None
+        if wanted and max(sims[i] for i in wanted) < MIN_SIMILARITY:
+            under_floor += 1
+        search.weak_margin = margin
+        result = await search.search(query, limit=10, rerank=False)
+        if not result.hits or not all(hit.weak for hit in result.hits):
+            continue
+        search.weak_margin = 2.0
+        unbounded = search.closest(sims)
+        cases.append({
+            "kind": kind, "query": query,
+            "closest": [{"cosine": round(float(sims[i]), 3), "right": i in wanted, "kept": i in {h.passage for h in result.hits},
+                         "heading": " › ".join(passages[i].heading[-2:]), "text": passages[i].text[:90]} for i in unbounded],
+            "right_cosine": round(float(max(sims[i] for i in wanted)), 3) if wanted else None,
+            "right_rank": (1 + int((sims > max(sims[i] for i in wanted)).sum())) if wanted else None,
+        })
+    search.weak_margin = margin
+    answerable = [c for c in cases if c["kind"] == "answerable"]
+    return {
+        "bounds": {"weak_margin": margin, "weak_hits": search.weak_hits},
+        "answerable_right_under_floor": under_floor,
+        "answerable_weak_only": len(answerable),
+        "answerable_right_in_weak": sum(any(x["right"] and x["kept"] for x in c["closest"]) for c in answerable),
+        "unanswerable_weak_only": sum(c["kind"] == "unanswerable" for c in cases),
+        "cases": cases,
+    }
 
 
 # ------------------------------------------------------------------- driver
@@ -457,6 +499,7 @@ async def bench_book(
                             instruction=label, dims=d, floor=MIN_SIMILARITY, negatives=negatives,
                         ))
                         rows[-1].variant = "hybrid-exact (default)"
+                        info["weak"] = await weak_profile(search, passages, questions, negatives)
                         if reranker is not None:
                             rows.append(await run_variant(
                                 name, RERANK, search, passages, questions, embedder, reranker,
@@ -490,6 +533,19 @@ def render(rows: list[Row], infos: dict[str, dict[str, Any]], note: str) -> str:
         for label, profile in info.get("similarity", {}).items():
             parts = "; ".join(f"{k}: " + ", ".join(f"{s} {v:.3f}" for s, v in vals.items()) for k, vals in profile.items() if vals)
             lines.append(f"  - cosine ({label}): {parts}")
+        if weak := info.get("weak"):
+            lines.append(
+                f"  - weak matches ({weak['bounds']}): {weak['unanswerable_weak_only']} of {info['negatives']} unanswerable "
+                f"and {weak['answerable_weak_only']} answerable questions got only weak matches; the right passage was among "
+                f"them for {weak['answerable_right_in_weak']}; {weak['answerable_right_under_floor']} answerable questions "
+                f"have their right passage under the floor"
+            )
+            for case in weak["cases"]:
+                closest = ", ".join(
+                    f"{x['cosine']:.3f}{'*' if x['right'] else ''}{'' if x['kept'] else ' (cut)'}" for x in case["closest"]
+                )
+                right = f"; right passage {case['right_cosine']:.3f} at rank {case['right_rank']}" if case["right_cosine"] is not None else ""
+                lines.append(f"    - {case['kind']} {case['query']!r}: {closest}{right}")
     kinds = sorted({kind for r in rows for kind in r.by_kind})
     kind_head = "".join(f" {kind} R@1/5/10 |" for kind in kinds)
     lines += [
