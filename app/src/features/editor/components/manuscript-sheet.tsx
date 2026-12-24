@@ -541,6 +541,8 @@ export function ManuscriptSheet({
   const hasRounds = (reviewSummary?.revisionRounds ?? 0) > 0;
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesLoaded, setChangesLoaded] = useState(false);
+  // A run that leaves the section without rounds closes it (it must not come back by itself later).
+  if (changesOpen && !hasRounds) setChangesOpen(false);
   // Where the focus goes when it closes: back to the control that opened it (a Radix dialog only
   // returns it to its own trigger, and this one has none), to where Fix with Copilot leads, else
   // (opened from the review overview, or its opener gone) to the text.

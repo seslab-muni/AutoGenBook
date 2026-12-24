@@ -75,7 +75,7 @@ async function seedRevised({ editedSince = false } = {}) {
   return card;
 }
 
-const TITLE = /Formal Safety and Liveness Definitions/;
+const TITLE = /^1\.1 Formal Safety and Liveness Definitions$/;
 
 async function openSection() {
   const user = userEvent.setup();
@@ -97,6 +97,8 @@ async function openFromStrip(user: ReturnType<typeof userEvent.setup>) {
 describe('what the review changed (issues #310, #321)', () => {
   it('is a dialog over the studio: the diff, numbers in place, the outcomes beside', async () => {
     const card = await seedRevised();
+    // Opened over the Source view: it never changes the editor's view.
+    useEditorStore.setState({ view: 'source' });
     const { user, views } = await openSection();
     // Not a view of the editor: its switch stays Write | Source.
     expect(
@@ -138,7 +140,7 @@ describe('what the review changed (issues #310, #321)', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(opener).toHaveFocus());
-    expect(within(views).getByRole('radio', { name: 'Write' })).toHaveAttribute(
+    expect(within(views).getByRole('radio', { name: 'Source' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -164,8 +166,11 @@ describe('what the review changed (issues #310, #321)', () => {
       expect(jump).toHaveAttribute('aria-current', 'true');
       const removed = text.querySelector('del')!;
       expect(removed).toHaveAttribute('data-active');
-      expect(text.querySelector('[data-marker="1"]')).toHaveAttribute('data-active');
+      const marker = text.querySelector<HTMLElement>('[data-marker="1"]')!;
+      expect(marker).toHaveAttribute('data-active');
       expect(scrolled).toContain(removed);
+      // The focus goes to its number at the change (which leads back to the issue).
+      expect(marker).toHaveFocus();
 
       // Again from the keyboard: the change comes into view once more.
       scrolled.length = 0;
@@ -263,6 +268,11 @@ describe('what the review changed (issues #310, #321)', () => {
     const { user } = await openSection();
     const { dialog } = await openFromStrip(user);
     const rounds = await within(dialog).findByRole('group', { name: 'Round' }, LONG);
+    // A mark of round 1 does not follow to round 2.
+    await user.click(
+      within(dialog).getByRole('button', { name: /^Show in the text: An unsupported/ }),
+    );
+    expect(within(dialog).getByRole('article').querySelector('[data-active]')).not.toBeNull();
     expect(within(rounds).getByRole('button', { name: 'Round 1' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -284,6 +294,15 @@ describe('what the review changed (issues #310, #321)', () => {
       await within(dialog).findByText('No revision of this section was kept.', {}, LONG),
     ).toBeInTheDocument();
   }, 20000);
+
+  it('drops a request to open it on a section without rounds, and opens nothing', async () => {
+    const { router } = renderRouterApp(
+      `/p/book-consensus-quantum-2026?node=${NODE}&review=changes`,
+    );
+    await screen.findByRole('radio', { name: 'Write' }, LONG);
+    await waitFor(() => expect(router.state.location.search).toEqual({ node: NODE }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 
   it('offers nothing for a section without rounds', async () => {
     await openSection();

@@ -196,7 +196,8 @@ beside the text. Both directions: a number in the text gives the focus to its is
 with a place in the text (the card by pointer, its description button by keyboard) scrolls its
 change into view - the edits inside its quote, or the quote itself where the revision did not touch
 it (`changePieces` gives each run of text the issues whose change it is) - and marks it with an
-outline (and a bar beside the issue), not colour alone; the scroll is instant under
+outline (and a bar beside the issue), not colour alone, giving the focus to the issue's number
+there (so a screen reader lands at the change; the number leads back); the scroll is instant under
 `prefers-reduced-motion`. Whole-section issues have no place in the text and offer no jump. Beside
 the text: the round's numbers (raised -> fixed, open; words added and removed), then each issue the
 round answered, **Fixed** or **Still open** as the verifier found it (an issue it gave no verdict on
@@ -210,7 +211,8 @@ it was opened from the overview. The rounds are what the engine's revision produ
 against today's text: when the section's text differs from the one the run imported with that
 review (`reviewSummary.textHash`, sha256 like `contentHash`), the panel says **Edited since this
 revision**; the diff itself is unchanged. A section without rounds - never revised, or generated
-before the engine kept them - offers none of the three. State stays visible at rest: the page budget (editable in place), the content-lock badge,
+before the engine kept them - has no strip button and no link in the Fixed column, and the palette
+lists the command disabled with the reason. State stays visible at rest: the page budget (editable in place), the content-lock badge,
 comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
 what it holds (`row-fit.ts`: its section number's length (dense), its badges, the status badge's own
 words (normal)): when the width left after

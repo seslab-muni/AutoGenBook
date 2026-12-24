@@ -219,12 +219,17 @@ function RevisionChanges({
   const edited = useEditedSince(currentText, importedHash);
   const text = useRef<HTMLElement>(null);
 
+  // An issue's jump brings its change into view and gives the focus to its number there, so a
+  // screen reader lands at the change too (the number leads back to the issue).
   useEffect(() => {
     if (!active?.scroll) return;
     text.current?.querySelector('[data-active]')?.scrollIntoView({
       block: 'center',
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
+    text.current
+      ?.querySelector<HTMLElement>(`[data-marker="${active.number}"]`)
+      ?.focus({ preventScroll: true });
   }, [active]);
 
   if (isPending) {
@@ -479,12 +484,12 @@ export default function RevisionChangesDialog({
           <DialogTitle className="min-w-0 text-lg break-words">
             <span className="mr-2 font-mono text-sm font-medium text-muted-foreground">
               {sectionNumber}
-            </span>
+            </span>{' '}
             {title}
           </DialogTitle>
           <DialogDescription>What the review changed</DialogDescription>
         </DialogHeader>
-        {open ? <RevisionChanges {...body} /> : null}
+        <RevisionChanges {...body} />
       </DialogContent>
     </Dialog>
   );
