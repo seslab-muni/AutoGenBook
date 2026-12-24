@@ -136,7 +136,9 @@ export function useRemoveSourceMutation(projectId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
-      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.figures(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
     },
   });
 }

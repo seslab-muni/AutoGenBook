@@ -71,17 +71,14 @@ function RunPage() {
   const { data: artifactsSummary } = useQuery(runQueries.artifactsSummary(runId));
   const countsByKind = useMemo(() => artifactsSummary?.countsByKind ?? {}, [artifactsSummary]);
 
-  // One `?kind=` query per kind the run has actually produced, each sized to that kind's own
-  // count (still capped at the endpoint's 200-per-page max - a single kind realistically never
-  // needs more than one page) rather than one flat query racing every kind for the same 200 rows.
-  const kindCounts = useMemo(
-    () => Object.entries(countsByKind) as [ArtifactKind, number][],
-    [countsByKind],
-  );
+  // One `?kind=` query per kind the run has actually produced, each a page of the endpoint's
+  // 200-row max (a single kind realistically never needs more than one page) rather than one flat
+  // query racing every kind for the same 200 rows. A fixed page size keeps each kind's query key
+  // stable while the run adds artifacts: sized to the count, every landed section made a new key,
+  // so a new request per kind (issue #255).
+  const kinds = useMemo(() => Object.keys(countsByKind) as ArtifactKind[], [countsByKind]);
   const artifactQueries = useQueries({
-    queries: kindCounts.map(([kind, count]) =>
-      runQueries.artifacts(runId, { kind, limit: Math.min(Math.max(count, 1), 200) }),
-    ),
+    queries: kinds.map((kind) => runQueries.artifacts(runId, { kind, limit: 200 })),
   });
   // Not wrapped in `useMemo` over `artifactQueries` itself - `useQueries`' return value is a
   // fresh array every render, so memoizing on it would never actually skip recomputing (and

@@ -125,6 +125,33 @@ const responseMiddleware: Middleware = {
   },
 };
 
+/** Waits before the retries of a rate-limited request (issue #255): 1 s, 2 s, 4 s. */
+export const RATE_LIMIT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
+
+function retryAfterMs(response: Response, fallback: number): number {
+  const seconds = Number(response.headers.get('Retry-After'));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, 30_000) : fallback;
+}
+
+/**
+ * `fetch` that sends a request again when the API's rate limit refused it (`429`, nginx's
+ * `limit_req`/`limit_conn` in `app/nginx.conf.template`), after the server's `Retry-After` or the
+ * next of `RATE_LIMIT_RETRY_DELAYS_MS`. A refused request never reached the API, so sending it
+ * again is safe for writes too. Bodies that are not small JSON (uploads) are sent once: keeping a
+ * copy of a file for a retry would hold it in memory.
+ */
+export async function fetchWithRateLimitRetry(input: Request): Promise<Response> {
+  const contentType = input.headers.get('Content-Type') ?? '';
+  const retryable = input.body === null || contentType.includes('json');
+  for (let attempt = 0; ; attempt += 1) {
+    const delay = RATE_LIMIT_RETRY_DELAYS_MS[attempt];
+    const request = retryable && delay !== undefined ? input.clone() : input;
+    const response = await globalThis.fetch(request);
+    if (response.status !== 429 || !retryable || delay === undefined) return response;
+    await new Promise((resolve) => setTimeout(resolve, retryAfterMs(response, delay)));
+  }
+}
+
 export const apiClient = createClient<paths>({
   baseUrl: apiBaseUrl,
   // Never answer an API request from the browser's HTTP cache. API responses are per-user,
@@ -140,7 +167,7 @@ export const apiClient = createClient<paths>({
   // openapi-fetch resolves its default `fetch` once, at client-construction time — this wraps
   // it so every call reads `globalThis.fetch` fresh, which MSW (patched in via `server.listen()`
   // after this module has already been imported) needs to be able to intercept requests.
-  fetch: (input) => globalThis.fetch(input),
+  fetch: fetchWithRateLimitRetry,
 });
 apiClient.use(requestMiddleware);
 apiClient.use(responseMiddleware);

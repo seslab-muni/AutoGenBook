@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
 
 import { Input } from '@/components/ui/input';
 import { fold } from '@/lib/text-match';
@@ -38,9 +39,12 @@ const WIDTH = 384;
 export function CitationPicker({
   request,
   sources,
+  loading = false,
 }: {
   request: CitationRequest;
   sources: readonly CitableSource[];
+  /** The section's sources are still loading: they fill the list when they come. */
+  loading?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState('');
@@ -159,6 +163,11 @@ export function CitationPicker({
         <span id={rangeId} className="sr-only">
           {current.slides ? terms.slide : terms.page} 1–{current.locatorCount}
         </span>
+      ) : null}
+      {loading && sources.length === 0 ? (
+        <div role="status" aria-label="Loading sources" className="flex justify-center py-2">
+          <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />
+        </div>
       ) : null}
       <ul id={listId} role="listbox" aria-label="Sources" className="flex flex-col">
         {shown.map((source) => (

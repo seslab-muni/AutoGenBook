@@ -8,7 +8,7 @@ import { db } from '@/mocks/db';
 import { renderWithQueryClient, waitFor } from '@/test/query-test-utils';
 import { DEFAULT_RUN_OPTIONS } from '@/test/run-options-fixture';
 
-import { FAILED_RUN_TOAST_HINT, useRunStream } from './use-run-stream';
+import { FAILED_RUN_TOAST_HINT, SECTION_REFRESH_MS, useRunStream } from './use-run-stream';
 
 /**
  * `subscribeRunEvents` is mocked for every test in this file: the project's
@@ -107,7 +107,12 @@ describe('useRunStream', () => {
     await waitFor(() => expect(result.current.sectionNodeIds.has('node-42')).toBe(true));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: runKeys.artifacts('run-c') });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: projectKeys.outline('proj-c') });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: projectKeys.detail('proj-c') });
+    // The project row alone, not every query of the project (issue #255).
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: projectKeys.detail('proj-c'),
+      exact: true,
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: projectKeys.detail('proj-c') });
   });
 
   it('a section-stage event delivered via the polling fallback (name "log") still invalidates the artifacts list', async () => {
@@ -125,6 +130,33 @@ describe('useRunStream', () => {
     await waitFor(() =>
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: runKeys.artifacts('run-poll') }),
     );
+  });
+
+  it('sections landing in quick succession refresh at once and then once per window, not once each', () => {
+    vi.useFakeTimers();
+    try {
+      seedRun('run-burst', 'proj-burst');
+      const { queryClient } = renderWithQueryClient(() => useRunStream('run-burst', 'proj-burst'));
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+      const { onEvent } = mockedSubscribe.mock.calls[0]![1];
+      const artifactRefreshes = () =>
+        invalidateSpy.mock.calls.filter(
+          ([filters]) =>
+            JSON.stringify(filters) ===
+            JSON.stringify({ queryKey: runKeys.artifacts('run-burst') }),
+        ).length;
+
+      for (let seq = 1; seq <= 10; seq += 1) {
+        onEvent(makeEvent(seq, { stage: 'section', payload: { nodeKey: `n-${seq}` } }), 'section');
+      }
+      expect(artifactRefreshes()).toBe(1);
+      vi.advanceTimersByTime(SECTION_REFRESH_MS);
+      expect(artifactRefreshes()).toBe(2);
+      vi.advanceTimersByTime(5 * SECTION_REFRESH_MS);
+      expect(artifactRefreshes()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ref-counts: a second mount for the same run reuses the one subscription, only unsubscribing once every mount is gone', () => {

@@ -112,6 +112,9 @@ test('project lifecycle: create, source, outline, run, export', async ({ page })
   const picker = page.getByRole('dialog', { name: 'Cite a source' });
   await expect(picker).toBeVisible();
   await page.keyboard.type('sample');
+  // The section's sources may still be loading when `[@` opens the picker (it fills when they
+  // come): Enter chooses what is listed, so wait for the source as a user would see it.
+  await expect(picker.getByRole('option', { name: 'sample-source.pdf' })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(picker).toHaveCount(0);
   await expect(writeView.locator('[data-cite-signature^="kb_"]').last()).toBeVisible();

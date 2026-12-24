@@ -7,7 +7,7 @@ import { server } from '@/mocks/server';
 import { queryClient } from '@/app/query-client';
 import { router } from '@/app/router';
 
-import { apiClient, unwrap } from './client';
+import { apiClient, fetchWithRateLimitRetry, RATE_LIMIT_RETRY_DELAYS_MS, unwrap } from './client';
 import { authKeys } from './queries/keys';
 
 describe('apiClient 401 response middleware', () => {
@@ -83,5 +83,72 @@ describe('apiClient 401 response middleware', () => {
     await expect(unwrap(apiClient.GET('/api/v1/auth/me', {}))).rejects.toThrow();
 
     expect(navigateSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('rate-limited requests (issue #255)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('sends a JSON write again after a 429, once the pause is over', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const bodies: unknown[] = [];
+    server.use(
+      http.put('*/api/v1/projects/p1', async ({ request }) => {
+        calls += 1;
+        bodies.push(await request.json());
+        return calls < 3
+          ? new Response('<html>429 Too Many Requests</html>', { status: 429 })
+          : Response.json({ ok: true });
+      }),
+    );
+    const done = fetchWithRateLimitRetry(
+      new Request('http://localhost/api/v1/projects/p1', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'T' }),
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_DELAYS_MS[0]);
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_DELAYS_MS[1]);
+    const response = await done;
+    expect(response.status).toBe(200);
+    expect(calls).toBe(3);
+    expect(bodies).toEqual([{ title: 'T' }, { title: 'T' }, { title: 'T' }]);
+  });
+
+  it('gives up after the last pause, and never resends an upload', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    server.use(
+      http.get('*/api/v1/projects', () => {
+        calls += 1;
+        return new Response(null, { status: 429 });
+      }),
+    );
+    const done = fetchWithRateLimitRetry(new Request('http://localhost/api/v1/projects'));
+    for (const delay of RATE_LIMIT_RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay);
+    expect((await done).status).toBe(429);
+    expect(calls).toBe(RATE_LIMIT_RETRY_DELAYS_MS.length + 1);
+
+    let uploads = 0;
+    server.use(
+      http.post('*/api/v1/files', () => {
+        uploads += 1;
+        return new Response(null, { status: 429 });
+      }),
+    );
+    const upload = await fetchWithRateLimitRetry(
+      new Request('http://localhost/api/v1/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: '%PDF-1.7',
+      }),
+    );
+    expect(uploads).toBe(1);
+    expect(upload.status).toBe(429);
   });
 });
