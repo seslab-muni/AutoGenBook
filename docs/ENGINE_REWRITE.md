@@ -713,10 +713,12 @@ to **PPTX and Beamer PDF**, plus **narration text per slide and TTS audio** (Ope
 or local Coqui XTTS/VITS as today). Slides are leaves in the graph, so drafting is parallel like
 book sections; narration is a per-slide task that depends on the slide, and TTS a task that
 depends on the narration. Media generation runs in a thread pool, not on the LLM semaphore.
-A transient failure of one slide's narration or audio (429/502/timeout past the retries and the
-retry budget) leaves that slide without them, as a warning listed in `run_meta.json`
-`stats.media_skipped` (slide key -> `narration`/`tts`); the deck and the other slides' media are
-made and `--resume` adds the missing ones. Any other error still fails the run (issue #205).
+One slide's failed narration or audio (429/502/timeout past the retries and the retry budget, a
+reply that does not validate or is in the wrong language, an empty narration or clip) leaves that
+slide without them, as a warning listed in `run_meta.json` `stats.media_skipped` (slide key ->
+`narration`/`tts`); the deck and the other slides' media are made and `--resume` adds the missing
+ones. The run fails when no slide got its narration or no clip was made (an outage), and on any
+other error such as a bad key or model (issue #205).
 
 API and frontend support for paper and presentation is out of scope for this epic and gets its
 own issues once the CLI types exist.

@@ -17,7 +17,7 @@ import pytest
 
 from fake_llm import Fault, FakeLLM
 from helpers import REPO_ROOT, engine_env, make_work_dir, requires_lualatex, requires_pandoc, run_cli
-from responders import node_key_of
+from responders import node_key_of, respond
 
 STEM = "From_Calculating_Machines_to_Stored_Programs"
 CZ_SPEC = REPO_ROOT / "input" / "presentation" / "presentation_input.txt"
@@ -266,7 +266,13 @@ def test_a_transient_narration_failure_costs_one_slide_its_media_not_the_run(tmp
     assert (out / f"{STEM}.md").is_file() and (out / f"{STEM}_audio.mp3").is_file()
     stats = run.run_meta()["stats"]
     assert list(stats["media_skipped"].values()) == [["narration"]] and stats["failed_tasks"] == []
-    assert any(f"No narration for slide 3 after a transient error ({status})" in line for line in run.lines)
+    assert any(f"No narration for slide 3 ({status})" in line for line in run.lines)
+    assert (out / f"{STEM}.srt").read_text(encoding="utf-8").count(" --> ") == 6
+    from pptx import Presentation
+
+    assert pres_run(work, FakeLLM(), "--resume", "--presentation-pptx", **STRICT_RETRIES).exit_code == 0  # an export
+    notes = [s.notes_slide.notes_text_frame.text for s in Presentation(str(out / f"{STEM}.pptx")).slides]
+    assert notes[2] == "" and notes[3].startswith("Fake narration for slide 4")
     # A resumed run makes only what is missing.
     fake = FakeLLM()
     retry = pres_run(work, fake, "--resume", "--presentation-tts")
@@ -289,7 +295,46 @@ def test_a_transient_tts_failure_costs_one_slide_its_audio_not_the_run(tmp_path:
     assert len(narration) == 7  # the slide keeps its narration
     assert (out / f"{STEM}.srt").read_text(encoding="utf-8").count(" --> ") == 6
     assert list(run.run_meta()["stats"]["media_skipped"].values()) == [["tts"]]
-    assert any(f"No audio for slide 3 after a transient error ({status})" in line for line in run.lines)
+    assert any(f"No audio for slide 3 ({status})" in line for line in run.lines)
+    fake = FakeLLM()
+    retry = pres_run(work, fake, "--resume", "--presentation-tts")
+    assert retry.exit_code == 0 and not fake.chat_calls()
+    assert [c.body["input"].split(",")[0] for c in _tts_calls(fake)] == ["Fake narration for slide 3"]
+    assert len(list((out / "audio").iterdir())) == 7
+
+
+def test_a_timed_out_title_narration_and_an_unusable_one_skip_their_slides(tmp_path: Path) -> None:
+    """A timeout (the title slide, slide 1) and a reply that does not validate even after the
+    repair (slide 5) are one slide's failures as well."""
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    fake = FakeLLM(
+        faults=[Fault(status=0, match=_narration_of_slide(1), times=None, timeout=True)],
+        overrides={"SlideNarration": lambda call: {"wrong": 1} if "\nSlide 5: " in "\n" + call.user else respond(call)},
+    )
+    run = pres_run(work, fake, "--presentation-narration", **STRICT_RETRIES)
+    assert run.exit_code == 0, run.text
+    narration = json.loads((run.out_dir / f"{STEM}_narration.json").read_text(encoding="utf-8"))["slides"]
+    assert [item["index"] for item in narration] == [2, 3, 4, 6, 7]
+    assert list(run.run_meta()["stats"]["media_skipped"].values()) == [["narration"], ["narration"]]
+
+
+def test_narration_failing_on_every_slide_fails_the_run(tmp_path: Path) -> None:
+    """An outage is not one slide's bad luck: the deck is still written, the run fails."""
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    down = FakeLLM(faults=[Fault(status=503, match=lambda c: c.schema_name == "SlideNarration", times=None, retry_after=0)])
+    run = pres_run(work, down, "--presentation-tts", **STRICT_RETRIES)
+    assert run.exit_code == 1
+    assert run.run_meta()["error"].startswith("narration failed for every slide: ")
+    assert (run.out_dir / f"{STEM}.md").is_file() and not _tts_calls(down)
+
+
+def test_audio_failing_on_every_slide_fails_the_run(tmp_path: Path) -> None:
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    down = FakeLLM(faults=[Fault(status=502, match=lambda c: c.path.endswith("/audio/speech"), times=None, retry_after=0)])
+    run = pres_run(work, down, "--presentation-tts", **STRICT_RETRIES)
+    assert run.exit_code == 1
+    assert run.run_meta()["error"].startswith("audio failed for every slide: ")
+    assert json.loads((run.out_dir / f"{STEM}_narration.json").read_text(encoding="utf-8"))["slides"]
 
 
 def test_a_throttled_slide_retried_within_the_budget_gets_its_media(tmp_path: Path) -> None:
