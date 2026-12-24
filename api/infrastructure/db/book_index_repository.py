@@ -1,6 +1,6 @@
 """Storage of the passage index behind search in the book (issue #292):
-`book_index_state`, `book_passages`, `book_passage_vectors`. Every write is
-made by the lease holder (`lease`); the API only reads."""
+`book_index_state`, `book_passages`, `book_passage_vectors`. The worker's
+book-index loop writes (one replica at a time); the API only reads."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, insert, or_, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.domain.models import RunStatus
 from api.infrastructure.db.models import (
     BookIndexStateRecord,
     BookPassageRecord,
@@ -22,7 +22,6 @@ from api.infrastructure.db.models import (
     RunRecord,
     UserRecord,
 )
-from api.domain.models import RunStatus
 
 
 def aware(value: datetime | None) -> datetime | None:
@@ -35,7 +34,10 @@ def aware(value: datetime | None) -> datetime | None:
 @dataclass(frozen=True)
 class IndexCandidate:
     project_id: uuid.UUID
-    changed: datetime  # newest outline row of the project, deleted rows included
+    owner_id: uuid.UUID | None
+    # The newest outline row of the project (deleted rows included) or the
+    # project row itself (its language), whichever changed last.
+    changed: datetime
     state: BookIndexStateRecord | None
 
 
@@ -62,83 +64,40 @@ class SqlAlchemyBookIndexRepository:
 
     # ------------------------------------------------------------ the loop
     async def candidates(self) -> list[IndexCandidate]:
-        """Every live project with an outline, with its newest outline row and
-        its index state (None: never indexed)."""
-        changed = (
+        """Every live project with an outline, with the time it last changed
+        and its index state (None: never indexed)."""
+        newest = (
             select(OutlineNodeRecord.project_id, func.max(OutlineNodeRecord.updated_at).label("changed"))
             .group_by(OutlineNodeRecord.project_id)
             .subquery()
         )
         rows = await self._session.execute(
-            select(changed.c.project_id, changed.c.changed, BookIndexStateRecord)
-            .join(ProjectRecord, ProjectRecord.id == changed.c.project_id)
-            .outerjoin(BookIndexStateRecord, BookIndexStateRecord.project_id == changed.c.project_id)
+            select(ProjectRecord.id, ProjectRecord.owner_id, ProjectRecord.updated_at, newest.c.changed, BookIndexStateRecord)
+            .join(newest, newest.c.project_id == ProjectRecord.id)
+            .outerjoin(BookIndexStateRecord, BookIndexStateRecord.project_id == ProjectRecord.id)
             .where(ProjectRecord.deleted_at.is_(None))
             .execution_options(populate_existing=True)
         )
-        return [IndexCandidate(row[0], aware(row[1]), row[2]) for row in rows.all()]
+        out = []
+        for project_id, owner_id, project_changed, outline_changed, state in rows.all():
+            changed = max(t for t in (aware(project_changed), aware(outline_changed)) if t is not None)
+            out.append(IndexCandidate(project_id, owner_id, changed, state))
+        return out
 
-    async def lease(self, project_id: uuid.UUID, worker_id: str, *, now: datetime, stale_before: datetime) -> bool:
-        """Take the project's lease unless another worker holds a fresh one."""
+    async def save_state(self, project_id: uuid.UUID, *, bump: bool = False, **values: object) -> None:
+        """Write state columns, creating the row on first use (no commit);
+        `bump` grows `version`."""
         if await self._session.get(BookIndexStateRecord, project_id) is None:
-            try:
-                async with self._session.begin_nested():
-                    await self._session.execute(insert(BookIndexStateRecord).values(project_id=project_id))
-            except IntegrityError:
-                pass  # created concurrently
-        result = await self._session.execute(
-            update(BookIndexStateRecord)
-            .where(
-                BookIndexStateRecord.project_id == project_id,
-                or_(
-                    BookIndexStateRecord.locked_by.is_(None),
-                    BookIndexStateRecord.locked_by == worker_id,
-                    BookIndexStateRecord.locked_at < stale_before,
-                ),
-            )
-            .values(locked_by=worker_id, locked_at=now)
-            .execution_options(synchronize_session=False)
-        )
-        await self._session.commit()
-        return (result.rowcount or 0) == 1
-
-    async def renew(self, project_id: uuid.UUID, worker_id: str, now: datetime) -> bool:
-        result = await self._session.execute(
-            update(BookIndexStateRecord)
-            .where(BookIndexStateRecord.project_id == project_id, BookIndexStateRecord.locked_by == worker_id)
-            .values(locked_at=now)
-            .execution_options(synchronize_session=False)
-        )
-        await self._session.commit()
-        return (result.rowcount or 0) == 1
-
-    async def release(self, project_id: uuid.UUID, worker_id: str, **values: object) -> None:
-        """Drop the lease, writing `values` (state columns) with it."""
-        await self._session.execute(
-            update(BookIndexStateRecord)
-            .where(BookIndexStateRecord.project_id == project_id, BookIndexStateRecord.locked_by == worker_id)
-            .values(locked_by=None, locked_at=None, **values)
-            .execution_options(synchronize_session=False)
-        )
-        await self._session.commit()
-
-    async def set_state(self, project_id: uuid.UUID, worker_id: str, *, bump: bool = False, **values: object) -> None:
-        """Write state columns under the lease (no commit); `bump` grows `version`."""
+            await self._session.execute(insert(BookIndexStateRecord).values(project_id=project_id))
         if bump:
             values["version"] = BookIndexStateRecord.version + 1
-        await self._session.execute(
-            update(BookIndexStateRecord)
-            .where(BookIndexStateRecord.project_id == project_id, BookIndexStateRecord.locked_by == worker_id)
-            .values(**values)
-            .execution_options(synchronize_session=False)
-        )
-
-    async def newest_change(self, project_id: uuid.UUID) -> datetime | None:
-        return aware(
-            await self._session.scalar(
-                select(func.max(OutlineNodeRecord.updated_at)).where(OutlineNodeRecord.project_id == project_id)
+        if values:
+            await self._session.execute(
+                update(BookIndexStateRecord)
+                .where(BookIndexStateRecord.project_id == project_id)
+                .values(**values)
+                .execution_options(synchronize_session=False)
             )
-        )
 
     # ------------------------------------------------------------ passages
     async def node_digests(self, project_id: uuid.UUID) -> dict[uuid.UUID, str]:
@@ -197,6 +156,7 @@ class SqlAlchemyBookIndexRepository:
         return out
 
     async def add_vectors(self, project_id: uuid.UUID, model: str, dims: int, vectors: dict[str, bytes]) -> None:
+        """Store vectors by digest (no commit); one already stored is kept."""
         if not vectors:
             return
         existing = set(
@@ -218,16 +178,17 @@ class SqlAlchemyBookIndexRepository:
         if rows:
             await self._session.execute(insert(BookPassageVectorRecord), rows)
 
-    async def vectors(self, project_id: uuid.UUID, model: str) -> dict[str, tuple[int, bytes]]:
+    async def vectors(self, project_id: uuid.UUID, model: str) -> dict[str, bytes]:
         rows = await self._session.execute(
-            select(BookPassageVectorRecord.digest, BookPassageVectorRecord.dims, BookPassageVectorRecord.vector).where(
+            select(BookPassageVectorRecord.digest, BookPassageVectorRecord.vector).where(
                 BookPassageVectorRecord.project_id == project_id, BookPassageVectorRecord.model == model
             )
         )
-        return {digest: (dims, bytes(blob)) for digest, dims, blob in rows.all()}
+        return {digest: bytes(blob) for digest, blob in rows.all()}
 
     async def prune_vectors(self, project_id: uuid.UUID) -> int:
-        """Vectors no passage of the project uses any more (no commit)."""
+        """Delete the vectors no passage of the project uses any more, of any
+        model (no commit)."""
         used = select(BookPassageRecord.digest).where(BookPassageRecord.project_id == project_id)
         result = await self._session.execute(
             delete(BookPassageVectorRecord).where(
@@ -240,16 +201,14 @@ class SqlAlchemyBookIndexRepository:
     async def state(self, project_id: uuid.UUID) -> BookIndexStateRecord | None:
         return await self._session.get(BookIndexStateRecord, project_id, populate_existing=True)
 
-    async def running_runs_on_key(self, owner_id: uuid.UUID | None, *, any_run: bool) -> int:
-        """Runs now running that use the key the index would use: any run
-        (`any_run`, a dedicated embedding key every run embeds with), the
-        owner's runs (their own key), else the runs started by users without
+    async def running_runs_on_key(self, owner_id: uuid.UUID | None) -> int:
+        """Runs now running on the key the index would use: the owner's runs
+        when `owner_id` (their own key), else the runs started by users without
         a key of their own (the deployment key)."""
         query = select(func.count()).select_from(RunRecord).where(RunRecord.status == RunStatus.running)
-        if not any_run:
-            keyless = select(UserRecord.id).where(UserRecord.llm_api_key_encrypted.is_not(None))
-            if owner_id is not None:
-                query = query.where(RunRecord.started_by == owner_id)
-            else:
-                query = query.where(or_(RunRecord.started_by.is_(None), RunRecord.started_by.not_in(keyless)))
+        if owner_id is not None:
+            query = query.where(RunRecord.started_by == owner_id)
+        else:
+            with_key = select(UserRecord.id).where(UserRecord.llm_api_key_encrypted.is_not(None))
+            query = query.where(or_(RunRecord.started_by.is_(None), RunRecord.started_by.not_in(with_key)))
         return int(await self._session.scalar(query) or 0)

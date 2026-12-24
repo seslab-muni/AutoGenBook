@@ -431,11 +431,13 @@ class BookSearch:
         order = np.argsort(-scores, kind="stable")[: self.candidates]
         return [int(i) for i in order if scores[i] > 0]
 
-    async def dense_ranking(self, query: str) -> list[int]:
-        """Raises what the embedding request raises."""
-        if self.matrix is None or self.embedder is None or not self.embedded.any():
+    async def dense_ranking(self, query: str, embedder: EmbeddingBackend | None = None) -> list[int]:
+        """Raises what the embedding request raises. `embedder` overrides the
+        search's own (one shared index, a key per caller)."""
+        embedder = embedder or self.embedder
+        if self.matrix is None or embedder is None or not self.embedded.any():
             return []
-        vector = truncate_dims(await self.embedder.embed([query], kind="query"), self.dims)[0]
+        vector = truncate_dims(await embedder.embed([query], kind="query"), self.dims)[0]
         similarities = np.where(self.embedded, self.matrix @ vector, -np.inf)
         order = np.argsort(-similarities, kind="stable")[: self.candidates]
         return [int(i) for i in order if np.isfinite(similarities[i]) and similarities[i] >= self.min_similarity]
@@ -448,7 +450,14 @@ class BookSearch:
         return bool(words) and all(present.intersection(forms) for forms in words)
 
     async def search(
-        self, query: str, *, limit: int = 20, lexical: bool = True, dense: bool = True, rerank: bool = True
+        self,
+        query: str,
+        *,
+        limit: int = 20,
+        lexical: bool = True,
+        dense: bool = True,
+        rerank: bool = True,
+        embedder: EmbeddingBackend | None = None,
     ) -> BookSearchResult:
         import time
 
@@ -463,10 +472,11 @@ class BookSearch:
         dense_ids: list[int] = []
         dense_used = False
         dense_error: str | None = None
-        if dense and self.embedder is not None and self.matrix is not None and self.embedded.any():
+        embedder = embedder or self.embedder
+        if dense and embedder is not None and self.matrix is not None and self.embedded.any():
             t0 = time.perf_counter()
             try:
-                dense_ids = await self.dense_ranking(query)
+                dense_ids = await self.dense_ranking(query, embedder)
                 dense_used = True
             except Exception as exc:  # noqa: BLE001 - the word index still answers
                 dense_error = f"{type(exc).__name__}: {exc}"[:300]

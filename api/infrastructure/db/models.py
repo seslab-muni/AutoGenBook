@@ -897,7 +897,8 @@ class BookIndexStateRecord(Base):
     `indexed_through` is the newest outline row (`max(outline_nodes.updated_at)`,
     deleted ones included) the passages were built from; `checked_at` when that
     was done; `version` grows whenever the passages or vectors change (the API
-    caches a project's index per version). `embed_note` says why vectors are
+    caches a project's index per version). `embedded_model`: every passage has
+    a vector of this model (None: embedding is due). `embed_note` says why vectors are
     missing (`no_key`, `failed`), `retry_at` when embedding is tried next,
     `failures` consecutive embedding failures (the backoff)."""
 
@@ -909,6 +910,7 @@ class BookIndexStateRecord(Base):
     indexed_through: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
+    embedded_model: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     embed_note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     failures: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
     retry_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
