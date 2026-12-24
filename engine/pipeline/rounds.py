@@ -12,12 +12,20 @@
                              "note", "open_quote",       # the verifier's: what is missing, where it still is
                              "open_start", "open_end"}], # `open_quote` in `after` (null: not found / none)
                  "new_issues": [{"type", "severity", "description", "required_fix", "quote",
-                                 "start", "end"}]}]}      # serious problems the round introduced, in `after`
+                                 "start", "end"}],        # serious problems the round introduced, in `after`
+                 "kept": true,                            # false: `after` was undone, the text stayed `before`
+                 "dropped_citations": [<key>, ...]}]}     # keys the reviser invented, removed before `after`
 
 One entry per round of the review loop (`BookPipeline._pass_revise`): the
 issues are the review the round answered, numbered as the verifier saw them;
 each one's outcome is the verifier's verdict (`IssueCheck`), "unchecked" when
 it gave none (the loop keeps such an issue open). Offsets are code points.
+
+`after` is the revised text as the verifier saw it, with the citations of keys
+the reviser invented already removed (`dropped_citations`, issue #319). A round
+that left the section worse (`made_worse`) is undone: `kept` is false, the text
+stays `before` and the next round, if any, starts from it - so its `before` is
+this round's `before`, not its `after` - and is told what the undone one broke.
 
 The engine never reads this back. It is reset with the section (its draft
 deletes it, like the review files), and a resumed revise pass drops the rounds
@@ -52,11 +60,33 @@ def _issue(issue: ReviewIssue, text: str) -> dict[str, Any]:
     }
 
 
+def made_worse(previous: SectionReview, verification: SectionVerification, before: str) -> list[ReviewIssue]:
+    """The serious problems a round introduced when it left the section worse
+    than it found it, else []: worse is fixing none of the serious issues it
+    answered while introducing a serious problem of its own. A "new" issue
+    whose quote the text before the round already had is not the round's (the
+    verifier reads the whole text and may report an old problem as new); the
+    match is exact (up to typography), so a sentence the round edited - a date
+    or a name changed - is the round's. The cost: a problem quoting text that
+    also stood before (a paragraph the round duplicated) is not counted. A
+    round that fixed a serious issue is kept even when it also broke something:
+    what it broke is open in its review, for the next round (issue #319)."""
+    fixed = {check.id for check in verification.checks if check.fixed}
+    if any(issue.severity in SERIOUS for number, issue in enumerate(previous.issues, start=1) if number in fixed):
+        return []
+    return [
+        issue for issue in verification.new_issues
+        if issue.severity in SERIOUS and not (issue.quote.strip() and resolve_quote(before, issue.quote, fuzzy=False)["start"] is not None)
+    ]
+
+
 def round_record(
     number: int, before: str, after: str, summary: str, previous: SectionReview, verification: SectionVerification,
+    *, kept: bool = True, dropped_citations: list[str] | None = None,
 ) -> dict[str, Any]:
     """One round: `previous` is the review the round answered, `verification`
-    the verifier's verdict on the revised text `after`."""
+    the verifier's verdict on the revised text `after`; `kept` false when the
+    loop undid it."""
     checks = {check.id: check for check in verification.checks}
     issues = []
     for index, issue in enumerate(previous.issues, start=1):
@@ -74,6 +104,7 @@ def round_record(
     return {
         "round": number, "before": before, "after": after, "summary": summary,
         "issues": issues, "new_issues": [_issue(issue, after) for issue in serious],
+        "kept": kept, "dropped_citations": list(dropped_citations or []),
     }
 
 

@@ -74,7 +74,7 @@ from engine.pipeline.plan import (
     plan_subdivision_resume,
 )
 from engine.pipeline.resume import decide_resume
-from engine.pipeline.rounds import RoundLog, round_record
+from engine.pipeline.rounds import RoundLog, made_worse, round_record
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
 from engine.pipeline.text import (
@@ -90,6 +90,7 @@ from engine.pipeline.text import (
     outline_text,
     removed_sentences,
     strip_citations,
+    strip_new_invalid_citations,
     target_lines,
     word_count,
 )
@@ -1337,19 +1338,27 @@ class BookRun:
         )
 
     async def _verify_body(
-        self, key: str, body: str, before: str, context: str, previous: SectionReview,
+        self, key: str, body: str, before: str, context: str, previous: SectionReview, *, dropped: list[str],
     ) -> tuple[SectionReview, SectionVerification]:
         """The re-review after a revision of `before` into `body`: the previous
         issues checked one by one, plus only serious problems the revision
         introduced - it is shown what the revision removed, so content the
-        brief needs that went with a fix is found (issue #249)."""
+        brief needs that went with a fix is found (issue #249), and the keys it
+        invented, which `body` no longer cites (`dropped`, issue #319)."""
         issues = [
             {"id": number, **{k: v for k, v in issue.items() if k in {"type", "severity", "description", "required_fix", "quote"} and v}}
             for number, issue in enumerate(previous.for_reviser()["issues"], start=1)
         ]
+        citation_check = self._citation_check(body)
+        if dropped:
+            citation_check += (
+                f"; the revision cited {len(dropped)} key(s) that are not in the knowledge base ({', '.join(dropped[:10])}): "
+                "they were removed from the revised text, so the statements they followed have no citation now - judge them "
+                "under the previous issues they answered, not as new problems"
+            )
         values = {
             **self._common(key), "document_kind": self.doc_type, "retrieved_context": context,
-            "citation_check": self._citation_check(body), "figures": self._placed_figures(body),
+            "citation_check": citation_check, "figures": self._placed_figures(body),
             "previous_issues": dumps(issues), "removed": removed_sentences(before, body), "section_body": body,
         }
         verification = await self.agents["verifier"].run(
@@ -1441,48 +1450,83 @@ class BookRun:
         review = SectionReview.model_validate(text.review)
         self.versions.drop_rounds(key, after=text.rounds)
         self.rounds.drop_after(key, text.rounds)
+        undone: list[ReviewIssue] = []  # what the last round broke, when the loop undid it
         while review.needs_revision and text.rounds < MAX_REVISION_ROUNDS:
             if text.rounds and not (self.cfg.extended_reviews or review.must_fix):
                 break  # default loop: another round only for what must not stay (issue #249)
             text.rounds += 1
-            if review.retrieval_queries:
+            if review.retrieval_queries and not undone:  # a redo of an undone round has its excerpts
                 extra = await self._retrieve(key, review.retrieval_queries[:3])
                 if extra.text:
                     text.context = _merge_context(text.context, extra.text, self.cfg.retrieval.max_chars_total * 2)
             label = f"round{text.rounds}"
-            before = text.body
-            body, summary, report = await self._revise_body(key, text, review)
+            before, summary_before = text.body, text.summary
+            body, summary, report = await self._revise_body(key, text, review, avoid=undone)
             body = _keep_figures(before, body, review)
-            text.offer(
-                self._check_figures(
-                    key,
-                    clean_body(body, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
-                    set(placed_ids(text.body)),
-                ),
-                summary,
+            body = self._check_figures(
+                key,
+                clean_body(body, self.graph.title(key), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings),
+                set(placed_ids(text.body)),
             )
+            # The writer's output is checked by the review that follows it; a revision's is checked
+            # by the verifier only, so a key it invents (a model with no excerpts copies the prompt's
+            # example) never stays in the text (issue #319). Keys `before` had are the review's to judge.
+            body, dropped = strip_new_invalid_citations(body, before, self.index)
+            if not text.offer(body, summary):
+                dropped = []  # the revision was not taken: nothing was removed from the text
+            if dropped:
+                self.sink.emit(
+                    "generate", f"Section {key}: the revision cited {len(dropped)} key(s) that are not in the knowledge base; "
+                    f"removed: {', '.join(dropped[:10])}", level="warning", node_key=key,
+                )
             self.versions.record(key, label, body=text.body, context=text.context, operations=report)
             answered = review
-            review, verification = await self._verify_body(key, text.body, before, text.context, answered)
-            self.rounds.record(key, round_record(text.rounds, before, text.body, summary, answered, verification))
+            try:
+                review, verification = await self._verify_body(key, text.body, before, text.context, answered, dropped=dropped)
+            except BaseException:
+                # An unverified revision is not kept either: the pass fails with the text before it.
+                text.body, text.summary = before, summary_before
+                self.versions.record(key, label, kept=False)
+                raise
+            undone = made_worse(answered, verification, before)
+            kept = not undone
+            self.rounds.record(
+                key, round_record(text.rounds, before, text.body, summary, answered, verification, kept=kept, dropped_citations=dropped),
+            )
+            # The version log keeps what the round wrote with the verifier's review of it.
+            self.versions.record(key, label, review=review.model_dump(), kept=kept)
+            if undone:
+                self.sink.emit(
+                    "generate", f"Section {key}: revision round {text.rounds} fixed none of its serious issues and introduced "
+                    f"{len(undone)} serious problem(s); kept the text before it", level="warning", node_key=key,
+                )
+                text.body, text.summary, review = before, summary_before, answered
             text.review = review.model_dump()
-            self.versions.record(key, label, review=text.review)
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})
 
-    async def _revise_body(self, key: str, text: LeafText, review: SectionReview) -> tuple[str, str, dict[str, Any] | None]:
+    async def _revise_body(
+        self, key: str, text: LeafText, review: SectionReview, *, avoid: list[ReviewIssue],
+    ) -> tuple[str, str, dict[str, Any] | None]:
         """One revision of `text` answering `review`: the whole text rewritten
         (the default), or with AUTOGENBOOK_REVISION_MODE=targeted paragraph
         operations (`engine.pipeline.targeted`) - rewritten whole after all for
         a section that cannot be masked, or when the operations would
         restructure most of it or none applies. Returns the new
-        body, its summary and the operations report (None: a whole rewrite)."""
+        body, its summary and the operations report (None: a whole rewrite).
+        `avoid`: what an undone attempt at the same review introduced, so the
+        redo is told not to do it again (issue #319)."""
         assert self.graph is not None
+        brief = review.for_reviser()
+        if avoid:
+            brief["an_earlier_revision_was_undone_for_introducing"] = [
+                {k: v for k, v in issue.model_dump().items() if k in {"type", "severity", "description"} and v} for issue in avoid
+            ]
         values = {
             **self._common(key),
             "document_kind": self.doc_type,
             "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
             "retrieved_context": text.context,
-            "review_json": dumps(review.for_reviser()),
+            "review_json": dumps(brief),
             "figures": self._placed_figures(text.body),
             "section_body": text.body,
         }

@@ -662,7 +662,7 @@ export interface paths {
          * Get Review Rounds
          * @description What each revision round of the section did: the text before and after
          *     it, word-level hunks, each reviewer issue's outcome (linked to its review
-         *     card) and the serious problems it introduced. Replaced whenever a run
+         *     card), the serious problems it introduced and whether it was kept. Replaced whenever a run
          *     reviews the section again; the author's later edits do not touch it.
          */
         get: operations["comments-get_review_rounds"];
@@ -2571,6 +2571,8 @@ export interface components {
             issues: components["schemas"]["ReviewRoundIssue"][];
             /** Newissues */
             newIssues: components["schemas"]["ReviewRoundNewIssue"][];
+            /** Kept */
+            kept: boolean;
         };
         /**
          * ReviewRounds

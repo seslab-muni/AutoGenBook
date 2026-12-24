@@ -47,6 +47,7 @@ const round: ReviewRound = {
     issue(4, 'unchecked', null, null),
   ],
   newIssues: [],
+  kept: true,
 };
 
 describe('the Changes view model (issue #310)', () => {

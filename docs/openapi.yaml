@@ -1673,7 +1673,8 @@ paths:
 
         it, word-level hunks, each reviewer issue''s outcome (linked to its review
 
-        card) and the serious problems it introduced. Replaced whenever a run
+        card), the serious problems it introduced and whether it was kept. Replaced
+        whenever a run
 
         reviews the section again; the author''s later edits do not touch it.'
       operationId: comments-get_review_rounds
@@ -5574,6 +5575,9 @@ components:
             $ref: '#/components/schemas/ReviewRoundNewIssue'
           type: array
           title: Newissues
+        kept:
+          type: boolean
+          title: Kept
       type: object
       required:
       - round
@@ -5584,6 +5588,7 @@ components:
       - hunks
       - issues
       - newIssues
+      - kept
       title: ReviewRoundOut
     ReviewRounds:
       properties:

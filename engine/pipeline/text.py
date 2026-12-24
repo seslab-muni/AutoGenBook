@@ -249,6 +249,16 @@ def invalid_citations(body: str, index: CitationIndex) -> list[str]:
     return bad
 
 
+def strip_new_invalid_citations(text: str, reference: str, index: CitationIndex) -> tuple[str, list[str]]:
+    """`text` without the citations of keys that are not in `index` and not
+    already in `reference` (the text it was made from): the keys a model
+    invented in this step, also returned. Keys `reference` already had are
+    left for whoever flagged them there."""
+    known = set(invalid_citations(reference, index))
+    bad = [k for k in invalid_citations(text, index) if k not in known]
+    return (strip_citations(text, bad, index) if bad else text), bad
+
+
 def strip_citations(body: str, tokens: Iterable[str], index: CitationIndex | None = None) -> str:
     """Remove the given citation tokens (hallucinated keys) from the markers
     `invalid_citations` found - the same spans, so code blocks and link

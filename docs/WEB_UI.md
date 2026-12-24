@@ -203,7 +203,11 @@ the text: the round's numbers (raised -> fixed, open; words added and removed), 
 round answered, **Fixed** or **Still open** as the verifier found it (an issue it gave no verdict on
 stays open), with the verifier's note; a still-open issue keeps its review card's **Fix with
 Copilot** (the dialog closes onto the issue's card in the margin, where the suggestion comes in over
-the text) and **Dismiss**. Problems the revision introduced follow. With two rounds a switch picks
+the text) and **Dismiss**. Problems the revision introduced follow. A round the engine undid because
+it left the section worse (`kept: false`, issue #319) says so (an undo icon on its round switch and an
+"Undone" mark, its tooltip saying the section kept its text from before the round; the counts
+above it are the attempt's); its issues keep their cards' actions, fixed in the attempt
+or not, since the section's text is the one before it. With two rounds a switch picks
 the round. The text and the issues scroll each on their own (side by side when wide, the issues
 below the text when narrow). Escape closes it; the focus goes back to the control that opened it
 (the sheet remembers it: a Radix dialog only returns focus to its own trigger), or to the text when

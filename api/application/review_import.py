@@ -242,6 +242,7 @@ async def sync_node_reviews(
                 issues=r.issues,
                 new_issues=r.new_issues,
                 hunks=r.hunks,
+                kept=r.kept,
                 created_at=now,
             )
             for r in review.rounds
