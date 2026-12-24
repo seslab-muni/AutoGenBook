@@ -324,3 +324,36 @@ async def test_partial_matches_stay_without_dense_and_with_zero_vectors() -> Non
     unembedded = BookSearch(passages, lang="cs", vectors=np.zeros_like(vectors), embedder=embedder)
     result = await unembedded.search(query)
     assert embedder.calls == 0 and {hit.passage for hit in result.hits} == {0, 1}
+
+
+def test_section_digest_covers_text_titles_and_language() -> None:
+    from engine.retrieval.book import section_digest
+
+    base = section_digest("Text.", ["A", "B"], "cs")
+    assert base == section_digest("Text.", [" A ", "B", ""], "cs")
+    assert base != section_digest("Text!", ["A", "B"], "cs")
+    assert base != section_digest("Text.", ["A", "C"], "cs")
+    assert base != section_digest("Text.", ["A", "B"], "en")
+
+
+def test_vectors_round_trip_as_float16() -> None:
+    from engine.retrieval.book import vector_bytes, vectors_from_bytes
+
+    vector = np.array([0.6, 0.8, 0.0], dtype=np.float32)
+    blob = vector_bytes(vector)
+    assert len(blob) == 6
+    matrix = vectors_from_bytes([blob, None, b"\x00"], 3)
+    assert np.allclose(matrix[0], vector, atol=1e-3) and not matrix[1].any() and not matrix[2].any()
+
+
+def test_embedding_endpoint_prefers_a_dedicated_key() -> None:
+    from engine.config import LLMSettings, embedding_endpoint
+
+    user = LLMSettings(base_url="https://llm.example/v1", api_key="user-key")
+    assert embedding_endpoint({}, user) == embedding_endpoint({"AUTOGENBOOK_EMBED_API_KEY": " "}, user)
+    plain = embedding_endpoint({}, user)
+    assert (plain.base_url, plain.api_key, plain.dedicated) == ("https://llm.example/v1", "user-key", False)
+    own = embedding_endpoint(
+        {"AUTOGENBOOK_EMBED_API_KEY": "embed-key", "AUTOGENBOOK_EMBED_MODEL": "m", "AUTOGENBOOK_EMBED_BASE_URL": "https://e/v1"}, user
+    )
+    assert (own.model, own.base_url, own.api_key, own.dedicated) == ("m", "https://e/v1", "embed-key", True)
