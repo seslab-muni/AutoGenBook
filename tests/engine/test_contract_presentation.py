@@ -240,6 +240,72 @@ def test_tts_failure_is_reported_and_retried_on_resume(tmp_path: Path) -> None:
     assert [c.body["input"].split(",")[0] for c in _tts_calls(fake)] == ["Fake narration for slide 3"]
 
 
+# Issue #205: no retries and no retry budget, so a transient error fails its request at once.
+STRICT_RETRIES = {"AUTOGENBOOK_LLM_RETRY_BUDGET_S": "0", "OPENROUTER_MAX_RETRIES": "0"}
+
+
+def _narration_of_slide(index: int):  # noqa: ANN202
+    return lambda c: c.schema_name == "SlideNarration" and f"\nSlide {index}: " in "\n" + c.user
+
+
+def _audio_of_slide(index: int):  # noqa: ANN202
+    return lambda c: c.path.endswith("/audio/speech") and f"slide {index}," in str(c.body.get("input"))
+
+
+@pytest.mark.parametrize("status", [429, 502])
+def test_a_transient_narration_failure_costs_one_slide_its_media_not_the_run(tmp_path: Path, status: int) -> None:
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    failing = FakeLLM(faults=[Fault(status=status, match=_narration_of_slide(3), times=None, retry_after=0)])
+    run = pres_run(work, failing, "--presentation-tts", **STRICT_RETRIES)
+    assert run.exit_code == 0, run.text
+    out = run.out_dir
+    narration = json.loads((out / f"{STEM}_narration.json").read_text(encoding="utf-8"))["slides"]
+    assert [item["index"] for item in narration] == [1, 2, 4, 5, 6, 7]
+    assert "slide_03.mp3" not in {p.name for p in (out / "audio").iterdir()}
+    assert not any("slide 3," in str(c.body.get("input")) for c in _tts_calls(failing))  # nothing to voice
+    assert (out / f"{STEM}.md").is_file() and (out / f"{STEM}_audio.mp3").is_file()
+    stats = run.run_meta()["stats"]
+    assert list(stats["media_skipped"].values()) == [["narration"]] and stats["failed_tasks"] == []
+    assert any(f"No narration for slide 3 after a transient error ({status})" in line for line in run.lines)
+    # A resumed run makes only what is missing.
+    fake = FakeLLM()
+    retry = pres_run(work, fake, "--resume", "--presentation-tts")
+    assert retry.exit_code == 0, retry.text
+    assert [c.user.count("Slide 3: ") for c in fake.chat_calls()] == [1]
+    assert [c.body["input"].split(",")[0] for c in _tts_calls(fake)] == ["Fake narration for slide 3"]
+    assert retry.run_meta()["stats"]["media_skipped"] == {}
+
+
+@pytest.mark.parametrize("status", [429, 502])
+def test_a_transient_tts_failure_costs_one_slide_its_audio_not_the_run(tmp_path: Path, status: int) -> None:
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    failing = FakeLLM(faults=[Fault(status=status, match=_audio_of_slide(3), times=None, retry_after=0)])
+    run = pres_run(work, failing, "--presentation-tts", **STRICT_RETRIES)
+    assert run.exit_code == 0, run.text
+    out = run.out_dir
+    audio = sorted(p.name for p in (out / "audio").iterdir())
+    assert audio == ["slide_01.mp3", "slide_02.mp3", "slide_04.mp3", "slide_05.mp3", "slide_06.mp3", "slide_07.mp3"]
+    narration = json.loads((out / f"{STEM}_narration.json").read_text(encoding="utf-8"))["slides"]
+    assert len(narration) == 7  # the slide keeps its narration
+    assert (out / f"{STEM}.srt").read_text(encoding="utf-8").count(" --> ") == 6
+    assert list(run.run_meta()["stats"]["media_skipped"].values()) == [["tts"]]
+    assert any(f"No audio for slide 3 after a transient error ({status})" in line for line in run.lines)
+
+
+def test_a_throttled_slide_retried_within_the_budget_gets_its_media(tmp_path: Path) -> None:
+    """A 429 followed by success: retried, nothing skipped."""
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    fake = FakeLLM(faults=[
+        Fault(status=429, match=_narration_of_slide(3), times=1, retry_after=0),
+        Fault(status=429, match=_audio_of_slide(4), times=1, retry_after=0),
+    ])
+    run = pres_run(work, fake, "--presentation-tts", OPENROUTER_MAX_RETRIES="0", AUTOGENBOOK_LLM_RETRY_BUDGET_S="60")
+    assert run.exit_code == 0, run.text
+    assert run.run_meta()["stats"]["media_skipped"] == {}
+    assert len(list((run.out_dir / "audio").iterdir())) == 7
+    assert all(fault.hits == 1 for fault in fake.faults)
+
+
 def test_regenerate_one_slide_redoes_only_its_media(tmp_path: Path) -> None:
     work = make_work_dir(tmp_path, bench="en_presentation")
     assert pres_run(work, FakeLLM(), "--presentation-tts").exit_code == 0

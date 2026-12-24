@@ -16,6 +16,14 @@ PPTX (narration as speaker notes), Beamer `.tex`/`.pdf`, `<deck>_narration.json`
 / `.md`, `audio/slide_NN.<mp3|wav>`, `<deck>_audio.<ext>` and `<deck>.srt`.
 Slide numbers in `--presentation-exclude-slides` count the title slide as 1,
 as in the old engine.
+
+A transient failure of one slide's narration or audio (a throttled or
+unavailable endpoint, a timeout - past the LLM client's retries and retry
+budget) leaves that slide without them, with a warning and the slide in
+`stats.media_skipped`; the deck and every other slide's media are made, and a
+`--resume` run adds what is missing (issue #205). Any other error (a bad
+request, an unknown model, local TTS without its dependency) would hit every
+slide and still fails the run.
 """
 
 from __future__ import annotations
@@ -33,6 +41,7 @@ from engine.assemble.latex import LatexError, compile_pdf
 from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
 from engine.errors import EngineError
 from engine.graph.keys import ROOT
+from engine.llm.retry import is_transient, status_of
 from engine.media.audio import join_mp3, join_wav, srt
 from engine.media.tts import Clip, TTSProvider, make_provider
 from engine.pipeline.assembly import AssemblyOutcome, load_citation_index
@@ -82,6 +91,7 @@ class PresentationRun(BookRun):
         self.media = WorkStore(self.paths.work / "media")
         self.narrations: dict[str, str] = {}
         self.clips: dict[str, Clip] = {}
+        self.media_skipped: dict[str, list[str]] = {}  # slide key -> "narration" / "tts"
         self._provider: TTSProvider | None = None
         self.excluded = parse_slide_ranges(self.pres.exclude_slides)
 
@@ -324,7 +334,13 @@ class PresentationRun(BookRun):
             "slide_body": text or "(title slide)",
             "seconds": self._seconds_per_slide() if key != ROOT else 20,
         }
-        result = await NARRATOR.run(self.ctx.llm, values, node_key=key, model=self.pres.narration_model)
+        try:
+            result = await NARRATOR.run(self.ctx.llm, values, node_key=key, model=self.pres.narration_model)
+        except Exception as exc:
+            if not is_transient(exc):
+                raise
+            self._skip_media(key, "narration", exc)
+            return
         narration = " ".join(_MARKUP_RE.sub("", result.narration).split())
         if not narration:
             raise EngineError(f"empty narration for slide {index}")
@@ -358,14 +374,36 @@ class PresentationRun(BookRun):
     async def task_tts(self, key: str) -> None:
         narration = self.narrations.get(key)
         if not narration:
+            if "narration" in self.media_skipped.get(key, ()):
+                return  # no narration to voice; its skip is reported already
             raise EngineError(f"no narration for slide {self.frame_index(key)}")
         clip = self._cached_clip(key, narration)
         if clip is None:
             path = self._audio_path(key)
-            clip = await self.provider().synthesize(narration, path, node_key=key)
+            try:
+                clip = await self.provider().synthesize(narration, path, node_key=key)
+            except Exception as exc:
+                if not is_transient(exc):
+                    raise
+                self._skip_media(key, "tts", exc)
+                return
             self.media.save(key, "tts", self._tts_fp(narration), {"seconds": clip.seconds, "file": path.name})
             self.sink.emit("generate", f"Audio for slide {self.frame_index(key)}: {clip.seconds:.1f}s ({self.pres.tts_mode})", node_key=key)
         self.clips[key] = clip
+
+    def _skip_media(self, key: str, step: str, exc: BaseException) -> None:
+        """The slide goes without its narration or audio (a transient error, see the module doc)."""
+        self.media_skipped.setdefault(key, []).append(step)
+        what = "narration" if step == "narration" else "audio"
+        self.sink.emit(
+            "generate",
+            f"No {what} for slide {self.frame_index(key)} after a transient error ({status_of(exc) or type(exc).__name__}); "
+            "a --resume run adds it",
+            level="warning", node_key=key,
+        )
+
+    def extra_stats(self) -> dict[str, Any]:
+        return {"media_skipped": dict(sorted(self.media_skipped.items()))}
 
     # ------------------------------------------------------------- assembly
     def _load_media(self) -> None:
