@@ -461,7 +461,7 @@ interface RevisionChangesDialogProps extends RevisionChangesProps {
  * review strip, its Fixed cell in the review overview or the palette, never a view of the editor
  * (whose Write/Source state it leaves alone). Loaded lazily with the first opening.
  */
-export function RevisionChangesDialog({
+export default function RevisionChangesDialog({
   open,
   onOpenChange,
   sectionNumber,
@@ -489,5 +489,3 @@ export function RevisionChangesDialog({
     </Dialog>
   );
 }
-
-export default RevisionChangesDialog;
