@@ -1159,8 +1159,15 @@ current view (`reveal-store.ts`, taken by `ManuscriptSheet`; a Write view that c
 browser over the outline already loaded (each section's `contentMarkdown`), folded once per section
 text and searched as typed: a book of 140 sections of 13 kB is folded in about 8 ms and
 searched in under 3 ms a query (measured in `book-search.test.ts`). A result has the shape the
-semantic search of #292 answers with (section, offsets into `contentMarkdown`, snippet, `match`), so
-passages found by meaning can join the list after the exact hits (`mergeHits`). The same accent-
+semantic search of #292 answers with (section, offsets into `contentMarkdown`, snippet, `match`).
+The server's passages (`POST /projects/{id}/search`, issue #292: found by their words in any
+inflected form and by meaning) join the same list after the exact hits once typing has paused for
+300 ms (`api/queries/search.ts`; a newer query cancels the request in flight), leaving out a passage
+that holds one of the exact hits (`mergeHits`). A passage found by meaning is marked with the
+sparkles icon, any other hit with the text-search icon; no other label, and nothing says whether the
+server answered, is still indexing or has no key (the exact hits are there either way). Enter on a
+passage looks for its text in the section as the editor has it (`locatePassage`), selects it and
+keeps it in view while the section lays out (`controller.select`). The same accent-
 insensitive matcher (`lib/text-match.ts`) now filters the outline, the projects hub and the citation
 picker ("uvod" finds "Úvod").
 
