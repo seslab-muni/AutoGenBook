@@ -412,7 +412,7 @@ class BookIndexer:
             await repo.save_state(project_id, bump=touched, **values)
             await repo.commit()
         if touched:
-            logger.info("book index: project %s: %s section(s) re-split, %s passage(s)", project_id, len(drop) + len({r["node_id"] for r in rows}), len(rows))
+            logger.info("book index: project %s: %s section(s) re-split, %s passage(s)", project_id, len(set(drop) | {r["node_id"] for r in rows}), len(rows))
         return touched
 
     # -------------------------------------------------------- embeddings
