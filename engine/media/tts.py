@@ -42,6 +42,10 @@ class TTSError(EngineError):
     pass
 
 
+class NoAudio(TTSError):
+    """The endpoint answered, but with no usable audio for this text (one clip's bad luck)."""
+
+
 @dataclass
 class Clip:
     path: Path
@@ -109,7 +113,7 @@ class OpenRouterTTS:
                 node_key=node_key, limited=False, timeout=180,
             )
             if mp3_duration(data) <= 0:
-                raise TTSError(f"the TTS endpoint returned no MP3 audio ({len(data)} bytes)")
+                raise NoAudio(f"the TTS endpoint returned no MP3 audio ({len(data)} bytes)")
             clips.append(data)
         audio = clips[0] if len(clips) == 1 else join_mp3(clips)
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -16,6 +16,16 @@ PPTX (narration as speaker notes), Beamer `.tex`/`.pdf`, `<deck>_narration.json`
 / `.md`, `audio/slide_NN.<mp3|wav>`, `<deck>_audio.<ext>` and `<deck>.srt`.
 Slide numbers in `--presentation-exclude-slides` count the title slide as 1,
 as in the old engine.
+
+One slide's failed narration or audio (`_slide_failure`: a throttled or
+unavailable endpoint or a timeout past the LLM client's retries and retry
+budget, a reply that does not validate or is in the wrong language, an empty
+narration or clip) leaves that slide without them, with a warning and the
+slide in `stats.media_skipped`; the deck and every other slide's media are
+made, and a `--resume` run adds what is missing (issue #205). The run still
+fails when no slide got its narration (or no clip was made) - an outage, not
+one slide's bad luck - and on any other error (a bad key or request, an
+unknown model, local TTS without its dependency or failing to load its model).
 """
 
 from __future__ import annotations
@@ -31,10 +41,11 @@ from engine.assemble.citations import Numbering, document_group, find_citations,
 from engine.assemble.deck import MAX_TEXT_LINES, DeckSettings, build_deck, deck_to_beamer, deck_to_pptx, limit_lines, slide_body
 from engine.assemble.latex import LatexError, compile_pdf
 from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
-from engine.errors import EngineError
+from engine.errors import EXIT_FAILURE, EngineError, LanguageMismatch, SchemaError
 from engine.graph.keys import ROOT
+from engine.llm.retry import is_transient, status_of
 from engine.media.audio import join_mp3, join_wav, srt
-from engine.media.tts import Clip, TTSProvider, make_provider
+from engine.media.tts import Clip, NoAudio, TTSProvider, make_provider
 from engine.pipeline.assembly import AssemblyOutcome, load_citation_index
 from engine.pipeline.book import BookRun, _short
 from engine.pipeline.passes import LeafText
@@ -82,6 +93,8 @@ class PresentationRun(BookRun):
         self.media = WorkStore(self.paths.work / "media")
         self.narrations: dict[str, str] = {}
         self.clips: dict[str, Clip] = {}
+        self.media_skipped: dict[str, list[str]] = {}  # slide key -> "narration" / "tts"
+        self._media_errors: dict[str, BaseException] = {}  # the first error per step
         self._provider: TTSProvider | None = None
         self.excluded = parse_slide_ranges(self.pres.exclude_slides)
 
@@ -324,10 +337,17 @@ class PresentationRun(BookRun):
             "slide_body": text or "(title slide)",
             "seconds": self._seconds_per_slide() if key != ROOT else 20,
         }
-        result = await NARRATOR.run(self.ctx.llm, values, node_key=key, model=self.pres.narration_model)
-        narration = " ".join(_MARKUP_RE.sub("", result.narration).split())
-        if not narration:
-            raise EngineError(f"empty narration for slide {index}")
+        try:
+            result = await NARRATOR.run(self.ctx.llm, values, node_key=key, model=self.pres.narration_model)
+            narration = " ".join(_MARKUP_RE.sub("", result.narration).split())
+            if not narration:
+                raise _EmptyNarration(f"empty narration for slide {index}")
+        except Exception as exc:
+            if not _slide_failure(exc):
+                raise
+            self.raise_if_fail_fast(exc)  # --fail-fast-schema stops at a SchemaError here too
+            self._skip_media(key, "narration", exc)
+            return
         self.media.save(key, "narration", fp, {"text": narration})
         self.narrations[key] = narration
         self.sink.emit("generate", f"Narration written for slide {index} '{self._frame_title(key)}'", node_key=key)
@@ -358,14 +378,56 @@ class PresentationRun(BookRun):
     async def task_tts(self, key: str) -> None:
         narration = self.narrations.get(key)
         if not narration:
+            if "narration" in self.media_skipped.get(key, ()):
+                return  # no narration to voice; its skip is reported already
             raise EngineError(f"no narration for slide {self.frame_index(key)}")
         clip = self._cached_clip(key, narration)
         if clip is None:
             path = self._audio_path(key)
-            clip = await self.provider().synthesize(narration, path, node_key=key)
+            try:
+                clip = await self.provider().synthesize(narration, path, node_key=key)
+            except Exception as exc:
+                if not _slide_failure(exc):
+                    raise
+                self.raise_if_fail_fast(exc)  # --fail-fast-schema stops at a SchemaError here too
+                self._skip_media(key, "tts", exc)
+                return
             self.media.save(key, "tts", self._tts_fp(narration), {"seconds": clip.seconds, "file": path.name})
             self.sink.emit("generate", f"Audio for slide {self.frame_index(key)}: {clip.seconds:.1f}s ({self.pres.tts_mode})", node_key=key)
         self.clips[key] = clip
+
+    def _skip_media(self, key: str, step: str, exc: BaseException) -> None:
+        """The slide goes without its narration or audio (see the module doc)."""
+        self.media_skipped.setdefault(key, []).append(step)
+        self._media_errors.setdefault(step, exc)
+        what = "narration" if step == "narration" else "audio"
+        self.sink.emit(
+            "generate",
+            f"No {what} for slide {self.frame_index(key)} ({status_of(exc) or type(exc).__name__}); a --resume run adds it",
+            level="warning", node_key=key,
+        )
+
+    def extra_stats(self) -> dict[str, Any]:
+        keys = sorted(self.media_skipped, key=self.frame_index)
+        return {"media_skipped": {key: self.media_skipped[key] for key in keys}}
+
+    def _media_outage(self) -> str | None:
+        """Why the run fails although each skip alone would not: no slide got its narration, or
+        audio failed and no slide has a clip."""
+        frames = self.frames()
+        skipped = {step: {k for k, steps in self.media_skipped.items() if step in steps} for step in ("narration", "tts")}
+        if frames and skipped["narration"] >= set(frames):
+            return f"narration failed for every slide: {self._media_errors['narration']}"
+        if skipped["tts"] and not any(k in self.clips for k in frames if k not in skipped["tts"]):
+            return f"audio failed for every slide: {self._media_errors['tts']}"
+        return None
+
+    async def run(self) -> PipelineOutcome:
+        outcome = await super().run()
+        if outcome.exit_code == 0 and (outage := self._media_outage()) is not None:
+            outcome.exit_code = EXIT_FAILURE
+            outcome.error = outage
+        return outcome
 
     # ------------------------------------------------------------- assembly
     def _load_media(self) -> None:
@@ -497,6 +559,15 @@ class PresentationRun(BookRun):
         outcome.outputs += [c.path for c in clips] + [combined, subtitles]
         total = sum(c.seconds for c in clips)
         self.sink.emit("info", f"Audio: {len(clips)} clip(s), {total:.0f}s -> {combined.name}, {subtitles.name}")
+
+
+class _EmptyNarration(EngineError):
+    """The narrator answered with nothing to say for the slide."""
+
+
+def _slide_failure(exc: BaseException) -> bool:
+    """An error that costs one slide its narration or audio, not the run (see the module doc)."""
+    return is_transient(exc) or isinstance(exc, (SchemaError, LanguageMismatch, _EmptyNarration, NoAudio))
 
 
 def _without_citations(text: str, run: PresentationRun) -> str:

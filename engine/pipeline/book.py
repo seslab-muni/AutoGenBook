@@ -286,6 +286,7 @@ class BookRun:
             "optional_failed": sorted(result.soft_failed),
             "polish": self.polish_stats,
             "passes_skipped": self._passes_skipped(),
+            **self.extra_stats(),
         }
         if self.finished:
             self.sink.emit("generate", f"Duration: {_duration(time.perf_counter() - self.gen_started)} ({len(self.finished)} sections)")
@@ -554,6 +555,10 @@ class BookRun:
 
     def extra_runners(self) -> dict[str, Any]:
         """Task kinds a document type adds to the DAG (kind -> coroutine factory)."""
+        return {}
+
+    def extra_stats(self) -> dict[str, Any]:
+        """What a document type adds to `run_meta.json`'s `stats`."""
         return {}
 
     def _on_failure(self, task: Task, exc: BaseException) -> None:
