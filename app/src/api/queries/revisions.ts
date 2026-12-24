@@ -61,6 +61,8 @@ export function settleSuggestion(
   void queryClient.invalidateQueries({ queryKey: projectKeys.outlineList(projectId, 'flat') });
   void queryClient.invalidateQueries({ queryKey: projectKeys.outlineList(projectId, 'tree') });
   void queryClient.invalidateQueries({ queryKey: projectKeys.nodeComments(projectId, nodeId) });
+  // An accepted fix resolves the review issues it fixed: the book-wide overview moves too.
+  void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId) });
 }
 
 export function currentStatus(

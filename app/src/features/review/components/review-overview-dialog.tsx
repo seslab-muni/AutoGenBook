@@ -13,6 +13,7 @@ import {
 import { outline } from '@/api/queries/outline';
 import { review } from '@/api/queries/review';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,7 @@ import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
 import { issueTotals } from '@/features/outline/model';
 import {
   buildOverview,
+  hasOpenIssues,
   isReviewed,
   overviewRows,
   parentIds,
@@ -76,10 +78,11 @@ function SeverityCount({
   );
 }
 
-/** What the "First open issue" cell says when there is none. */
+/** What the "First open issue" cell says when it has no issue: only what is not reviewed yet. */
 function quietText(entry: OverviewEntry): string {
+  if (hasOpenIssues(entry)) return '';
   if (entry.children.length > 0) return entry.reviewed === 0 ? 'Not reviewed' : '';
-  if (isReviewed(entry.node)) return 'Nothing open';
+  if (isReviewed(entry.node)) return '';
   return entry.node.status === 'drafting' ? 'Drafting' : 'Not reviewed';
 }
 
@@ -122,7 +125,7 @@ function SectionRow({
   const parent = entry.children.length > 0;
   const quiet = quietText(entry);
   return (
-    <tr className="h-9 border-b last:border-b-0" data-node-id={node.id}>
+    <tr className="h-9 border-b align-middle last:border-b-0" data-node-id={node.id}>
       <th scope="row" className="px-3 text-left font-normal">
         <div
           className={cn('flex min-w-0 items-center gap-1.5', parent && 'font-semibold')}
@@ -150,7 +153,6 @@ function SectionRow({
           </span>
           <button
             type="button"
-            title={node.title}
             className="min-w-0 truncate rounded-sm text-left hover:text-primary hover:underline focus-visible:ring-[2px] focus-visible:ring-ring/50 focus-visible:outline-none"
             onClick={() => onOpen(node.id)}
           >
@@ -165,11 +167,12 @@ function SectionRow({
       <CountCell count={entry.minor} severity="minor" />
       <td className="px-3">
         {firstIssue ? (
-          <div className="flex min-w-0 items-center gap-2" title={firstIssue.description}>
+          <div className="flex min-w-0 items-start gap-2 py-1.5">
             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold">
               {reviewTypeLabel(firstIssue.type)}
             </span>
-            <span className="min-w-0 truncate">{firstIssue.description}</span>
+            {/* Wraps: the whole description (the API cuts it at 280 characters) for every reader. */}
+            <span className="min-w-0 break-words">{firstIssue.description}</span>
           </div>
         ) : quiet ? (
           <span className="text-muted-foreground">{quiet}</span>
@@ -212,8 +215,8 @@ function ReviewOverviewBody({
 }) {
   const closeModal = useUiStore((state) => state.closeModal);
   const navigate = useNavigate();
-  const { data: outlinePage } = useQuery(outline.flat(projectId));
-  const { data: overview } = useQuery(review.overview(projectId));
+  const { data: outlinePage, isPending: outlinePending } = useQuery(outline.flat(projectId));
+  const { data: overview, isPending: overviewPending } = useQuery(review.overview(projectId));
   const flat = useMemo(() => outlinePage?.items ?? [], [outlinePage]);
   const tree = useMemo(() => buildOverview(flat, overview), [flat, overview]);
   const totals = useMemo(() => issueTotals(flat), [flat]);
@@ -233,7 +236,8 @@ function ReviewOverviewBody({
       }),
     [tree, openOnly, parents, collapsed],
   );
-  const allExpanded = collapsed.size === 0;
+  // Every row that can open is open (in this view).
+  const allExpanded = rows.every((row) => !row.expandable || row.expanded);
   const types = overview?.types ?? [];
   const widest = Math.max(1, ...types.map((t) => t.major + t.minor));
 
@@ -251,12 +255,28 @@ function ReviewOverviewBody({
     void navigate({ to: '/p/$projectId', params: { projectId }, search: { node: nodeId } });
   }
 
+  const header = (
+    <DialogHeader className="flex-row items-baseline gap-3">
+      <DialogTitle className="text-xl">Review</DialogTitle>
+      <DialogDescription className="truncate">{projectTitle}</DialogDescription>
+    </DialogHeader>
+  );
+  // Both together or nothing: counts from one and first issues from the other must not disagree.
+  if (outlinePending || overviewPending) {
+    return (
+      <>
+        {header}
+        <div role="status" aria-label="Loading" className="flex flex-1 flex-col gap-4">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="w-full flex-1" />
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      <DialogHeader className="flex-row items-baseline gap-3">
-        <DialogTitle className="text-xl">Review</DialogTitle>
-        <DialogDescription className="truncate">{projectTitle}</DialogDescription>
-      </DialogHeader>
+      {header}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StatCard title="Reviewed">
@@ -347,7 +367,7 @@ function ReviewOverviewBody({
                 type="button"
                 variant="outline"
                 size="icon-sm"
-                aria-label={allExpanded ? 'Collapse every chapter' : 'Expand every chapter'}
+                aria-label={allExpanded ? 'Collapse all' : 'Expand all'}
                 onClick={() => setCollapsed(allExpanded ? new Set(parents) : new Set())}
               >
                 {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}

@@ -2072,7 +2072,10 @@ const commentHandlers = [
           commentId: row.id,
           type: type(row),
           severity: severity(row),
-          description: row.bodyMarkdown.slice(0, 280),
+          description: ((text) =>
+            text.length <= 280 ? text : `${text.slice(0, 279).trimEnd()}\u2026`)(
+            row.bodyMarkdown.split(/\s+/).filter(Boolean).join(' '),
+          ),
         },
       })),
       types: [...byType.entries()]

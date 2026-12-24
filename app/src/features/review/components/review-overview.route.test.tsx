@@ -79,10 +79,21 @@ describe('the review overview (issue #310)', () => {
       'true',
     );
     expect(rowNames().length).toBeGreaterThan(4);
-    await user.click(within(dialog).getByRole('button', { name: 'Expand every chapter' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Expand all' }));
     expect(rowNames()).toContain('1.2Byzantine Quorum Intersection & Threshold Bounds');
-    await user.click(within(dialog).getByRole('button', { name: 'Collapse every chapter' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Collapse all' }));
     expect(rowNames().every((name) => !name?.includes('.'))).toBe(true);
+  });
+
+  it('with nothing open it shows all sections, and says only what is not reviewed', async () => {
+    const { dialog } = await openOverview();
+    const table = await within(dialog).findByRole('table', { name: 'Sections' });
+    expect(within(dialog).getByRole('button', { name: /^Open issues/ })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: /^All/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(table).queryByText('Nothing open')).toBeNull();
   });
 
   it("a section's title opens it in the editor", async () => {

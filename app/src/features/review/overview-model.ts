@@ -99,17 +99,19 @@ export function parentIds(tree: readonly OverviewEntry[]): string[] {
   return ids;
 }
 
-/** The leaves with open issues, and all leaves: the counts on the view switch. */
+/**
+ * The counts on the view switch: the nodes with open issues of their own (sections, and a chapter
+ * whose own review has some), and all sections (leaves).
+ */
 export function sectionCounts(tree: readonly OverviewEntry[]): { open: number; all: number } {
   let open = 0;
   let all = 0;
   const walk = (entries: readonly OverviewEntry[]) => {
     for (const entry of entries) {
+      const { node } = entry;
+      if ((node.openMajorIssueCount ?? 0) + (node.openMinorIssueCount ?? 0) > 0) open += 1;
       if (entry.children.length > 0) walk(entry.children);
-      else {
-        all += 1;
-        if (hasOpenIssues(entry)) open += 1;
-      }
+      else all += 1;
     }
   };
   walk(tree);
