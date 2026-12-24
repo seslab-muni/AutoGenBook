@@ -69,6 +69,16 @@ describe('review card', () => {
     expect(screen.getByText('Whole section')).toBeInTheDocument();
   });
 
+  it('cuts a long free-form type short inside its pill, with the whole label as its tooltip', () => {
+    renderReview(makeReview({}, { type: 'consistency:duplicated coverage across chapters' }));
+    const label = screen.getByText('Consistency: duplicated coverage across chapters');
+    // The ellipsis needs the label as its own shrinkable box inside the capped pill.
+    expect(label.className).toContain('truncate');
+    const pill = label.closest('[data-slot="badge"]')!;
+    expect(pill.className).toContain('max-w-full');
+    expect(pill).toHaveAttribute('title', 'Consistency: duplicated coverage across chapters');
+  });
+
   it("names the citations in the reviewer's text as the chips do, not as raw markers", () => {
     const review = makeReview(
       { bodyMarkdown: 'The excerpt [kb_a_1a2b3c4d_page_11_1] says otherwise.' },

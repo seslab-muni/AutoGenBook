@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
-import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
+import { ReviewTypeBadge } from '@/features/editor/margin/review-type-badge';
 import { changePieces, outcomeCounts, wordCounts } from '@/features/review/changes-model';
 import { sha256Hex } from '@/lib/content-hash';
 import { cn } from '@/lib/utils';
@@ -368,7 +368,7 @@ function RevisionChanges({
                   </span>
                   <span className="sr-only">Issue {issue.number}:</span>
                   <OutcomeBadge outcome={issue.outcome} />
-                  <Badge variant="secondary">{reviewTypeLabel(issue.type)}</Badge>
+                  <ReviewTypeBadge type={issue.type} />
                   <SeverityBadge severity={issue.severity} />
                   {card !== null && issue.commentStatus === 'resolved' ? (
                     <Badge variant="secondary">Dismissed</Badge>
@@ -439,7 +439,7 @@ function RevisionChanges({
                   className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="secondary">{reviewTypeLabel(issue.type)}</Badge>
+                    <ReviewTypeBadge type={issue.type} />
                     <SeverityBadge severity={issue.severity} />
                   </div>
                   <p className="break-words">{labels(issue.description)}</p>

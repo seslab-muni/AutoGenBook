@@ -63,7 +63,7 @@ describe('the review overview (issue #310)', () => {
       within(leaf)
         .getAllByRole('cell')
         .map((c) => c.textContent),
-    ).toEqual(expect.arrayContaining(['1', '1', 'GroundingThe date has no source.']));
+    ).toEqual(expect.arrayContaining(['1', '1', 'Grounding The date has no source.']));
 
     // A chapter that opens says so, and closes.
     const collapse = within(table).getByRole('button', {
@@ -121,6 +121,35 @@ describe('the review overview (issue #310)', () => {
     // A section reviewed before the rounds were kept has no number.
     const other = within(table).getByRole('rowheader', { name: /1\.2/ }).closest('tr')!;
     expect(within(other).getAllByRole('cell')[3]).toHaveTextContent('No data');
+  });
+
+  it('keeps a long type and a long description to a compact cell, and every type label whole', async () => {
+    const description = `${'Section 6 re-explains the distinction at length. '.repeat(8)}`.trim();
+    expect(description.length).toBeGreaterThan(390);
+    seed('sec-2-2', 'major', 'consistency:duplicated coverage', description);
+    seed('sec-2-2', 'minor', 'consistency:term', 'Two names for one thing.');
+    seed('sec-1-1', 'minor', 'coverage', 'No example.');
+    const { dialog } = await openOverview();
+
+    const table = await within(dialog).findByRole('table', { name: 'Sections' });
+    const row = (await within(table).findByRole('rowheader', { name: /^2\.2/ })).closest('tr')!;
+    // Every cell keeps to the row's first line.
+    expect(row.className).toContain('align-top');
+    const cell = within(row).getAllByRole('cell').at(-1)!;
+    const chip = within(cell).getByText('Consistency: duplicated coverage');
+    // The chip shares the description's lines and is cut short rather than squeezing the text.
+    expect(chip.className).toContain('truncate');
+    expect(chip.closest('[data-slot="badge"]')!.className).toContain('max-w-full');
+    const text = chip.closest('p')!;
+    expect(text.className).toContain('line-clamp-3');
+    // The API cuts the description at 280 characters; that whole text stays readable.
+    expect(text.title).toHaveLength(280);
+    expect(text).toHaveTextContent(text.title);
+
+    const types = within(dialog).getByRole('region', { name: 'Open by type' });
+    const consistency = within(types).getByText('Consistency');
+    expect(consistency.className).not.toContain('truncate');
+    expect(consistency.closest('li')).toHaveTextContent('Consistency1major1minor');
   });
 
   it("a section's title opens it in the editor", async () => {
