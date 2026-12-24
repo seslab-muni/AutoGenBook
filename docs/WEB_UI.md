@@ -160,7 +160,20 @@ the severity's icon stands in for the dot, with the same name (`components/row-s
 the filter field a pill with the book's two totals (shown while anything is open) toggles **only
 the sections with open issues** and the chapters above them; like the text filter it opens every
 branch and disables moves, and the arrow keys walk only the rows shown (with either filter). It
-turns itself off when nothing is left open. Dismissing a review card moves the counts at once. State stays visible at rest: the page budget (editable in place), the content-lock badge,
+turns itself off when nothing is left open. Dismissing a review card moves the counts at once.
+
+**The review overview (issue #310).** The grid button beside the filter pill, or *Review overview*
+in the palette, opens one dialog (`features/review/components/review-overview-dialog.tsx`, modal
+`review` in the `ui-store`) for the whole book: how many sections were reviewed (of all leaves),
+the open issues by severity, the open issues by type (from `GET .../review`'s `types`, each with its
+major and minor counts beside the bar), and one **tree table** - chapters > sections > sub-sections
+to the project's depth, a real `<table>` whose parent rows hold an `aria-expanded` button naming
+the section, columns Section, Pages, Major, Minor and First open issue (the section's first open
+issue from `GET .../review`, majors first). Parents sum their sections
+(`features/review/overview-model.ts`). **Open issues** (the default while anything is open) hides
+the clean branches, **All** shows every section; one button expands or collapses every chapter. A
+section's title closes the dialog and opens it in the editor (`?node=`). The overview refetches
+with the review cards (`projectKeys.review`, invalidated by every comment write). State stays visible at rest: the page budget (editable in place), the content-lock badge,
 comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
 what it holds (`row-fit.ts`: its section number's length (dense), its badges, the status badge's own
 words (normal)): when the width left after

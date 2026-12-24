@@ -337,7 +337,7 @@ function ReviewOverviewBody({
                 onClick={() => setShowAll(all)}
               >
                 {label}
-                <span className="font-mono text-xs text-muted-foreground">{count}</span>
+                <span className="font-mono text-xs text-foreground/75">{count}</span>
               </Button>
             ))}
           </div>
@@ -365,7 +365,7 @@ function ReviewOverviewBody({
               <col className="w-[9%]" />
               <col />
             </colgroup>
-            <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
+            <thead className="sticky top-0 z-10 bg-muted text-xs text-foreground/80">
               <tr className="h-9 border-b">
                 <th scope="col" className="px-3 text-left font-semibold">
                   Section
