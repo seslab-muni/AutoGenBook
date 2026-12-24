@@ -24,6 +24,7 @@ from api.presentation.routers import (
     projects,
     revisions,
     runs,
+    search,
     sources,
     system,
 )
@@ -112,6 +113,7 @@ def create_app() -> FastAPI:
     guarded_router.include_router(comments.router)
     guarded_router.include_router(revisions.router)
     guarded_router.include_router(runs.router)
+    guarded_router.include_router(search.router)
     guarded_router.include_router(system.guarded_router)
 
     app.include_router(public_router)

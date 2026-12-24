@@ -2567,6 +2567,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/search:
+    post:
+      tags:
+      - search
+      summary: Search Book
+      description: 'Passages of the book that say what `query` asks for: by its words
+
+        (every inflected form) and by meaning (embeddings), ranked. Answers from
+
+        what is indexed while the index is building, and from the word index alone
+
+        when the query cannot be embedded (`index.state`). A query under three
+
+        characters gets no results.'
+      operationId: search-search_book
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookSearchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookSearchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/system/models:
     get:
       tags:
@@ -2736,6 +2780,116 @@ components:
       required:
       - file
       title: Body_files-upload_file
+    BookSearchIndex:
+      properties:
+        state:
+          type: string
+          enum:
+          - ready
+          - building
+          - unavailable
+          title: State
+          description: '`ready`: every section is indexed; `building`: some are not
+            yet (results come from what is); `unavailable`: no meaning search (no
+            usable LLM key for the query or for the project''s passages, or the embedding
+            request failed) - results come from the word index alone.'
+        sections:
+          type: integer
+          title: Sections
+          description: Sections with text.
+        indexed:
+          type: integer
+          title: Indexed
+          description: Of those, the sections indexed as they are now.
+      type: object
+      required:
+      - state
+      - sections
+      - indexed
+      title: BookSearchIndex
+    BookSearchRequest:
+      properties:
+        query:
+          type: string
+          maxLength: 500
+          title: Query
+          description: What the author is looking for, in any words.
+        limit:
+          type: integer
+          maximum: 50.0
+          minimum: 1.0
+          title: Limit
+          default: 20
+      type: object
+      required:
+      - query
+      title: BookSearchRequest
+    BookSearchResponse:
+      properties:
+        results:
+          items:
+            $ref: '#/components/schemas/BookSearchResult'
+          type: array
+          title: Results
+        index:
+          $ref: '#/components/schemas/BookSearchIndex'
+      type: object
+      required:
+      - results
+      - index
+      title: BookSearchResponse
+    BookSearchResult:
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        sectionNumber:
+          type: string
+          title: Sectionnumber
+        title:
+          type: string
+          title: Title
+        start:
+          type: integer
+          title: Start
+          description: Offset of the passage in the section's `contentMarkdown`, in
+            UTF-16 code units.
+        end:
+          type: integer
+          title: End
+        snippet:
+          type: string
+          title: Snippet
+          description: The passage's plain text, cut around its best part.
+        score:
+          type: number
+          title: Score
+          description: Rank score; higher is better (results come in rank order).
+        match:
+          type: string
+          enum:
+          - exact
+          - partial
+          - meaning
+          - both
+          title: Match
+          description: '`exact`: every query word occurs in the passage (in some form);
+            `partial`: some of them do (listed only while the query could not be embedded,
+            or for passages not embedded yet); `meaning`: only the embeddings found
+            it; `both`: exact and found by the embeddings.'
+      type: object
+      required:
+      - nodeId
+      - sectionNumber
+      - title
+      - start
+      - end
+      - snippet
+      - score
+      - match
+      title: BookSearchResult
+      description: One passage (a paragraph, a list, a table, ...) of a section.
     BookStructure:
       properties:
         title:

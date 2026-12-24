@@ -431,11 +431,13 @@ class BookSearch:
         order = np.argsort(-scores, kind="stable")[: self.candidates]
         return [int(i) for i in order if scores[i] > 0]
 
-    async def dense_ranking(self, query: str) -> list[int]:
-        """Raises what the embedding request raises."""
-        if self.matrix is None or self.embedder is None or not self.embedded.any():
+    async def dense_ranking(self, query: str, embedder: EmbeddingBackend | None = None) -> list[int]:
+        """Raises what the embedding request raises. `embedder` overrides the
+        search's own (one shared index, a key per caller)."""
+        embedder = embedder or self.embedder
+        if self.matrix is None or embedder is None or not self.embedded.any():
             return []
-        vector = truncate_dims(await self.embedder.embed([query], kind="query"), self.dims)[0]
+        vector = truncate_dims(await embedder.embed([query], kind="query"), self.dims)[0]
         similarities = np.where(self.embedded, self.matrix @ vector, -np.inf)
         order = np.argsort(-similarities, kind="stable")[: self.candidates]
         return [int(i) for i in order if np.isfinite(similarities[i]) and similarities[i] >= self.min_similarity]
@@ -448,7 +450,14 @@ class BookSearch:
         return bool(words) and all(present.intersection(forms) for forms in words)
 
     async def search(
-        self, query: str, *, limit: int = 20, lexical: bool = True, dense: bool = True, rerank: bool = True
+        self,
+        query: str,
+        *,
+        limit: int = 20,
+        lexical: bool = True,
+        dense: bool = True,
+        rerank: bool = True,
+        embedder: EmbeddingBackend | None = None,
     ) -> BookSearchResult:
         import time
 
@@ -463,10 +472,11 @@ class BookSearch:
         dense_ids: list[int] = []
         dense_used = False
         dense_error: str | None = None
-        if dense and self.embedder is not None and self.matrix is not None and self.embedded.any():
+        embedder = embedder or self.embedder
+        if dense and embedder is not None and self.matrix is not None and self.embedded.any():
             t0 = time.perf_counter()
             try:
-                dense_ids = await self.dense_ranking(query)
+                dense_ids = await self.dense_ranking(query, embedder)
                 dense_used = True
             except Exception as exc:  # noqa: BLE001 - the word index still answers
                 dense_error = f"{type(exc).__name__}: {exc}"[:300]
@@ -500,6 +510,30 @@ class BookSearch:
             for i, s in zip(fused[:limit], scores[:limit])
         ]
         return BookSearchResult(hits, dense_used=dense_used, dense_error=dense_error, timings=timings)
+
+
+def section_digest(markdown: str, titles: Sequence[str], lang: str) -> str:
+    """Identifies what a section's passages and their word tokens are built
+    from (its Markdown, heading path and language, and the splitter version):
+    a section whose digest is unchanged needs no new split."""
+    parts = [str(PASSAGE_VERSION), lang, *(t.strip() for t in titles if t and t.strip())]
+    return hashlib.sha256(("\x1f".join(parts) + "\x1e" + markdown).encode("utf-8")).hexdigest()
+
+
+def vector_bytes(vector: np.ndarray) -> bytes:
+    """A normalised vector as stored: float16, little-endian (all dimensions;
+    float16 changed no rank in the benchmark)."""
+    return np.asarray(vector, dtype="<f2").tobytes()
+
+
+def vectors_from_bytes(blobs: Sequence[bytes | None], dims: int) -> np.ndarray:
+    """One float32 row per blob, a row of zeros (not embedded) for None or a
+    blob of another size."""
+    matrix = np.zeros((len(blobs), dims), dtype=np.float32)
+    for row, blob in enumerate(blobs):
+        if blob is not None and len(blob) == dims * 2:
+            matrix[row] = np.frombuffer(blob, dtype="<f2")
+    return matrix
 
 
 def passage_tokens(passage: Passage, lang: str) -> list[str]:

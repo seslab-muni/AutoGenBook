@@ -177,6 +177,30 @@ class RetrievalSettings:
     web_k: int = 5
 
 
+@dataclass(frozen=True)
+class EmbeddingEndpoint:
+    """Where embeddings go: the model, its endpoint and key. `dedicated`: a key
+    of its own (`AUTOGENBOOK_EMBED_API_KEY`), not the chat key of `llm`."""
+
+    model: str
+    base_url: str
+    api_key: str | None
+    dedicated: bool
+
+
+def embedding_endpoint(env: Mapping[str, str], llm: "LLMSettings") -> EmbeddingEndpoint:
+    """The embedding model, endpoint and key for chat settings `llm` (whose key
+    may be a user's own): `AUTOGENBOOK_EMBED_*` win, else `llm`'s endpoint and key."""
+    dedicated_key = _env_str(env, "AUTOGENBOOK_EMBED_API_KEY")
+    base_url = _env_str(env, "AUTOGENBOOK_EMBED_BASE_URL", llm.base_url)
+    return EmbeddingEndpoint(
+        model=_env_str(env, "AUTOGENBOOK_EMBED_MODEL", DEFAULT_EMBED_MODEL),
+        base_url=base_url,
+        api_key=dedicated_key or llm.api_key,
+        dedicated=bool(dedicated_key) and dedicated_key != llm.api_key,
+    )
+
+
 def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None) -> LLMSettings:
     """`LLMSettings` from the environment (the one place the variables are
     parsed). `base_url`, when non-empty, wins over the environment."""
@@ -450,8 +474,8 @@ class RunConfig:
         rerank = _env_str(env, "AUTOGENBOOK_RERANK", "remote").lower()
         if rerank not in {"none", "remote", "llm"}:
             raise ConfigError("AUTOGENBOOK_RERANK must be one of none, remote, llm")
-        embed_base_url = _env_str(env, "AUTOGENBOOK_EMBED_BASE_URL", base_url)
-        embed_api_key = _env_str(env, "AUTOGENBOOK_EMBED_API_KEY") or api_key
+        embed = embedding_endpoint(env, llm)
+        embed_base_url, embed_api_key = embed.base_url, embed.api_key
         rerank_base_url = _env_str(env, "AUTOGENBOOK_RERANK_BASE_URL", base_url)
         rerank_api_key = _env_str(env, "AUTOGENBOOK_RERANK_API_KEY") or api_key
         retrieval = RetrievalSettings(
@@ -462,7 +486,7 @@ class RunConfig:
             ocr_lang=_env_str(env, "AUTOGENBOOK_KB_OCR_LANG", "eng"),
             chunk_tokens=max(50, _env_int(env, "AUTOGENBOOK_CHUNK_TOKENS", 400)),
             dense=dense,
-            embed_model=_env_str(env, "AUTOGENBOOK_EMBED_MODEL", DEFAULT_EMBED_MODEL),
+            embed_model=embed.model,
             embed_base_url=embed_base_url,
             embed_api_key=embed_api_key,
             embed_dedicated=_dedicated(embed_api_key, embed_base_url, api_key, base_url),

@@ -302,6 +302,11 @@ class RevisionRunner:
         return self._pool
 
     @property
+    def environment(self) -> Mapping[str, str]:
+        """The environment the LLM settings are read from."""
+        return os.environ if self._env is None else self._env
+
+    @property
     def running_jobs(self) -> int:
         return sum(1 for t in self._tasks.values() if not t.done())
 
@@ -401,8 +406,7 @@ class RevisionRunner:
         # The environment's reasoning effort (prod sets "none") applies to
         # revisions too, else the model's default reasoning would eat the 90 s
         # interactive timeout. A malformed value falls back to "not sent".
-        env = os.environ if self._env is None else self._env
-        effort = (env.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip().lower() or None
+        effort = (self.environment.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip().lower() or None
         try:
             return interactive_llm_settings(
                 self._env, model=model, api_key=api_key, reasoning_effort=effort

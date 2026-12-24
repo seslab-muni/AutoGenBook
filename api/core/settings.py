@@ -182,6 +182,18 @@ class Settings(BaseSettings):
     # own default for every run.
     autogenbook_concurrency: int | None = Field(default=None, ge=1, alias="AUTOGENBOOK_CONCURRENCY")
 
+    # Issue #292: the worker's book-index loop (`api.application.book_search`). Every poll
+    # one replica checks which projects' outlines changed; a project is indexed once it has
+    # been quiet for QUIET_S or its index is MAX_DELAY_S behind, and checked again RECHECK_S
+    # after its last change. While a run on the same key runs, one embedding batch per
+    # BUSY_PAUSE_S.
+    book_index_enabled: bool = Field(default=True, alias="BOOK_INDEX_ENABLED")
+    book_index_poll_s: float = Field(default=5.0, gt=0, alias="BOOK_INDEX_POLL_S")
+    book_index_quiet_s: float = Field(default=10.0, ge=0, alias="BOOK_INDEX_QUIET_S")
+    book_index_max_delay_s: float = Field(default=60.0, ge=0, alias="BOOK_INDEX_MAX_DELAY_S")
+    book_index_recheck_s: float = Field(default=300.0, ge=0, alias="BOOK_INDEX_RECHECK_S")
+    book_index_busy_pause_s: float = Field(default=10.0, ge=0, alias="BOOK_INDEX_BUSY_PAUSE_S")
+
     # Issue #182: in-process copilot revisions (`api/application/revisions.py`).
     # At most one running revision per outline node (enforced by a unique
     # index); these bound the rest.
