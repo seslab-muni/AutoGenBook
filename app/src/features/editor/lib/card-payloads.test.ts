@@ -73,6 +73,31 @@ describe('parseReviewSummary', () => {
       suggestedEdits: ['a', 'b'],
       retrievalQueries: ['q'],
       reviewedAt: '2026-08-16T09:30:00Z',
+      revisionRounds: null,
+      raisedIssues: null,
+      fixedIssues: null,
+      textHash: null,
+    });
+  });
+
+  it('reads the revision numbers and the text hash of a review that has them (issue #310)', () => {
+    const summary = parseReviewSummary({
+      okToKeep: true,
+      issueCount: 0,
+      revisionRounds: 2,
+      raisedIssues: 5,
+      fixedIssues: 4,
+      textHash: 'abc',
+    });
+    expect(summary).toMatchObject({
+      revisionRounds: 2,
+      raisedIssues: 5,
+      fixedIssues: 4,
+      textHash: 'abc',
+    });
+    expect(parseReviewSummary({ revisionRounds: -1, fixedIssues: 1.5 })).toMatchObject({
+      revisionRounds: null,
+      fixedIssues: null,
     });
   });
 });

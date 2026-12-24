@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +7,7 @@ import { db } from '@/mocks/db';
 import { seedReviewCard } from '@/mocks/fixtures';
 import { useEditorStore } from '@/stores/editor-store';
 import { useUiStore } from '@/stores/ui-store';
+import { sha256Hex } from '@/lib/content-hash';
 import { renderRouterApp } from '@/test/router-test-utils';
 
 const LONG = { timeout: 10000 };
@@ -20,7 +19,7 @@ beforeEach(() => {
 });
 
 /** A section the engine revised once: issue 1 fixed, issue 2 still open (with its card). */
-function seedRevised({ editedSince = false } = {}) {
+async function seedRevised({ editedSince = false } = {}) {
   const node = db.outlineNodes.get(NODE)!;
   const after = node.contentMarkdown;
   const before = `Unsupported claim. ${after}`;
@@ -30,9 +29,7 @@ function seedRevised({ editedSince = false } = {}) {
     null,
   );
   const card = [...db.comments.values()].find((c) => c.kind === 'review' && c.nodeId === NODE)!;
-  const hash = createHash('sha256')
-    .update(editedSince ? 'another text' : after, 'utf8')
-    .digest('hex');
+  const hash = await sha256Hex(editedSince ? 'another text' : after);
   db.outlineNodes.set(NODE, {
     ...node,
     reviewSummary: {
@@ -87,11 +84,11 @@ async function openSection() {
 
 describe('what the review changed (issue #310)', () => {
   it('shows the text before against the revised text, numbers in place, the outcomes beside', async () => {
-    const card = seedRevised();
+    const card = await seedRevised();
     const { user, views } = await openSection();
     await user.click(within(views).getByRole('radio', { name: 'Changes' }));
 
-    const text = await screen.findByRole('article', LONG);
+    const text = await screen.findByRole('article', {}, LONG);
     expect(text.querySelector('del')).toHaveTextContent('Removed: Unsupported claim.');
     expect(within(text).getByRole('link', { name: 'Issue 1, fixed' })).toHaveAttribute(
       'href',
@@ -120,7 +117,7 @@ describe('what the review changed (issue #310)', () => {
   }, 20000);
 
   it('says so when the text was edited since the revision', async () => {
-    seedRevised({ editedSince: true });
+    await seedRevised({ editedSince: true });
     const { user, views } = await openSection();
     await user.click(within(views).getByRole('radio', { name: 'Changes' }));
     expect(await screen.findByText('Edited since this revision', {}, LONG)).toBeInTheDocument();
