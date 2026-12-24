@@ -67,6 +67,15 @@ def test_types_are_grouped_by_family_and_sorted_by_count() -> None:
     assert type_group("consistency:term") == "consistency"
 
 
+def test_a_missing_severity_is_minor() -> None:
+    project, node = uuid.uuid4(), uuid.uuid4()
+    row = _review(project, node, "No severity.")
+    row.payload.pop("severity")
+    overview = build_overview([row])
+    assert overview.sections[0].first_issue.severity == "minor"
+    assert [(t.major, t.minor) for t in overview.types] == [(0, 1)]
+
+
 def test_a_long_description_is_cut() -> None:
     project, node = uuid.uuid4(), uuid.uuid4()
     first = build_overview([_review(project, node, "word " * 200)]).sections[0].first_issue
@@ -104,6 +113,16 @@ async def test_outline_counts_and_overview_over_http(
         ]
         for row in rows:
             await repo.add(row)
+        # Not counted: a superseded (soft-deleted) issue and a reply in an issue's thread.
+        superseded = _review(pid, n2, "Superseded.", severity="major", minutes=5)
+        await repo.add(superseded)
+        await repo.supersede([superseded.id])
+        reply_id = uuid.uuid4()
+        await repo.add(NodeComment(
+            id=reply_id, project_id=pid, node_id=n2, kind=CommentKind.REVIEW, author_id=None, anchor=None,
+            status=CommentStatus.OPEN, thread_id=rows[4].id, parent_id=rows[4].id, body_markdown="A reply.",
+            payload={"severity": "major"}, created_at=T0, updated_at=T0,
+        ))
 
     items = (await authed_client.get(f"/api/v1/projects/{project_id}/outline")).json()["items"]
     counts = {n["id"]: (n["openMajorIssueCount"], n["openMinorIssueCount"]) for n in items}
