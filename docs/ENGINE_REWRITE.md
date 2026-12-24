@@ -957,7 +957,7 @@ default, which run at the default floor 0.35:
   0.54 vs 0.48 English).
 - Fewer dimensions cost recall (embeddings only, English R@5: 2560 0.80, 1024 0.74, 512 0.76, 256 0.62); float16
   storage of the 2560 dimensions changed no rank. A 48k-word book is 2.2 MB of float16 vectors.
-- The reranker over the default adds 0.6-1.4 s per query (p50) and loses recall at 5 in both books (Czech 0.90 to
+- The reranker over the default adds 0.6-1.25 s per query (p50) and loses recall at 5 in both books (Czech 0.90 to
   0.76, keywords 1.00 to 0.56; English 0.82 to 0.76).
 - Questions the book does not answer (10 per book): their best passage scored at most 0.36 (Czech) and 0.28 (English)
   against at least 0.41 and 0.32 for the answered ones; with the 0.35 floor 1 of 20 returned anything (0.30: 7 of

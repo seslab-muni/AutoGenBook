@@ -447,13 +447,16 @@ async def bench_book(
                         row = await run_variant(name, "hybrid-exact", half, passages, questions, embedder, None, instruction=label, dims=d)
                         row.variant = "hybrid-exact fp16"
                         rows.append(row)
-                        for floor in args.floors:
+                        for floor in [f for f in args.floors if f != MIN_SIMILARITY]:
                             rows.append(await run_variant(
                                 name, "hybrid-exact", search, passages, questions, embedder, None,
                                 instruction=label, dims=d, floor=floor, negatives=negatives,
                             ))
-                            if floor == MIN_SIMILARITY:
-                                rows[-1].variant = "hybrid-exact (default)"
+                        rows.append(await run_variant(
+                            name, "hybrid-exact", search, passages, questions, embedder, None,
+                            instruction=label, dims=d, floor=MIN_SIMILARITY, negatives=negatives,
+                        ))
+                        rows[-1].variant = "hybrid-exact (default)"
                         if reranker is not None:
                             rows.append(await run_variant(
                                 name, RERANK, search, passages, questions, embedder, reranker,
@@ -527,8 +530,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--variants", default=",".join(VARIANTS))
     parser.add_argument("--dims", default="1024,512,256", help="also run dense/hybrid with vectors cut to these sizes")
     parser.add_argument("--instructions", default="sources,book", help="query instructions to compare (sources, book)")
-    parser.add_argument("--floors", default=f"0.25,0.3,{MIN_SIMILARITY:g}",
-                        help="also run hybrid-exact with these similarity floors (full dimensions, the last instruction)")
+    parser.add_argument("--floors", default="0.25,0.3",
+                        help="also run hybrid-exact with these similarity floors (full dimensions, the last instruction; "
+                             "the default floor always runs)")
     parser.add_argument("--out", default=None)
     parser.add_argument("--fake-llm", action="store_true", help="serve the deterministic fake LLM locally")
     args = parser.parse_args(argv)

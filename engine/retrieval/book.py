@@ -24,8 +24,8 @@ Defaults are the measured ones (`scripts/bench_book_search.py`, issue #292):
 once the embeddings ran, the word side contributes only passages holding every
 query word (`LEXICAL_EXACT_ONLY`), meaning hits need cosine `MIN_SIMILARITY`,
 queries are embedded with `BOOK_SEARCH_INSTRUCTION`, all dimensions are kept
-(cutting them cost recall) and no reranker is used (0.6-1.4 s slower and worse
-recall at 5 on both books).
+(cutting them cost recall) and no reranker is used (0.6-1.25 s slower and
+worse recall at 5 on both books).
 """
 
 from __future__ import annotations
@@ -61,8 +61,9 @@ LEXICAL_EXACT_ONLY = True
 SNIPPET_CHARS = 300
 
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_MATH_OPEN_RE = re.compile(r"^ {0,3}\$\$")
+# A backtick fence's info string holds no backtick (CommonMark): "```js```" is inline code.
+_FENCE_RE = re.compile(r"^ {0,3}(?:(?P<ticks>`{3,})(?!.*`)|(?P<tildes>~{3,}))")
+_MATH_OPEN = {"$$": "$$", "\\[": "\\]"}  # a display-math line of its own -> its closer
 _LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _TABLE_RE = re.compile(r"^\s*\|")
 _TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
@@ -142,23 +143,25 @@ class _Block:
 
 def _closes(line: str, fence: str) -> bool:
     """CommonMark: a fence closes on a line of at least as many of the same
-    character and nothing else; `$$` (display math) closes on a line ending in `$$`."""
-    if fence == "$$":
-        return line.rstrip().endswith("$$")
+    character and nothing else."""
     stripped = line.strip()
     return len(stripped) >= len(fence) and set(stripped) == {fence[0]} and len(line) - len(line.lstrip(" ")) <= 3
 
 
 def _blocks(markdown: str, titles: tuple[str, ...]) -> list[_Block]:
-    """Blank-line separated blocks with their kind; a fenced block (code, or a
-    `$$` display-math block) is one block whatever it contains; heading lines
-    become the heading path, not blocks. Offsets exclude a CRLF's `\r`."""
+    """Blank-line separated blocks with their kind; a fenced code block is one
+    block whatever it contains; heading lines become the heading path, not
+    blocks. Display math opened on a line of its own (`$$`, `\\[`) runs to the
+    line holding its closer (`$$ (1)` too) and never across a blank line, as
+    in pandoc (`engine/assemble/markdown.py`), so a `#` inside is no heading
+    and an unclosed `$$` cannot swallow the section. Offsets exclude a CRLF's `\r`."""
     blocks: list[_Block] = []
     inner: list[tuple[int, str]] = []  # (level, text) of body headings
     headings = 0
     offset = 0
     current: tuple[int, int, str] | None = None  # (start, end, kind)
     fence: str | None = None
+    math: str | None = None  # the closer of an open display-math block
 
     def close() -> None:
         nonlocal current
@@ -176,18 +179,25 @@ def _blocks(markdown: str, titles: tuple[str, ...]) -> list[_Block]:
             current = (current[0], end, current[2])
             if _closes(line, fence):
                 fence = None
-                if current[2] == "code":
-                    close()
+                close()
             continue
+        if math is not None:
+            if line.strip():
+                assert current is not None
+                current = (current[0], end, current[2])
+                if math in line:
+                    math = None
+                continue
+            math = None  # a blank line ends display math; the block ends below
         fence_match = _FENCE_RE.match(line)
         if fence_match:
             close()
-            fence = fence_match.group(1)
+            fence = fence_match.group("ticks") or fence_match.group("tildes")
             current = (start, end, "code")
             continue
-        if _MATH_OPEN_RE.match(line) and not _closes(line.strip()[2:], "$$"):
-            # Display math belongs to the paragraph it stands in; a `#` inside is no heading.
-            fence = "$$"
+        if line.strip() in _MATH_OPEN:
+            # Display math belongs to the paragraph it stands in.
+            math = _MATH_OPEN[line.strip()]
             current = (current[0], end, current[2]) if current is not None else (start, end, "paragraph")
             continue
         if not line.strip():
@@ -266,6 +276,8 @@ def split_passages(
     passages: list[Passage] = []
 
     def emit(start: int, end: int, kind: str, heading: tuple[str, ...]) -> None:
+        raw = markdown[start:end]
+        start, end = start + len(raw) - len(raw.lstrip()), end - (len(raw) - len(raw.rstrip()))
         text = plain_text(markdown[start:end])
         if text:
             passages.append(Passage(section, start, end, text, heading, kind))
@@ -303,11 +315,17 @@ def split_passages(
             following = blocks[index + 1]
             if following.under != block.under or kind in _STANDALONE or following.kind in {"code", "figure"}:
                 break
-            introduces = markdown[start:end].rstrip().endswith(":") and following.kind in {"list", "table"}
+            # A paragraph that fits the budget and ends with ":" keeps the list or table it
+            # introduces, however long that is (it is cut between items or rows below).
+            introduces = (
+                kind == "paragraph"
+                and tokens <= budget
+                and markdown[start:end].rstrip().endswith(":")
+                and following.kind in {"list", "table"}
+            )
             if following.kind == "table" and not introduces:
                 break
             following_tokens = tokens_of(following.start, following.end)
-            # A list or table keeps its introduction however long it is (it is cut below).
             if not (tokens < min_tokens or introduces) or (tokens + following_tokens > budget and not introduces):
                 break
             index += 1

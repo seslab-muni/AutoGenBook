@@ -233,10 +233,61 @@ def test_a_longer_fence_survives_an_inner_shorter_one() -> None:
 
 
 def test_display_math_with_a_hash_is_no_heading() -> None:
-    markdown = "Vzorec pro kapacitu:\n\n$$\n# x = \\sum_i c_i\n\n$$\n\nDalší odstavec."
-    passages = split_passages("1", markdown)
+    markdown = "Vzorec pro kapacitu:\n$$\n# x = \\sum_i c_i\n$$ (1)\n\nDalší odstavec."
+    passages = split_passages("1", markdown, min_tokens=0)
     assert all(p.heading == () for p in passages)
-    assert any("\\sum" in p.text for p in passages)
+    assert "\\sum" in passages[0].text and passages[-1].text == "Další odstavec."
+
+
+def test_unclosed_or_oddly_closed_math_does_not_swallow_the_section() -> None:
+    for markdown in (
+        "Vztah:\n\n$$\nE = mc^2\n$$.\n\n## Další oddíl\n\nText o frontách.",
+        "Text.\n\n$$\nx\n\n## Další oddíl\n\nText o frontách.\n",
+    ):
+        passages = split_passages("s", markdown, min_tokens=0)
+        last = passages[-1]
+        assert last.text == "Text o frontách." and last.heading == ("Další oddíl",)
+        assert markdown[last.start : last.end] == "Text o frontách."
+
+
+def test_inline_code_at_the_start_of_a_line_opens_no_fence() -> None:
+    passages = split_passages("s", "```js```\n\nText.\n\n## H\n\nObsah.", min_tokens=0)
+    assert passages[-1].text == "Obsah." and passages[-1].heading == ("H",)
+
+
+def test_offsets_never_include_surrounding_whitespace() -> None:
+    for markdown in ("   Indented paragraph here.", "Line one  \nline two  \n\nNext.", "  - one\n  - two",
+                     "\t- tabbed item", "  ![alt](x.png)", " Text. ", "```python\nx=1\n\n# h\n"):
+        for passage in split_passages("s", markdown, min_tokens=0):
+            raw = markdown[passage.start : passage.end]
+            assert raw and raw == raw.strip(), (markdown, raw)
+
+
+def test_a_long_introduction_is_not_joined_to_its_table() -> None:
+    sentence = "Tato věta je úvodem k přehledu, který následuje a má dost slov na to, aby byla dlouhá."
+    intro = " ".join([sentence] * 8) + " Přehled:"
+    table = "| A | B |\n|---|---|\n| x | y |"
+    passages = split_passages("s", intro + "\n\n" + table, budget=60)
+    assert any(p.kind == "table" and p.text.startswith("A B") for p in passages)
+    assert all(p.kind == "paragraph" for p in passages if "Tato věta" in p.text)
+
+
+def test_a_list_item_over_the_budget_is_cut_at_its_sentences() -> None:
+    sentence = "Tato položka popisuje jeden nástroj řízení kapacity služby v hotelu podrobně."
+    markdown = "- krátká položka\n- " + " ".join([sentence] * 10) + "\n- další krátká položka"
+    passages = split_passages("s", markdown, budget=40)
+    assert len(passages) > 3 and all(p.kind == "list" for p in passages)
+    assert passages[0].text == "krátká položka" and passages[-1].text == "další krátká položka"
+
+
+def test_long_lists_with_crlf_are_cut_cleanly() -> None:
+    item = "položka seznamu, která popisuje jeden nástroj řízení kapacity služby v hotelu"
+    markdown = "\r\n".join(f"- {item} {i}" for i in range(20))
+    passages = split_passages("1", markdown, budget=60)
+    assert len(passages) > 1
+    for passage in passages:
+        raw = markdown[passage.start : passage.end]
+        assert raw.startswith("- ") and not raw.endswith("\r")
 
 
 def test_crlf_line_endings_keep_offsets_clean() -> None:
@@ -260,3 +311,16 @@ def test_long_lists_and_tables_are_cut_between_items_and_rows() -> None:
     assert len(rows) > 1 and all(p.kind == "table" for p in rows)
     assert all(table[p.start : p.end].startswith("|") and table[p.start : p.end].endswith("|") for p in rows)
     assert rows[-1].end == len(table)
+
+
+async def test_partial_matches_stay_without_dense_and_with_zero_vectors() -> None:
+    passages = _book()
+    query = "kapacita front"
+    embedder = KeywordEmbedder(["kapacit", "front", "ceny"])
+    vectors = np.vstack([embedder.vector(p.index_text) for p in passages])
+    search = BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder)
+    words_only = await search.search(query, dense=False)
+    assert not words_only.dense_used and {hit.passage for hit in words_only.hits} == {0, 1}
+    unembedded = BookSearch(passages, lang="cs", vectors=np.zeros_like(vectors), embedder=embedder)
+    result = await unembedded.search(query)
+    assert embedder.calls == 0 and {hit.passage for hit in result.hits} == {0, 1}

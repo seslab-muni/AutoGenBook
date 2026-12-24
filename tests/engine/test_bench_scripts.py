@@ -197,7 +197,7 @@ def test_bench_book_search_end_to_end_with_the_fake_llm(tmp_path) -> None:
     fixture = REPO_ROOT / "tests" / "engine" / "fixtures" / "book_search"
     code = bench.main([
         "--fake-llm", "--book", f"en={fixture / 'book.md'}", "--questions", f"en={fixture / 'questions.json'}",
-        "--dims", "8", "--floors", "0.3,0.35", "--out", str(tmp_path),
+        "--dims", "8", "--floors", "0.3", "--out", str(tmp_path),
     ])
     assert code == 0
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
