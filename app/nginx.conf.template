@@ -47,6 +47,13 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    location @rate_limited {
+        default_type application/problem+json;
+        add_header Retry-After 1 always;
+        add_header X-Rate-Limited 1 always;
+        return 429 '{"type":"about:blank","title":"Too many requests","status":429,"detail":"Too many requests at once; try again in a moment.","instance":""}';
+    }
+
     location /api/ {
         # `burst` absorbs a page load's natural cluster of requests;
         # `nodelay` serves the burst immediately instead of pacing it out
@@ -58,8 +65,11 @@ server {
         limit_req zone=api_req burst=60 nodelay;
         # 429, not nginx's default 503: "slow down", which the app retries after a pause
         # (`app/src/api/client.ts:fetchWithRateLimitRetry`, issue #255), apart from a real outage.
+        # Answered by `@rate_limited`, marked so the app tells it from the API's own 429s (a
+        # refusal to retry, e.g. too many look-ups): `proxy_intercept_errors` is off, so those pass.
         limit_req_status 429;
         limit_conn_status 429;
+        error_page 429 = @rate_limited;
         # Caps concurrent in-flight requests (including open SSE streams)
         # per client IP - the thing issue #46 warned can exhaust the DB
         # pool at ~15 concurrent streams. Raised from 20 (issue #106) to

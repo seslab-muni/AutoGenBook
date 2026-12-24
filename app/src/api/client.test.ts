@@ -87,12 +87,19 @@ describe('apiClient 401 response middleware', () => {
 });
 
 describe('rate-limited requests (issue #255)', () => {
+  const refused = () =>
+    new Response('{"title":"Too many requests"}', {
+      status: 429,
+      headers: { 'X-Rate-Limited': '1', 'Retry-After': '1' },
+    });
+  const noJitter = () => 0.5;
+
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('sends a JSON write again after a 429, once the pause is over', async () => {
+  it("sends a JSON write again after nginx's 429, once the pause is over", async () => {
     vi.useFakeTimers();
     let calls = 0;
     const bodies: unknown[] = [];
@@ -100,9 +107,7 @@ describe('rate-limited requests (issue #255)', () => {
       http.put('*/api/v1/projects/p1', async ({ request }) => {
         calls += 1;
         bodies.push(await request.json());
-        return calls < 3
-          ? new Response('<html>429 Too Many Requests</html>', { status: 429 })
-          : Response.json({ ok: true });
+        return calls < 3 ? refused() : Response.json({ ok: true });
       }),
     );
     const done = fetchWithRateLimitRetry(
@@ -111,8 +116,10 @@ describe('rate-limited requests (issue #255)', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: 'T' }),
       }),
+      noJitter,
     );
     await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_DELAYS_MS[0]);
+    expect(calls).toBe(2);
     await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_DELAYS_MS[1]);
     const response = await done;
     expect(response.status).toBe(200);
@@ -120,27 +127,39 @@ describe('rate-limited requests (issue #255)', () => {
     expect(bodies).toEqual([{ title: 'T' }, { title: 'T' }, { title: 'T' }]);
   });
 
-  it('gives up after the last pause, and never resends an upload', async () => {
+  it("gives up after the last pause; the API's own 429 and an upload go straight back", async () => {
     vi.useFakeTimers();
     let calls = 0;
+    let lookups = 0;
+    let uploads = 0;
     server.use(
       http.get('*/api/v1/projects', () => {
         calls += 1;
-        return new Response(null, { status: 429 });
+        return refused();
+      }),
+      http.post('*/api/v1/projects/p1/sources/s1/lookup', () => {
+        lookups += 1;
+        return problemResponse(429, 'Too many lookups; try again in a minute', '/lookup');
+      }),
+      http.post('*/api/v1/files', () => {
+        uploads += 1;
+        return refused();
       }),
     );
-    const done = fetchWithRateLimitRetry(new Request('http://localhost/api/v1/projects'));
+    const done = fetchWithRateLimitRetry(new Request('http://localhost/api/v1/projects'), noJitter);
     for (const delay of RATE_LIMIT_RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay);
     expect((await done).status).toBe(429);
     expect(calls).toBe(RATE_LIMIT_RETRY_DELAYS_MS.length + 1);
 
-    let uploads = 0;
-    server.use(
-      http.post('*/api/v1/files', () => {
-        uploads += 1;
-        return new Response(null, { status: 429 });
+    const lookup = await fetchWithRateLimitRetry(
+      new Request('http://localhost/api/v1/projects/p1/sources/s1/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
       }),
     );
+    expect([lookup.status, lookups]).toEqual([429, 1]);
+
     const upload = await fetchWithRateLimitRetry(
       new Request('http://localhost/api/v1/files', {
         method: 'POST',
@@ -148,7 +167,28 @@ describe('rate-limited requests (issue #255)', () => {
         body: '%PDF-1.7',
       }),
     );
-    expect(uploads).toBe(1);
-    expect(upload.status).toBe(429);
+    expect([upload.status, uploads]).toEqual([429, 1]);
+  });
+
+  it('stops waiting when the caller gives up', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    server.use(
+      http.get('*/api/v1/projects', () => {
+        calls += 1;
+        return refused();
+      }),
+    );
+    const controller = new AbortController();
+    const done = fetchWithRateLimitRetry(
+      new Request('http://localhost/api/v1/projects', { signal: controller.signal }),
+      noJitter,
+    );
+    const settled = expect(done).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    await settled;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toBe(1);
   });
 });

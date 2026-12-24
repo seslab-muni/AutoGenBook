@@ -125,30 +125,59 @@ const responseMiddleware: Middleware = {
   },
 };
 
-/** Waits before the retries of a rate-limited request (issue #255): 1 s, 2 s, 4 s. */
+/** Waits before the retries of a rate-limited request (issue #255): about 1 s, 2 s, 4 s. */
 export const RATE_LIMIT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 
-function retryAfterMs(response: Response, fallback: number): number {
+/** nginx's own 429 (`@rate_limited` in `app/nginx.conf.template`), not one the API answered. */
+function rateLimited(response: Response): boolean {
+  return response.status === 429 && response.headers.get('X-Rate-Limited') === '1';
+}
+
+/** The longer of the server's `Retry-After` and `backoff`, spread by a quarter either way
+ * (`jitter`, 0-1) so a burst refused together does not come back together. */
+function pauseMs(response: Response, backoff: number, jitter: number): number {
   const seconds = Number(response.headers.get('Retry-After'));
-  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, 30_000) : fallback;
+  const asked = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, 30_000) : 0;
+  return Math.max(asked, backoff) * (0.75 + jitter / 2);
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
- * `fetch` that sends a request again when the API's rate limit refused it (`429`, nginx's
- * `limit_req`/`limit_conn` in `app/nginx.conf.template`), after the server's `Retry-After` or the
- * next of `RATE_LIMIT_RETRY_DELAYS_MS`. A refused request never reached the API, so sending it
- * again is safe for writes too. Bodies that are not small JSON (uploads) are sent once: keeping a
- * copy of a file for a retry would hold it in memory.
+ * `fetch` that sends a request again when nginx's rate limit refused it (`rateLimited`), after the
+ * server's `Retry-After` or the next of `RATE_LIMIT_RETRY_DELAYS_MS` (the longer), unless the caller gave up
+ * meanwhile (its `signal`). A refused request never reached the API, so sending it again is safe
+ * for writes too; only bodiless and JSON requests are kept for that. A 429 from the API itself
+ * (too many look-ups, revisions) is a refusal and goes straight to the caller.
  */
-export async function fetchWithRateLimitRetry(input: Request): Promise<Response> {
-  const contentType = input.headers.get('Content-Type') ?? '';
-  const retryable = input.body === null || contentType.includes('json');
+export async function fetchWithRateLimitRetry(
+  input: Request,
+  random: () => number = Math.random,
+): Promise<Response> {
+  const bodiless = input.method === 'GET' || input.method === 'HEAD';
+  const retryable = bodiless || (input.headers.get('Content-Type') ?? '').includes('json');
   for (let attempt = 0; ; attempt += 1) {
     const delay = RATE_LIMIT_RETRY_DELAYS_MS[attempt];
     const request = retryable && delay !== undefined ? input.clone() : input;
     const response = await globalThis.fetch(request);
-    if (response.status !== 429 || !retryable || delay === undefined) return response;
-    await new Promise((resolve) => setTimeout(resolve, retryAfterMs(response, delay)));
+    if (!rateLimited(response) || !retryable || delay === undefined) return response;
+    await sleep(pauseMs(response, delay, random()), input.signal);
   }
 }
 
