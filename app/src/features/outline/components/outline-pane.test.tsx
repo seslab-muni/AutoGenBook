@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeRunEvents } from '@/api/sse';
 import type { OutlineNode, Run } from '@/api/types';
 import { db } from '@/mocks/db';
+import { seedReviewCard } from '@/mocks/fixtures';
 import { server } from '@/mocks/server';
 import { renderWithProviders } from '@/test/component-test-utils';
 import { useUiStore } from '@/stores/ui-store';
@@ -776,13 +777,19 @@ describe('OutlinePane drag and drop (issue #294)', () => {
 });
 
 describe('OutlinePane review at a glance (issue #310)', () => {
+  /** Open review cards on a section; the mock API counts them into the outline like the real one. */
   function seedIssues(nodeId: string, major: number, minor: number) {
     const node = db.outlineNodes.get(nodeId)!;
-    db.outlineNodes.set(nodeId, {
-      ...node,
-      openMajorIssueCount: major,
-      openMinorIssueCount: minor,
-    });
+    const severities = [
+      ...Array<'major'>(major).fill('major'),
+      ...Array<'minor'>(minor).fill('minor'),
+    ];
+    for (const severity of severities)
+      seedReviewCard(
+        node,
+        { type: 'coverage', severity, description: 'An issue.', requiredFix: 'Fix it.' },
+        null,
+      );
   }
 
   it('the status badge says the worst open severity, a chapter the worst of its sections', async () => {
