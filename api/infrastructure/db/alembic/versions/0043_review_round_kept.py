@@ -1,7 +1,7 @@
 """node_review_rounds.kept: whether the engine kept a revision round
 
-Revision ID: 0042_review_round_kept
-Revises: 0041_review_rounds
+Revision ID: 0043_review_round_kept
+Revises: 0042_table_pictures_again
 Create Date: 2026-12-25 01:00:00.000000
 
 Issue #319: the engine undoes a revision round that leaves the section worse
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0042_review_round_kept'
-down_revision: Union[str, None] = '0041_review_rounds'
+revision: str = '0043_review_round_kept'
+down_revision: Union[str, None] = '0042_table_pictures_again'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
