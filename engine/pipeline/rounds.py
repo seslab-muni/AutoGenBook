@@ -65,7 +65,10 @@ def made_worse(previous: SectionReview, verification: SectionVerification, befor
     than it found it, else []: worse is fixing none of the serious issues it
     answered while introducing a serious problem of its own. A "new" issue
     whose quote the text before the round already had is not the round's (the
-    verifier reads the whole text and may report an old problem as new). A
+    verifier reads the whole text and may report an old problem as new); the
+    match is exact (up to typography), so a sentence the round edited - a date
+    or a name changed - is the round's. The cost: a problem quoting text that
+    also stood before (a paragraph the round duplicated) is not counted. A
     round that fixed a serious issue is kept even when it also broke something:
     what it broke is open in its review, for the next round (issue #319)."""
     fixed = {check.id for check in verification.checks if check.fixed}
@@ -73,7 +76,7 @@ def made_worse(previous: SectionReview, verification: SectionVerification, befor
         return []
     return [
         issue for issue in verification.new_issues
-        if issue.severity in SERIOUS and not (issue.quote.strip() and resolve_quote(before, issue.quote)["start"] is not None)
+        if issue.severity in SERIOUS and not (issue.quote.strip() and resolve_quote(before, issue.quote, fuzzy=False)["start"] is not None)
     ]
 
 

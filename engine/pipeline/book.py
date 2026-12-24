@@ -1486,6 +1486,7 @@ class BookRun:
             except BaseException:
                 # An unverified revision is not kept either: the pass fails with the text before it.
                 text.body, text.summary = before, summary_before
+                self.versions.record(key, label, kept=False)
                 raise
             undone = made_worse(answered, verification, before)
             kept = not undone

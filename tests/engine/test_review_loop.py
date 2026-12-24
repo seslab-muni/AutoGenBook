@@ -501,6 +501,9 @@ def test_a_round_that_fixed_a_serious_issue_is_kept_even_if_it_broke_something()
     none_fixed = SectionVerification(checks=[IssueCheck(id=1, fixed=False)], new_issues=[broke, old])
     # "In 1820" is in the text before the round: the verifier's "new" issue is an old one.
     assert made_worse(previous, none_fixed, BODY) == [broke]
+    # A sentence the round edited (a date changed) is the round's problem, not an old one.
+    edited = ReviewIssue(type="grounding", severity="critical", description="Wrong date.", quote="In 1830 the engine was planned.")
+    assert made_worse(previous, SectionVerification(checks=[], new_issues=[edited]), BODY) == [edited]
     minor_only = SectionVerification(checks=[], new_issues=[ReviewIssue(type="style", severity="minor", description="x")])
     assert made_worse(previous, minor_only, BODY) == []
 
