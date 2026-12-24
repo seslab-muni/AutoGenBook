@@ -22,8 +22,11 @@ export interface BookHit {
   snippet: string;
   /** The hit's place in `snippet` (empty for a passage found by meaning). */
   snippetRanges: Range[];
-  /** `exact`: these words; `meaning`: found by the semantic index only; `both`. */
-  match: 'exact' | 'meaning' | 'both';
+  /**
+   * `exact`: these words (in some form); `partial`: some of them (the server, while it cannot search
+   * by meaning); `meaning`: found by the semantic index only; `both`.
+   */
+  match: BookSearchResult['match'];
   /** A passage the server found: its text, which the editor finds again when it is opened. */
   passage?: string;
 }
