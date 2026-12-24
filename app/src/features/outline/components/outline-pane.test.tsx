@@ -1,12 +1,14 @@
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { subscribeRunEvents } from '@/api/sse';
 import type { OutlineNode, Run } from '@/api/types';
 import { db } from '@/mocks/db';
+import { seedReviewCard } from '@/mocks/fixtures';
 import { server } from '@/mocks/server';
 import { renderWithProviders } from '@/test/component-test-utils';
+import { useUiStore } from '@/stores/ui-store';
 import { DEFAULT_RUN_OPTIONS } from '@/test/run-options-fixture';
 
 import {
@@ -343,7 +345,7 @@ describe('OutlinePane add sub-section at the depth limit (issue #258)', () => {
   });
 });
 
-describe('OutlinePane row layout: status and actions share one slot', () => {
+describe('OutlinePane row layout: the status, the actions, two densities', () => {
   const LEAF = 'Formal Safety and Liveness Definitions';
   const STATUS_NAMES: Record<string, string> = {
     not_started: 'Not started',
@@ -351,8 +353,35 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     review_ready: 'Review ready',
     compiled: 'Compiled',
   };
+  afterEach(() => useUiStore.getState().setOutlineDensity('normal'));
 
-  it('shows the status at rest and swaps it for three actions, never both', async () => {
+  it('normal rows are two lines: number and title, then the status and the actions side by side', async () => {
+    renderPane();
+    const row = await findRow(LEAF);
+    const line = row.querySelector<HTMLElement>('[data-row-line]')!;
+    expect(line).toHaveClass('h-14');
+    // Nothing swaps: no shared slot, the status always shown, the actions in a place of their own.
+    expect(row.querySelector('[data-row-slot]')).toBeNull();
+    const status = row.querySelector<HTMLElement>('[data-row-status]')!;
+    const actionsEl = row.querySelector<HTMLElement>('[data-row-actions]')!;
+    const name = STATUS_NAMES[db.outlineNodes.get('sec-1-1')!.status]!;
+    expect(status).toHaveTextContent(name);
+    expect(within(status).getByRole('img', { name })).toBeInTheDocument();
+    expect(status).toHaveClass('flex');
+    expect(status.className).not.toMatch(/hidden/);
+    expect(actionsEl).toHaveClass('hidden', 'group-hover:flex');
+    expect(actionsEl.className).not.toMatch(/focus/);
+    // The title has the first line to itself; the status, actions and pages share the second.
+    const title = within(row).getByText(LEAF);
+    expect(title.parentElement).not.toContainElement(status);
+    expect(status.parentElement).toContainElement(actionsEl);
+    expect(status.parentElement).toContainElement(
+      within(row).getByRole('spinbutton', { name: 'Pages' }),
+    );
+  });
+
+  it('dense rows show the status at rest and swap it for three actions, never both', async () => {
+    useUiStore.getState().setOutlineDensity('dense');
     renderPane();
     const row = await findRow(LEAF);
     const slot = row.querySelector<HTMLElement>('[data-row-slot]')!;
@@ -382,10 +411,12 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     expect(actionsEl.className).not.toMatch(/focus/);
     expect(status.className).not.toMatch(/focus/);
     expect(status).not.toHaveClass('hidden');
+    expect(slot).not.toHaveAttribute('title');
   });
 
   it('"More" opens the row menu and keeps the actions shown while it is open', async () => {
     const user = userEvent.setup();
+    useUiStore.getState().setOutlineDensity('dense');
     renderPane();
     const row = await findRow(LEAF);
     await user.click(within(row).getByRole('button', { name: 'More' }));
@@ -411,6 +442,16 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
     expect(slot.querySelector('[data-row-actions]')).toHaveClass('flex');
     expect(slot.querySelector('[data-row-actions]')).not.toHaveClass('hidden');
     expect(slot.querySelector('[data-row-status]')).toHaveClass('hidden');
+  });
+
+  it('in normal rows an open "More" keeps the actions shown and the status too', async () => {
+    const user = userEvent.setup();
+    renderPane();
+    const row = await findRow(LEAF);
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    await screen.findByRole('menu');
+    expect(row.querySelector('[data-row-actions]')).not.toHaveClass('hidden');
+    expect(row.querySelector('[data-row-status]')).not.toHaveClass('hidden');
   });
 
   it('while renaming, the row shows its status but no actions and no page budget', async () => {
@@ -444,7 +485,6 @@ describe('OutlinePane row layout: status and actions share one slot', () => {
       'Pages',
     );
     expect(row.querySelector('[data-row-line]')).not.toHaveAttribute('title');
-    expect(row.querySelector('[data-row-slot]')).not.toHaveAttribute('title');
     expect(row.querySelector('[data-row-status]')).not.toHaveAttribute('title');
   });
 
@@ -711,13 +751,14 @@ describe('OutlinePane drag and drop (issue #294)', () => {
     now.mockRestore();
   });
 
-  it('the footer switches the rows between normal and dense, and both keep 24/20 px handles', async () => {
+  it('the footer switches the rows between normal and dense; handles and actions are 24 px in both', async () => {
     renderPane();
     const row = await findRow(LEAF);
     const toggle = screen.getByRole('button', { name: 'Dense rows' });
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    expect(row.querySelector('[data-row-line]')).toHaveClass('h-9', 'gap-2');
-    // Normal: every row action is a 24 px target (14 px icon + 5 px padding).
+    expect(row.querySelector('[data-row-line]')).toHaveClass('h-14', 'gap-2');
+    expect(row.querySelector('[data-drag-handle]')).toHaveClass('w-6');
+    // Every row action is a 24 px target (14 px icon + 5 px padding), in both densities.
     for (const button of within(row).getAllByRole('button', { name: /Add sub-section|Brief|More/ }))
       expect(button).toHaveClass('p-[5px]');
 
@@ -725,8 +766,138 @@ describe('OutlinePane drag and drop (issue #294)', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
     const dense = await findRow(LEAF);
     expect(dense.querySelector('[data-row-line]')).toHaveClass('h-7', 'gap-1.5');
-    expect(dense.querySelector('[data-drag-handle]')).toHaveClass('w-5');
+    expect(dense.querySelector('[data-drag-handle]')).toHaveClass('w-6');
+    for (const button of within(dense).getAllByRole('button', {
+      name: /Add sub-section|Brief|More/,
+    }))
+      expect(button).toHaveClass('p-[5px]');
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'));
+  });
+});
+
+describe('OutlinePane review at a glance (issue #310)', () => {
+  /** Open review cards on a section; the mock API counts them into the outline like the real one. */
+  function seedIssues(nodeId: string, major: number, minor: number) {
+    const node = db.outlineNodes.get(nodeId)!;
+    const severities = [
+      ...Array<'major'>(major).fill('major'),
+      ...Array<'minor'>(minor).fill('minor'),
+    ];
+    for (const severity of severities)
+      seedReviewCard(
+        node,
+        { type: 'coverage', severity, description: 'An issue.', requiredFix: 'Fix it.' },
+        null,
+      );
+  }
+
+  it('the status badge says the worst open severity; a chapter sums the sections below it', async () => {
+    seedIssues('sec-1-1', 2, 1);
+    seedIssues('sec-1-2', 0, 3);
+    renderPane();
+    const leaf = await findRow('Formal Safety and Liveness Definitions');
+    const status = leaf.querySelector<HTMLElement>('[data-row-status]')!;
+    // Word and shape, the full count for assistive tech (the badge and the narrow-pane dot).
+    expect(status.querySelector('[data-review-severity="major"]')).toHaveTextContent('2 major');
+    expect(
+      within(status).getByRole('img', { name: '2 major and 1 minor review issues open' }),
+    ).toBeInTheDocument();
+    expect(leaf).toHaveTextContent('2 major and 1 minor review issues open');
+
+    const minorOnly = await findRow('Byzantine Quorum Intersection & Threshold Bounds');
+    expect(minorOnly.querySelector('[data-review-severity="minor"]')).toHaveTextContent('3 minor');
+
+    const chapter = await findRow('Foundations of Classical Asynchronous Consensus');
+    expect(chapter).toHaveTextContent('2 major and 4 minor review issues open');
+
+    // Nothing open: the plain status.
+    const clean = await findRow('Surface Code Syndrome Extraction Cycles');
+    expect(clean.querySelector('[data-review-severity]')).toBeNull();
+  });
+
+  it('the pill with the totals shows only the sections with open issues, and the keys walk only those', async () => {
+    seedIssues('sec-1-1', 1, 0);
+    seedIssues('sec-2-2', 0, 2);
+    const onSelectNode = vi.fn();
+    renderWithProviders(
+      <OutlinePane
+        projectId={PROJECT_ID}
+        maxOutlineLevels={3}
+        totalPagesBudget={350}
+        equationFrequencyLevel={3}
+        selectedNodeId="sec-1-1"
+        onSelectNode={onSelectNode}
+        onEditBrief={() => {}}
+      />,
+    );
+    const pill = await screen.findByRole('button', {
+      name: 'Show only sections with open review issues: 1 major, 2 minor',
+    });
+    expect(pill).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(pill);
+    expect(pill).toHaveAttribute('aria-pressed', 'true');
+
+    expect(screen.queryByText('Byzantine Quorum Intersection & Threshold Bounds')).toBeNull();
+    expect(screen.queryByText('Surface Code Syndrome Extraction Cycles')).toBeNull();
+    const shown = screen.getAllByRole('treeitem').map((row) => row.dataset['nodeId']);
+    expect(shown).toEqual(['ch-1', 'sec-1-1', 'ch-2', 'sec-2-2']);
+    expect(screen.getByText('2 of', { exact: false })).toBeInTheDocument();
+
+    // ArrowDown from 1.1 goes to the next row shown (chapter 2), not to the hidden 1.2.
+    const row = await findRow('Formal Safety and Liveness Definitions');
+    row.focus();
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    expect(onSelectNode).toHaveBeenLastCalledWith('ch-2');
+    // Left on an open chapter goes to... nothing to collapse while filtered: it stays open.
+    const chapter = await findRow('Quantum State Sharing & Stabilizer Codes');
+    fireEvent.keyDown(chapter, { key: 'ArrowLeft' });
+    expect(await findRow('Quantum Byzantine Agreement (QBA) Protocols')).toBeInTheDocument();
+    // Left on a section goes to its chapter.
+    const section = await findRow('Quantum Byzantine Agreement (QBA) Protocols');
+    fireEvent.keyDown(section, { key: 'ArrowLeft' });
+    expect(onSelectNode).toHaveBeenLastCalledWith('ch-2');
+
+    // Nothing moves while filtered.
+    const moveDown = await menuItem(row, /^Move down/);
+    expect(moveDown).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(pill);
+    expect(
+      await screen.findByText('Byzantine Quorum Intersection & Threshold Bounds'),
+    ).toBeInTheDocument();
+  });
+
+  it('combines with the text filter', async () => {
+    seedIssues('sec-1-1', 1, 0);
+    renderPane();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Show only sections with open review issues/ }),
+    );
+    // The text matches only chapter 2, whose sections have no issues: nothing is left.
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Filter outline sections' }),
+      'Quantum',
+    );
+    expect(await screen.findByText('No sections match')).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Filter outline sections' }));
+    expect(await findRow('Formal Safety and Liveness Definitions')).toBeInTheDocument();
+  });
+
+  it('a dense row shows the review in its status slot', async () => {
+    seedIssues('sec-1-1', 0, 2);
+    useUiStore.getState().setOutlineDensity('dense');
+    renderPane();
+    const row = await findRow('Formal Safety and Liveness Definitions');
+    const slot = row.querySelector<HTMLElement>('[data-row-slot]')!;
+    expect(slot.querySelector('[data-review-severity="minor"]')).toHaveTextContent('2 minor');
+    useUiStore.getState().setOutlineDensity('normal');
+  });
+
+  it('no pill without open issues', async () => {
+    renderPane();
+    await findRow('Formal Safety and Liveness Definitions');
+    expect(screen.queryByRole('button', { name: /open review issues/ })).toBeNull();
   });
 });

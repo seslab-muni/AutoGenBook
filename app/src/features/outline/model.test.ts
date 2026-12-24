@@ -10,10 +10,14 @@ import {
   depthOf,
   descendantIds,
   filterTree,
+  filterTreeByIssues,
   flattenTree,
+  issueTotals,
   isLeaf,
   nextOrderIndex,
   nodeMatches,
+  reviewIssuesLabel,
+  rolledUpIssueCounts,
   rolledUpStatus,
 } from './model';
 
@@ -193,5 +197,42 @@ describe('rolledUpStatus (issue #239)', () => {
   it('keeps a leaf its own status', () => {
     const own = leaf('a', 'review_ready');
     expect(rolledUpStatus(own, [chapter, own])).toBe('review_ready');
+  });
+});
+
+describe('open review issues (issue #310)', () => {
+  const flat = [
+    node({ id: 'c1' }),
+    node({ id: 's1', parentId: 'c1', openMajorIssueCount: 2, openMinorIssueCount: 1 }),
+    node({ id: 's2', parentId: 'c1', orderIndex: 1, openMinorIssueCount: 3 }),
+    node({ id: 'c2', orderIndex: 1 }),
+    node({ id: 's3', parentId: 'c2' }),
+    node({ id: 's3a', parentId: 's3', openMinorIssueCount: 1 }),
+    node({ id: 'c3', orderIndex: 2 }),
+  ];
+
+  it('a chapter sums its sections at every depth', () => {
+    expect(rolledUpIssueCounts(flat[0]!, flat)).toEqual({ major: 2, minor: 4 });
+    expect(rolledUpIssueCounts(flat[3]!, flat)).toEqual({ major: 0, minor: 1 });
+    expect(rolledUpIssueCounts(flat[6]!, flat)).toEqual({ major: 0, minor: 0 });
+    expect(issueTotals(flat)).toEqual({ major: 2, minor: 5 });
+  });
+
+  it('the filter keeps the sections with open issues and the path to them', () => {
+    const ids = (tree: ReturnType<typeof buildTree>): string[] =>
+      tree.flatMap((entry) => [entry.node.id, ...ids(entry.children)]);
+    expect(ids(filterTreeByIssues(buildTree(flat)))).toEqual(['c1', 's1', 's2', 'c2', 's3', 's3a']);
+    // The selected section stays, with its path.
+    expect(ids(filterTreeByIssues(buildTree(flat), 'c3'))).toContain('c3');
+    // Combined with the text filter: a chapter whose issue-bearing sections the text pruned goes.
+    expect(ids(filterTreeByIssues(filterTree(buildTree(flat), 'c1')))).toEqual([]);
+  });
+
+  it('names the counts for assistive tech', () => {
+    expect(reviewIssuesLabel({ major: 2, minor: 1 })).toBe(
+      '2 major and 1 minor review issues open',
+    );
+    expect(reviewIssuesLabel({ major: 0, minor: 1 })).toBe('1 minor review issue open');
+    expect(reviewIssuesLabel({ major: 3, minor: 0 })).toBe('3 major review issues open');
   });
 });

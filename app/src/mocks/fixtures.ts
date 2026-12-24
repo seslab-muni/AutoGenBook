@@ -1028,7 +1028,7 @@ const GEOMETRIC_DEEP_LEARNING: SeedProject = {
 export const SEED_PROJECTS = [CONSENSUS_QUANTUM, REINFORCEMENT_LEARNING, GEOMETRIC_DEEP_LEARNING];
 
 /** One reviewer issue as `graph_import` would write it: a `kind=review` row with its anchor and payload. */
-function seedReviewCard(
+export function seedReviewCard(
   node: OutlineNode,
   issue: {
     type: string;

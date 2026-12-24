@@ -133,25 +133,37 @@ class MockDatabase {
       .sort((a, b) => (a.number ?? 0) - (b.number ?? 0) || a.key.localeCompare(b.key));
   }
 
-  /** The badge counts the real API derives from `node_comments` (`openCommentCount`, `pendingSuggestionCount`). */
+  /**
+   * The badge counts the real API derives from `node_comments` (`openCommentCount`,
+   * `pendingSuggestionCount`, and the open review issues by severity).
+   */
   withCommentCounts<T extends OutlineNode>(node: T): T {
     let open = 0;
     let pending = 0;
+    let major = 0;
+    let minor = 0;
     for (const comment of this.comments.values()) {
       if (comment.nodeId !== node.id) continue;
-      if (
-        comment.kind === 'comment' &&
-        comment.parentId === null &&
-        (comment.status === 'open' || comment.status === 'orphaned')
-      )
-        open += 1;
+      const isOpenRoot =
+        comment.parentId === null && (comment.status === 'open' || comment.status === 'orphaned');
+      if (comment.kind === 'comment' && isOpenRoot) open += 1;
+      if (comment.kind === 'review' && isOpenRoot) {
+        if (comment.payload['severity'] === 'major') major += 1;
+        else minor += 1;
+      }
       if (
         comment.kind === 'suggestion' &&
         (comment.status === 'running' || comment.status === 'pending')
       )
         pending += 1;
     }
-    return { ...node, openCommentCount: open, pendingSuggestionCount: pending };
+    return {
+      ...node,
+      openCommentCount: open,
+      pendingSuggestionCount: pending,
+      openMajorIssueCount: major,
+      openMinorIssueCount: minor,
+    };
   }
 
   outlineFlatForProject(projectId: string): OutlineNode[] {

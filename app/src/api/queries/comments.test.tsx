@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 
-import { MOCK_USER } from '@/mocks/fixtures';
+import { db } from '@/mocks/db';
+import { MOCK_USER, seedReviewCard } from '@/mocks/fixtures';
 import { renderWithQueryClient, waitFor } from '@/test/query-test-utils';
 import { makeAnchor } from '@/features/editor/lib/anchors';
 
@@ -32,6 +33,32 @@ const openCount = (flat: { items: { id: string; openCommentCount?: number }[] } 
   flat?.items.find((n) => n.id === NODE_ID)?.openCommentCount;
 
 describe('comment queries', () => {
+  it("dismissing a review card moves the outline's open issue counts (issue #310)", async () => {
+    seedReviewCard(
+      db.outlineNodes.get(NODE_ID)!,
+      {
+        type: 'coverage',
+        severity: 'major',
+        description: 'Needs a proof.',
+        requiredFix: 'Add it.',
+      },
+      null,
+    );
+    const { result } = setup();
+    const majors = () =>
+      result.current.flat.data?.items.find((n) => n.id === NODE_ID)?.openMajorIssueCount;
+    await waitFor(() => expect(majors()).toBe(1));
+    await waitFor(() => expect(result.current.threads.data?.items).toHaveLength(1));
+    const card = result.current.threads.data!.items[0]!;
+
+    result.current.resolve.mutate({ commentId: card.id, resolved: true });
+    await waitFor(() => expect(majors()).toBe(0));
+    await waitFor(() => expect(result.current.resolve.isSuccess).toBe(true));
+    expect(majors()).toBe(0);
+    result.current.resolve.mutate({ commentId: card.id, resolved: false });
+    await waitFor(() => expect(majors()).toBe(1));
+  });
+
   it('creates an anchored comment, a reply, resolves and reopens, keeping the outline badge in step', async () => {
     const { result } = setup();
     await waitFor(() =>
