@@ -276,7 +276,7 @@ describe('command palette (routed, MSW-backed)', () => {
     const combined = await screen.findByRole('dialog', { name: 'Search' }, LONG);
     await user.keyboard('xylophone tuning');
     await waitFor(() => expect(asked).toEqual(['xylophone tuning']), LONG);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 800)); // the answer applied, as above
     expect(within(combined).queryByRole('option', { name: /weak match/ })).toBeNull();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull());

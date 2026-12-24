@@ -71,16 +71,23 @@ def _letter(part: str) -> bool:
 def _words(text: str) -> Iterator[list[str]]:
     """The words of `text`, each as its parts: one part, or the parts of a
     hyphenated compound with a one-letter part ("T-shaped", "X-ray", "S-D"),
-    the letter joined to the part after it (before it, at the end)."""
+    the letter joined to the part after it (before it, at the end). A letter
+    between two longer parts ("one-to-a-customer", "Česko-a-Slovensko") is a
+    word of its own, as is a clitic after an apostrophe ("arm's-length")."""
     for match in _WORD_RE.finditer(text):
         groups: list[list[str]] = []
         pending: list[str] = []  # letters waiting for the part they belong to
         parts = _HYPHEN_RE.split(match.group(0))
-        if match.start() and text[match.start() - 1] in "'’" and _letter(parts[0]):
-            groups.append([parts.pop(0)])  # a clitic ("arm's-length"): a word of its own
-        for part in parts:
+        at = match.start()
+        if at >= 2 and text[at - 1] in "'’" and text[at - 2].isalnum() and _letter(parts[0]):
+            groups.append([parts.pop(0)])
+        for index, part in enumerate(parts):
             if _letter(part):
-                pending.append(part)
+                between = 0 < index < len(parts) - 1 and not _letter(parts[index - 1]) and not _letter(parts[index + 1])
+                if between:
+                    groups.append([part])
+                else:
+                    pending.append(part)
                 continue
             groups.append([*pending, part])
             pending = []

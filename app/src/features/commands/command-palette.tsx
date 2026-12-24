@@ -4,10 +4,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   FileText,
   FolderOpen,
   Keyboard,
-  CircleDashed,
   Sparkles,
   SquareChevronRight,
   TextSearch,
@@ -260,13 +260,20 @@ export default function CommandPalette() {
       content: (
         <>
           {hit.match === 'weak' ? (
-            <CircleDashed className="text-muted-foreground" />
+            <CircleDashed />
           ) : hit.match === 'meaning' ? (
             <Sparkles />
           ) : (
             <TextSearch />
           )}
-          <div className={cn('min-w-0 flex-1', hit.match === 'weak' && 'text-muted-foreground')}>
+          <div
+            className={cn(
+              'min-w-0 flex-1',
+              // Muted, but legible on the selected row's background too.
+              hit.match === 'weak' &&
+                'text-muted-foreground in-data-[selected=true]:text-accent-foreground',
+            )}
+          >
             <div className="flex gap-2 text-xs text-muted-foreground">
               <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
               <span className="truncate">{hit.title}</span>

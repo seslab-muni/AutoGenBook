@@ -627,5 +627,10 @@ def test_a_compound_with_a_one_letter_part_keeps_its_letter() -> None:
     # Compounds of longer words and possessives stay as they were.
     assert lemma_tokens("well-known data-driven COVID-19", "en") == ["well", "know", "data", "drive", "covid", "19"]
     assert lemma_tokens("an arm's-length deal", "en") == ["arm", "length", "deal"]
+    # A quote is no apostrophe; a letter between two words is a word of its own.
+    assert lemma_tokens("the 'T-shaped' model", "en") == ["tshape", "model"]
+    assert lemma_tokens("one-to-a-customer", "en") == ["one", "customer"]
+    assert lemma_tokens("Česko-a-Slovensko", "cs")[-1] == "slovensko"
+    assert lemma_tokens("vitamin-C, Gen-Z", "en") == ["vitaminc", "genz"]
     # Czech: the surface form next to the lemma, as for any word.
     assert word_forms("T-shaped profesionálové", "cs")[0] == ("tshape", "tshaped")
