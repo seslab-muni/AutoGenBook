@@ -70,6 +70,7 @@ async function seedRevised({ editedSince = false } = {}) {
     hunks: [{ start: 0, end: 19, removed: 'Unsupported claim. ', added: '' }],
     issues: [issue(1, 'fixed', 'An unsupported claim.'), issue(2, 'open', 'No source.')],
     newIssues: [],
+    kept: true,
   };
   db.reviewRounds.set(NODE, [round]);
   return card;
@@ -95,6 +96,42 @@ async function openFromStrip(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('what the review changed (issues #310, #321)', () => {
+  it('shows a round the engine undid as undone, its issues still actionable (#319)', async () => {
+    const card = await seedRevised();
+    const [round] = db.reviewRounds.get(NODE)!;
+    db.reviewRounds.set(NODE, [
+      {
+        ...round!,
+        kept: false,
+        issues: round!.issues.map((issue) => ({ ...issue, commentId: card.id })),
+      },
+      { ...round!, round: 2 },
+    ]);
+    const { user } = await openSection();
+    const { dialog } = await openFromStrip(user);
+    const panel = await within(dialog).findByRole(
+      'complementary',
+      {
+        name: 'What the revision addressed',
+      },
+      LONG,
+    );
+    expect(within(panel).getByRole('button', { name: 'Round 1, undone' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(panel.querySelector('[data-undone]')).toHaveTextContent(
+      'Undone: the text before it was kept',
+    );
+    // "Fixed" in the discarded text only: the issue keeps its card's actions.
+    const [fixedInAttempt] = within(panel).getAllByRole('listitem');
+    expect(fixedInAttempt).toHaveTextContent('Fixed');
+    expect(within(fixedInAttempt!).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Round 2' }));
+    expect(panel.querySelector('[data-undone]')).toBeNull();
+  });
+
   it('is a dialog over the studio: the diff, numbers in place, the outcomes beside', async () => {
     const card = await seedRevised();
     // Opened over the Source view: it never changes the editor's view.

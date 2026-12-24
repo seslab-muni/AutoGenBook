@@ -7,6 +7,9 @@ it introduced. `graph_import` hands it here together with the section's review
 (`api.application.review_import.ImportedReview`), and the rows land in
 `node_review_rounds`, with the word-level hunks `before` -> `after`
 (`engine.util.textdiff`, the suggestions' own diff) computed once at import.
+A round the engine undid because it left the section worse (`kept` false,
+issue #319) is kept as what happened, but fixed nothing and raised nothing in
+the section's text: the counts below leave it out.
 
 **Lifecycle.** The rounds belong to the review they came with: whenever a run
 imports a review of the section, its rounds replace the old ones (soft-deleted;
@@ -105,6 +108,7 @@ class ParsedRound:
     issues: list[dict[str, Any]] = field(default_factory=list)
     new_issues: list[dict[str, Any]] = field(default_factory=list)
     hunks: list[dict[str, Any]] = field(default_factory=list)
+    kept: bool = True
 
 
 def parse_rounds(data: Any) -> list[ParsedRound]:
@@ -130,6 +134,8 @@ def parse_rounds(data: Any) -> list[ParsedRound]:
                 issues=[_issue(i, len(before), len(after), n) for n, i in enumerate(issues, start=1)],
                 new_issues=[_new_issue(i, len(after)) for i in new],
                 hunks=[h.to_dict() for h in diff_hunks(before, after)],
+                # Only an explicit `false` undoes: files from before #319 have no field.
+                kept=raw.get("kept") is not False,
             )
         )
     out.sort(key=lambda r: r.round)
@@ -140,22 +146,23 @@ def round_counts(rounds: list[ParsedRound], open_issue_count: int) -> dict[str, 
     """The `reviewSummary` numbers of the overview's "Fixed" column."""
     if not rounds:
         return {"revisionRounds": 0, "raisedIssues": open_issue_count, "fixedIssues": 0}
-    raised = len(rounds[0].issues) + sum(len(r.new_issues) for r in rounds)
-    fixed = sum(1 for r in rounds for i in r.issues if i["outcome"] == "fixed")
+    raised = len(rounds[0].issues) + sum(len(r.new_issues) for r in rounds if r.kept)
+    fixed = sum(1 for r in rounds if r.kept for i in r.issues if i["outcome"] == "fixed")
     return {"revisionRounds": len(rounds), "raisedIssues": raised, "fixedIssues": fixed}
 
 
-def link_cards(issues: list[dict[str, Any]], cards: list[NodeComment]) -> list[dict[str, Any]]:
+def link_cards(issues: list[dict[str, Any]], cards: list[NodeComment], *, kept: bool = True) -> list[dict[str, Any]]:
     """Each issue the round did not fix with `commentId`/`commentStatus` of
     the section's review card for it (same type and description), null when
-    there is none - and always for a fixed one."""
+    there is none - and always for a fixed one of a kept round (an undone
+    round fixed nothing in the text, so each of its issues may have a card)."""
     by_issue: dict[tuple[str, str], NodeComment] = {}
     for card in cards:
         key = (str(card.payload.get("type") or ""), card.body_markdown.strip())
         by_issue.setdefault(key, card)
     out = []
     for issue in issues:
-        card = None if issue["outcome"] == "fixed" else by_issue.get((issue["type"], issue["description"]))
+        card = None if issue["outcome"] == "fixed" and kept else by_issue.get((issue["type"], issue["description"]))
         out.append(
             {
                 **issue,

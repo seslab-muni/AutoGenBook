@@ -226,6 +226,9 @@ class ReviewRoundOut(BaseSchema):
     hunks: list[ReviewRoundHunk]
     issues: list[ReviewRoundIssue]
     new_issues: list[ReviewRoundNewIssue]
+    # False: the engine undid the round because it left the section worse (issue #319); the
+    # text stayed `before`, and `after`/the outcomes are what the discarded revision did.
+    kept: bool
 
 
 class ReviewRounds(BaseSchema):

@@ -8,6 +8,7 @@ import {
   Pencil,
   Sparkles,
   TriangleAlert,
+  Undo2,
 } from 'lucide-react';
 
 import { useResolveCommentMutation } from '@/api/queries/comments';
@@ -204,7 +205,8 @@ interface RevisionChangesProps {
  * numbers. A number in the text goes to its issue; an issue with a place in the text brings its
  * change into view and marks it (issue #321). Still-open issues keep their card's Fix with Copilot /
  * Dismiss. The rounds are what the engine's revision did, never a diff against today's text: when
- * the text was edited since the run imported it, the panel says so.
+ * the text was edited since the run imported it, the panel says so, and a round the engine undid
+ * (issue #319: it left the section worse) shows what it tried and that its text was not kept.
  */
 function RevisionChanges({
   projectId,
@@ -298,6 +300,8 @@ function RevisionChanges({
                   variant="ghost"
                   size="sm"
                   aria-pressed={r.round === round.round}
+                  aria-label={r.kept ? undefined : `Round ${r.round}, undone`}
+                  title={r.kept ? undefined : 'Undone'}
                   className="h-7 rounded-md px-2.5 aria-pressed:bg-background aria-pressed:shadow-sm"
                   onClick={() => {
                     setSelected(r.round);
@@ -305,6 +309,7 @@ function RevisionChanges({
                   }}
                 >
                   Round {r.round}
+                  {r.kept ? null : <Undo2 aria-hidden="true" className="size-3.5" />}
                 </Button>
               ))}
             </div>
@@ -325,6 +330,13 @@ function RevisionChanges({
             <span>+{added} words</span>
             <span>−{removed} words</span>
           </p>
+          {round.kept ? null : (
+            // The engine undid this round: it left the section worse (issue #319).
+            <p className="flex items-center gap-1.5 text-xs text-foreground/75" data-undone="">
+              <Undo2 aria-hidden="true" className="size-3.5" />
+              Undone: the text before it was kept
+            </p>
+          )}
           {edited ? (
             <p
               className="flex items-center gap-1.5 text-xs text-foreground/75"
@@ -343,6 +355,8 @@ function RevisionChanges({
             // Whole-section issues have no place in the text: nothing to jump to.
             const placed = issue.start != null && issue.end != null;
             const on = issue.number === activeNumber;
+            // An undone round fixed nothing in the text: each issue may still need its card's actions.
+            const pending = issue.outcome !== 'fixed' || !round.kept;
             return (
               <li
                 key={issue.number}
@@ -397,7 +411,7 @@ function RevisionChanges({
                 {issue.outcome !== 'fixed' && issue.note ? (
                   <p className="text-xs break-words text-foreground/75">{labels(issue.note)}</p>
                 ) : null}
-                {issue.outcome !== 'fixed' && live ? (
+                {pending && live ? (
                   <div className="relative z-10 flex flex-wrap gap-1.5">
                     {onFix ? (
                       <Button type="button" variant="outline" size="xs" onClick={() => onFix(card)}>

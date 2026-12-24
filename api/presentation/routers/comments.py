@@ -104,7 +104,7 @@ async def get_review_rounds(
 ) -> ReviewRounds:
     """What each revision round of the section did: the text before and after
     it, word-level hunks, each reviewer issue's outcome (linked to its review
-    card) and the serious problems it introduced. Replaced whenever a run
+    card), the serious problems it introduced and whether it was kept. Replaced whenever a run
     reviews the section again; the author's later edits do not touch it."""
     rounds = await service.review_rounds(project_id, node_id)
     return ReviewRounds(
@@ -119,6 +119,7 @@ async def get_review_rounds(
                     "hunks": r.hunks,
                     "issues": r.issues,
                     "newIssues": r.new_issues,
+                    "kept": r.kept,
                 }
             )
             for r in rounds

@@ -585,6 +585,7 @@ class SqlAlchemyCommentRepository:
                     issues=r.issues,
                     new_issues=r.new_issues,
                     hunks=r.hunks,
+                    kept=r.kept,
                     created_at=r.created_at,
                 )
             )
@@ -614,6 +615,7 @@ class SqlAlchemyCommentRepository:
                 issues=list(r.issues or []),
                 new_issues=list(r.new_issues or []),
                 hunks=list(r.hunks or []),
+                kept=r.kept,
                 created_at=_as_aware_utc(r.created_at),
             )
             for r in rows

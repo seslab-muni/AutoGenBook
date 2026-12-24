@@ -21,7 +21,7 @@ from tests.api.test_review_import import BODY, Q1, _issue, _review, _write
 BEFORE = "Stabilizer codes protect information.\n\nThe generators of S must pairwise commute.\n"
 
 
-def _round(number: int, before: str, after: str, *outcomes: str, new: int = 0) -> dict:
+def _round(number: int, before: str, after: str, *outcomes: str, new: int = 0, kept: bool | None = None) -> dict:
     issues = [
         {"type": "coverage", "severity": "major", "description": f"Issue {n}.", "required_fix": "Fix.",
          "quote": "", "start": None, "end": None, "outcome": outcome, "note": "", "open_quote": "",
@@ -29,7 +29,8 @@ def _round(number: int, before: str, after: str, *outcomes: str, new: int = 0) -
         for n, outcome in enumerate(outcomes, start=1)
     ]
     new_issues = [{"type": "redundancy", "severity": "critical", "description": "Repeats.", "required_fix": "Cut."}] * new
-    return {"round": number, "before": before, "after": after, "summary": "Revised.", "issues": issues, "new_issues": new_issues}
+    out = {"round": number, "before": before, "after": after, "summary": "Revised.", "issues": issues, "new_issues": new_issues}
+    return out if kept is None else {**out, "kept": kept}
 
 
 def _write_rounds(work: Path, *rounds: dict) -> None:
@@ -56,6 +57,20 @@ def test_parse_rounds_computes_hunks_and_the_counts() -> None:
     assert text == first.after
     assert round_counts(rounds, 1) == {"revisionRounds": 2, "raisedIssues": 4, "fixedIssues": 2}
     assert round_counts([], 3) == {"revisionRounds": 0, "raisedIssues": 3, "fixedIssues": 0}
+
+
+def test_an_undone_round_is_kept_as_what_happened_but_fixes_and_raises_nothing() -> None:
+    """Issue #319: the engine undoes a round that left the section worse (`"kept": false`); the
+    text stayed its `before`. Files from before it have no field: their rounds were kept."""
+    undone, redo = parse_rounds({"rounds": [
+        _round(1, BEFORE, BODY, "fixed", "open", new=1, kept=False),
+        _round(2, BEFORE, BEFORE + "More.\n", "fixed", "fixed"),
+    ]})
+    assert (undone.kept, redo.kept) == (False, True)
+    assert undone.after == BODY and undone.hunks  # what the discarded revision did, still shown
+    assert round_counts([undone, redo], 0) == {"revisionRounds": 2, "raisedIssues": 2, "fixedIssues": 2}
+    (legacy,) = parse_rounds({"rounds": [_round(1, BEFORE, BODY, "fixed")]})
+    assert legacy.kept is True
 
 
 async def test_rounds_are_imported_served_and_replaced_by_the_next_review(
@@ -89,6 +104,7 @@ async def test_rounds_are_imported_served_and_replaced_by_the_next_review(
     url = f"/api/v1/projects/{project_id}/outline/{node_id}/review-rounds"
     rounds = (await authed_client.get(url)).json()["rounds"]
     assert len(rounds) == 1 and rounds[0]["before"] == BEFORE and rounds[0]["after"] == BODY
+    assert rounds[0]["kept"] is True
     assert rounds[0]["hunks"] and {"start", "end", "removed", "added"} <= set(rounds[0]["hunks"][0])
     fixed, still_open = rounds[0]["issues"]
     assert fixed["outcome"] == "fixed" and fixed["commentId"] is None
@@ -155,3 +171,33 @@ async def test_a_malformed_or_missing_rounds_file_keeps_the_cards(
         await env.full()
         node = await env.outline.get(env.node.id)
         assert node is not None and "revisionRounds" not in node.review_summary
+
+
+async def test_an_undone_round_is_served_with_kept_false_and_its_fixed_issue_keeps_its_card(
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    project_id = (await authed_client.post(
+        "/api/v1/projects", json={"title": "T", "subtitle": "S", "authors": ["A"], "topic": "x"}
+    )).json()["id"]
+    node_id = (await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Ch"})).json()["id"]
+    work = tmp_path / "run"
+    # The undone round "fixed" issue 1 in a text that was not kept: the card is still open.
+    _write(work, _review(_issue(description="Issue 1.", quote=Q1)), revised=True)
+    _write_rounds(work, _round(1, BEFORE, BODY, "fixed", new=1, kept=False))
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).get(uuid.UUID(project_id))
+        outline = SqlAlchemyOutlineRepository(session)
+        node = await outline.get(uuid.UUID(node_id))
+        assert project and node
+        await outline.update(dataclasses.replace(node, cli_key="1"), fields=("cli_key",))
+        await import_graph(
+            project, work, outline, SqlAlchemySourceRepository(session),
+            comment_repository=SqlAlchemyCommentRepository(session), run_id=uuid.uuid4(),
+        )
+
+    (served,) = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/review-rounds")).json()["rounds"]
+    card = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/comments?kind=review")).json()["items"][0]
+    assert served["kept"] is False and served["issues"][0]["outcome"] == "fixed"
+    assert served["issues"][0]["commentId"] == card["id"]
+    summary = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()["reviewSummary"]
+    assert (summary["revisionRounds"], summary["raisedIssues"], summary["fixedIssues"]) == (1, 1, 0)
