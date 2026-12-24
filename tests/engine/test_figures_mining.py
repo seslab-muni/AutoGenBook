@@ -528,3 +528,19 @@ def test_the_page_box_follows_an_inherited_media_box(tmp_path: Path) -> None:
     pdf = pdfium.PdfDocument(str(tmp_path / "inherit.pdf"))
     assert _page_box(pdf[0]) == (0.0, 0.0, 595.0, 842.0)
     pdf.close()
+
+
+def test_a_caption_goes_on_under_a_hanging_indent_but_not_into_a_label_set_apart() -> None:
+    from engine.figures.captions import parse_caption
+    from engine.figures.layout import Box, TextLine
+    from engine.figures.pdf import _caption_paragraph
+
+    first = TextLine(Box(72, 500, 472, 510), "Figure 3: Customer journey across the service encounter in")
+    hanging = [first, TextLine(Box(118, 512, 260, 522), "the twelve case firms.")]
+    caption = parse_caption(first.text)
+    assert caption is not None
+    assert _caption_paragraph(hanging, 0, caption)[0].text.endswith("in the twelve case firms.")
+    centred = TextLine(Box(216.7, 82.4, 394.8, 91.0), "Figure 1. Structuration in Service (Eco)Systems")
+    label = [centred, TextLine(Box(212.0, 97.1, 244.7, 102.6), "Institution")]
+    caption = parse_caption(centred.text)
+    assert caption is not None and _caption_paragraph(label, 0, caption)[0].text == "Structuration in Service (Eco)Systems"

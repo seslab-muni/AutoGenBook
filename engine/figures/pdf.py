@@ -437,7 +437,10 @@ def _caption_paragraph(lines: list[TextLine], index: int, caption: Caption) -> t
         gap = line.box.top - previous.box.bottom
         if gap > 0.8 * max(previous.box.height, 1.0) or gap < -2.0 or line.box.horizontal_overlap(first.box.expand(40)) <= 0:
             break
-        aligned = min(abs(line.box.x0 - first.box.x0), abs(line.box.x0 - previous.box.x0)) <= 3.0
+        aligned = (
+            min(abs(line.box.x0 - first.box.x0), abs(line.box.x0 - previous.box.x0)) <= 3.0
+            or first.box.x0 <= line.box.x0 <= first.box.x0 + 0.25 * first.box.width  # a hanging indent
+        )
         centred = abs((line.box.x0 + line.box.x1) - (first.box.x0 + first.box.x1)) / 2 <= 0.1 * first.box.width
         if not aligned and not centred and line.box.width < 0.5 * first.box.width:
             break  # a short line set apart from the caption: the drawing's first label
