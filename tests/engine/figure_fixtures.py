@@ -213,3 +213,69 @@ def every_figure_fits(monkeypatch) -> None:  # noqa: ANN001
     Without a similarity floor each figure is still offered only to the section
     it matches best (`engine.figures.select`)."""
     monkeypatch.setattr("engine.figures.select.DENSE_FLOOR", -1.0)
+
+
+def _hairline_flowchart(fig, bottom: float) -> None:
+    """Four outlined boxes joined by arrows, grey hairline strokes only (no fill, no image)."""
+    from matplotlib.patches import FancyArrowPatch, Rectangle
+
+    steps = ["Request", "Triage", "Resolve", "Follow-up"]
+    for i, step in enumerate(steps):
+        x = 0.14 + i * 0.2
+        fig.add_artist(Rectangle((x, bottom), 0.13, 0.08, transform=fig.transFigure, fill=False, linewidth=0.3, edgecolor="0.6"))
+        fig.text(x + 0.065, bottom + 0.04, step, fontsize=6, ha="center", va="center")
+        if i:
+            fig.add_artist(FancyArrowPatch((x - 0.07, bottom + 0.04), (x, bottom + 0.04), transform=fig.transFigure,
+                                           arrowstyle="->", linewidth=0.3, color="0.6", mutation_scale=6))
+    for i in range(3):  # a feedback loop under the boxes
+        x = 0.205 + i * 0.2
+        fig.add_artist(FancyArrowPatch((x + 0.2, bottom - 0.005), (x, bottom - 0.005), transform=fig.transFigure,
+                                       arrowstyle="->", linewidth=0.3, color="0.6", mutation_scale=6, connectionstyle="arc3,rad=0.4"))
+
+
+def _one_path_diagram(fig, bottom: float) -> None:
+    """Three labelled nodes whose four arrows are drawn as one path."""
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path as MplPath
+
+    points, codes = [], []
+    for (x0, y0), (x1, y1) in [((0.3, 0.2), (0.5, 0.0)), ((0.5, 0.0), (0.7, 0.2)), ((0.7, 0.2), (0.3, 0.2)), ((0.62, 0.03), (0.42, 0.13))]:
+        points += [(x0, y0), (x1, y1), (x1 - 0.02, y1 + 0.01), (x1, y1), (x1 - 0.01, y1 + 0.02)]
+        codes += [MplPath.MOVETO, MplPath.LINETO, MplPath.MOVETO, MplPath.LINETO, MplPath.LINETO]
+    points = [(x, bottom + y) for x, y in points]
+    fig.add_artist(PathPatch(MplPath(points, codes), transform=fig.transFigure, fill=False, linewidth=0.8))
+    for (x, y), name in zip([(0.3, 0.215), (0.5, -0.02), (0.7, 0.215)], ["Institution", "Practices", "Technology"]):
+        fig.text(x, bottom + y, name, fontsize=8, ha="center")
+
+
+def make_outline_pdf(path: Path) -> Path:
+    """Drawings without fills or images (issue #232), four A4 pages:
+
+    1. a hairline flowchart of outlined boxes with "Figure 1: ..." below it;
+    2. a diagram whose arrows are one path, "Figure 2: ..." above it;
+    3. the same one-path diagram with no caption (a lone path: not a figure);
+    4. the hairline flowchart with no caption (too faint to be sure: not a figure).
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+
+    plt.rcParams["pdf.fonttype"] = 42
+    with PdfPages(path) as pdf:
+        for page in range(4):
+            fig = plt.figure(figsize=A4)
+            top = _paragraph(fig, 0.9)
+            if page in (0, 3):
+                _hairline_flowchart(fig, top - 0.12)
+                if page == 0:
+                    fig.text(0.1, top - 0.16, "Figure 1: How a service request moves through the desk.", fontsize=9, va="top")
+            else:
+                if page == 1:
+                    fig.text(0.1, top - 0.07, "Figure 2: Structuration in service ecosystems.", fontsize=9, va="top")
+                _one_path_diagram(fig, top - 0.32)
+            _paragraph(fig, top - 0.4, "The drawing sums up the argument of this section. " * 4)
+            pdf.savefig(fig)
+            plt.close(fig)
+    return path

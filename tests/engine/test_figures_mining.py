@@ -453,3 +453,41 @@ def test_the_rendered_frame_leaves_the_caption_out() -> None:
     assert _clear_of_caption(frame, Box(60, 310, 440, 330)) == frame  # clear already
     assert _clear_of_caption(frame, None) == frame
     assert _clear_of_caption(frame, Box(60, 150, 440, 330)) == frame  # would cut most of the drawing: left alone
+
+
+def test_outlined_and_one_path_drawings_need_their_caption(tmp_path: Path) -> None:
+    """Issue #232: a flowchart of grey hairline boxes and a diagram drawn as one path are figures
+    when a figure caption sits next to them; the same drawings without a caption stay out (a lone
+    path is a box or a rule, faint strokes alone are no proof of a drawing)."""
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    fx.make_outline_pdf(kb / "outlines.pdf")
+    result = _mine(kb, "outlines.pdf", tmp_path / "out")
+    assert [(f.number, f.label) for f in result.kept] == [(1, "Figure 1"), (2, "Figure 2")]
+    first, second = result.kept
+    assert first.caption == "How a service request moves through the desk."
+    assert second.caption == "Structuration in service ecosystems."  # not continued by the drawing's first label
+
+
+def test_a_crop_box_larger_than_the_media_box_renders_where_the_boxes_are(tmp_path: Path) -> None:
+    """A malformed page whose crop box reaches past its media box is rendered as the media box:
+    geometry in the crop box's frame would put the crop off by the difference."""
+    import pypdfium2 as pdfium
+
+    from engine.figures.pdf import _page_box
+
+    source = fx.make_pdf(tmp_path / "report.pdf")
+    pdf = pdfium.PdfDocument(str(source))
+    page = pdf[1]
+    left, bottom, right, top = page.get_mediabox()
+    page.set_cropbox(left, bottom, right + 144, top + 60)
+    assert _page_box(page) == (left, bottom, right, top)
+    pdf.save(str(tmp_path / "wide.pdf"))
+    pdf.close()
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (tmp_path / "wide.pdf").rename(kb / "wide.pdf")
+    (kb / "report.pdf").write_bytes(source.read_bytes())
+    chart = next(f for f in _mine(kb, "wide.pdf", tmp_path / "out").kept if f.number == 2)
+    plain = next(f for f in _mine(kb, "report.pdf", tmp_path / "plain").kept if f.number == 2)
+    assert chart.label == "Figure 1" and chart.bbox == plain.bbox and chart.width == plain.width

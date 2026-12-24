@@ -31,6 +31,7 @@ _BAND = 0.06  # header/footer band as a share of the page height
 _CAPTION_GAP = 48.0  # points between a region and its caption line
 _CAPTION_CLEARANCE = 2.5  # points kept clear above (below) a caption's text box
 _CONTEXT_CHARS = 400
+_DRAWING_SEGMENTS = 16  # a few paths with this many segments are a drawing (bars, arrows), not a box or a rule
 
 
 @dataclass
@@ -77,6 +78,16 @@ def mine_pdf(path: Path, options: PdfMineOptions | None = None, *, on_figure: Ca
             pdf.close()
 
 
+def _page_box(page: Any) -> tuple[float, float, float, float]:
+    """The visible page: the crop box within the media box. A crop box larger than
+    the media box (a malformed file) is rendered as the media box, so geometry in
+    the crop box's frame would put every crop off by the difference."""
+    c_left, c_bottom, c_right, c_top = page.get_cropbox()
+    m_left, m_bottom, m_right, m_top = page.get_mediabox()
+    left, bottom, right, top = max(c_left, m_left), max(c_bottom, m_bottom), min(c_right, m_right), min(c_top, m_top)
+    return (left, bottom, right, top) if right > left and top > bottom else (c_left, c_bottom, c_right, c_top)
+
+
 def _signature(graphic: Graphic) -> tuple[str, int, int, int, int]:
     box = graphic.box
     return (graphic.kind, round(box.x0 / 3), round(box.top / 3), round(box.x1 / 3), round(box.bottom / 3))
@@ -95,7 +106,7 @@ def _page_furniture(pdf: Any, count: int) -> frozenset[tuple[str, int, int, int,
         with PDFIUM_LOCK:
             page = pdf[index]
             try:
-                left, bottom, right, top = page.get_cropbox()
+                left, bottom, right, top = _page_box(page)
                 if max(right - left, top - bottom) <= MAX_PAGE_SIDE:
                     seen.update({_signature(g) for g in _graphics(page, pdfium_c, left, top, right - left, top - bottom)})
             finally:
@@ -116,7 +127,7 @@ def _mine_page(pdf: Any, index: int, options: PdfMineOptions, furniture: frozens
     try:
         with PDFIUM_LOCK:
             rotation = page.get_rotation()
-            left, bottom, right, top = page.get_cropbox()
+            left, bottom, right, top = _page_box(page)
             width, height = right - left, top - bottom
             if max(width, height) > MAX_PAGE_SIDE:
                 return []  # beyond the PDF specification's page size: a hostile or broken file
@@ -141,8 +152,12 @@ def _mine_page(pdf: Any, index: int, options: PdfMineOptions, furniture: frozens
                     page.set_rotation(0)  # render in the coordinates the boxes are in; turned back below
                 image = _render(page, frame, width, height, options)
             ink = _graphics_ink(image, frame, lines)
-            if ink < 0.004:
-                continue  # its objects are clipped away or invisible: only text shows there
+            captioned = caption is not None and not caption.is_table
+            if ink < 0.004 and not (captioned and _graphics_ink(image, frame, lines, strokes=True) >= 0.004):
+                # Its objects are clipped away or invisible: only text shows there. A figure caption
+                # vouches for a drawing of thin strokes (a line chart, outlined boxes), which the
+                # coarse measure misses: there the strokes are thickened before they are measured.
+                continue
             if caption is None and ink < 0.03 and _text_share(region, lines) > 0.14:
                 continue  # text on cards and in light boxes (slide layouts, sidebars): text, not a picture
             if rotation:
@@ -204,7 +219,10 @@ def _graphics(page: Any, pdfium_c: Any, left: float, top: float, width: float, h
             bleeds = box.x0 <= 1.0 or box.top <= 1.0 or box.x1 >= width - 1.0 or box.bottom >= height - 1.0
             if kind != "image" and bleeds and (box.width > 0.5 * width or box.height > 0.5 * height):
                 continue  # page design running off the edge (bands, waves, side strips)
-            out.append(Graphic(box, kind))
+            segments = 1
+            if kind == "path":
+                segments = max(1, pdfium_c.FPDFPath_CountSegments(obj.raw))
+            out.append(Graphic(box, kind, segments))
 
     assert pdfium.PdfMatrix  # the helper API the form matrices come from
     walk(None, None, 0)
@@ -249,6 +267,9 @@ def _absorb_labels(region: Region, lines: list[TextLine], skip: set[int]) -> Non
             if i in skip or box.contains(line.box, 1.0) or not line.box.intersects(box.expand(8.0)):
                 continue
             beside = line.box.top >= box.top - 2.0 and line.box.bottom <= box.bottom + 2.0
+            outside = line.box.x1 <= box.x0 + 2.0 or line.box.x0 >= box.x1 - 2.0
+            if beside and outside and line.box.width > 0.5 * box.width:
+                continue  # a line of the neighbouring column, not a label beside the drawing
             if beside or line.box.width <= 0.6 * box.width:
                 region.box = region.box.union(line.box)
         if region.box == box:
@@ -316,8 +337,13 @@ def _figure_regions(
     for region in regions:
         _absorb_labels(region, lines, running)
     candidates: list[Region] = []
+    # Drawings the rules below would take for a box, boxed text or a ruled table: kept only
+    # when a figure caption no other drawing claims sits next to them (#232 - outlined
+    # flowcharts, line diagrams drawn as one path, dense labelled diagrams).
+    doubtful: list[Region] = []
     for region in _merge_satellites(regions, lines):
-        if region.n_images == 0 and region.n_paths < 4:
+        lone = region.n_images == 0 and region.n_paths < 4
+        if lone and region.n_segments < _DRAWING_SEGMENTS:
             continue  # a lone box or underline
         _absorb_labels(region, lines, running)  # a merged drawing reaches labels its parts did not
         box = region.box
@@ -329,16 +355,12 @@ def _figure_regions(
             continue
         if region.n_images == 0:
             share = _text_share(region, lines)
-            if share > 0.33 and region.n_paths < 60:
-                continue  # boxed text (callouts, frames around paragraphs)
-            if share > 0.2 and _is_ruled_table(region):
-                continue  # a ruled table: text extraction keeps it as a table
+            if lone or (share > 0.33 and region.n_paths < 60) or (share > 0.2 and _is_ruled_table(region)):
+                doubtful.append(region)  # a drawing of one path, boxed text, a ruled table
+                continue
         candidates.append(region)
     paragraphs = {i: _caption_paragraph(lines, i, caption) for i, caption in captions.items()}
-    # A page's captions sit on one side of their figures; try both sides and
-    # the nearest-caption rule, and keep whichever captions the most figures.
-    assignments = [_assign_captions(candidates, paragraphs, side) for side in ("nearest", "below", "above")]
-    chosen = max(assignments, key=lambda a: sum(1 for v in a.values() if v is not None))
+    chosen = _best_assignment(candidates, paragraphs)
     out: list[tuple[Region, Caption | None, Box | None]] = []
     for n, region in enumerate(candidates):
         index = chosen.get(n)
@@ -349,7 +371,19 @@ def _figure_regions(
         if caption.is_table and region.n_images == 0:
             continue  # a vector table: kept as a table by text extraction
         out.append((region, caption, caption_box))
+    taken = {i for i in chosen.values() if i is not None}
+    free = {i: p for i, p in paragraphs.items() if i not in taken and not p[0].is_table}
+    for n, index in _best_assignment(doubtful, free).items():
+        if index is not None:
+            out.append((doubtful[n], *free[index]))
     return out
+
+
+def _best_assignment(regions: list[Region], paragraphs: dict[int, tuple[Caption, Box]]) -> dict[int, int | None]:
+    """A page's captions sit on one side of their figures; try both sides and
+    the nearest-caption rule, and keep whichever captions the most figures."""
+    assignments = [_assign_captions(regions, paragraphs, side) for side in ("nearest", "below", "above")]
+    return max(assignments, key=lambda a: sum(1 for v in a.values() if v is not None))
 
 
 def _clear_of_caption(frame: Box, caption_box: Box | None) -> Box:
@@ -403,6 +437,8 @@ def _caption_paragraph(lines: list[TextLine], index: int, caption: Caption) -> t
         gap = line.box.top - previous.box.bottom
         if gap > 0.8 * max(previous.box.height, 1.0) or gap < -2.0 or line.box.horizontal_overlap(first.box.expand(40)) <= 0:
             break
+        if abs(line.box.height - first.box.height) > 0.25 * max(first.box.height, 1.0):
+            break  # another type size: the drawing's first label, not the caption going on
         if parse_caption(line.text) is not None:
             break
         texts.append(line.text)
@@ -439,14 +475,16 @@ def _context(lines: list[TextLine], caption: Caption | None, caption_box: Box | 
     return text if len(text) <= _CONTEXT_CHARS else text[:_CONTEXT_CHARS].rsplit(" ", 1)[0] + "…"
 
 
-def _graphics_ink(image: Any, frame: Box, lines: list[TextLine]) -> float:
+def _graphics_ink(image: Any, frame: Box, lines: list[TextLine], *, strokes: bool = False) -> float:
     """Share of the rendered region that is drawn by something other than
-    text: the text lines are painted out and the remaining ink measured."""
-    from PIL import ImageDraw
+    text: the text lines are painted out and the remaining ink measured.
+    `strokes`: thin lines thickened first, so a drawing of hairlines counts."""
+    from PIL import ImageDraw, ImageFilter
 
     from engine.figures.raster import ink_ratio
 
-    probe = image.copy()
+    # Thin lines thickened at full resolution, before they are scaled down past one pixel.
+    probe = image.filter(ImageFilter.MinFilter(5)) if strokes else image.copy()
     probe.thumbnail((256, 256))
     sx, sy = probe.width / max(frame.width, 1.0), probe.height / max(frame.height, 1.0)
     draw = ImageDraw.Draw(probe)

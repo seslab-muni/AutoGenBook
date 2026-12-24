@@ -574,10 +574,16 @@ the API's `figures` source job passes `FIGURES_MINE_MEMORY_MB`). PyMuPDF is not 
   that, a render-free pass drops page furniture (objects at the same place on >= 25% of the pages),
   shapes bleeding off the page, text-bearing background panels, glyphs drawn as paths and header/
   footer bars. Short labels touching a region join it (running-text lines never do); parts of one
-  drawing separated only by white space are merged. Regions that are small, boxed text, ruled
-  tables or invisible (clipped away: nothing but text shows when rendered) are dropped. A caption
-  ("Figure 3.2:", "Obr. 3", "Abb. 2", ...) above or below is attached, the side chosen per page
-  so that the most regions get one. Each region is rendered at up to 200 dpi (long side <= 2000
+  drawing separated only by white space are merged; a wide line of the neighbouring column beside
+  a drawing does not join it. Regions that are small or invisible (clipped away: nothing but text
+  shows when rendered) are dropped. A caption ("Figure 3.2:", "Obr. 3", "Abb. 2", ...) above or
+  below is attached, the side chosen per page so that the most regions get one; a caption's
+  continuation lines share its type size. Boxed text, ruled tables and drawings of one to three
+  paths (counted by segments, so a diagram drawn as one path is no "lone box") are kept only when
+  a figure caption no other region claims sits next to them (#232: outlined flowcharts, one-path
+  diagrams); with such a caption, a drawing of grey hairlines counts its strokes thickened, which
+  the coarse ink measure would miss. Geometry is in the crop box within the media box (what
+  pdfium renders). Each region is rendered at up to 200 dpi (long side <= 2000
   px; PNG for line art, JPEG for photographs). One page is open at a time and only the region is
   rendered (#178): peak memory is flat in the page count (~100 MB for 30 and for 300 pages).
 - **PPTX/DOCX**: rendered to PDF by LibreOffice when it is installed (`render_office.py`;
@@ -603,7 +609,9 @@ the API's `figures` source job passes `FIGURES_MINE_MEMORY_MB`). PyMuPDF is not 
 Measured on 32 PDFs of the PA194 sources (every mined figure looked at by hand): 213 kept, about
 15 of them not figures (covers and logos on inner pages, page-wide text boxes, a few ruled tables
 kept as figures); 93 of the 94 captioned figures the text layer has were found. Mining a 180-page,
-photo-heavy book takes about 10 s.
+photo-heavy book takes about 10 s. Re-measured for #232 on 25 + 77 PA194 PDFs (every caption line
+of the text layer checked by hand where no mined figure carried it): 236 of 245 captioned figures
+found before, 241 after; the figures that appeared or disappeared were each looked at.
 
 **Vision** (`describe.py`, optional): `AUTOGENBOOK_VISION_MODEL` names a model that accepts
 images; each kept figure is sent once (a 1024 px JPEG with its caption and context) for a `kind`

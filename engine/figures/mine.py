@@ -30,6 +30,9 @@ from engine.retrieval.ids import source_id_from_path
 from engine.util.fs import atomic_write_bytes, atomic_write_json, sha256_file
 
 MINER_VERSION = "figures-v3"  # v2: Office files rendered by LibreOffice, text-card regions; v3: crops clear of captions
+# Not bumped for #232 (captioned outline drawings, crop box within the media box): a bump re-mines every
+# source and can renumber the figures of a page that gains one, which would break placements in existing
+# books. Files mined before keep their figures (miner cache and stored rows); files mined afresh get the rules.
 MANIFEST = "figures.json"
 PDF_EXTS = {".pdf"}
 OFFICE_EXTS = {".pptx", ".docx"}
