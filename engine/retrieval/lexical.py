@@ -18,11 +18,16 @@ from __future__ import annotations
 import re
 import unicodedata
 from functools import lru_cache
-from typing import Sequence
+from typing import Iterator, Sequence
 
 import numpy as np
 
-_WORD_RE = re.compile(r"\w+", re.UNICODE)
+# Bump when `word_forms` changes what it yields: stored tokens (the sources' BM25 cache, the
+# book's passages) are rebuilt. 2: a compound with a one-letter part keeps its letter.
+TOKENS_VERSION = 2
+# A word, or a hyphenated run of words (split again in `_words`); U+2010/U+2011 are hyphens too.
+_WORD_RE = re.compile(r"\w+(?:[-‐‑]\w+)*", re.UNICODE)
+_HYPHEN_RE = re.compile(r"[-‐‑]")
 _PLAIN_RE = re.compile(r"[a-z0-9]+")
 STOPWORDS = {
     "en": set(
@@ -59,26 +64,63 @@ def _lemma(word: str, lang: str) -> str:
         return word
 
 
+def _letter(part: str) -> bool:
+    return len(part) == 1 and not part.isdigit()
+
+
+def _words(text: str) -> Iterator[list[str]]:
+    """The words of `text`, each as its parts: one part, or the parts of a
+    hyphenated compound with a one-letter part ("T-shaped", "X-ray", "S-D"),
+    the letter joined to the part after it (before it, at the end)."""
+    for match in _WORD_RE.finditer(text):
+        groups: list[list[str]] = []
+        pending: list[str] = []  # letters waiting for the part they belong to
+        parts = _HYPHEN_RE.split(match.group(0))
+        if match.start() and text[match.start() - 1] in "'’" and _letter(parts[0]):
+            groups.append([parts.pop(0)])  # a clitic ("arm's-length"): a word of its own
+        for part in parts:
+            if _letter(part):
+                pending.append(part)
+                continue
+            groups.append([*pending, part])
+            pending = []
+        if pending:
+            if groups:
+                groups[-1].extend(pending)
+            else:
+                groups.append(pending)
+        yield from groups
+
+
+def _token(part: str, lang: str) -> tuple[str, bool]:
+    """A part's folded lemma (a letter's or an acronym's folded self), and
+    whether it is an acronym."""
+    acronym = part.isupper() and len(part) <= 8
+    keep = acronym or _letter(part)
+    return fold(part.casefold() if keep else _lemma(part.casefold(), lang).casefold()), acronym
+
+
 def word_forms(text: str, lang: str = "en") -> list[tuple[str, ...]]:
     """The index tokens of each word of `text` (stopwords and single letters
     dropped): its folded lemma and, in a non-English text, its folded surface
-    form when that differs."""
+    form when that differs. A compound with a one-letter part is one word: its
+    letters joined to the lemma of the rest ("T-shaped" -> `tshape`), so it
+    matches "T-shape", not a text that only says "shape"."""
     stop = STOPWORDS.get(lang, set()) | STOPWORDS["en"]
     out: list[tuple[str, ...]] = []
-    for match in _WORD_RE.finditer(text):
-        original = match.group(0)
-        word = original.casefold()
-        if word in stop or (len(word) == 1 and not word.isdigit()):
+    for parts in _words(text):
+        word = "".join(parts).casefold()
+        if len(parts) == 1 and (word in stop or _letter(word)):
             continue
-        acronym = original.isupper() and len(original) <= 8
-        token = fold(word) if acronym else fold(_lemma(word, lang).casefold())
+        tokens = [_token(part, lang) for part in parts]
+        token = "".join(t for t, _acronym in tokens)
+        acronym = all(a for _t, a in tokens)
+        surface = fold(word)
         forms: list[str] = []
         if token and token not in stop:
             forms.append(token)
-        if lang != "en" and not acronym:
-            surface = fold(word)
-            if surface != token and surface not in stop:
-                forms.append(surface)
+        if lang != "en" and not acronym and surface != token and surface not in stop:
+            forms.append(surface)
         if forms:
             out.append(tuple(forms))
     return out

@@ -963,6 +963,21 @@ default, which run at the default floor 0.35:
 - Questions the book does not answer (10 per book): their best passage scored at most 0.36 (Czech) and 0.28 (English)
   against at least 0.41 and 0.32 for the answered ones; with the 0.35 floor 1 of 20 returned anything (0.30: 7 of
   20), at the cost of one English answer at rank 5.
+- Weak matches (issue #318, run of 24 December 2026, the same books and questions): when the embeddings ran and
+  nothing holds every word or reaches the floor, the closest passages are listed as `weak` (at most 3, none more
+  than 0.05 under the closest). 19 of the 20 unanswerable questions got only weak matches (the 20th passes the floor
+  at 0.357, as before); their closest passages scored 0.23-0.34 in Czech and 0.16-0.28 in English and are unrelated
+  (systems dynamics, "How to read this book"); the margin cut one passage of 57. Of the 100 answerable questions, 6
+  have their right passage under the floor, 2 (English) got only weak matches and for 1 of them the right passage
+  was the second weak match (0.335; the other's was at rank 57). No cosine bound: the Czech off-topic questions
+  reached 0.342, above the owner's English case on the dev book ("T-shape is important", 0.328), so a bound either
+  hides that case or keeps the off-topic ones. Recall and the share of unanswerable questions with real hits are
+  unchanged (the weak matches are not counted there).
+- Compound words (the same issue): a hyphenated compound with a one-letter part is one token with its letter
+  ("T-shaped" -> `tshape`, "S-D" -> `sd`). Words-only recall on both books and the source-retrieval benchmark
+  (`scripts/bench_retrieval.py`, bm25-plain and bm25-lemma on both KBs and question sets) are unchanged to the
+  third decimal; the benchmark KBs hold one such word, the sources of the two benchmark books 228 (English: S-D 61,
+  T-shaped 24, G-D 23, e-commerce 25) and 54 (Czech books' sources: T-shaped 27).
 - Czech inflection: the word index lemmatises (`engine/retrieval/lexical.py`, simplemma), so "služeb" finds
   "služby". Without it (accent-folded spellings only) Czech words-only R@5 fell from 0.82 to 0.68 (paraphrases 0.78
   to 0.61); English moved within noise (0.52 vs 0.56). A hit counts as `exact` when every query word occurs in the

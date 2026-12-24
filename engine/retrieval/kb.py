@@ -35,13 +35,13 @@ from engine.retrieval.dense import DenseIndex, EmbeddingBackend, VectorCache, em
 from engine.retrieval.extract import EXTRACTOR_VERSION, ExtractOptions, Extractor, extract_all, list_kb_files, locator_extent
 from engine.retrieval.fusion import diversify, rrf
 from engine.retrieval.ids import page_key, source_id_from_path
-from engine.retrieval.lexical import LexicalIndex, detect_lang
+from engine.retrieval.lexical import TOKENS_VERSION, LexicalIndex, detect_lang
 from engine.retrieval.rerank import Reranker, RerankUnavailable
 from engine.retrieval.scope import make_source_filter
 from engine.retrieval.types import Chunk, RetrievalItem
 from engine.util.fs import atomic_write_bytes, atomic_write_text
 
-INDEX_VERSION = 2  # 2: acronym and surface-form guards in lemma_tokens
+INDEX_VERSION = 2  # 2: acronym and surface-form guards in lemma_tokens; tokeniser changes: `TOKENS_VERSION`
 
 
 def _excerpt(raw: str, max_words: int = 12, max_chars: int = 120) -> str:
@@ -121,7 +121,7 @@ class KnowledgeBase:
             raise FileNotFoundError(f"KB directory does not exist: {kb_dir}")
         files = list_kb_files(kb_dir)
         tag = (
-            f"index={INDEX_VERSION}:{EXTRACTOR_VERSION}:tokens={chunk_tokens}:lex={lexical_mode}:"
+            f"index={INDEX_VERSION}:{EXTRACTOR_VERSION}:tokens={chunk_tokens}:lex={lexical_mode}:words={TOKENS_VERSION}:"
             f"ocr={int(extract_options.ocr)}:lang={extract_options.ocr_lang}"
         )
         fingerprint = cls.fingerprint_of(kb_dir, files, tag)

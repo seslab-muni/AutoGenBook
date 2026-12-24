@@ -547,3 +547,60 @@ async def test_a_book_with_nothing_to_embed_needs_no_key(authed_client: AsyncCli
     await _later(_indexer(session_factory, fake_llm, required, clock), clock)
     state = await _state(session_factory, project_id)
     assert state.embed_note is None and state.embedded_model is not None
+
+
+async def test_nothing_found_lists_the_closest_passages_as_weak(
+    authed_client: AsyncClient, session_factory, fake_llm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No similarity is high enough, no passage holds every word: the closest passages, weak.
+    monkeypatch.setattr(book_search, "BookSearch", functools.partial(BookSearch, min_similarity=2.0))
+    project_id, nodes = await _book(authed_client)
+    clock = Clock()
+    await _later(_indexer(session_factory, fake_llm, clock=clock), clock)
+    found = await _search(authed_client, project_id, "dlouhé čekání na planetě Mars")
+    assert found["index"]["state"] == "ready"
+    assert 1 <= len(found["results"]) <= 3 and {r["match"] for r in found["results"]} == {"weak"}
+    assert found["results"][0]["nodeId"] == nodes["Fronty"]
+    # A whole word match is a real hit: no weak ones next to it.
+    exact = await _search(authed_client, project_id, "dlouhé čekání")
+    assert exact["results"] and "weak" not in {r["match"] for r in exact["results"]}
+
+
+async def test_no_weak_matches_while_the_query_cannot_be_embedded(
+    authed_client: AsyncClient, session_factory, fake_llm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(book_search, "BookSearch", functools.partial(BookSearch, min_similarity=2.0))
+    project_id, _nodes = await _book(authed_client)
+    clock = Clock()
+    await _later(_indexer(session_factory, fake_llm, clock=clock), clock)
+    fake_llm.embeddings_enabled = False
+    found = await _search(authed_client, project_id, "dlouhé čekání na planetě Mars")
+    assert found["index"]["state"] == "unavailable"
+    assert found["results"] and {r["match"] for r in found["results"]} == {"partial"}
+
+
+async def test_a_new_tokeniser_rebuilds_the_words_and_keeps_the_vectors(
+    authed_client: AsyncClient, session_factory, fake_llm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import engine.retrieval.book as engine_book
+
+    project_id, _nodes = await _book(authed_client)
+    clock = Clock()
+    await _later(_indexer(session_factory, fake_llm, clock=clock), clock)
+    before = await _state(session_factory, project_id)
+    embedded = len(_embedding_inputs(fake_llm))
+    async with session_factory() as session:
+        vectors = set((await session.execute(select(BookPassageVectorRecord.digest))).scalars())
+
+    # A deploy with a new tokeniser: nothing in the book changed, the index is behind.
+    monkeypatch.setattr(engine_book, "TOKENS_VERSION", engine_book.TOKENS_VERSION + 1)
+    behind = await _search(authed_client, project_id, "dlouhé čekání")
+    assert behind["index"]["state"] == "building" and behind["index"]["indexed"] == 0
+    await _indexer(session_factory, fake_llm, clock=clock).tick()  # a new worker's first pass
+    after = await _state(session_factory, project_id)
+    assert after.version > before.version and after.embedded_model == before.embedded_model
+    assert len(_embedding_inputs(fake_llm)) == embedded + 1  # only the query above: no passage embedded again
+    async with session_factory() as session:
+        assert set((await session.execute(select(BookPassageVectorRecord.digest))).scalars()) == vectors
+    ready = await _search(authed_client, project_id, "dlouhé čekání")
+    assert ready["index"] == {"state": "ready", "sections": 2, "indexed": 2}

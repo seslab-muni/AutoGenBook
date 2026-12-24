@@ -15,8 +15,11 @@ deployment.
 
 Each project goes through two steps:
 1. Words: the sections whose text, titles or language changed
-   (`engine.retrieval.book.section_digest`) are split into passages again,
-   with their word tokens. No gateway call.
+   (`engine.retrieval.book.section_digest`, which covers the splitter's and
+   the tokeniser's versions too) are split into passages again, with their
+   word tokens. No gateway call. A worker's first pass checks every project,
+   so a deploy that changes the splitter or the tokeniser rebuilds quiet
+   books as well; a passage whose indexed text is unchanged keeps its vector.
 2. Embeddings: the passages whose indexed text (`Passage.digest`) has no
    vector yet are embedded in batches of `EMBED_BATCH`, with the owner's own
    key, else the deployment key (`LLM_KEY_POLICY`); a dedicated
@@ -104,7 +107,7 @@ EMBED_TICK_BUDGET_S = 30.0
 _INDEX_ADVISORY_LOCK_KEY = 2**40 + 292
 
 IndexState = Literal["ready", "building", "unavailable"]
-Match = Literal["exact", "partial", "meaning", "both"]
+Match = Literal["exact", "partial", "meaning", "both", "weak"]
 
 
 # ------------------------------------------------------------- shared pieces
@@ -238,6 +241,9 @@ class BookIndexer:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._transport = transport
         self._set_aside: dict[uuid.UUID, tuple[int, datetime]] = {}  # project -> (failures, until)
+        # Projects whose words this process has checked: the first pass checks every project, so a
+        # deploy that changes the splitter or the tokeniser re-splits quiet books too.
+        self._checked: set[uuid.UUID] = set()
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -344,12 +350,13 @@ class BookIndexer:
                     await repo.commit()
         if self._words_due(candidate, now):
             await self.index_words(candidate.project_id, candidate.changed)
+        self._checked.add(candidate.project_id)
 
     def _words_due(self, candidate: IndexCandidate, now: datetime) -> bool:
         state = candidate.state
         indexed_through = _aware(state.indexed_through) if state is not None else None
         checked_at = _aware(state.checked_at) if state is not None else None
-        if indexed_through is None or checked_at is None:
+        if indexed_through is None or checked_at is None or candidate.project_id not in self._checked:
             return True
         if candidate.changed > indexed_through:
             behind_since = _aware(state.dirty_since) or now  # type: ignore[union-attr]
@@ -664,8 +671,10 @@ class BookSearchService:
                     continue
                 content = node.content_markdown
                 start, end = place
-                if hit.meaning:
-                    match: Match = "both" if hit.exact else "meaning"
+                if hit.weak:
+                    match: Match = "weak"
+                elif hit.meaning:
+                    match = "both" if hit.exact else "meaning"
                 else:
                     match = "exact" if hit.exact else "partial"
                 hits.append(SearchHit(
