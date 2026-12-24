@@ -27,7 +27,10 @@ export function changePieces(round: ReviewRound): ChangePiece[] {
     if (issue.start == null || issue.end == null) continue;
     const start = issue.start;
     const end = issue.end;
-    const touched = hunks.find((h) => h.start <= end && h.end >= start);
+    // An edit inside the quote (an insertion anywhere in it, from its start to its end).
+    const touched = hunks.find((h) =>
+      h.start === h.end ? h.start >= start && h.start <= end : h.start < end && h.end > start,
+    );
     const at = touched ? touched.end : end;
     markers.set(at, [...(markers.get(at) ?? []), issue]);
   }
