@@ -839,3 +839,97 @@ def test_migration_0039_adds_table_rows_and_queues_sources_with_table_pictures(m
         reset()
         engine.dispose()
         get_settings.cache_clear()
+
+
+@pytest.mark.skipif(not _PG_URL.startswith("postgresql"), reason="the migrations run on Postgres only")
+def test_migration_0042_queues_sources_whose_table_pictures_were_not_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #333: every live source of a live project with an active table figure that has no
+    rows gets one queued `figures` job, due after the rollout; a source whose tables are all
+    rebuilt does not; a second upgrade queues nothing more; the downgrade removes only the
+    unstarted backfill jobs."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    url = _PG_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "api" / "infrastructure" / "db" / "alembic"))
+
+    def reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+
+    reset()
+    try:
+        command.upgrade(config, "0041_review_rounds")
+        project, gone = uuid.uuid4(), uuid.uuid4()
+        # name: (figure kind, table rows, figure deleted, source deleted, project deleted)
+        rows = {
+            "picture.pdf": ("table", "[]", False, False, False),
+            "rebuilt.pdf": ("table", '[["a", "b"], ["1", "2"]]', False, False, False),
+            "chart.pdf": ("chart", "[]", False, False, False),
+            "old.pdf": ("table", "[]", True, False, False),
+            "removed.pdf": ("table", "[]", False, True, False),
+            "gone.pdf": ("table", "[]", False, False, True),
+            "busy.pdf": ("table", "[]", False, False, False),  # a figures job is queued already
+        }
+        ids = {name: uuid.uuid4() for name in rows}
+        with engine.begin() as conn:
+            for pid, deleted in ((project, None), (gone, "now()")):
+                conn.execute(sa.text(
+                    "INSERT INTO projects (id, title, subtitle, authors, topic, target_audience, total_pages_budget, "
+                    "equation_frequency_level, do_consider_outline, do_consider_previous_sections, output_format, "
+                    "max_outline_levels, llm_model, deleted_at) VALUES (:id, 't', 's', '[]', 'x', 'graduate', 10, 1, "
+                    f"true, true, 'markdown', 3, 'm', {deleted or 'NULL'})"
+                ), {"id": pid})
+            for name, (kind, table_rows, figure_gone, removed, in_gone) in rows.items():
+                fid, pid = uuid.uuid4(), gone if in_gone else project
+                conn.execute(sa.text(
+                    "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, kb_eligible, created_at) "
+                    "VALUES (:id, :key, :name, 'application/pdf', 1, :sha, 'upload', true, now())"
+                ), {"id": fid, "key": f"k/{name}", "name": name, "sha": "0" * 64})
+                conn.execute(sa.text(
+                    "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at, deleted_at) "
+                    f"VALUES (:id, :pid, :fid, 'pdf', 'ready', now(), {'now()' if removed else 'NULL'})"
+                ), {"id": ids[name], "pid": pid, "fid": fid})
+                conn.execute(sa.text(
+                    "INSERT INTO source_figures (id, project_id, source_id, figure_key, locator, number, position, kind, origin, "
+                    "width, height, sha256, phash, confidence, mined_excluded, storage_key, thumb_storage_key, source_sha256, "
+                    "miner, table_rows, created_at, updated_at, deleted_at) VALUES (:id, :pid, :sid, 'fig_k', 'page', 1, 1, :kind, "
+                    "'raster', 10, 10, :sha, '0', 0.5, false, 'k', 't', :sha, 'm', CAST(:rows AS jsonb), now(), now(), "
+                    f"{'now()' if figure_gone else 'NULL'})"
+                ), {"id": uuid.uuid4(), "pid": pid, "sid": ids[name], "kind": kind, "sha": "0" * 64, "rows": table_rows})
+
+            conn.execute(sa.text(
+                "INSERT INTO source_jobs (id, project_id, source_id, kind, status, payload, max_attempts, available_at) "
+                "VALUES (:id, :pid, :sid, 'figures', 'queued', '{}', 3, now())"
+            ), {"id": uuid.uuid4(), "pid": project, "sid": ids["busy.pdf"]})
+
+        def queued() -> set[uuid.UUID]:
+            with engine.connect() as conn:
+                return set(conn.execute(sa.text(
+                    "SELECT source_id FROM source_jobs WHERE payload @> '{\"backfill\": \"0042\"}'"
+                )).scalars())
+
+        command.upgrade(config, "0042_table_pictures_again")
+        assert queued() == {ids["picture.pdf"]}
+        with engine.connect() as conn:
+            now = conn.execute(sa.text("SELECT now()")).scalar_one()
+            due = conn.execute(sa.text("SELECT available_at FROM source_jobs WHERE payload @> '{\"backfill\": \"0042\"}'")).scalar_one()
+        assert (due - now).total_seconds() > 19 * 60  # not before the previous workers are gone
+        command.downgrade(config, "0041_review_rounds")
+        assert queued() == set()
+        command.upgrade(config, "head")
+        with engine.begin() as conn:  # a started backfill job: the downgrade keeps it, the upgrade queues no second
+            conn.execute(sa.text("UPDATE source_jobs SET attempts = 1 WHERE payload @> '{\"backfill\": \"0042\"}'"))
+        command.downgrade(config, "0041_review_rounds")
+        command.upgrade(config, "head")
+        assert len(queued()) == 1
+    finally:
+        reset()
+        engine.dispose()
+        get_settings.cache_clear()
