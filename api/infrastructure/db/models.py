@@ -653,6 +653,44 @@ class NodeCommentRecord(Base):
     )
 
 
+class NodeReviewRoundRecord(Base):
+    """One revision round of a section (issue #310), imported from the engine's
+    `section_revisions/<key>.json`: the text before and after the round, the
+    reviewer issues it answered with their outcome, the serious problems it
+    introduced and the word-level hunks `before` -> `after`. A run that reviews
+    the section again replaces its rows (the old ones soft-deleted)."""
+
+    __tablename__ = "node_review_rounds"
+    __table_args__ = (
+        sa.Index(
+            "ix_node_review_rounds_node_id_active",
+            "node_id",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("outline_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    round: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    before_markdown: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    after_markdown: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    summary: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    issues: Mapped[list] = mapped_column(_jsonb(), nullable=False, default=list, server_default="[]")
+    new_issues: Mapped[list] = mapped_column(_jsonb(), nullable=False, default=list, server_default="[]")
+    hunks: Mapped[list] = mapped_column(_jsonb(), nullable=False, default=list, server_default="[]")
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+
+
 class RevisionJobRecord(Base):
     """Liveness of one in-process revision job (issue #182): the suggestion row
     `comment_id` is `running` while an API process owns the job. `owner` is that

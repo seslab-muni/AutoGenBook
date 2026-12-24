@@ -7,8 +7,16 @@ from datetime import datetime, timezone
 from api.application.comment_anchors import is_resolved, resolve_anchor
 from api.application.reanchor import reanchored_status
 from api.application.review_overview import ReviewOverview, build_overview
+from api.application.review_rounds import link_cards
 from api.core.errors import Conflict, Forbidden, NotFound
-from api.domain.models import CommentKind, CommentStatus, NodeComment, OutlineNode, User
+from api.domain.models import (
+    CommentKind,
+    CommentStatus,
+    NodeComment,
+    OutlineNode,
+    ReviewRound,
+    User,
+)
 from api.domain.ports import CommentRepository, OutlineRepository, ProjectRepository
 
 # Related modules of issue #182:
@@ -131,6 +139,17 @@ class CommentService:
         issues by type (issue #310)."""
         await self._get_project(project_id)
         return build_overview(await self._comments.list_open_reviews_for_project(project_id))
+
+    async def review_rounds(self, project_id: uuid.UUID, node_id: uuid.UUID) -> list[ReviewRound]:
+        """The section's revision rounds (issue #310), each issue linked to the
+        section's live review card for it."""
+        await self._get_node(project_id, node_id)
+        rounds = await self._comments.list_review_rounds(node_id)
+        if not rounds:
+            return []
+        roots, _ = await self._comments.list_reviews_for_node(node_id)
+        cards = [row for row in roots if row.deleted_at is None]
+        return [replace(r, issues=link_cards(r.issues, cards)) for r in rounds]
 
     async def create(
         self,

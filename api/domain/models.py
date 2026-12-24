@@ -465,6 +465,27 @@ class NodeComment:
 
 
 @dataclass
+class ReviewRound:
+    """One revision round of a section (issue #310, `node_review_rounds`):
+    the text before and after it, the issues it answered with their outcome
+    (`fixed` | `open` | `unchecked`), the serious ones it introduced, and the
+    word-level hunks `before` -> `after` (code-point offsets into `before`)."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    node_id: uuid.UUID
+    run_id: uuid.UUID | None
+    round: int
+    before_markdown: str
+    after_markdown: str
+    summary: str
+    issues: list[dict]
+    new_issues: list[dict]
+    hunks: list[dict]
+    created_at: datetime
+
+
+@dataclass
 class RevisionEvent:
     """One progress event of a revision job (stages `retrieve`, `revise`,
     `diff` from `engine.revise`); `seq` is 1-based per suggestion."""

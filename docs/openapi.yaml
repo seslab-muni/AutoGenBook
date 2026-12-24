@@ -1663,6 +1663,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/outline/{node_id}/review-rounds:
+    get:
+      tags:
+      - comments
+      summary: Get Review Rounds
+      description: 'What each revision round of the section did: the text before and
+        after
+
+        it, word-level hunks, each reviewer issue''s outcome (linked to its review
+
+        card) and the serious problems it introduced. Replaced whenever a run
+
+        reviews the section again; the author''s later edits do not touch it.'
+      operationId: comments-get_review_rounds
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewRounds'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/comments/{comment_id}:
     get:
       tags:
@@ -5317,6 +5361,202 @@ components:
       - nodeId
       - firstIssue
       title: ReviewOverviewSection
+    ReviewRoundHunk:
+      properties:
+        start:
+          type: integer
+          title: Start
+        end:
+          type: integer
+          title: End
+        removed:
+          type: string
+          title: Removed
+        added:
+          type: string
+          title: Added
+      type: object
+      required:
+      - start
+      - end
+      - removed
+      - added
+      title: ReviewRoundHunk
+      description: 'One word-level edit `before` -> `after`: `before[start:end] ==
+        removed`
+
+        (code points), replaced by `added`.'
+    ReviewRoundIssue:
+      properties:
+        number:
+          type: integer
+          title: Number
+        type:
+          type: string
+          title: Type
+        severity:
+          type: string
+          enum:
+          - major
+          - minor
+          title: Severity
+        description:
+          type: string
+          title: Description
+        requiredFix:
+          type: string
+          title: Requiredfix
+        quote:
+          type: string
+          title: Quote
+        start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Start
+        end:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: End
+        outcome:
+          type: string
+          enum:
+          - fixed
+          - open
+          - unchecked
+          title: Outcome
+        note:
+          type: string
+          title: Note
+          default: ''
+        openStart:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Openstart
+        openEnd:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Openend
+        commentId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Commentid
+        commentStatus:
+          anyOf:
+          - $ref: '#/components/schemas/CommentStatus'
+          - type: 'null'
+      type: object
+      required:
+      - number
+      - type
+      - severity
+      - description
+      - requiredFix
+      - quote
+      - outcome
+      title: ReviewRoundIssue
+      description: 'A reviewer issue the round answered (issue #310).'
+    ReviewRoundNewIssue:
+      properties:
+        type:
+          type: string
+          title: Type
+        severity:
+          type: string
+          enum:
+          - major
+          - minor
+          title: Severity
+        description:
+          type: string
+          title: Description
+        requiredFix:
+          type: string
+          title: Requiredfix
+        start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Start
+        end:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: End
+      type: object
+      required:
+      - type
+      - severity
+      - description
+      - requiredFix
+      title: ReviewRoundNewIssue
+      description: A serious problem the round introduced; offsets into `after`.
+    ReviewRoundOut:
+      properties:
+        round:
+          type: integer
+          title: Round
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        summary:
+          type: string
+          title: Summary
+        before:
+          type: string
+          title: Before
+        after:
+          type: string
+          title: After
+        hunks:
+          items:
+            $ref: '#/components/schemas/ReviewRoundHunk'
+          type: array
+          title: Hunks
+        issues:
+          items:
+            $ref: '#/components/schemas/ReviewRoundIssue'
+          type: array
+          title: Issues
+        newIssues:
+          items:
+            $ref: '#/components/schemas/ReviewRoundNewIssue'
+          type: array
+          title: Newissues
+      type: object
+      required:
+      - round
+      - runId
+      - summary
+      - before
+      - after
+      - hunks
+      - issues
+      - newIssues
+      title: ReviewRoundOut
+    ReviewRounds:
+      properties:
+        rounds:
+          items:
+            $ref: '#/components/schemas/ReviewRoundOut'
+          type: array
+          title: Rounds
+      type: object
+      required:
+      - rounds
+      title: ReviewRounds
+      description: 'What the revision rounds of a section did (issue #310), oldest
+        first;
+
+        empty for a section never revised (or reviewed before rounds were kept).'
     RevisionCreate:
       properties:
         verb:

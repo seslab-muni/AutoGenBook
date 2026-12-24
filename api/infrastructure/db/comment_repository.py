@@ -16,9 +16,11 @@ from api.domain.models import (
     CommentStatus,
     NodeComment,
     NodeCounts,
+    ReviewRound,
 )
 from api.infrastructure.db.models import (
     NodeCommentRecord,
+    NodeReviewRoundRecord,
     OutlineNodeRecord,
     ProjectRecord,
     UserRecord,
@@ -556,6 +558,66 @@ class SqlAlchemyCommentRepository:
             )
             for node_id, opened, pending, major, issues in rows
         }
+
+    async def replace_review_rounds(
+        self, project_id: uuid.UUID, node_id: uuid.UUID, rounds: Sequence[ReviewRound]
+    ) -> None:
+        """Soft-delete the node's live rounds and add `rounds`, without committing."""
+        await self._session.execute(
+            update(NodeReviewRoundRecord)
+            .where(
+                NodeReviewRoundRecord.node_id == node_id,
+                NodeReviewRoundRecord.deleted_at.is_(None),
+            )
+            .values(deleted_at=datetime.now(timezone.utc))
+        )
+        for r in rounds:
+            self._session.add(
+                NodeReviewRoundRecord(
+                    id=r.id,
+                    project_id=project_id,
+                    node_id=node_id,
+                    run_id=r.run_id,
+                    round=r.round,
+                    before_markdown=r.before_markdown,
+                    after_markdown=r.after_markdown,
+                    summary=r.summary,
+                    issues=r.issues,
+                    new_issues=r.new_issues,
+                    hunks=r.hunks,
+                    created_at=r.created_at,
+                )
+            )
+        await self._session.flush()
+
+    async def list_review_rounds(self, node_id: uuid.UUID) -> list[ReviewRound]:
+        rows = (
+            await self._session.execute(
+                select(NodeReviewRoundRecord)
+                .where(
+                    NodeReviewRoundRecord.node_id == node_id,
+                    NodeReviewRoundRecord.deleted_at.is_(None),
+                )
+                .order_by(NodeReviewRoundRecord.round)
+            )
+        ).scalars().all()
+        return [
+            ReviewRound(
+                id=r.id,
+                project_id=r.project_id,
+                node_id=r.node_id,
+                run_id=r.run_id,
+                round=r.round,
+                before_markdown=r.before_markdown,
+                after_markdown=r.after_markdown,
+                summary=r.summary,
+                issues=list(r.issues or []),
+                new_issues=list(r.new_issues or []),
+                hunks=list(r.hunks or []),
+                created_at=_as_aware_utc(r.created_at),
+            )
+            for r in rows
+        ]
 
     async def list_open_reviews_for_project(self, project_id: uuid.UUID) -> list[NodeComment]:
         """The open/orphaned `review` roots of the project's live nodes, without

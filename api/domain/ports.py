@@ -15,6 +15,7 @@ from api.domain.models import (
     LlmModelInfo,
     NodeComment,
     NodeCounts,
+    ReviewRound,
     OutlineNode,
     Project,
     Run,
@@ -351,6 +352,14 @@ class CommentRepository(Protocol):
 
     # {node_id: badge counts}, one grouped query.
     async def counts_for_project(self, project_id: uuid.UUID) -> dict[uuid.UUID, NodeCounts]: ...
+
+    # Issue #310: a section's revision rounds - replace them (soft delete) in
+    # the caller's transaction; list the live ones in order.
+    async def replace_review_rounds(
+        self, project_id: uuid.UUID, node_id: uuid.UUID, rounds: Sequence[ReviewRound]
+    ) -> None: ...
+
+    async def list_review_rounds(self, node_id: uuid.UUID) -> list[ReviewRound]: ...
 
     # Open/orphaned `review` roots of the project's live nodes (no replies).
     async def list_open_reviews_for_project(self, project_id: uuid.UUID) -> list[NodeComment]: ...

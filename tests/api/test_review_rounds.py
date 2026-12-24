@@ -1,0 +1,118 @@
+"""Issue #310: the engine's `section_revisions/<key>.json` becomes the
+section's revision rounds (`node_review_rounds`), served per section."""
+from __future__ import annotations
+
+import dataclasses
+import json
+import uuid
+from pathlib import Path
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from api.application.graph_import import import_graph
+from api.application.review_rounds import parse_rounds, round_counts
+from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
+from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
+from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
+from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
+from tests.api.test_review_import import BODY, Q1, _issue, _review, _write
+
+BEFORE = "Stabilizer codes protect information.\n\nThe generators of S must pairwise commute.\n"
+
+
+def _round(number: int, before: str, after: str, *outcomes: str, new: int = 0) -> dict:
+    issues = [
+        {"type": "coverage", "severity": "major", "description": f"Issue {n}.", "required_fix": "Fix.",
+         "quote": "", "start": None, "end": None, "outcome": outcome, "note": "", "open_quote": "",
+         "open_start": None, "open_end": None}
+        for n, outcome in enumerate(outcomes, start=1)
+    ]
+    new_issues = [{"type": "redundancy", "severity": "critical", "description": "Repeats.", "required_fix": "Cut."}] * new
+    return {"round": number, "before": before, "after": after, "summary": "Revised.", "issues": issues, "new_issues": new_issues}
+
+
+def _write_rounds(work: Path, *rounds: dict) -> None:
+    folder = work / "out" / "section_revisions"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "1.json").write_text(json.dumps({"version": 1, "rounds": list(rounds)}), encoding="utf-8")
+
+
+def test_parse_rounds_computes_hunks_and_the_counts() -> None:
+    rounds = parse_rounds({"rounds": [
+        _round(2, BODY, BODY + "More.\n", "fixed"),
+        _round(1, BEFORE, BODY, "fixed", "open", "bogus", new=1),
+        {"round": 0}, "junk",
+    ]})
+    assert [r.round for r in rounds] == [1, 2]
+    first = rounds[0]
+    assert [i["outcome"] for i in first.issues] == ["fixed", "open", "unchecked"]
+    assert first.new_issues[0]["severity"] == "major"
+    # Applying the hunks to `before` gives `after`.
+    text = first.before
+    for hunk in sorted(first.hunks, key=lambda h: h["start"], reverse=True):
+        assert text[hunk["start"]:hunk["end"]] == hunk["removed"]
+        text = text[: hunk["start"]] + hunk["added"] + text[hunk["end"]:]
+    assert text == first.after
+    assert round_counts(rounds, 1) == {"revisionRounds": 2, "raisedIssues": 4, "fixedIssues": 2}
+    assert round_counts([], 3) == {"revisionRounds": 0, "raisedIssues": 3, "fixedIssues": 0}
+
+
+async def test_rounds_are_imported_served_and_replaced_by_the_next_review(
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    project_id = (await authed_client.post(
+        "/api/v1/projects", json={"title": "T", "subtitle": "S", "authors": ["A"], "topic": "x"}
+    )).json()["id"]
+    node_id = (await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Ch"})).json()["id"]
+    work = tmp_path / "run"
+
+    async def run_import() -> None:
+        async with session_factory() as session:
+            project = await SqlAlchemyProjectRepository(session).get(uuid.UUID(project_id))
+            outline = SqlAlchemyOutlineRepository(session)
+            node = await outline.get(uuid.UUID(node_id))
+            assert project and node
+            if node.cli_key != "1":
+                await outline.update(dataclasses.replace(node, cli_key="1"), fields=("cli_key",))
+            await import_graph(
+                project, work, outline, SqlAlchemySourceRepository(session),
+                comment_repository=SqlAlchemyCommentRepository(session), run_id=uuid.uuid4(),
+            )
+
+    # The revised review still has the issue the verifier found open: its card links to it.
+    open_issue = _issue(description="Issue 2.", quote=Q1)
+    _write(work, _review(open_issue), revised=True)
+    _write_rounds(work, _round(1, BEFORE, BODY, "fixed", "open"))
+    await run_import()
+
+    url = f"/api/v1/projects/{project_id}/outline/{node_id}/review-rounds"
+    rounds = (await authed_client.get(url)).json()["rounds"]
+    assert len(rounds) == 1 and rounds[0]["before"] == BEFORE and rounds[0]["after"] == BODY
+    assert rounds[0]["hunks"] and {"start", "end", "removed", "added"} <= set(rounds[0]["hunks"][0])
+    fixed, still_open = rounds[0]["issues"]
+    assert fixed["outcome"] == "fixed" and fixed["commentId"] is None
+    card = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/comments?kind=review")).json()["items"][0]
+    assert still_open["outcome"] == "open" and still_open["commentId"] == card["id"]
+    assert still_open["commentStatus"] == "open" and still_open["requiredFix"] == "Fix."
+    summary = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()["reviewSummary"]
+    assert (summary["revisionRounds"], summary["raisedIssues"], summary["fixedIssues"]) == (1, 2, 1)
+
+    # The author's edit leaves the rounds alone.
+    await authed_client.patch(f"/api/v1/projects/{project_id}/outline/{node_id}", json={"contentMarkdown": "Edited.\n"})
+    assert len((await authed_client.get(url)).json()["rounds"]) == 1
+
+    # A run without a review of the section leaves them too.
+    (work / "out" / "section_reviews" / "1_revised.json").unlink()
+    await run_import()
+    assert len((await authed_client.get(url)).json()["rounds"]) == 1
+
+    # A new review without a revision replaces them with none.
+    _write(work, _review(ok=True), revised=False)
+    (work / "out" / "section_revisions" / "1.json").unlink()
+    await run_import()
+    assert (await authed_client.get(url)).json() == {"rounds": []}
+    summary = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()["reviewSummary"]
+    assert summary["revisionRounds"] == 0 and summary["fixedIssues"] == 0
+
+    assert (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{uuid.uuid4()}/review-rounds")).status_code == 404

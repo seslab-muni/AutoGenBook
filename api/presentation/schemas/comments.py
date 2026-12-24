@@ -170,3 +170,66 @@ class ReviewOverview(BaseSchema):
     sections: list[ReviewOverviewSection]
     # Open issues of the project by type family, most frequent first.
     types: list[ReviewIssueTypeCount]
+
+
+class ReviewRoundIssue(BaseSchema):
+    """A reviewer issue the round answered (issue #310)."""
+
+    # 1-based, as the verifier saw it.
+    number: int
+    type: str
+    severity: Literal["major", "minor"]
+    description: str
+    required_fix: str
+    quote: str
+    # The quote in the round's `before` (code points; null: whole section or not found).
+    start: int | None = None
+    end: int | None = None
+    # The verifier's verdict on the revised text; `unchecked`: none given (kept open).
+    outcome: Literal["fixed", "open", "unchecked"]
+    # Unfixed: what is still missing, and where it still is in `after`.
+    note: str = ""
+    open_start: int | None = None
+    open_end: int | None = None
+    # The section's live review card for this issue (same type and description), if any.
+    comment_id: uuid.UUID | None = None
+    comment_status: CommentStatus | None = None
+
+
+class ReviewRoundNewIssue(BaseSchema):
+    """A serious problem the round introduced; offsets into `after`."""
+
+    type: str
+    severity: Literal["major", "minor"]
+    description: str
+    required_fix: str
+    start: int | None = None
+    end: int | None = None
+
+
+class ReviewRoundHunk(BaseSchema):
+    """One word-level edit `before` -> `after`: `before[start:end] == removed`
+    (code points), replaced by `added`."""
+
+    start: int
+    end: int
+    removed: str
+    added: str
+
+
+class ReviewRoundOut(BaseSchema):
+    round: int
+    run_id: uuid.UUID | None
+    summary: str
+    before: str
+    after: str
+    hunks: list[ReviewRoundHunk]
+    issues: list[ReviewRoundIssue]
+    new_issues: list[ReviewRoundNewIssue]
+
+
+class ReviewRounds(BaseSchema):
+    """What the revision rounds of a section did (issue #310), oldest first;
+    empty for a section never revised (or reviewed before rounds were kept)."""
+
+    rounds: list[ReviewRoundOut]
