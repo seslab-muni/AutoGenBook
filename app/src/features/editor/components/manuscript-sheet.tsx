@@ -541,10 +541,14 @@ export function ManuscriptSheet({
   const hasRounds = (reviewSummary?.revisionRounds ?? 0) > 0;
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesLoaded, setChangesLoaded] = useState(false);
-  // Where the focus goes when it closes, if not back to the control that opened it.
-  const changesReturn = useRef<(() => void) | null>(null);
+  // Where the focus goes when it closes: back to the control that opened it (a Radix dialog only
+  // returns it to its own trigger, and this one has none), to where Fix with Copilot leads, else
+  // (opened from the review overview, or its opener gone) to the text.
+  const changesReturn = useRef<HTMLElement | (() => void) | null>(null);
   function showChanges() {
-    changesReturn.current = null;
+    const opener = document.activeElement;
+    changesReturn.current =
+      opener instanceof HTMLElement && opener !== document.body ? opener : null;
     setChangesLoaded(true);
     setChangesOpen(true);
   }
@@ -803,9 +807,9 @@ export function ManuscriptSheet({
   }
   useEffect(() => {
     if (!openChanges) return;
-    if (hasRounds) changesReturn.current = restoreEditorFocus;
+    changesReturn.current = null;
     onOpenChangesConsumed?.();
-  }, [openChanges, hasRounds, onOpenChangesConsumed, restoreEditorFocus]);
+  }, [openChanges, onOpenChangesConsumed]);
 
   // The outline row's brief action lands here: Chapter options opens on the brief (state adjusted
   // while rendering, when the request arrives), then the request is dropped from the URL.
@@ -1472,9 +1476,10 @@ export function ManuscriptSheet({
               onCloseAutoFocus={(event) => {
                 const target = changesReturn.current;
                 changesReturn.current = null;
-                if (!target) return;
                 event.preventDefault();
-                target();
+                if (typeof target === 'function') target();
+                else if (target?.isConnected) target.focus();
+                else restoreEditorFocus();
               }}
             />
           </Suspense>

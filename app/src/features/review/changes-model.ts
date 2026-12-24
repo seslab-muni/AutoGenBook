@@ -62,9 +62,7 @@ export function changePieces(round: ReviewRound): ChangePiece[] {
     let pos = from;
     const run = (end: number) => {
       if (end <= pos) return;
-      const issues = untouched
-        .filter((q) => q.start <= pos && end <= q.end)
-        .map((q) => q.number);
+      const issues = untouched.filter((q) => q.start <= pos && end <= q.end).map((q) => q.number);
       pieces.push({ kind: 'same', text: before.slice(pos, end).join(''), issues });
       pos = end;
     };

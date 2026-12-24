@@ -205,7 +205,13 @@ interface RevisionChangesProps {
  * Dismiss. The rounds are what the engine's revision did, never a diff against today's text: when
  * the text was edited since the run imported it, the panel says so.
  */
-function RevisionChanges({ projectId, nodeId, currentText, importedHash, onFix }: RevisionChangesProps) {
+function RevisionChanges({
+  projectId,
+  nodeId,
+  currentText,
+  importedHash,
+  onFix,
+}: RevisionChangesProps) {
   const { data: rounds, isPending, isError } = useQuery(review.rounds(projectId, nodeId));
   const [selected, setSelected] = useState<number | null>(null);
   const [active, setActive] = useState<ActiveIssue | null>(null);
@@ -376,8 +382,7 @@ function RevisionChanges({ projectId, nodeId, currentText, importedHash, onFix }
                     // The whole card answers the pointer; the keyboard reaches it here.
                     className="text-left break-words outline-none after:absolute after:inset-0 after:rounded-lg after:content-['']"
                   >
-                    <span className="sr-only">Show in the text: </span>
-                    {issue.description}
+                    <span className="sr-only">Show in the text:</span> {issue.description}
                   </button>
                 ) : (
                   <p className="break-words">{issue.description}</p>

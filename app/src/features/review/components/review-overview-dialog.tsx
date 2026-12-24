@@ -187,9 +187,8 @@ function SectionRow({
                 onClick={() => onChanges(node.id)}
               >
                 <FileDiff aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                {entry.fixed}
+                {entry.fixed}{' '}
                 <span className="sr-only">
-                  {' '}
                   fixed, what the review changed in {node.sectionNumber} {node.title}
                 </span>
               </button>
