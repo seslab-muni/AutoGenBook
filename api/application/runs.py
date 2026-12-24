@@ -1382,7 +1382,10 @@ class GenerationService:
                 # dir the new owner uses): the worker holding the lease now
                 # decides the outcome.
                 logger.warning("run %s: failed after losing its lease: %s", run.id, exc)
-                await self._runs.rollback()
+                try:
+                    await self._runs.rollback()
+                except Exception:  # noqa: BLE001 - `_interrupted` only reads the run
+                    logger.exception("run %s: rollback after losing the lease failed", run.id)
                 return await self._interrupted(run)
             logger.exception("run %s failed before/while executing the CLI", run.id)
             # A failed commit (e.g. `append_batch` hitting a duplicate

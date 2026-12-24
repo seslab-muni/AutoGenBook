@@ -29,7 +29,7 @@ from api.infrastructure.storage.memory import InMemoryFileStorage
 from api.worker.__main__ import _claim_and_execute
 from tests.api.test_generation_service import _make_project, _make_run, _make_service, _settings
 
-_STALE_S = 1  # requeue a run whose lease was not renewed for a second
+_STALE_S = 2  # requeue a run whose lease was not renewed for two seconds (renewals every 0.2 s)
 
 
 @pytest_asyncio.fixture
