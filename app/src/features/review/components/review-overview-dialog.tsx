@@ -165,6 +165,18 @@ function SectionRow({
       </td>
       <CountCell count={entry.major} severity="major" />
       <CountCell count={entry.minor} severity="minor" />
+      <td className="px-3 text-right tabular-nums">
+        {entry.fixed === null ? (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground">
+              –
+            </span>
+            <span className="sr-only">No data</span>
+          </>
+        ) : (
+          entry.fixed
+        )}
+      </td>
       <td className="px-3">
         {firstIssue ? (
           <div className="flex min-w-0 items-start gap-2 py-1.5">
@@ -222,6 +234,10 @@ function ReviewOverviewBody({
   const totals = useMemo(() => issueTotals(flat), [flat]);
   const counts = useMemo(() => sectionCounts(tree), [tree]);
   const reviewed = tree.reduce((sum, entry) => sum + entry.reviewed, 0);
+  // Only sections whose review carries the numbers count (reviewed before rounds were kept: none).
+  const knownFixed = tree.map((entry) => entry.fixed).filter((n): n is number => n !== null);
+  const fixed = knownFixed.length > 0 ? knownFixed.reduce((a, b) => a + b, 0) : null;
+  const raised = fixed === null ? null : tree.reduce((sum, entry) => sum + (entry.raised ?? 0), 0);
   const parents = useMemo(() => parentIds(tree), [tree]);
 
   const [showAll, setShowAll] = useState(false);
@@ -278,7 +294,12 @@ function ReviewOverviewBody({
     <>
       {header}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-4',
+          fixed !== null ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
+        )}
+      >
         <StatCard title="Reviewed">
           <p className="flex items-baseline gap-2">
             <span className="text-2xl font-bold tabular-nums">{reviewed}</span>
@@ -291,6 +312,20 @@ function ReviewOverviewBody({
             />
           </div>
         </StatCard>
+        {fixed !== null && raised !== null ? (
+          <StatCard title="Fixed by revision">
+            <p className="flex items-baseline gap-2">
+              <span className="text-2xl font-bold tabular-nums">{fixed}</span>
+              <span className="text-sm text-muted-foreground">of {raised} raised</span>
+            </p>
+            <div aria-hidden="true" className="h-1.5 rounded-full bg-muted">
+              <div
+                className="h-1.5 rounded-full bg-success"
+                style={{ width: `${raised ? (fixed / raised) * 100 : 0}%` }}
+              />
+            </div>
+          </StatCard>
+        ) : null}
         <StatCard title="Open issues">
           <p className="flex items-baseline gap-5">
             <SeverityCount severity="major" count={totals.major} size="lg" />
@@ -381,8 +416,9 @@ function ReviewOverviewBody({
             <colgroup>
               <col className="w-[38%]" />
               <col className="w-[8%]" />
-              <col className="w-[9%]" />
-              <col className="w-[9%]" />
+              <col className="w-[8%]" />
+              <col className="w-[8%]" />
+              <col className="w-[8%]" />
               <col />
             </colgroup>
             <thead className="sticky top-0 z-10 bg-muted text-xs text-foreground/80">
@@ -398,6 +434,9 @@ function ReviewOverviewBody({
                 </th>
                 <th scope="col" className="px-3 text-right font-semibold">
                   Minor
+                </th>
+                <th scope="col" className="px-3 text-right font-semibold">
+                  Fixed
                 </th>
                 <th scope="col" className="px-3 text-left font-semibold">
                   First open issue

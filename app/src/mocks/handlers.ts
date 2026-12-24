@@ -2031,6 +2031,24 @@ const commentHandlers = [
     return HttpResponse.json(commentPage(threadRows(rows, new URL(request.url)), true));
   }),
 
+  // A section's revision rounds (issue #310), each issue's card state as it is now.
+  http.get('*/api/v1/projects/:projectId/outline/:nodeId/review-rounds', ({ params, request }) => {
+    const node = projectNode(params.projectId as string, params.nodeId as string);
+    if (!node) return notFound('Outline node', new URL(request.url).pathname);
+    const rounds = (db.reviewRounds.get(node.id) ?? []).map((round) => ({
+      ...round,
+      issues: round.issues.map((issue) => {
+        const card = issue.commentId ? db.comments.get(issue.commentId) : undefined;
+        return {
+          ...issue,
+          commentStatus: card ? card.status : null,
+          commentId: card ? card.id : null,
+        };
+      }),
+    }));
+    return HttpResponse.json({ rounds });
+  }),
+
   // The book-wide review overview (issue #310), as `api/application/review_overview.py` builds it.
   http.get('*/api/v1/projects/:projectId/review', ({ params, request }) => {
     const projectId = params.projectId as string;

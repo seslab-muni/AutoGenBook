@@ -11,6 +11,7 @@ import type {
   Source,
   SourceFigure,
   SuggestionProgress,
+  ReviewRound,
 } from '@/api/types';
 
 /** Project metadata only — `sourcesCount` is counted from the sources table on read. */
@@ -71,6 +72,8 @@ class MockDatabase {
     return `"${this.outlineVersions.get(projectId) ?? 0}"`;
   }
   comments = new Map<string, Comment>();
+  /** A section's revision rounds (issue #310, `node_review_rounds`), by node id. */
+  reviewRounds = new Map<string, ReviewRound[]>();
   runs = new Map<string, Run>();
   runEvents = new Map<string, RunEvent[]>();
   /** Progress events of mock revisions (the real API persists them in `revision_events`). */
@@ -93,6 +96,7 @@ class MockDatabase {
     this.outlineVersions.clear();
     this.proposalReads.clear();
     this.comments.clear();
+    this.reviewRounds.clear();
     this.runs.clear();
     this.runEvents.clear();
     this.suggestionEvents.clear();

@@ -96,6 +96,33 @@ describe('the review overview (issue #310)', () => {
     expect(within(table).queryByText('Nothing open')).toBeNull();
   });
 
+  it('shows what the revision fixed where the reviews carry the numbers', async () => {
+    const node = db.outlineNodes.get('sec-1-1')!;
+    db.outlineNodes.set('sec-1-1', {
+      ...node,
+      reviewSummary: {
+        okToKeep: true,
+        issueCount: 0,
+        suggestedEdits: [],
+        retrievalQueries: [],
+        reviewedAt: '2026-12-24T10:00:00Z',
+        revisionRounds: 1,
+        raisedIssues: 3,
+        fixedIssues: 2,
+      },
+    });
+    const { dialog, user } = await openOverview();
+    const card = await within(dialog).findByRole('heading', { name: 'Fixed by revision' });
+    expect(card.parentElement).toHaveTextContent('2of 3 raised');
+    await user.click(within(dialog).getByRole('button', { name: /^All/ }));
+    const table = within(dialog).getByRole('table', { name: 'Sections' });
+    const row = within(table).getByRole('rowheader', { name: /1\.1/ }).closest('tr')!;
+    expect(within(row).getAllByRole('cell')[3]).toHaveTextContent('2');
+    // A section reviewed before the rounds were kept has no number.
+    const other = within(table).getByRole('rowheader', { name: /1\.2/ }).closest('tr')!;
+    expect(within(other).getAllByRole('cell')[3]).toHaveTextContent('No data');
+  });
+
   it("a section's title opens it in the editor", async () => {
     seed('sec-2-2', 'major', 'coverage', 'No example.');
     const { user, dialog, router } = await openOverview();

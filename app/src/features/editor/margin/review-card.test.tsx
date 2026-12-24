@@ -185,6 +185,10 @@ describe('review summary strip', () => {
     suggestedEdits: ['Add a proof sketch.', 'Unify the terms.'],
     retrievalQueries: ['partial synchrony proof'],
     reviewedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+    revisionRounds: null,
+    raisedIssues: null,
+    fixedIssues: null,
+    textHash: null,
   };
 
   it('shows the Needs revision verdict and the counts of the open review cards', () => {

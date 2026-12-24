@@ -173,7 +173,28 @@ issue from `GET .../review`, majors first). Parents sum their sections
 (`features/review/overview-model.ts`). **Open issues** (the default while anything is open) hides
 the clean branches, **All** shows every section; one button expands or collapses every chapter. A
 section's title closes the dialog and opens it in the editor (`?node=`). The overview refetches
-with the review cards (`projectKeys.review`, invalidated by every comment write). State stays visible at rest: the page budget (editable in place), the content-lock badge,
+with the review cards (`projectKeys.review`, invalidated by every comment write). Where the reviews carry the
+revision's numbers (`reviewSummary.fixedIssues` / `raisedIssues`, issue #310 phase D) a **Fixed by
+revision** card (n of m raised) and a **Fixed** column show what the revision rounds fixed; sections
+reviewed before the engine kept its rounds show "–" and count in neither.
+
+**What the review changed (issue #310).** A section the review loop revised
+(`reviewSummary.revisionRounds > 0`) gets a third item in the editor's view switch: **Changes**
+(`features/review/components/revision-changes.tsx`, per section, not remembered). It shows a round's
+text before the revision against the revised text from `GET .../review-rounds`, word by word from the
+API's hunks (no diff library in the app): removed words struck through (`<del>`), added ones
+underlined (`<ins>`), both with a hidden "Removed:"/"Added:" for screen readers, and each issue's
+number where the revision addressed it (after the edit that touches its quote, else at the end of
+the quote; whole-section issues have no place in the text) as a link to the issue beside the text.
+Beside it: the round's numbers (raised -> fixed, open; words added and removed), then each issue the
+round answered, **Fixed** or **Still open** as the verifier found it (an issue it gave no verdict on
+stays open), with the verifier's note; a still-open issue keeps its review card's **Fix with
+Copilot** (back to the text, the suggestion in the margin) and **Dismiss**. Problems the revision
+introduced follow. With two rounds a switch picks the round. The rounds are what the engine's
+revision produced, never a diff against today's text: when the section's text differs from the one
+the run imported with that review (`reviewSummary.textHash`, sha256 like `contentHash`), the panel
+says **Edited since this revision**; the diff itself is unchanged. A section without rounds - never
+revised, or generated before the engine kept them - has no Changes item. State stays visible at rest: the page budget (editable in place), the content-lock badge,
 comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
 what it holds (`row-fit.ts`: its section number's length (dense), its badges, the status badge's own
 words (normal)): when the width left after

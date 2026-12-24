@@ -249,6 +249,10 @@ describe('MarginPanel', () => {
       suggestedEdits: ['Add a proof.'],
       retrievalQueries: [],
       reviewedAt: null,
+      revisionRounds: null,
+      raisedIssues: null,
+      fixedIssues: null,
+      textHash: null,
     };
 
     it('is a fixed header above the card lane, not a card that scrolls away with the text', async () => {

@@ -16,4 +16,16 @@ export const review = {
           }),
         ),
     }),
+  rounds: (projectId: string, nodeId: string) =>
+    queryOptions({
+      queryKey: projectKeys.reviewRounds(projectId, nodeId),
+      queryFn: async () =>
+        (
+          await unwrap(
+            apiClient.GET('/api/v1/projects/{project_id}/outline/{node_id}/review-rounds', {
+              params: { path: { project_id: projectId, node_id: nodeId } },
+            }),
+          )
+        ).rounds,
+    }),
 };
