@@ -106,14 +106,6 @@ export function ReviewSummaryStrip({
               {major} major · {minor} minor
             </span>
           )}
-          {score != null ? (
-            <Badge variant="secondary" className="font-mono">
-              {score.toFixed(1)} / 10
-            </Badge>
-          ) : null}
-          {reviewed ? (
-            <span className="ml-auto text-[11px] text-foreground">Reviewed {reviewed}</span>
-          ) : null}
           {onShowChanges ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -123,7 +115,7 @@ export function ReviewSummaryStrip({
                   size="icon-xs"
                   aria-label="What the review changed"
                   aria-haspopup="dialog"
-                  className={cn('text-foreground', !reviewed && 'ml-auto')}
+                  className="-my-1 text-foreground"
                   onClick={onShowChanges}
                 >
                   <FileDiff />
@@ -131,6 +123,14 @@ export function ReviewSummaryStrip({
               </TooltipTrigger>
               <TooltipContent>What the review changed</TooltipContent>
             </Tooltip>
+          ) : null}
+          {score != null ? (
+            <Badge variant="secondary" className="font-mono">
+              {score.toFixed(1)} / 10
+            </Badge>
+          ) : null}
+          {reviewed ? (
+            <span className="ml-auto text-[11px] text-foreground">Reviewed {reviewed}</span>
           ) : null}
         </div>
       ) : null}
