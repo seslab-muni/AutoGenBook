@@ -30,17 +30,20 @@ def test_rows_are_normalised_and_checked_for_size() -> None:
     assert normalise_rows([[" a\n b ", "c"], ["", ""], ["d"]]) == [["a b", "c"], ["d", ""]]
     assert too_large(ROWS) == "" and too_large([["only a header"]]) == "not a table"
     assert too_large([["h"] * 7, ["c"] * 7]).startswith("too large") and too_large([["h"], ["x" * 501]]) == "a cell too long"
-    assert normalise_rows([["• Human-Centered Design", "▪ b • c"]]) == [["Human-Centered Design", "b • c"]]  # a leading bullet
+    assert normalise_rows([["• Human-Centered Design", "✓"]]) == [["• Human-Centered Design", "✓"]]  # printed as read
 
 
 def test_cells_are_compared_as_content_and_the_first_reading_is_printed() -> None:
     """Issue #333: typographic variants are no disagreement; anything that can change a value is."""
     from engine.figures.tables import same_table
 
-    first = [["Name", "Note"], ["“Bad” email", "it’s 10 500 – 12 000"], ["TOUCH-SCREENS?", "Products/ Services"]]
+    first = [["• Name", "Note"], ["“Bad” email", "it’s 10 500 – 12 000"], ["TOUCH-SCREENS?", "Products/ Services"]]
     second = [["Name", "Note"], ['"Bad" email', "it's 10500 - 12000"], ["TOUCH- SCREENS?", "Products/Services"]]
     assert same_table(first, second) == first and same_table(second, first) == second
-    for a, b in [("1,000", "1000"), ("1.5", "15"), ("1 5", "15"), ("A-B", "AB"), ("0.39%", "0.39"), ("Lead", "Leads")]:
+    for a, b in [
+        ("1,000", "1000"), ("1.5", "15"), ("1 5", "15"), ("A-B", "AB"), ("0.39%", "0.39"), ("Lead", "Leads"),
+        ("0.5 100", "0.5100"), ("✓", ""), ("✓✓", "✓"), ("●", "○"), ("■", "□"), ("● High", "○ High"),
+    ]:
         assert same_table([["h", "v"], ["x", a]], [["h", "v"], ["x", b]]) is None, (a, b)
 
 
@@ -49,6 +52,10 @@ def test_a_caption_row_read_by_one_model_is_left_out_but_a_note_is_not() -> None
 
     caption = ["Table A. Workplace competencies, SCANS, 1991", ""]
     assert same_table([caption, *ROWS], ROWS) == ROWS and same_table(ROWS, [caption, *ROWS]) == ROWS
+    for header in ("TABLE 2: Results", "Table IV", "Tabulka 3.1 Výsledky"):
+        assert same_table([[header, ""], *ROWS], ROWS) == ROWS, header
+    for group in ("Tablet usage by age", "Tables", "Tableau software", "Exhibition hall", "Table tennis"):
+        assert same_table([[group, ""], *ROWS], ROWS) is None, group  # a real group row is no caption
     note = ["NOTE: Competencies in italic type are often attributed to deep disciplinary knowledge.", ""]
     assert same_table([*ROWS, note], ROWS) is None and difference([*ROWS, note], ROWS) == "rows 4 vs 3"
     assert difference(ROWS, [ROWS[0], ROWS[1], ["Computer Science", "Capability"]]) == "1 of 6 cells"
@@ -58,6 +65,8 @@ def test_a_caption_row_read_by_one_model_is_left_out_but_a_note_is_not() -> None
 def test_a_table_with_math_stays_a_picture() -> None:
     assert too_large([["Effect", "Shock"], ["manemp", "$\\hat{\\theta}_m > 0$"]]) == "math"
     assert too_large([["Effect", "Shock"], ["manemp", "\\alpha"]]) == "math"
+    for formula in ("\\(x^2\\)", "\\[a\\]", "a_{ij}", "x^{2}"):
+        assert too_large([["Effect", "Shock"], ["manemp", formula]]) == "math", formula
     assert too_large([["Item", "Price"], ["Tea", "$5 and $10"]]) == ""  # money, no formula
 
 

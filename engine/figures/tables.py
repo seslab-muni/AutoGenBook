@@ -69,13 +69,13 @@ class TableOutcome:
             self.pictures[reason] = self.pictures.get(reason, 0) + 1
 
 
-_LEADING_BULLET_RE = re.compile(r"^[•◦▪▫‣⁃●○■□►▶✓✔]\s*")
+# A list bullet before a cell's text. Not ✓, ●, ○, ■: in a comparison table those are the values.
+_LEADING_BULLET_RE = re.compile(r"^[•◦▪▫‣⁃]\s+(?=\S)")
 
 
 def normalise_rows(rows: list[list[str]]) -> list[list[str]]:
-    """Cells as one line of NFKC text without a leading bullet glyph, empty
-    rows dropped, rows padded to one width."""
-    out = [[_LEADING_BULLET_RE.sub("", " ".join(unicodedata.normalize("NFKC", str(c)).split())) for c in row] for row in rows]
+    """Cells as one line of NFKC text, empty rows dropped, rows padded to one width."""
+    out = [[" ".join(unicodedata.normalize("NFKC", str(c)).split()) for c in row] for row in rows]
     out = [row for row in out if any(row)]
     width = max((len(row) for row in out), default=0)
     return [row + [""] * (width - len(row)) for row in out]
@@ -84,22 +84,27 @@ def normalise_rows(rows: list[list[str]]) -> list[list[str]]:
 _QUOTES = str.maketrans({q: '"' for q in "“”„‟″«»"} | {q: "'" for q in "‘’‚‛′`"})
 _DASH_RE = re.compile(r"[‐-―−]")  # hyphens, en/em dashes, the minus sign
 _BROKEN_RE = re.compile(r"(?<=[^\W\d])-\s+(?=[^\W\d])|\s*/\s*")  # "TOUCH- SCREENS", "Products/ Services"
-_DIGIT_GROUP_RE = re.compile(r"(?<=\d) (?=\d{3}(?!\d))")  # "10 500" (NFKC made a no-break space a space)
+# One number written in digit groups ("10 500"; NFKC made a no-break space a space): a whole token
+# only, never after a decimal point ("0.5 100" stays two values).
+_DIGIT_GROUP_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d.,])")
 
 
 def cell_key(cell: str) -> str:
     """A cell as content: what two careful readings of one printed cell must
     share. Typographic variants fold together; a comma or dot in a number
     never does."""
-    text = _DASH_RE.sub("-", cell.translate(_QUOTES))
-    return _DIGIT_GROUP_RE.sub("", _BROKEN_RE.sub(lambda m: "-" if "-" in m.group(0) else "/", text))
+    text = _LEADING_BULLET_RE.sub("", _DASH_RE.sub("-", cell.translate(_QUOTES)))
+    text = _BROKEN_RE.sub(lambda m: "-" if "-" in m.group(0) else "/", text)
+    return _DIGIT_GROUP_RE.sub(lambda m: m.group(0).replace(" ", ""), text)
 
 
 def _keys(rows: list[list[str]]) -> list[list[str]]:
     return [[cell_key(c) for c in row] for row in rows]
 
 
-_CAPTION_ROW_RE = re.compile(r"^(?:table|tab\.|tabulka|tabuľka|tabelle|tableau|tabla|tabella|tabela|exhibit)\s*[A-Z0-9IVX]+\b", re.IGNORECASE)
+_CAPTION_ROW_RE = re.compile(
+    r"^(?i:table|tab\.|tabulka|tabuľka|tabelle|tableau|tabla|tabella|tabela|exhibit)\s+(?:\d+(?:\.\d+)*[A-Za-z]?|[IVXLC]+|[A-Z])(?=[\s.:]|$)"
+)
 
 
 def _lone_cell(row: list[str]) -> str:
@@ -157,7 +162,7 @@ def difference(first: list[list[str]], second: list[list[str]]) -> str:
 
 
 # TeX math as a model writes it (pandoc's `$...$` rule, so "$5 and $10" is none) or a TeX command.
-_MATH_RE = re.compile(r"(?<![\\$])\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)|\\[A-Za-z]{2,}")
+_MATH_RE = re.compile(r"(?<![\\$])\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)|\\[A-Za-z]{2,}|\\[(\[]|[\^_]\{")
 
 
 def too_large(rows: list[list[str]]) -> str:
