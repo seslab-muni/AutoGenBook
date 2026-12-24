@@ -559,9 +559,8 @@ function OutlineRowComponent({
   const numberParts = node.sectionNumber.split('.');
   const shortNumber = numberParts.length > 2 ? `…${numberParts.at(-1)}` : null;
   const dotStep = stepAtLeast(fit.dotBelow);
-  // Actions take the status's place while the row is hovered or keyboard-focused (or its "More"
-  // menu is open); never while its title is being typed.
-  // No actions on a row being typed or being dragged (it keeps showing its status).
+  // The actions show while the row is hovered (or its "More" menu is open): in place of the
+  // status on a dense row, beside it on a normal one. None on a row being typed or being dragged.
   const showActions = !isEditing && !isPending && !dimmed;
 
   const menu: RowMenuEntry[] = [

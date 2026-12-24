@@ -291,21 +291,23 @@ export function issueTotals(flat: readonly OutlineNode[]): IssueCounts {
 }
 
 /**
- * Prunes `tree` down to the sections with open review issues and the chapters above them (a node
- * survives iff it or one of its descendants has one).
+ * Prunes `tree` down to the sections with open review issues and the chapters above them, decided
+ * bottom-up over what `tree` still holds (so it combines with the text filter): a node survives iff
+ * it has issues of its own or one of its remaining sub-sections survives. `keepId` (the selected
+ * section) survives too, with its path, so dismissing its last issue does not take it away.
  */
 export function filterTreeByIssues(
   tree: readonly OutlineTree[],
-  flat: readonly OutlineNode[],
+  keepId: string | null = null,
 ): OutlineTree[] {
-  const issues = rolledUpIssues(flat);
   function keep(entry: OutlineTree): OutlineTree | null {
-    const counts = issues.get(entry.node.id) ?? NO_ISSUES;
-    if (counts.major + counts.minor === 0) return null;
-    return {
-      node: entry.node,
-      children: entry.children.map(keep).filter((child): child is OutlineTree => child !== null),
-    };
+    const { node } = entry;
+    const children = entry.children
+      .map(keep)
+      .filter((child): child is OutlineTree => child !== null);
+    const own = (node.openMajorIssueCount ?? 0) + (node.openMinorIssueCount ?? 0);
+    if (own === 0 && children.length === 0 && node.id !== keepId) return null;
+    return { node, children };
   }
   return tree.map(keep).filter((entry): entry is OutlineTree => entry !== null);
 }

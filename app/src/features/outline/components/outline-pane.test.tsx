@@ -792,7 +792,7 @@ describe('OutlinePane review at a glance (issue #310)', () => {
       );
   }
 
-  it('the status badge says the worst open severity, a chapter the worst of its sections', async () => {
+  it('the status badge says the worst open severity; a chapter sums the sections below it', async () => {
     seedIssues('sec-1-1', 2, 1);
     seedIssues('sec-1-2', 0, 3);
     renderPane();
@@ -849,6 +849,14 @@ describe('OutlinePane review at a glance (issue #310)', () => {
     row.focus();
     fireEvent.keyDown(row, { key: 'ArrowDown' });
     expect(onSelectNode).toHaveBeenLastCalledWith('ch-2');
+    // Left on an open chapter goes to... nothing to collapse while filtered: it stays open.
+    const chapter = await findRow('Quantum State Sharing & Stabilizer Codes');
+    fireEvent.keyDown(chapter, { key: 'ArrowLeft' });
+    expect(await findRow('Quantum Byzantine Agreement (QBA) Protocols')).toBeInTheDocument();
+    // Left on a section goes to its chapter.
+    const section = await findRow('Quantum Byzantine Agreement (QBA) Protocols');
+    fireEvent.keyDown(section, { key: 'ArrowLeft' });
+    expect(onSelectNode).toHaveBeenLastCalledWith('ch-2');
 
     // Nothing moves while filtered.
     const moveDown = await menuItem(row, /^Move down/);
@@ -859,6 +867,32 @@ describe('OutlinePane review at a glance (issue #310)', () => {
     expect(
       await screen.findByText('Byzantine Quorum Intersection & Threshold Bounds'),
     ).toBeInTheDocument();
+  });
+
+  it('combines with the text filter', async () => {
+    seedIssues('sec-1-1', 1, 0);
+    renderPane();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Show only sections with open review issues/ }),
+    );
+    // The text matches only chapter 2, whose sections have no issues: nothing is left.
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Filter outline sections' }),
+      'Quantum',
+    );
+    expect(await screen.findByText('No sections match')).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Filter outline sections' }));
+    expect(await findRow('Formal Safety and Liveness Definitions')).toBeInTheDocument();
+  });
+
+  it('a dense row shows the review in its status slot', async () => {
+    seedIssues('sec-1-1', 0, 2);
+    useUiStore.getState().setOutlineDensity('dense');
+    renderPane();
+    const row = await findRow('Formal Safety and Liveness Definitions');
+    const slot = row.querySelector<HTMLElement>('[data-row-slot]')!;
+    expect(slot.querySelector('[data-review-severity="minor"]')).toHaveTextContent('2 minor');
+    useUiStore.getState().setOutlineDensity('normal');
   });
 
   it('no pill without open issues', async () => {

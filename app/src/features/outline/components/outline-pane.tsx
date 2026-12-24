@@ -225,6 +225,8 @@ export function OutlinePane({
   const [onlyIssues, setOnlyIssues] = useState(false);
   const issues = useMemo(() => issueTotals(flat), [flat]);
   const hasIssues = issues.major + issues.minor > 0;
+  // Once nothing is open the filter is off for good: issues a later run brings do not turn it on.
+  if (onlyIssues && !hasIssues) setOnlyIssues(false);
   const issueFilter = onlyIssues && hasIssues;
   const lockedCount = useMemo(() => lockedNodes(flat).length, [flat]);
   const unlockAllMutation = useUnlockAllOutlineMutation(projectId);
@@ -242,8 +244,8 @@ export function OutlinePane({
   const isFiltering = textFiltering || issueFilter;
   const filteredTree = useMemo(() => {
     const byText = filterTree(tree, filterQuery);
-    return issueFilter ? filterTreeByIssues(byText, displayFlat) : byText;
-  }, [tree, filterQuery, issueFilter, displayFlat]);
+    return issueFilter ? filterTreeByIssues(byText, selectedNodeId) : byText;
+  }, [tree, filterQuery, issueFilter, selectedNodeId]);
   const shownIds = useMemo(
     () => (isFiltering ? treeNodeIds(filteredTree) : null),
     [isFiltering, filteredTree],
@@ -504,7 +506,8 @@ export function OutlinePane({
         // Its first sub-section shown (a filter may hide some).
         else if (hasChildren && order[index + 1]?.parentId === nodeId) select(order[index + 1]);
       } else if (event.key === 'ArrowLeft') {
-        if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
+        // While filtered every branch is open and stays so: Left goes to the parent.
+        if (hasChildren && !isCollapsed(nodeId) && !isFiltering) toggleCollapsed(projectId, nodeId);
         else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
       } else handled = false;
       if (handled) event.preventDefault();
@@ -513,6 +516,7 @@ export function OutlinePane({
       editor,
       displayFlat,
       isCollapsed,
+      isFiltering,
       shownOrder,
       focusRow,
       onSelectNode,
@@ -528,7 +532,10 @@ export function OutlinePane({
   const actions: OutlineRowActions = useMemo(
     () => ({
       onSelect: onSelectNode,
-      onToggleCollapse: (nodeId) => toggleCollapsed(projectId, nodeId),
+      // While filtered every branch is shown open; the saved collapse state is left alone.
+      onToggleCollapse: (nodeId) => {
+        if (!isFiltering) toggleCollapsed(projectId, nodeId);
+      },
       // The row disables both at the depth limit; the guard keeps any other caller from asking.
       onAddChild: (parentId) => {
         if (depthOf(parentId, flat) >= maxOutlineLevels) return;
@@ -618,6 +625,7 @@ export function OutlinePane({
     }),
     [
       collapsedIds,
+      isFiltering,
       endDrag,
       onSelectNode,
       onEditBrief,

@@ -221,14 +221,11 @@ describe('open review issues (issue #310)', () => {
   it('the filter keeps the sections with open issues and the path to them', () => {
     const ids = (tree: ReturnType<typeof buildTree>): string[] =>
       tree.flatMap((entry) => [entry.node.id, ...ids(entry.children)]);
-    expect(ids(filterTreeByIssues(buildTree(flat), flat))).toEqual([
-      'c1',
-      's1',
-      's2',
-      'c2',
-      's3',
-      's3a',
-    ]);
+    expect(ids(filterTreeByIssues(buildTree(flat)))).toEqual(['c1', 's1', 's2', 'c2', 's3', 's3a']);
+    // The selected section stays, with its path.
+    expect(ids(filterTreeByIssues(buildTree(flat), 'c3'))).toContain('c3');
+    // Combined with the text filter: a chapter whose issue-bearing sections the text pruned goes.
+    expect(ids(filterTreeByIssues(filterTree(buildTree(flat), 'c1')))).toEqual([]);
   });
 
   it('names the counts for assistive tech', () => {
