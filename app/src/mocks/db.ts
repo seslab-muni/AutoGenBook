@@ -4,6 +4,7 @@ import type {
   OutlineNode,
   OutlineNodeTree,
   Project,
+  LastRun,
   ProjectSummary,
   Run,
   RunArtifact,
@@ -216,9 +217,17 @@ class MockDatabase {
       sourcesCount: this.sourcesForProject(id).length,
       outlineNodeCount: this.outlineFlatForProject(id).length,
       lastRunId: row.lastRunId ?? null,
+      lastRun: this.lastRunOf(row.lastRunId ?? null),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
+  }
+
+  private lastRunOf(runId: string | null): LastRun | null {
+    const run = runId ? this.runs.get(runId) : undefined;
+    if (!run) return null;
+    const { status, queuedAt, startedAt, finishedAt, totalCostUsd } = run;
+    return { status, queuedAt, startedAt, finishedAt, totalCostUsd };
   }
 
   listProjectSummaries(): ProjectSummary[] {

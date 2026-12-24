@@ -109,10 +109,11 @@ class ProjectService:
                 sources_count=sources_count,
                 outline_node_count=outline_node_count,
                 last_run_id=project.last_run_id,
+                last_run=last_run,
                 created_at=project.created_at,
                 updated_at=project.updated_at,
             )
-            for project, sources_count, outline_node_count in rows
+            for project, sources_count, outline_node_count, last_run in rows
         ]
         return summaries, total
 

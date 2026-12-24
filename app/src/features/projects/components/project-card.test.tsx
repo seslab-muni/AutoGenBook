@@ -1,11 +1,31 @@
 import userEvent from '@testing-library/user-event';
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { MOCK_USER } from '@/mocks/fixtures';
+import { server } from '@/mocks/server';
 import { renderRouterApp } from '@/test/router-test-utils';
 
+afterEach(() => {
+  server.events.removeAllListeners();
+});
+
 describe('ProjectCard actions', () => {
+  it("shows the last run's status from the project list, without fetching each run (#327)", async () => {
+    const runRequests: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const { pathname } = new URL(request.url);
+      if (pathname.startsWith('/api/v1/runs/')) runRequests.push(pathname);
+    });
+    renderRouterApp('/');
+
+    const card = (
+      await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i })
+    ).closest('[data-slot="card"]') as HTMLElement;
+    expect(within(card).getByTitle('Last run')).toHaveTextContent(/Succeeded/);
+    expect(runRequests).toEqual([]);
+  });
+
   it("shows the last run's cost for a project that has completed one", async () => {
     renderRouterApp('/');
 

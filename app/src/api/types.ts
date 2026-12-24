@@ -47,6 +47,7 @@ export type AudienceLevel = components['schemas']['TargetAudience'];
 export type OutputFormat = components['schemas']['OutputFormat'];
 export type Project = components['schemas']['Project'];
 export type ProjectSummary = components['schemas']['ProjectSummary'];
+export type LastRun = components['schemas']['LastRun'];
 export type ProjectCreate = components['schemas']['ProjectCreate'];
 export type ProjectUpdate = components['schemas']['ProjectUpdate'];
 

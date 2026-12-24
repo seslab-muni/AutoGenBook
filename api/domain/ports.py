@@ -11,6 +11,7 @@ from api.domain.models import (
     File,
     FileKind,
     CommentKind,
+    LastRun,
     CommentStatus,
     LlmModelInfo,
     NodeComment,
@@ -35,7 +36,7 @@ class ProjectRepository(Protocol):
 
     async def list_with_counts(
         self, limit: int, offset: int
-    ) -> tuple[list[tuple[Project, int, int]], int]: ...
+    ) -> tuple[list[tuple[Project, int, int, LastRun | None]], int]: ...
 
     async def add(self, project: Project) -> Project: ...
 

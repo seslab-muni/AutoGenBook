@@ -2817,7 +2817,6 @@ components:
       properties:
         file:
           type: string
-          format: binary
           contentMediaType: application/octet-stream
           title: File
       type: object
@@ -3786,6 +3785,41 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    LastRun:
+      properties:
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        queuedAt:
+          type: string
+          format: date-time
+          title: Queuedat
+        startedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Startedat
+        finishedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Finishedat
+        totalCostUsd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Totalcostusd
+      type: object
+      required:
+      - status
+      - queuedAt
+      - startedAt
+      - finishedAt
+      - totalCostUsd
+      title: LastRun
+      description: 'The project''s last run as the projects hub shows it: status,
+        when, and what it cost.'
     LlmKeyOut:
       properties:
         last4:
@@ -5077,6 +5111,10 @@ components:
             format: uuid
           - type: 'null'
           title: Lastrunid
+        lastRun:
+          anyOf:
+          - $ref: '#/components/schemas/LastRun'
+          - type: 'null'
         createdAt:
           type: string
           format: date-time

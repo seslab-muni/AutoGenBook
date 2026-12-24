@@ -1162,10 +1162,7 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookSearchIndex */
@@ -1634,6 +1631,24 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * LastRun
+         * @description The project's last run as the projects hub shows it: status, when, and what it cost.
+         */
+        LastRun: {
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Queuedat
+             * Format: date-time
+             */
+            queuedAt: string;
+            /** Startedat */
+            startedAt: string | null;
+            /** Finishedat */
+            finishedAt: string | null;
+            /** Totalcostusd */
+            totalCostUsd: number | null;
         };
         /** LlmKeyOut */
         LlmKeyOut: {
@@ -2311,6 +2326,7 @@ export interface components {
             outlineNodeCount: number;
             /** Lastrunid */
             lastRunId?: string | null;
+            lastRun?: components["schemas"]["LastRun"] | null;
             /**
              * Createdat
              * Format: date-time

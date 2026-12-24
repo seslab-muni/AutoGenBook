@@ -8,10 +8,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
-from api.domain.models import Project
+from api.domain.models import LastRun, Project
 from api.infrastructure.db.models import (
     OutlineNodeRecord,
     ProjectRecord,
+    RunRecord,
     SourceRecord,
     UserRecord,
 )
@@ -90,15 +91,16 @@ class SqlAlchemyProjectRepository:
 
     async def list_with_counts(
         self, limit: int, offset: int
-    ) -> tuple[list[tuple[Project, int, int]], int]:
+    ) -> tuple[list[tuple[Project, int, int, LastRun | None]], int]:
         """Like `list`, but paired with each project's `sources_count`/
         `outline_node_count` - computed via one grouped-count subquery per
         relation, outer-joined onto the page of projects, rather than
         `ProjectService.list` issuing two `count(*)` queries per project
-        (402 statements for one `GET /projects` at `limit=200`, issue #51).
-        Total statement count here stays flat (3, regardless of page size)
-        as the number of projects grows - the owner-name outer join adds a
-        column, not another query (issue #96)."""
+        (402 statements for one `GET /projects` at `limit=200`, issue #51) -
+        and its last run's status, times and cost. Total statement count
+        here stays flat (3, regardless of page size) as the number of
+        projects grows - the owner-name and last-run outer joins add
+        columns, not queries (issues #96, #327)."""
         total = await self._session.scalar(
             select(func.count())
             .select_from(ProjectRecord)
@@ -128,18 +130,47 @@ class SqlAlchemyProjectRepository:
                 func.coalesce(sources_counts.c.sources_count, 0),
                 func.coalesce(outline_counts.c.outline_node_count, 0),
                 UserRecord.display_name,
+                RunRecord.status,
+                RunRecord.queued_at,
+                RunRecord.started_at,
+                RunRecord.finished_at,
+                RunRecord.total_cost_usd,
             )
             .outerjoin(sources_counts, sources_counts.c.project_id == ProjectRecord.id)
             .outerjoin(outline_counts, outline_counts.c.project_id == ProjectRecord.id)
             .outerjoin(UserRecord, UserRecord.id == ProjectRecord.owner_id)
+            .outerjoin(RunRecord, RunRecord.id == ProjectRecord.last_run_id)
             .where(ProjectRecord.deleted_at.is_(None))
             .order_by(ProjectRecord.updated_at.desc())
             .limit(limit)
             .offset(offset)
         )
         rows = [
-            (_to_domain(record, owner_name), sources_count, outline_node_count)
-            for record, sources_count, outline_node_count, owner_name in result.all()
+            (
+                _to_domain(record, owner_name),
+                sources_count,
+                outline_node_count,
+                None
+                if status is None
+                else LastRun(
+                    status=status,
+                    queued_at=_as_aware_utc(queued_at),
+                    started_at=_as_aware_utc(started_at) if started_at is not None else None,
+                    finished_at=_as_aware_utc(finished_at) if finished_at is not None else None,
+                    total_cost_usd=float(cost) if cost is not None else None,
+                ),
+            )
+            for (
+                record,
+                sources_count,
+                outline_node_count,
+                owner_name,
+                status,
+                queued_at,
+                started_at,
+                finished_at,
+                cost,
+            ) in result.all()
         ]
         return rows, total or 0
 

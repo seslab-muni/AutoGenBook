@@ -73,6 +73,18 @@ class Project:
 
 
 @dataclass
+class LastRun:
+    """What a project list shows of a project's last run, read in the list's own query (issue
+    #327: the projects hub used to fetch every card's last run on its own)."""
+
+    status: RunStatus
+    queued_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    total_cost_usd: float | None
+
+
+@dataclass
 class ProjectSummary:
     id: uuid.UUID
     title: str
@@ -88,6 +100,8 @@ class ProjectSummary:
     updated_at: datetime
     owner_id: uuid.UUID | None = None
     owner_name: str | None = None
+    # `last_run_id`'s run; None when there is none (or the row is gone).
+    last_run: LastRun | None = None
 
 
 @dataclass
