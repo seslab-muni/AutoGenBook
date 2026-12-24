@@ -15,7 +15,6 @@ import uuid
 from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -190,8 +189,6 @@ async def test_figures_are_mined_at_upload_and_edited_by_users(
             _files=SqlAlchemyFileRepository(session),
             _figures=SqlAlchemySourceFigureRepository(session),
             _storage=file_storage,
-            _queue=SimpleNamespace(heartbeat=AsyncMock(return_value=True)),
-            _worker_id="worker-1",
         )
         service._write_source_sync = partial(GenerationService._write_source_sync, service)
         await GenerationService._download_sources(service, run)  # type: ignore[arg-type]

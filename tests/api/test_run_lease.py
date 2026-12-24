@@ -19,6 +19,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.domain.models import File, FileKind, Run, RunStatus, Source, SourceStatus, SourceType
+from api.infrastructure.cli import book_command
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_repository import SqlAlchemyRunEventRepository, SqlAlchemyRunRepository
@@ -26,7 +27,7 @@ from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.queue.postgres import SqlAlchemyRunQueue
 from api.infrastructure.storage.memory import InMemoryFileStorage
 from api.worker.__main__ import _claim_and_execute
-from tests.api.test_generation_service import _make_project, _make_run, _settings
+from tests.api.test_generation_service import _make_project, _make_run, _make_service, _settings
 
 _STALE_S = 1  # requeue a run whose lease was not renewed for a second
 
@@ -170,3 +171,71 @@ async def test_a_shutdown_during_the_source_download_releases_the_run_at_once(
     async with session_factory() as session:
         events = await SqlAlchemyRunEventRepository(session).list_after(run.id, 0, 100)
     assert [e.stage for e in events] == ["worker"]
+
+
+async def _lease_taken_over(run_id: uuid.UUID, worker_id: str | None) -> bool:
+    return False  # `requeue_stale` gave the run to another worker
+
+
+async def test_a_lease_lost_during_preparation_leaves_the_run_to_its_new_worker(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """The download stops, no CLI is started and nothing is written to the
+    run: the worker that holds the lease now owns its outcome."""
+    storage = _SlowStorage(delay_s=60)
+    run = await _queued_run_with_a_source(session_factory, storage, tmp_path)
+    async with session_factory() as session:
+        claimed = await SqlAlchemyRunQueue(session).claim("worker-1")
+    assert claimed is not None and claimed.id == run.id
+
+    async with session_factory() as session:
+        service = _make_service(
+            session,
+            storage,
+            _settings(worker_stale_s=_STALE_S),
+            worker_id="worker-1",
+            renew_lease=_lease_taken_over,
+        )
+        await asyncio.wait_for(service.execute(claimed), timeout=5)
+
+    after = await _get(session_factory, run.id)
+    assert after.status == RunStatus.running
+    assert after.error is None
+    assert not (tmp_path / "run" / "out" / "structure_graph.json").exists()
+
+
+async def test_a_lease_lost_while_the_cli_runs_stops_the_cli(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path, monkeypatch
+) -> None:
+    """The lease is renewed beside the drain loop now, which still tears the
+    CLI down when a renewal is rejected (issue #52)."""
+    monkeypatch.setenv("FAKE_CLI_STEP_SLEEP_S", "5.0")
+    monkeypatch.setattr(
+        book_command, "ENV_ALLOWLIST", book_command.ENV_ALLOWLIST + ("FAKE_CLI_STEP_SLEEP_S",)
+    )
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        run = await SqlAlchemyRunRepository(session).add(_make_run(project.id, tmp_path / "run"))
+    renewals = 0
+
+    async def renewed_then_lost(run_id: uuid.UUID, worker_id: str | None) -> bool:
+        nonlocal renewals
+        renewals += 1
+        return (tmp_path / "run" / "out" / "structure_graph.json").is_file() is False
+
+    async with session_factory() as session:
+        service = _make_service(
+            session,
+            InMemoryFileStorage(),
+            _settings(worker_stale_s=_STALE_S),
+            worker_id="worker-1",
+            renew_lease=renewed_then_lost,
+        )
+        await asyncio.wait_for(service.execute(run), timeout=15)
+
+    # Torn down, not waited for: the fake CLI sleeps 5 s per section after writing the graph.
+    assert not (tmp_path / "run" / "out" / "run_meta.json").exists()
+    assert renewals >= 1
+    after = await _get(session_factory, run.id)
+    assert after.status == RunStatus.running  # the new owner finalizes it
+    assert after.exit_code is None
