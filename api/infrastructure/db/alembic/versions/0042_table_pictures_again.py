@@ -17,7 +17,9 @@ key, so a table read before costs no new model call. A table already rebuilt
 keeps its rows. Idempotent (a source with a `figures` job of this backfill is
 skipped), and a source with a `figures` job queued or running (an upload, a
 0039 job not yet run) is left to that job: one active job per source and
-kind. Timing as in 0036/0039: the first job is due `_START_DELAY` after
+kind (a job already running on a worker of the
+previous release checks with the old rules; that source is checked again at
+its next re-mine). Timing as in 0036/0039: the first job is due `_START_DELAY` after
 the upgrade, while the previous workers are replaced, the rest `_SPACING`
 apart. Downgrade removes the backfill jobs that have not started.
 """
