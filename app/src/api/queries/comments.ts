@@ -81,6 +81,7 @@ function bumpOpenCount(
 
 export function invalidateAfterWrite(queryClient: QueryClient, projectId: string, nodeId: string) {
   void queryClient.invalidateQueries({ queryKey: projectKeys.nodeComments(projectId, nodeId) });
+  void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId) });
   // The row badges (`openCommentCount`) come from the outline lists.
   void queryClient.invalidateQueries({ queryKey: projectKeys.outlineList(projectId, 'flat') });
   void queryClient.invalidateQueries({ queryKey: projectKeys.outlineList(projectId, 'tree') });
