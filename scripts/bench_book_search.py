@@ -29,8 +29,11 @@ same embedding, flatters it.
 
 Variants: `lexical` (lemmatised BM25; `lexical-plain`, always reported next to it, is
 the same without lemmatisation), `dense` (embeddings), `hybrid` (both,
-reciprocal rank fusion), `hybrid-rerank` (+ the remote reranker over the fused
-candidates); `--dims` repeats dense/hybrid with the vectors cut to fewer
+reciprocal rank fusion), `hybrid-w05` (the word ranking weighted half),
+`hybrid-exact` (the word side limited to passages holding every query word),
+`hybrid-exact-rerank` (the default - hybrid-exact at the default similarity
+floor - plus the remote reranker over the fused candidates); every variant
+runs at floor 0 except the `--floors` rows and the reranked one; `--dims` repeats dense/hybrid with the vectors cut to fewer
 dimensions; `--instructions` compares the engine's source-retrieval query
 instruction (`sources`) with the book-search one (`book`). Every query is
 embedded once per instruction (its request time is the query's embedding
@@ -64,6 +67,7 @@ import numpy as np  # noqa: E402
 
 from engine.retrieval.book import (  # noqa: E402
     BOOK_SEARCH_INSTRUCTION,
+    MIN_SIMILARITY,
     BookSearch,
     Passage,
     book_passages,
@@ -72,10 +76,16 @@ from engine.retrieval.book import (  # noqa: E402
 from engine.retrieval.dense import QUERY_INSTRUCTION  # noqa: E402
 from engine.retrieval.lexical import plain_tokens  # noqa: E402
 
-VARIANTS = ("lexical", "dense", "hybrid", "hybrid-w05", "hybrid-exact", "hybrid-rerank")
+VARIANTS = ("lexical", "dense", "hybrid", "hybrid-w05", "hybrid-exact", "hybrid-exact-rerank")
 # hybrid-w05: the word ranking counts half in the fusion; hybrid-exact: only passages
-# holding every query word (in some form) take part from the word side.
-FUSION = {"hybrid-w05": {"lexical_weight": 0.5}, "hybrid-exact": {"lexical_exact_only": True}}
+# holding every query word (in some form) take part from the word side;
+# hybrid-exact-rerank: the default (hybrid-exact at MIN_SIMILARITY) plus the reranker.
+FUSION = {
+    "hybrid-w05": {"lexical_weight": 0.5},
+    "hybrid-exact": {"lexical_exact_only": True},
+    "hybrid-exact-rerank": {"lexical_exact_only": True},
+}
+RERANK = "hybrid-exact-rerank"
 INSTRUCTIONS = {"sources": QUERY_INSTRUCTION, "book": BOOK_SEARCH_INSTRUCTION}
 _DROP_CHAPTERS = {"references", "literatura", "bibliography", "reference", "zdroje"}
 
@@ -269,7 +279,7 @@ async def run_variant(
     search.min_similarity = floor if floor is not None else 0.0
     lexical = variant != "dense"
     dense = variant != "lexical"
-    rerank = variant == "hybrid-rerank"
+    rerank = variant == RERANK
     search.reranker = reranker if rerank else None
     fusion = FUSION.get(variant, {})
     search.lexical_weight = fusion.get("lexical_weight", 1.0)
@@ -297,8 +307,8 @@ async def run_variant(
         if rank is None:
             misses.append(question.q)
     n = len(questions)
-    label = f"{variant}@{floor:g}" if floor is not None else variant
-    row = Row(book=book, variant=label, instruction=instruction if dense else "", dims=dims if dense else None, n=n, floor=floor)
+    row = Row(book=book, variant=variant, instruction=instruction if dense else "", dims=dims if dense else None, n=n,
+              floor=(floor or 0.0) if dense else None)
     if negatives:
         answered = 0
         for negative in negatives:
@@ -406,7 +416,7 @@ async def bench_book(
         matrix, seconds = await embed_passages(documents, passages, work_dir / "vectors")
         info.update(embed_model=model, full_dims=int(matrix.shape[1]), embed_build_s=seconds)
         reranker = None
-        if "hybrid-rerank" in wanted:
+        if RERANK in wanted:
             reranker = RecordingReranker(RemoteReranker(
                 llm, model=os.environ.get("AUTOGENBOOK_RERANK_MODEL") or DEFAULT_RERANK_MODEL,
                 base_url=os.environ.get("AUTOGENBOOK_RERANK_BASE_URL") or llm.settings.base_url,
@@ -424,8 +434,8 @@ async def bench_book(
                 info["vector_bytes"][str(d)] = {"float32": len(passages) * d * 4, "float16": len(passages) * d * 2}
                 search = BookSearch(passages, lang=lang, vectors=matrix, embedder=embedder, dims=dims)
                 for variant in wanted:
-                    if variant == "hybrid-rerank" and (dims is not None or label != args.instructions[-1]):
-                        continue  # rerank once: full dimensions, the last instruction
+                    if variant == RERANK:
+                        continue  # once, on the default: below
                     if variant in FUSION and dims is not None:
                         continue  # fusion variants at full dimensions only
                     rows.append(await run_variant(name, variant, search, passages, questions, embedder, reranker, instruction=label, dims=d))
@@ -442,11 +452,18 @@ async def bench_book(
                                 name, "hybrid-exact", search, passages, questions, embedder, None,
                                 instruction=label, dims=d, floor=floor, negatives=negatives,
                             ))
+                            if floor == MIN_SIMILARITY:
+                                rows[-1].variant = "hybrid-exact (default)"
+                        if reranker is not None:
+                            rows.append(await run_variant(
+                                name, RERANK, search, passages, questions, embedder, reranker,
+                                instruction=label, dims=d, floor=MIN_SIMILARITY, negatives=negatives,
+                            ))
             info["embed_query_ms"][label] = {
                 "p50": statistics.median(embedder.latency.values()) * 1000,
                 "p95": percentile(list(embedder.latency.values()), 0.95) * 1000,
             }
-        if reranker is not None:
+        if reranker is not None and reranker.latency:
             info["rerank_ms"] = {"p50": statistics.median(reranker.latency) * 1000, "p95": percentile(reranker.latency, 0.95) * 1000}
     finally:
         await llm.aclose()
@@ -474,8 +491,8 @@ def render(rows: list[Row], infos: dict[str, dict[str, Any]], note: str) -> str:
     kind_head = "".join(f" {kind} R@1/5/10 |" for kind in kinds)
     lines += [
         "",
-        f"| book | variant | instruction | dims | n | R@1 | R@5 | R@10 | MRR@10 |{kind_head} p50 ms | p95 ms | top-1 exact | unanswered with hits |",
-        "|---|---|---|---|---|---|---|---|---|" + "---|" * len(kinds) + "---|---|---|---|",
+        f"| book | variant | instruction | dims | floor | n | R@1 | R@5 | R@10 | MRR@10 |{kind_head} p50 ms | p95 ms | top-1 exact | unanswered with hits |",
+        "|---|---|---|---|---|---|---|---|---|---|" + "---|" * len(kinds) + "---|---|---|---|",
     ]
     for r in rows:
         per_kind = "".join(
@@ -483,12 +500,13 @@ def render(rows: list[Row], infos: dict[str, dict[str, Any]], note: str) -> str:
             for k in kinds
         )
         lines.append(
-            f"| {r.book} | {r.variant} | {r.instruction or '-'} | {r.dims or '-'} | {r.n} | {r.recall[1]:.2f} | {r.recall[5]:.2f} | "
+            f"| {r.book} | {r.variant} | {r.instruction or '-'} | {r.dims or '-'} | {'-' if r.floor is None else f'{r.floor:g}'} | {r.n} | {r.recall[1]:.2f} | {r.recall[5]:.2f} | "
             f"{r.recall[10]:.2f} | {r.mrr:.2f} |{per_kind} {r.latency_p50_ms:.0f} | {r.latency_p95_ms:.0f} | {r.exact_share:.2f} | "
             f"{'-' if r.unanswered_with_hits is None else f'{r.unanswered_with_hits:.2f}'} |"
         )
     lines.append("")
-    lines.append("Latency: the query's embedding request (when the variant embeds), its rerank request (hybrid-rerank) and the local ranking.")
+    lines.append("Floor: the cosine a meaning hit needs (`min_similarity`). Latency: the query's embedding request "
+                 f"(when the variant embeds), its rerank request ({RERANK}) and the local ranking.")
     return "\n".join(lines) + "\n"
 
 
@@ -509,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--variants", default=",".join(VARIANTS))
     parser.add_argument("--dims", default="1024,512,256", help="also run dense/hybrid with vectors cut to these sizes")
     parser.add_argument("--instructions", default="sources,book", help="query instructions to compare (sources, book)")
-    parser.add_argument("--floors", default="0.25,0.3,0.35",
+    parser.add_argument("--floors", default=f"0.25,0.3,{MIN_SIMILARITY:g}",
                         help="also run hybrid-exact with these similarity floors (full dimensions, the last instruction)")
     parser.add_argument("--out", default=None)
     parser.add_argument("--fake-llm", action="store_true", help="serve the deterministic fake LLM locally")

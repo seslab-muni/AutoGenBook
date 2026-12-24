@@ -197,13 +197,18 @@ def test_bench_book_search_end_to_end_with_the_fake_llm(tmp_path) -> None:
     fixture = REPO_ROOT / "tests" / "engine" / "fixtures" / "book_search"
     code = bench.main([
         "--fake-llm", "--book", f"en={fixture / 'book.md'}", "--questions", f"en={fixture / 'questions.json'}",
-        "--dims", "8", "--floors", "0.3", "--out", str(tmp_path),
+        "--dims", "8", "--floors", "0.3,0.35", "--out", str(tmp_path),
     ])
     assert code == 0
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert report["books"]["en"]["sections"] == 3  # the References chapter is dropped
     variants = {row["variant"] for row in report["rows"]}
-    assert variants == {"lexical", "lexical-plain", "dense", "hybrid", "hybrid-w05", "hybrid-exact", "hybrid-rerank", "hybrid-exact@0.3", "hybrid-exact fp16"}
+    assert variants == {
+        "lexical", "lexical-plain", "dense", "hybrid", "hybrid-w05", "hybrid-exact", "hybrid-exact fp16",
+        "hybrid-exact (default)", "hybrid-exact-rerank",
+    }
+    reranked = next(row for row in report["rows"] if row["variant"] == "hybrid-exact-rerank")
+    assert reranked["floor"] == bench.MIN_SIMILARITY and reranked["unanswered_with_hits"] is not None
     floored = next(row for row in report["rows"] if row["floor"] == 0.3)
     assert 0.0 <= floored["unanswered_with_hits"] <= 1.0
     assert all(0.0 <= row["recall"]["5"] <= 1.0 and row["n"] == 4 for row in report["rows"])

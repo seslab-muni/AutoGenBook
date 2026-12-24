@@ -197,3 +197,66 @@ def test_snippet_picks_the_sentences_that_share_the_query_words() -> None:
     assert "Fronty zákazníků" in snippet(passage, "fronta zákazník", "cs", chars=120)
     with pytest.raises(ValueError):
         BookSearch([passage], vectors=np.zeros((2, 3), dtype=np.float32))
+
+
+async def test_partial_word_matches_stay_when_no_embedding_ran() -> None:
+    # "kapacita front": no passage holds both words. With the embeddings out of the
+    # picture (no vectors, or the request failed) the partial matches are all there is.
+    passages = _book()
+    query = "kapacita front"
+    assert not any(BookSearch(passages, lang="cs").is_exact(query, i) for i in range(len(passages)))
+    words_only = await BookSearch(passages, lang="cs").search(query)
+    assert {hit.passage for hit in words_only.hits} == {0, 1}
+    embedder = KeywordEmbedder(["kapacit", "front", "ceny"])
+    vectors = np.vstack([embedder.vector(p.index_text) for p in passages])
+    embedder.fail = True
+    failed = await BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder).search(query)
+    assert not failed.dense_used and {hit.passage for hit in failed.hits} == {0, 1}
+    # Once the embeddings ran, the word side keeps only whole matches - and passages not embedded yet.
+    embedder.fail = False
+    vectors[1] = 0.0
+    ran = await BookSearch(passages, lang="cs", vectors=vectors, embedder=embedder, min_similarity=0.99).search(query)
+    assert ran.dense_used and [hit.passage for hit in ran.hits] == [1]
+
+
+def test_same_heading_twice_does_not_join_across_it() -> None:
+    markdown = "### Příklad\n\nKrátce.\n\n### Příklad\n\nJiný krátký příklad."
+    passages = split_passages("1", markdown)
+    assert [p.text for p in passages] == ["Krátce.", "Jiný krátký příklad."]
+
+
+def test_a_longer_fence_survives_an_inner_shorter_one() -> None:
+    markdown = "````markdown\n```python\nx = 1\n```\n\n# not a heading\n````\n\nPotom text."
+    passages = split_passages("1", markdown)
+    assert passages[0].kind == "code" and markdown[passages[0].start : passages[0].end].endswith("````")
+    assert passages[-1].text == "Potom text." and passages[-1].heading == ()
+
+
+def test_display_math_with_a_hash_is_no_heading() -> None:
+    markdown = "Vzorec pro kapacitu:\n\n$$\n# x = \\sum_i c_i\n\n$$\n\nDalší odstavec."
+    passages = split_passages("1", markdown)
+    assert all(p.heading == () for p in passages)
+    assert any("\\sum" in p.text for p in passages)
+
+
+def test_crlf_line_endings_keep_offsets_clean() -> None:
+    markdown = "První odstavec.\r\n\r\n## Nadpis\r\n\r\nDruhý odstavec je tady.\r\n"
+    passages = split_passages("1", markdown, min_tokens=0)
+    assert [markdown[p.start : p.end] for p in passages] == ["První odstavec.", "Druhý odstavec je tady."]
+    assert passages[1].heading == ("Nadpis",)
+    assert all("\r" not in p.text for p in passages)
+
+
+def test_long_lists_and_tables_are_cut_between_items_and_rows() -> None:
+    item = "položka seznamu, která popisuje jeden nástroj řízení kapacity služby v hotelu"
+    markdown = "Nástroje:\n\n" + "\n".join(f"- {item} {i}" for i in range(20))
+    passages = split_passages("1", markdown, budget=60)
+    assert len(passages) > 1 and all(p.kind == "list" for p in passages)
+    assert passages[0].text.startswith("Nástroje:")
+    for passage in passages[1:]:
+        assert markdown[passage.start : passage.end].startswith("- ")
+    table = "| A | B |\n|---|---|\n" + "\n".join(f"| řádek {i} | {item} |" for i in range(20))
+    rows = split_passages("1", table, budget=60)
+    assert len(rows) > 1 and all(p.kind == "table" for p in rows)
+    assert all(table[p.start : p.end].startswith("|") and table[p.start : p.end].endswith("|") for p in rows)
+    assert rows[-1].end == len(table)

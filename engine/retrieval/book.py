@@ -6,9 +6,8 @@ a paragraph, a list, a table, a code block or a figure, each with its
 character range in the section's Markdown so a hit can be opened at its place.
 Short paragraphs and lists join the next one (a list or a table keeps the
 sentence that introduces it; a table, a code block or a figure is otherwise
-a passage of its own), and a paragraph over the token budget is cut at
-sentence boundaries. What is
-indexed is the passage's plain text (`Passage.text`: markup, citation markers
+a passage of its own), and a paragraph, list or table over the token budget
+is cut between sentences, items or rows. What is indexed is the passage's plain text (`Passage.text`: markup, citation markers
 and image targets removed) behind its heading path - the book's section titles
 and the body headings above the passage.
 
@@ -62,7 +61,8 @@ LEXICAL_EXACT_ONLY = True
 SNIPPET_CHARS = 300
 
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-_FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_MATH_OPEN_RE = re.compile(r"^ {0,3}\$\$")
 _LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _TABLE_RE = re.compile(r"^\s*\|")
 _TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
@@ -111,7 +111,7 @@ def _is_marker(body: str) -> bool:
 def plain_text(markdown: str) -> str:
     """The words of a Markdown block: emphasis, link and image targets, table
     rules and pipes, list bullets and citation markers removed."""
-    text = _MARKER_RE.sub(lambda m: "" if _is_marker(m.group("body")) else m.group(0), markdown)
+    text = _MARKER_RE.sub(lambda m: "" if _is_marker(m.group("body")) else m.group(0), markdown.replace("\r", ""))
     text = _EMPTY_PARENS_RE.sub("", text)  # `([fig:...])` once its marker is gone
     text = _IMAGE_RE.sub(lambda m: m.group("alt"), text)
     text = _LINK_RE.sub(lambda m: m.group("text"), text)
@@ -137,36 +137,47 @@ class _Block:
     end: int
     kind: str
     heading: tuple[str, ...]
+    under: int  # how many heading lines precede it: blocks under different headings never join
+
+
+def _closes(line: str, fence: str) -> bool:
+    """CommonMark: a fence closes on a line of at least as many of the same
+    character and nothing else; `$$` (display math) closes on a line ending in `$$`."""
+    if fence == "$$":
+        return line.rstrip().endswith("$$")
+    stripped = line.strip()
+    return len(stripped) >= len(fence) and set(stripped) == {fence[0]} and len(line) - len(line.lstrip(" ")) <= 3
 
 
 def _blocks(markdown: str, titles: tuple[str, ...]) -> list[_Block]:
-    """Blank-line separated blocks with their kind; a fenced block is one block
-    whatever it contains; heading lines become the heading path, not blocks."""
+    """Blank-line separated blocks with their kind; a fenced block (code, or a
+    `$$` display-math block) is one block whatever it contains; heading lines
+    become the heading path, not blocks. Offsets exclude a CRLF's `\r`."""
     blocks: list[_Block] = []
     inner: list[tuple[int, str]] = []  # (level, text) of body headings
+    headings = 0
     offset = 0
-    lines = markdown.split("\n")
     current: tuple[int, int, str] | None = None  # (start, end, kind)
     fence: str | None = None
-
-    def heading() -> tuple[str, ...]:
-        return titles + tuple(text for _level, text in inner)
 
     def close() -> None:
         nonlocal current
         if current is not None:
-            blocks.append(_Block(current[0], current[1], current[2], heading()))
+            heading = titles + tuple(text for _level, text in inner)
+            blocks.append(_Block(current[0], current[1], current[2], heading, headings))
             current = None
 
-    for line in lines:
+    for raw in markdown.split("\n"):
+        line = raw.removesuffix("\r")
         start, end = offset, offset + len(line)
-        offset = end + 1
+        offset += len(raw) + 1
         if fence is not None:
             assert current is not None
             current = (current[0], end, current[2])
-            if line.strip().startswith(fence):
+            if _closes(line, fence):
                 fence = None
-                close()
+                if current[2] == "code":
+                    close()
             continue
         fence_match = _FENCE_RE.match(line)
         if fence_match:
@@ -174,12 +185,18 @@ def _blocks(markdown: str, titles: tuple[str, ...]) -> list[_Block]:
             fence = fence_match.group(1)
             current = (start, end, "code")
             continue
+        if _MATH_OPEN_RE.match(line) and not _closes(line.strip()[2:], "$$"):
+            # Display math belongs to the paragraph it stands in; a `#` inside is no heading.
+            fence = "$$"
+            current = (current[0], end, current[2]) if current is not None else (start, end, "paragraph")
+            continue
         if not line.strip():
             close()
             continue
         heading_match = _HEADING_RE.match(line)
         if heading_match:
             close()
+            headings += 1
             level = len(heading_match.group(1))
             while inner and inner[-1][0] >= level:
                 inner.pop()
@@ -201,6 +218,39 @@ def _blocks(markdown: str, titles: tuple[str, ...]) -> list[_Block]:
     return blocks
 
 
+def _units(markdown: str, start: int, end: int, kind: str) -> list[tuple[int, int]]:
+    """Where an over-budget block may be cut (offsets into `markdown`): between
+    sentences of a paragraph, between the items of a list (at the first item's
+    indent), between the rows of a table. What precedes the first item or row
+    (the sentence introducing it) is a unit of its own."""
+    text = markdown[start:end]
+    if kind == "paragraph":
+        return [(start + a, start + b) for a, b in sentence_spans(text)]
+    cuts = [0]
+    indent: int | None = None
+    position = 0
+    for line in text.split("\n"):
+        if position:
+            if kind == "table" and _TABLE_RE.match(line) and not _TABLE_RULE_RE.match(line):
+                cuts.append(position)
+            elif kind == "list" and _LIST_RE.match(line):
+                depth = len(line) - len(line.lstrip())
+                if indent is None:
+                    indent = depth
+                if depth <= indent:
+                    cuts.append(position)
+        elif kind == "list" and _LIST_RE.match(line):
+            indent = len(line) - len(line.lstrip())
+        position += len(line) + 1
+    spans = []
+    for a, b in zip(cuts, [*cuts[1:], len(text)]):
+        piece = text[a:b]
+        if piece.strip():
+            lead = len(piece) - len(piece.lstrip())
+            spans.append((start + a + lead, start + a + lead + len(piece.strip())))
+    return spans
+
+
 def split_passages(
     section: str,
     markdown: str,
@@ -220,21 +270,45 @@ def split_passages(
         if text:
             passages.append(Passage(section, start, end, text, heading, kind))
 
+    def tokens_of(start: int, end: int) -> int:
+        return count_tokens(plain_text(markdown[start:end]))
+
+    def cut(start: int, end: int, kind: str, heading: tuple[str, ...], units: str | None = None) -> None:
+        """Consecutive units up to the budget; a list item over it is cut at its sentences."""
+        group: tuple[int, int] | None = None
+        group_tokens = 0
+        for a, b in _units(markdown, start, end, units or kind):
+            n = tokens_of(a, b)
+            if n > budget and units is None and kind == "list":
+                if group is not None:
+                    emit(*group, kind, heading)
+                    group, group_tokens = None, 0
+                cut(a, b, kind, heading, units="paragraph")
+                continue
+            if group is not None and group_tokens + n > budget:
+                emit(*group, kind, heading)
+                group, group_tokens = None, 0
+            group = (group[0] if group is not None else a, b)
+            group_tokens += n
+        if group is not None:
+            emit(*group, kind, heading)
+
     index = 0
     while index < len(blocks):
         block = blocks[index]
         start, end, kind = block.start, block.end, block.kind
-        tokens = count_tokens(plain_text(markdown[start:end]))
+        tokens = tokens_of(start, end)
         # Join the following blocks while this one is short or introduces a list/table.
         while index + 1 < len(blocks):
             following = blocks[index + 1]
-            if following.heading != block.heading or kind in _STANDALONE or following.kind in {"code", "figure"}:
+            if following.under != block.under or kind in _STANDALONE or following.kind in {"code", "figure"}:
                 break
             introduces = markdown[start:end].rstrip().endswith(":") and following.kind in {"list", "table"}
             if following.kind == "table" and not introduces:
                 break
-            following_tokens = count_tokens(plain_text(markdown[following.start : following.end]))
-            if not (tokens < min_tokens or introduces) or tokens + following_tokens > budget:
+            following_tokens = tokens_of(following.start, following.end)
+            # A list or table keeps its introduction however long it is (it is cut below).
+            if not (tokens < min_tokens or introduces) or (tokens + following_tokens > budget and not introduces):
                 break
             index += 1
             end = following.end
@@ -242,23 +316,10 @@ def split_passages(
             if kind == "paragraph" and following.kind != "paragraph":
                 kind = following.kind
         index += 1
-        if tokens <= budget or kind != "paragraph":
+        if tokens <= budget or kind in {"code", "figure"}:
             emit(start, end, kind, block.heading)
-            continue
-        # A long paragraph: consecutive sentences up to the budget.
-        group_start = group_end = None
-        group_tokens = 0
-        for a, b in sentence_spans(markdown[start:end]):
-            n = count_tokens(plain_text(markdown[start + a : start + b]))
-            if group_start is not None and group_tokens + n > budget:
-                emit(group_start, group_end, kind, block.heading)  # type: ignore[arg-type]
-                group_start, group_tokens = None, 0
-            if group_start is None:
-                group_start = start + a
-            group_end = start + b
-            group_tokens += n
-        if group_start is not None:
-            emit(group_start, group_end, kind, block.heading)  # type: ignore[arg-type]
+        else:
+            cut(start, end, kind, block.heading)
     return passages
 
 
@@ -380,9 +441,6 @@ class BookSearch:
         t0 = time.perf_counter()
         lexical_ids = self.lexical_ranking(query) if lexical else []
         exact = {i for i in lexical_ids if self.is_exact(query, i)}
-        if self.lexical_exact_only and dense:
-            # Passages that share only some of the words are what the embeddings rank better.
-            lexical_ids = [i for i in lexical_ids if i in exact]
         timings["lexical_s"] = time.perf_counter() - t0
         dense_ids: list[int] = []
         dense_used = False
@@ -395,6 +453,11 @@ class BookSearch:
             except Exception as exc:  # noqa: BLE001 - the word index still answers
                 dense_error = f"{type(exc).__name__}: {exc}"[:300]
             timings["dense_s"] = time.perf_counter() - t0
+        if self.lexical_exact_only and dense_used:
+            # Passages that share only some of the words are what the embeddings rank better -
+            # once they ran: without them (no vectors, a failed request) partial matches are all
+            # there is, and a passage not embedded yet keeps its word match too.
+            lexical_ids = [i for i in lexical_ids if i in exact or not self.embedded[i]]
         if lexical_ids and dense_ids:
             fused = [i for i, _s in rrf([lexical_ids, dense_ids], weights=[self.lexical_weight, 1.0])]
         else:
