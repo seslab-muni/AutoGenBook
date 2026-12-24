@@ -511,3 +511,39 @@ async def test_one_replica_at_a_time(authed_client: AsyncClient, session_factory
         await other.commit()
     await _later(_indexer(session_factory, fake_llm, clock=clock), clock)
     assert await _state(session_factory, project_id) is not None
+
+
+async def test_an_embedding_step_that_raises_backs_off_doubling(
+    authed_client: AsyncClient, session_factory, fake_llm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_id, _nodes = await _book(authed_client)
+
+    async def broken(self, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        raise RuntimeError("after the request")
+
+    monkeypatch.setattr(BookIndexer, "embed", broken)
+    clock = Clock()
+    indexer = _indexer(session_factory, fake_llm, clock=clock)
+    await _later(indexer, clock)
+    delays = []
+    for _ in range(3):
+        state = await _state(session_factory, project_id)
+        delays.append((_aware(state.retry_at) - clock.now).total_seconds())
+        clock.now = _aware(state.retry_at)
+        await indexer.tick()
+    assert delays == [30.0, 60.0, 120.0]
+    assert (await _state(session_factory, project_id)).failures == 4
+
+
+async def test_a_book_with_nothing_to_embed_needs_no_key(authed_client: AsyncClient, session_factory, fake_llm) -> None:
+    required = get_settings().model_copy(
+        update={"llm_key_encryption_key": Fernet.generate_key().decode(), "llm_key_policy": "required"}
+    )
+    project = await authed_client.post("/api/v1/projects", json={"title": "Prázdná", "topic": "x", "language": "cs"})
+    project_id = project.json()["id"]
+    outline = await authed_client.put(f"/api/v1/projects/{project_id}/outline", json=[{"title": "Úvod"}])
+    assert outline.status_code == 200
+    clock = Clock()
+    await _later(_indexer(session_factory, fake_llm, required, clock), clock)
+    state = await _state(session_factory, project_id)
+    assert state.embed_note is None and state.embedded_model is not None

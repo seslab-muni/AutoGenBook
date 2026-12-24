@@ -284,11 +284,25 @@ class BookIndexer:
         entry = self._set_aside.get(project_id)
         return entry is not None and entry[1] > self._clock()
 
-    def _set_project_aside(self, project_id: uuid.UUID, step: str) -> None:
+    def _set_project_aside(self, project_id: uuid.UUID) -> None:
+        """A words step that raised: it costs no gateway request, so its backoff
+        is this process's (the embedding step's is stored, `_embed_failed`)."""
         failures = self._set_aside.get(project_id, (0, self._clock()))[0] + 1
         delay = min(BACKOFF_MAX_S, BACKOFF_BASE_S * 2 ** (failures - 1))
-        logger.exception("book index: project %s: %s step failed; set aside for %.0f s", project_id, step, delay)
+        logger.exception("book index: project %s: words step failed; set aside for %.0f s", project_id, delay)
         self._set_aside[project_id] = (failures, self._clock() + timedelta(seconds=delay))
+
+    async def _embed_failed(self, project_id: uuid.UUID) -> None:
+        """Back the project's embedding off in its state row (shared by every
+        replica, kept across restarts): 30 s, doubling, at most an hour."""
+        async with self._session_factory() as session:
+            repo = SqlAlchemyBookIndexRepository(session)
+            state = await repo.state(project_id)
+            failures = (state.failures if state is not None else 0) + 1
+            delay = min(BACKOFF_MAX_S, BACKOFF_BASE_S * 2 ** (failures - 1))
+            await repo.save_state(project_id, embed_note="failed", failures=failures, retry_at=self._clock() + timedelta(seconds=delay))
+            await repo.commit()
+        logger.warning("book index: project %s: embedding retried in %.0f s", project_id, delay)
 
     async def _tick(self, stop: asyncio.Event | None) -> None:
         def stopped() -> bool:
@@ -301,7 +315,7 @@ class BookIndexer:
                 await self._words(candidate)
                 self._set_aside.pop(candidate.project_id, None)
             except Exception:  # noqa: BLE001 - one project must not stop the others
-                self._set_project_aside(candidate.project_id, "words")
+                self._set_project_aside(candidate.project_id)
         model = embed_model(self._env)
         started = time.monotonic()
         busy_keys: set[object] = set()  # keys a running run uses that had their one batch this pass
@@ -314,7 +328,8 @@ class BookIndexer:
             try:
                 await self.embed(candidate.project_id, candidate.owner_id, stop, budget_s=left, busy_keys=busy_keys)
             except Exception:  # noqa: BLE001 - one project must not stop the others
-                self._set_project_aside(candidate.project_id, "embedding")
+                logger.exception("book index: project %s: embedding step failed", candidate.project_id)
+                await self._embed_failed(candidate.project_id)
 
     # ------------------------------------------------------------- words
     async def _words(self, candidate: IndexCandidate) -> None:
@@ -438,7 +453,13 @@ class BookIndexer:
         `budget_s`. While a run on the same key runs, one batch per key and
         pass (`busy_keys`), then a pause. Returns the passages embedded."""
         busy_keys = set() if busy_keys is None else busy_keys
+        model = embed_model(self._env)
         async with self._session_factory() as session:
+            repo = SqlAlchemyBookIndexRepository(session)
+            if not await repo.missing_vectors(project_id, model):  # nothing to embed: no key needed
+                await repo.save_state(project_id, embedded_model=model, embed_note=None, failures=0, retry_at=None)
+                await repo.commit()
+                return 0
             key = await stored_key(self._settings, session, owner_id)
         made = self._embedder(key) if key.usable else None
         if made is None:
@@ -473,20 +494,17 @@ class BookIndexer:
                         await repo.add_vectors(project_id, endpoint.model, int(matrix.shape[1]), vectors)
                     except Exception as exc:  # noqa: BLE001 - the gateway or a bad answer: back off
                         await session.rollback()
-                        state = await repo.state(project_id)
-                        failures = (state.failures if state is not None else 0) + 1
-                        delay = min(BACKOFF_MAX_S, BACKOFF_BASE_S * 2 ** (failures - 1))
-                        logger.warning("book index: project %s: embedding failed (%s); retry in %.0f s", project_id, type(exc).__name__, delay)
-                        await repo.save_state(project_id, embed_note="failed", failures=failures, retry_at=self._clock() + timedelta(seconds=delay))
-                        await repo.commit()
+                        logger.warning("book index: project %s: embedding failed (%s)", project_id, type(exc).__name__)
+                        await self._embed_failed(project_id)
                         return done
                     done += len(batch)
                     finished = at + EMBED_BATCH >= len(missing)
                     values: dict[str, object] = {"embed_note": None, "failures": 0, "retry_at": None}
+                    if busy:
+                        busy_keys.add(key_id)
                     if finished:
                         values["embedded_model"] = endpoint.model
                     elif busy:
-                        busy_keys.add(key_id)
                         values["retry_at"] = self._clock() + timedelta(seconds=self._settings.book_index_busy_pause_s)
                     await repo.save_state(project_id, bump=True, **values)
                     await repo.commit()
