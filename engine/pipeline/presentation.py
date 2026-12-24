@@ -345,6 +345,7 @@ class PresentationRun(BookRun):
         except Exception as exc:
             if not _slide_failure(exc):
                 raise
+            self.raise_if_fail_fast(exc)  # --fail-fast-schema stops at a SchemaError here too
             self._skip_media(key, "narration", exc)
             return
         self.media.save(key, "narration", fp, {"text": narration})
@@ -388,6 +389,7 @@ class PresentationRun(BookRun):
             except Exception as exc:
                 if not _slide_failure(exc):
                     raise
+                self.raise_if_fail_fast(exc)  # --fail-fast-schema stops at a SchemaError here too
                 self._skip_media(key, "tts", exc)
                 return
             self.media.save(key, "tts", self._tts_fp(narration), {"seconds": clip.seconds, "file": path.name})
@@ -411,7 +413,7 @@ class PresentationRun(BookRun):
 
     def _media_outage(self) -> str | None:
         """Why the run fails although each skip alone would not: no slide got its narration, or
-        none of the clips this run tried to make was made."""
+        audio failed and no slide has a clip."""
         frames = self.frames()
         skipped = {step: {k for k, steps in self.media_skipped.items() if step in steps} for step in ("narration", "tts")}
         if frames and skipped["narration"] >= set(frames):

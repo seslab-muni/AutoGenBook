@@ -318,6 +318,13 @@ def test_a_timed_out_title_narration_and_an_unusable_one_skip_their_slides(tmp_p
     assert list(run.run_meta()["stats"]["media_skipped"].values()) == [["narration"], ["narration"]]
 
 
+def test_fail_fast_schema_still_stops_at_an_unusable_narration(tmp_path: Path) -> None:
+    work = make_work_dir(tmp_path, bench="en_presentation")
+    fake = FakeLLM(overrides={"SlideNarration": lambda call: {"wrong": 1} if "\nSlide 5: " in "\n" + call.user else respond(call)})
+    run = pres_run(work, fake, "--presentation-narration", "--fail-fast-schema", **STRICT_RETRIES)
+    assert run.exit_code == 1
+
+
 def test_narration_failing_on_every_slide_fails_the_run(tmp_path: Path) -> None:
     """An outage is not one slide's bad luck: the deck is still written, the run fails."""
     work = make_work_dir(tmp_path, bench="en_presentation")
