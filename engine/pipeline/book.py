@@ -74,6 +74,7 @@ from engine.pipeline.plan import (
     plan_subdivision_resume,
 )
 from engine.pipeline.resume import decide_resume
+from engine.pipeline.rounds import RoundLog, round_record
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
 from engine.pipeline.text import (
@@ -187,6 +188,7 @@ class BookRun:
         self.work = WorkStore(self.paths.work)
         self.meta = SectionMeta(self.paths.work / "sections.json")
         self.versions = VersionLog(self.paths.work)
+        self.rounds = RoundLog(self.paths.revisions)
         self.glossary: Glossary | None = None
         self.index = CitationIndex.from_kb_sources(read_json(self.paths.kb_sources))
         self.web_refs: dict[str, Reference] = {}
@@ -981,14 +983,14 @@ class BookRun:
             if raw:
                 source = Path(raw).expanduser()
                 keep.add((source if source.is_absolute() else self.cfg.out_dir / source).resolve())
-        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports):
+        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports, self.paths.revisions):
             if not folder.is_dir():
                 continue
             for path in folder.iterdir():
                 if not path.is_file() or path.resolve() in keep:
                     continue
                 stem = path.name.split(".", 1)[0].removesuffix("_revised")
-                if stem in self.locked and folder == self.paths.reviews:
+                if stem in self.locked and folder in (self.paths.reviews, self.paths.revisions):
                     continue
                 try:
                     path.unlink()
@@ -1329,7 +1331,9 @@ class BookRun:
             self.ctx.llm, self.reviewer_values(key, body, context), node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
         )
 
-    async def _verify_body(self, key: str, body: str, before: str, context: str, previous: SectionReview) -> SectionReview:
+    async def _verify_body(
+        self, key: str, body: str, before: str, context: str, previous: SectionReview,
+    ) -> tuple[SectionReview, SectionVerification]:
         """The re-review after a revision of `before` into `body`: the previous
         issues checked one by one, plus only serious problems the revision
         introduced - it is shown what the revision removed, so content the
@@ -1349,7 +1353,7 @@ class BookRun:
         unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
         if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
             self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
-        return verification.to_review(previous, body)
+        return verification.to_review(previous, body), verification
 
     def _work(self, key: str, stage: str) -> dict[str, Any]:
         data = self.work.load(key, stage, self._fp(key))
@@ -1367,6 +1371,7 @@ class BookRun:
         for stale in (self.paths.review(key), self.paths.review(key, revised=True)):
             if stale.exists():
                 stale.unlink()
+        self.rounds.reset(key)
         queries = self._queries(key)
         retrieved = await self._retrieve(key, queries)
         offered = await self._offer_figures(key, retrieved.items, queries)
@@ -1430,6 +1435,7 @@ class BookRun:
             return
         review = SectionReview.model_validate(text.review)
         self.versions.drop_rounds(key, after=text.rounds)
+        self.rounds.drop_after(key, text.rounds)
         while review.needs_revision and text.rounds < MAX_REVISION_ROUNDS:
             if text.rounds and not (self.cfg.extended_reviews or review.must_fix):
                 break  # default loop: another round only for what must not stay (issue #249)
@@ -1451,7 +1457,9 @@ class BookRun:
                 summary,
             )
             self.versions.record(key, label, body=text.body, context=text.context, operations=report)
-            review = await self._verify_body(key, text.body, before, text.context, review)
+            answered = review
+            review, verification = await self._verify_body(key, text.body, before, text.context, answered)
+            self.rounds.record(key, round_record(text.rounds, before, text.body, summary, answered, verification))
             text.review = review.model_dump()
             self.versions.record(key, label, review=text.review)
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})

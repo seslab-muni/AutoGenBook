@@ -75,6 +75,11 @@ class Paths:
     def polish_reports(self) -> Path:
         return self.out_dir / "section_polish"
 
+    @property
+    def revisions(self) -> Path:
+        """What each revision round did (`engine.pipeline.rounds`)."""
+        return self.out_dir / "section_revisions"
+
     def polish_report(self, key: str) -> Path:
         return self.polish_reports / f"{key}.json"
 
