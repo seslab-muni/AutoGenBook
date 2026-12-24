@@ -272,6 +272,21 @@ Query: `style` (optional style id or alias, default the project's `citationStyle
 
 Items: a source's `bibRecord` when its `bibStatus` is not `missing` (the record a run would stage), else a minimal item named after its file. Markers resolve through the citation index of the project's latest imported run (`<workDir>/out/kb_sources.json`: chunk pages, web references, sources the project no longer has); sources that index does not know (added since, or no run yet) resolve from the key itself. Responses carry `ETag` (a digest of style, language, ordered contents and resolved items) and `Cache-Control: private, no-cache`; `If-None-Match` with the current tag answers `304` without rendering. Renderings are cached in-process (LRU) and at most two pandoc processes run at once. `503 pandoc_missing` when the server has no pandoc, `503 citeproc_failed` when it fails.
 
+## Search in the book
+
+Issue #292. Passages of the project's own text found by their words and by meaning, for the app's search list (exact matches in the browser are the app's own; these join them).
+
+#### `POST /api/v1/projects/{projectId}/search`
+
+Body `{query, limit}`: `query` up to 500 characters (a query under 3 characters after trimming gets `results: []` and asks no model), `limit` 1-50 (default 20). `404` for a missing or deleted project. Answer:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `results` | `{nodeId, sectionNumber, title, start, end, snippet, score, match}[]` | Ranked passages (a paragraph, a list, a table, a code block or a figure caption of one section). `start`/`end`: the passage in the section's current `contentMarkdown`, in UTF-16 code units (JavaScript string indices). `snippet`: its plain text, cut to about 300 characters around the part sharing most words with the query. `score`: rank score, higher first. `match`: `exact` (every query word occurs in the passage, in some inflected form), `meaning` (only the embeddings found it), `both`. |
+| `index` | `{state, sections, indexed}` | `sections`: live sections with text; `indexed`: those whose passages are indexed as the text is now (words and embeddings). `state`: `ready` (all of them), `building` (some are not yet: results come from what is indexed), `unavailable` (no meaning search: the searching user has no usable LLM key under `LLM_KEY_POLICY`, the project's passages can never be embedded, or the query embedding failed - results come from the word index alone, `match: exact`). |
+
+The index is built by the worker (`docs/OPERATIONS.md`, **Search in the book**), never on request. A hit whose passage was edited since it was indexed is located again in the current text (the same passage elsewhere in the section) or left out. The query is embedded with the searching user's own key, else the deployment key (`AUTOGENBOOK_EMBED_API_KEY` wins when set): one embedding request per query, ~0.2 s at p50 on e-INFRA. Without word matches the word side still answers names, numbers and citation keys; once the query was embedded, only passages holding every query word take part from the word side (measured in `docs/ENGINE_REWRITE.md` A.7).
+
 ## Sources
 
 Files attached to a project as RAG sources, mounted under `/api/v1/projects/{projectId}/sources`. Soft-deleted: `remove` sets `deletedAt` rather than issuing a SQL `DELETE`, so a removed source disappears from every read (`get`/`list`/the project's `sourcesCount`) but the row (and its `fileId` reference) survives for audit and so a file can't be re-attached over a stale row.

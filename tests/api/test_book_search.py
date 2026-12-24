@@ -34,8 +34,9 @@ ENV = {
 
 QUEUES = (
     "Čekání ve frontě 🙂 je součástí zážitku ze služby. Dlouhé čekání snižuje spokojenost zákazníků, "
-    "kteří odcházejí ke konkurenci.\n\n"
-    "Provozovatel řídí poptávku cenami a rezervacemi, aby fronty nebyly dlouhé ani ve špičce."
+    "kteří pak odcházejí ke konkurenci a příště už do hotelu nepřijedou, i když jinak byli spokojení.\n\n"
+    "Provozovatel proto řídí poptávku cenami a rezervacemi, aby fronty nebyly dlouhé ani ve špičce, "
+    "a posouvá část hostů do hodin, kdy je recepce i restaurace méně vytížená."
 )
 STORAGE = "Služby nelze skladovat, protože vznikají v okamžiku spotřeby a volná kapacita propadá navždy."
 
@@ -197,6 +198,14 @@ async def test_deleted_sections_leave_the_index(
     result = await _search(authed_client, project_id, "služby nelze skladovat")
     assert all(r["nodeId"] != nodes["Kapacita"] for r in result["results"])
     assert result["index"]["sections"] == 1
+    async with session_factory() as session:
+        # The delete is stamped by the database clock; SQLite's has whole seconds only.
+        await session.execute(
+            update(OutlineNodeRecord)
+            .where(OutlineNodeRecord.id == uuid.UUID(nodes["Kapacita"]))
+            .values(updated_at=datetime.now(timezone.utc) + timedelta(seconds=2))
+        )
+        await session.commit()
     await _later(indexer, clock)
     async with session_factory() as session:
         node_ids = set((await session.execute(select(BookPassageRecord.node_id))).scalars())
@@ -382,7 +391,7 @@ async def test_search_requires_login(client: AsyncClient) -> None:
 
 def test_offsets_and_relocation() -> None:
     text = "a🙂b ččč"
-    assert utf16_offset(text, 2) == 3 and utf16_offset(text, len(text)) == 9
+    assert utf16_offset(text, 2) == 3 and utf16_offset(text, len(text)) == 8
     assert locate("xx PASSAGE yy", 3, 10, "PASSAGE") == (3, 10)
     assert locate("PASSAGE xx PASSAGE", 9, 16, "PASSAGE") == (11, 18)  # the nearest occurrence
     assert locate("a PASSAGE", 0, 7, "PASSAGE") == (2, 9)

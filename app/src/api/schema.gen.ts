@@ -1023,6 +1023,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Book
+         * @description Passages of the book that say what `query` asks for: by its words
+         *     (every inflected form) and by meaning (embeddings), ranked. Answers from
+         *     what is indexed while the index is building, and from the word index alone
+         *     when the query cannot be embedded (`index.state`). A query under three
+         *     characters gets no results.
+         */
+        post: operations["search-search_book"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/models": {
         parameters: {
             query?: never;
@@ -1115,11 +1139,84 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
+        };
+        /** BookSearchIndex */
+        BookSearchIndex: {
+            /**
+             * State
+             * @description `ready`: every section is indexed; `building`: some are not yet (results come from what is); `unavailable`: no meaning search (no usable LLM key, or the embedding request failed) - results come from the word index alone.
+             * @enum {string}
+             */
+            state: "ready" | "building" | "unavailable";
+            /**
+             * Sections
+             * @description Sections with text.
+             */
+            sections: number;
+            /**
+             * Indexed
+             * @description Of those, the sections indexed as they are now.
+             */
+            indexed: number;
+        };
+        /** BookSearchRequest */
+        BookSearchRequest: {
+            /**
+             * Query
+             * @description What the author is looking for, in any words.
+             */
+            query: string;
+            /**
+             * Limit
+             * @default 20
+             */
+            limit?: number;
+        };
+        /** BookSearchResponse */
+        BookSearchResponse: {
+            /** Results */
+            results: components["schemas"]["BookSearchResult"][];
+            index: components["schemas"]["BookSearchIndex"];
+        };
+        /**
+         * BookSearchResult
+         * @description One passage (a paragraph, a list, a table, ...) of a section.
+         */
+        BookSearchResult: {
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /** Sectionnumber */
+            sectionNumber: string;
+            /** Title */
+            title: string;
+            /**
+             * Start
+             * @description Offset of the passage in the section's `contentMarkdown`, in UTF-16 code units.
+             */
+            start: number;
+            /** End */
+            end: number;
+            /**
+             * Snippet
+             * @description The passage's plain text, cut around its best part.
+             */
+            snippet: string;
+            /**
+             * Score
+             * @description Rank score; higher is better (results come in rank order).
+             */
+            score: number;
+            /**
+             * Match
+             * @description `exact`: every query word occurs in the passage (in some form); `meaning`: only the embeddings found it; `both`.
+             * @enum {string}
+             */
+            match: "exact" | "meaning" | "both";
         };
         /** BookStructure */
         BookStructure: {
@@ -5231,6 +5328,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "search-search_book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSearchResponse"];
                 };
             };
             /** @description Validation Error */
