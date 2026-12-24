@@ -7,8 +7,8 @@ Create Date: 2026-12-21 12:00:00.000000
 Issue #292: a passage index per project (`api.application.book_search`). The
 worker's book-index loop builds it from the outline and keeps it current; it
 needs no backfill job: a project without a `book_index_state` row is simply
-due, and the loop takes projects one at a time, most recently edited first,
-with at most one embedding request in flight per deployment. Downgrade drops
+due, and the loop (one worker replica at a time) takes projects most recently
+edited first, with at most one embedding request in flight per deployment. Downgrade drops
 the tables (derived data, rebuilt from the outline).
 """
 from __future__ import annotations
@@ -36,12 +36,9 @@ def upgrade() -> None:
         sa.Column("indexed_through", sa.DateTime(timezone=True), nullable=True),
         sa.Column("checked_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("version", sa.Integer(), server_default="0", nullable=False),
-        sa.Column("embed_pending", sa.Boolean(), server_default=sa.false(), nullable=False),
         sa.Column("embed_note", sa.Text(), nullable=True),
         sa.Column("failures", sa.Integer(), server_default="0", nullable=False),
         sa.Column("retry_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("locked_by", sa.Text(), nullable=True),
-        sa.Column("locked_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("project_id"),
     )

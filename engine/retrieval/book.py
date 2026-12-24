@@ -502,6 +502,30 @@ class BookSearch:
         return BookSearchResult(hits, dense_used=dense_used, dense_error=dense_error, timings=timings)
 
 
+def section_digest(markdown: str, titles: Sequence[str], lang: str) -> str:
+    """Identifies what a section's passages and their word tokens are built
+    from (its Markdown, heading path and language, and the splitter version):
+    a section whose digest is unchanged needs no new split."""
+    parts = [str(PASSAGE_VERSION), lang, *(t.strip() for t in titles if t and t.strip())]
+    return hashlib.sha256(("\x1f".join(parts) + "\x1e" + markdown).encode("utf-8")).hexdigest()
+
+
+def vector_bytes(vector: np.ndarray) -> bytes:
+    """A normalised vector as stored: float16, little-endian (all dimensions;
+    float16 changed no rank in the benchmark)."""
+    return np.asarray(vector, dtype="<f2").tobytes()
+
+
+def vectors_from_bytes(blobs: Sequence[bytes | None], dims: int) -> np.ndarray:
+    """One float32 row per blob, a row of zeros (not embedded) for None or a
+    blob of another size."""
+    matrix = np.zeros((len(blobs), dims), dtype=np.float32)
+    for row, blob in enumerate(blobs):
+        if blob is not None and len(blob) == dims * 2:
+            matrix[row] = np.frombuffer(blob, dtype="<f2")
+    return matrix
+
+
 def passage_tokens(passage: Passage, lang: str) -> list[str]:
     """What the word index stores for a passage."""
     return lemma_tokens(passage.index_text, lang)

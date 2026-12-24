@@ -890,15 +890,16 @@ class RunEventRecord(Base):
 
 class BookIndexStateRecord(Base):
     """Search in the book (issue #292): how far a project's passage index has
-    caught up with its outline, and its lease. One row per project, written by
-    the worker's book-index loop (`api.application.book_search.BookIndexer`).
+    caught up with its outline. One row per indexed project, written only by
+    the worker's book-index loop (`api.application.book_search.BookIndexer`,
+    one replica at a time under an advisory lock).
 
     `indexed_through` is the newest outline row (`max(outline_nodes.updated_at)`,
     deleted ones included) the passages were built from; `checked_at` when that
-    was checked; `version` grows whenever the passages or vectors change (the
-    API caches a project's index per version). `embed_note` says why vectors
-    are missing (`no_key`, `waiting_for_run`, an error), `retry_at` when to try
-    again, `failures` consecutive embedding failures (the backoff)."""
+    was done; `version` grows whenever the passages or vectors change (the API
+    caches a project's index per version). `embed_note` says why vectors are
+    missing (`no_key`, `failed`), `retry_at` when embedding is tried next,
+    `failures` consecutive embedding failures (the backoff)."""
 
     __tablename__ = "book_index_state"
 
@@ -908,14 +909,9 @@ class BookIndexStateRecord(Base):
     indexed_through: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
-    embed_pending: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, default=False, server_default=sa.false()
-    )
     embed_note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     failures: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
     retry_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
-    locked_by: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
-    locked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
 
 
 class BookPassageRecord(Base):
