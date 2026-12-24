@@ -101,6 +101,11 @@ services:
       # or nginx will reject uploads the API would otherwise accept (or the
       # reverse, uploads nginx admits that the API's own limit still 413s).
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+      # Reverse proxies in front of this container whose `X-Forwarded-For` names the visitor
+      # (app/nginx-trusted-proxies.sh, issue #327). Empty: none, the browser connects directly
+      # and the rate limits count per connecting address. Set it only when you put a proxy of
+      # your own in front of the published port, to that proxy's address.
+      WEB_TRUSTED_PROXIES: ${WEB_TRUSTED_PROXIES:-}
     ports:
       # `/api/v1` requires a login session for everything but `/auth/login`
       # and the health/ready probes (issue #96); still bound to localhost by

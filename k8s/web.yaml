@@ -26,6 +26,8 @@ spec:
         env:
         - name: MAX_UPLOAD_MB
           valueFrom: {configMapKeyRef: {name: autogenbook-config, key: MAX_UPLOAD_MB}}
+        - name: WEB_TRUSTED_PROXIES
+          valueFrom: {configMapKeyRef: {name: autogenbook-config, key: WEB_TRUSTED_PROXIES}}
         ports: [{containerPort: 8080}]
         resources:
           requests: {cpu: 100m, memory: 128Mi}

@@ -11,6 +11,13 @@ data:
   RUNS_DIR: "/app/runs"
   KB_EXTRACT_CACHE_DIR: "/app/kb_cache"
   MAX_UPLOAD_MB: "200"
+  # The ingress controller's pods, whose X-Forwarded-For names the visitor (web's nginx,
+  # app/nginx-trusted-proxies.sh; issue #327): without it every visitor coming through one
+  # controller pod shares one rate-limit bucket. CERIT-SC's pod network, where the controller's
+  # pods were seen (10.42.x.x, 2026-12-24). It holds every other pod too, so only the
+  # web-allow-ingress-controller-only NetworkPolicy keeps them from naming a visitor of their
+  # choice. docs/DEPLOY_GUIDE.md section 10.
+  WEB_TRUSTED_PROXIES: "10.42.0.0/16"
   MAX_QUEUED_RUNS_PER_PROJECT: "5"
   # Per-user LLM keys. LLM_KEY_ENCRYPTION_KEY (a Secret key, optional) turns the feature on;
   # `required` needs it. The e-INFRA gateway allows 4 parallel requests per key; 3 leaves

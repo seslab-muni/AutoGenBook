@@ -734,6 +734,8 @@ spec:
         env:
         - name: MAX_UPLOAD_MB
           valueFrom: {configMapKeyRef: {name: autogenbook-config, key: MAX_UPLOAD_MB}}
+        - name: WEB_TRUSTED_PROXIES
+          valueFrom: {configMapKeyRef: {name: autogenbook-config, key: WEB_TRUSTED_PROXIES}}
         ports: [{containerPort: 8080}]
         resources:
           requests: {cpu: 100m, memory: 128Mi}
@@ -753,6 +755,52 @@ spec:
 (Requires the `nginxinc/nginx-unprivileged` + `listen 8080` change from step 1 — `runAsUser:
 101` matches that image's built-in `nginx` user, per the
 [NGINX case study](https://docs.cerit.io/en/docs/case-studies/nginx).)
+
+### Visitor addresses behind the ingress (issue #327)
+
+`web`'s nginx rate-limits per client address (`app/nginx.conf.template`: `/api/` 10 r/s with a
+burst of 60 and 40 connections, the login 5 per minute). Behind the Ingress every request
+reaches `web` from an ingress controller pod, so without more configuration all visitors coming
+through one controller pod share one bucket - two or three people working at once get `429`s,
+and five failed logins by anyone lock everyone out for a minute.
+
+The controller sends the visitor's address in `X-Forwarded-For`. `WEB_TRUSTED_PROXIES`
+(`k8s/configmap.yaml`, read by `app/nginx-trusted-proxies.sh` at container start) names the
+peers whose header is believed - addresses or CIDR ranges, separated by commas or spaces:
+
+- From a trusted peer, the client is the **last** address in `X-Forwarded-For`: the one the
+  controller added for the connection it accepted (`real_ip_recursive off`). Anything the
+  visitor put in their own `X-Forwarded-For` sits to the left of it and is never used, so a
+  visitor cannot pick a bucket - not even by naming an address in the trusted range.
+- From any other peer, the header is ignored and the client is the peer.
+- Empty (Docker Compose's default): nothing is trusted, the behaviour from before.
+  `0.0.0.0/0`, `::/0` and anything that is not an address or range stop the container.
+- The API receives the resulting address alone in `X-Real-IP` and `X-Forwarded-For`
+  (nothing in `api/` reads them today).
+
+The value for CERIT-SC is the pod network, `10.42.0.0/16`, where the controller's pods were seen
+(dev, 2026-12-24). The controller's pod addresses change, so no narrower range is stable - and
+that range holds every other pod of the cluster too. A pod that connects to `web` directly could
+therefore name any visitor in the header; the `web-allow-ingress-controller-only` NetworkPolicy
+(section 13) is what keeps other pods from reaching `web` at all, so it must be in place
+(`kubectl -n $NS get networkpolicy`). On another cluster, read the controller's pod addresses
+from `web`'s access log before setting the value (the first field of each line; with the value
+set, the first field is the visitor and the last, `$http_x_forwarded_for`, what arrived):
+
+```bash
+kubectl -n $NS logs deploy/web --tail=200 | awk '{print $1}' | sort | uniq -c
+```
+
+The node addresses that also show up there (`10.16.62.x` on CERIT-SC) are the kubelet's
+readiness probes; they send no `X-Forwarded-For` and need no trust. A change of the value reaches
+`web` with `deploy.py --bootstrap`, which restarts `web` when the ConfigMap changed. The checks
+run in CI against the built image: `app/scripts/test-nginx-real-ip.sh <image>`.
+
+What this cannot fix: if the controller passed a visitor's own `X-Forwarded-For` through
+unchanged (ingress-nginx's `use-forwarded-headers` with a trusted range that includes the
+internet), the last entry would be the visitor's choice. Check once per cluster that it does
+not: `curl -H 'X-Forwarded-For: 198.51.100.1' https://$HOST/api/v1/health` must log your real
+address as the first field, not `198.51.100.1`.
 
 ## 11. Ingress + TLS
 
@@ -1196,7 +1244,7 @@ promotion until dev has it.
 | `[config]` | ConfigMap entries added to or overriding `k8s/configmap.yaml` (dev: its own `AUTOGENBOOK_LLM_MODEL`, `AUTOGENBOOK_CONCURRENCY`, ...) |
 
 `[config]` and `k8s/configmap.yaml` reach a stage with `--bootstrap`, which applies the
-ConfigMap and restarts api and worker if it changed; a plain deploy only notes that the live
+ConfigMap and restarts api, worker and web if it changed; a plain deploy only notes that the live
 ConfigMap differs. A promotion moves images, not config - its plan says when dev's config
 differs from prod's. `deploy.py` also refuses any deploy or promotion whose core image would not
 contain the stage's `CLI_ENTRYPOINT` (`run_engine.py` in `k8s/configmap.yaml` for both stages
