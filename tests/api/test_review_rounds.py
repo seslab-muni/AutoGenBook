@@ -97,6 +97,8 @@ async def test_rounds_are_imported_served_and_replaced_by_the_next_review(
     assert still_open["commentStatus"] == "open" and still_open["requiredFix"] == "Fix."
     summary = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()["reviewSummary"]
     assert (summary["revisionRounds"], summary["raisedIssues"], summary["fixedIssues"]) == (1, 2, 1)
+    node = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()
+    assert summary["textHash"] == node["contentHash"]  # the text the run imported
 
     # The author's edit leaves the rounds alone.
     await authed_client.patch(f"/api/v1/projects/{project_id}/outline/{node_id}", json={"contentMarkdown": "Edited.\n"})

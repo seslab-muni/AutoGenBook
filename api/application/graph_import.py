@@ -55,6 +55,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.application.reanchor import reanchor_node_cards
 from api.application.review_import import ImportedReview, parse_review, sync_node_reviews
+from api.application.revision_apply import content_hash
 from api.application.review_rounds import ROUND_COUNT_KEYS, ParsedRound, parse_rounds, round_counts
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceStatus, SourceType
 from api.domain.outline import assign_positions, word_budget_for
@@ -225,6 +226,8 @@ async def _leaf_content_changes(
                 rounds = None  # revised, but its rounds are missing (an older run): no numbers
             if rounds is not None:
                 summary = {**summary, **round_counts(rounds, len(issues))}
+            # The text this review came with: the app tells an author's later edits by it.
+            summary["textHash"] = content_hash(content)
             changes["review_summary"] = summary
             imported = ImportedReview(issues=issues, rounds=rounds or [], run_id=run_id)
     return changes, imported
