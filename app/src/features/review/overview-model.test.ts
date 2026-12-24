@@ -50,6 +50,20 @@ describe('the review overview model (issue #310)', () => {
   };
   const tree = buildOverview(flat, overview);
 
+  it('marks a section the review revised (rounds kept); never a parent', () => {
+    const revised = buildOverview(
+      flat.map((n) =>
+        n.id === 's11' || n.id === 's21'
+          ? { ...n, reviewSummary: { ...reviewed, revisionRounds: n.id === 's11' ? 2 : 0 } }
+          : n,
+      ),
+      overview,
+    );
+    const [c1, c2] = revised;
+    expect([c1!.revised, c1!.children[0]!.revised]).toEqual([false, true]);
+    expect(c2!.children[0]!.revised).toBe(false);
+  });
+
   it('parents sum their children, at every depth', () => {
     const [c1, c2, c3] = tree;
     expect([c1!.major, c1!.minor, c1!.sections, c1!.reviewed]).toEqual([1, 2, 3, 3]);

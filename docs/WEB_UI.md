@@ -178,23 +178,41 @@ revision's numbers (`reviewSummary.fixedIssues` / `raisedIssues`, issue #310 pha
 revision** card (n of m raised) and a **Fixed** column show what the revision rounds fixed; sections
 reviewed before the engine kept its rounds show "–" and count in neither.
 
-**What the review changed (issue #310).** A section the review loop revised
-(`reviewSummary.revisionRounds > 0`) gets a third item in the editor's view switch: **Changes**
-(`features/review/components/revision-changes.tsx`, per section, not remembered). It shows a round's
-text before the revision against the revised text from `GET .../review-rounds`, word by word from the
-API's hunks (no diff library in the app): removed words struck through (`<del>`), added ones
-underlined (`<ins>`), both with a hidden "Removed:"/"Added:" for screen readers, and each issue's
-number where the revision addressed it (after the edit that touches its quote, else at the end of
-the quote; whole-section issues have no place in the text) as a link to the issue beside the text.
-Beside it: the round's numbers (raised -> fixed, open; words added and removed), then each issue the
+**What the review changed (issues #310, #321).** For a section the review loop revised
+(`reviewSummary.revisionRounds > 0`) a dialog over the studio shows what the revision did
+(`features/review/components/revision-changes.tsx`, loaded lazily with its first opening, never a
+view of the editor: its Write/Source switch and state are untouched). Three ways in: the file-diff
+icon button in the section's review strip, the section's number in the review overview's **Fixed**
+column (the overview closes and the section opens with the dialog over it: one navigation with
+`?node=...&review=changes`, the request dropped from the URL once the section has it, so a section
+with unsaved edits that blocks leaving blocks both), and the palette's *What the review changed*
+for the open section (disabled, with the reason, for a section without rounds). The title names the
+section. It shows a round's text before the revision against the revised text from
+`GET .../review-rounds`, word by word from the API's hunks (no diff library in the app): removed
+words struck through (`<del>`), added ones underlined (`<ins>`), both with a hidden
+"Removed:"/"Added:" for screen readers, and each issue's number where the revision addressed it
+(after the edit that touches its quote, else at the end of the quote) as a button to the issue
+beside the text. Both directions: a number in the text gives the focus to its issue, and an issue
+with a place in the text (the card by pointer, its description button by keyboard) scrolls its
+change into view - the edits inside its quote, or the quote itself where the revision did not touch
+it (`changePieces` gives each run of text the issues whose change it is) - and marks it with an
+outline (and a bar beside the issue), not colour alone, giving the focus to the issue's number
+there (so a screen reader lands at the change; the number leads back); the scroll is instant under
+`prefers-reduced-motion`. Whole-section issues have no place in the text and offer no jump. Beside
+the text: the round's numbers (raised -> fixed, open; words added and removed), then each issue the
 round answered, **Fixed** or **Still open** as the verifier found it (an issue it gave no verdict on
 stays open), with the verifier's note; a still-open issue keeps its review card's **Fix with
-Copilot** (back to the text, the suggestion in the margin) and **Dismiss**. Problems the revision
-introduced follow. With two rounds a switch picks the round. The rounds are what the engine's
-revision produced, never a diff against today's text: when the section's text differs from the one
-the run imported with that review (`reviewSummary.textHash`, sha256 like `contentHash`), the panel
-says **Edited since this revision**; the diff itself is unchanged. A section without rounds - never
-revised, or generated before the engine kept them - has no Changes item. State stays visible at rest: the page budget (editable in place), the content-lock badge,
+Copilot** (the dialog closes onto the issue's card in the margin, where the suggestion comes in over
+the text) and **Dismiss**. Problems the revision introduced follow. With two rounds a switch picks
+the round. The text and the issues scroll each on their own (side by side when wide, the issues
+below the text when narrow). Escape closes it; the focus goes back to the control that opened it
+(the sheet remembers it: a Radix dialog only returns focus to its own trigger), or to the text when
+it was opened from the overview. The rounds are what the engine's revision produced, never a diff
+against today's text: when the section's text differs from the one the run imported with that
+review (`reviewSummary.textHash`, sha256 like `contentHash`), the panel says **Edited since this
+revision**; the diff itself is unchanged. A section without rounds - never revised, or generated
+before the engine kept them - has no strip button and no link in the Fixed column, and the palette
+lists the command disabled with the reason. State stays visible at rest: the page budget (editable in place), the content-lock badge,
 comment/suggestion counts and the source-scope pill. Each row line is a size container, and what yields is worked out per row from
 what it holds (`row-fit.ts`: its section number's length (dense), its badges, the status badge's own
 words (normal)): when the width left after
@@ -646,7 +664,8 @@ filters: the pill (*Needs revision* / *OK to keep*; `okToKeep` with `issueCount`
 found*), `N major · M minor` counted over the *open* review cards (a dismissed one is not counted),
 when it was reviewed, the reviewer score if a run produced one (`reviewerScore`, never yet; it used
 to be the Review tab's badge) and two links, *Suggested edits (N)* and *Searches that would find
-missing evidence (N)*, that open a scrollable panel over the cards (one at a time; Escape closes it).
+missing evidence (N)*, that open a scrollable panel over the cards (one at a time; Escape closes it);
+for a section the review revised, an icon button opens what the review changed (above).
 The header sits above the lane, so the lane starts lower than the text pane: `MarginPanel` measures
 that offset and keeps cards clear of it (`layoutMargin`'s `minTop`). A section reviewed before review
 rows existed (no `reviewSummary`, no review cards, but a non-empty `reviewerNotes`) shows those old

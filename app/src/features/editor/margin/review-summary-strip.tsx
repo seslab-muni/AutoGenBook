@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, FileDiff, TriangleAlert } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ReviewSummary } from '@/features/editor/lib/card-payloads';
 import { useNow } from '@/features/editor/lib/use-now';
 import { formatRelativeTime } from '@/features/runs/lib/run-format';
@@ -12,6 +13,8 @@ import { countOpenIssues, type MarginThread } from './threads';
 interface ReviewSummaryStripProps {
   /** `null` for a section reviewed before review rows existed: only its plain notes can be shown. */
   summary: ReviewSummary | null;
+  /** Opens what the review changed (issue #321); absent for a section the review did not revise. */
+  onShowChanges?: (() => void) | undefined;
   /** Every thread of the section: the counts are of the open review cards. */
   threads: readonly MarginThread[];
   /** The reviewer's score, when the run produced one (never yet, see #81). */
@@ -26,11 +29,12 @@ type Open = 'edits' | 'queries' | 'notes' | null;
  * The section's review verdict, a compact fixed header above the margin's cards (they scroll, it does
  * not): a pill from the reviewer's `ok_to_keep`, the counts of the open issue cards, and two lists the
  * cards do not carry (suggested edits, searches that would find missing evidence), each opening as a
- * panel over the cards. A section reviewed before review rows existed shows its old notes the same
+ * panel over the cards, and - for a section the review revised - what it changed, as a dialog. A section reviewed before review rows existed shows its old notes the same
  * way, as plain text.
  */
 export function ReviewSummaryStrip({
   summary,
+  onShowChanges,
   threads,
   score,
   legacyNotes,
@@ -102,6 +106,24 @@ export function ReviewSummaryStrip({
               {major} major · {minor} minor
             </span>
           )}
+          {onShowChanges ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="What the review changed"
+                  aria-haspopup="dialog"
+                  className="-my-1 text-foreground"
+                  onClick={onShowChanges}
+                >
+                  <FileDiff />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>What the review changed</TooltipContent>
+            </Tooltip>
+          ) : null}
           {score != null ? (
             <Badge variant="secondary" className="font-mono">
               {score.toFixed(1)} / 10

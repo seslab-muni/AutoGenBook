@@ -25,6 +25,8 @@ export interface OverviewEntry {
    */
   fixed: number | null;
   raised: number | null;
+  /** A section the review loop revised, whose rounds the engine kept: what it changed opens. */
+  revised: boolean;
   firstIssue: FirstIssue | null;
   children: OverviewEntry[];
 }
@@ -64,6 +66,7 @@ export function buildOverview(
         : children.reduce((sum, child) => sum + child.reviewed, 0),
       fixed: leaf ? (summary?.fixedIssues ?? null) : sum(children.map((child) => child.fixed)),
       raised: leaf ? (summary?.raisedIssues ?? null) : sum(children.map((child) => child.raised)),
+      revised: (summary?.revisionRounds ?? 0) > 0,
       firstIssue: first.get(entry.node.id) ?? null,
       children,
     };

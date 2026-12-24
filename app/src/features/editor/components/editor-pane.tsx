@@ -32,6 +32,9 @@ interface EditorPaneProps {
   /** Open the section's Chapter options on this field (the outline row's brief action). */
   openOptions?: ChapterOptionsFocus | null;
   onOpenOptionsConsumed?: () => void;
+  /** Open the section with what the review changed over it (the review overview's Fixed cell). */
+  openChanges?: boolean;
+  onOpenChangesConsumed?: () => void;
 }
 
 /**
@@ -53,6 +56,8 @@ export function EditorPane({
   onInitialRewriteConsumed,
   openOptions = null,
   onOpenOptionsConsumed,
+  openChanges = false,
+  onOpenChangesConsumed,
 }: EditorPaneProps) {
   const nodeQuery = useQuery({
     ...outline.node(projectId, nodeId ?? ''),
@@ -114,6 +119,8 @@ export function EditorPane({
         {...(onInitialRewriteConsumed ? { onInitialRewriteConsumed } : {})}
         openOptions={openOptions}
         {...(onOpenOptionsConsumed ? { onOpenOptionsConsumed } : {})}
+        openChanges={openChanges}
+        {...(onOpenChangesConsumed ? { onOpenChangesConsumed } : {})}
       />
     </Suspense>
   );
