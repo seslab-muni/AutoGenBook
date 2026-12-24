@@ -170,11 +170,16 @@ jobs:
         with:
           python-version: "3.14"
 
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940, pillow <= 13.0.0): a crash in ImageMath, which
+      # nothing here calls, and no fixed release exists yet. Drop the ignore and bump pillow
+      # (scripts/lock_python_deps.sh --upgrade-package pillow) as soon as one ships.
       - name: Audit the Python locks (pip-audit)
+        env:
+          PILLOW_IMAGEMATH: GHSA-rr9w-vmjp-9cg9
         run: |
           pip install pip-audit
-          pip-audit --disable-pip --require-hashes -r api/requirements.lock
-          pip-audit --disable-pip --require-hashes -r api/requirements-dev.lock
+          pip-audit --disable-pip --require-hashes --ignore-vuln "$PILLOW_IMAGEMATH" -r api/requirements.lock
+          pip-audit --disable-pip --require-hashes --ignore-vuln "$PILLOW_IMAGEMATH" -r api/requirements-dev.lock
 
       - uses: pnpm/action-setup@v6
         with:
