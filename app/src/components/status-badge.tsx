@@ -1,12 +1,6 @@
 import { cn } from '@/lib/utils';
 import type { NodeStatus } from '@/api/types';
-
-const STATUS_LABEL: Record<NodeStatus, string> = {
-  not_started: 'Not started',
-  drafting: 'Drafting',
-  review_ready: 'Review ready',
-  compiled: 'Compiled',
-};
+import { STATUS_LABEL } from '@/lib/node-status';
 
 const STATUS_CLASSES: Record<NodeStatus, string> = {
   not_started: 'bg-muted text-foreground/75',

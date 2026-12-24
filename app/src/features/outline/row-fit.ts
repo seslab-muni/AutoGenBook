@@ -2,8 +2,13 @@
  * What an outline row gives up when its line is short (issue #259): each row line is a size
  * container, and these pick, per row, the line widths (after its indent) below which the status
  * badge becomes a dot, and below which the page budget and the source-scope pill give
- * way - from what the row actually holds (its section number's length, its state badges), so the
- * title keeps at least `TITLE_MIN_PX` and nothing pushes past the pane's edge.
+ * way - from what the row actually holds (its section number's length, its state badges), so
+ * nothing pushes past the pane's edge.
+ *
+ * Dense rows are one line: icon, number, title (at least `TITLE_MIN_PX`), badges, pages and one
+ * slot whose two faces (the status, the actions on hover) swap. Normal rows are two lines (issue
+ * #310): the number and title have the first to themselves, and the second holds the status, the
+ * badges, the actions in a place of their own and the pages, under the title (after the icon).
  *
  * The class names are listed literally so Tailwind generates them.
  */
@@ -15,36 +20,49 @@ const ICON = 16;
 const NUMBER_CHAR = 6.7; // font-mono 11px
 const PAGES = 44;
 const SLOT_BADGE = 88; // the widest status badge ("Review ready")
+const DOT = 16;
 const LOCK_BADGE = 24;
 const COUNT_BADGE = 28; // icon and a digit or two
 const SCOPE_PILL = 30;
+/** The three row actions (24 px each, 2 px apart). */
+const ACTIONS = 76;
+/** The dense row's slot: the wider face (the actions) where the status is only a dot. */
+const SLOT_DOT = ACTIONS;
 /** Text and borders round differently per browser and zoom: a little to spare. */
 const SPARE = 4;
 
-/** Per density: the gap between a line's items, and the slot's width with the three actions. */
-const DENSITY = {
-  dense: { gap: 6, slotDot: 60 },
-  normal: { gap: 8, slotDot: 76 },
-} as const;
+/** The gap between a line's items. */
+const GAP = 6;
+
+/** A badge's width for its words (text-xs, about 6 px a character, 16 px of padding; an icon 16). */
+export function statusBadgeWidth(label: string, withIcon = false): number {
+  return Math.ceil(16 + label.length * 6 + (withIcon ? 16 : 0));
+}
 
 export interface RowContent {
   sectionNumber: string;
   contentLocked: boolean;
   countBadges: number;
   hasScopePill: boolean;
+  /** The status badge's width (`statusBadgeWidth`); the widest one when not given. */
+  statusWidth?: number;
 }
 
 /** Line widths (px) below which the row compacts: the status to a dot, then the page budget away. */
 export function rowFit(
   row: RowContent,
-  density: keyof typeof DENSITY = 'normal',
+  density: 'normal' | 'dense' = 'normal',
 ): { dotBelow: number; pagesBelow: number } {
-  const { gap: GAP, slotDot: SLOT_DOT } = DENSITY[density];
-  const number = Math.ceil(row.sectionNumber.length * NUMBER_CHAR);
   const badges =
     (row.contentLocked ? LOCK_BADGE + GAP : 0) +
     row.countBadges * (COUNT_BADGE + GAP) +
     (row.hasScopePill ? SCOPE_PILL + GAP : 0);
+  if (density === 'normal') {
+    // The second line: status, badges, actions, pages - after the icon column.
+    const withPages = ICON + GAP + DOT + GAP + badges + ACTIONS + GAP + PAGES + SPARE;
+    return { pagesBelow: withPages, dotBelow: withPages - DOT + (row.statusWidth ?? SLOT_BADGE) };
+  }
+  const number = Math.ceil(row.sectionNumber.length * NUMBER_CHAR);
   const withPages =
     ICON + GAP + number + GAP + TITLE_MIN_PX + badges + GAP + PAGES + GAP + SLOT_DOT + SPARE;
   return { pagesBelow: withPages, dotBelow: withPages - SLOT_DOT + SLOT_BADGE };
@@ -96,27 +114,8 @@ export const DOT_BELOW: Record<Step, string> = {
   440: '@max-[440px]:inline-block',
 };
 
-/** The action/status slot at the dot's width below a line width. */
+/** The dense row's action/status slot at the actions' width below a line width (the status is a dot). */
 export const SLOT_NARROW_BELOW: Record<Step, string> = {
-  160: '@max-[160px]:w-[3.75rem]',
-  180: '@max-[180px]:w-[3.75rem]',
-  200: '@max-[200px]:w-[3.75rem]',
-  220: '@max-[220px]:w-[3.75rem]',
-  240: '@max-[240px]:w-[3.75rem]',
-  260: '@max-[260px]:w-[3.75rem]',
-  280: '@max-[280px]:w-[3.75rem]',
-  300: '@max-[300px]:w-[3.75rem]',
-  320: '@max-[320px]:w-[3.75rem]',
-  340: '@max-[340px]:w-[3.75rem]',
-  360: '@max-[360px]:w-[3.75rem]',
-  380: '@max-[380px]:w-[3.75rem]',
-  400: '@max-[400px]:w-[3.75rem]',
-  420: '@max-[420px]:w-[3.75rem]',
-  440: '@max-[440px]:w-[3.75rem]',
-};
-
-/** The same in normal density, whose actions are larger. */
-export const SLOT_NARROW_BELOW_NORMAL: Record<Step, string> = {
   160: '@max-[160px]:w-[4.75rem]',
   180: '@max-[180px]:w-[4.75rem]',
   200: '@max-[200px]:w-[4.75rem]',

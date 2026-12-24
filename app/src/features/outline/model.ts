@@ -222,3 +222,103 @@ export function rolledUpStatuses(flat: readonly OutlineNode[]): Map<string, Node
 export function rolledUpStatus(node: OutlineNode, flat: readonly OutlineNode[]): NodeStatus {
   return rolledUpStatuses(flat).get(node.id) ?? node.status;
 }
+
+/** Open review issues by severity (the API's `openMajorIssueCount` / `openMinorIssueCount`). */
+export interface IssueCounts {
+  major: number;
+  minor: number;
+}
+
+/** How a row reads its open review issues: "2 major and 1 minor review issues open". */
+export function reviewIssuesLabel({ major, minor }: IssueCounts): string {
+  const parts = [major > 0 ? `${major} major` : null, minor > 0 ? `${minor} minor` : null].filter(
+    Boolean,
+  );
+  const total = major + minor;
+  return `${parts.join(' and ')} review ${total === 1 ? 'issue' : 'issues'} open`;
+}
+
+const NO_ISSUES: IssueCounts = { major: 0, minor: 0 };
+const rolledUpIssuesCache = new WeakMap<readonly OutlineNode[], Map<string, IssueCounts>>();
+
+/**
+ * Every row's open review issues: its own plus all of its sections' (a chapter sums the tree below
+ * it, the way the review overview does). One pass per outline array, cached like the statuses.
+ */
+export function rolledUpIssues(flat: readonly OutlineNode[]): Map<string, IssueCounts> {
+  const cached = rolledUpIssuesCache.get(flat);
+  if (cached) return cached;
+  const children = new Map<string, OutlineNode[]>();
+  for (const node of flat) {
+    if (node.parentId === null) continue;
+    const list = children.get(node.parentId);
+    if (list) list.push(node);
+    else children.set(node.parentId, [node]);
+  }
+  const out = new Map<string, IssueCounts>();
+  const collect = (node: OutlineNode): IssueCounts => {
+    const known = out.get(node.id);
+    if (known) return known;
+    let major = node.openMajorIssueCount ?? 0;
+    let minor = node.openMinorIssueCount ?? 0;
+    for (const kid of children.get(node.id) ?? []) {
+      const counts = collect(kid);
+      major += counts.major;
+      minor += counts.minor;
+    }
+    const counts = major === 0 && minor === 0 ? NO_ISSUES : { major, minor };
+    out.set(node.id, counts);
+    return counts;
+  };
+  for (const node of flat) collect(node);
+  rolledUpIssuesCache.set(flat, out);
+  return out;
+}
+
+export function rolledUpIssueCounts(node: OutlineNode, flat: readonly OutlineNode[]): IssueCounts {
+  return rolledUpIssues(flat).get(node.id) ?? NO_ISSUES;
+}
+
+/** The open review issues of the whole outline. */
+export function issueTotals(flat: readonly OutlineNode[]): IssueCounts {
+  let major = 0;
+  let minor = 0;
+  for (const node of flat) {
+    major += node.openMajorIssueCount ?? 0;
+    minor += node.openMinorIssueCount ?? 0;
+  }
+  return { major, minor };
+}
+
+/**
+ * Prunes `tree` down to the sections with open review issues and the chapters above them (a node
+ * survives iff it or one of its descendants has one).
+ */
+export function filterTreeByIssues(
+  tree: readonly OutlineTree[],
+  flat: readonly OutlineNode[],
+): OutlineTree[] {
+  const issues = rolledUpIssues(flat);
+  function keep(entry: OutlineTree): OutlineTree | null {
+    const counts = issues.get(entry.node.id) ?? NO_ISSUES;
+    if (counts.major + counts.minor === 0) return null;
+    return {
+      node: entry.node,
+      children: entry.children.map(keep).filter((child): child is OutlineTree => child !== null),
+    };
+  }
+  return tree.map(keep).filter((entry): entry is OutlineTree => entry !== null);
+}
+
+/** The ids of every node of a (possibly filtered) tree: the rows it shows. */
+export function treeNodeIds(tree: readonly OutlineTree[]): Set<string> {
+  const ids = new Set<string>();
+  const walk = (entries: readonly OutlineTree[]) => {
+    for (const entry of entries) {
+      ids.add(entry.node.id);
+      walk(entry.children);
+    }
+  };
+  walk(tree);
+  return ids;
+}

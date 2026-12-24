@@ -38,12 +38,24 @@ function countsAsOpen(comment: Pick<Comment, 'kind' | 'status' | 'parentId'>): b
   );
 }
 
+export type BadgeCountField =
+  'openCommentCount' | 'pendingSuggestionCount' | 'openMajorIssueCount' | 'openMinorIssueCount';
+
+/** The count a thread root moves when it is resolved or reopened: open comments, open review issues. */
+function resolvableCountField(root: Comment): BadgeCountField | null {
+  if (root.kind === 'comment') return 'openCommentCount';
+  if (root.kind === 'review')
+    // The server folds every severity into major/minor, minor by default.
+    return root.payload['severity'] === 'major' ? 'openMajorIssueCount' : 'openMinorIssueCount';
+  return null;
+}
+
 /** Adds `delta` to one of a node's badge counts in every cached outline view, so the row badge moves at once. */
 export function bumpNodeCount(
   queryClient: QueryClient,
   projectId: string,
   nodeId: string,
-  field: 'openCommentCount' | 'pendingSuggestionCount',
+  field: BadgeCountField,
   delta: number,
 ): void {
   if (delta === 0) return;
@@ -279,7 +291,8 @@ export function useResolveCommentMutation(projectId: string, nodeId: string) {
       const previous = await snapshot(queryClient, projectId, nodeId);
       const root = previous?.items.find((c) => c.id === commentId);
       let bumped = 0;
-      if (root && root.kind === 'comment') {
+      const field = root ? resolvableCountField(root) : null;
+      if (root && field) {
         if (resolved && root.status !== 'resolved') bumped = -1;
         if (!resolved && root.status === 'resolved') bumped = 1;
       }
@@ -291,13 +304,14 @@ export function useResolveCommentMutation(projectId: string, nodeId: string) {
           return { ...c, status: resolved ? 'resolved' : reopened };
         }),
       );
-      bumpOpenCount(queryClient, projectId, nodeId, bumped);
-      return { previous, bumped };
+      if (field) bumpNodeCount(queryClient, projectId, nodeId, field, bumped);
+      return { previous, bumped, field };
     },
     onError: (_error, _vars, context) => {
       if (!context) return;
       queryClient.setQueryData(projectKeys.nodeComments(projectId, nodeId), context.previous);
-      bumpOpenCount(queryClient, projectId, nodeId, -context.bumped);
+      if (context.field)
+        bumpNodeCount(queryClient, projectId, nodeId, context.field, -context.bumped);
     },
     onSettled: () => invalidateAfterWrite(queryClient, projectId, nodeId),
   });

@@ -25,7 +25,7 @@ import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
 import { useUpdateOutlineNodeMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
-import { StatusBadge, StatusDot } from '@/components/status-badge';
+import { STATUS_LABEL } from '@/lib/node-status';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -47,20 +47,21 @@ import { useRegisterCommands, type Command } from '@/features/commands/registry'
 import { depthLimitMessage, type DropPosition } from '@/features/outline/commands';
 import { dropZone } from '@/features/outline/drop-zone';
 import { NodeCountBadges } from '@/features/outline/components/node-count-badges';
+import { RowStatusBadge, RowStatusDot } from '@/features/outline/components/row-status';
 import {
   ADD_UNDER_LOCKED_MESSAGE,
   CONTENT_LOCKED_BADGE_LABEL,
   contentLockDisabledReason,
   contentLockToggleLabel,
 } from '@/features/outline/content-lock';
-import { rolledUpStatus, type OutlineTree } from '@/features/outline/model';
+import { rolledUpIssueCounts, rolledUpStatus, type OutlineTree } from '@/features/outline/model';
 import { openRowMenu } from '@/features/outline/row-menu';
 import {
   DOT_BELOW,
   HIDE_BELOW,
   rowFit,
   SLOT_NARROW_BELOW,
-  SLOT_NARROW_BELOW_NORMAL,
+  statusBadgeWidth,
   stepAtLeast,
 } from '@/features/outline/row-fit';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
@@ -121,6 +122,8 @@ interface OutlineRowProps {
   isGenerating?: (node: OutlineNode) => boolean;
   /** Active filter text: the title renders highlighted and read-only (issue #115). */
   highlightQuery?: string;
+  /** The rows show only what matches a filter (the text, or open review issues): no moves. */
+  filtered?: boolean;
   /**
    * True while the project has a queued/running run — the backend rejects every structural
    * write (create/delete/move) with 409 then (`OutlineService._reject_if_run_active`, issue #74).
@@ -136,22 +139,26 @@ interface OutlineRowProps {
 export const STRUCTURE_LOCKED_MESSAGE =
   "A run is active — the outline's structure can't be changed until it finishes or is cancelled.";
 
-/** Hover actions: a disabled one stays visible and hoverable, so its title says why. */
+/**
+ * Hover actions, 24 px targets (WCAG 2.5.8) in both densities: a disabled one stays visible and
+ * hoverable, so its title says why.
+ */
 const ROW_ACTION_CLASS =
-  'rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground';
+  'rounded p-[5px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground';
 
 /** A disabled menu item still takes the pointer, so its title (the reason) shows; Radix never selects it. */
 const REASON_ITEM_CLASS = 'data-[disabled]:pointer-events-auto data-[disabled]:cursor-not-allowed';
 
 /**
- * What changes with the outline's density (issue #294): normal rows are roomier (about 36 px, actions
- * 24 px), dense rows are the compact ones (about 28 px). Everything else - the one slot on the
- * right, what yields when narrow, the handle and drop zones - scales with them.
+ * What changes with the outline's density (issue #294, #310): normal rows are two lines (56 px: the
+ * number and title, then the status, badges, actions and pages), dense rows the compact single
+ * line (28 px) whose status and actions swap. The drag handle (24 px wide, the full row height, at
+ * the row's indent) and the drop zones are the same in both; only a narrow pane indents dense rows
+ * a little more per level than normal ones.
  */
 const DENSITY_CLASSES = {
   normal: {
-    // A fixed height: the actions (24 px) and the status badge (20 px) swap without a jump.
-    line: 'h-9 gap-2',
+    line: 'h-14 items-start gap-2 py-1',
     // A narrow pane indents 8 px per level here (10 px dense): the roomier row needs the width.
     indent:
       'pl-[calc(var(--row-depth)*16px+24px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*8px+24px)]',
@@ -161,23 +168,20 @@ const DENSITY_CLASSES = {
       'left-[calc(var(--row-depth)*16px+36px)] @max-[320px]/outline:left-[calc(var(--row-depth)*8px+28px)]',
     handleLeft:
       'left-[calc(var(--row-depth)*16px)] @max-[320px]/outline:left-[calc(var(--row-depth)*8px)]',
-    handle: 'w-6',
-    action: 'p-[5px]',
-    slot: 'w-[5.5rem] @max-[300px]/outline:w-[4.75rem]',
+    slot: '',
   },
   dense: {
     line: 'h-7 gap-1.5',
     indent:
-      'pl-[calc(var(--row-depth)*16px+20px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*10px+20px)]',
+      'pl-[calc(var(--row-depth)*16px+24px)] @max-[320px]/outline:pl-[calc(var(--row-depth)*10px+24px)]',
     dropLine:
-      'left-[calc(var(--row-depth)*16px+16px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px+16px)]',
+      'left-[calc(var(--row-depth)*16px+20px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px+20px)]',
     dropLineChild:
-      'left-[calc(var(--row-depth)*16px+32px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px+26px)]',
+      'left-[calc(var(--row-depth)*16px+36px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px+30px)]',
     handleLeft:
       'left-[calc(var(--row-depth)*16px)] @max-[320px]/outline:left-[calc(var(--row-depth)*10px)]',
-    handle: 'w-5',
-    action: 'p-0.5',
-    slot: 'w-[5.5rem] @max-[300px]/outline:w-[3.75rem]',
+    // The wider face's width (the status badge; the three actions are 76 px).
+    slot: 'w-[5.5rem] @max-[300px]/outline:w-[4.75rem]',
   },
 } as const;
 
@@ -483,6 +487,7 @@ function OutlineRowComponent({
   isCollapsed,
   isGenerating,
   highlightQuery,
+  filtered = false,
   structuralEditsDisabled,
   actions,
 }: OutlineRowProps) {
@@ -501,7 +506,7 @@ function OutlineRowComponent({
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
   const isDragging = draggingId === node.id;
   const dimmed = isDragging || inDraggedSubtree;
-  const movable = !structuralEditsDisabled && !highlightQuery && !isPending;
+  const movable = !structuralEditsDisabled && !filtered && !isPending;
 
   // Content lock (issue #113) - against `flat`, not `entry.children`: an active filter prunes
   // children out of the visible tree, and a parent must never look lockable because of that.
@@ -528,9 +533,16 @@ function OutlineRowComponent({
   const [moreOpen, setMoreOpen] = useState(false);
   // What gives way first when this row's line is short (issue #259), from what the row holds.
   const sizes = DENSITY_CLASSES[density];
-  const actionClass = cn(ROW_ACTION_CLASS, sizes.action);
+  const twoLine = density === 'normal';
+  const status = rolledUpStatus(node, flat);
+  const issues = rolledUpIssueCounts(node, flat);
+  const issueCount = issues.major > 0 ? issues.major : issues.minor;
   const fit = rowFit(
     {
+      statusWidth:
+        issueCount > 0
+          ? statusBadgeWidth(`${issueCount} ${issues.major > 0 ? 'major' : 'minor'}`, true)
+          : statusBadgeWidth(STATUS_LABEL[status]),
       sectionNumber: node.sectionNumber,
       contentLocked: node.contentLocked,
       countBadges:
@@ -547,7 +559,6 @@ function OutlineRowComponent({
   const numberParts = node.sectionNumber.split('.');
   const shortNumber = numberParts.length > 2 ? `…${numberParts.at(-1)}` : null;
   const dotStep = stepAtLeast(fit.dotBelow);
-  const status = rolledUpStatus(node, flat);
   // Actions take the status's place while the row is hovered or keyboard-focused (or its "More"
   // menu is open); never while its title is being typed.
   // No actions on a row being typed or being dragged (it keeps showing its status).
@@ -612,7 +623,7 @@ function OutlineRowComponent({
       disabled: !movable,
       reason: structuralEditsDisabled
         ? STRUCTURE_LOCKED_MESSAGE
-        : highlightQuery
+        : filtered
           ? FILTERED_OUTLINE_MESSAGE
           : undefined,
       onSelect: () => actions.onStructural(node.id, command),
@@ -680,11 +691,175 @@ function OutlineRowComponent({
     event.stopPropagation();
   }
 
-  // Shown instead of the status, never on top of it: the hidden face is `display: none` - neither
-  // hit-tested, nor read, nor showing a tooltip. Only the pointer swaps them: a keyboard user on the
-  // row keeps hearing and seeing its status, and reaches the actions through its menu (Shift+F10).
+  // Dense rows show the actions instead of the status, never on top of it: the hidden face is
+  // `display: none` - neither hit-tested, nor read, nor showing a tooltip. Normal rows have room for
+  // both, the actions in a place of their own. Only the pointer shows the actions: a keyboard user
+  // on the row keeps hearing and seeing its status, and reaches the actions through its menu
+  // (Shift+F10).
   const actionsShown = moreOpen ? 'flex' : 'hidden group-hover:flex';
-  const statusShown = moreOpen ? 'hidden' : showActions ? 'flex group-hover:hidden' : 'flex';
+  const statusShown =
+    moreOpen && !twoLine ? 'hidden' : showActions && !twoLine ? 'flex group-hover:hidden' : 'flex';
+
+  const expander = hasChildren ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={collapsed ? 'Expand' : 'Collapse'}
+      // A 24 px target in a 16 px column: the margins give the extra back on the right, into the
+      // gap, so the box never reaches under the drag handle on its left.
+      className="-my-1 -mr-2 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+      onClick={(event) => {
+        event.stopPropagation();
+        actions.onToggleCollapse(node.id);
+      }}
+    >
+      {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+    </button>
+  ) : (
+    <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+  );
+
+  // Where the line is short, a deep number shows its own last part ("…5"): the indent already says
+  // where it sits, and a cut "1.1." would read as another number.
+  const sectionNumber = (
+    <>
+      <span
+        className={cn(
+          // Still the last thing to give way (after the title's minimum) on the deepest rows.
+          'min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/70',
+          shortNumber && yieldsPages,
+        )}
+      >
+        {highlightQuery ? highlightMatch(node.sectionNumber, highlightQuery) : node.sectionNumber}
+      </span>
+      {shortNumber ? (
+        <span
+          className={cn(
+            'hidden shrink-0 font-mono text-[11px] font-semibold text-foreground/70',
+            showsWhenPagesYield,
+          )}
+        >
+          <span aria-hidden="true">{shortNumber}</span>
+          <span className="sr-only">{node.sectionNumber}</span>
+        </span>
+      ) : null}
+    </>
+  );
+
+  const title = isEditing ? (
+    <TitleInput
+      node={node}
+      placeholder={isPending ? (node.parentId ? 'New sub-section' : 'New chapter') : undefined}
+      actions={actions}
+    />
+  ) : (
+    <span
+      title={`${node.sectionNumber} ${node.title}`}
+      className={cn('min-w-8 flex-1 truncate text-sm', twoLine && hasChildren && 'font-medium')}
+    >
+      {highlightQuery ? highlightMatch(node.title, highlightQuery) : node.title}
+    </span>
+  );
+
+  const badges = (
+    <>
+      <SourceScopePill node={node} flat={flat} className={yieldsPages} />
+      <NodeCountBadges node={node} />
+      {node.contentLocked ? (
+        <span
+          title={CONTENT_LOCKED_BADGE_LABEL}
+          data-content-locked=""
+          className="inline-flex h-4 shrink-0 items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 text-primary"
+        >
+          <span className="sr-only">{CONTENT_LOCKED_BADGE_LABEL}</span>
+          <Lock aria-hidden="true" className="size-2.5" />
+        </span>
+      ) : null}
+    </>
+  );
+
+  const pages = isEditing ? null : (
+    <PagesInput node={node} tabbable={isTabStop} actions={actions} className={yieldsPages} />
+  );
+
+  // While a run drafts it, the spinner stands in for the status (there is room for one of them).
+  const statusFaces = generating ? (
+    <Loader2
+      role="img"
+      className="mx-1 size-3 shrink-0 animate-spin text-primary"
+      aria-label="Generating"
+    />
+  ) : (
+    <>
+      <RowStatusBadge
+        status={status}
+        issues={issues}
+        className={cn('@max-[300px]/outline:hidden', HIDE_BELOW[dotStep])}
+      />
+      <RowStatusDot
+        status={status}
+        issues={issues}
+        className={cn('mx-1 hidden @max-[300px]/outline:inline-block', DOT_BELOW[dotStep])}
+      />
+    </>
+  );
+
+  const rowActions = showActions ? (
+    <div
+      data-row-actions=""
+      className={cn('items-center gap-0.5', actionsShown)}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <button
+        type="button"
+        tabIndex={-1}
+        title={addChildDisabledMessage ?? 'Add sub-section'}
+        aria-label="Add sub-section"
+        disabled={Boolean(addChildDisabledMessage)}
+        className={ROW_ACTION_CLASS}
+        onClick={(event) => {
+          event.stopPropagation();
+          actions.onAddChild(node.id);
+        }}
+      >
+        <Plus className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        title="Brief"
+        aria-label="Brief"
+        className={ROW_ACTION_CLASS}
+        onClick={(event) => {
+          event.stopPropagation();
+          actions.onEditBrief(node.id);
+        }}
+      >
+        <NotebookText className="size-3.5" />
+      </button>
+      <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            tabIndex={-1}
+            title="More"
+            aria-label="More"
+            className={ROW_ACTION_CLASS}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <MoreHorizontal className="size-3.5" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={onMenuCloseAutoFocus}
+          onContextMenu={keepMenuContextMenu}
+        >
+          <DropdownMenuEntries entries={menu} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  ) : null;
 
   // A flat tree (`aria-level`, `aria-setsize`, `aria-posinset`): each treeitem holds only its own
   // line - named by its content, so its name is what it shows (label in name) - and its
@@ -724,7 +899,7 @@ function OutlineRowComponent({
               data-drop={drop ?? undefined}
               className={cn(
                 '@container relative flex items-center rounded-md pr-1.5 text-sm',
-                // The first 20-24 px are the drag handle's (at the row's indent, before its icon).
+                // The first 24 px are the drag handle's (at the row's indent, before its icon).
                 sizes.line,
                 sizes.indent,
                 isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
@@ -764,7 +939,7 @@ function OutlineRowComponent({
                 />
               ) : null}
               {movable && !isEditing ? (
-                // The drag source: the full row height, 20 px wide, at the row's indent. Only it
+                // The drag source: the full row height, 24 px wide, at the row's indent. Only it
                 // starts a drag, so where the pointer is says where the row goes (as a child to the
                 // right), and clicks, double-clicks and the page budget never start one. The drag
                 // image is the whole row.
@@ -773,8 +948,7 @@ function OutlineRowComponent({
                   data-drag-handle=""
                   draggable
                   className={cn(
-                    'absolute inset-y-0 flex cursor-grab items-center justify-center rounded-l-md text-muted-foreground active:cursor-grabbing',
-                    sizes.handle,
+                    'absolute inset-y-0 flex w-6 cursor-grab items-center justify-center rounded-l-md text-muted-foreground active:cursor-grabbing',
                     sizes.handleLeft,
                     'invisible group-hover:visible hover:text-foreground',
                     (isSelected || isDragging) && 'visible',
@@ -801,188 +975,58 @@ function OutlineRowComponent({
                   <GripVertical className="size-4" />
                 </span>
               ) : null}
-              {hasChildren ? (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={collapsed ? 'Expand' : 'Collapse'}
-                  // A 24 px target in a 16 px column (the margins give the extra back).
-                  className="-m-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    actions.onToggleCollapse(node.id);
-                  }}
-                >
-                  {collapsed ? (
-                    <ChevronRight className="size-3.5" />
-                  ) : (
-                    <ChevronDown className="size-3.5" />
-                  )}
-                </button>
-              ) : (
-                <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-              )}
-
-              {/* Where the line is short, a deep number shows its own last part ("…5"): the indent
-                  already says where it sits, and a cut "1.1." would read as another number. */}
-              <span
-                className={cn(
-                  // Still the last thing to give way (after the title's minimum) on the deepest rows.
-                  'min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/70',
-                  shortNumber && yieldsPages,
-                )}
-              >
-                {highlightQuery
-                  ? highlightMatch(node.sectionNumber, highlightQuery)
-                  : node.sectionNumber}
-              </span>
-              {shortNumber ? (
-                <span
-                  className={cn(
-                    'hidden shrink-0 font-mono text-[11px] font-semibold text-foreground/70',
-                    showsWhenPagesYield,
-                  )}
-                >
-                  <span aria-hidden="true">{shortNumber}</span>
-                  <span className="sr-only">{node.sectionNumber}</span>
-                </span>
-              ) : null}
-
-              {isEditing ? (
-                <TitleInput
-                  node={node}
-                  placeholder={
-                    isPending ? (node.parentId ? 'New sub-section' : 'New chapter') : undefined
-                  }
-                  actions={actions}
-                />
-              ) : (
-                <span
-                  title={`${node.sectionNumber} ${node.title}`}
-                  className="min-w-8 flex-1 truncate text-sm"
-                >
-                  {highlightQuery ? highlightMatch(node.title, highlightQuery) : node.title}
-                </span>
-              )}
-
-              {isPending ? null : (
+              {twoLine ? (
                 <>
-                  <SourceScopePill node={node} flat={flat} className={yieldsPages} />
-                  <NodeCountBadges node={node} />
-                  {node.contentLocked ? (
-                    <span
-                      title={CONTENT_LOCKED_BADGE_LABEL}
-                      data-content-locked=""
-                      className="inline-flex h-4 shrink-0 items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 text-primary"
-                    >
-                      <span className="sr-only">{CONTENT_LOCKED_BADGE_LABEL}</span>
-                      <Lock aria-hidden="true" className="size-2.5" />
-                    </span>
-                  ) : null}
-                  {isEditing ? null : (
-                    <PagesInput
-                      node={node}
-                      tabbable={isTabStop}
-                      actions={actions}
-                      className={yieldsPages}
-                    />
-                  )}
-
-                  {/* One slot, two faces: the status at rest, the actions on hover / keyboard focus. */}
-                  {/* A fixed width, the wider face's, right-aligned: nothing moves when the faces swap,
-                      and the page budgets line up. Narrower where the status is a dot. */}
-                  <div
-                    data-row-slot=""
-                    className={cn(
-                      'flex shrink-0 items-center justify-end',
-                      sizes.slot,
-                      (density === 'normal' ? SLOT_NARROW_BELOW_NORMAL : SLOT_NARROW_BELOW)[
-                        dotStep
-                      ],
-                    )}
-                  >
-                    <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
-                      {/* While a run drafts it, the spinner stands in for the status (the slot
-                          has room for one of them, not both). */}
-                      {generating ? (
-                        <Loader2
-                          role="img"
-                          className="mx-1 size-3 shrink-0 animate-spin text-primary"
-                          aria-label="Generating"
-                        />
-                      ) : (
+                  {/* The icon goes with the first line; the second starts under the title. */}
+                  <span className="flex h-6 shrink-0 items-center">{expander}</span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex h-6 min-w-0 items-center gap-2">
+                      {sectionNumber}
+                      {title}
+                    </div>
+                    <div className="flex h-6 min-w-0 items-center gap-1.5">
+                      {isPending ? null : (
                         <>
-                          <StatusBadge
-                            status={status}
-                            className={cn('@max-[300px]/outline:hidden', HIDE_BELOW[dotStep])}
-                          />
-                          <StatusDot
-                            status={status}
-                            className={cn(
-                              'mx-1 hidden @max-[300px]/outline:inline-block',
-                              DOT_BELOW[dotStep],
-                            )}
-                          />
+                          <span data-row-status="" className="flex items-center gap-1">
+                            {statusFaces}
+                          </span>
+                          {badges}
+                          {/* The actions have a place of their own: nothing swaps out. */}
+                          <span className="flex-1" />
+                          {rowActions}
+                          {pages}
                         </>
                       )}
-                    </span>
-                    {showActions ? (
-                      <div
-                        data-row-actions=""
-                        className={cn('items-center gap-0.5', actionsShown)}
-                        onDoubleClick={(event) => event.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          title={addChildDisabledMessage ?? 'Add sub-section'}
-                          aria-label="Add sub-section"
-                          disabled={Boolean(addChildDisabledMessage)}
-                          className={actionClass}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            actions.onAddChild(node.id);
-                          }}
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          title="Brief"
-                          aria-label="Brief"
-                          className={actionClass}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            actions.onEditBrief(node.id);
-                          }}
-                        >
-                          <NotebookText className="size-3.5" />
-                        </button>
-                        <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-                          <DropdownMenuTrigger asChild>
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              title="More"
-                              aria-label="More"
-                              className={actionClass}
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              <MoreHorizontal className="size-3.5" />
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            onCloseAutoFocus={onMenuCloseAutoFocus}
-                            onContextMenu={keepMenuContextMenu}
-                          >
-                            <DropdownMenuEntries entries={menu} />
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    ) : null}
+                    </div>
                   </div>
+                </>
+              ) : (
+                <>
+                  {expander}
+                  {sectionNumber}
+                  {title}
+                  {isPending ? null : (
+                    <>
+                      {badges}
+                      {pages}
+                      {/* One slot, two faces: the status at rest, the actions on hover. A fixed
+                          width, the wider face's, right-aligned: nothing moves when the faces swap,
+                          and the page budgets line up. Narrower where the status is a dot. */}
+                      <div
+                        data-row-slot=""
+                        className={cn(
+                          'flex shrink-0 items-center justify-end',
+                          sizes.slot,
+                          SLOT_NARROW_BELOW[dotStep],
+                        )}
+                      >
+                        <span data-row-status="" className={cn('items-center gap-1', statusShown)}>
+                          {statusFaces}
+                        </span>
+                        {rowActions}
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -1018,6 +1062,7 @@ function OutlineRowComponent({
               isCollapsed={isCollapsed}
               {...(isGenerating ? { isGenerating } : {})}
               {...(highlightQuery ? { highlightQuery } : {})}
+              filtered={filtered}
               structuralEditsDisabled={structuralEditsDisabled}
               actions={actions}
             />

@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronsDownUp,
   ChevronsUpDown,
+  CircleAlert,
   ListTree,
   Lock,
   LockOpen,
@@ -20,6 +21,7 @@ import {
   Rows4,
   Scale,
   Search,
+  TriangleAlert,
   Undo2,
   X,
 } from 'lucide-react';
@@ -75,7 +77,10 @@ import {
   depthOf,
   descendantIds,
   filterTree,
+  filterTreeByIssues,
+  issueTotals,
   nodeMatches,
+  treeNodeIds,
   type OutlineTree,
 } from '@/features/outline/model';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
@@ -216,6 +221,11 @@ export function OutlinePane({
   const [unlockAllOpen, setUnlockAllOpen] = useState(false);
   const [filterInput, setFilterInput] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
+  /** Show only the sections with open review issues (issue #310); off by itself once none are left. */
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const issues = useMemo(() => issueTotals(flat), [flat]);
+  const hasIssues = issues.major + issues.minor > 0;
+  const issueFilter = onlyIssues && hasIssues;
   const lockedCount = useMemo(() => lockedNodes(flat).length, [flat]);
   const unlockAllMutation = useUnlockAllOutlineMutation(projectId);
   const total = useMemo(() => pagesTotal(flat), [flat]);
@@ -227,21 +237,33 @@ export function OutlinePane({
     return () => clearTimeout(timer);
   }, [filterInput]);
 
-  const isFiltering = filterQuery.trim().length > 0;
-  const filteredTree = useMemo(() => filterTree(tree, filterQuery), [tree, filterQuery]);
-  // Walks the already-pruned `filteredTree` rather than re-scanning all of `flat`.
+  const textFiltering = filterQuery.trim().length > 0;
+  // Either filter: the rows show only what matches, every branch open, and nothing moves.
+  const isFiltering = textFiltering || issueFilter;
+  const filteredTree = useMemo(() => {
+    const byText = filterTree(tree, filterQuery);
+    return issueFilter ? filterTreeByIssues(byText, displayFlat) : byText;
+  }, [tree, filterQuery, issueFilter, displayFlat]);
+  const shownIds = useMemo(
+    () => (isFiltering ? treeNodeIds(filteredTree) : null),
+    [isFiltering, filteredTree],
+  );
+  // The nodes a filter is for (the path to them is shown too): matching the text, with open issues.
   const matchCount = useMemo(() => {
     if (!isFiltering) return flat.length;
     let count = 0;
     function walk(nodes: readonly OutlineTree[]) {
       for (const entry of nodes) {
-        if (nodeMatches(entry.node, filterQuery)) count += 1;
+        const { node } = entry;
+        const ownIssues = (node.openMajorIssueCount ?? 0) + (node.openMinorIssueCount ?? 0);
+        if ((!textFiltering || nodeMatches(node, filterQuery)) && (!issueFilter || ownIssues > 0))
+          count += 1;
         walk(entry.children);
       }
     }
     walk(filteredTree);
     return count;
-  }, [flat.length, isFiltering, filteredTree, filterQuery]);
+  }, [flat.length, isFiltering, textFiltering, issueFilter, filteredTree, filterQuery]);
 
   const { runningRun, activeRuns, sectionNodeIds } = useProjectRuns(projectId);
   // The backend rejects every structural outline write (create/delete/move) with 409 while the
@@ -286,6 +308,12 @@ export function OutlinePane({
     [collapsedIds, isFiltering],
   );
 
+  // The rows in display order, only those shown while a filter is on: what the arrow keys walk.
+  const shownOrder = useCallback(() => {
+    const order = visibleOrder(displayFlat, isCollapsed);
+    return shownIds ? order.filter((node) => shownIds.has(node.id)) : order;
+  }, [displayFlat, isCollapsed, shownIds]);
+
   const refuseStructural = useCallback(() => {
     if (!structuralEditsDisabled) return false;
     toast.error(STRUCTURE_LOCKED_MESSAGE);
@@ -297,6 +325,7 @@ export function OutlinePane({
       if (refuseStructural()) return;
       setFilterInput('');
       setFilterQuery('');
+      setOnlyIssues(false);
       if (placement.parentId) expand(projectId, [placement.parentId]);
       const id = crypto.randomUUID();
       setPending({ id, title: '', placement });
@@ -322,11 +351,11 @@ export function OutlinePane({
 
   const neighbourOf = useCallback(
     (nodeId: string) => {
-      const order = visibleOrder(displayFlat, isCollapsed);
+      const order = shownOrder();
       const index = order.findIndex((node) => node.id === nodeId);
       return order[index - 1]?.id ?? order[index + 1]?.id ?? null;
     },
-    [displayFlat, isCollapsed],
+    [shownOrder],
   );
 
   const removeNode = useCallback(
@@ -334,7 +363,7 @@ export function OutlinePane({
       if (refuseStructural()) return;
       const gone = descendantIds(nodeId, flat);
       gone.add(nodeId);
-      const order = visibleOrder(displayFlat, isCollapsed);
+      const order = shownOrder();
       const index = order.findIndex((node) => node.id === nodeId);
       const next =
         order
@@ -350,16 +379,7 @@ export function OutlinePane({
         focusRow(selectedNodeId);
       }
     },
-    [
-      refuseStructural,
-      flat,
-      displayFlat,
-      isCollapsed,
-      editor,
-      selectedNodeId,
-      onSelectNode,
-      focusRow,
-    ],
+    [refuseStructural, flat, shownOrder, editor, selectedNodeId, onSelectNode, focusRow],
   );
 
   const structural = useCallback(
@@ -453,7 +473,7 @@ export function OutlinePane({
       if (!row || row !== event.target) return;
       const nodeId = row.dataset.nodeId;
       if (!nodeId) return;
-      const order = visibleOrder(displayFlat, isCollapsed);
+      const order = shownOrder();
       const index = order.findIndex((node) => node.id === nodeId);
       const node = order[index];
       if (!node) return;
@@ -471,7 +491,7 @@ export function OutlinePane({
       else if (matchesShortcut(key, 'outline.outdent')) structural(nodeId, 'outdent');
       else if (matchesShortcut(key, 'outline.brief')) onEditBrief(nodeId);
       else if (matchesShortcut(key, 'outline.menu')) openRowMenu(row);
-      else if (matchesShortcut(key, 'outline.rename') && !isFiltering) setEditingId(nodeId);
+      else if (matchesShortcut(key, 'outline.rename') && !textFiltering) setEditingId(nodeId);
       else if (matchesShortcut(key, 'outline.delete')) removeNode(nodeId);
       // Alt with an arrow is a move; with other modifiers too it is nothing, not a step.
       else if (event.altKey) handled = false;
@@ -481,7 +501,8 @@ export function OutlinePane({
       else if (event.key === 'End') select(order.at(-1));
       else if (event.key === 'ArrowRight') {
         if (hasChildren && isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
-        else if (hasChildren) select(childrenOf(nodeId, displayFlat)[0]);
+        // Its first sub-section shown (a filter may hide some).
+        else if (hasChildren && order[index + 1]?.parentId === nodeId) select(order[index + 1]);
       } else if (event.key === 'ArrowLeft') {
         if (hasChildren && !isCollapsed(nodeId)) toggleCollapsed(projectId, nodeId);
         else if (node.parentId) select(displayFlat.find((item) => item.id === node.parentId));
@@ -492,12 +513,13 @@ export function OutlinePane({
       editor,
       displayFlat,
       isCollapsed,
+      shownOrder,
       focusRow,
       onSelectNode,
       structural,
       toggleCollapsed,
       projectId,
-      isFiltering,
+      textFiltering,
       removeNode,
       onEditBrief,
     ],
@@ -621,11 +643,11 @@ export function OutlinePane({
 
   // One row is always in the tab order: the selected one when it is visible, else the first.
   const tabStopId = useMemo(() => {
-    const order = visibleOrder(displayFlat, isCollapsed);
+    const order = shownOrder();
     return order.some((node) => node.id === selectedNodeId)
       ? selectedNodeId
       : (order[0]?.id ?? null);
-  }, [displayFlat, isCollapsed, selectedNodeId]);
+  }, [shownOrder, selectedNodeId]);
 
   // Where a drop below the last row puts the dragged row: last among the chapters.
   const endPlacement = useMemo(() => {
@@ -770,6 +792,39 @@ export function OutlinePane({
               </button>
             ) : null}
           </div>
+          {hasIssues ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-pressed={issueFilter}
+                  aria-label={`Show only sections with open review issues: ${issues.major} major, ${issues.minor} minor`}
+                  data-issue-filter=""
+                  className="h-7 shrink-0 gap-2 rounded-full px-2.5 font-semibold tabular-nums aria-pressed:border-primary aria-pressed:bg-primary/10"
+                  onClick={() => setOnlyIssues((on) => !on)}
+                >
+                  {issues.major > 0 ? (
+                    <span className="flex items-center gap-1">
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="size-3.5 text-destructive-text"
+                      />
+                      {issues.major}
+                    </span>
+                  ) : null}
+                  {issues.minor > 0 ? (
+                    <span className="flex items-center gap-1">
+                      <CircleAlert aria-hidden="true" className="size-3.5 text-warning-text" />
+                      {issues.minor}
+                    </span>
+                  ) : null}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Only sections with open issues</TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
       ) : null}
 
@@ -847,7 +902,8 @@ export function OutlinePane({
                 density={density}
                 isCollapsed={isCollapsed}
                 isGenerating={isGenerating}
-                {...(isFiltering ? { highlightQuery: filterQuery.trim() } : {})}
+                {...(textFiltering ? { highlightQuery: filterQuery.trim() } : {})}
+                filtered={isFiltering}
                 structuralEditsDisabled={structuralEditsDisabled}
                 actions={actions}
               />
