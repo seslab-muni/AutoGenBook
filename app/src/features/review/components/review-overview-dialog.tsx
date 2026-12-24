@@ -31,6 +31,7 @@ import {
   clusterLabeler,
   useCitationLabels,
 } from '@/features/editor/lib/citation-rendering';
+import { ReviewTypeBadge } from '@/features/editor/margin/review-type-badge';
 import { issueTotals } from '@/features/outline/model';
 import {
   buildOverview,
@@ -97,7 +98,7 @@ function quietText(entry: OverviewEntry): string {
 function CountCell({ count, severity }: { count: number; severity: 'major' | 'minor' }) {
   const Icon = severity === 'major' ? TriangleAlert : CircleAlert;
   return (
-    <td className="px-3 text-right">
+    <td className="px-3 py-2 text-right">
       <span
         className={cn(
           'inline-flex items-center justify-end gap-1 tabular-nums',
@@ -137,10 +138,11 @@ function SectionRow({
   const quiet = quietText(entry);
   const labels = useCitationLabels();
   return (
-    <tr className="h-9 border-b align-middle last:border-b-0" data-node-id={node.id}>
-      <th scope="row" className="px-3 text-left font-normal">
+    // A row as tall as its issue: every cell keeps to the first line.
+    <tr className="h-9 border-b align-top last:border-b-0" data-node-id={node.id}>
+      <th scope="row" className="px-3 py-1.5 text-left font-normal">
         <div
-          className={cn('flex min-w-0 items-center gap-1.5', parent && 'font-semibold')}
+          className={cn('flex min-h-6 min-w-0 items-center gap-1.5', parent && 'font-semibold')}
           style={{ paddingLeft: depth * 20 }}
         >
           {expandable ? (
@@ -172,12 +174,12 @@ function SectionRow({
           </button>
         </div>
       </th>
-      <td className="px-3 text-right font-mono text-xs text-muted-foreground tabular-nums">
+      <td className="px-3 py-2 text-right font-mono text-xs/5 text-muted-foreground tabular-nums">
         {formatPages(node.targetPages)}
       </td>
       <CountCell count={entry.major} severity="major" />
       <CountCell count={entry.minor} severity="minor" />
-      <td className="px-3 text-right tabular-nums">
+      <td className="px-3 py-2 text-right tabular-nums">
         {entry.fixed === null ? (
           <>
             <span aria-hidden="true" className="text-muted-foreground">
@@ -207,15 +209,14 @@ function SectionRow({
           entry.fixed
         )}
       </td>
-      <td className="px-3">
+      <td className="px-3 py-2">
         {firstIssue ? (
-          <div className="flex min-w-0 items-start gap-2 py-1.5">
-            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold">
-              {reviewTypeLabel(firstIssue.type)}
-            </span>
-            {/* Wraps: the whole description (the API cuts it at 280 characters) for every reader. */}
-            <span className="min-w-0 break-words">{labels(firstIssue.description)}</span>
-          </div>
+          // Three lines at most, the chip at the start of the first; the whole description (the API
+          // cuts it at 280 characters) stays in the text for screen readers and in the tooltip.
+          <p className="line-clamp-3 break-words" title={labels(firstIssue.description)}>
+            <ReviewTypeBadge type={firstIssue.type} className="mr-1.5 align-top" />{' '}
+            {labels(firstIssue.description)}
+          </p>
         ) : quiet ? (
           <span className="text-muted-foreground">{quiet}</span>
         ) : null}
@@ -380,13 +381,12 @@ function ReviewOverviewBody({
           <h3 id="review-types" className="text-sm font-semibold">
             Open by type
           </h3>
-          <ul className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+          {/* As many columns as fit a label and its two counts; a longer label wraps, never cut. */}
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-3">
             {types.map((t) => (
-              <li key={t.type} className="flex min-w-0 flex-col gap-1.5 text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate" title={reviewTypeLabel(t.type)}>
-                    {reviewTypeLabel(t.type)}
-                  </span>
+              <li key={t.type} className="flex min-w-0 flex-col justify-between gap-1.5 text-sm">
+                <div className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 break-words">{reviewTypeLabel(t.type)}</span>
                   {t.major > 0 ? <SeverityCount severity="major" count={t.major} /> : null}
                   {t.minor > 0 ? <SeverityCount severity="minor" count={t.minor} /> : null}
                 </div>

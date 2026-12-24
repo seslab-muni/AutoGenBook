@@ -5,13 +5,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
-import {
-  reviewPayload,
-  reviewTypeLabel,
-  type ReviewPayload,
-} from '@/features/editor/lib/card-payloads';
+import { reviewPayload, type ReviewPayload } from '@/features/editor/lib/card-payloads';
 import type { MarginCardPartProps } from './card-registry';
 import { CommentCardBody } from './comment-card-body';
+import { ReviewTypeBadge } from './review-type-badge';
 
 const SOURCE_LABELS: Record<ReviewPayload['source'], string> = {
   reviewer: 'Reviewer',
@@ -46,13 +43,7 @@ export function ReviewStatus({ thread, approximate }: MarginCardPartProps) {
         <Icon aria-hidden="true" />
         {major ? 'Major' : 'Minor'}
       </Badge>
-      <Badge
-        variant="secondary"
-        className="max-w-full min-w-0 truncate sm:max-w-40"
-        title={payload.type}
-      >
-        {reviewTypeLabel(payload.type)}
-      </Badge>
+      <ReviewTypeBadge type={payload.type} className="min-w-0 sm:max-w-40" />
       {payload.outdated ? (
         <Badge
           variant="outline"
