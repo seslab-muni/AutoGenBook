@@ -120,7 +120,7 @@ describe('the review overview (issue #310)', () => {
     expect(within(row).getAllByRole('cell')[3]).toHaveTextContent('2');
     // A section reviewed before the rounds were kept has no number.
     const other = within(table).getByRole('rowheader', { name: /1\.2/ }).closest('tr')!;
-    expect(within(other).getAllByRole('cell')[3]).toHaveTextContent('–');
+    expect(within(other).getAllByRole('cell')[3]).toHaveTextContent('No data');
   });
 
   it("a section's title opens it in the editor", async () => {

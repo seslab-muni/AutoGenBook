@@ -21,46 +21,53 @@ function codePoints(text: string): string[] {
 export function changePieces(round: ReviewRound): ChangePiece[] {
   const before = codePoints(round.before);
   const hunks = [...round.hunks].sort((a, b) => a.start - b.start);
-  // Where each issue's number goes, in `before` offsets; after a hunk ending there, if one does.
-  const markers = new Map<number, ReviewRound['issues']>();
+  // An issue an edit touched gets its number right after the last edit inside its quote (an
+  // insertion anywhere in it counts); one no edit touched, at the end of its quote.
+  const afterHunk = new Map<number, ReviewRound['issues']>();
+  const atOffset = new Map<number, ReviewRound['issues']>();
   for (const issue of round.issues) {
     if (issue.start == null || issue.end == null) continue;
     const start = issue.start;
     const end = issue.end;
-    // An edit inside the quote (an insertion anywhere in it, from its start to its end).
-    const touched = hunks.find((h) =>
-      h.start === h.end ? h.start >= start && h.start <= end : h.start < end && h.end > start,
-    );
-    const at = touched ? touched.end : end;
-    markers.set(at, [...(markers.get(at) ?? []), issue]);
+    let last = -1;
+    hunks.forEach((h, index) => {
+      const inside =
+        h.start === h.end ? h.start >= start && h.start <= end : h.start < end && h.end > start;
+      if (inside) last = index;
+    });
+    const [map, key] = last >= 0 ? [afterHunk, last] : [atOffset, end];
+    map.set(key, [...(map.get(key) ?? []), issue]);
   }
   const pieces: ChangePiece[] = [];
+  const push = (issues: ReviewRound['issues'] | undefined) => {
+    for (const issue of issues ?? [])
+      pieces.push({ kind: 'marker', number: issue.number, outcome: issue.outcome });
+  };
+  // Unchanged text from `from` to `to`, with the numbers of untouched quotes ending inside it (and
+  // at `to` itself, before what follows).
   const same = (from: number, to: number) => {
     let pos = from;
-    for (const at of [...markers.keys()].filter((k) => k > from && k < to).sort((a, b) => a - b)) {
+    for (const at of [...atOffset.keys()]
+      .filter((k) => k >= from && k <= to)
+      .sort((a, b) => a - b)) {
       if (at > pos) pieces.push({ kind: 'same', text: before.slice(pos, at).join('') });
-      pushMarkers(at);
+      push(atOffset.get(at));
+      atOffset.delete(at);
       pos = at;
     }
     if (to > pos) pieces.push({ kind: 'same', text: before.slice(pos, to).join('') });
   };
-  const pushMarkers = (at: number) => {
-    for (const issue of markers.get(at) ?? [])
-      pieces.push({ kind: 'marker', number: issue.number, outcome: issue.outcome });
-    markers.delete(at);
-  };
   let pos = 0;
-  pushMarkers(0);
-  for (const hunk of hunks) {
+  hunks.forEach((hunk, index) => {
     same(pos, hunk.start);
-    if (hunk.start > pos) pushMarkers(hunk.start);
     if (hunk.removed) pieces.push({ kind: 'removed', text: hunk.removed });
     if (hunk.added) pieces.push({ kind: 'added', text: hunk.added });
-    pushMarkers(hunk.end);
+    push(afterHunk.get(index));
     pos = hunk.end;
-  }
+  });
   same(pos, before.length);
-  for (const at of [...markers.keys()].sort((a, b) => a - b)) pushMarkers(at);
+  // Offsets past the text (should not happen): at the end rather than lost.
+  for (const at of [...atOffset.keys()].sort((a, b) => a - b)) push(atOffset.get(at));
   return pieces;
 }
 

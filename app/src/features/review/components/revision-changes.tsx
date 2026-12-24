@@ -78,6 +78,13 @@ function OutcomeBadge({ outcome }: { outcome: Issue['outcome'] }) {
   );
 }
 
+/** Scrolls to an issue of the panel and gives it the focus (its number in the text leads there). */
+function focusIssue(number: number) {
+  const item = document.getElementById(`round-issue-${number}`);
+  item?.scrollIntoView({ block: 'nearest' });
+  item?.focus();
+}
+
 /** The round's text: removed words struck through, added ones underlined, issue numbers in place. */
 function ChangedText({ round }: { round: ReviewRound }) {
   const pieces = useMemo(() => changePieces(round), [round]);
@@ -106,20 +113,21 @@ function ChangedText({ round }: { round: ReviewRound }) {
             </ins>
           );
         return (
-          <a
+          <button
             key={index}
-            href={`#round-issue-${piece.number}`}
+            type="button"
             aria-label={`Issue ${piece.number}, ${OUTCOME_LABEL[piece.outcome].toLowerCase()}`}
             data-marker={piece.number}
+            onClick={() => focusIssue(piece.number)}
             className={cn(
-              'mx-0.5 inline-flex size-5 -translate-y-1.5 items-center justify-center rounded-full font-sans text-[10px] font-bold no-underline',
+              'mx-0.5 inline-flex size-5 -translate-y-1.5 items-center justify-center rounded-full font-sans text-[10px] font-bold',
               piece.outcome === 'fixed'
                 ? 'bg-success/20 text-success-text'
                 : 'bg-warning/25 text-warning-text ring-1 ring-warning-text',
             )}
           >
             {piece.number}
-          </a>
+          </button>
         );
       })}
     </div>
@@ -152,7 +160,7 @@ export function RevisionChanges({
   importedHash,
   onFix,
 }: RevisionChangesProps) {
-  const { data: rounds, isPending } = useQuery(review.rounds(projectId, nodeId));
+  const { data: rounds, isPending, isError } = useQuery(review.rounds(projectId, nodeId));
   const [selected, setSelected] = useState<number | null>(null);
   const dismiss = useResolveCommentMutation(projectId, nodeId);
   const edited = useEditedSince(currentText, importedHash);
@@ -165,7 +173,13 @@ export function RevisionChanges({
       </div>
     );
   }
-  if (!rounds || rounds.length === 0) return null;
+  if (isError || !rounds || rounds.length === 0) {
+    return (
+      <p role="status" className="p-6 text-center text-sm text-muted-foreground">
+        {isError ? 'The changes could not be loaded.' : 'No revision of this section was kept.'}
+      </p>
+    );
+  }
   const round = rounds.find((r) => r.round === selected) ?? rounds[0]!;
   const { raised, fixed, open } = outcomeCounts(round);
   const { added, removed } = wordCounts(round);
@@ -176,13 +190,18 @@ export function RevisionChanges({
         aria-label={`Round ${round.round}: the text before and after the revision`}
         className="rounded-xl border bg-card p-6 shadow-xs md:p-10"
       >
+        <h2 className="sr-only">Round {round.round}: the text before and after the revision</h2>
         <ChangedText round={round} />
       </article>
 
       <aside aria-label="What the revision addressed" className="flex flex-col gap-3">
         <section className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
           {rounds.length > 1 ? (
-            <div className="flex gap-0.5 self-start rounded-lg border bg-muted p-0.5">
+            <div
+              role="group"
+              aria-label="Round"
+              className="flex gap-0.5 self-start rounded-lg border bg-muted p-0.5"
+            >
               {rounds.map((r) => (
                 <Button
                   key={r.round}
@@ -233,7 +252,9 @@ export function RevisionChanges({
               <li
                 key={issue.number}
                 id={`round-issue-${issue.number}`}
-                className="flex scroll-mt-4 flex-col gap-2 rounded-lg border bg-card p-3 text-sm"
+                // The target of its number in the text, and where focus goes after a dismiss.
+                tabIndex={-1}
+                className="flex scroll-mt-4 flex-col gap-2 rounded-lg border bg-card p-3 text-sm outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50"
               >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
@@ -267,7 +288,13 @@ export function RevisionChanges({
                       variant="outline"
                       size="xs"
                       disabled={dismiss.isPending}
-                      onClick={() => dismiss.mutate({ commentId: card, resolved: true })}
+                      onClick={() =>
+                        dismiss.mutate(
+                          { commentId: card, resolved: true },
+                          // The button goes away with the refetch: focus stays on its issue.
+                          { onSettled: () => focusIssue(issue.number) },
+                        )
+                      }
                     >
                       Dismiss
                     </Button>

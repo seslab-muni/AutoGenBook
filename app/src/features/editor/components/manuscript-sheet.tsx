@@ -947,7 +947,7 @@ export function ManuscriptSheet({
   // they act on is the one the author left.
   const [figuresOpen, setFiguresOpen] = useState(false);
   const notInWrite =
-    view !== 'write'
+    view !== 'write' || showChanges
       ? 'Only in the Write view.'
       : readOnly
         ? 'Not while a run is writing this section.'
@@ -957,7 +957,7 @@ export function ManuscriptSheet({
             ? 'The editor is still loading.'
             : undefined;
   const figureReason =
-    view === 'write' && editor
+    view === 'write' && editor && !showChanges
       ? null
       : !nodeIsLeaf
         ? 'Figures go into the text of a section; select a leaf section'
@@ -982,7 +982,10 @@ export function ManuscriptSheet({
       title: view === 'write' ? 'Switch to the Source view' : 'Switch to the Write view',
       group: 'Editor',
       keywords: ['markdown', 'source', 'write', 'view'],
-      run: () => changeView(view === 'write' ? 'source' : 'write'),
+      run: () => {
+        setChangesOpen(false);
+        changeView(view === 'write' ? 'source' : 'write');
+      },
     },
     writeCommand('editor.bold'),
     writeCommand('editor.italic'),
@@ -1265,7 +1268,8 @@ export function ManuscriptSheet({
                   projectId={projectId}
                   nodeId={node.id}
                   currentText={draft}
-                  importedHash={reviewSummary?.textHash ?? null}
+                  // The hash is of the imported Markdown: a LaTeX section's text is not comparable.
+                  importedHash={useLatex ? null : (reviewSummary?.textHash ?? null)}
                   onFix={anchorsEnabled ? fixFromChanges : undefined}
                 />
               ) : null}

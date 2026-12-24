@@ -166,7 +166,16 @@ function SectionRow({
       <CountCell count={entry.major} severity="major" />
       <CountCell count={entry.minor} severity="minor" />
       <td className="px-3 text-right tabular-nums">
-        {entry.fixed === null ? <span className="text-muted-foreground">–</span> : entry.fixed}
+        {entry.fixed === null ? (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground">
+              –
+            </span>
+            <span className="sr-only">No data</span>
+          </>
+        ) : (
+          entry.fixed
+        )}
       </td>
       <td className="px-3">
         {firstIssue ? (

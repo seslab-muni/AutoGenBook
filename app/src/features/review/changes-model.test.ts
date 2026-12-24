@@ -65,6 +65,29 @@ describe('the Changes view model (issue #310)', () => {
     ]);
   });
 
+  it('puts a number after an insertion inside its quote, and after the last edit of a long quote', () => {
+    const text = 'One two three four.';
+    const pieces = changePieces({
+      ...round,
+      before: text,
+      hunks: [
+        { start: 4, end: 4, removed: '', added: 'and ' },
+        { start: 14, end: 18, removed: 'four', added: 'five' },
+      ],
+      issues: [issue(1, 'fixed', 0, 7), issue(2, 'open', 0, 18)],
+    });
+    expect(pieces).toEqual([
+      { kind: 'same', text: 'One ' },
+      { kind: 'added', text: 'and ' },
+      { kind: 'marker', number: 1, outcome: 'fixed' },
+      { kind: 'same', text: 'two three ' },
+      { kind: 'removed', text: 'four' },
+      { kind: 'added', text: 'five' },
+      { kind: 'marker', number: 2, outcome: 'open' },
+      { kind: 'same', text: '.' },
+    ]);
+  });
+
   it('counts code points, as the API does', () => {
     const astral = 'Let \u{1d4ae} be a set. Old word.';
     const at = Array.from(astral).join('').indexOf('Old');

@@ -90,10 +90,9 @@ describe('what the review changed (issue #310)', () => {
 
     const text = await screen.findByRole('article', {}, LONG);
     expect(text.querySelector('del')).toHaveTextContent('Removed: Unsupported claim.');
-    expect(within(text).getByRole('link', { name: 'Issue 1, fixed' })).toHaveAttribute(
-      'href',
-      '#round-issue-1',
-    );
+    // Its number in the text leads to the issue.
+    await user.click(within(text).getByRole('button', { name: 'Issue 1, fixed' }));
+    expect(document.getElementById('round-issue-1')).toHaveFocus();
 
     const panel = screen.getByRole('complementary', { name: 'What the revision addressed' });
     expect(panel).toHaveTextContent('2 raised');
@@ -121,6 +120,36 @@ describe('what the review changed (issue #310)', () => {
     const { user, views } = await openSection();
     await user.click(within(views).getByRole('radio', { name: 'Changes' }));
     expect(await screen.findByText('Edited since this revision', {}, LONG)).toBeInTheDocument();
+  }, 20000);
+
+  it('switches between two rounds, and says so when the rounds are gone', async () => {
+    await seedRevised();
+    const [first] = db.reviewRounds.get(NODE)!;
+    db.reviewRounds.set(NODE, [
+      first!,
+      { ...first!, round: 2, before: first!.after, hunks: [], issues: [first!.issues[1]!] },
+    ]);
+    const { user, views } = await openSection();
+    await user.click(within(views).getByRole('radio', { name: 'Changes' }));
+    const rounds = await screen.findByRole('group', { name: 'Round' }, LONG);
+    expect(within(rounds).getByRole('button', { name: 'Round 1' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(rounds).getByRole('button', { name: 'Round 2' }));
+    const panel = screen.getByRole('complementary', { name: 'What the revision addressed' });
+    expect(panel).toHaveTextContent('1 raised');
+    expect(screen.getByRole('article').querySelector('del')).toBeNull();
+  }, 20000);
+
+  it('says so when the rounds the review names are not there', async () => {
+    await seedRevised();
+    db.reviewRounds.set(NODE, []);
+    const { user, views } = await openSection();
+    await user.click(within(views).getByRole('radio', { name: 'Changes' }));
+    expect(
+      await screen.findByText('No revision of this section was kept.', {}, LONG),
+    ).toBeInTheDocument();
   }, 20000);
 
   it('offers no Changes for a section without rounds', async () => {
