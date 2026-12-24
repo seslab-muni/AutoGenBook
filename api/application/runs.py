@@ -1311,8 +1311,9 @@ class GenerationService:
         while True:
             await asyncio.sleep(interval_s)
             try:
-                renewed = await self._renew_lease(run.id, self._worker_id)
-            except Exception:  # noqa: BLE001 - a DB hiccup; the next renewal retries
+                # Bounded: a renewal hanging on a dead connection must not stop the next ones.
+                renewed = await asyncio.wait_for(self._renew_lease(run.id, self._worker_id), timeout=interval_s)
+            except Exception:  # noqa: BLE001 - a DB hiccup or a timeout; the next renewal retries
                 logger.exception("run %s: lease renewal failed", run.id)
                 continue
             if not renewed:
@@ -1376,6 +1377,13 @@ class GenerationService:
             logger.warning("run %s: %s", run.id, exc)
             return await self._fail(run, str(exc), project)
         except Exception as exc:  # noqa: BLE001 - any prep/run/finalize failure -> failed run
+            if self._lease_lost.is_set():
+                # Not ours to fail (nor to roll a regenerate back in a work
+                # dir the new owner uses): the worker holding the lease now
+                # decides the outcome.
+                logger.warning("run %s: failed after losing its lease: %s", run.id, exc)
+                await self._runs.rollback()
+                return await self._interrupted(run)
             logger.exception("run %s failed before/while executing the CLI", run.id)
             # A failed commit (e.g. `append_batch` hitting a duplicate
             # `seq` on a re-claimed run, see `_run_subprocess_and_drain`'s
@@ -1406,16 +1414,18 @@ class GenerationService:
             for watcher in watchers:
                 watcher.cancel()
             await asyncio.gather(*watchers, return_exceptions=True)
+        if task.done() and not (shutdown.is_set() or self._lease_lost.is_set()):
+            return task.result()  # re-raises: a preparation failure fails the run
         if not task.done():
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        # Retrieved, so a failure that coincided with the interruption is not left unobserved.
+        await asyncio.gather(task, return_exceptions=True)
+        try:
             # The cancelled step may have left a statement half-done on the run's session.
             await self._runs.rollback()
-            raise _Interrupted
-        result = task.result()  # re-raises: a preparation failure fails the run
-        if shutdown.is_set() or self._lease_lost.is_set():
-            raise _Interrupted
-        return result
+        except Exception:  # noqa: BLE001 - `_interrupted` still gets its chance
+            logger.exception("rollback after an interrupted preparation failed")
+        raise _Interrupted
 
     async def _interrupted(self, run: Run) -> Run:
         """The worker is shutting down or lost the run's lease, mid-preparation or with the CLI
@@ -1496,9 +1506,6 @@ class GenerationService:
 
     async def _emit_setup_warning(self, run: Run, message: str) -> None:
         logger.warning("run %s: %s", run.id, message)
-        await self._append_event(run, "warning", "setup", message)
-
-    async def _append_event(self, run: Run, level: str, stage: str, message: str) -> None:
         next_seq = await self._events.max_seq(run.id) + 1
         await self._events.append_batch(
             run.id,
@@ -1506,8 +1513,8 @@ class GenerationService:
                 RunEvent(
                     seq=next_seq,
                     ts=datetime.now(timezone.utc),
-                    level=level,
-                    stage=stage,
+                    level="warning",
+                    stage="setup",
                     message=message,
                     payload={},
                 )
@@ -2239,12 +2246,12 @@ class GenerationService:
         options = (
             dataclass_asdict(dataclass_replace(run.options, resume=True)) if resume else None
         )
-        # Written while the lease is still ours: once released, the next
-        # claim numbers its events from the highest `seq` there is.
-        await self._append_event(
-            run, "warning", "worker", "The worker is stopping; the run goes back to the queue and continues"
+        released = await self._queue.release(
+            run.id,
+            self._worker_id,
+            options=options,
+            note=("warning", "worker", "The worker is stopping; the run goes back to the queue and continues"),
         )
-        released = await self._queue.release(run.id, self._worker_id, options=options)
         if released:
             logger.info("run %s: worker stopping; handed back to the queue", run.id)
         else:

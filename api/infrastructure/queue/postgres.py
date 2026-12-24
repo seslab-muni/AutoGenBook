@@ -25,14 +25,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from api.domain.models import Run, RunKind, RunStatus
 from api.infrastructure.cli.book_command import OUT_DIRNAME
-from api.infrastructure.db.models import RunRecord
+from api.infrastructure.db.models import RunEventRecord, RunRecord
 from api.infrastructure.db.run_repository import run_to_domain
 from api.infrastructure.queue.lease import refunded_attempts, stale, stale_cutoff
 
@@ -148,6 +148,7 @@ class SqlAlchemyRunQueue:
         worker_id: str | None = None,
         *,
         options: dict[str, Any] | None = None,
+        note: tuple[str, str, str] | None = None,
     ) -> bool:
         """Hand a claimed-but-not-finished run back to the queue (e.g. a
         worker shutting down mid-run, `GenerationService._release_for_
@@ -158,7 +159,10 @@ class SqlAlchemyRunQueue:
         flipping `resume=True` before requeuing a `full` run whose work
         directory already has a `structure_graph.json`, so the retry
         doesn't regenerate every section from scratch). The attempt the
-        claim counted is refunded: an interrupted run did not fail."""
+        claim counted is refunded: an interrupted run did not fail.
+        `note` (`level, stage, message`) is appended to the run's events in
+        the same transaction, only when the hand-back succeeds - before the
+        next claim numbers its events from the highest `seq`."""
         conditions = [RunRecord.id == run_id, RunRecord.status == RunStatus.running]
         if worker_id is not None:
             conditions.append(RunRecord.locked_by == worker_id)
@@ -172,8 +176,25 @@ class SqlAlchemyRunQueue:
         if options is not None:
             values["options"] = options
         result = await self._session.execute(update(RunRecord).where(*conditions).values(**values))
+        released = (result.rowcount or 0) > 0
+        if released and note is not None:
+            level, stage, message = note
+            last_seq = await self._session.scalar(
+                select(func.max(RunEventRecord.seq)).where(RunEventRecord.run_id == run_id)
+            )
+            self._session.add(
+                RunEventRecord(
+                    run_id=run_id,
+                    seq=(last_seq or 0) + 1,
+                    ts=datetime.now(timezone.utc),
+                    level=level,
+                    stage=stage,
+                    message=message,
+                    payload={},
+                )
+            )
         await self._session.commit()
-        return (result.rowcount or 0) > 0
+        return released
 
     async def requeue_stale(self, older_than_s: float) -> int:
         """Requeue `running` rows whose `heartbeat_at` is older than

@@ -239,3 +239,107 @@ async def test_a_lease_lost_while_the_cli_runs_stops_the_cli(
     after = await _get(session_factory, run.id)
     assert after.status == RunStatus.running  # the new owner finalizes it
     assert after.exit_code is None
+
+
+async def test_a_hanging_or_failing_renewal_does_not_stop_the_next_ones(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """The first renewal hangs (a dead connection), the second raises: each is
+    bounded and logged, and the later ones keep the run's lease."""
+    storage = _SlowStorage(delay_s=3 * _STALE_S)
+    run = await _queued_run_with_a_source(session_factory, storage, tmp_path)
+    async with session_factory() as session:
+        claimed = await SqlAlchemyRunQueue(session).claim("worker-1")
+    assert claimed is not None
+    calls = 0
+
+    async def flaky(run_id: uuid.UUID, worker_id: str | None) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await asyncio.Event().wait()  # never returns
+        if calls == 2:
+            raise ConnectionError("connection reset")
+        async with session_factory() as lease_session:
+            return await SqlAlchemyRunQueue(lease_session).heartbeat(run_id, worker_id)
+
+    requeued = 0
+
+    async def sweep() -> None:
+        nonlocal requeued
+        while True:
+            async with session_factory() as sweep_session:
+                requeued += await SqlAlchemyRunQueue(sweep_session).requeue_stale(_STALE_S)
+            await asyncio.sleep(0.1)
+
+    sweeper = asyncio.create_task(sweep())
+    try:
+        async with session_factory() as session:
+            service = _make_service(
+                session, storage, _settings(worker_stale_s=_STALE_S), worker_id="worker-1", renew_lease=flaky
+            )
+            finished = await asyncio.wait_for(service.execute(claimed), timeout=30)
+    finally:
+        sweeper.cancel()
+        await asyncio.gather(sweeper, return_exceptions=True)
+
+    assert calls > 2 and requeued == 0
+    assert finished.status == RunStatus.succeeded
+
+
+async def test_the_hand_back_note_is_written_only_with_the_release(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """A worker that already lost the lease releases nothing and writes no
+    event (its `seq` could collide with the new owner's numbering)."""
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        run = await SqlAlchemyRunRepository(session).add(_make_run(project.id, tmp_path / "run", locked_by="worker-2"))
+    note = ("warning", "worker", "stopping")
+    async with session_factory() as session:
+        assert not await SqlAlchemyRunQueue(session).release(run.id, "worker-1", note=note)
+    async with session_factory() as session:
+        assert await SqlAlchemyRunEventRepository(session).list_after(run.id, 0, 100) == []
+        assert await SqlAlchemyRunQueue(session).release(run.id, "worker-2", note=note)
+    async with session_factory() as session:
+        events = await SqlAlchemyRunEventRepository(session).list_after(run.id, 0, 100)
+    assert [(e.seq, e.stage, e.message) for e in events] == [(1, "worker", "stopping")]
+
+
+async def test_a_run_released_mid_cli_continues_its_event_numbering_on_the_next_claim(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        book_command, "ENV_ALLOWLIST", book_command.ENV_ALLOWLIST + ("FAKE_CLI_STEP_SLEEP_S",)
+    )
+    monkeypatch.setenv("FAKE_CLI_STEP_SLEEP_S", "5.0")
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        run = await SqlAlchemyRunRepository(session).add(
+            _make_run(project.id, tmp_path / "run", status=RunStatus.queued, locked_by=None,
+                      heartbeat_at=None, started_at=None)
+        )
+    settings = _settings(worker_stale_s=_STALE_S)
+    stop = asyncio.Event()
+    worker = asyncio.create_task(_claim_and_execute(session_factory, InMemoryFileStorage(), settings, "worker-1", stop))
+    graph = tmp_path / "run" / "out" / "structure_graph.json"
+    for _ in range(200):
+        if graph.is_file():
+            break
+        await asyncio.sleep(0.05)
+    assert graph.is_file()
+    stop.set()
+    assert await asyncio.wait_for(worker, timeout=15)
+    assert (await _get(session_factory, run.id)).status == RunStatus.queued
+
+    monkeypatch.setenv("FAKE_CLI_STEP_SLEEP_S", "0.01")
+    assert await asyncio.wait_for(
+        _claim_and_execute(session_factory, InMemoryFileStorage(), settings, "worker-2"), timeout=30
+    )
+    finished = await _get(session_factory, run.id)
+    assert finished.status == RunStatus.succeeded and finished.attempts == 1
+    async with session_factory() as session:
+        events = await SqlAlchemyRunEventRepository(session).list_after(run.id, 0, 10_000)
+    seqs = [e.seq for e in events]
+    assert seqs == list(range(1, len(seqs) + 1))
+    assert [e.stage for e in events].count("worker") == 1

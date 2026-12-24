@@ -519,6 +519,7 @@ class RunQueue(Protocol):
         worker_id: str | None = None,
         *,
         options: dict[str, Any] | None = None,
+        note: tuple[str, str, str] | None = None,
     ) -> bool: ...
 
     async def requeue_stale(self, older_than_s: float) -> int: ...
