@@ -963,7 +963,7 @@ export function ManuscriptSheet({
   );
   // Issue #386: why the citation check cannot start (the API refuses the rest: no text, a changed
   // outline, a check already running).
-  const startCitationCheck = useStartCitationCheck(projectId);
+  const { start: startCitationCheck } = useStartCitationCheck(projectId);
   const checkBlock = !can.run
     ? notAllowed
     : !lastRunId
@@ -1243,9 +1243,13 @@ export function ManuscriptSheet({
       keywords: ['sources', 'evidence', 'verify', 'support'],
       disabledReason:
         checkBlock ??
-        (activeRuns.some((run) => run.kind === 'citation_check')
-          ? 'A citation check is running.'
-          : undefined),
+        (useLatex
+          ? 'Citations are checked in Markdown, not LaTeX.'
+          : nodeIsLeaf && !(liveNode.contentMarkdown ?? '').trim()
+            ? 'This section has no text.'
+            : activeRuns.some((run) => run.kind === 'citation_check')
+              ? 'A citation check is running.'
+              : undefined),
       run: () => startCitationCheck(node.id),
     },
     {

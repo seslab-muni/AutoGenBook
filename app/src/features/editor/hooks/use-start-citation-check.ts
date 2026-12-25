@@ -25,11 +25,16 @@ function refusal(error: unknown): string {
  * check a run ends with, on the text as it now stands, on the key of whoever asks - and follows it,
  * so its chips and review cards refresh when it ends.
  */
-export function useStartCitationCheck(projectId: string): (nodeId: string | null) => void {
+export function useStartCitationCheck(projectId: string): {
+  start: (nodeId: string | null) => void;
+  /** A request is on its way: another click would only be refused. */
+  pending: boolean;
+} {
   const queryClient = useQueryClient();
   const start = useCitationCheckMutation(projectId);
-  return useCallback(
-    (nodeId: string | null) =>
+  const run = useCallback(
+    (nodeId: string | null) => {
+      if (start.isPending) return;
       start.mutate(
         { nodeId },
         {
@@ -40,7 +45,9 @@ export function useStartCitationCheck(projectId: string): (nodeId: string | null
             toast.error(refusal(error));
           },
         },
-      ),
+      );
+    },
     [start, queryClient, projectId],
   );
+  return { start: run, pending: start.isPending };
 }

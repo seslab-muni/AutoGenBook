@@ -662,6 +662,10 @@ class RunRepository(Protocol):
         self, user_id: uuid.UUID, *, exclude_run_id: uuid.UUID
     ) -> int: ...
 
+    # Issue #386: whether `user_id` has a `citation_check` queued or running in any project (one
+    # at a time per person: each takes one request beside the key's budget).
+    async def has_active_check_for_user(self, user_id: uuid.UUID) -> bool: ...
+
     # The shared deployment key's runs: how many runs other than `exclude_run_id` are `running`
     # without a key of their own (with `user_keys` False, every running run).
     async def count_running_on_shared_key(

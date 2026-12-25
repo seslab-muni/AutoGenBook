@@ -790,7 +790,7 @@ async def import_citation_check(
     *,
     comment_repository: CommentRepository | None = None,
     run_id: uuid.UUID | None = None,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str]]:
     """Sync-back of a succeeded `citation_check` run (issue #386, A4):
     `checked` maps each checked section's cli key to the hash of the text the
     run checked (as `GenerationService` wrote it into the work directory).
@@ -799,12 +799,14 @@ async def import_citation_check(
     check's review cards (`CHECK_ISSUE_TYPES` only - every other card and the
     rounds are left alone). The text itself is never written. A section
     edited (or removed) while it was being checked is skipped: its record
-    describes a text that is gone. Returns `(imported keys, skipped keys)`."""
+    describes a text that is gone. Returns `(imported keys, edited or removed keys, keys whose
+    import failed)`."""
     out_dir = work_dir / OUT_DIRNAME
     citations = await _citation_index(await _load_json(out_dir / "kb_sources.json"))
     positioned = {node.cli_key: node for node in assign_positions(await outline_repository.list(project.id)) if node.cli_key}
     done: list[str] = []
     skipped: list[str] = []
+    failed: list[str] = []
     for key, digest in checked.items():
         node = positioned.get(key)
         current = await outline_repository.get_for_update(node.id) if node is not None else None
@@ -840,7 +842,7 @@ async def import_citation_check(
         except Exception:  # noqa: BLE001 - one section's failure must not stop the others
             logger.exception("importing the citation check of section %s failed", key)
             await outline_repository.rollback()
-            skipped.append(key)
+            failed.append(key)
             continue
         done.append(key)
-    return done, skipped
+    return done, skipped, failed

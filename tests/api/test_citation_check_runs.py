@@ -124,7 +124,7 @@ async def test_a_section_check_writes_back_its_evidence_and_cards_but_never_the_
         f"/api/v1/projects/{project_id}/outline/{node_a['id']}", json={"contentMarkdown": fixed}
     )).status_code == 200
     second = await authed_client.post(f"/api/v1/projects/{project_id}/citation-checks", json={})
-    assert second.status_code == 202 and second.json()["options"]["checkKeys"] == []
+    assert second.status_code == 202 and second.json()["options"]["checkKeys"] == ["1", "2"]
     finished = await _drive_generation(second.json()["id"], session_factory, file_storage, settings)
     assert finished.status.value == "succeeded", finished.error
     assert await _cards(authed_client, project_id, node_a["id"]) == []
@@ -146,11 +146,11 @@ async def test_a_section_edited_while_it_was_checked_is_left_as_it_is(
     (out / "section_citations" / "1.json").write_text('{"version": 1, "citations": []}', encoding="utf-8")
     async with session_factory() as session:
         project = await SqlAlchemyProjectRepository(session).get(uuid.UUID(project_id))
-        done, skipped = await graph_import.import_citation_check(
+        done, skipped, failed = await graph_import.import_citation_check(
             project, out.parent, {"1": "not the hash of its text", "9-9": "x"},
             SqlAlchemyOutlineRepository(session), comment_repository=SqlAlchemyCommentRepository(session),
         )
-    assert (done, skipped) == ([], ["1", "9-9"])
+    assert (done, skipped, failed) == ([], ["1", "9-9"], [])
     assert await _node(authed_client, project_id, node_a["id"]) == current
 
 
@@ -187,3 +187,33 @@ def test_a_check_takes_one_request_at_a_time_whatever_the_key_allows(tmp_path: P
     )
     assert argv[argv.index("--check-keys") + 1] == "1,2-1" and "--check-citations" in argv
     assert env["AUTOGENBOOK_CONCURRENCY"] == "1"
+
+
+async def test_one_check_at_a_time_per_person_and_an_export_never_inherits_it(
+    app, authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage, tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project_a, *_rest = await _book(authed_client, session_factory, file_storage, settings)
+    project_b, *_rest = await _book(authed_client, session_factory, file_storage, settings)
+    first = await authed_client.post(f"/api/v1/projects/{project_a}/citation-checks", json={})
+    assert first.status_code == 202, first.text
+    # The same person's check in another book waits: each takes one request beside the key's budget.
+    other = await authed_client.post(f"/api/v1/projects/{project_b}/citation-checks", json={})
+    assert other.status_code == 409 and other.json()["code"] == "check_active"
+    finished = await _drive_generation(first.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    artifacts = (await authed_client.get(f"/api/v1/runs/{finished.id}/artifacts")).json()["items"]
+    assert artifacts == []  # nothing to download: the work directory's book is the base run's
+
+    # An export asked of the check exports from the run it checked in, as an export.
+    export = await authed_client.post(f"/api/v1/runs/{finished.id}/exports", json={"format": "latex"})
+    assert export.status_code == 202, export.text
+    body = export.json()
+    assert body["kind"] == "export" and body["baseRunId"] == str(finished.base_run_id)
+    assert body["options"]["checkKeys"] == []
+    done = await _drive_generation(body["id"], session_factory, file_storage, settings)
+    assert done.status.value == "succeeded" and not done.options.check_citations
+    kinds = {a["kind"] for a in (await authed_client.get(f"/api/v1/runs/{done.id}/artifacts")).json()["items"]}
+    assert "tex" in kinds

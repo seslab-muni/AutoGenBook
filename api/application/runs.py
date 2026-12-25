@@ -727,6 +727,8 @@ class RunService:
             resume=True,
             outline=base_run.options.outline,
             prompt_modifier=prompt_modifier,
+            check_citations=False,
+            check_keys=[],
             # `base_run.options.llm_model` is only ever `None` for a run that predates issue
             # #128 - fall back to the project's current model rather than carrying `None`
             # forward onto this new run's own persisted options.
@@ -771,6 +773,10 @@ class RunService:
         started_by: uuid.UUID | None = None,
     ) -> Run:
         base_run = await self._get(run_id)
+        if base_run.kind == RunKind.citation_check and base_run.base_run_id is not None:
+            # A citation check (issue #386) produced no book of its own: export from the run whose
+            # work directory it checked in.
+            base_run = await self._get(base_run.base_run_id)
         if base_run.status != RunStatus.succeeded:
             raise Conflict(f"run {run_id} did not succeed; cannot export from it")
         if not Path(base_run.work_dir).is_dir():
@@ -800,6 +806,8 @@ class RunService:
             export_tex_only=True,
             output_format=output_format,
             prompt_modifier=None,
+            check_citations=False,
+            check_keys=[],
             llm_model=base_run.options.llm_model or fallback_llm_model,
             citation_style=project.citation_style if project is not None else base_run.options.citation_style,
             extended_reviews=project.extended_reviews if project is not None else base_run.options.extended_reviews,
@@ -854,10 +862,14 @@ class RunService:
         )
         if blocker is not None:
             raise _admission_conflict(blocker)
-        if any(run.kind == RunKind.citation_check for run in lane):
+        if any(run.kind == RunKind.citation_check for run in lane) or (
+            started_by is not None and await self._runs.has_active_check_for_user(started_by)
+        ):
+            # One at a time per project and per person: a check takes one request beside the
+            # key's budget (the gateway's fourth), so two at once would take a run's.
             raise Conflict(
-                "a citation check is already queued or running for this project; wait for it "
-                "to finish or cancel it",
+                "a citation check is already queued or running; wait for it to finish or "
+                "cancel it",
                 code="check_active",
             )
         base_run = await self._resolvable_base_run(project_id, project.last_run_id)
@@ -888,8 +900,9 @@ class RunService:
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             check_citations=True,
-            # Every section of the book: no list (the engine checks every leaf with text).
-            check_keys=[] if node_id is None else keys,
+            # The sections with text now, for the whole book too: a leaf cleared since keeps its
+            # cards rather than having them rewritten from an empty file.
+            check_keys=keys,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -2028,7 +2041,7 @@ class GenerationService:
                     (out_dir / book_command.CHECKED_TEXTS_FILENAME).read_text, "utf-8"
                 )
             )
-            _done, skipped = await graph_import.import_citation_check(
+            _done, skipped, failed = await graph_import.import_citation_check(
                 project,
                 Path(run.work_dir),
                 {str(k): str(v) for k, v in checked.items()},
@@ -2044,6 +2057,11 @@ class GenerationService:
                 run,
                 f"{len(skipped)} section(s) changed while they were being checked: their "
                 "citations are not marked as checked. Check them again.",
+            )
+        if failed:
+            await self._emit_setup_warning(
+                run,
+                f"The results of {len(failed)} section(s) could not be saved. Check them again.",
             )
 
     @staticmethod
@@ -2520,7 +2538,9 @@ class GenerationService:
 
     async def _upload_artifacts(self, run: Run, project: Project | None) -> None:
         out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
-        if not out_dir.is_dir():
+        if not out_dir.is_dir() or run.kind == RunKind.citation_check:
+            # A citation check (issue #386) writes back evidence and cards, nothing to download:
+            # the work directory's book files are the base run's, not the text it checked.
             return
         rewrite = project is not None and self._settings.rewrite_author_line
         try:

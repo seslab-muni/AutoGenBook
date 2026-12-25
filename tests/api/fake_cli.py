@@ -195,7 +195,7 @@ def _fake_check(args: argparse.Namespace, out_dir: Path) -> int:
         base["issues"] = [i for i in base.get("issues") or [] if i.get("type") != "unsupported_citation"] + issues
         review.write_text(json.dumps(base), encoding="utf-8")
         checked.append(key)
-        print(f"[CHECK] {number}/{len(paths)} Checked the citations of section '{key}'", flush=True)
+        print(f"[INFO] {number}/{len(paths)} Checked the citations of section '{key}'", flush=True)
         time.sleep(STEP_SLEEP_S)
     (out_dir / "run_meta.json").write_text(
         json.dumps({"status": "ok", "mode": "book", "run_kind": "check", "stats": {"checked": checked}, "args": vars(args)},

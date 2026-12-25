@@ -27,8 +27,8 @@ interface CitationCheckButtonProps {
 
 /**
  * The section header's citation check: starts it for this section (a chapter: every section under
- * it); while one runs for the book it spins, with its progress in the tooltip, and a click cancels
- * it.
+ * it); while the book's check is queued or running (from any section, or the whole book's) it
+ * spins, with its progress in the tooltip, and a click cancels it.
  */
 export function CitationCheckButton({
   projectId,
@@ -36,7 +36,7 @@ export function CitationCheckButton({
   activeRuns,
   disabledReason,
 }: CitationCheckButtonProps) {
-  const startCheck = useStartCitationCheck(projectId);
+  const { start: startCheck, pending } = useStartCitationCheck(projectId);
   const cancel = useCancelRunMutation();
   const active = activeRuns.find((run) => run.kind === 'citation_check');
   const { data: events } = useQuery<RunEvent[]>({
@@ -49,7 +49,7 @@ export function CitationCheckButton({
     return (
       <HeaderIconButton
         label="Cancel the citation check"
-        tooltip={`Checking citations${progress ? ` ${progress}` : ''} · click to cancel`}
+        tooltip={`Cancel citation check${progress ? ` ${progress}` : ''}`}
         onClick={() => cancel.mutate(active.id)}
       >
         <LoaderCircle className="animate-spin" />
@@ -60,7 +60,7 @@ export function CitationCheckButton({
     <HeaderIconButton
       label="Check citations"
       tooltip={disabledReason ?? 'Check citations'}
-      disabled={disabledReason !== null}
+      disabled={disabledReason !== null || pending}
       onClick={() => startCheck(nodeId)}
     >
       <ScanSearch />

@@ -58,9 +58,20 @@ test('check the citations an author added; every status named and accessible', a
   await expect(chips.nth(1)).toHaveAttribute('data-cite-status', 'unchecked');
 
   await page.getByRole('button', { name: 'Check citations' }).click();
-  await expect(page.getByRole('button', { name: 'Check citations' })).toBeVisible({
-    timeout: 30_000,
-  });
+  // The check run itself, not the button (which may never be seen spinning on a quick check).
+  await expect
+    .poll(
+      async () => {
+        const runs = await (
+          await page.request.get(`/api/v1/projects/${projectId}/runs?kind=citation_check&limit=1`, {
+            headers: H,
+          })
+        ).json();
+        return runs.items[0]?.status ?? 'none';
+      },
+      { timeout: 30_000 },
+    )
+    .toBe('succeeded');
   await expect(chips.nth(1)).toHaveAttribute('data-cite-status', 'flagged', { timeout: 15_000 });
   await expect(chips.nth(0)).toHaveAttribute('data-cite-status', 'checked');
   await expect(chips.nth(2)).toHaveAttribute('data-cite-status', 'partial');

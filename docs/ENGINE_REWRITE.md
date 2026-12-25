@@ -1206,11 +1206,14 @@ tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench
 ### A.10 Checking the citations an author adds (issue #386, A4)
 
 `--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final
-citation check of a run on the sections as they stand in `out/sections/` (`BookPipeline.run_check`):
+citation check of a run on the sections as they stand in `out/sections/` (`BookRun.run_check`):
 per section the excerpts its citation record names (`recorded_excerpts`) and the verdicts it holds
 (`SupportCheck.remember`: the same sentence, key and excerpt keep their verdict, no request), so only
 what changed since - a citation added by hand or through the copilot, an edited sentence - is
-judged, against the key's chunk or page in the saved knowledge base, never a new search. It writes
+judged, against the key's chunk or page in the saved knowledge base, never a new search (a key's
+single recorded text stands in for a sentence the record lacks only for a chunk key; a new page or
+source citation gets its own page window). A section without text is skipped. The check being
+off, or a judge request failing, fails the run: in this mode the check is the whole job. It writes
 each section's `section_citations/<key>.json` and replaces the check's issues in its review
 (`replace_support_issues`: an `unsupported_claim` goes once its sentence cites an excerpt that is
 judged again), anchored to the text; nothing is generated (`run_kind: "check"`, `stats.checked`).

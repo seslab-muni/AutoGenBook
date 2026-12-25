@@ -1216,6 +1216,23 @@ async function startRegenerate(
   return HttpResponse.json(withQueuePosition(run), { status: 202 });
 }
 
+/** The cli keys of the sections a check of `nodeId` (null: the book) checks: those with text. */
+function checkedKeys(projectId: string, nodeId: string | null): string[] {
+  const flat = db.outlineFlatForProject(projectId);
+  const parents = new Set(flat.map((node) => node.parentId).filter(Boolean));
+  const under = (id: string | null): boolean => {
+    for (let n = id ? db.outlineNodes.get(id) : undefined; n;) {
+      if (n.id === nodeId) return true;
+      n = n.parentId ? db.outlineNodes.get(n.parentId) : undefined;
+    }
+    return false;
+  };
+  return flat
+    .filter((n) => !parents.has(n.id) && (n.contentMarkdown ?? '').trim() && n.cliKey)
+    .filter((n) => nodeId === null || under(n.id))
+    .map((n) => n.cliKey!);
+}
+
 /**
  * `POST .../citation-checks` (issue #386): queues a `citation_check` run of a section, a chapter or
  * the whole book; the fake run records evidence for the citations of their current text.
@@ -1235,6 +1252,8 @@ async function startCitationCheck(request: Request, projectId: string): Promise<
     return problemResponse(409, 'No successful prior run to check against', path);
   }
   const lane = laneRunsFor(projectId);
+  const admissionBlocker = queueAdmissionBlocker(true, lane);
+  if (admissionBlocker) return problemResponse(409, admissionBlocker, path);
   if (lane.some((run) => run.kind === 'citation_check')) {
     return problemResponse(
       409,
@@ -1244,8 +1263,6 @@ async function startCitationCheck(request: Request, projectId: string): Promise<
       'check_active',
     );
   }
-  const admissionBlocker = queueAdmissionBlocker(true, lane);
-  if (admissionBlocker) return problemResponse(409, admissionBlocker, path);
   const base = db.runs.get(project.lastRunId)!;
   const runId = db.nextId();
   const run: Run = {
@@ -1253,7 +1270,13 @@ async function startCitationCheck(request: Request, projectId: string): Promise<
     id: runId,
     kind: 'citation_check',
     status: 'queued',
-    options: { ...base.options, resume: true, exportTexOnly: false, promptModifier: null },
+    options: {
+      ...base.options,
+      resume: true,
+      exportTexOnly: false,
+      promptModifier: null,
+      checkKeys: checkedKeys(projectId, nodeId),
+    },
     baseRunId: base.id,
     targetNodeId: nodeId,
     exitCode: null,
