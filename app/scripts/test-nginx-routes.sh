@@ -79,6 +79,24 @@ check "a hashed asset is cached for good" "200  public, max-age=31536000, immuta
 check "a missing asset is a 404, not the app's page" "404  " "$(get /app/assets/gone-0000.js)"
 check "the API is still proxied at /api" "200  " "$(get /api/v1/health)"
 
+# Issue #355: the public request form's route.
+post() { # post <extra curl args...>: status and X-Rate-Limited of one POST to the form's route
+    docker run --rm --network "$name" --entrypoint curl "$image" -s -o /dev/null --max-time 10 \
+        -w '%{http_code} %header{x-rate-limited}' -X POST -H 'Content-Type: application/json' "$@"
+}
+check "the form's route reaches the API" "200 " \
+    "$(post -H 'Referer: http://web/?who=secret.referrer@muni.cz' -d '{}' 'http://web:8080/api/v1/access-requests?email=secret.query@muni.cz')"
+check "a body bigger than the form makes is refused" "413 " \
+    "$(post --data-binary "$(printf 'x%.0s' $(seq 5000))" 'http://web:8080/api/v1/access-requests?email=secret.large@muni.cz')"
+limited=$(for _ in $(seq 8); do post -d '{}' 'http://web:8080/api/v1/access-requests?email=secret.limited@muni.cz'; echo; done | grep -c '^429 1$' || true)
+check "the form has its own per-visitor limit, answered with the marked 429" "yes" "$([ "$limited" -ge 1 ] && echo yes || echo "no ($limited)")"
+check "a lookalike of the form's path is a 404 of its own" "404 " \
+    "$(post -d '{}' 'http://web:8080/api/v1/access-requests/?email=secret.slash@muni.cz')"
+check "even percent-encoded" "404 " "$(post -d '{}' 'http://web:8080/api/v1/access-requests%2F')"
+log=$(docker logs "$name-web" 2>&1)
+check "no log line (access or error, limited or too large) has its query string or referrer" "0" "$(grep -c 'secret\.' <<<"$log" || true)"
+check "and still names the route" "yes" "$(grep -q '"POST /api/v1/access-requests HTTP/1.1" 200' <<<"$log" && echo yes || echo no)"
+
 if [ "$failures" -ne 0 ]; then
     echo "$failures check(s) failed; web container log:"
     docker logs "$name-web" 2>&1 | tail -40

@@ -21,6 +21,69 @@ export const accounts = {
     }),
 };
 
+/** Requests for an account from the public page (`GET /admin/access-requests`, issue #355). */
+export const accessRequests = {
+  list: () =>
+    queryOptions({
+      queryKey: accountKeys.accessRequests(),
+      queryFn: () => unwrap(apiClient.GET('/api/v1/admin/access-requests')),
+    }),
+};
+
+/** Approve (the account and its password link), dismiss or delete a request. */
+export function useApproveAccessRequestMutation() {
+  const refresh = useRefreshAccounts();
+  return useMutation({
+    meta: { handlesErrors: true },
+    mutationFn: (requestId: string) =>
+      unwrap(
+        apiClient.POST('/api/v1/admin/access-requests/{request_id}/approve', {
+          params: { path: { request_id: requestId } },
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
+export function useDismissAccessRequestMutation() {
+  const refresh = useRefreshAccounts();
+  return useMutation({
+    meta: { handlesErrors: true },
+    mutationFn: (requestId: string) =>
+      unwrap(
+        apiClient.POST('/api/v1/admin/access-requests/{request_id}/dismiss', {
+          params: { path: { request_id: requestId } },
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeleteAccessRequestMutation() {
+  const refresh = useRefreshAccounts();
+  return useMutation({
+    meta: { handlesErrors: true },
+    mutationFn: (requestId: string) =>
+      unwrap(
+        apiClient.DELETE('/api/v1/admin/access-requests/{request_id}', {
+          params: { path: { request_id: requestId } },
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
+/** Delete every new and/or dismissed request (approved ones stay). */
+export function useDeleteAccessRequestsMutation() {
+  const refresh = useRefreshAccounts();
+  return useMutation({
+    meta: { handlesErrors: true },
+    mutationFn: (status: ('new' | 'dismissed')[]) =>
+      unwrap(apiClient.DELETE('/api/v1/admin/access-requests', { params: { query: { status } } })),
+    onSuccess: refresh,
+  });
+}
+
 function useRefreshAccounts() {
   const queryClient = useQueryClient();
   return () => void queryClient.invalidateQueries({ queryKey: accountKeys.all });

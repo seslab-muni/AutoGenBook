@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO, Literal, Protocol
 
 from datetime import datetime
 
 from api.domain.models import (
+    AccessRequest,
+    AccessRequestStatus,
     AccountSummary,
     AccountToken,
     AccountTokenKind,
@@ -93,6 +95,7 @@ class AccountTokenRepository(Protocol):
         user_id: uuid.UUID | None = None,
         project_id: uuid.UUID | None = None,
         role: ProjectRole | None = None,
+        commit: bool = True,
     ) -> AccountToken: ...
 
     async def by_hash(self, token_hash: str) -> AccountToken | None: ...
@@ -114,6 +117,44 @@ class AccountTokenRepository(Protocol):
     async def revoke(self, token_id: uuid.UUID, *, project_id: uuid.UUID) -> bool: ...
 
     async def commit(self) -> None: ...
+
+
+# What `AccessRequestRepository.add` did: stored, or not because the address has a request
+# waiting, the sender has too many waiting, or too many requests are kept.
+AddOutcome = Literal["stored", "waiting", "source_full", "full"]
+
+
+class AccessRequestRepository(Protocol):
+    """Requests for an account (issue #355); see `SqlAlchemyAccessRequestRepository`."""
+
+    async def add(
+        self,
+        *,
+        email: str,
+        display_name: str,
+        note: str | None,
+        source: str,
+        max_kept: int,
+        max_per_source: int,
+    ) -> AddOutcome: ...
+
+    async def delete_all(self, statuses: set[AccessRequestStatus]) -> int: ...
+
+    async def list(self) -> list[AccessRequest]: ...
+
+    async def get_for_update(self, request_id: uuid.UUID) -> AccessRequest | None: ...
+
+    async def decide(
+        self,
+        request_id: uuid.UUID,
+        status: AccessRequestStatus,
+        *,
+        by: uuid.UUID,
+        user_id: uuid.UUID | None = None,
+        commit: bool = True,
+    ) -> AccessRequest: ...
+
+    async def delete(self, request_id: uuid.UUID) -> None: ...
 
 
 class MemberRepository(Protocol):

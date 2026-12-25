@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import unicodedata
 from typing import Annotated, Generic, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -52,3 +53,34 @@ def email_address(value: str) -> str:
     if not at or not local or "." not in domain.strip(".") or "@" in domain or any(c.isspace() for c in address):
         raise ValueError("not an e-mail address")
     return address
+
+
+# Default-ignorable code points outside category Cf (Unicode's DerivedCoreProperties): they show
+# as nothing, so text made of them looks blank and two "equal" names can differ (issue #355).
+_INVISIBLE_RANGES = (
+    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+
+
+def _invisible(c: str) -> bool:
+    code = ord(c)
+    return unicodedata.category(c) == "Cf" or any(lo <= code <= hi for lo, hi in _INVISIBLE_RANGES)
+
+
+def single_line(value: str) -> str:
+    """One line of plain text from the public (issue #355): NFC, runs of whitespace as one
+    space, trimmed; no control characters, line breaks, or invisible and format characters
+    (zero-width spaces, joiners, bidirectional marks and overrides, fillers, tags)."""
+    text = unicodedata.normalize("NFC", value)
+    if any(c in "\r\n\u2028\u2029\x0b\x0c\x85" for c in text):
+        raise ValueError("one line only")
+    if any((unicodedata.category(c) in ("Cc", "Cs") and not c.isspace()) or _invisible(c) for c in text):
+        raise ValueError("control or invisible characters are not allowed")
+    return " ".join(text.split())
+
+
+def has_visible_word(value: str) -> bool:
+    """Whether a text has at least one letter or digit (not only blanks and symbols)."""
+    return any(unicodedata.category(c)[0] in ("L", "N") for c in value)

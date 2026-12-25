@@ -32,7 +32,15 @@ def _cap_echoed_input(value: Any) -> Any:
 # the whole secret value as the offending input of an `extra_forbidden` error.
 # Any new route whose request body carries a secret (password, API key, token, ...) MUST be
 # registered here, or a wrong field name will echo the secret back in its 422.
-_SECRET_BODY_PATH_SUFFIXES = ("/auth/me/llm-key", "/auth/login", "/join", "/join/lookup")
+# Issue #355: the public request form's body is a stranger's name, address and note - never
+# echoed back either.
+_SECRET_BODY_PATH_SUFFIXES = (
+    "/auth/me/llm-key",
+    "/auth/login",
+    "/join",
+    "/join/lookup",
+    "/access-requests",
+)
 
 
 def _strip_inputs(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -16,6 +16,7 @@ from api.presentation.deps import current_user, get_revision_runner, require_csr
 from api.presentation.routers.sources import get_lookup_resolver
 from engine.assemble.latex import pandoc_available
 from api.presentation.routers import (
+    access_requests,
     admin,
     auth,
     citations,
@@ -102,7 +103,7 @@ def create_app() -> FastAPI:
     )
     # Issue #341: every route declares exactly one access rule matching its path, or the
     # app does not start (`verify_access_rules`, which also publishes it as `x-access`).
-    for router in (auth.public_router, system.router, join.router):
+    for router in (auth.public_router, system.router, join.router, access_requests.router):
         public_router.include_router(verify_access_rules(router, public_mount=True))
 
     guarded_router = APIRouter(

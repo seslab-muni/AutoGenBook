@@ -176,6 +176,28 @@ class AccountToken:
     revoked_at: datetime | None
 
 
+class AccessRequestStatus(str, enum.Enum):
+    new = "new"
+    approved = "approved"
+    dismissed = "dismissed"
+
+
+@dataclass
+class AccessRequest:
+    """Someone without an account asking for one (issue #355), from the public page. Stored
+    and shown as plain text. `user_id` is the account an approval made (or found)."""
+
+    id: uuid.UUID
+    email: str
+    display_name: str
+    note: str | None
+    status: AccessRequestStatus
+    created_at: datetime
+    decided_at: datetime | None = None
+    decided_by: uuid.UUID | None = None
+    user_id: uuid.UUID | None = None
+
+
 @dataclass
 class AccountSummary:
     """An account as the accounts screen lists it: never the LLM key, only whether one is set."""

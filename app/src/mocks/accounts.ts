@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 
-import type { Account, Invite, MemberCreate } from '@/api/types';
+import type { AccessRequest, Account, Invite, MemberCreate } from '@/api/types';
 import { admitsEmail } from '@/lib/email-domains';
 
 import { db, type MockLink } from './db';
@@ -63,7 +63,148 @@ function passwordLink(userId: string, email: string) {
   return { token, expiresAt: later(24) };
 }
 
+/** Issue #355: new requests first, then newest first, as the API lists them. */
+function requestList() {
+  const items = [...db.accessRequests].sort(
+    (a, b) =>
+      Number(a.status !== 'new') - Number(b.status !== 'new') ||
+      b.createdAt.localeCompare(a.createdAt),
+  );
+  return { items, newCount: items.filter((r) => r.status === 'new').length };
+}
+
+function requestNotFound(instance: string) {
+  return problemResponse(
+    404,
+    'Not Found',
+    instance,
+    'no such access request',
+    'access_request_not_found',
+  );
+}
+
+function decide(request: AccessRequest, status: AccessRequest['status'], userId?: string) {
+  Object.assign(request, {
+    status,
+    decidedAt: db.now(),
+    decidedBy: MOCK_USER.id,
+    userId: userId ?? null,
+  });
+  return request;
+}
+
 export const accountHandlers = [
+  // The public page's form answers the same whatever happens.
+  http.post('*/api/v1/access-requests', async ({ request }) => {
+    const body = (await request.json()) as { displayName: string; email: string; note?: string };
+    const email = body.email.trim().toLowerCase();
+    if (
+      admitsEmail(email, db.inviteDomains) &&
+      !allAccounts().some((a) => a.email === email) &&
+      !db.accessRequests.some((r) => r.status === 'new' && r.email === email)
+    ) {
+      db.accessRequests.push({
+        id: db.nextId(),
+        email,
+        displayName: body.displayName.trim(),
+        note: body.note?.trim() || null,
+        status: 'new',
+        createdAt: db.now(),
+      });
+    }
+    return new HttpResponse(null, { status: 202 });
+  }),
+  http.get('*/api/v1/admin/access-requests', ({ request }) => {
+    return notAdmin(new URL(request.url).pathname) ?? HttpResponse.json(requestList());
+  }),
+  http.post('*/api/v1/admin/access-requests/:requestId/approve', ({ params, request }) => {
+    const instance = new URL(request.url).pathname;
+    const refused = notAdmin(instance);
+    if (refused) return refused;
+    const found = db.accessRequests.find((r) => r.id === params.requestId);
+    if (!found) return requestNotFound(instance);
+    if (found.status === 'approved') {
+      return problemResponse(
+        409,
+        'Conflict',
+        instance,
+        'approved already',
+        'access_request_decided',
+      );
+    }
+    const existing = allAccounts().find((a) => a.email === found.email);
+    if (existing) {
+      return HttpResponse.json({
+        request: decide(found, 'approved', existing.id),
+        account: existing,
+        link: null,
+        accountExisted: true,
+      });
+    }
+    const account: Account = {
+      id: db.nextId(),
+      email: found.email,
+      displayName: found.displayName,
+      isActive: true,
+      isAdmin: false,
+      hasLlmKey: false,
+      ownedProjects: 0,
+      createdAt: db.now(),
+    };
+    db.createdAccounts.push(account);
+    return HttpResponse.json({
+      request: decide(found, 'approved', account.id),
+      account,
+      link: passwordLink(account.id, account.email),
+      accountExisted: false,
+    });
+  }),
+  http.post('*/api/v1/admin/access-requests/:requestId/dismiss', ({ params, request }) => {
+    const instance = new URL(request.url).pathname;
+    const refused = notAdmin(instance);
+    if (refused) return refused;
+    const found = db.accessRequests.find((r) => r.id === params.requestId);
+    if (!found) return requestNotFound(instance);
+    if (found.status !== 'new') {
+      return problemResponse(
+        409,
+        'Conflict',
+        instance,
+        'decided already',
+        'access_request_decided',
+      );
+    }
+    return HttpResponse.json(decide(found, 'dismissed'));
+  }),
+  http.delete('*/api/v1/admin/access-requests', ({ request }) => {
+    const url = new URL(request.url);
+    const refused = notAdmin(url.pathname);
+    if (refused) return refused;
+    const statuses = url.searchParams.getAll('status');
+    const before = db.accessRequests.length;
+    db.accessRequests = db.accessRequests.filter(
+      (r) => !statuses.includes(r.status) || r.status === 'approved',
+    );
+    return HttpResponse.json({ deleted: before - db.accessRequests.length });
+  }),
+  http.delete('*/api/v1/admin/access-requests/:requestId', ({ params, request }) => {
+    const instance = new URL(request.url).pathname;
+    const refused = notAdmin(instance);
+    if (refused) return refused;
+    const found = db.accessRequests.find((r) => r.id === params.requestId);
+    if (!found) return requestNotFound(instance);
+    if (found.status === 'approved') {
+      return problemResponse(
+        409,
+        'Conflict',
+        instance,
+        'an approved request stays',
+        'access_request_approved',
+      );
+    }
+    db.accessRequests = db.accessRequests.filter((r) => r.id !== found.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.get('*/api/v1/admin/users', ({ request }) => {
     return notAdmin(new URL(request.url).pathname) ?? HttpResponse.json({ items: allAccounts() });
   }),

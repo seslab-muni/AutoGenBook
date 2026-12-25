@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -21,6 +22,27 @@ _request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
 )
 
 logger = logging.getLogger("api.request")
+
+# A client's own `X-Request-Id` is used only when it looks like an id: it is written into every
+# log line of the request, so free text there would be text of the client's choosing in our logs.
+_CLIENT_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+# Routes whose query string never reaches a log line (issue #355): the public request form. Its
+# body is never logged by anything; a query string on it could only carry what a visitor put there.
+PRIVATE_QUERY_PATHS = frozenset({"/api/v1/access-requests"})
+
+
+class PrivateQueryFilter(logging.Filter):
+    """Drops the query string of `PRIVATE_QUERY_PATHS` from uvicorn's access log lines (whose
+    arguments are client, method, path with query, HTTP version, status)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path = args[2].split("?", 1)[0]
+            if path in PRIVATE_QUERY_PATHS and path != args[2]:
+                record.args = (*args[:2], path, *args[3:])
+        return True
 
 
 class RequestIdLogFilter(logging.Filter):
@@ -53,6 +75,9 @@ def configure_request_logging(level: int = logging.INFO) -> None:
     for handler in logging.getLogger().handlers:
         if not any(isinstance(f, RequestIdLogFilter) for f in handler.filters):
             handler.addFilter(request_id_filter)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, PrivateQueryFilter) for f in access.filters):
+        access.addFilter(PrivateQueryFilter())
 
 
 class RequestIdMiddleware(BaseHTTPMiddleware):
@@ -67,7 +92,8 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request_id = request.headers.get(REQUEST_ID_HEADER) or str(uuid.uuid4())
+        offered = request.headers.get(REQUEST_ID_HEADER, "")
+        request_id = offered if _CLIENT_REQUEST_ID.fullmatch(offered) else str(uuid.uuid4())
         token = _request_id_ctx.set(request_id)
         start = time.monotonic()
         try:

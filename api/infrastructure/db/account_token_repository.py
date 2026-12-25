@@ -52,6 +52,7 @@ class SqlAlchemyAccountTokenRepository:
         user_id: uuid.UUID | None = None,
         project_id: uuid.UUID | None = None,
         role: ProjectRole | None = None,
+        commit: bool = True,
     ) -> AccountToken:
         record = AccountTokenRecord(
             id=uuid.uuid4(),
@@ -66,7 +67,10 @@ class SqlAlchemyAccountTokenRepository:
             expires_at=expires_at,
         )
         self._session.add(record)
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
         return _to_domain(record)
 
     async def by_hash(self, token_hash: str) -> AccountToken | None:

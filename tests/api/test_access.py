@@ -50,6 +50,7 @@ _PUBLIC = {
     ("get", "/api/v1/ready"),
     ("post", "/api/v1/join"),
     ("post", "/api/v1/join/lookup"),
+    ("post", "/api/v1/access-requests"),
 }
 PROJECT = {"title": "Access walk", "subtitle": "s", "authors": ["A"], "topic": "roles"}
 BODY = "Quantum error correction protects quantum information. It explains how errors are detected."

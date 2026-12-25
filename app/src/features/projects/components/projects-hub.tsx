@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { accountsLabel, useNewAccessRequests } from '@/features/accounts/new-access-requests';
+import { NewRequestsDot } from '@/features/accounts/new-requests-dot';
 import { ProjectCard } from '@/features/projects/components/project-card';
 import { includesFolded } from '@/lib/text-match';
 import { useUiStore } from '@/stores/ui-store';
@@ -32,6 +34,7 @@ export function ProjectsHub() {
   const openModal = useUiStore((state) => state.openModal);
   const { data, isPending } = useQuery(projects.list(LIST_PARAMS));
   const { data: me } = useQuery(auth.me());
+  const newRequests = useNewAccessRequests();
   const items = data?.items ?? [];
   const filtered = items.filter((project) => matchesSearch(project, search));
 
@@ -123,9 +126,16 @@ export function ProjectsHub() {
           {me?.isAdmin ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button asChild variant="ghost" size="icon-sm" aria-label="Accounts">
+                <Button
+                  asChild
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={accountsLabel('Accounts', newRequests)}
+                  className="relative"
+                >
                   <Link to="/accounts">
                     <UsersRound />
+                    <NewRequestsDot count={newRequests} />
                   </Link>
                 </Button>
               </TooltipTrigger>

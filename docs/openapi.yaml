@@ -140,6 +140,38 @@ paths:
       security:
       - cookieAuth: []
       x-access: public
+  /api/v1/access-requests:
+    post:
+      tags:
+      - access-requests
+      summary: Request Access
+      description: 'Ask for an account: `{displayName, email, note?}`. `202` with
+        no body **whatever happens**
+
+        - stored, the address already waiting, outside `ACCOUNT_EMAIL_DOMAINS`, an
+        account with it,
+
+        requests off, too many waiting - so it tells nobody who has an account or
+        who asked. `422`
+
+        only for a malformed body (its errors never echo what was sent).'
+      operationId: access-requests-request_access
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessRequestCreate'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: public
   /api/v1/auth/logout:
     post:
       tags:
@@ -331,6 +363,176 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OneTimeLink'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
+  /api/v1/admin/access-requests:
+    get:
+      tags:
+      - admin
+      summary: List Access Requests
+      description: 'Every request from the public page: the new ones first, then newest
+        first.'
+      operationId: admin-list_access_requests
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessRequestList'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+      x-access: admin
+    delete:
+      tags:
+      - admin
+      summary: Delete Access Requests
+      description: 'Delete every request with the given status(es) for good - `?status=new`,
+        `dismissed` or
+
+        both (a flood, or what was dealt with); approved requests stay. `{deleted}`.'
+      operationId: admin-delete_access_requests
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        required: true
+        schema:
+          type: array
+          items:
+            enum:
+            - new
+            - dismissed
+            type: string
+          minItems: 1
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessRequestsDeleted'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
+  /api/v1/admin/access-requests/{request_id}/approve:
+    post:
+      tags:
+      - admin
+      summary: Approve Access Request
+      description: 'Create the account and its one-time password link, as `POST /admin/users`
+        does. When the
+
+        address has an account by then, the request is approved with it and there
+        is no link
+
+        (`accountExisted`). `409 access_request_decided` for an approved request,
+        `404
+
+        access_request_not_found`.'
+      operationId: admin-approve_access_request
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Request Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessRequestApproval'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
+  /api/v1/admin/access-requests/{request_id}/dismiss:
+    post:
+      tags:
+      - admin
+      summary: Dismiss Access Request
+      description: 'Dismiss a new request (it stays, marked; it can still be approved
+        or deleted). `409
+
+        access_request_decided`, `404 access_request_not_found`.'
+      operationId: admin-dismiss_access_request
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Request Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessRequestOut'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
+  /api/v1/admin/access-requests/{request_id}:
+    delete:
+      tags:
+      - admin
+      summary: Delete Access Request
+      description: 'Delete a request for good - a new or dismissed one: its person
+        never became a user. `409
+
+        access_request_approved` (an approved request stays), `404 access_request_not_found`.'
+      operationId: admin-delete_access_request
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Request Id
+      responses:
+        '204':
+          description: Successful Response
         '403':
           description: 'The signed-in user is not an administrator (`code: not_admin`).'
         '422':
@@ -3383,6 +3585,146 @@ paths:
       x-access: user
 components:
   schemas:
+    AccessRequestApproval:
+      properties:
+        request:
+          $ref: '#/components/schemas/AccessRequestOut'
+        account:
+          $ref: '#/components/schemas/Account'
+        link:
+          anyOf:
+          - $ref: '#/components/schemas/OneTimeLink'
+          - type: 'null'
+        accountExisted:
+          type: boolean
+          title: Accountexisted
+      type: object
+      required:
+      - request
+      - account
+      - accountExisted
+      title: AccessRequestApproval
+      description: 'An approved request and its account. `link` sets the account''s
+        password, shown this once;
+
+        null when the address had an account by then (`accountExisted`).'
+    AccessRequestCreate:
+      properties:
+        displayName:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Displayname
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          title: Email
+        note:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Note
+        website:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          title: Website
+      additionalProperties: false
+      type: object
+      required:
+      - displayName
+      - email
+      title: AccessRequestCreate
+      description: 'The public page''s form. `website` is a trap: a person never sees
+        it (it is hidden), a
+
+        form-filling robot fills it in, and such a request is answered as always and
+        dropped.'
+    AccessRequestList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AccessRequestOut'
+          type: array
+          title: Items
+        newCount:
+          type: integer
+          title: Newcount
+      type: object
+      required:
+      - items
+      - newCount
+      title: AccessRequestList
+      description: New requests first, then newest first; `newCount` is how many wait.
+    AccessRequestOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          title: Email
+        displayName:
+          type: string
+          title: Displayname
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        status:
+          $ref: '#/components/schemas/AccessRequestStatus'
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        decidedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Decidedat
+        decidedBy:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Decidedby
+        userId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Userid
+      type: object
+      required:
+      - id
+      - email
+      - displayName
+      - status
+      - createdAt
+      title: AccessRequestOut
+      description: A request as administrators see it. Every text is plain text.
+    AccessRequestStatus:
+      type: string
+      enum:
+      - new
+      - approved
+      - dismissed
+      title: AccessRequestStatus
+    AccessRequestsDeleted:
+      properties:
+        deleted:
+          type: integer
+          title: Deleted
+      type: object
+      required:
+      - deleted
+      title: AccessRequestsDeleted
     Account:
       properties:
         id:

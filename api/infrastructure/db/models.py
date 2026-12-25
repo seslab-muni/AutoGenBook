@@ -1128,3 +1128,52 @@ class BookPassageVectorRecord(Base):
     digest: Mapped[str] = mapped_column(sa.Text, primary_key=True)
     dims: Mapped[int] = mapped_column(sa.Integer, nullable=False)
     vector: Mapped[bytes] = mapped_column(sa.LargeBinary, nullable=False)
+
+
+ACCESS_REQUEST_NEW_SQL = "status = 'new'"
+
+
+class AccessRequestRecord(Base):
+    """A request for an account from the public page (issue #355). At most one `new` row per
+    address; `approved` rows stay (the account came from them), `new` and `dismissed` ones an
+    administrator may delete for good (the person never became a user)."""
+
+    __tablename__ = "access_requests"
+    __table_args__ = (
+        sa.CheckConstraint("status IN ('new', 'approved', 'dismissed')", name="ck_access_requests_status"),
+        sa.CheckConstraint(
+            "(status = 'new') = (decided_at IS NULL)", name="ck_access_requests_decided"
+        ),
+        sa.Index(
+            "uq_access_requests_new_email",
+            "email",
+            unique=True,
+            postgresql_where=sa.text(ACCESS_REQUEST_NEW_SQL),
+            sqlite_where=sa.text(ACCESS_REQUEST_NEW_SQL),
+        ),
+        sa.Index("ix_access_requests_created_at", "created_at"),
+        sa.Index(
+            "ix_access_requests_new_source",
+            "source",
+            postgresql_where=sa.text(ACCESS_REQUEST_NEW_SQL),
+            sqlite_where=sa.text(ACCESS_REQUEST_NEW_SQL),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    display_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    status: Mapped[str] = mapped_column(sa.Text, nullable=False, default="new")
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # A keyed hash of the sender's network (`api.application.access_requests.source_key`).
+    source: Mapped[str | None] = mapped_column(sa.Text, nullable=True)

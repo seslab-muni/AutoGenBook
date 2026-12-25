@@ -51,6 +51,10 @@ export type ProjectSummary = components['schemas']['ProjectSummary'];
 export type Member = components['schemas']['Member'];
 export type MemberList = components['schemas']['MemberList'];
 export type InviteDomain = components['schemas']['InviteDomain'];
+/** Issue #355: a request for an account from the public page. */
+export type AccessRequest = components['schemas']['AccessRequestOut'];
+export type AccessRequestList = components['schemas']['AccessRequestList'];
+export type AccessRequestApproval = components['schemas']['AccessRequestApproval'];
 export type MemberCreate = components['schemas']['MemberCreate'];
 export type MemberRole = MemberCreate['role'];
 export type Invite = components['schemas']['Invite'];

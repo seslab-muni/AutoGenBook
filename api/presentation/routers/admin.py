@@ -1,16 +1,25 @@
-"""The administrators' accounts screen (issue #348). Every route needs `users.is_admin`, which
+"""The administrators' accounts screen (issue #348) and the access requests on it (issue #355). Every route needs `users.is_admin`, which
 only the CLI grants (`python -m api.scripts.users set-admin`)."""
 
 from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from typing import Literal
 
+from fastapi import APIRouter, Depends, Query, status
+
+from api.application.access_requests import AccessRequestService
 from api.application.accounts import AccountService, IssuedLink
-from api.domain.models import User
+from api.domain.models import AccessRequest, AccessRequestStatus, User
 from api.presentation.access import admin_only
-from api.presentation.deps import get_account_service
+from api.presentation.deps import get_access_request_service, get_account_service
+from api.presentation.schemas.access_requests import (
+    AccessRequestApproval,
+    AccessRequestList,
+    AccessRequestOut,
+    AccessRequestsDeleted,
+)
 from api.presentation.schemas.accounts import (
     Account,
     AccountCreate,
@@ -75,3 +84,72 @@ async def password_link(
     """A one-time link that sets a new password (and signs the account out elsewhere once
     used); replaces the account's earlier unused links. `422 inactive_user`."""
     return _link(await service.password_link(user_id, by=admin.id))
+
+
+# ------------------------------------------------------------- access requests (issue #355)
+def _request(request: AccessRequest) -> AccessRequestOut:
+    return AccessRequestOut.model_validate(request)
+
+
+@router.get("/access-requests", response_model=AccessRequestList)
+async def list_access_requests(
+    service: AccessRequestService = Depends(get_access_request_service),
+) -> AccessRequestList:
+    """Every request from the public page: the new ones first, then newest first."""
+    requests = await service.list()
+    return AccessRequestList(
+        items=[_request(r) for r in requests],
+        new_count=sum(r.status == AccessRequestStatus.new for r in requests),
+    )
+
+
+@router.delete("/access-requests", response_model=AccessRequestsDeleted)
+async def delete_access_requests(
+    status_: list[Literal["new", "dismissed"]] = Query(alias="status", min_length=1),
+    service: AccessRequestService = Depends(get_access_request_service),
+) -> AccessRequestsDeleted:
+    """Delete every request with the given status(es) for good - `?status=new`, `dismissed` or
+    both (a flood, or what was dealt with); approved requests stay. `{deleted}`."""
+    deleted = await service.delete_all({AccessRequestStatus(s) for s in status_})
+    return AccessRequestsDeleted(deleted=deleted)
+
+
+@router.post("/access-requests/{request_id}/approve", response_model=AccessRequestApproval)
+async def approve_access_request(
+    request_id: uuid.UUID,
+    admin: User = Depends(admin_only),
+    service: AccessRequestService = Depends(get_access_request_service),
+    accounts: AccountService = Depends(get_account_service),
+) -> AccessRequestApproval:
+    """Create the account and its one-time password link, as `POST /admin/users` does. When the
+    address has an account by then, the request is approved with it and there is no link
+    (`accountExisted`). `409 access_request_decided` for an approved request, `404
+    access_request_not_found`."""
+    approval = await service.approve(request_id, by=admin.id)
+    return AccessRequestApproval(
+        request=_request(approval.request),
+        account=await _account(accounts, approval.user.id),
+        link=_link(approval.link) if approval.link is not None else None,
+        account_existed=approval.account_existed,
+    )
+
+
+@router.post("/access-requests/{request_id}/dismiss", response_model=AccessRequestOut)
+async def dismiss_access_request(
+    request_id: uuid.UUID,
+    admin: User = Depends(admin_only),
+    service: AccessRequestService = Depends(get_access_request_service),
+) -> AccessRequestOut:
+    """Dismiss a new request (it stays, marked; it can still be approved or deleted). `409
+    access_request_decided`, `404 access_request_not_found`."""
+    return _request(await service.dismiss(request_id, by=admin.id))
+
+
+@router.delete("/access-requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_access_request(
+    request_id: uuid.UUID,
+    service: AccessRequestService = Depends(get_access_request_service),
+) -> None:
+    """Delete a request for good - a new or dismissed one: its person never became a user. `409
+    access_request_approved` (an approved request stays), `404 access_request_not_found`."""
+    await service.delete(request_id)

@@ -100,6 +100,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Access
+         * @description Ask for an account: `{displayName, email, note?}`. `202` with no body **whatever happens**
+         *     - stored, the address already waiting, outside `ACCOUNT_EMAIL_DOMAINS`, an account with it,
+         *     requests off, too many waiting - so it tells nobody who has an account or who asked. `422`
+         *     only for a malformed body (its errors never echo what was sent).
+         */
+        post: operations["access-requests-request_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -215,6 +238,96 @@ export interface paths {
          */
         post: operations["admin-password_link"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Access Requests
+         * @description Every request from the public page: the new ones first, then newest first.
+         */
+        get: operations["admin-list_access_requests"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Access Requests
+         * @description Delete every request with the given status(es) for good - `?status=new`, `dismissed` or
+         *     both (a flood, or what was dealt with); approved requests stay. `{deleted}`.
+         */
+        delete: operations["admin-delete_access_requests"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Access Request
+         * @description Create the account and its one-time password link, as `POST /admin/users` does. When the
+         *     address has an account by then, the request is approved with it and there is no link
+         *     (`accountExisted`). `409 access_request_decided` for an approved request, `404
+         *     access_request_not_found`.
+         */
+        post: operations["admin-approve_access_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access-requests/{request_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Access Request
+         * @description Dismiss a new request (it stays, marked; it can still be approved or deleted). `409
+         *     access_request_decided`, `404 access_request_not_found`.
+         */
+        post: operations["admin-dismiss_access_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Access Request
+         * @description Delete a request for good - a new or dismissed one: its person never became a user. `409
+         *     access_request_approved` (an approved request stays), `404 access_request_not_found`.
+         */
+        delete: operations["admin-delete_access_request"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1337,6 +1450,82 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessRequestApproval
+         * @description An approved request and its account. `link` sets the account's password, shown this once;
+         *     null when the address had an account by then (`accountExisted`).
+         */
+        AccessRequestApproval: {
+            request: components["schemas"]["AccessRequestOut"];
+            account: components["schemas"]["Account"];
+            link?: components["schemas"]["OneTimeLink"] | null;
+            /** Accountexisted */
+            accountExisted: boolean;
+        };
+        /**
+         * AccessRequestCreate
+         * @description The public page's form. `website` is a trap: a person never sees it (it is hidden), a
+         *     form-filling robot fills it in, and such a request is answered as always and dropped.
+         */
+        AccessRequestCreate: {
+            /** Displayname */
+            displayName: string;
+            /** Email */
+            email: string;
+            /** Note */
+            note?: string | null;
+            /** Website */
+            website?: string | null;
+        };
+        /**
+         * AccessRequestList
+         * @description New requests first, then newest first; `newCount` is how many wait.
+         */
+        AccessRequestList: {
+            /** Items */
+            items: components["schemas"]["AccessRequestOut"][];
+            /** Newcount */
+            newCount: number;
+        };
+        /**
+         * AccessRequestOut
+         * @description A request as administrators see it. Every text is plain text.
+         */
+        AccessRequestOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Displayname */
+            displayName: string;
+            /** Note */
+            note?: string | null;
+            status: components["schemas"]["AccessRequestStatus"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Decidedat */
+            decidedAt?: string | null;
+            /** Decidedby */
+            decidedBy?: string | null;
+            /** Userid */
+            userId?: string | null;
+        };
+        /**
+         * AccessRequestStatus
+         * @enum {string}
+         */
+        AccessRequestStatus: "new" | "approved" | "dismissed";
+        /** AccessRequestsDeleted */
+        AccessRequestsDeleted: {
+            /** Deleted */
+            deleted: number;
+        };
         /**
          * Account
          * @description An account as the accounts screen lists it (issue #348): never the LLM key.
@@ -3929,6 +4118,37 @@ export interface operations {
             };
         };
     };
+    "access-requests-request_access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     "auth-logout": {
         parameters: {
             query?: never;
@@ -4146,6 +4366,183 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OneTimeLink"];
                 };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "admin-list_access_requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestList"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "admin-delete_access_requests": {
+        parameters: {
+            query: {
+                status: ("new" | "dismissed")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestsDeleted"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "admin-approve_access_request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestApproval"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "admin-dismiss_access_request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestOut"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "admin-delete_access_request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The signed-in user is not an administrator (`code: not_admin`). */
             403: {
