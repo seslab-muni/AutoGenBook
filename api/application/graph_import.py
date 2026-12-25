@@ -16,9 +16,8 @@ key, and this import would silently write one node's generated content and
 title onto a different, unrelated row (issue #74).
 
 `cli_key` *is* persisted on the row for every node this module creates or
-matches (`_new_node` sets it explicitly; `_merge_cli_graph_into_outline`'s
-`update()` call carries the matched node's already-correct value along with
-everything else) - `RunService.regenerate_node` relies on reading that
+matches (`_new_node` sets it explicitly; `_merge_cli_graph_into_outline`
+writes the matched node's already-correct value with its other changes) - `RunService.regenerate_node` relies on reading that
 stored value back (via a fresh `OutlineRepository.list`, not the in-memory
 node this module already had) to detect drift between a `generate`-mode
 base run and the outline's current shape (issue #58/#62): a structural edit
@@ -336,47 +335,63 @@ async def _new_node(
     return (dataclass_replace(node, **changes) if changes else node), issues
 
 
+# What a run's import writes into a section along with its text: dropped together
+# when the section turns out to be locked by the time the import writes it.
+_TEXT_FIELDS = ("content_markdown", "actual_words", "status", "rag_citations", "reviewer_notes", "review_summary")
+
+
 async def _write_node(
     outline_repository: OutlineRepository,
     comment_repository: CommentRepository | None,
-    updated: OutlineNode,
+    node: OutlineNode,
+    changes: dict[str, Any],
+    now: datetime,
     *,
-    content_changed: bool,
     issues: ImportedReview | None,
-    before: OutlineNode | None = None,
     author_id: uuid.UUID | None = None,
     run_id: uuid.UUID | None = None,
 ) -> None:
-    """Write an imported node and, in the same transaction, record its new
-    text in the section's history (issue #364; `before` is the node as it was,
-    `author_id` who started the run), re-anchor its cards (when its text
-    changed) and sync its review (issues and rounds). A failure of the card
-    work must not lose the import: it is logged and the node is written with
-    its history alone."""
+    """Write the columns `changes` names onto an imported node (`node` is the
+    row as the import read it) and, in the same transaction, record its new
+    text in the section's history (issue #364; `author_id` who started the
+    run), re-anchor its cards (when its text changed) and sync its review
+    (issues and rounds).
 
-    async def record() -> None:
-        if content_changed and before is not None:
+    The row is re-read under its lock first: a section locked since the import
+    read the outline (to keep editing it while the run ran) keeps its text -
+    only the other columns are written. A failure of the card or history work
+    must not lose the import: it is logged and the node is written on its own
+    (a text without a version is kept as `earlier` at its next change)."""
+    current = await outline_repository.get_for_update(node.id)
+    if current is None:
+        await outline_repository.rollback()
+        return
+    if current.content_locked and not node.content_locked:
+        changes = {k: v for k, v in changes.items() if k not in _TEXT_FIELDS}
+        issues = None
+        node = current
+    if not changes:
+        await outline_repository.rollback()
+        return
+    updated = dataclass_replace(current, **changes, updated_at=now)
+    fields = tuple(changes)
+    content_changed = (updated.content_markdown or "") != (current.content_markdown or "")
+
+    async def write_all() -> None:
+        await outline_repository.update(updated, fields=fields, commit=False)
+        if content_changed:
             await record_text(
                 outline_repository,
-                before,
+                current,
                 updated.content_markdown or "",
                 kind=VersionKind.RUN,
                 author_id=author_id,
                 run_id=run_id,
-                now=updated.updated_at,
+                now=now,
             )
-
-    if comment_repository is None or not (content_changed or issues is not None):
-        await outline_repository.update(updated, commit=False)
-        await record()
-        await outline_repository.commit()
-        return
-    try:
-        await outline_repository.update(updated, commit=False)
-        await record()
-        if content_changed:
+        if comment_repository is not None and content_changed:
             await reanchor_node_cards(comment_repository, updated.id, updated.content_markdown)
-        if issues is not None:
+        if comment_repository is not None and issues is not None:
             await sync_node_reviews(
                 comment_repository,
                 project_id=updated.project_id,
@@ -384,10 +399,13 @@ async def _write_node(
                 review=issues,
             )
         await outline_repository.commit()
-    except Exception:  # noqa: BLE001 - cards are best-effort, the content is not
-        logger.exception("syncing the margin cards of outline node %s failed", updated.id)
+
+    try:
+        await write_all()
+    except Exception:  # noqa: BLE001 - cards and history are best-effort, the content is not
+        logger.exception("syncing the history or margin cards of outline node %s failed", updated.id)
         await outline_repository.rollback()
-        if updated.review_summary:
+        if updated.review_summary and "review_summary" in fields:
             # The rounds were not stored either: their numbers must not claim they were.
             updated = dataclass_replace(
                 updated,
@@ -395,9 +413,7 @@ async def _write_node(
                     k: v for k, v in updated.review_summary.items() if k not in ROUND_COUNT_KEYS
                 },
             )
-        await outline_repository.update(updated, commit=False)
-        await record()
-        await outline_repository.commit()
+        await outline_repository.update(updated, fields=fields)
 
 
 async def _sync_source_chunk_counts(
@@ -501,16 +517,16 @@ async def _merge_cli_graph_into_outline(
                 node, cli_node, out_dir, cli_key, citations, run_id
             )
             if changes:
+                # The key this node has in the run's graph is persisted with it (the module
+                # docstring's `cli_key` story): the row is written column by column now.
+                changes["cli_key"] = node.cli_key
                 await _write_node(
                     outline_repository,
                     comment_repository,
-                    dataclass_replace(node, **changes, updated_at=now),
-                    content_changed=(
-                        "content_markdown" in changes
-                        and changes["content_markdown"] != node.content_markdown
-                    ),
+                    node,
+                    changes,
+                    now,
                     issues=issues,
-                    before=node,
                     author_id=author_id,
                     run_id=run_id,
                 )
@@ -588,19 +604,25 @@ async def _record_new_text(
     author_id: uuid.UUID | None,
     run_id: uuid.UUID | None,
 ) -> None:
-    """The first version of a section this import created (issue #364)."""
+    """The first version of a section this import created (issue #364). Its
+    text is already committed: a failure here is logged and the import goes on
+    (the text is kept as `earlier` at its next change)."""
     if not (node.content_markdown or "").strip():
         return
-    await record_text(
-        outline_repository,
-        dataclass_replace(node, content_markdown=""),
-        node.content_markdown,
-        kind=VersionKind.RUN,
-        author_id=author_id,
-        run_id=run_id,
-        now=node.updated_at,
-    )
-    await outline_repository.commit()
+    try:
+        await record_text(
+            outline_repository,
+            dataclass_replace(node, content_markdown=""),
+            node.content_markdown,
+            kind=VersionKind.RUN,
+            author_id=author_id,
+            run_id=run_id,
+            now=node.updated_at,
+        )
+        await outline_repository.commit()
+    except Exception:  # noqa: BLE001 - the history of a new section must not abort the import
+        logger.exception("recording the first version of outline node %s failed", node.id)
+        await outline_repository.rollback()
 
 
 async def _write_new_node_reviews(
@@ -669,10 +691,10 @@ async def import_single_node(
     await _write_node(
         outline_repository,
         comment_repository,
-        dataclass_replace(node, **changes, updated_at=datetime.now(timezone.utc)),
-        content_changed=changes.get("content_markdown") != node.content_markdown,
+        node,
+        changes,
+        datetime.now(timezone.utc),
         issues=issues,
-        before=node,
         author_id=author_id,
         run_id=run_id,
     )

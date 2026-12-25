@@ -144,9 +144,11 @@ export const outline = {
    * opening of the comparison (`gcTime: 0`): the stored text moves on, an old answer is never reused.
    * Keyed outside the project's keys, so invalidating the section never swaps the comparison shown.
    */
-  compare: (projectId: string, nodeId: string, text: string) =>
+  compare: (projectId: string, nodeId: string, text: string, base = '') =>
     queryOptions<SectionCompare>({
-      queryKey: ['section-compare', projectId, nodeId, text] as const,
+      // `base` names the stored text the caller expects to compare against (its hash), so a
+      // comparison made before the section changed is not served for it afterwards.
+      queryKey: ['section-compare', projectId, nodeId, base, text] as const,
       queryFn: () =>
         unwrap(
           apiClient.POST('/api/v1/projects/{project_id}/outline/{node_id}/compare', {
@@ -291,9 +293,10 @@ export function useUpdateOutlineNodeMutation(
         if (!current) return items;
 
         const contentMarkdown = body.contentMarkdown ?? current.contentMarkdown;
-        // A request-only guard, not a node field.
-        const { expectedContentHash: _guard, ...fields } = body;
+        // Request-only fields (a guard, the editor instance), not node fields.
+        const { expectedContentHash: _guard, editSession: _session, ...fields } = body;
         void _guard;
+        void _session;
         const merged: OutlineNode = {
           ...current,
           ...fields,
@@ -356,7 +359,7 @@ export function useUpdateOutlineNodeMutation(
       // response carrying the other one's older fields must not overwrite them.
       const touched = new Set<keyof OutlineNode>(
         (Object.keys(body) as (keyof OutlineNodeUpdate)[]).filter(
-          (key) => key !== 'expectedContentHash',
+          (key) => key !== 'expectedContentHash' && key !== 'editSession',
         ) as (keyof OutlineNode)[],
       );
       for (const key of Object.keys(body) as (keyof OutlineNodeUpdate)[]) {
@@ -490,14 +493,14 @@ export function useRestoreVersionMutation(projectId: string, nodeId: string) {
       expectedContentHash,
     }: {
       versionId: string;
-      expectedContentHash: string | undefined;
+      expectedContentHash: string;
     }) =>
       unwrap(
         apiClient.POST(
           '/api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}/restore',
           {
             params: { path: { project_id: projectId, node_id: nodeId, version_id: versionId } },
-            body: expectedContentHash ? { expectedContentHash } : {},
+            body: { expectedContentHash },
           },
         ),
       ),

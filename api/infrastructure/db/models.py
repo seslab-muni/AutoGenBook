@@ -845,6 +845,7 @@ class SectionVersionRecord(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
     suggestion_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
     restored_from: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    edit_session: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

@@ -527,7 +527,8 @@ draft is only offered next to what it would overwrite.
 *History (issue #364).* The toolbar's History button (Markdown sections) opens
 `SectionHistoryDialog` (its own lazily loaded chunk): the section's earlier texts from
 `GET .../versions` - what runs wrote with the draft and review rounds of each run, people's saves
-(one per editing session), accepted suggestions, restores - with who and when; the chosen one is
+(one per editing session: each mounted editor sends its own random `editSession` with its autosaves),
+accepted suggestions, restores - with who and when; the chosen one is
 compared with the saved text now (`POST .../compare` with its text: struck through what only the
 text now has, underlined what only that version has, i.e. what restoring would change) and
 *Restore* (editors and owners; not while a run writes the section or a "changed elsewhere" choice

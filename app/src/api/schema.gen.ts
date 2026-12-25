@@ -2720,6 +2720,8 @@ export interface components {
             contentMarkdown?: string | null;
             /** Expectedcontenthash */
             expectedContentHash?: string | null;
+            /** Editsession */
+            editSession?: string | null;
             /** Contentlatex */
             contentLatex?: string | null;
             /** Reviewerscore */
@@ -3724,11 +3726,12 @@ export interface components {
         /**
          * SectionRestoreRequest
          * @description `expectedContentHash`: the `contentHash` of the text the author sees now,
-         *     as on a save (409 `content_conflict` if the section changed since).
+         *     as on a save (409 `content_conflict` if the section changed since). Required:
+         *     a restore never replaces a text its author has not seen.
          */
         SectionRestoreRequest: {
             /** Expectedcontenthash */
-            expectedContentHash?: string | null;
+            expectedContentHash: string;
         };
         /**
          * SectionVersion

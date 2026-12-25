@@ -593,6 +593,8 @@ A `contentMarkdown` write also re-anchors the node's margin cards (see **Comment
 
 **A PATCH without `expectedContentHash` is last-write-wins**: it overwrites whatever text is stored, including text an accepted suggestion or a run just wrote. Clients must send `expectedContentHash` on every autosave of `contentMarkdown` and on every accept. `contentMarkdown: null` is `422` (send `""` to clear a section).
 
+`editSession` (optional, 1-64 characters, issue #364): the editor instance making a `contentMarkdown` write; its saves fold into one history entry per editing session (see `GET .../versions`).
+
 `expectedContentHash` (optional, 64 lowercase hex characters, else `422`): the `contentHash` of the text the edit was based on. When `contentMarkdown` is being written and the stored text hashes differently the write is refused with `409` `code: "content_conflict"` and the problem body carries `currentContentHash`; nothing is written. Checked whenever `contentMarkdown` is part of the request, even if the new text is identical; ignored otherwise. A LaTeX-only section's `contentLatex` write is checked the same way against the sha256 of the stored `contentLatex` (issue #364) - note that `contentHash` in responses is always of `contentMarkdown`, so a client hashes the LaTeX it loaded itself (or takes `contentHash` from `POST .../compare`, which hashes the stored text it compares). Clients should flush their autosave, then save with the hash they last received, and on `content_conflict` show the author what differs (`POST .../compare`) before anything is saved over the other version.
 
 A text write that **changes** the text is also refused while a run is about to replace it (issue #364; the same rules as `POST /suggestions/{id}/accept`): `409 node_generating` while a regenerate run writes the section (`status: drafting`, or a queued/running `regenerate_section` run targets it), and `409 run_active` while a full run is queued or running and the section is not content-locked (the run's import replaces every unlocked leaf, so the edit would be lost; a `contentLocked: true` in the same request, or a lock set before, lets it through). A write that leaves the text as it is passes.
@@ -606,7 +608,7 @@ Status codes: `200`; `404` if the project/node/new-parent doesn't exist; `409` i
 The section's history, newest first (issue #364; `api/application/section_history.py`). `200` `{"items": [SectionVersion]}`, texts left out. Each entry: `id` (a uuid string for a recorded version; `<roundId>.before` / `<roundId>.after` for a text inside a run's review), `kind`, `authorId`/`authorName` (who wrote it - for a run's texts, who started the run; `null` when unknown), `runId`, `round` (for `review`), `restoredFrom` (the entry a restore took its text from), `createdAt`, `updatedAt` (moves while one editing session's autosaves are folded in), `words`, `contentHash` (sha256 of the text), `current` (the newest entry whose text is the section's text now). Kinds:
 
 - `run`: what a run's import wrote (after its review); `draft` and `review`: the run's text before its review and after each kept revision round, taken from the stored revision rounds (`node_review_rounds`, issue #310) rather than copied, listed just before the run's own entry;
-- `edit`: a person's saves - one entry per person and editing session: a save is folded into that person's latest `edit` when its last save was under 10 minutes ago and it started under an hour ago;
+- `edit`: a person's saves - one entry per editing session: a save is folded into the latest entry when that is an `edit` by the same person from the same editor instance (`editSession` on the `PATCH`; two tabs are two instances, and a save without one is never folded), its last save was under 10 minutes ago and it started under an hour ago;
 - `suggestion`: an accepted suggestion (by whoever accepted it); `restore`: a restore;
 - `earlier`: the text a section had before its first recorded change (written once, when that text is first replaced, so nothing that was ever current is lost).
 
@@ -618,7 +620,7 @@ One entry with its `contentMarkdown`. `404` for an unknown entry.
 
 #### `POST /api/v1/projects/{projectId}/outline/{nodeId}/versions/{versionId}/restore`
 
-Body `{"expectedContentHash": "<64 hex>"}` (optional, as on a save). Makes the entry's text the section's text again: an ordinary text write - the same `content_conflict`, `node_generating` and `run_active` refusals and content-lock rules as `PATCH` - recorded as a new `restore` entry (nothing in the history is removed). `200` with the `OutlineNode` (with `contentHash`). Needs `edit`.
+Body `{"expectedContentHash": "<64 hex>"}` (required: a restore never replaces a text its author has not seen; `422` without it). Makes the entry's text the section's text again: an ordinary text write - the same `content_conflict`, `node_generating` and `run_active` refusals and content-lock rules as `PATCH` - recorded as a new `restore` entry (nothing in the history is removed). `200` with the `OutlineNode` (with `contentHash`). Needs `edit`.
 
 #### `POST /api/v1/projects/{projectId}/outline/{nodeId}/compare`
 

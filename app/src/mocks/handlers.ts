@@ -1552,6 +1552,7 @@ const outlineHandlers = [
       updatedAt: db.now(),
     };
     delete (updated as { expectedContentHash?: unknown }).expectedContentHash;
+    delete (updated as { editSession?: unknown }).editSession;
     db.outlineNodes.set(node.id, updated);
     if (body.parentId !== undefined || body.orderIndex != null) {
       // The server's move: both sibling groups renumbered contiguously.

@@ -8,7 +8,7 @@ Issue #364. Additive: a table of its own. One row per text a section held, writt
 transaction as the text: by a run's import (`run`), a person's save (`edit`, one row per person
 and editing session - autosaves within it update the row), an accepted suggestion
 (`suggestion`), a restore (`restore`), or the text a section had before its first recorded
-change (`earlier`). `author_id` is who wrote it (for a run: who started it), `restored_from` the
+change (`earlier`). `edit_session` is the editor instance whose saves an `edit` row folds. `author_id` is who wrote it (for a run: who started it), `restored_from` the
 history entry a restore took its text from. Rows go with their node (cascade) only when it is
 hard-deleted; a soft-deleted node keeps them. Downgrade drops the table.
 """
@@ -39,6 +39,7 @@ def upgrade() -> None:
         sa.Column("run_id", sa.Uuid(), nullable=True),
         sa.Column("suggestion_id", sa.Uuid(), nullable=True),
         sa.Column("restored_from", sa.Text(), nullable=True),
+        sa.Column("edit_session", sa.Text(), nullable=True),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),

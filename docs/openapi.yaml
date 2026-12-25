@@ -6044,6 +6044,13 @@ components:
             pattern: ^[0-9a-f]{64}$
           - type: 'null'
           title: Expectedcontenthash
+        editSession:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+          - type: 'null'
+          title: Editsession
         contentLatex:
           anyOf:
           - type: string
@@ -7880,18 +7887,20 @@ components:
     SectionRestoreRequest:
       properties:
         expectedContentHash:
-          anyOf:
-          - type: string
-            pattern: ^[0-9a-f]{64}$
-          - type: 'null'
+          type: string
+          pattern: ^[0-9a-f]{64}$
           title: Expectedcontenthash
       additionalProperties: false
       type: object
+      required:
+      - expectedContentHash
       title: SectionRestoreRequest
       description: '`expectedContentHash`: the `contentHash` of the text the author
         sees now,
 
-        as on a save (409 `content_conflict` if the section changed since).'
+        as on a save (409 `content_conflict` if the section changed since). Required:
+
+        a restore never replaces a text its author has not seen.'
     SectionVersion:
       properties:
         id:

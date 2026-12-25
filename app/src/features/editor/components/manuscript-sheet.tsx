@@ -302,6 +302,8 @@ export function ManuscriptSheet({
     [useLatex],
   );
 
+  /** This editor instance, so its autosaves form one history version per editing session. */
+  const editSessionRef = useRef(crypto.randomUUID());
   /** Fetches the other version after a refused save (set below, once its helpers exist). */
   const onConflictRef = useRef<() => void>(() => undefined);
   const { status, schedule, flush, cancel, hold, flushEdits, whenIdle } =
@@ -320,6 +322,8 @@ export function ManuscriptSheet({
         const expectedContentHash =
           baseHashRef.current ?? (await sha256Hex(baseRawRef.current)) ?? undefined;
         if (expectedContentHash) body.expectedContentHash = expectedContentHash;
+        // One history version per editing session of this editor (issue #364).
+        if (!useLatex) body.editSession = editSessionRef.current;
         try {
           const saved = await updateMutation.mutateAsync(body);
           // What this save wrote is the new baseline, with the hash the server gave it.
@@ -842,8 +846,8 @@ export function ManuscriptSheet({
       // Like an accept: what is typed is saved first, then held while the server writes the text.
       const release = await holdSaving();
       try {
-        const expectedContentHash =
-          baseHashRef.current ?? (await sha256Hex(baseRawRef.current)) ?? undefined;
+        const expectedContentHash = baseHashRef.current ?? (await sha256Hex(baseRawRef.current));
+        if (!expectedContentHash) throw new Error('This browser cannot check the section text.');
         const saved = await restoreMutation.mutateAsync({
           versionId: version.id,
           expectedContentHash,
@@ -1635,6 +1639,7 @@ export function ManuscriptSheet({
               onOpenChange={setHistoryOpen}
               projectId={projectId}
               nodeId={node.id}
+              currentHash={node.contentHash ?? null}
               restoreBlocked={
                 !can.edit
                   ? notAllowed

@@ -635,6 +635,7 @@ class SectionVersion:
     created_at: datetime
     updated_at: datetime
     author_name: str | None = None
+    edit_session: str | None = None
 
 
 @dataclass

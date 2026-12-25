@@ -45,6 +45,8 @@ interface SectionHistoryDialogProps {
   onOpenChange: (open: boolean) => void;
   projectId: string;
   nodeId: string;
+  /** The hash of the section's saved text now: a comparison is made against exactly that text. */
+  currentHash: string | null;
   /** Why Restore is not offered now (role, a run writing the section, a pending choice), else null. */
   restoreBlocked: string | null;
   /** Restores the version; resolves when the section holds it, rejects with the reason it did not. */
@@ -61,6 +63,7 @@ export default function SectionHistoryDialog({
   onOpenChange,
   projectId,
   nodeId,
+  currentHash,
   restoreBlocked,
   onRestore,
 }: SectionHistoryDialogProps) {
@@ -74,7 +77,12 @@ export default function SectionHistoryDialog({
     enabled: open && !!chosen,
   });
   const compare = useQuery({
-    ...outlineQueries.compare(projectId, nodeId, detail.data?.contentMarkdown ?? ''),
+    ...outlineQueries.compare(
+      projectId,
+      nodeId,
+      detail.data?.contentMarkdown ?? '',
+      currentHash ?? '',
+    ),
     enabled: open && detail.data !== undefined,
   });
   const blocks = useMemo(

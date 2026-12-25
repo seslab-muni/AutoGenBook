@@ -372,7 +372,7 @@ class OutlineService:
         node_id: uuid.UUID,
         entry_id: str,
         *,
-        expected_hash: str | None,
+        expected_hash: str,
         author_id: uuid.UUID | None,
     ) -> OutlineNode:
         """Make an earlier text the section's text again (issue #364): an
@@ -380,9 +380,10 @@ class OutlineService:
         lock rules as a save - recorded as a new `restore` version; nothing in
         the history is removed."""
         entry = await self.history_entry(project_id, node_id, entry_id)
-        changes: dict[str, Any] = {"content_markdown": entry.content_markdown}
-        if expected_hash is not None:
-            changes["expected_content_hash"] = expected_hash
+        changes: dict[str, Any] = {
+            "content_markdown": entry.content_markdown,
+            "expected_content_hash": expected_hash,
+        }
         return await self.update(
             project_id,
             node_id,
@@ -543,6 +544,7 @@ class OutlineService:
         project = await self._get_project(project_id)
         changes = dict(changes)
         expected_hash = changes.pop("expected_content_hash", None)
+        edit_session = changes.pop("edit_session", None)
         if "content_markdown" in changes or "content_latex" in changes:
             # A text write takes the node row lock first (the same order as
             # `RevisionService.accept`), so it cannot interleave with an accept
@@ -636,6 +638,7 @@ class OutlineService:
                     kind=version_kind,
                     author_id=author_id,
                     restored_from=restored_from,
+                    edit_session=edit_session,
                     now=updated.updated_at,
                 )
             except BaseException:

@@ -8,10 +8,13 @@ text changes after history began - or whenever the stored text is not the last
 recorded one (a writer that records nothing, such as a duplicated project) - the
 text it had is kept first as `earlier`, so nothing that was ever current is lost.
 
-**Autosaves are coalesced.** An editor saves every few seconds; one person's
-saves form one version per editing session: a save is folded into the latest
-version when that one is the same person's `edit`, its last save was less than
-`SESSION_IDLE` ago and it started less than `SESSION_MAX` ago.
+**Autosaves are coalesced.** An editor saves every few seconds; its saves form
+one version per editing session: a save is folded into the latest version when
+that one is an `edit` by the same person from the same editor instance (the
+client's `editSession`; two tabs are two instances, so a tab's "Keep mine" never
+folds away the other tab's text), its last save was less than `SESSION_IDLE` ago
+and it started less than `SESSION_MAX` ago. A save without `editSession` is
+never folded.
 
 **What a run's review did** is not copied: the revision rounds the import already
 stores (`node_review_rounds`, issue #310) give the draft the run wrote before its
@@ -51,6 +54,7 @@ async def record_text(
     run_id: uuid.UUID | None = None,
     suggestion_id: uuid.UUID | None = None,
     restored_from: str | None = None,
+    edit_session: str | None = None,
     now: datetime | None = None,
 ) -> None:
     """Record `new_text` as the section's newest version; `node` is the section as
@@ -62,10 +66,12 @@ async def record_text(
     now = now or datetime.now(timezone.utc)
     latest = await outline.latest_version(node.id)
     if old_text and (latest is None or latest.content_markdown != old_text):
-        # The text being replaced was never recorded: keep it first.
-        earlier_at = min(node.updated_at, now) if node.updated_at else now
+        # The text being replaced was never recorded: keep it first, strictly between the
+        # latest version and this one, so the order never depends on a tie.
+        tick = timedelta(microseconds=1)
+        earlier_at = min(node.updated_at or now, now - tick)
         if latest is not None and earlier_at <= latest.created_at:
-            earlier_at = now
+            earlier_at = min(latest.created_at + tick, now - tick)
         latest = _version(node, VersionKind.EARLIER, old_text, None, earlier_at)
         await outline.add_version(latest)
     if (
@@ -74,6 +80,8 @@ async def record_text(
         and latest.kind == VersionKind.EDIT
         and author_id is not None
         and latest.author_id == author_id
+        and edit_session is not None
+        and latest.edit_session == edit_session
         and now - latest.updated_at < SESSION_IDLE
         and now - latest.created_at < SESSION_MAX
     ):
@@ -83,6 +91,7 @@ async def record_text(
     version.run_id = run_id
     version.suggestion_id = suggestion_id
     version.restored_from = restored_from
+    version.edit_session = edit_session if kind == VersionKind.EDIT else None
     await outline.add_version(version)
 
 
@@ -145,7 +154,7 @@ def _from_version(version: SectionVersion) -> HistoryEntry:
 
 def _round_entries(rounds: list[ReviewRound], run_version: SectionVersion | None) -> list[HistoryEntry]:
     """The draft and the kept rounds' texts of one run's review, oldest first,
-    without the run's own text (the last kept round's).
+    without a text equal to the run's own version (normally the last kept round).
     With the run's version they take its time (the same import wrote both), so
     they sort just before it."""
     if not rounds:
@@ -185,10 +194,6 @@ def _round_entries(rounds: list[ReviewRound], run_version: SectionVersion | None
                     updated_at=at or r.created_at,
                 )
             )
-    if run_version is not None:
-        # The last of them (the last kept round, else the draft) is the text the run's import
-        # wrote - the run's own version, as the import stored it.
-        entries.pop()
     return [entry for entry in entries if entry.content_markdown and entry.content_markdown != final]
 
 

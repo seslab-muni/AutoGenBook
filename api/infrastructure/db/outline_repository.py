@@ -484,6 +484,7 @@ class SqlAlchemyOutlineRepository:
             created_at=_as_aware_utc(record.created_at),
             updated_at=_as_aware_utc(record.updated_at),
             author_name=author_name,
+            edit_session=record.edit_session,
         )
 
     async def latest_version(self, node_id: uuid.UUID) -> SectionVersion | None:
@@ -512,6 +513,7 @@ class SqlAlchemyOutlineRepository:
                 run_id=version.run_id,
                 suggestion_id=version.suggestion_id,
                 restored_from=version.restored_from,
+                edit_session=version.edit_session,
                 created_at=version.created_at,
                 updated_at=version.updated_at,
             )
