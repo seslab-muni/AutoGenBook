@@ -1105,6 +1105,86 @@ the source only for sentences about the Analytical Engine, but the check let thr
 sentences that remained (it judged them `partial` or `supported`): what it does not catch is a sentence that draws its
 own conclusion from an excerpt that states the premises.
 
+### A.9 The citation check measured on a labelled Czech and English set (issue #371)
+
+Before the app shows any per-book "supported" numbers, the check of A.8 is measured on a set made for
+it: 180 (sentence, excerpt) pairs, 90 Czech and 90 English, from the writers' drafts of eight runs on 25
+December 2026 with prod's models (writer `qwen3.8-flash-next` at effort none), four books whose sources
+are Wikipedia articles, so the set is in the repository: `scripts/bench_data/citation_support/` (its
+README has the provenance, the CC BY-SA 4.0 licence, the guideline and the limits). Drafts, because the
+finished text is what the check already let through and revised. Labels by error type: `supports` (the
+excerpt states every specific fact of the sentence; framing does not count against it), `related` (on
+topic, does not state it, or misses a specific fact), `unrelated`, `neighbour` (the citation sits on
+the wrong sentence) and `inference` (a conclusion of its own from facts the excerpt states). Two
+independent labellings, both by language-model agents (no lecturer was available; a person can fill
+in the CSV sheet and replace them): Cohen's kappa 0.72 over the labels, 0.89 over supports / does not
+support, disagreements decided by reading both texts.
+
+The set: 116 `supports`, 44 `related` (16 of them missing a single specific fact), 19 `inference`, 1
+`unrelated`, no `neighbour`; 35 of 90 Czech and 29 of 90 English pairs do not support their sentence.
+The rate is higher than A.8's one in five because the labels are stricter (a missing date, place or
+descriptor counts) and because drafts come before the check.
+
+Today's check (`judge_support`, flagging `unsupported`; the main model at effort none), 95 % Wilson
+intervals:
+
+| language | pairs | not supporting | flagged | precision | recall | recall, sections resampled |
+|---|---:|---:|---:|---|---|---|
+| all | 180 | 64 | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 0.19-0.52 |
+| Czech | 90 | 35 | 13 | 1.00 (0.77-1.00) | 0.37 (0.23-0.54) | 0.17-0.61 |
+| English | 90 | 29 | 10 | 1.00 (0.72-1.00) | 0.34 (0.20-0.53) | 0.12-0.57 |
+
+The pairs are not independent: 180 pairs cite 43 distinct excerpts, the Czech ones come 72 of 90 from
+one book (four runs of one spec, some sentences nearly repeated across runs) and the English 59 of 90
+from one, and the judge reads a section's pairs in one request. The Wilson intervals assume independent
+pairs; the last column resamples whole sections (2,000 rounds) and is the more honest width - still
+optimistic, since the same excerpt cited in sections of different runs counts as separate clusters. Precision has
+no resampled interval (every flag was right); its Wilson lower bound is the guide. A "no language gap"
+reading is confounded with book and topic.
+
+Per error type (all languages): `related` 19 of 44 flagged (0.30-0.58), `inference` 3 of 19
+(0.06-0.38), `unrelated` 1 of 1, `supports` 0 of 116 (a false alarm rate of 0.00-0.03). Of the 16 pairs
+missing only one specific fact the check flagged 1 (it calls 12 of them `partial`); of the other 48 it
+flagged 22 (0.46). So: when the check flags, it is right; it catches about a third of the citations
+that do not state their sentence, about half leaving single-detail gaps aside, and rarely a sentence
+that draws its own conclusion. No difference between Czech and English is visible at this size (the
+intervals overlap almost entirely). Two more runs of the same check flagged 22 pairs each: the stored
+re-run differs from the published one by one pair (an `inference` pair flipped to `partial`), the
+other (Czech 13, English 9; its per-pair verdicts were not kept) by at least one: the gateway's
+run-to-run variation.
+
+Measured as alternatives, not adopted:
+
+| variant | flagged | precision | recall | requests, tokens |
+|---|---:|---|---|---|
+| today's check | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 34, 80k (a re-run: 32, 80k, 22 flagged) |
+| the judge reads the whole cited page instead of the excerpt | 24 | 0.96 (0.80-0.99) | 0.36 (0.25-0.48) | 34, 172k |
+| a cheaper judge: the mini model `deepseek-v4.1-flash`, effort none | 29 | 0.97 (0.83-0.99) | 0.44 (0.32-0.56) | 33, 74k |
+| today's judge flagging `partial` too | 67 | 0.81 | 0.84 | 34, 80k |
+
+The whole page doubles the tokens and changes nothing (each catches 6 errors the other misses). The
+mini model catches 5 errors today's check misses and misses none it catches, with one false alarm, at
+the same cost: a paired McNemar test on the 64 errors gives p = 0.06, not clearly better on 180 pairs,
+so the check is unchanged; it is the first thing to re-measure on a larger set. Flagging `partial` would catch most errors, but put a card on 37 % of all citations,
+13 of them on supported ones: a product decision (A3b/A2b), not a measurement.
+
+**Regression mode.** When the gateway changes a model, run (local only, never in CI; about 35 requests):
+
+```bash
+set -a; . ./.env; set +a
+python scripts/bench_citation_support.py regress scripts/bench_data/citation_support/set.jsonl \
+    --labels scripts/bench_data/citation_support/labels.jsonl --expect scripts/bench_data/citation_support/expected.json --effort none
+```
+
+It scores the set with the judge as the gateway serves it now and compares it pair by pair with the
+verdicts recorded in `expected.json` (the run of the table above; `--record` rewrites it). It exits 1,
+with a `CITATION CHECK REGRESSION` banner naming the pairs that flipped, when a pair is left without a
+verdict, when a supported pair is newly flagged, or when the correct flags of a language (or of all)
+drop by 3 or more net - runs of the same check differed by one; an `expected.json` without verdicts
+for every labelled pair is refused. Every number of this section is
+reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
+tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.
