@@ -181,9 +181,21 @@ A worker that dies without SIGTERM (OOM kill, node loss) is handled like the las
 
 Every change of a section's text is kept in Postgres (`section_versions`): a run's text, an accepted
 suggestion, a restore, and people's saves coalesced to one row per person and editing session
-(10 minutes idle, at most an hour). Nothing is pruned: a row is the size of the section's text, so a
-350-page book (about 150 sections of ~13 KB) grows by ~2 MB per full run plus its editing sessions.
-It is part of the Postgres backup; there is no other store and no setting.
+(10 minutes idle, at most an hour). A row is the size of the section's text, so a 350-page book
+(about 150 sections of ~13 KB) grows by ~2 MB per full run plus its editing sessions. It is part of
+the Postgres backup; there is no other store.
+
+`SECTION_HISTORY_KEEP` (`api` and `worker`, default `0`) bounds it. `0` keeps every version forever.
+`N > 0` keeps, per section, the `N` newest versions as the History dialog lists them (an editing
+session is one version), plus two that are never removed: the version holding the section's current
+text and the newest version a run wrote. A run's draft and review rounds go with that run's version
+(the live review's rounds always stay). **Everything older is deleted for good** - this setting is
+the one place where removing data is the point, and nothing inside the app brings it back. It applies
+whenever a section gets a new version, in that write's transaction. To apply a lowered `N` to every
+section at once: set it on the stage (its env file or ConfigMap override), restart `api` and `worker`,
+then run `python -m api.scripts.history prune` once (`kubectl exec deploy/api -- python -m
+api.scripts.history prune` on a stage; `docker compose run --rm api python -m api.scripts.history prune`
+locally). A negative or non-numeric value stops the API and worker at boot.
 
 ## Outbound hosts of the bibliographic resolver
 

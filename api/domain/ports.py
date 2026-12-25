@@ -422,6 +422,18 @@ class OutlineRepository(Protocol):
     # Every revision round of the node, the replaced reviews' too (soft-deleted rows).
     async def list_all_review_rounds(self, node_id: uuid.UUID) -> list[ReviewRound]: ...
 
+    # Deletes for good (`SECTION_HISTORY_KEEP`); flushes, never commits.
+    async def delete_versions(self, version_ids: Sequence[uuid.UUID]) -> None: ...
+
+    # Deletes for good the node's replaced (soft-deleted) review rounds of runs not in
+    # `keep_run_ids`; the live review's rounds always stay. Flushes, never commits.
+    async def delete_replaced_review_rounds(
+        self, node_id: uuid.UUID, keep_run_ids: Iterable[uuid.UUID]
+    ) -> None: ...
+
+    # The nodes (live or soft-deleted) that have any history.
+    async def nodes_with_versions(self) -> list[uuid.UUID]: ...
+
 
 class CommentRepository(Protocol):
     async def get(

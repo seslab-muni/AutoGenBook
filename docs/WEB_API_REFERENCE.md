@@ -621,7 +621,7 @@ The section's history, newest first (issue #364; `api/application/section_histor
 - `suggestion`: an accepted suggestion (by whoever accepted it); `restore`: a restore;
 - `earlier`: the text a section had before its first recorded change (written once, when that text is first replaced, so nothing that was ever current is lost).
 
-Everything is kept for the life of the section; a soft-deleted section keeps its history (an outline undo brings it back). Only `contentMarkdown` is recorded: a LaTeX-only section (legacy runs) has none. Needs `read`, so reviewers and readers see it too. `404` unless a live node of the project.
+By default (`SECTION_HISTORY_KEEP=0`) everything is kept for the life of the section; a soft-deleted section keeps its history (an outline undo brings it back). With `SECTION_HISTORY_KEEP=N` each section keeps its `N` newest entries, the one holding its current text and its newest `run` entry; older ones are deleted for good (`docs/OPERATIONS.md`). Only `contentMarkdown` is recorded: a LaTeX-only section (legacy runs) has none. Needs `read`, so reviewers and readers see it too. `404` unless a live node of the project.
 
 #### `GET /api/v1/projects/{projectId}/outline/{nodeId}/versions/{versionId}`
 

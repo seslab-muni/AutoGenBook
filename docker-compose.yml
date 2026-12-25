@@ -71,6 +71,8 @@ x-app-env: &app-env
   S3_SECRET_KEY: ${S3_SECRET_KEY:-change-this-secret}
   S3_BUCKET: ${S3_BUCKET:-autogenbook}
   RUNS_DIR: /app/runs
+  # Issue #364: versions kept per section history (0: all of them, forever).
+  SECTION_HISTORY_KEEP: ${SECTION_HISTORY_KEEP:-0}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
   OUTLINE_IMPORT_MAX_MB: ${OUTLINE_IMPORT_MAX_MB:-20}
   KB_EXTRACT_CACHE_DIR: /app/kb_cache
