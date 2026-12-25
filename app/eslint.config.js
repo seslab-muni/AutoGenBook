@@ -10,6 +10,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist',
+      'dist-landing',
       'coverage',
       // Vendored by `msw init public --save` (src/mocks/browser.ts) — not hand-edited.
       'public/mockServiceWorker.js',

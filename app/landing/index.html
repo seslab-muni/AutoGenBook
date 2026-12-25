@@ -1,0 +1,159 @@
+<!doctype html>
+<!--
+  The landing page (issue #355), one file per language: `scripts/build-landing.mjs` fills
+  {{name}} from src/lib/app-name.ts, {{text.*}} from texts.json and {{css}}/{{js}} with the
+  hashed asset paths. No inline script or style (the Content-Security-Policy allows none).
+-->
+<html lang="{{lang}}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{name}}</title>
+    <meta name="description" content="{{text.heroLead}}" />
+    <link rel="alternate" hreflang="{{otherLang}}" href="/?lang={{otherLang}}" />
+    <link rel="stylesheet" href="{{css}}" />
+    <script src="{{js}}" defer></script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="top">
+        <span class="wordmark">{{name}}</span>
+        <nav class="languages" aria-label="{{text.language}}">
+          <a href="/?lang=en" lang="en" hreflang="en" {{currentEn}}>English</a>
+          <a href="/?lang=cs" lang="cs" hreflang="cs" {{currentCs}}>Česky</a>
+        </nav>
+        <a class="button button-outline" href="/app/">{{text.signIn}}</a>
+      </header>
+
+      <main>
+        <div class="hero">
+          <div class="pitch">
+            <h1>{{text.heroTitle}}</h1>
+            <p class="lead">{{text.heroLead}}</p>
+          </div>
+
+          <div class="card">
+            <form class="request" action="/api/v1/access-requests" method="post" novalidate>
+              <h2>{{text.formTitle}}</h2>
+              <label class="field">
+                <span>{{text.name}}</span>
+                <input
+                  type="text"
+                  name="displayName"
+                  required
+                  maxlength="200"
+                  autocomplete="name"
+                />
+              </label>
+              <label class="field">
+                <span>{{text.email}}</span>
+                <input
+                  type="email"
+                  name="email"
+                  required
+                  maxlength="320"
+                  autocomplete="email"
+                  pattern="[^@\s]+@[^@\s]+\.[^@\s]+"
+                />
+              </label>
+              <label class="field">
+                <span>{{text.note}} <span class="optional">{{text.optional}}</span></span>
+                <textarea name="note" rows="3" maxlength="500"></textarea>
+              </label>
+              <div class="trap" aria-hidden="true">
+                <label
+                  >Website <input type="text" name="website" tabindex="-1" autocomplete="off"
+                /></label>
+              </div>
+              <p class="error" role="alert" data-error="network" hidden>{{text.errorNetwork}}</p>
+              <p class="error" role="alert" data-error="limited" hidden>{{text.errorLimited}}</p>
+              <button class="button button-primary" type="submit" disabled>{{text.submit}}</button>
+              <p class="aside">{{text.haveAccount}} <a href="/app/">{{text.signIn}}</a></p>
+            </form>
+
+            <div class="sent" role="status" hidden>
+              <svg
+                class="icon-success"
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <p tabindex="-1">{{text.sent}}</p>
+              <button class="button button-outline" type="button" data-again>{{text.again}}</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="features">
+          <section>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 7v14" />
+              <path
+                d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
+              />
+            </svg>
+            <h2>{{text.sourcesTitle}}</h2>
+            <p>{{text.sourcesText}}</p>
+          </section>
+          <section>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <h2>{{text.reviewTitle}}</h2>
+            <p>{{text.reviewText}}</p>
+          </section>
+          <section>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+              />
+              <path d="m15 5 4 4" />
+            </svg>
+            <h2>{{text.editTitle}}</h2>
+            <p>{{text.editText}}</p>
+          </section>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

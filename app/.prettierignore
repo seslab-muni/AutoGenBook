@@ -1,5 +1,6 @@
 _reference
 dist
+dist-landing
 coverage
 pnpm-lock.yaml
 src/routeTree.gen.ts
