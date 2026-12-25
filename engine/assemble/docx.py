@@ -14,8 +14,13 @@ numbering and citations. What pandoc makes of it in Word:
 - `$...$` / `$$...$$` math becomes Word equations (OMML), not pictures;
 - footnotes are Word footnotes;
 - the document language (`lang`) is set, so Word hyphenates and spell-checks in it;
-- quotes are left exactly as written (`-smart`): pandoc's smart quotes are
-  English-style and would turn Czech text's straight quotes into the wrong ones.
+- typographic punctuation as in the PDF (`smart`: ASCII `--`, `...` and straight
+  quotes become dashes, an ellipsis and curly quotes; quotes already typed, such
+  as Czech „…“, are left as they are);
+- only the document's own figures are embedded: pandoc runs with `--sandbox` and
+  `filters/docx_images.lua` loads the files under `figures/` itself; any other
+  image (a local path, a URL) becomes its alternative text, so section text can
+  neither pull a file of the worker into the .docx nor make it fetch a URL.
 
 Styles come from pandoc's default reference document, or from a department's own
 (`reference_doc`, `AUTOGENBOOK_DOCX_REFERENCE`): its Normal, Heading n, Title,
@@ -29,12 +34,14 @@ from pathlib import Path
 
 from engine.assemble.latex import pandoc_available, pandoc_env
 
-# The LaTeX export's reader, without raw TeX and without smart punctuation.
+# The LaTeX export's reader, without raw TeX or raw OpenXML.
 READER = (
     "markdown+tex_math_dollars+tex_math_single_backslash+pipe_tables+grid_tables+implicit_figures"
-    "+link_attributes-auto_identifiers-yaml_metadata_block-raw_tex-raw_attribute-smart"
+    "+link_attributes-auto_identifiers-yaml_metadata_block-raw_tex-raw_attribute"
 )
+IMAGES_FILTER = Path(__file__).resolve().parent / "filters" / "docx_images.lua"
 TOC_TITLES = {"cs": "Obsah", "sk": "Obsah", "de": "Inhalt", "pl": "Spis treści"}
+ABSTRACT_TITLES = {"cs": "Abstrakt", "sk": "Abstrakt", "de": "Zusammenfassung", "pl": "Streszczenie"}
 
 
 class DocxError(RuntimeError):
@@ -51,6 +58,7 @@ def markdown_to_docx(
     resource_dir: Path,
     toc: bool = True,
     reference_doc: Path | None = None,
+    abstract: str | None = None,
 ) -> Path:
     """Write the assembled Markdown body (top-level headings at `##`) as `out_docx`;
     images resolve against `resource_dir`."""
@@ -60,6 +68,8 @@ def markdown_to_docx(
         "pandoc",
         f"--from={READER}",
         "--to=docx",
+        "--sandbox",
+        f"--lua-filter={IMAGES_FILTER}",
         "--shift-heading-level-by=-1",
         # Numbered like the PDF (chapter 2, section 2.2.2), so "Obrázek 2.1" points somewhere; the
         # reference list's heading is `{.unnumbered}`.
@@ -74,6 +84,8 @@ def markdown_to_docx(
         args += ["-M", f"author={author}"]
     if toc:
         args += ["--toc", "-M", f"toc-title={TOC_TITLES.get(language, 'Contents')}"]
+    if abstract:
+        args += ["-M", f"abstract={abstract}", "-M", f"abstract-title={ABSTRACT_TITLES.get(language, 'Abstract')}"]
     if reference_doc is not None:
         args.append(f"--reference-doc={reference_doc}")
     out_docx.parent.mkdir(parents=True, exist_ok=True)

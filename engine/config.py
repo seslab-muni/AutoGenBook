@@ -535,8 +535,9 @@ class RunConfig:
             pdf_output = bool(args.presentation_tex) and not args.no_pdf
         docx_output = bool(getattr(args, "export_docx", False)) and mode in ("book", "paper")
         docx_reference = None
-        if _env_str(env, "AUTOGENBOOK_DOCX_REFERENCE"):
-            docx_reference = Path(_env_str(env, "AUTOGENBOOK_DOCX_REFERENCE")).expanduser()
+        if docx_output and _env_str(env, "AUTOGENBOOK_DOCX_REFERENCE"):
+            # Absolute: pandoc runs in the output directory.
+            docx_reference = Path(_env_str(env, "AUTOGENBOOK_DOCX_REFERENCE")).expanduser().resolve()
             if not docx_reference.is_file():
                 raise ConfigError(f"AUTOGENBOOK_DOCX_REFERENCE names no file: {docx_reference}")
         # Book --export-tex and presentation --presentation-tex are explicit; a

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from fake_llm import Fault, FakeLLM
-from helpers import api_run, copy_legacy_work_dir, make_work_dir, project_structure, run_cli, write_project
+from helpers import api_run, copy_legacy_work_dir, make_work_dir, project_structure, requires_pandoc, run_cli, write_project
 from responders import node_key_of
 
 
@@ -168,3 +168,30 @@ def test_project_outline_is_used_verbatim(tmp_path: Path) -> None:
     # Scopes: the selected-source leaf only saw its own source.
     [call] = [c for c in fake.chat_calls("SectionDraft") if node_key_of(c.prompt) == "1-1"]
     assert "analytical_engine.md" in call.user and "stored_program.pdf" not in call.user
+
+
+@requires_pandoc
+def test_word_export_and_a_later_export_without_it(tmp_path: Path) -> None:
+    """An export run with output format docx writes the .docx from the assembled book (issue
+    #364); a later export without Word removes it, so no stale file is uploaded with it."""
+    work = make_work_dir(tmp_path)
+    assert api_run(work, FakeLLM(), outline="generate").exit_code == 0
+    export = api_run(work, FakeLLM(), outline="generate", resume=True, output_format="docx", rebuild_kb=False)
+    assert export.exit_code == 0, export.text
+    docx = list(export.out_dir.glob("*.docx"))
+    assert len(docx) == 1 and docx[0].stat().st_size > 5_000
+    assert any(line.startswith("[DOCX]") for line in export.lines)
+    again = api_run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown", rebuild_kb=False)
+    assert again.exit_code == 0 and not list(again.out_dir.glob("*.docx"))
+
+
+def test_a_failed_word_export_fails_the_run_and_keeps_the_markdown(tmp_path: Path, monkeypatch) -> None:
+    import engine.assemble.docx as docx_module
+
+    work = make_work_dir(tmp_path)
+    assert api_run(work, FakeLLM(), outline="generate").exit_code == 0
+    monkeypatch.setattr(docx_module, "pandoc_available", lambda: False)
+    export = api_run(work, FakeLLM(), outline="generate", resume=True, output_format="docx", rebuild_kb=False)
+    assert export.exit_code != 0
+    assert list(export.out_dir.glob("*.md")) and not list(export.out_dir.glob("*.docx"))
+    assert any("Word export failed" in line for line in export.lines)

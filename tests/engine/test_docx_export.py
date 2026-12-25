@@ -99,3 +99,36 @@ def test_a_reference_document_supplies_the_styles(tmp_path: Path) -> None:
     )
     with zipfile.ZipFile(out) as docx:
         assert "Department Heading" in docx.read("word/styles.xml").decode("utf-8")
+
+
+@requires_pandoc
+def test_only_the_documents_own_figures_are_embedded(tmp_path: Path) -> None:
+    """A path outside figures/ or a URL in section text never reaches the .docx: no file of the
+    worker is read into it and nothing is fetched."""
+    (tmp_path / "figures").mkdir()
+    (tmp_path / "figures" / "map.png").write_bytes(PNG)
+    secret = tmp_path.parent / f"{tmp_path.name}-secret.txt"
+    secret.write_text("SECRET-CONTENT", encoding="utf-8")
+    body = (
+        "## A\n\n![Own figure](figures/map.png)\n\n"
+        f"![Absolute]({secret})\n\n![Up](../{secret.name})\n\n![Net](http://127.0.0.1:9/x.png)\n"
+    )
+    out = markdown_to_docx(body, tmp_path / "book.docx", title="T", author="", language="en", resource_dir=tmp_path)
+    with zipfile.ZipFile(out) as docx:
+        media = [name for name in docx.namelist() if name.startswith("word/media/")]
+        assert len(media) == 1
+        assert not any(b"SECRET-CONTENT" in docx.read(name) for name in docx.namelist())
+        document = docx.read("word/document.xml").decode("utf-8")
+    assert "Absolute" in document and "Net" in document  # the alternative text stands in
+
+
+@requires_pandoc
+def test_a_papers_abstract_and_typographic_punctuation(tmp_path: Path) -> None:
+    out = markdown_to_docx(
+        '## A\n\nSaid "this" -- and more...\n', tmp_path / "paper.docx", title="P", author="", language="cs",
+        resource_dir=tmp_path, abstract="Krátký abstrakt.",
+    )
+    with zipfile.ZipFile(out) as docx:
+        document = docx.read("word/document.xml").decode("utf-8")
+    assert "Krátký abstrakt." in document and "Abstrakt" in document
+    assert "–" in document and "…" in document

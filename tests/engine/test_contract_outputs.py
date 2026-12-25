@@ -103,8 +103,9 @@ def test_full_run_pdf(tmp_path: Path) -> None:
 
 
 def test_docx_is_skipped_for_a_document_of_latex_sections(tmp_path: Path) -> None:
-    """--export-docx on legacy .tex sections: a warning, no .docx (the Markdown still comes out)."""
+    """--export-docx on legacy .tex sections: no .docx and the run fails (it was asked for),
+    the Markdown still comes out."""
     run = _export(tmp_path, "--export-docx", "--no-tex", "--no-pdf")
-    assert run.exit_code == 0, run.text
+    assert run.exit_code != 0, run.text
     assert not (run.out_dir / f"{STEM}.docx").exists() and (run.out_dir / f"{STEM}.md").exists()
     assert any("Word export skipped" in line for line in run.lines)

@@ -135,26 +135,33 @@ def _duration(seconds: float) -> str:
 async def _write_docx(
     ctx: RunContext, tex_doc: AssembledDocument, *, stem: str, title: str, author: str, language: str,
     style: AssemblyStyle,
-) -> Path | None:
+    audit_blocked: bool,
+) -> tuple[Path | None, str | None]:
     """The Word export (issue #364): the document the PDF is built from, through pandoc.
-    A failure is a warning: the Markdown (and the PDF) still come out."""
+    Returns the file, or why there is none - the run then fails (an explicitly requested
+    export), but the Markdown (and the PDF) still come out. Like the PDF, it is not built
+    when the strict audit found errors (the run fails with the audit's code instead)."""
     cfg = ctx.config
     out = cfg.out_dir / f"{stem}.docx"
     out.unlink(missing_ok=True)  # never serve a .docx from an earlier assembly
+    if audit_blocked:
+        ctx.sink.emit("docx", "Word document not built: the strict audit found errors (see audit_report.json)", level="warning")
+        return None, None
     if tex_doc.legacy_tex:
-        ctx.sink.emit("docx", "Word export skipped: the document holds LaTeX sections", level="warning")
-        return None
+        message = "Word export skipped: the document holds LaTeX sections"
+        ctx.sink.emit("docx", message, level="warning")
+        return None, message
     t0 = time.perf_counter()
     try:
         await asyncio.to_thread(
             markdown_to_docx, tex_doc.body_markdown, out, title=title, author=author, language=language,
-            resource_dir=cfg.out_dir, toc=style.toc, reference_doc=cfg.docx_reference,
+            resource_dir=cfg.out_dir, toc=style.toc, reference_doc=cfg.docx_reference, abstract=style.abstract,
         )
     except DocxError as exc:
         ctx.sink.emit("docx", f"Word export failed: {exc}", level="warning")
-        return None
+        return None, f"Word export failed: {exc}"
     ctx.sink.emit("docx", f"Word document written: {out.name} in {_duration(time.perf_counter() - t0)}")
-    return out
+    return out, None
 
 
 async def assemble_outputs(
@@ -290,6 +297,8 @@ async def assemble_outputs(
         if cfg.audit_mode == "strict" and report.errors:
             outcome.audit_blocked = True
 
+    if not cfg.docx_output:  # never serve a .docx from an earlier assembly (all of out/ is uploaded)
+        (cfg.out_dir / f"{stem}.docx").unlink(missing_ok=True)
     if not (cfg.tex_output or cfg.pdf_output or cfg.docx_output):
         return outcome
     tex_doc = doc
@@ -303,9 +312,14 @@ async def assemble_outputs(
             resolve=style.tex_resolve or style.md_resolve, bibliography=style.tex_bibliography,
         )
     if cfg.docx_output:
-        docx = await _write_docx(ctx, tex_doc, stem=stem, title=doc.title, author=author, language=language, style=style)
+        docx, failure = await _write_docx(
+            ctx, tex_doc, stem=stem, title=doc.title, author=author, language=language, style=style,
+            audit_blocked=outcome.audit_blocked,
+        )
         if docx is not None:
             outcome.outputs.append(docx)
+        elif failure:
+            outcome.export_failed = failure
     if not (cfg.tex_output or cfg.pdf_output):
         return outcome
     t0 = time.perf_counter()

@@ -89,8 +89,10 @@ def test_invalid_env_values_are_config_errors(tmp_path: Path) -> None:
         _cfg(["-i", "x", "-o", str(tmp_path), "--concurrency", "0"], {})
     with pytest.raises(ConfigError):
         _cfg(["-i", "x", "-o", str(tmp_path)], {"AUTOGENBOOK_RERANK": "magic"})
+    missing = {"AUTOGENBOOK_DOCX_REFERENCE": str(tmp_path / "missing.docx")}
     with pytest.raises(ConfigError, match="AUTOGENBOOK_DOCX_REFERENCE"):
-        _cfg(["-i", "x", "-o", str(tmp_path)], {"AUTOGENBOOK_DOCX_REFERENCE": str(tmp_path / "missing.docx")})
+        _cfg(["-i", "x", "-o", str(tmp_path), "--export-docx"], missing)
+    _cfg(["-i", "x", "-o", str(tmp_path)], missing)  # only checked when Word is asked for
 
 
 def test_config_is_immutable_and_describe_hides_keys(tmp_path: Path) -> None:
