@@ -200,7 +200,7 @@ class Resolver:
         if raw is None:
             result.notes.append(f"{source}: no record found")
             return result
-        result.record, result.status, result.source = normalize_item(raw, id=id), "verified", source
+        result.record, result.status, result.source = normalize_item(raw, id=id, split_literal_names=True), "verified", source
         return result
 
     # ------------------------------------------------------------------ file
@@ -282,7 +282,7 @@ class Resolver:
             return None
 
     def _accept(self, result: ResolveResult, raw: Mapping[str, Any], status: Status, source: Source) -> bool:
-        result.record, result.status, result.source = normalize_item(raw), status, source
+        result.record, result.status, result.source = normalize_item(raw, split_literal_names=True), status, source
         return True
 
     async def _by_doi(self, doc: DocumentText, doi: str, result: ResolveResult, *, source: Source = "doi") -> bool:

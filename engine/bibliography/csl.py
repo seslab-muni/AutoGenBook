@@ -82,7 +82,7 @@ def csl_type(value: Any) -> str:
     return mapped or "document"
 
 
-def _name(value: Any) -> dict[str, str] | None:
+def _name(value: Any, *, split_literal: bool = False) -> dict[str, str] | None:
     if isinstance(value, str):
         return parse_name(value)
     if not isinstance(value, Mapping):
@@ -90,8 +90,16 @@ def _name(value: Any) -> dict[str, str] | None:
     name = {part: clean_text(value.get(part)) for part in _NAME_PARTS if clean_text(value.get(part))}
     if not name.get("family") and not name.get("literal") and clean_text(value.get("name")):
         name["literal"] = clean_text(value.get("name"))  # DataCite organisations
-    if set(name) == {"literal"} and re.fullmatch(r"[^,]+, [^,]+", name["literal"]) and not _ORG_HINT.search(name["literal"]):
-        name = parse_name(name["literal"]) or name  # some DataCite deposits put "Family, Given" in one string
+    if (
+        split_literal
+        and set(name) == {"literal"}
+        and re.fullmatch(r"[^,]+, [^,]+", name["literal"])
+        and not _ORG_HINT.search(name["literal"])
+    ):
+        # Some DataCite deposits put "Family, Given" in one string. Only a provider's record is
+        # read that way: a literal a person wrote (a braced BibTeX organisation, a CSL-JSON
+        # export) stays one name, comma or not (issue #375).
+        name = parse_name(name["literal"]) or name
     if "family" not in name and "literal" not in name:
         return None
     return name
@@ -123,10 +131,14 @@ def _date(value: Any) -> dict[str, Any] | None:
     return out or None
 
 
-def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[str, Any]:
+def normalize_item(
+    item: Mapping[str, Any], *, id: str | None = None, split_literal_names: bool = False
+) -> dict[str, Any]:
     """A clean CSL-JSON item: known variables only, plain-text strings, names
     and dates in CSL shape, a CSL `type`, subtitle folded into the title,
-    DOI/ISBN canonical, `id` set from the caller when given."""
+    DOI/ISBN canonical, `id` set from the caller when given.
+    `split_literal_names` (a provider's record): a literal name shaped
+    "Family, Given" becomes a person."""
     out: dict[str, Any] = {"id": id if id is not None else clean_text(item.get("id")) or "item", "type": csl_type(item.get("type"))}
     for var in TEXT_VARIABLES:
         text = clean_text(item.get(var))
@@ -137,7 +149,11 @@ def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[st
         out["title"] = f"{out['title'].rstrip(' :')}: {subtitle}"
     for var in NAME_VARIABLES:
         values = item.get(var)
-        names = [n for n in (_name(v) for v in values if v) if n] if isinstance(values, list) else []
+        names = (
+            [n for n in (_name(v, split_literal=split_literal_names) for v in values if v) if n]
+            if isinstance(values, list)
+            else []
+        )
         if any("family" in n for n in names):
             # Some deposits (AIS eLibrary) list the authors' university as a co-author.
             names = [n for n in names if not _AFFILIATION.search(n.get("literal", ""))]
