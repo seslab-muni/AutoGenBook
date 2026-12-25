@@ -122,3 +122,46 @@ def test_a_re_check_reads_the_window_each_sentence_was_judged_with() -> None:
     assert excerpts.get(K1, "Second.") == "window two" and excerpts.get(K1, "First.") == "window one"
     assert excerpts.get(K1, "A new sentence.") is None  # windowed: no text for a sentence it never read
     assert excerpts.get(K2, "A new sentence.") == "the same"  # one text for every sentence: the key's
+
+
+def test_check_citations_judges_only_what_an_author_added(tmp_path: Path) -> None:
+    """`--check-citations` (issue #386, A4): the sections as they now stand are checked as a run's
+    final check is - an unchanged citation keeps the verdict its record holds, without a request; a
+    citation an author added is judged; its record and the check's review issues are written; nothing
+    is generated."""
+    work = make_work_dir(tmp_path)
+    run = api_run(work, FakeLLM(overrides={"SectionDraft": _citing_draft}), outline="generate")
+    assert run.exit_code == 0, run.text
+    out = run.out_dir
+    key = sorted(p.stem for p in (out / "section_citations").glob("*.json"))[0]
+    section = out / "sections" / f"{key}.md"
+    before = json.loads((out / "section_citations" / f"{key}.json").read_text(encoding="utf-8"))
+    cited = before["citations"][0]["keys"][0]["key"]
+    added = f"The engine was built in UNSUPPORTED-CLAIM 1850 [{cited}]."
+    section.write_text(section.read_text(encoding="utf-8").rstrip() + f"\n\n{added}\n", encoding="utf-8")
+    others = {p.name: p.read_text(encoding="utf-8") for p in (out / "sections").glob("*.md") if p.stem != key}
+
+    fake = FakeLLM()
+    check = api_run(work, fake, outline="generate", resume=True, check_citations=True, check_keys=[key])
+    assert check.exit_code == 0, check.text
+    schemas = [c.schema_name for c in fake.calls if c.schema_name]
+    assert schemas and set(schemas) == {"CitationSupport"}  # nothing written, only judged
+    [prompt] = [c.prompt for c in fake.calls if c.schema_name == "CitationSupport"]
+    assert prompt.count("Claim:") == 1 and "UNSUPPORTED-CLAIM" in prompt  # only the added sentence
+    record = json.loads((out / "section_citations" / f"{key}.json").read_text(encoding="utf-8"))
+    [new] = [c for c in record["citations"] if "UNSUPPORTED-CLAIM" in c["sentence"]]
+    assert new["keys"][0]["verdict"] == "unsupported" and new["keys"][0]["excerpt"]
+    kept = [c for c in record["citations"] if c is not new]
+    assert [k["verdict"] for c in kept for k in c["keys"]] == [k["verdict"] for c in before["citations"] for k in c["keys"]]
+    review = json.loads((out / "section_reviews" / f"{key}_revised.json").read_text(encoding="utf-8"))
+    [issue] = [i for i in review["issues"] if i["type"] == "unsupported_citation" and "UNSUPPORTED-CLAIM" in i["quote"]]
+    assert issue["start"] is not None
+    assert {p.name: p.read_text(encoding="utf-8") for p in (out / "sections").glob("*.md") if p.stem != key} == others
+    assert added in section.read_text(encoding="utf-8")
+    meta = json.loads((out / "run_meta.json").read_text(encoding="utf-8"))
+    assert meta["run_kind"] == "check" and meta["stats"]["checked"] == [key]
+
+    # Checked again unchanged: every verdict comes from the record, no request at all.
+    again = FakeLLM()
+    assert api_run(work, again, outline="generate", resume=True, check_citations=True).exit_code == 0
+    assert not [c for c in again.calls if c.schema_name]

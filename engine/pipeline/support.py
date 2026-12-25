@@ -439,6 +439,31 @@ class SupportCheck:
         """The judge's verdict on `pair` in this run, if it gave one."""
         return self._verdicts.get(_pair_id(pair))
 
+    def remember(self, record: Any, index: CitationIndex) -> int:
+        """Take the verdicts a section's citation record holds as this
+        process's (`--check-citations`, issue #386): a pair judged by an
+        earlier run - the same sentence, key and excerpt - keeps its verdict
+        without a request; only what an author added or changed since is
+        judged. Returns how many it took."""
+        taken = 0
+        citations = record.get("citations") if isinstance(record, dict) else None
+        for citation in citations if isinstance(citations, list) else []:
+            if not isinstance(citation, dict) or not isinstance(citation.get("sentence"), str):
+                continue
+            for key in citation.get("keys") or []:
+                if not isinstance(key, dict) or key.get("verdict") not in ("supported", "partial", "unsupported"):
+                    continue
+                if not (isinstance(key.get("key"), str) and isinstance(key.get("excerpt"), str) and key["excerpt"].strip()):
+                    continue
+                pair_id = hashlib.sha256(
+                    f"{citation['sentence']}\x1f{index.canonical(key['key'])}\x1f{key['excerpt'].strip()}".encode()
+                ).hexdigest()
+                if pair_id not in self._verdicts:
+                    reason = key.get("reason") if isinstance(key.get("reason"), str) else ""
+                    self._verdicts[pair_id] = SupportVerdict(claim=0, excerpt="E0", verdict=key["verdict"], reason=reason)
+                    taken += 1
+        return taken
+
 
 # ------------------------------------------------------- the citation record
 def citation_records(

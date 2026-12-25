@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from api.application.runs import retry_blocker
@@ -65,6 +65,15 @@ class RegenerateRequestIn(BaseSchema):
     prompt_modifier: str | None = None
 
 
+class CitationCheckRequestIn(BaseSchema):
+    """Request body of `POST /projects/{id}/citation-checks` (issue #386): the
+    section or chapter to check; null = the whole book."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: uuid.UUID | None = None
+
+
 class ExportRequestIn(BaseSchema):
     """Request body of `POST /runs/{id}/exports`."""
 
@@ -95,6 +104,8 @@ class RunOptionsOut(BaseSchema):
     citation_style: str | None = None
     # Issue #249: the project's "Extended reviews" at run creation.
     extended_reviews: bool = False
+    # Issue #386, `citation_check` runs: the sections checked (cli keys; empty = the whole book).
+    check_keys: list[str] = Field(default_factory=list)
 
 
 class Run(BaseSchema):

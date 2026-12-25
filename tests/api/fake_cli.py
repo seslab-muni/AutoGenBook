@@ -37,6 +37,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 import os
 import sys
 import time
@@ -82,6 +83,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--plan-node", default=None)
     p.add_argument("--plan-hint", default=None)
     p.add_argument("--plan-instruction", default=None)
+    p.add_argument("--check-citations", action="store_true")
+    p.add_argument("--check-keys", default=None)
 
     return p.parse_args(argv)
 
@@ -146,6 +149,62 @@ def _fake_plan(args: argparse.Namespace, out_dir: Path) -> int:
     return 0
 
 
+_MARKER_RE = re.compile(r"\[(kb\d+(?:[;,] *kb\d+)*)\]")
+CHECK_FLAG = "UNSUPPORTED"  # a paragraph with this word: the check judges its citations unsupported
+
+
+def _fake_check(args: argparse.Namespace, out_dir: Path) -> int:
+    """`--check-citations` (issue #386): per section (`--check-keys`, else every
+    one), a citation record - each `[kbN]` marker, its paragraph, the KB excerpt
+    and a verdict (`unsupported` in a paragraph holding `CHECK_FLAG`, else
+    `supported`) - and the check's `unsupported_citation` issues in its review."""
+    kb = json.loads((out_dir / "kb_sources.json").read_text(encoding="utf-8")) if (out_dir / "kb_sources.json").exists() else {}
+    excerpts = {key: entry.get("excerpt", "") for key, entry in (kb.get("cite_keys") or {}).items()}
+    wanted = [k for k in (args.check_keys or "").split(",") if k]
+    paths = [out_dir / "sections" / f"{k}.md" for k in wanted] if wanted else sorted((out_dir / "sections").glob("*.md"))
+    checked = []
+    for number, path in enumerate(paths, start=1):
+        if not path.exists():
+            continue
+        key = path.stem
+        body = path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+        citations, issues, offset = [], [], 0
+        for block in body.split("\n\n"):
+            for match in _MARKER_RE.finditer(block):
+                verdict = "unsupported" if CHECK_FLAG in block else "supported"
+                keys = [k.strip() for k in re.split(r"[;,]", match.group(1))]
+                sentence = re.sub(r" ?" + _MARKER_RE.pattern, "", block).strip()
+                citations.append({
+                    "start": offset + match.start(), "end": offset + match.end(), "sentence": sentence,
+                    "span": block, "at": match.start(),
+                    "keys": [{"key": k, "excerpt": excerpts.get(k, ""), "verdict": verdict if excerpts.get(k) else None,
+                              "reason": "The excerpt is about something else." if verdict == "unsupported" else ""} for k in keys],
+                })
+                if verdict == "unsupported":
+                    issues.append({"type": "unsupported_citation", "severity": "major",
+                                   "description": f"The cited excerpt does not state this ({', '.join(keys)}).",
+                                   "required_fix": "Cite an excerpt that states it, or soften the claim.", "quote": sentence})
+            offset += len(block) + 2
+        record = out_dir / "section_citations" / f"{key}.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps({"version": 1, "citations": citations}), encoding="utf-8")
+        review = out_dir / "section_reviews" / f"{key}_revised.json"
+        review.parent.mkdir(parents=True, exist_ok=True)
+        base = json.loads(review.read_text(encoding="utf-8")) if review.exists() else {"ok_to_keep": True, "issues": []}
+        base["issues"] = [i for i in base.get("issues") or [] if i.get("type") != "unsupported_citation"] + issues
+        review.write_text(json.dumps(base), encoding="utf-8")
+        checked.append(key)
+        print(f"[CHECK] {number}/{len(paths)} Checked the citations of section '{key}'", flush=True)
+        time.sleep(STEP_SLEEP_S)
+    (out_dir / "run_meta.json").write_text(
+        json.dumps({"status": "ok", "mode": "book", "run_kind": "check", "stats": {"checked": checked}, "args": vars(args)},
+                   default=str),
+        encoding="utf-8",
+    )
+    print("Hotovo.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
@@ -168,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     if args.plan_only:
         return _fake_plan(args, out_dir)
+    if args.check_citations:
+        return _fake_check(args, out_dir)
     sections_dir = out_dir / "sections"
     sections_dir.mkdir(parents=True, exist_ok=True)
 

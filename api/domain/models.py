@@ -780,6 +780,9 @@ class RunKind(str, enum.Enum):
     export = "export"
     # Issue #185: an outline proposal (`--plan-only`); writes nothing back.
     plan = "plan"
+    # Issue #386 (A4): the citation check of sections as they now stand
+    # (`--check-citations`); writes back only evidence and check cards.
+    citation_check = "citation_check"
 
 
 class RunStatus(str, enum.Enum):
@@ -845,6 +848,10 @@ class RunOptions:
     plan_node_key: str | None = None
     plan_hint: str | None = None
     plan_instruction: str | None = None
+    # Issue #386 (A4), `citation_check` runs only: check the citations of these
+    # sections (cli keys when the run was queued; empty = every section).
+    check_citations: bool = False
+    check_keys: list[str] = field(default_factory=list)
 
 
 @dataclass

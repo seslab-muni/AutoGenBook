@@ -3388,6 +3388,49 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:run
+  /api/v1/projects/{project_id}/citation-checks:
+    post:
+      tags:
+      - runs
+      summary: Check Citations
+      description: 'Check the citations of a section, a chapter or the whole book
+        as they now stand (issue
+
+        #386): a `citation_check` run on the starter''s key.'
+      operationId: runs-check_citations
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CitationCheckRequestIn'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:run
   /api/v1/runs/{run_id}:
     get:
       tags:
@@ -4665,7 +4708,6 @@ components:
       properties:
         file:
           type: string
-          format: binary
           contentMediaType: application/octet-stream
           title: File
       type: object
@@ -4941,6 +4983,21 @@ components:
         the text this citation read, when it differs from the key''s (an over-long
 
         chunk''s window depends on the sentence); empty: the key''s.'
+    CitationCheckRequestIn:
+      properties:
+        nodeId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Nodeid
+      additionalProperties: false
+      type: object
+      title: CitationCheckRequestIn
+      description: 'Request body of `POST /projects/{id}/citation-checks` (issue #386):
+        the
+
+        section or chapter to check; null = the whole book.'
     CitationEvidence:
       properties:
         id:
@@ -8633,6 +8690,7 @@ components:
       - regenerate_section
       - export
       - plan
+      - citation_check
       title: RunKind
     RunOptionsIn:
       properties:
@@ -8788,6 +8846,11 @@ components:
           type: boolean
           title: Extendedreviews
           default: false
+        checkKeys:
+          items:
+            type: string
+          type: array
+          title: Checkkeys
       type: object
       required:
       - outline

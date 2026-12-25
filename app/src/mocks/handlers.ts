@@ -1216,6 +1216,63 @@ async function startRegenerate(
   return HttpResponse.json(withQueuePosition(run), { status: 202 });
 }
 
+/**
+ * `POST .../citation-checks` (issue #386): queues a `citation_check` run of a section, a chapter or
+ * the whole book; the fake run records evidence for the citations of their current text.
+ */
+async function startCitationCheck(request: Request, projectId: string): Promise<Response> {
+  const project = db.projects.get(projectId);
+  const path = new URL(request.url).pathname;
+  if (!project) return notFound('Project', path);
+  const body = (await request.json().catch(() => ({}))) as { nodeId?: string | null };
+  const nodeId = body.nodeId ?? null;
+  if (nodeId !== null && db.outlineNodes.get(nodeId)?.projectId !== projectId) {
+    return notFound('Outline node', path);
+  }
+  const keyRequired = llmKeyRequiredProblem(request);
+  if (keyRequired) return keyRequired;
+  if (!project.lastRunId || !db.runs.get(project.lastRunId)?.resumable) {
+    return problemResponse(409, 'No successful prior run to check against', path);
+  }
+  const lane = laneRunsFor(projectId);
+  if (lane.some((run) => run.kind === 'citation_check')) {
+    return problemResponse(
+      409,
+      'a citation check is already queued or running',
+      path,
+      undefined,
+      'check_active',
+    );
+  }
+  const admissionBlocker = queueAdmissionBlocker(true, lane);
+  if (admissionBlocker) return problemResponse(409, admissionBlocker, path);
+  const base = db.runs.get(project.lastRunId)!;
+  const runId = db.nextId();
+  const run: Run = {
+    ...base,
+    id: runId,
+    kind: 'citation_check',
+    status: 'queued',
+    options: { ...base.options, resume: true, exportTexOnly: false, promptModifier: null },
+    baseRunId: base.id,
+    targetNodeId: nodeId,
+    exitCode: null,
+    error: null,
+    totalTokens: null,
+    totalCostUsd: null,
+    resumable: true,
+    retryable: false,
+    queuedAt: db.now(),
+    startedAt: null,
+    finishedAt: null,
+    startedById: MOCK_USER.id,
+    startedByName: MOCK_USER.displayName,
+  };
+  db.runs.set(runId, run);
+  driveFakeRun(runId);
+  return HttpResponse.json(withQueuePosition(run), { status: 202 });
+}
+
 /** The single-node responses carry `contentHash`; lists and trees do not (as in the API). */
 /** Mirrors `section_history.record_text`, minus coalescing: the text replaced first, if unrecorded. */
 async function recordVersion(
@@ -1816,6 +1873,10 @@ const outlineHandlers = [
       offset: 0,
     });
   }),
+
+  http.post('*/api/v1/projects/:projectId/citation-checks', ({ params, request }) =>
+    startCitationCheck(request, params.projectId as string),
+  ),
 
   http.post(
     '*/api/v1/projects/:projectId/outline/:nodeId/regenerate',

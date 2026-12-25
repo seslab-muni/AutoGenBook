@@ -775,3 +775,72 @@ async def import_single_node(
         run_id=run_id,
     )
     return True
+
+
+# The review cards a citation check (issue #386) owns: the check's own finding, and the claim a
+# revision left uncited, which the check takes back once the sentence cites an excerpt again.
+CHECK_ISSUE_TYPES = frozenset({"unsupported_citation", "unsupported_claim"})
+
+
+async def import_citation_check(
+    project: Project,
+    work_dir: Path,
+    checked: dict[str, str],
+    outline_repository: OutlineRepository,
+    *,
+    comment_repository: CommentRepository | None = None,
+    run_id: uuid.UUID | None = None,
+) -> tuple[list[str], list[str]]:
+    """Sync-back of a succeeded `citation_check` run (issue #386, A4):
+    `checked` maps each checked section's cli key to the hash of the text the
+    run checked (as `GenerationService` wrote it into the work directory).
+    Per section whose text is still that text: its citations' evidence
+    (`rag_citations`, from the citation record the check wrote) and the
+    check's review cards (`CHECK_ISSUE_TYPES` only - every other card and the
+    rounds are left alone). The text itself is never written. A section
+    edited (or removed) while it was being checked is skipped: its record
+    describes a text that is gone. Returns `(imported keys, skipped keys)`."""
+    out_dir = work_dir / OUT_DIRNAME
+    citations = await _citation_index(await _load_json(out_dir / "kb_sources.json"))
+    positioned = {node.cli_key: node for node in assign_positions(await outline_repository.list(project.id)) if node.cli_key}
+    done: list[str] = []
+    skipped: list[str] = []
+    for key, digest in checked.items():
+        node = positioned.get(key)
+        current = await outline_repository.get_for_update(node.id) if node is not None else None
+        if current is None or content_hash(current.content_markdown or "") != digest:
+            await outline_repository.rollback()
+            skipped.append(key)
+            continue
+        content = current.content_markdown or ""
+        changes: dict[str, Any] = {}
+        if citations is not None:
+            try:
+                record = await _load_json(out_dir / "section_citations" / f"{key}.json")
+            except Exception:  # noqa: BLE001 - the evidence is not worth the section
+                logger.exception("skipping the malformed citation record of section %s", key)
+                record = None
+            changes["rag_citations"] = _extract_citations(content, citations, record)
+        try:
+            if changes:
+                await outline_repository.update(
+                    dataclass_replace(current, **changes), fields=tuple(changes), commit=False
+                )
+            review = await _read_section_review(out_dir, key)
+            if comment_repository is not None and review is not None:
+                issues, _summary = await run_in_threadpool(parse_review, review, content, run_id)
+                await sync_node_reviews(
+                    comment_repository,
+                    project_id=current.project_id,
+                    node_id=current.id,
+                    review=ImportedReview(issues=issues, run_id=run_id),
+                    only_types=CHECK_ISSUE_TYPES,
+                )
+            await outline_repository.commit()
+        except Exception:  # noqa: BLE001 - one section's failure must not stop the others
+            logger.exception("importing the citation check of section %s failed", key)
+            await outline_repository.rollback()
+            skipped.append(key)
+            continue
+        done.append(key)
+    return done, skipped

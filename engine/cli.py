@@ -112,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--disable-general-knowledge-citation", action="store_true")
     # Issue #185: propose an outline instead of writing the book.
     p.add_argument("--plan-only", action="store_true", help="book: propose an outline (structure_graph.json, plan.json) and stop")
+    p.add_argument("--check-citations", action="store_true",
+                   help="book: check the citations of the existing sections (records, review issues); generate nothing")
+    p.add_argument("--check-keys", default=None, help="with --check-citations: only these sections, e.g. 1-1,2-3")
     p.add_argument("--plan-node", default=None, help="with --plan-only: propose only this node's sections (its key, e.g. 2-1)")
     p.add_argument("--plan-hint", default=None, help="with --plan-only: a file with the author's draft or syllabus to build on")
     p.add_argument("--plan-instruction", default=None, help="with --plan-only: the author's instruction for this proposal")

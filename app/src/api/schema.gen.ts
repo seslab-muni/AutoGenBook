@@ -1373,6 +1373,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/citation-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Citations
+         * @description Check the citations of a section, a chapter or the whole book as they now stand (issue
+         *     #386): a `citation_check` run on the starter's key.
+         */
+        post: operations["runs-check_citations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -1990,10 +2011,7 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookSearchIndex */
@@ -2146,6 +2164,15 @@ export interface components {
              * @default
              */
             excerpt?: string;
+        };
+        /**
+         * CitationCheckRequestIn
+         * @description Request body of `POST /projects/{id}/citation-checks` (issue #386): the
+         *     section or chapter to check; null = the whole book.
+         */
+        CitationCheckRequestIn: {
+            /** Nodeid */
+            nodeId?: string | null;
         };
         /**
          * CitationEvidence
@@ -4086,7 +4113,7 @@ export interface components {
          * RunKind
          * @enum {string}
          */
-        RunKind: "full" | "regenerate_section" | "export" | "plan";
+        RunKind: "full" | "regenerate_section" | "export" | "plan" | "citation_check";
         /**
          * RunOptionsIn
          * @description Request body of `POST /projects/{id}/runs`. `output_format` defaults
@@ -4198,6 +4225,8 @@ export interface components {
              * @default false
              */
             extendedReviews?: boolean;
+            /** Checkkeys */
+            checkKeys?: string[];
         };
         /** RunStarted */
         RunStarted: {
@@ -7768,6 +7797,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegenerateRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "runs-check_citations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitationCheckRequestIn"];
             };
         };
         responses: {

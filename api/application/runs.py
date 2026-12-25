@@ -38,6 +38,7 @@ from api.application.book_spec import (
 )
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.application.run_errors import describe_cli_failure
+from api.application.revision_apply import content_hash
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.application.access import ROLE_CAPABILITIES, Capability
 from api.application.notifications import Notifier
@@ -827,6 +828,93 @@ class RunService:
         )
         return await self._runs.add(run)
 
+    async def check_citations(
+        self,
+        project_id: uuid.UUID,
+        node_id: uuid.UUID | None = None,
+        *,
+        started_by: uuid.UUID | None = None,
+    ) -> Run:
+        """Queue the citation check (issue #386, A4) of one section, of every
+        section under a chapter, or (`node_id` None) of the whole book: the
+        check a run ends with, on the sections' text as it is when the run
+        starts, in the last run's work directory, on the starter's key, one
+        request at a time. Only sections with text are checked; nothing is
+        generated and no text is written back (`_import_citation_check`)."""
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise NotFound(f"project {project_id} does not exist")
+        await self._runs.lock_project_for_admission(project_id)
+        lane = await self._runs.list_active_for_project(project_id)
+        blocker = queue_admission_blocker(
+            blocked_by_full_run=True,
+            lane_runs=lane,
+            cap=self._settings.max_queued_runs_per_project,
+            llm_key_missing=await self._llm_key_missing(started_by),
+        )
+        if blocker is not None:
+            raise _admission_conflict(blocker)
+        if any(run.kind == RunKind.citation_check for run in lane):
+            raise Conflict(
+                "a citation check is already queued or running for this project; wait for it "
+                "to finish or cancel it",
+                code="check_active",
+            )
+        base_run = await self._resolvable_base_run(project_id, project.last_run_id)
+        recorded = await run_in_threadpool(_read_imported_outline_version, Path(base_run.work_dir))
+        if recorded is None or recorded != project.outline_version:
+            raise Conflict(
+                "the outline has changed since the last run; start a full run first",
+                code="outline_changed",
+            )
+        flat = assign_positions(await self._outline.list(project_id))
+        if node_id is not None and all(node.id != node_id for node in flat):
+            raise NotFound(f"outline node {node_id} does not exist")
+        keys = _check_targets(flat, node_id)
+        if not keys:
+            raise Conflict("no section with text to check", code="nothing_to_check")
+        now = datetime.now(timezone.utc)
+        options = dataclass_replace(
+            base_run.options,
+            resume=True,
+            export_tex_only=False,
+            output_format="markdown",
+            prompt_modifier=None,
+            plan_only=False,
+            plan_node_key=None,
+            plan_hint=None,
+            plan_instruction=None,
+            llm_model=base_run.options.llm_model or project.llm_model,
+            citation_style=project.citation_style,
+            extended_reviews=project.extended_reviews,
+            check_citations=True,
+            # Every section of the book: no list (the engine checks every leaf with text).
+            check_keys=[] if node_id is None else keys,
+        )
+        run = Run(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            kind=RunKind.citation_check,
+            status=RunStatus.queued,
+            options=options,
+            base_run_id=base_run.id,
+            target_node_id=node_id,
+            target_node_previous_status=None,
+            work_dir=base_run.work_dir,
+            exit_code=None,
+            error=None,
+            cancel_requested=False,
+            locked_by=None,
+            heartbeat_at=None,
+            queued_at=now,
+            started_at=None,
+            finished_at=None,
+            total_tokens=None,
+            total_cost_usd=None,
+            started_by=started_by,
+        )
+        return await self._runs.add(run)
+
     async def retry(self, run_id: uuid.UUID, *, started_by: uuid.UUID | None = None) -> Run:
         """Resume a `failed`/`cancelled` `full` run from its own `work_dir`
         (issue #124): a new `full` run, `options.resume=True`, sharing the
@@ -1079,6 +1167,32 @@ def _read_imported_outline_version(work_dir: Path) -> int | None:
         return int((work_dir / book_command.IMPORTED_OUTLINE_VERSION_FILENAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def _check_targets(nodes: list[OutlineNode], node_id: uuid.UUID | None) -> list[str]:
+    """The cli keys of the sections a citation check of `node_id` (None: the
+    book) checks, in outline order: the node itself when it is a section,
+    else every section under it - those with Markdown text (`nodes`
+    positioned)."""
+    children: dict[uuid.UUID | None, list[OutlineNode]] = {}
+    for node in nodes:
+        children.setdefault(node.parent_id, []).append(node)
+    for siblings in children.values():
+        siblings.sort(key=lambda n: n.order_index)
+    out: list[str] = []
+
+    def walk(node: OutlineNode) -> None:
+        below = children.get(node.id)
+        if below:
+            for child in below:
+                walk(child)
+        elif node.cli_key and (node.content_markdown or "").strip():
+            out.append(node.cli_key)
+
+    roots = children.get(None, []) if node_id is None else [n for n in nodes if n.id == node_id]
+    for root in roots:
+        walk(root)
+    return out
 
 
 def _write_section_texts(out_dir: Path, nodes: list[OutlineNode]) -> None:
@@ -1549,6 +1663,8 @@ class GenerationService:
             await self._prepare_export(run)
         elif run.kind == RunKind.plan:
             await self._prepare_plan(run, project)
+        elif run.kind == RunKind.citation_check:
+            await self._prepare_citation_check(run, project)
         else:  # pragma: no cover - exhaustive over RunKind
             raise ValueError(f"unknown run kind: {run.kind!r}")
         return user_llm_key
@@ -1875,6 +1991,59 @@ class GenerationService:
                 run,
                 "The outline changed since the base run (or a later run replaced it): "
                 "exported as the base run wrote it, without later edits. Start a full run to export them.",
+            )
+
+    async def _prepare_citation_check(self, run: Run, project: Project) -> None:
+        """`citation_check`: the base run's work directory with every
+        section's text as the editor has it now (as an export writes it), and
+        beside it the hash of each checked section's text - the import writes
+        back only what was checked on a text that is still there."""
+        work_dir = Path(run.work_dir)
+        out_dir = work_dir / book_command.OUT_DIRNAME
+        if not (out_dir / "structure_graph.json").is_file():
+            raise RuntimeError("work directory is missing its base run's outputs; start a full run")
+        if not await self._outline_unchanged_since_import(project, work_dir):
+            raise RuntimeError("the outline changed since the last run; start a full run")
+        flat = assign_positions(await self._outline.list(run.project_id))
+        keys = set(run.options.check_keys or _check_targets(flat, None))
+        checked = {
+            node.cli_key: content_hash(node.content_markdown or "")
+            for node in flat
+            if node.cli_key in keys
+        }
+
+        def write() -> None:
+            _write_section_texts(out_dir, flat)
+            (out_dir / book_command.CHECKED_TEXTS_FILENAME).write_text(
+                json.dumps(checked, ensure_ascii=False), encoding="utf-8"
+            )
+
+        await run_in_threadpool(write)
+
+    async def _import_citation_check(self, run: Run, project: Project) -> None:
+        out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
+        try:
+            checked = json.loads(
+                await run_in_threadpool(
+                    (out_dir / book_command.CHECKED_TEXTS_FILENAME).read_text, "utf-8"
+                )
+            )
+            _done, skipped = await graph_import.import_citation_check(
+                project,
+                Path(run.work_dir),
+                {str(k): str(v) for k, v in checked.items()},
+                self._outline,
+                comment_repository=self._comments,
+                run_id=run.id,
+            )
+        except Exception:  # noqa: BLE001 - the check's results are best-effort
+            logger.exception("run %s: importing the citation check failed", run.id)
+            return
+        if skipped:
+            await self._emit_setup_warning(
+                run,
+                f"{len(skipped)} section(s) changed while they were being checked: their "
+                "citations are not marked as checked. Check them again.",
             )
 
     @staticmethod
@@ -2242,6 +2411,8 @@ class GenerationService:
                 await self._import_graph(run, project)
             elif run.kind == RunKind.regenerate_section:
                 await self._import_target_node(run, project)
+            elif run.kind == RunKind.citation_check:
+                await self._import_citation_check(run, project)
             # export: no section was regenerated, nothing to sync back.
         elif run.kind == RunKind.regenerate_section:
             await self._rollback_regenerate(run)

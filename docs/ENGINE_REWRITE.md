@@ -1203,6 +1203,25 @@ for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
+### A.10 Checking the citations an author adds (issue #386, A4)
+
+`--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final
+citation check of a run on the sections as they stand in `out/sections/` (`BookPipeline.run_check`):
+per section the excerpts its citation record names (`recorded_excerpts`) and the verdicts it holds
+(`SupportCheck.remember`: the same sentence, key and excerpt keep their verdict, no request), so only
+what changed since - a citation added by hand or through the copilot, an edited sentence - is
+judged, against the key's chunk or page in the saved knowledge base, never a new search. It writes
+each section's `section_citations/<key>.json` and replaces the check's issues in its review
+(`replace_support_issues`: an `unsupported_claim` goes once its sentence cites an excerpt that is
+judged again), anchored to the text; nothing is generated (`run_kind: "check"`, `stats.checked`).
+The web app runs it as a `citation_check` run with concurrency 1. Measured on a whole book with
+nothing changed since its run: no request at all (the test pins it); the real-run figures are in
+the PR of issue #386.
+
+A copilot suggestion that adds a citation is left unchecked when it is accepted, until the author
+asks: the check spends the acceptor's key, an accepted suggestion is often edited further at once
+(which would make a check at accept time stale), and "Not auto-checked" says exactly what is known.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

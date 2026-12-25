@@ -220,12 +220,34 @@ async def sync_node_reviews(
     node_id: uuid.UUID,
     review: ImportedReview,
     now: datetime | None = None,
+    only_types: frozenset[str] | None = None,
 ) -> None:
     """Make the node's review rows match the review's issues (see the module
     docstring) and replace its revision rounds with the review's. Writes
-    without committing; the caller commits with its other writes."""
+    without committing; the caller commits with its other writes.
+
+    `only_types` (a citation check, issue #386): only the rows and issues of
+    these types take part - every other card, and the rounds, stay as they
+    are."""
     now = now or datetime.now(timezone.utc)
     issues = review.issues
+    if only_types is not None:
+        issues = [issue for issue in issues if issue.payload.get("type") in only_types]
+    else:
+        await _replace_rounds(comments, project_id, node_id, review, now)
+    roots, reply_counts = await comments.list_reviews_for_node(node_id)
+    if only_types is not None:
+        roots = [row for row in roots if row.payload.get("type") in only_types]
+    await _sync_rows(comments, project_id, node_id, issues, roots, reply_counts, now)
+
+
+async def _replace_rounds(
+    comments: CommentRepository,
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    review: ImportedReview,
+    now: datetime,
+) -> None:
     await comments.replace_review_rounds(
         project_id,
         node_id,
@@ -248,8 +270,17 @@ async def sync_node_reviews(
             for r in review.rounds
         ],
     )
-    roots, reply_counts = await comments.list_reviews_for_node(node_id)
 
+
+async def _sync_rows(
+    comments: CommentRepository,
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    issues: list[ParsedIssue],
+    roots: list[NodeComment],
+    reply_counts: dict[uuid.UUID, int],
+    now: datetime,
+) -> None:
     live: dict[str, NodeComment] = {}
     dismissed: set[str] = set()
     keyless_live: list[NodeComment] = []

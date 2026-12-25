@@ -1,7 +1,14 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { apiClient, unwrap } from '@/api/client';
-import type { ArtifactKind, ExportRequest, Run, RunOptionsIn, RunStatus } from '@/api/types';
+import type {
+  ArtifactKind,
+  CitationCheckRequest,
+  ExportRequest,
+  Run,
+  RunOptionsIn,
+  RunStatus,
+} from '@/api/types';
 
 import { projectKeys, runKeys } from './keys';
 
@@ -166,6 +173,27 @@ export function useRetryRunMutation(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
       void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
+    },
+  });
+}
+
+/**
+ * Issue #386: checks the citations of a section, of every section under a chapter, or (`nodeId`
+ * null) of the whole book as they now stand - a `citation_check` run on the starter's key. On
+ * success: the project's run list (the run shows there and in the section's header).
+ */
+export function useCitationCheckMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CitationCheckRequest) =>
+      unwrap(
+        apiClient.POST('/api/v1/projects/{project_id}/citation-checks', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
     },
   });
 }
