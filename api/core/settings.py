@@ -103,6 +103,12 @@ class Settings(BaseSettings):
     access_request_max_pending: int = Field(default=200, ge=0, alias="ACCESS_REQUEST_MAX_PENDING")
     access_request_max_per_source: int = Field(default=3, ge=0, alias="ACCESS_REQUEST_MAX_PER_SOURCE")
 
+    # Issue #383: in-app notifications are deleted for good once older than KEEP_DAYS (the
+    # worker's housekeeping sweep, and never listed after that), and beyond each person's
+    # newest PER_USER (when a new one is written).
+    notifications_keep_days: int = Field(default=90, ge=1, alias="NOTIFICATIONS_KEEP_DAYS")
+    notifications_per_user: int = Field(default=200, ge=1, alias="NOTIFICATIONS_PER_USER")
+
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")
     worker_stale_s: int = Field(default=300, alias="WORKER_STALE_S")

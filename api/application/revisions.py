@@ -103,6 +103,7 @@ from api.application.revision_apply import (
 )
 from api.application.runs import LLM_KEY_REQUIRED_CODE, LLM_KEY_REQUIRED_MESSAGE
 from api.application.access import Capability, ProjectAccess
+from api.application.notifications import Notifier
 from api.core.errors import Conflict, Forbidden, NotFound, TooManyRequests, ValidationFailed
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.core.settings import Settings
@@ -725,11 +726,23 @@ class RevisionRunner:
             )
         if ok:
             await self._drop_job(job.comment_id)
+            await self._notify_pending(job.comment_id)
         else:
             # Cancelled / deleted meanwhile: the result is discarded; a deleted
             # card must still end in a terminal state.
             logger.info("revision %s finished but was no longer running; result discarded", job.comment_id)
             await self._finish(job.comment_id, "cancelled", usage=_json_safe(result.usage))
+
+    async def _notify_pending(self, comment_id: uuid.UUID) -> None:
+        """Issue #383: the section's writers who may accept the suggestion learn that it waits.
+        Best effort, in a session of its own: the suggestion is stored already."""
+        try:
+            async with self._session_factory() as session:
+                suggestion = await _comments(session).get(comment_id)
+                if suggestion is not None:
+                    await _notifier(session, self._settings).suggestion_pending(suggestion)
+        except Exception:  # noqa: BLE001
+            logger.exception("could not notify about revision %s", comment_id)
 
     async def _drop_job(self, comment_id: uuid.UUID) -> None:
         """The job row only matters while the suggestion runs."""
@@ -786,6 +799,12 @@ def _comments(session: AsyncSession) -> CommentRepository:
     from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 
     return SqlAlchemyCommentRepository(session)
+
+
+def _notifier(session: AsyncSession, settings: Settings) -> Notifier:
+    from api.infrastructure.db.notification_repository import SqlAlchemyNotificationRepository
+
+    return Notifier(SqlAlchemyNotificationRepository(session), settings)
 
 
 # ------------------------------------------------------------------ service

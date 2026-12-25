@@ -67,6 +67,13 @@ test.describe('accessibility', () => {
     await page.goto('/app/');
     await expect(page.getByText('Succeeded').first()).toBeVisible();
     await expectNoSeriousViolations(page, 'projects hub with a succeeded run');
+    // Issue #383: whoever started the run is told that it finished; the open list is scanned too.
+    await page.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Notifications' });
+    await expect(
+      panel.getByRole('button', { name: /^Run finished \(Full run\), unread:/ }).first(),
+    ).toBeVisible();
+    await expectNoSeriousViolations(page, 'notifications', { inDialog: true });
   });
 
   test('studio and its dialogs', async ({ page }) => {

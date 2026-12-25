@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { accessRequests } from '@/api/queries/accounts';
 import { auth } from '@/api/queries/auth';
+import { notifications } from '@/api/queries/notifications';
 
-/** How many requests for an account wait (issue #355): for administrators, else 0. */
+/** How many requests for an account wait (issue #355): for administrators, else 0. The same poll
+ * as the bell's count, which includes them (issue #383), so the two never disagree. */
 export function useNewAccessRequests(): number {
   const { data: me } = useQuery(auth.me());
-  const admin = me?.isAdmin === true;
-  const { data } = useQuery({ ...accessRequests.list(), enabled: admin });
-  return admin ? (data?.newCount ?? 0) : 0;
+  const { data } = useQuery({ ...notifications.unread(), enabled: me !== undefined });
+  return me?.isAdmin === true ? (data?.accessRequests ?? 0) : 0;
 }
 
 /** "Accounts" or "Accounts, 3 new access requests": the entry point's accessible name. */

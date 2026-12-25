@@ -32,7 +32,7 @@ from api.domain.models import MEMBER_ROLES, User
 from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
-from api.presentation.deps import get_revision_service, get_run_service
+from api.presentation.deps import get_notifier, get_revision_service, get_run_service
 
 T = TypeVar("T")
 
@@ -55,6 +55,7 @@ def _service(session: AsyncSession) -> MembershipService:
         SqlAlchemyProjectRepository(session),
         SqlAlchemyUserRepository(session),
         MemberWork(runs, revisions),
+        get_notifier(session, settings),
     )
 
 

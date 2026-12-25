@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from typing import TYPE_CHECKING
 from datetime import datetime, timezone
 
 from api.application.access import Capability, ProjectAccess
@@ -19,6 +20,9 @@ from api.domain.models import (
     User,
 )
 from api.domain.ports import CommentRepository, OutlineRepository, ProjectRepository
+
+if TYPE_CHECKING:
+    from api.application.notifications import Notifier
 
 # Related modules of issue #182:
 #  * `api.application.reanchor.reanchor_node_cards` - the single function that
@@ -46,10 +50,12 @@ class CommentService:
         comment_repository: CommentRepository,
         outline_repository: OutlineRepository,
         project_repository: ProjectRepository,
+        notifier: Notifier | None = None,
     ) -> None:
         self._comments = comment_repository
         self._outline = outline_repository
         self._projects = project_repository
+        self._notifier = notifier
 
     async def _get_project(self, project_id: uuid.UUID) -> None:
         if await self._projects.get(project_id) is None:
@@ -208,6 +214,8 @@ class CommentService:
                 author_name=user.display_name,
             )
         )
+        if self._notifier is not None:
+            await self._notifier.commented(created)
         return await self._present_one(created)
 
     async def edit(self, comment_id: uuid.UUID, user: User, *, body_markdown: str) -> NodeComment:

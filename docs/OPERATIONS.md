@@ -198,6 +198,26 @@ then run `python -m api.scripts.history prune` once (`kubectl exec deploy/api --
 api.scripts.history prune` on a stage; `docker compose run --rm api python -m api.scripts.history prune`
 locally). A negative or non-numeric value stops the API and worker at boot.
 
+## Notifications (issue #383)
+
+There is no mail server; what needs a person reaches them in the app (`notifications`, one row per
+recipient; who gets what is in `docs/WEB_API_REFERENCE.md`, **Notifications**). The `api` writes
+them where people act (members, invites, comments, copilot suggestions), the `worker` when a run
+ends. Writing one is best effort: the action is committed first, and a failure to store its
+notification is logged (`notifications: could not store ...`) and costs only the notification.
+
+**Delivery is polling.** Every signed-in tab asks `GET /api/v1/notifications/unread` once a minute
+while it is visible (and when it becomes visible again); the list is read only when the bell is
+opened. One poll is one indexed query over the person's unread rows, without comment texts (at most
+`NOTIFICATIONS_PER_USER`), plus, for an administrator, one over the new access requests (at most
+`ACCESS_REQUEST_MAX_PENDING`). 30 people with two tabs each make about one request a second.
+
+**Retention.** `NOTIFICATIONS_KEEP_DAYS` (`api` and `worker`, default 90): older rows are never
+listed, and the worker's housekeeping sweep deletes them for good. `NOTIFICATIONS_PER_USER`
+(default 200): when a notification is written, its recipient's rows beyond the newest 200 are
+deleted. Notifications are derived records, not anyone's work, so they are deleted rather than
+soft-deleted; deleting an account deletes its notifications (`ON DELETE CASCADE`).
+
 ## Outbound hosts of the bibliographic resolver
 
 `engine/bibliography/http.py` is the resolver's only way out, and it only talks HTTPS to a fixed allow-list:

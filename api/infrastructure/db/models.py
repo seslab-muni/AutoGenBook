@@ -1223,3 +1223,57 @@ class AccessRequestRecord(Base):
     )
     # A keyed hash of the sender's network (`api.application.access_requests.source_key`).
     source: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+
+
+NOTIFICATION_KINDS_SQL = (
+    "kind IN ('run_succeeded', 'run_failed', 'member_added', 'role_changed', 'member_removed', "
+    "'comment_reply', 'section_comment', 'suggestion_pending', 'invite_accepted')"
+)
+
+
+_NOTIFICATION_SUBJECTS = ("project_id", "actor_id", "node_id", "comment_id", "run_id")
+
+
+class NotificationRecord(Base):
+    """Something a user should learn in the app (issue #383): one row per recipient. The ids
+    name what it is about; whether the recipient may still see it is decided when it is read
+    (`api.application.notifications.visible`), so a subject that is gone (`SET NULL`) or a
+    project the recipient left hides it. Rows older than `NOTIFICATIONS_KEEP_DAYS`, and beyond
+    a recipient's newest `NOTIFICATIONS_PER_USER`, are deleted for good."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        sa.CheckConstraint(NOTIFICATION_KINDS_SQL, name="ck_notifications_kind"),
+        sa.Index("ix_notifications_user_created", "user_id", "created_at"),
+        sa.Index("ix_notifications_created_at", "created_at"),
+        # Deleting a project, section, comment, run or account sets these to NULL.
+        *(sa.Index(f"ix_notifications_{column}", column) for column in _NOTIFICATION_SUBJECTS),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    node_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("outline_nodes.id", ondelete="SET NULL"), nullable=True
+    )
+    comment_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("node_comments.id", ondelete="SET NULL"), nullable=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("runs.id", ondelete="SET NULL"), nullable=True
+    )
+    payload: Mapped[dict] = mapped_column(
+        _jsonb(), nullable=False, default=dict, server_default=sa.text("'{}'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    read_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)

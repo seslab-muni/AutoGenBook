@@ -112,6 +112,16 @@ class SqlAlchemyAccessRequestRepository:
         )
         return [_to_domain(record) for record in records]
 
+    async def list_new(self) -> list[AccessRequest]:
+        """The requests still waiting for a decision, newest first (issue #383: what the
+        administrators' notifications list, and the count on the Accounts entry)."""
+        records = await self._session.scalars(
+            select(AccessRequestRecord)
+            .where(_NEW)
+            .order_by(AccessRequestRecord.created_at.desc(), AccessRequestRecord.id)
+        )
+        return [_to_domain(record) for record in records]
+
     async def get_for_update(self, request_id: uuid.UUID) -> AccessRequest | None:
         record = await self._session.scalar(
             select(AccessRequestRecord).where(AccessRequestRecord.id == request_id).with_for_update()

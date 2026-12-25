@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from api.application.auth import AuthService
 from api.application.members import member_role
+from api.application.notifications import Notifier
 from api.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from api.core.settings import Settings
 from api.domain.email_domains import EmailDomainRule
@@ -73,7 +74,9 @@ class AccountService:
         projects: ProjectRepository,
         members: MemberRepository,
         settings: Settings,
+        notifier: Notifier | None = None,
     ) -> None:
+        self._notifier = notifier
         self._users = users
         self._tokens = tokens
         self._projects = projects
@@ -307,6 +310,8 @@ class AccountService:
         # simultaneous uses cannot both succeed, and a failure leaves the link usable.
         if user.id != project.owner_id and await self._members.get(project.id, user.id) is None:
             await self._members.add(project.id, user.id, link.role, added_by=link.created_by)
+            if self._notifier is not None:
+                await self._notifier.invite_accepted(project, user, link.role)
         else:
             await self._tokens.commit()
         return user, project.id

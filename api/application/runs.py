@@ -40,6 +40,7 @@ from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.application.run_errors import describe_cli_failure
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.application.access import ROLE_CAPABILITIES, Capability
+from api.application.notifications import Notifier
 from api.core.settings import Settings, default_llm_model
 from api.domain.models import (
     ArtifactKind,
@@ -1248,7 +1249,10 @@ class GenerationService:
         figure_repository: SourceFigureRepository | None = None,
         renew_lease: LeaseRenewer | None = None,
         access_repository: AccessRepository | None = None,
+        notifier: Notifier | None = None,
     ) -> None:
+        # Issue #383: tells whoever started the run that it ended; None = nobody is told.
+        self._notifier = notifier
         # Issue #341: whether the run's starter may still start runs in the project
         # (`_check_starter`); None = not checked (tests driving `execute` directly).
         self._access = access_repository
@@ -2283,6 +2287,8 @@ class GenerationService:
             current = await self._runs.get(run.id)
             return current if current is not None else run
         await self._emit_done(saved)
+        if self._notifier is not None:
+            await self._notifier.run_finished(saved)
         return saved
 
     async def _release_for_shutdown(self, run: Run) -> Run:

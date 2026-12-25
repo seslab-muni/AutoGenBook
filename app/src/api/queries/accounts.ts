@@ -4,7 +4,7 @@ import { apiClient, unwrap } from '@/api/client';
 import { forgetAccountState } from '@/auth/forget-account';
 import { appUrl } from '@/lib/app-path';
 
-import { accountKeys, authKeys } from './keys';
+import { accountKeys, authKeys, notificationKeys } from './keys';
 
 /** The link the app shows once, for whoever hands it over: the token rides in the fragment, so
  * it never reaches a server log or a `Referer` (issue #348). */
@@ -86,7 +86,11 @@ export function useDeleteAccessRequestsMutation() {
 
 function useRefreshAccounts() {
   const queryClient = useQueryClient();
-  return () => void queryClient.invalidateQueries({ queryKey: accountKeys.all });
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: accountKeys.all });
+    // A decided access request leaves the bell's count and list too (issue #383).
+    void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+  };
 }
 
 export function useCreateAccountMutation() {

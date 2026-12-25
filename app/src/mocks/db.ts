@@ -2,6 +2,7 @@ import type {
   AccessRequest,
   Account,
   Comment,
+  Notification,
   FileDto,
   Invite,
   InviteDomain,
@@ -167,6 +168,8 @@ class MockDatabase {
   inviteDomains: InviteDomain[] = [];
   /** Issue #355: requests for an account from the public page, newest last. */
   accessRequests: AccessRequest[] = [];
+  /** Issue #383: the mock user's stored notifications, newest first. */
+  notifications: Notification[] = [];
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -201,6 +204,7 @@ class MockDatabase {
     this.invitesEnabled = true;
     this.inviteDomains = [];
     this.accessRequests = [];
+    this.notifications = [];
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

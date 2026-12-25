@@ -77,6 +77,13 @@ export const accountKeys = {
   accessRequests: () => [...accountKeys.all, 'access-requests'] as const,
 };
 
+/** The signed-in person's in-app notifications (issue #383). */
+export const notificationKeys = {
+  all: ['notifications'] as const,
+  unread: () => [...notificationKeys.all, 'unread'] as const,
+  list: () => [...notificationKeys.all, 'list'] as const,
+};
+
 export const systemKeys = {
   all: ['system'] as const,
   models: () => [...systemKeys.all, 'models'] as const,

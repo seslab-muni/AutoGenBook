@@ -11,6 +11,7 @@ import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
 import { citationHandlers } from './citations';
 import { accountHandlers } from './accounts';
+import { notificationHandlers } from './notifications';
 import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
 import type {
@@ -3140,6 +3141,7 @@ export const handlers = [
   ...projectHandlers,
   ...memberHandlers,
   ...accountHandlers,
+  ...notificationHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,

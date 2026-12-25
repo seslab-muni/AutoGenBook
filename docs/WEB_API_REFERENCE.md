@@ -396,6 +396,38 @@ The owner removes anyone; any member removes themselves (leave). `204`; `403 rol
 
 Owner only (`transfer`). Body `{userId}`, a current member. In one transaction the member becomes the owner and the previous owner an editor; `200` with the new `{items}`. `404 member_not_found` (checked first), `422 inactive_user`, `422 already_owner` (the caller themselves), `409 owner_changed` when another transfer won.
 
+## Notifications
+
+Issue #383. A person's own in-app notifications; there is no mail. Every route is the signed-in user's (rule `user`): nobody reads or marks anyone else's, and an id that is not one of the caller's visible notifications answers `404 notification_not_found`. `Notification`: `id`, `kind`, `createdAt`, `read`, and what the kind names - `projectId`/`projectTitle`, `nodeId`/`nodeTitle`, `commentId`, `runId`/`runKind`, `actorName` (who did it; for `access_request` the name the request gives), `role` (`member_added`, `role_changed`, `invite_accepted`), `excerpt` (the first 160 characters of a comment, on one line), `count` (how many comments one line stands for).
+
+| `kind` | Who gets it | When |
+|---|---|---|
+| `run_succeeded`, `run_failed` | whoever started the run | it ends (a cancelled run tells nobody) |
+| `member_added`, `role_changed`, `member_removed` | the member | the owner (or the admin CLI) adds them, changes their role, removes them; a transfer tells the new owner and, unless they did it, the previous one; leaving tells nobody |
+| `invite_accepted` | the project's owner | someone joins through an invite link |
+| `comment_reply` | everyone who wrote in the thread | someone replies in it |
+| `section_comment` | everyone whose text is in the section's history (a run they started, a save, an accepted suggestion, a restore) | someone comments or replies on the section |
+| `suggestion_pending` | those writers of the section who may accept suggestions; the owner when there is none and the person who asked may not accept it either | a copilot suggestion someone asked for is ready |
+| `access_request` | administrators | a request for an account is `new` - read from `access_requests`, not stored, unread until it is decided |
+
+Nobody is told about what they did themselves. At the time of writing a recipient must be in the project. Repeated comments by one person in one section fold into the recipient's unread line: it points at and quotes the newest of them still there and counts those (`count`); a line whose comments are all gone is not listed. Suggestions are not folded. **What a list shows is authorized when it is read**: someone no longer in the project (removed, left, or the project deleted) sees only `member_removed`, which carries the project's title as it was when they were removed and no id; a line whose section, comment or run is gone is not listed; `invite_accepted` is listed to the owner only, `suggestion_pending` only while the suggestion is `pending` and to someone who may still accept it. Lines older than `NOTIFICATIONS_KEEP_DAYS` (90) are never listed; each person keeps their newest `NOTIFICATIONS_PER_USER` (200).
+
+#### `GET /api/v1/notifications`
+
+`?limit` (1-200, 50) `&offset`. `{items: Notification[], total, limit, offset, unread}`, newest first, read and unread; `unread` is the number `GET /notifications/unread` gives.
+
+#### `GET /api/v1/notifications/unread`
+
+`{unread, accessRequests}`: how many lines are unread, and how many of them are waiting access requests (0 for anyone but an administrator). What the app polls, once a minute while its tab is visible; the bell shows `unread`, the Accounts entry `accessRequests`.
+
+#### `POST /api/v1/notifications/read`
+
+Mark every notification the caller can see read (hidden ones are left as they are; waiting access requests stay unread). `{changed}`: how many visible lines changed.
+
+#### `PATCH /api/v1/notifications/{notificationId}`
+
+Body `{read}` (nothing else). `200` with the `Notification`. `404 notification_not_found` for anyone else's, a hidden one, or an access request.
+
 ## Citations
 
 Issue #176. Stored section Markdown keeps style-neutral markers (`[kb_<kbSourceId>_page_3_1]`); the style is applied when a run assembles the book and, for the editor, by the API through the same engine renderer (`engine.assemble.citeproc.render_document`, pandoc's citeproc), so the preview prints what the PDF prints. The browser runs no citeproc.

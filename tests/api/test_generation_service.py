@@ -158,6 +158,34 @@ async def test_execute_succeeds_with_fake_cli_and_persists_events(
     assert (tmp_path / "run" / "out" / "structure_graph.json").exists()
 
 
+async def test_execute_tells_whoever_started_the_run_that_it_ended(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """Issue #383: the worker's notifier writes `run_succeeded` for the run's starter."""
+    from api.application.notifications import Notifier
+    from api.infrastructure.db.notification_repository import SqlAlchemyNotificationRepository
+
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        run = await SqlAlchemyRunRepository(session).add(
+            _make_run(project.id, tmp_path / "run", started_by=TEST_OWNER_ID)
+        )
+        settings = _settings()
+        notifications = SqlAlchemyNotificationRepository(session)
+        service = _make_service(
+            session, InMemoryFileStorage(), settings, notifier=Notifier(notifications, settings)
+        )
+        finished = await service.execute(run)
+        rows = await notifications.list_for(
+            TEST_OWNER_ID, unread_only=True, since=datetime.now(timezone.utc) - timedelta(days=1)
+        )
+
+    assert finished.status == RunStatus.succeeded
+    assert [(row.kind.value, row.run_id, row.payload) for row in rows] == [
+        ("run_succeeded", run.id, {"runKind": "full"})
+    ]
+
+
 async def test_execute_uploads_section_artifact_before_run_finishes(
     session_factory: async_sessionmaker[AsyncSession], tmp_path: Path, monkeypatch
 ) -> None:

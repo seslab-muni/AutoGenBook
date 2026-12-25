@@ -3859,6 +3859,131 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:share
+  /api/v1/notifications:
+    get:
+      tags:
+      - notifications
+      summary: List Notifications
+      description: 'Newest first, read and unread, with `unread` (the same number
+        as `GET
+
+        /notifications/unread`).'
+      operationId: notifications-list_notifications
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
+  /api/v1/notifications/unread:
+    get:
+      tags:
+      - notifications
+      summary: Unread Notifications
+      description: 'How many unread notifications the user has, and how many of them
+        are waiting access
+
+        requests - what the app polls (the bell and the Accounts entry show these
+        two).'
+      operationId: notifications-unread_notifications
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+      security:
+      - cookieAuth: []
+      x-access: user
+  /api/v1/notifications/read:
+    post:
+      tags:
+      - notifications
+      summary: Mark All Notifications Read
+      description: 'Mark every notification read (a waiting access request stays unread
+        until it is
+
+        decided). `{changed}`.'
+      operationId: notifications-mark_all_notifications_read
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationsMarked'
+      security:
+      - cookieAuth: []
+      x-access: user
+  /api/v1/notifications/{notification_id}:
+    patch:
+      tags:
+      - notifications
+      summary: Update Notification
+      description: 'Mark one read or unread: `{read}`. `404 notification_not_found`
+        for an id that is not
+
+        one of the user''s visible notifications (or is an access request).'
+      operationId: notifications-update_notification
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: notification_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Notification Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
   /api/v1/usage:
     get:
       tags:
@@ -5806,6 +5931,169 @@ components:
       - review_ready
       - compiled
       title: NodeStatus
+    NotificationKind:
+      type: string
+      enum:
+      - run_succeeded
+      - run_failed
+      - member_added
+      - role_changed
+      - member_removed
+      - comment_reply
+      - section_comment
+      - suggestion_pending
+      - invite_accepted
+      - access_request
+      title: NotificationKind
+      description: 'What a notification tells its recipient (issue #383). Every kind
+        but
+
+        `access_request` is a `notifications` row; an access request is the
+
+        `access_requests` row itself, listed for administrators while it is `new`.'
+    NotificationList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/NotificationOut'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+        limit:
+          type: integer
+          title: Limit
+        offset:
+          type: integer
+          title: Offset
+        unread:
+          type: integer
+          title: Unread
+      type: object
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      - unread
+      title: NotificationList
+    NotificationOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          $ref: '#/components/schemas/NotificationKind'
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        read:
+          type: boolean
+          title: Read
+        projectId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Projectid
+        projectTitle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projecttitle
+        nodeId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Nodeid
+        nodeTitle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Nodetitle
+        commentId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Commentid
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        runKind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Runkind
+        actorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actorname
+        role:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectRole'
+          - type: 'null'
+        excerpt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Excerpt
+        count:
+          type: integer
+          title: Count
+          default: 1
+      type: object
+      required:
+      - id
+      - kind
+      - createdAt
+      - read
+      title: NotificationOut
+      description: 'One line of a person''s notifications (issue #383). What it names
+        depends on `kind`:
+
+        the project (not for `access_request`, and for `member_removed` only its title
+        as it was
+
+        then), the section, comment or run it is about while they exist, who did it
+        (`actorName`;
+
+        for `access_request` the name the request gives), the role given (`member_added`,
+
+        `role_changed`, `invite_accepted`), the start of a comment (`excerpt`) and
+        how many
+
+        comments or suggestions one line stands for (`count`). An `access_request`
+        line is unread
+
+        while the request waits and cannot be marked read.'
+    NotificationUpdate:
+      properties:
+        read:
+          type: boolean
+          title: Read
+      additionalProperties: false
+      type: object
+      required:
+      - read
+      title: NotificationUpdate
+    NotificationsMarked:
+      properties:
+        changed:
+          type: integer
+          title: Changed
+      type: object
+      required:
+      - changed
+      title: NotificationsMarked
     OneTimeLink:
       properties:
         token:
@@ -8930,6 +9218,23 @@ components:
       description: 'One word-level edit turning one text into another (`engine.util.textdiff`):
 
         `old[start:end] == removed` (code points), replaced by `added`.'
+    UnreadCount:
+      properties:
+        unread:
+          type: integer
+          title: Unread
+        accessRequests:
+          type: integer
+          title: Accessrequests
+      type: object
+      required:
+      - unread
+      - accessRequests
+      title: UnreadCount
+      description: '`unread` counts every unread line, `accessRequests` those of them
+        that are requests for an
+
+        account (administrators only; 0 for anyone else).'
     UnresolvedCitation:
       properties:
         key:
