@@ -112,6 +112,10 @@ class Settings(BaseSettings):
     # use one up.
     run_max_attempts: int = Field(default=3, ge=1, alias="RUN_MAX_ATTEMPTS")
     runs_retention_days: int = Field(default=30, alias="RUNS_RETENTION_DAYS")
+    # Issue #364: how many versions of each section's history to keep (`0`: all of them,
+    # forever). Older ones are deleted for good when a section gets a new version, or by
+    # `python -m api.scripts.history prune` for the whole deployment.
+    section_history_keep: int = Field(default=0, ge=0, alias="SECTION_HISTORY_KEEP")
 
     # Issue #175: upload-time source jobs (`api.application.source_jobs`), run
     # by the worker in their own loops next to the run slots, so a long run

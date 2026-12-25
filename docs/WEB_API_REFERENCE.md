@@ -619,9 +619,9 @@ The section's history, newest first (issue #364; `api/application/section_histor
 - `run`: what a run's import wrote (after its review); `draft` and `review`: the run's text before its review and after each kept revision round, taken from the stored revision rounds (`node_review_rounds`, issue #310) rather than copied, listed just before the run's own entry;
 - `edit`: a person's saves - one entry per editing session: a save is folded into the latest entry when that is an `edit` by the same person from the same editor instance (`editSession` on the `PATCH`; two tabs are two instances, and a save without one is never folded), its last save was under 10 minutes ago and it started under an hour ago;
 - `suggestion`: an accepted suggestion (by whoever accepted it); `restore`: a restore;
-- `earlier`: the text a section had before its first recorded change (written once, when that text is first replaced, so nothing that was ever current is lost).
+- `earlier`: the text a section had before its first recorded change (written once, when that text is first replaced, so nothing that was ever current is lost unless `SECTION_HISTORY_KEEP` prunes it).
 
-Everything is kept for the life of the section; a soft-deleted section keeps its history (an outline undo brings it back). Only `contentMarkdown` is recorded: a LaTeX-only section (legacy runs) has none. Needs `read`, so reviewers and readers see it too. `404` unless a live node of the project.
+By default (`SECTION_HISTORY_KEEP=0`) everything is kept for the life of the section; a soft-deleted section keeps its history (an outline undo brings it back). With `SECTION_HISTORY_KEEP=N` each section keeps its `N` newest recorded versions (every kind above but `draft`/`review`, which belong to their run's version), the one holding its current text and its newest `run` version; older ones, with the replaced draft/review rounds of their runs, are deleted for good (`docs/OPERATIONS.md`). Only `contentMarkdown` is recorded: a LaTeX-only section (legacy runs) has none. Needs `read`, so reviewers and readers see it too. `404` unless a live node of the project.
 
 #### `GET /api/v1/projects/{projectId}/outline/{nodeId}/versions/{versionId}`
 

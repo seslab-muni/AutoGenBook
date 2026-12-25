@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, true as sa_true, update
+from sqlalchemy import delete as sa_delete, func, select, true as sa_true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -570,3 +570,39 @@ class SqlAlchemyOutlineRepository:
             )
             for r in rows
         ]
+
+    async def delete_versions(self, version_ids: Sequence[uuid.UUID]) -> None:
+        if not version_ids:
+            return
+        await self._session.execute(
+            sa_delete(SectionVersionRecord).where(SectionVersionRecord.id.in_(list(version_ids)))
+        )
+        await self._session.flush()
+
+    async def delete_replaced_review_rounds(
+        self,
+        node_id: uuid.UUID,
+        *,
+        run_ids: Iterable[uuid.UUID],
+        older_than: datetime,
+        keep_run_ids: Iterable[uuid.UUID],
+    ) -> None:
+        doomed_runs, keep = list(run_ids), list(keep_run_ids)
+        orphan = NodeReviewRoundRecord.created_at < older_than
+        if keep:
+            orphan = orphan & (
+                NodeReviewRoundRecord.run_id.is_(None) | NodeReviewRoundRecord.run_id.not_in(keep)
+            )
+        which = (NodeReviewRoundRecord.run_id.in_(doomed_runs) | orphan) if doomed_runs else orphan
+        await self._session.execute(
+            sa_delete(NodeReviewRoundRecord).where(
+                NodeReviewRoundRecord.node_id == node_id,
+                NodeReviewRoundRecord.deleted_at.is_not(None),
+                which,
+            )
+        )
+        await self._session.flush()
+
+    async def nodes_with_versions(self) -> list[uuid.UUID]:
+        rows = await self._session.execute(select(SectionVersionRecord.node_id).distinct())
+        return [row[0] for row in rows.all()]

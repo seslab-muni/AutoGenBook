@@ -6,7 +6,8 @@
 suggestion (`suggestion`) and a restore (`restore`). The first time a section's
 text changes after history began - or whenever the stored text is not the last
 recorded one (a writer that records nothing, such as a duplicated project) - the
-text it had is kept first as `earlier`, so nothing that was ever current is lost.
+text it had is kept first as `earlier`, so nothing that was ever current is lost
+(unless `SECTION_HISTORY_KEEP`, below, prunes it).
 
 **Autosaves are coalesced.** An editor saves every few seconds; its saves form
 one version per editing session: a save is folded into the latest version when
@@ -22,9 +23,18 @@ review and the text after each kept round. `history_entries` lists them beside t
 run's version (whose text is the last kept round's), so the draft can be compared
 and restored too.
 
-**How long.** Everything is kept for the life of the section: a soft-deleted
-section keeps its history (an outline undo brings it back); rows go only with a
-hard delete of the node or the project.
+**How long.** `SECTION_HISTORY_KEEP` (`0`, the default: everything, for the
+life of the section - a soft-deleted section keeps its history, an outline undo
+brings it back). With `N > 0` each section keeps its `N` newest versions, and
+always two more anchors: the version holding its current text and the newest
+version a run wrote (so what the machine wrote can be restored after any number
+of edits). Older versions are **deleted for good** - the one place where
+removing data is the point - right after a new version is written, in the same
+transaction (`prune_history`), or for every section at once by
+`python -m api.scripts.history prune` after `N` was lowered. A run's draft and
+review rounds belong to its version: the replaced reviews' rounds of a run
+whose version is gone are deleted with it; the live review's rounds stay (the
+review overview shows them).
 
 The engine's own version log (`engine.pipeline.state.VersionLog`) is not used: it
 lives in a run's work directory, which is swept after `RUNS_RETENTION_DAYS`, and
@@ -37,6 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from api.application.revision_apply import content_hash
+from api.core.settings import get_settings
 from api.domain.models import OutlineNode, ReviewRound, SectionVersion, VersionKind
 from api.domain.ports import OutlineRepository
 
@@ -56,10 +67,72 @@ async def record_text(
     restored_from: str | None = None,
     edit_session: str | None = None,
     now: datetime | None = None,
+    keep: int | None = None,
 ) -> None:
     """Record `new_text` as the section's newest version; `node` is the section as
-    it was before the write. Flushes, never commits: call it inside the writer's
-    transaction, before its commit."""
+    it was before the write. Then prune the section's history to `keep` versions
+    (`SECTION_HISTORY_KEEP` when `None`). Flushes, never commits: call it inside
+    the writer's transaction, before its commit."""
+    await _record(
+        outline, node, new_text, kind=kind, author_id=author_id, run_id=run_id,
+        suggestion_id=suggestion_id, restored_from=restored_from, edit_session=edit_session, now=now,
+    )
+    keep = history_keep() if keep is None else keep
+    if new_text != (node.content_markdown or ""):
+        await prune_history(outline, node.id, new_text, keep)
+
+
+async def prune_history(outline: OutlineRepository, node_id: uuid.UUID, current_text: str, keep: int) -> int:
+    """Delete for good all but the `keep` newest versions of a section, the version
+    holding `current_text` and its newest run version (`keep` 0: nothing). With
+    them go the replaced (soft-deleted) review rounds of runs whose version went,
+    and those of runs without any version (before history, or an import that left
+    the text as it was) once they are older than every kept version; the live
+    review's rounds always stay. Returns how many versions were deleted. Flushes,
+    never commits."""
+    if keep <= 0:
+        return 0
+    versions = await outline.list_versions(node_id)  # oldest first
+    newest_first = list(reversed(versions))
+    kept = {v.id for v in newest_first[:keep]}
+    current = next((v for v in newest_first if v.content_markdown == current_text), None)
+    if current is not None:
+        kept.add(current.id)
+    run = next((v for v in newest_first if v.kind == VersionKind.RUN), None)
+    if run is not None:
+        kept.add(run.id)
+    doomed = [v for v in versions if v.id not in kept]
+    if not doomed:
+        return 0
+    await outline.delete_versions([v.id for v in doomed])
+    kept_runs = {v.run_id for v in versions if v.id in kept and v.run_id is not None}
+    await outline.delete_replaced_review_rounds(
+        node_id,
+        run_ids={v.run_id for v in doomed if v.run_id is not None} - kept_runs,
+        older_than=min(v.created_at for v in versions if v.id in kept),
+        keep_run_ids=kept_runs,
+    )
+    return len(doomed)
+
+
+def history_keep() -> int:
+    """`SECTION_HISTORY_KEEP`: versions kept per section (0: all)."""
+    return get_settings().section_history_keep
+
+
+async def _record(
+    outline: OutlineRepository,
+    node: OutlineNode,
+    new_text: str,
+    *,
+    kind: VersionKind,
+    author_id: uuid.UUID | None,
+    run_id: uuid.UUID | None,
+    suggestion_id: uuid.UUID | None,
+    restored_from: str | None,
+    edit_session: str | None,
+    now: datetime | None,
+) -> None:
     old_text = node.content_markdown or ""
     if new_text == old_text:
         return
