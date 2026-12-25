@@ -302,7 +302,7 @@ several minutes on top of the `app`/`python` jobs.
 (`pnpm check:bundle-budget`, also a CI step right after `pnpm build`) reads it
 plus `dist/.vite/manifest.json` (for finding the entry chunk and the chunks it imports statically)
 and fails if that eagerly loaded JS exceeds 336 kB gzipped or the whole JS+CSS
-bundle exceeds 1200 kB gzipped (it was 1 MB until the editable Write view added its
+bundle exceeds 1264 kB gzipped (it was 1 MB until the editable Write view added its
 lazily loaded editor chunk, see `docs/WEB_UI.md`; both were raised again by the React 19.3 bump,
 see the script's header) — override either via `BUNDLE_EAGER_BUDGET_KB`
 / `BUNDLE_TOTAL_BUDGET_KB` env vars if a deliberate size increase needs a
