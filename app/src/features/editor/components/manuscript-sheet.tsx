@@ -29,7 +29,7 @@ import { toast } from 'sonner';
 import type { EditorView } from '@codemirror/view';
 
 import { auth } from '@/api/queries/auth';
-import { ApiError } from '@/api/client';
+import { ApiError, createRequestId } from '@/api/client';
 import {
   outline as outlineQueries,
   useRestoreVersionMutation,
@@ -303,7 +303,7 @@ export function ManuscriptSheet({
   );
 
   /** This editor instance, so its autosaves form one history version per editing session. */
-  const editSessionRef = useRef(crypto.randomUUID());
+  const [editSession] = useState(createRequestId);
   /** Fetches the other version after a refused save (set below, once its helpers exist). */
   const onConflictRef = useRef<() => void>(() => undefined);
   const { status, schedule, flush, cancel, hold, flushEdits, whenIdle } =
@@ -323,7 +323,7 @@ export function ManuscriptSheet({
           baseHashRef.current ?? (await sha256Hex(baseRawRef.current)) ?? undefined;
         if (expectedContentHash) body.expectedContentHash = expectedContentHash;
         // One history version per editing session of this editor (issue #364).
-        if (!useLatex) body.editSession = editSessionRef.current;
+        if (!useLatex) body.editSession = editSession;
         try {
           const saved = await updateMutation.mutateAsync(body);
           // What this save wrote is the new baseline, with the hash the server gave it.
