@@ -55,7 +55,7 @@ from starlette.concurrency import run_in_threadpool
 from api.application.reanchor import reanchor_node_cards
 from api.application.review_import import ImportedReview, parse_review, sync_node_reviews
 from api.application.revision_apply import content_hash
-from api.application.section_history import record_text
+from api.application.section_history import history_keep, prune_history, record_text
 from api.application.review_rounds import ROUND_COUNT_KEYS, ParsedRound, parse_rounds, round_counts
 from api.domain.models import (
     MathLevel,
@@ -461,6 +461,7 @@ async def _write_node(
                 author_id=author_id,
                 run_id=run_id,
                 now=now,
+                keep=0,  # pruned below, once this run's review has replaced the old rounds
             )
         if comment_repository is not None and content_changed:
             await reanchor_node_cards(comment_repository, updated.id, updated.content_markdown)
@@ -471,6 +472,8 @@ async def _write_node(
                 node_id=updated.id,
                 review=issues,
             )
+        if content_changed:
+            await prune_history(outline_repository, updated.id, updated.content_markdown or "", history_keep())
         await outline_repository.commit()
 
     try:

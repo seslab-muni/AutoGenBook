@@ -580,18 +580,27 @@ class SqlAlchemyOutlineRepository:
         await self._session.flush()
 
     async def delete_replaced_review_rounds(
-        self, node_id: uuid.UUID, keep_run_ids: Iterable[uuid.UUID]
+        self,
+        node_id: uuid.UUID,
+        *,
+        run_ids: Iterable[uuid.UUID],
+        older_than: datetime,
+        keep_run_ids: Iterable[uuid.UUID],
     ) -> None:
-        keep = list(keep_run_ids)
-        statement = sa_delete(NodeReviewRoundRecord).where(
-            NodeReviewRoundRecord.node_id == node_id,
-            NodeReviewRoundRecord.deleted_at.is_not(None),
-        )
+        doomed_runs, keep = list(run_ids), list(keep_run_ids)
+        orphan = NodeReviewRoundRecord.created_at < older_than
         if keep:
-            statement = statement.where(
+            orphan = orphan & (
                 NodeReviewRoundRecord.run_id.is_(None) | NodeReviewRoundRecord.run_id.not_in(keep)
             )
-        await self._session.execute(statement)
+        which = (NodeReviewRoundRecord.run_id.in_(doomed_runs) | orphan) if doomed_runs else orphan
+        await self._session.execute(
+            sa_delete(NodeReviewRoundRecord).where(
+                NodeReviewRoundRecord.node_id == node_id,
+                NodeReviewRoundRecord.deleted_at.is_not(None),
+                which,
+            )
+        )
         await self._session.flush()
 
     async def nodes_with_versions(self) -> list[uuid.UUID]:

@@ -425,10 +425,16 @@ class OutlineRepository(Protocol):
     # Deletes for good (`SECTION_HISTORY_KEEP`); flushes, never commits.
     async def delete_versions(self, version_ids: Sequence[uuid.UUID]) -> None: ...
 
-    # Deletes for good the node's replaced (soft-deleted) review rounds of runs not in
-    # `keep_run_ids`; the live review's rounds always stay. Flushes, never commits.
+    # Deletes for good the node's replaced (soft-deleted) review rounds of `run_ids`, and
+    # those older than `older_than` whose run is not in `keep_run_ids`; the live review's
+    # rounds always stay. Flushes, never commits.
     async def delete_replaced_review_rounds(
-        self, node_id: uuid.UUID, keep_run_ids: Iterable[uuid.UUID]
+        self,
+        node_id: uuid.UUID,
+        *,
+        run_ids: Iterable[uuid.UUID],
+        older_than: datetime,
+        keep_run_ids: Iterable[uuid.UUID],
     ) -> None: ...
 
     # The nodes (live or soft-deleted) that have any history.

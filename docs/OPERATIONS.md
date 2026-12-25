@@ -186,10 +186,11 @@ suggestion, a restore, and people's saves coalesced to one row per person and ed
 the Postgres backup; there is no other store.
 
 `SECTION_HISTORY_KEEP` (`api` and `worker`, default `0`) bounds it. `0` keeps every version forever.
-`N > 0` keeps, per section, the `N` newest versions as the History dialog lists them (an editing
-session is one version), plus two that are never removed: the version holding the section's current
-text and the newest version a run wrote. A run's draft and review rounds go with that run's version
-(the live review's rounds always stay). **Everything older is deleted for good** - this setting is
+`N > 0` keeps, per section, the `N` newest recorded versions (an editing session is one version; a
+run's draft and review rounds, listed with its version, are not counted), plus two that are never
+removed: the version holding the section's current text and the newest version a run wrote. A run's
+replaced draft and review rounds go with that run's version, and those of runs without a version once
+they are older than every kept version (the live review's rounds always stay). **Everything older is deleted for good** - this setting is
 the one place where removing data is the point, and nothing inside the app brings it back. It applies
 whenever a section gets a new version, in that write's transaction. To apply a lowered `N` to every
 section at once: set it on the stage (its env file or ConfigMap override), restart `api` and `worker`,

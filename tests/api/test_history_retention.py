@@ -167,3 +167,82 @@ def test_the_housekeeping_command_does_nothing_when_everything_is_kept(keep, cap
     keep(0)
     assert history_cli.main(["prune"]) == 0
     assert "nothing to prune" in capsys.readouterr().out
+
+
+async def _rounds(session_factory, project_id: str, node_id: str, run_id: uuid.UUID | None, *, live: bool,
+                  at) -> None:
+    from api.infrastructure.db.models import NodeReviewRoundRecord
+
+    async with session_factory() as session:
+        session.add(NodeReviewRoundRecord(
+            id=uuid.uuid4(), project_id=uuid.UUID(project_id), node_id=uuid.UUID(node_id), run_id=run_id,
+            round=1, before_markdown="draft", after_markdown="after", created_at=at,
+            deleted_at=None if live else at,
+        ))
+        await session.commit()
+
+
+async def _round_runs(session_factory, node_id: str) -> set:
+    from api.infrastructure.db.models import NodeReviewRoundRecord
+
+    async with session_factory() as session:
+        return set(
+            (await session.execute(
+                select(NodeReviewRoundRecord.run_id).where(NodeReviewRoundRecord.node_id == uuid.UUID(node_id))
+            )).scalars().all()
+        )
+
+
+async def test_review_rounds_go_with_their_run_version_and_the_live_review_stays(
+    authed_client: AsyncClient, session_factory, keep
+) -> None:
+    from datetime import datetime, timezone
+
+    keep(0)
+    project_id, node_id = await _setup(authed_client, content="Run A text.")
+    await _mark_as_run(session_factory, node_id, "Run A text.")
+    run_a = (await _history(authed_client, project_id, node_id))[0]["runId"]
+    await _save(authed_client, project_id, node_id, "Run B text.")
+    await _mark_as_run(session_factory, node_id, "Run B text.")
+    run_b = (await _history(authed_client, project_id, node_id))[0]["runId"]
+    old = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    await _rounds(session_factory, project_id, node_id, uuid.UUID(run_a), live=False, at=old)  # replaced
+    await _rounds(session_factory, project_id, node_id, uuid.UUID(run_b), live=True, at=old)   # live review
+    await _rounds(session_factory, project_id, node_id, None, live=False, at=old)  # before history
+
+    # N large: nothing is pruned, and no round goes either.
+    keep(50)
+    await _save(authed_client, project_id, node_id, "Edit 1.")
+    assert await _round_runs(session_factory, node_id) == {uuid.UUID(run_a), uuid.UUID(run_b), None}
+
+    # N = 1: run A's version goes with its replaced rounds and the orphan older than every kept
+    # version; run B (newest run) and the live review stay.
+    keep(1)
+    await _save(authed_client, project_id, node_id, "Edit 2.")
+    items = await _history(authed_client, project_id, node_id)
+    # Run B's live review is listed with its version (its draft and round).
+    assert [(i["kind"], i["runId"]) for i in items] == [
+        ("edit", None), ("run", run_b), ("review", run_b), ("draft", run_b)
+    ]
+    assert await _round_runs(session_factory, node_id) == {uuid.UUID(run_b)}
+
+
+async def test_one_editing_session_never_prunes_its_own_version_and_a_refused_save_prunes_nothing(
+    authed_client: AsyncClient, keep
+) -> None:
+    keep(0)
+    project_id, node_id = await _setup(authed_client)
+    for i in range(3):
+        await _save(authed_client, project_id, node_id, f"{BODY} v{i}")
+    keep(1)
+    url = _url(project_id, node_id)
+    refused = await authed_client.patch(url, json={"contentMarkdown": "x", "expectedContentHash": _sha("nope")})
+    assert refused.status_code == 409
+    assert len(await _history(authed_client, project_id, node_id)) == 4
+    for suffix in (" a", " ab", " abc"):
+        response = await authed_client.patch(url, json={"contentMarkdown": BODY + suffix, "editSession": "tab"})
+        assert response.status_code == 200
+    items = await _history(authed_client, project_id, node_id)
+    assert len(items) == 1 and items[0]["current"]
+    text = (await authed_client.get(_url(project_id, node_id, f"/versions/{items[0]['id']}"))).json()
+    assert text["contentMarkdown"] == BODY + " abc"
