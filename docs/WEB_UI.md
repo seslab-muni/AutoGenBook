@@ -1019,7 +1019,10 @@ are shown as their source in a dashed box so they can be found. Atoms are select
 arrow keys move over them, `Enter` on a selected atom (or a double click, or the "Edit in Source"
 label on a block atom) switches to Source with the atom's source selected; nothing inside the
 editable region is a tab stop and a formula/chip/table has an accessible name
-("Formula: x^2. Press Enter to edit in Source.").
+("Formula: x^2. Press Enter to edit in Source."). A citation is named as it reads, with its check
+status and its keys, never by its key ("Citation (Vargo & Lusch, 2016, p. 5), Not auto-checked. Press
+Space to open the passage and its check, Enter to edit in Source."; issue #367), and its title says
+what a click does.
 
 *Editing.* Typing, `Enter`/`Backspace`/`Delete` (split, join, leave a list), `Shift+Enter` (hard break),
 `Tab`/`Shift+Tab` in lists only (everywhere else `Tab` belongs to the browser; `Escape` makes the next `Tab`, only that one,

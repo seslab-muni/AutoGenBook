@@ -34,10 +34,17 @@ describe('the passage and check behind each citation, in the editable Write view
     }, LONG);
     const [checked, handAdded] = chips(k1);
     const [flagged] = chips(k2);
-    // Spoken, never "verified"; and not by colour alone: each has its own icon.
-    expect(checked).toHaveTextContent('Auto-check passed');
-    expect(flagged).toHaveTextContent('Auto-check flagged');
-    expect(handAdded).toHaveTextContent('Not auto-checked');
+    // Named as it reads with its status and keys, never by its key, never "verified"; and not by
+    // colour alone: each has its own icon.
+    const name = (chip: HTMLElement) =>
+      chip.closest('[data-md-kind="citation"]')!.getAttribute('aria-label')!;
+    const keys = '. Press Space to open the passage and its check, Enter to edit in Source.';
+    expect(name(checked!)).toMatch(
+      new RegExp(`^Citation \\S.*, Auto-check passed${keys.replace(/\./g, '\\.')}$`),
+    );
+    expect(name(flagged!)).toMatch(/, Auto-check flagged\. Press Space/);
+    expect(name(handAdded!)).toMatch(/, Not auto-checked\. Press Space/);
+    for (const chip of [checked!, flagged!, handAdded!]) expect(name(chip)).not.toContain('kb_');
     expect(document.body).not.toHaveTextContent(/verified/i);
     const icons = [checked, flagged, handAdded].map(
       (chip) => chip!.querySelector('svg')?.innerHTML,

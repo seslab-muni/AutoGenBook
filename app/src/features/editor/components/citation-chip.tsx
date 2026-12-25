@@ -73,6 +73,8 @@ export function CitationChip({
       data-cite-status={status ?? undefined}
       data-cite-offset={offset ?? undefined}
       aria-disabled={!clickable || undefined}
+      // A click opens the passage and its check (issue #367): a dialog.
+      aria-haspopup={clickable ? 'dialog' : undefined}
       onClick={clickable ? () => onClick(signature, offset) : undefined}
       className={cn(
         CHIP_CLASS,

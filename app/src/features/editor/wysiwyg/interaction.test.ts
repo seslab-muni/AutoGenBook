@@ -180,10 +180,25 @@ describe('the keyboard and the pointer', () => {
     expect(text.getAttribute('aria-label')).not.toContain('reference');
   });
 
-  it('tells citations apart for the keyboard: the label says how to open the source', () => {
-    const h = open('See [@k1]\n');
+  it('names a citation as it reads, never by its key, and says how to open it (issue #367)', () => {
+    const h = open('See [@k1]\n', {
+      citations: [{ id: 'k1', sourceDoc: 'Doc.pdf', relevanceScore: 1 }],
+    });
     const chip = h.view.dom.querySelector('[data-md-kind="citation"]')!;
-    expect(chip.getAttribute('aria-label')).toContain('Space to open its source');
+    const name = chip.getAttribute('aria-label')!;
+    expect(name).toMatch(
+      /^Citation .*Doc\.pdf.*\. Press Space to open the passage and its check, Enter to edit in Source\.$/,
+    );
+    expect(name).not.toContain('k1');
+    expect(chip.getAttribute('title')).toBe(
+      'Open the passage and its check (double-click: edit in Source)',
+    );
+    // A key no source answers: no passage to open.
+    const lost = open('See [@nowhere]\n').view.dom.querySelector('[data-md-kind="citation"]')!;
+    expect(lost.getAttribute('aria-label')).toMatch(
+      /not found among the sources\. Press Enter to edit in Source\.$/,
+    );
+    expect(lost.getAttribute('title')).toBe('Edit in Source');
   });
 
   it('ignores files dropped on it: no insertion, and the browser does not open them', () => {

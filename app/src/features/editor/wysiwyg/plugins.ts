@@ -68,7 +68,7 @@ export interface EditorCallbacks {
   onFlush: () => void;
   /** Enter on a selected atom: open the Source view on `[from, to)` of the draft (UTF-16 offsets). */
   onEditInSource: (pos: number) => void;
-  /** Space on a selected citation: open its source (the keyboard's way to the chip's click). */
+  /** Space on a selected citation: open its passage and check (the keyboard's way to the chip's click). */
   onCitation?: (label: string, pos: number) => void;
   /** Ctrl/Cmd-K: ask for the link target; resolves to `null` when cancelled. */
   requestLink: (current: string | null) => Promise<string | null> | string | null;
@@ -310,7 +310,7 @@ function editAtomCommand(callbacks: EditorCallbacks): Command {
   };
 }
 
-/** Space on a selected citation opens its source, as clicking the chip does. */
+/** Space on a selected citation opens its passage and check, as clicking the chip does. */
 function openCitationCommand(callbacks: EditorCallbacks): Command {
   return (state) => {
     const { selection } = state;

@@ -228,13 +228,26 @@ function fillChips(
   text.className = 'truncate';
   text.textContent = label;
   chip.append(text);
-  if (status) {
-    const said = document.createElement('span');
-    said.className = 'sr-only';
-    said.textContent = `, ${STATUS_LABEL[status]}`;
-    chip.append(said);
-  }
   container.append(chip);
+  // The atom is `role="img"`, so its children are not read: its name says what the chip shows -
+  // the citation as rendered, the check's status - and what the keys do (issue #367, the raw key
+  // is never read out). A click opens the evidence too, as the title says.
+  container.setAttribute('aria-label', citationName(label, status, resolved));
+  container.title = resolved ? CITATION_HINT : HINT;
+}
+
+const CITATION_HINT = 'Open the passage and its check (double-click: edit in Source)';
+
+/** The accessible name of a citation atom of the Write view. */
+export function citationName(
+  label: string,
+  status: CitationStatus | null,
+  resolved: boolean,
+): string {
+  const read = status ? `Citation ${label}, ${STATUS_LABEL[status]}` : `Citation ${label}`;
+  return resolved
+    ? `${read}. Press Space to open the passage and its check, Enter to edit in Source.`
+    : `${read}, not found among the sources. Press Enter to edit in Source.`;
 }
 
 function describe(kind: string, label: string, block = false): string {
@@ -331,12 +344,8 @@ class AtomInlineView implements NodeView {
       dom.removeAttribute('aria-label');
     } else {
       dom.setAttribute('role', 'img');
-      dom.setAttribute(
-        'aria-label',
-        `${describe(kind, label)}. Press Enter to edit in Source${
-          kind === 'citation' ? ', Space to open its source' : ''
-        }.`,
-      );
+      // A citation's name and title are its chip's (`fillChips`).
+      dom.setAttribute('aria-label', `${describe(kind, label)}. Press Enter to edit in Source.`);
     }
     dom.title = HINT;
     dom.className = `md-atom-inline md-atom-${kind}`;
