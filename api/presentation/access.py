@@ -229,6 +229,9 @@ _FORBIDDEN_RESPONSE = {
 }
 
 
+_NOT_ADMIN_RESPONSE = {"description": "The signed-in user is not an administrator (`code: not_admin`)."}
+
+
 def verify_access_rules(router: APIRouter, *, public_mount: bool) -> APIRouter:
     """Check the rule of every route of `router` (a leaf router, before it is
     mounted under `/api/v1`) and publish it as the operation's `x-access`.
@@ -238,6 +241,8 @@ def verify_access_rules(router: APIRouter, *, public_mount: bool) -> APIRouter:
             raise RuntimeError(f"{router.prefix or '/'}: only plain routes can be checked, got {route!r}")
         rule = route_rule(route, public_mount=public_mount)
         route.openapi_extra = {**(route.openapi_extra or {}), "x-access": str(rule)}
-        if rule.kind not in ("public", "user", "admin") and rule.need != Capability.read.value:
+        if rule.kind == "admin":
+            route.responses = {**route.responses, 403: _NOT_ADMIN_RESPONSE}
+        elif rule.kind not in ("public", "user") and rule.need != Capability.read.value:
             route.responses = {**route.responses, 403: _FORBIDDEN_RESPONSE}
     return router

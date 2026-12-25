@@ -185,3 +185,72 @@ async def test_every_unusable_link_answers_the_same(
                 answers.add((path, response.status_code, tuple(sorted(problem.items()))))
     assert len(answers) == 2  # one answer per route
     assert {a[1] for a in answers} == {404}
+
+
+async def test_reactivating_does_not_bring_old_sessions_back(
+    authed_client: AsyncClient, authed_client_2: AsyncClient, session_factory, seeded_user: User, seeded_user_2: User
+) -> None:
+    await _make_admin(session_factory, seeded_user)
+    await authed_client.patch(f"/api/v1/admin/users/{seeded_user_2.id}", json={"isActive": False})
+    await authed_client.patch(f"/api/v1/admin/users/{seeded_user_2.id}", json={"isActive": True})
+    assert (await authed_client_2.get("/api/v1/auth/me")).status_code == 401
+
+
+async def test_non_admins_and_anonymous_callers_reach_no_admin_route(
+    app, authed_client: AsyncClient, seeded_user_2: User
+) -> None:
+    calls = [
+        ("GET", "/api/v1/admin/users", None),
+        ("POST", "/api/v1/admin/users", {"email": "x@example.org", "displayName": "X"}),
+        ("PATCH", f"/api/v1/admin/users/{seeded_user_2.id}", {"isActive": False}),
+        ("POST", f"/api/v1/admin/users/{seeded_user_2.id}/password-link", None),
+    ]
+    async with _anonymous(app) as visitor:
+        for method, path, body in calls:
+            refused = await authed_client.request(method, path, json=body)
+            assert (refused.status_code, refused.json()["code"]) == (403, "not_admin"), path
+            assert (await visitor.request(method, path, json=body)).status_code == 401, path
+
+
+async def test_the_api_cannot_grant_admin_rights_and_checks_its_input(
+    authed_client: AsyncClient, session_factory, seeded_user: User, seeded_user_2: User
+) -> None:
+    await _make_admin(session_factory, seeded_user)
+    grant = await authed_client.patch(f"/api/v1/admin/users/{seeded_user_2.id}", json={"isActive": True, "isAdmin": True})
+    assert grant.status_code == 422
+    for body in ({"email": "not-an-address", "displayName": "X"}, {"email": "a@example.org", "displayName": "   "}):
+        assert (await authed_client.post("/api/v1/admin/users", json=body)).status_code == 422
+
+
+async def test_join_needs_the_csrf_header_and_a_password(app, authed_client: AsyncClient, session_factory, seeded_user: User, seeded_user_2: User) -> None:
+    await _make_admin(session_factory, seeded_user)
+    token = (await authed_client.post(f"/api/v1/admin/users/{seeded_user_2.id}/password-link")).json()["token"]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as bare:
+        assert (await bare.post("/api/v1/join", json={"token": token, "password": "a long password!"})).status_code == 403
+    async with _anonymous(app) as visitor:
+        missing = await visitor.post("/api/v1/join", json={"token": token})
+        assert (missing.status_code, missing.json()["code"]) == (422, "password_required")
+        # Still usable after that refusal.
+        assert (await visitor.post("/api/v1/join/lookup", json={"token": token})).status_code == 200
+
+
+async def test_a_link_is_spent_once_and_cli_deactivation_revokes_it(
+    app, authed_client: AsyncClient, session_factory, seeded_user: User, seeded_user_2: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from api.infrastructure.db.account_token_repository import SqlAlchemyAccountTokenRepository
+    from api.application.accounts import token_hash
+
+    await _make_admin(session_factory, seeded_user)
+    token = (await authed_client.post(f"/api/v1/admin/users/{seeded_user_2.id}/password-link")).json()["token"]
+    async with session_factory() as session:
+        repo = SqlAlchemyAccountTokenRepository(session)
+        link = await repo.by_hash(token_hash(token))
+        assert await repo.mark_used(link.id) is True
+        assert await repo.mark_used(link.id) is False
+
+    token = (await authed_client.post(f"/api/v1/admin/users/{seeded_user_2.id}/password-link")).json()["token"]
+    monkeypatch.setattr(users_script, "get_sessionmaker", lambda: session_factory)
+    await users_script._set_active(seeded_user_2.email, False)
+    await users_script._set_active(seeded_user_2.email, True)
+    async with _anonymous(app) as visitor:
+        assert (await visitor.post("/api/v1/join/lookup", json={"token": token})).status_code == 404

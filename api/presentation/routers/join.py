@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response
 
-from api.application.accounts import AccountService, link_invalid
+from api.application.accounts import AccountService
+from api.core.errors import ValidationFailed
 from api.application.auth import AuthService
 from api.core.settings import Settings, get_settings
 from api.domain.models import AccountTokenKind
@@ -43,8 +44,8 @@ async def use_link(
     """Use a link and sign in. A password link takes `{token, password}` (`422
     password_too_short`)."""
     info = await service.lookup(body.token)
-    if info.kind != AccountTokenKind.password or body.password is None:
-        raise link_invalid()
+    if body.password is None:
+        raise ValidationFailed("a password is needed", code="password_required")
     user = await service.set_password(body.token, body.password)
     _set_session_cookie(response, auth_service.issue_token(user), settings)
     return Joined(user=_user_out(user, settings))

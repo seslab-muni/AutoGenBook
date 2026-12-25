@@ -21,7 +21,8 @@ from api.application.auth import AuthService
 from api.core.db import get_sessionmaker
 from api.core.secrets import LlmKeyCipher
 from api.core.settings import get_settings
-from api.domain.models import User
+from api.domain.models import AccountTokenKind, User
+from api.infrastructure.db.account_token_repository import SqlAlchemyAccountTokenRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 
 # Never read from argv (issue #96): a CLI argument ends up verbatim in shell
@@ -110,6 +111,11 @@ async def _set_active(email: str, is_active: bool) -> None:
             print(f"no user with email {email!r}", file=sys.stderr)
             raise SystemExit(1)
         await repo.set_active(user.id, is_active)
+        if not is_active:
+            # As the accounts screen does (issue #348): its unused password links stop working.
+            await SqlAlchemyAccountTokenRepository(session).revoke_pending(
+                kind=AccountTokenKind.password, user_id=user.id
+            )
         print(f"{email} is now {'active' if is_active else 'inactive'}")
 
 

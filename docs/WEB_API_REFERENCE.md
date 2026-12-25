@@ -132,7 +132,7 @@ Body `{email, displayName}`. `201` with `{account, link}`: an active account wit
 
 #### `PATCH /api/v1/admin/users/{userId}`
 
-Body `{isActive}`. Deactivating ends the account's sessions at once (every request re-checks the account) and its unused password links; the projects it owns stay its own. `422 cannot_deactivate_self`, `404 user_not_found`.
+Body `{isActive}`. Deactivating ends the account's sessions at once and for good (reactivating does not bring back a cookie issued before; the CLI's `deactivate` does the same) and its unused password links; the projects it owns stay its own. `422 cannot_deactivate_self`, `404 user_not_found`.
 
 #### `POST /api/v1/admin/users/{userId}/password-link`
 
@@ -140,7 +140,7 @@ A new one-time link that sets a new password; it replaces the account's earlier 
 
 ## Join (one-time links)
 
-Public (no session; the CSRF header is still required), and behind nginx's login rate limit per visitor (5 a minute, burst 5, answered with the marked `429`). The page `<origin>/join#<token>` keeps the token in the URL fragment - never in a server log or a `Referer` - and posts it in the body. Every unusable link (unknown, used, expired, replaced, its account deactivated) answers the same `404 link_invalid`.
+Public (no session; the CSRF header is still required), and behind nginx's login rate limit per visitor (5 a minute, burst 5, answered with the marked `429` and `Retry-After: 60`, which the app reports instead of retrying). The page `<origin>/join#<token>` keeps the token in the URL fragment - never in a server log or a `Referer` - and posts it in the body. Every unusable link (unknown, used, expired, replaced, its account deactivated) answers the same `404 link_invalid`.
 
 #### `POST /api/v1/join/lookup`
 
@@ -148,7 +148,7 @@ Body `{token}`. `{kind: "password", email, accountExists: true}` - what the link
 
 #### `POST /api/v1/join`
 
-Body `{token, password}` for a password link: sets the password (at least 10 characters, else `422 password_too_short`), signs the account out everywhere else, and signs the caller in (session cookie, as `POST /auth/login`); `200 {user}`.
+Body `{token, password}` for a password link: sets the password (at least 10 characters, else `422 password_too_short`; without one `422 password_required`), signs the account out everywhere else, and signs the caller in (session cookie, as `POST /auth/login`); `200 {user}`.
 
 ## System endpoints
 

@@ -81,7 +81,7 @@ class AccountService:
         if await self._users.get_by_email(address) is not None:
             raise Conflict("an account with this e-mail exists", code="account_exists")
         now = datetime.now(timezone.utc)
-        user = await self._users.add(
+        user = await self._users.add_new(
             User(
                 id=uuid.uuid4(),
                 email=address,
@@ -173,7 +173,8 @@ class AccountService:
         user = await self._users.get_by_id(link.user_id)
         if user is None or not user.is_active:
             raise link_invalid()
-        if not await self._tokens.mark_used(link.id):
+        # Spent in the commit that sets the password: a failure in between keeps the link.
+        if not await self._tokens.mark_used(link.id, commit=False):
             raise link_invalid()
         return await self._users.update_password(user.id, AuthService.hash_password(password))
 

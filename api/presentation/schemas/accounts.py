@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from api.domain.models import ProjectRole
 from api.presentation.schemas.auth import UserOut
@@ -33,6 +33,21 @@ class AccountCreate(BaseSchema):
 
     email: str = Field(min_length=3, max_length=320)
     display_name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        local, at, domain = value.strip().partition("@")
+        if not at or not local or "." not in domain or " " in value.strip():
+            raise ValueError("not an e-mail address")
+        return value.strip().lower()
+
+    @field_validator("display_name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a name is needed")
+        return value.strip()
 
 
 class AccountUpdate(BaseSchema):
@@ -76,6 +91,13 @@ class Join(BaseSchema):
     token: str = Field(min_length=10, max_length=200)
     password: str | None = Field(default=None, max_length=512)
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("display_name")
+    @classmethod
+    def _name(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("a name is needed")
+        return value.strip() if value is not None else None
 
 
 class Joined(BaseSchema):

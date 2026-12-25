@@ -3917,6 +3917,13 @@ export interface operations {
                     "application/json": components["schemas"]["AccountList"];
                 };
             };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     "admin-create_account": {
@@ -3940,6 +3947,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CreatedAccount"];
                 };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3976,6 +3990,13 @@ export interface operations {
                     "application/json": components["schemas"]["Account"];
                 };
             };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4006,6 +4027,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OneTimeLink"];
                 };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

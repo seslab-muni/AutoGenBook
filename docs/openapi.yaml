@@ -212,6 +212,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountList'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
       security:
       - cookieAuth: []
       x-access: admin
@@ -237,6 +239,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreatedAccount'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
         '422':
           description: Validation Error
           content:
@@ -279,6 +283,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Account'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
         '422':
           description: Validation Error
           content:
@@ -313,6 +319,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OneTimeLink'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
         '422':
           description: Validation Error
           content:

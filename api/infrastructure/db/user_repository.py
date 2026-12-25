@@ -4,9 +4,10 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.errors import NotFound
+from api.core.errors import Conflict, NotFound
 from api.domain.models import AccountSummary, User
 from api.infrastructure.db.models import ProjectRecord, UserRecord
 
@@ -52,6 +53,14 @@ class SqlAlchemyUserRepository:
         record = await self._session.get(UserRecord, user_id)
         return _to_domain(record) if record is not None else None
 
+    async def add_new(self, user: User) -> User:
+        """`add`, answering `409 account_exists` when the e-mail was taken meanwhile."""
+        try:
+            return await self.add(user)
+        except IntegrityError:
+            await self._session.rollback()
+            raise Conflict("an account with this e-mail exists", code="account_exists") from None
+
     async def add(self, user: User) -> User:
         record = UserRecord(
             id=user.id,
@@ -86,8 +95,13 @@ class SqlAlchemyUserRepository:
         record = await self._session.get(UserRecord, user_id)
         if record is None:
             raise NotFound(f"user {user_id} does not exist")
+        now = datetime.now(timezone.utc)
         record.is_active = is_active
-        record.updated_at = datetime.now(timezone.utc)
+        record.updated_at = now
+        if not is_active:
+            # Issue #348: the sessions end for good - reactivating must not bring back a cookie
+            # issued before (a stolen one is often why an account is deactivated).
+            record.password_changed_at = now
         await self._session.commit()
         await self._session.refresh(record)
         return _to_domain(record)
