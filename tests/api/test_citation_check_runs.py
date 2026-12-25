@@ -108,7 +108,9 @@ async def test_a_section_check_writes_back_its_evidence_and_cards_but_never_the_
     assert finished.status.value == "succeeded", finished.error
 
     after = await _node(authed_client, project_id, node_a["id"])
-    assert after["contentMarkdown"] == edited and after["updatedAt"] == patched.json()["updatedAt"]
+    # The text is never written: same text, same hash (the row's `updatedAt` may move with the
+    # evidence it now stores, as for any write of the node).
+    assert after["contentMarkdown"] == edited and after["contentHash"] == patched.json()["contentHash"]
     assert await _node(authed_client, project_id, node_b["id"]) == untouched_b
     evidence = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_a['id']}/citation-evidence")).json()
     [kb_1] = [c for c in evidence["citations"] if c["id"] == "kb_1"]
