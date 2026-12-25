@@ -100,8 +100,8 @@ async def test_create_node_applies_defaults(authed_client: AsyncClient) -> None:
 
     node = await _create_node(authed_client, project["id"], title="Chapter 1")
 
-    assert node["targetPages"] == 350  # the first chapter takes the book's budget (issue #185)
-    assert node["wordBudget"] == 350 * 350
+    assert node["targetPages"] == 15  # the first chapter takes the book's budget (issue #185)
+    assert node["wordBudget"] == 15 * 350
     assert node["equationDensityLevel"] == 2
     assert node["mathLevel"] == "rigorous"
     assert node["status"] == "not_started"

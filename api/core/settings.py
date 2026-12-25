@@ -154,8 +154,8 @@ class Settings(BaseSettings):
     cli_python: str = Field(default_factory=lambda: sys.executable, alias="CLI_PYTHON")
     repo_root: str = Field(default_factory=_default_repo_root, alias="REPO_ROOT")
     cli_cancel_grace_s: float = Field(default=15.0, alias="CLI_CANCEL_GRACE_S")
-    # 3600s (1h) SIGKILLed any realistically-sized book run: the wizard's
-    # default `totalPagesBudget` of 350 pages at `max_output_pages: 1.5`
+    # 3600s (1h) SIGKILLed any realistically-sized book run: a textbook
+    # `totalPagesBudget` of 350 pages at `max_output_pages: 1.5`
     # subdivides into ~230 leaf sections, each needing several LLM calls
     # (write, review, revise) - easily several hours end to end. 21600s (6h)
     # gives that generous headroom while still bounding a truly stuck run

@@ -30,7 +30,9 @@ class ProjectCreate(BaseSchema):
     topic: NonBlankStr
     language: LanguageCode | None = None
     target_audience: TargetAudience = TargetAudience.GRADUATE
-    total_pages_budget: int = Field(default=350, ge=5, le=2000)
+    # A first project is a preview: 15 pages run in minutes and do not need more sources than a
+    # new author has attached. A textbook-sized budget is a choice, made in the settings.
+    total_pages_budget: int = Field(default=15, ge=5, le=2000)
     equation_frequency_level: int = Field(default=4, ge=1, le=5)
     do_consider_outline: bool = True
     do_consider_previous_sections: bool = True

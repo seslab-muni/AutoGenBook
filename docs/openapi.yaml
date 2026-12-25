@@ -6942,7 +6942,7 @@ components:
           maximum: 2000.0
           minimum: 5.0
           title: Totalpagesbudget
-          default: 350
+          default: 15
         equationFrequencyLevel:
           type: integer
           maximum: 5.0
