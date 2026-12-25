@@ -364,14 +364,19 @@ function AccountRow({
         </TooltipContent>
       </Tooltip>
       <Tooltip>
+        {/* The trigger is a wrapper, not the switch: Radix Tooltip writes its own `data-state`
+            (closed / delayed-open) onto its child, which replaced the switch's checked /
+            unchecked and left an active account's switch without its track colour. */}
         <TooltipTrigger asChild>
-          <Switch
-            checked={account.isActive}
-            aria-disabled={isMe || undefined}
-            className={isMe ? 'opacity-50' : undefined}
-            onCheckedChange={isMe ? undefined : onActiveChange}
-            aria-label={`${account.displayName} can sign in`}
-          />
+          <span className="inline-flex">
+            <Switch
+              checked={account.isActive}
+              aria-disabled={isMe || undefined}
+              className={isMe ? 'opacity-50' : undefined}
+              onCheckedChange={isMe ? undefined : onActiveChange}
+              aria-label={`${account.displayName} can sign in`}
+            />
+          </span>
         </TooltipTrigger>
         <TooltipContent>
           {isMe ? 'You cannot deactivate yourself' : account.isActive ? 'Active' : 'Deactivated'}

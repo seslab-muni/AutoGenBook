@@ -51,6 +51,9 @@ describe('/accounts (issue #348)', () => {
     const grace = MOCK_ACCOUNTS[0]!;
     const own = await screen.findByRole('switch', { name: 'Ada Researcher can sign in' });
     expect(own).toHaveAttribute('aria-disabled', 'true');
+    // The switch keeps its own state for styling: a tooltip trigger on the switch itself wrote
+    // `data-state="closed"` over it, and an active account's switch lost its track colour.
+    expect(own).toHaveAttribute('data-state', 'checked');
     await user.click(own);
     expect(own).toBeChecked();
 
@@ -62,6 +65,10 @@ describe('/accounts (issue #348)', () => {
       ).not.toBeChecked(),
     );
     expect(db.deactivatedAccounts.has(grace.userId)).toBe(true);
+    expect(screen.getByRole('switch', { name: `${grace.displayName} can sign in` })).toHaveAttribute(
+      'data-state',
+      'unchecked',
+    );
     // A deactivated account gets no password link.
     await user.click(
       screen.getByRole('button', { name: `New password link for ${grace.displayName}` }),
