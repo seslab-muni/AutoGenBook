@@ -214,7 +214,8 @@ function fillChips(
     host.rendering,
   );
   const offset = host.offsetOf(pos);
-  const status = chipStatus(host.statuses, signature, offset)?.status ?? null;
+  // A cluster no source answers has nothing the check could have read: no status.
+  const status = resolved ? (chipStatus(host.statuses, signature, offset)?.status ?? null) : null;
   const chip = document.createElement('span');
   chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}${
     resolved && status ? ` ${CHIP_STATUS[status]}` : ''
@@ -228,13 +229,39 @@ function fillChips(
   text.className = 'truncate';
   text.textContent = label;
   chip.append(text);
-  if (status) {
-    const said = document.createElement('span');
-    said.className = 'sr-only';
-    said.textContent = `, ${STATUS_LABEL[status]}`;
-    chip.append(said);
-  }
   container.append(chip);
+  // The atom is `role="img"`, so its children are not read: its name says what the chip shows -
+  // the citation as rendered, the check's status - and what the keys do (issue #367, the raw key
+  // is never read out). A click opens the evidence too, as the title says.
+  container.setAttribute('aria-label', citationName(spokenLabel(label, keys), status, resolved));
+  container.title = resolved ? CITATION_HINT : HINT;
+}
+
+const CITATION_HINT = 'Open the passage and its check (double-click: edit in Source)';
+
+/**
+ * A cluster's label as read out: a key no source names is shown as itself, one whole part of the
+ * label (between the brackets and the `; ` that join the parts); read, it is "an unknown source".
+ * Only whole parts are replaced, so a short key never touches a source's name it occurs in.
+ */
+export function spokenLabel(label: string, keys: readonly string[]): string {
+  const raw = new Set(keys);
+  return label
+    .split(/(; |^\(|\)$)/)
+    .map((part) => (raw.has(part) ? 'an unknown source' : part))
+    .join('');
+}
+
+/** The accessible name of a citation atom of the Write view. */
+export function citationName(
+  label: string,
+  status: CitationStatus | null,
+  resolved: boolean,
+): string {
+  const read = status ? `Citation ${label}, ${STATUS_LABEL[status]}` : `Citation ${label}`;
+  return resolved
+    ? `${read}. Press Space to open the passage and its check, Enter to edit in Source.`
+    : `${read}, not found among the sources. Press Enter to edit in Source.`;
 }
 
 function describe(kind: string, label: string, block = false): string {
@@ -331,12 +358,8 @@ class AtomInlineView implements NodeView {
       dom.removeAttribute('aria-label');
     } else {
       dom.setAttribute('role', 'img');
-      dom.setAttribute(
-        'aria-label',
-        `${describe(kind, label)}. Press Enter to edit in Source${
-          kind === 'citation' ? ', Space to open its source' : ''
-        }.`,
-      );
+      // A citation's name and title are its chip's (`fillChips`).
+      dom.setAttribute('aria-label', `${describe(kind, label)}. Press Enter to edit in Source.`);
     }
     dom.title = HINT;
     dom.className = `md-atom-inline md-atom-${kind}`;

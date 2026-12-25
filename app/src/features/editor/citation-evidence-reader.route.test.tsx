@@ -30,6 +30,16 @@ describe('the passage and check behind each citation, for a reader (issue #367)'
     expect(document.querySelector('.md-editor')).toBeNull();
     const [checked] = await chips(k1);
     expect(checked!.tagName).toBe('BUTTON'); // a reader reaches it with the keyboard too
+    // Its name: the citation as it reads and the check's status, never the key; it opens a dialog.
+    expect(checked).toHaveAccessibleName(/^\S.*, Auto-check passed$/);
+    expect(checked).toHaveAttribute('aria-haspopup', 'dialog');
+    const [flaggedChip] = await chips(k2);
+    expect(flaggedChip).toHaveAccessibleName(/, Auto-check flagged$/);
+    const [, handAddedChip] = await chips(k1);
+    expect(handAddedChip).toHaveAccessibleName(/, Not auto-checked$/);
+    for (const chip of [checked!, flaggedChip!, handAddedChip!]) {
+      expect(chip.getAttribute('aria-label') ?? chip.textContent).not.toContain('kb_');
+    }
 
     await user.click(checked!);
     const dialog = await screen.findByRole('dialog', {}, LONG);

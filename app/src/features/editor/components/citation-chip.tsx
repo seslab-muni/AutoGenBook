@@ -57,9 +57,11 @@ export function CitationChip({
   const rendering = useContext(CitationRenderingContext);
   const base = useContext(CitationOffsetBase);
   const offset = localOffset === null ? null : base + localOffset;
-  const status = chipStatus(useContext(CitationStatusContext), signature, offset)?.status ?? null;
+  const statuses = useContext(CitationStatusContext);
   const described = describeCluster(signature, citationsById, sourceNames, rendering);
   const { resolved } = described;
+  // A cluster no source answers has nothing the check could have read: no status.
+  const status = resolved ? (chipStatus(statuses, signature, offset)?.status ?? null) : null;
   const inner = opensParenthesis ? parentheticalInner(described.label) : null;
   const label = inner ?? described.label;
   const clickable = resolved && onClick;
@@ -73,6 +75,8 @@ export function CitationChip({
       data-cite-status={status ?? undefined}
       data-cite-offset={offset ?? undefined}
       aria-disabled={!clickable || undefined}
+      // A click opens the passage and its check (issue #367): a dialog.
+      aria-haspopup={clickable ? 'dialog' : undefined}
       onClick={clickable ? () => onClick(signature, offset) : undefined}
       className={cn(
         CHIP_CLASS,
