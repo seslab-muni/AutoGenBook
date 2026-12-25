@@ -12,6 +12,8 @@ export const projectKeys = {
   sources: (projectId: string) => [...projectKeys.detail(projectId), 'sources'] as const,
   /** Who is in the project (issue #341). */
   members: (projectId: string) => [...projectKeys.detail(projectId), 'members'] as const,
+  /** The project's pending invite links (issue #348), the owner's view. */
+  invites: (projectId: string) => [...projectKeys.detail(projectId), 'invites'] as const,
   /** The project's citations rendered in a style (`citations.preview`), every style. */
   citations: (projectId: string) => [...projectKeys.detail(projectId), 'citations'] as const,
   source: (projectId: string, sourceId: string) =>
@@ -65,6 +67,12 @@ export const fileKeys = {
 export const authKeys = {
   all: ['auth'] as const,
   me: () => [...authKeys.all, 'me'] as const,
+};
+
+/** The administrators' accounts screen (issue #348). */
+export const accountKeys = {
+  all: ['accounts'] as const,
+  list: () => [...accountKeys.all, 'list'] as const,
 };
 
 export const systemKeys = {

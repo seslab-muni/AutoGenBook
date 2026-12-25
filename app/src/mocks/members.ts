@@ -30,7 +30,7 @@ function accountById(userId: string): Account | undefined {
   return userId === ME.userId ? ME : MOCK_ACCOUNTS.find((a) => a.userId === userId);
 }
 
-function accountByEmail(email: string): Account | undefined {
+export function accountByEmail(email: string): Account | undefined {
   const address = email.trim().toLowerCase();
   return address === ME.email ? ME : MOCK_ACCOUNTS.find((a) => a.email === address);
 }
@@ -51,7 +51,7 @@ function list(projectId: string): Member[] {
 
 /** As the API answers: 404 for a project the mock user cannot see, 403 `role_forbidden` for a
  * capability their role lacks. */
-function refuse(projectId: string, instance: string, capability?: 'share' | 'transfer') {
+export function refuse(projectId: string, instance: string, capability?: 'share' | 'transfer') {
   const project = db.projects.get(projectId);
   if (!project) {
     return problemResponse(404, 'Not Found', instance, `project ${projectId} does not exist`);
@@ -77,7 +77,7 @@ export const memberHandlers = [
     const projectId = params.projectId as string;
     return (
       refuse(projectId, new URL(request.url).pathname) ??
-      HttpResponse.json({ items: list(projectId) })
+      HttpResponse.json({ items: list(projectId), invitesEnabled: db.invitesEnabled })
     );
   }),
   http.post('*/api/v1/projects/:projectId/members', async ({ params, request }) => {
@@ -174,7 +174,7 @@ export const memberHandlers = [
     db.projects.set(projectId, { ...project, ownerId: heir.userId, ownerName: heir.displayName });
     // The mock user handed their own project over: they are an editor of it now.
     if (previous?.userId === ME.userId) db.setRole(projectId, 'editor');
-    return HttpResponse.json({ items: list(projectId) });
+    return HttpResponse.json({ items: list(projectId), invitesEnabled: db.invitesEnabled });
   }),
 ];
 

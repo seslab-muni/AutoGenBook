@@ -115,3 +115,46 @@ export function useLeaveProjectMutation(projectId: string, onLeft: () => Promise
     },
   });
 }
+
+/** The project's pending invite links (issue #348): `GET /projects/{id}/invites` (owner). */
+export const invites = {
+  list: (projectId: string) =>
+    queryOptions({
+      queryKey: projectKeys.invites(projectId),
+      queryFn: () =>
+        unwrap(
+          apiClient.GET('/api/v1/projects/{project_id}/invites', {
+            params: { path: { project_id: projectId } },
+          }),
+        ),
+    }),
+};
+
+export function useCreateInviteMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MemberCreate) =>
+      unwrap(
+        apiClient.POST('/api/v1/projects/{project_id}/invites', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({ queryKey: projectKeys.invites(projectId) }),
+  });
+}
+
+export function useRevokeInviteMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (inviteId: string) =>
+      unwrap(
+        apiClient.DELETE('/api/v1/projects/{project_id}/invites/{invite_id}', {
+          params: { path: { project_id: projectId, invite_id: inviteId } },
+        }),
+      ),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({ queryKey: projectKeys.invites(projectId) }),
+  });
+}

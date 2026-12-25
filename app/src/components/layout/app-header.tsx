@@ -12,6 +12,7 @@ import {
   Settings,
   UserRound,
   Users,
+  UsersRound,
   KeyRound,
 } from 'lucide-react';
 
@@ -225,6 +226,12 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
                 <KeyRound />
                 Account settings
               </DropdownMenuItem>
+              {currentUser.isAdmin ? (
+                <DropdownMenuItem onSelect={() => void navigate({ to: '/accounts' })}>
+                  <UsersRound />
+                  Accounts
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={() => signOut()}>
                 <LogOut />
                 Sign out

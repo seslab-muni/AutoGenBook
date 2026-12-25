@@ -1,0 +1,261 @@
+import { http, HttpResponse } from 'msw';
+
+import type { Account, Invite, MemberCreate } from '@/api/types';
+
+import { db, type MockLink } from './db';
+import { MOCK_USER } from './fixtures';
+import { MOCK_ACCOUNTS, accountByEmail, refuse } from './members';
+import { problemResponse } from './problem';
+
+/** Issue #348, as the API answers: administrators' accounts, one-time links and invites. */
+
+const HOUR = 3_600_000;
+
+function later(hours: number): string {
+  return new Date(Date.now() + hours * HOUR).toISOString();
+}
+
+/** The mock API's accounts: the mock user, `MOCK_ACCOUNTS`, and any an administrator created. */
+function allAccounts(): Account[] {
+  const base = [
+    { userId: MOCK_USER.id, email: MOCK_USER.email, displayName: MOCK_USER.displayName },
+    ...MOCK_ACCOUNTS,
+  ].map((a): Account => ({
+    id: a.userId,
+    email: a.email,
+    displayName: a.displayName,
+    isActive: !db.deactivatedAccounts.has(a.userId),
+    isAdmin: a.userId === MOCK_USER.id && db.isAdmin,
+    hasLlmKey: a.userId === MOCK_USER.id && db.llmKey !== null,
+    ownedProjects: [...db.projects.values()].filter((p) => p.ownerId === a.userId).length,
+    createdAt: '2026-01-05T09:00:00Z',
+  }));
+  return [
+    ...base,
+    ...db.createdAccounts.map((a) => ({ ...a, isActive: !db.deactivatedAccounts.has(a.id) })),
+  ].sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
+function notAdmin(instance: string) {
+  return db.isAdmin
+    ? null
+    : problemResponse(403, 'Forbidden', instance, 'administrators only', 'not_admin');
+}
+
+function newToken(): string {
+  return `tok-${crypto.randomUUID()}`;
+}
+
+function linkInvalid(instance: string) {
+  return problemResponse(404, 'Not Found', instance, 'this link no longer works', 'link_invalid');
+}
+
+/** Drops every pending link `match` selects (a newer one replaces them). */
+function revokeLinks(match: (link: MockLink) => boolean): void {
+  for (const [token, link] of db.links) if (match(link)) db.links.delete(token);
+}
+
+function passwordLink(userId: string, email: string) {
+  revokeLinks((link) => link.kind === 'password' && link.userId === userId);
+  const token = newToken();
+  db.links.set(token, { kind: 'password', email, userId });
+  return { token, expiresAt: later(24) };
+}
+
+export const accountHandlers = [
+  http.get('*/api/v1/admin/users', ({ request }) => {
+    return notAdmin(new URL(request.url).pathname) ?? HttpResponse.json({ items: allAccounts() });
+  }),
+  http.post('*/api/v1/admin/users', async ({ request }) => {
+    const instance = new URL(request.url).pathname;
+    const refused = notAdmin(instance);
+    if (refused) return refused;
+    const body = (await request.json()) as { email: string; displayName: string };
+    const email = body.email.trim().toLowerCase();
+    if (allAccounts().some((a) => a.email === email)) {
+      return problemResponse(
+        409,
+        'Conflict',
+        instance,
+        'an account with this e-mail exists',
+        'account_exists',
+      );
+    }
+    const account: Account = {
+      id: db.nextId(),
+      email,
+      displayName: body.displayName.trim(),
+      isActive: true,
+      isAdmin: false,
+      hasLlmKey: false,
+      ownedProjects: 0,
+      createdAt: db.now(),
+    };
+    db.createdAccounts.push(account);
+    return HttpResponse.json({ account, link: passwordLink(account.id, email) }, { status: 201 });
+  }),
+  http.patch('*/api/v1/admin/users/:userId', async ({ params, request }) => {
+    const instance = new URL(request.url).pathname;
+    const refused = notAdmin(instance);
+    if (refused) return refused;
+    const userId = params.userId as string;
+    const { isActive } = (await request.json()) as { isActive: boolean };
+    const account = allAccounts().find((a) => a.id === userId);
+    if (!account)
+      return problemResponse(404, 'Not Found', instance, 'no such user', 'user_not_found');
+    if (!isActive && userId === MOCK_USER.id) {
+      return problemResponse(
+        422,
+        'Validation Failed',
+        instance,
+        'you cannot deactivate yourself',
+        'cannot_deactivate_self',
+      );
+    }
+    if (isActive) db.deactivatedAccounts.delete(userId);
+    else {
+      db.deactivatedAccounts.add(userId);
+      revokeLinks((link) => link.kind === 'password' && link.userId === userId);
+    }
+    return HttpResponse.json(allAccounts().find((a) => a.id === userId));
+  }),
+  http.post('*/api/v1/admin/users/:userId/password-link', ({ params, request }) => {
+    const instance = new URL(request.url).pathname;
+    const refused = notAdmin(instance);
+    if (refused) return refused;
+    const account = allAccounts().find((a) => a.id === params.userId);
+    if (!account)
+      return problemResponse(404, 'Not Found', instance, 'no such user', 'user_not_found');
+    if (!account.isActive) {
+      return problemResponse(
+        422,
+        'Validation Failed',
+        instance,
+        'the account is deactivated',
+        'inactive_user',
+      );
+    }
+    return HttpResponse.json(passwordLink(account.id, account.email));
+  }),
+
+  http.get('*/api/v1/projects/:projectId/invites', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const instance = new URL(request.url).pathname;
+    const refused = refuse(projectId, instance, 'share') ?? invitesOff(instance);
+    return refused ?? HttpResponse.json({ items: db.invites.get(projectId) ?? [] });
+  }),
+  http.post('*/api/v1/projects/:projectId/invites', async ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const instance = new URL(request.url).pathname;
+    const refused = refuse(projectId, instance, 'share') ?? invitesOff(instance);
+    if (refused) return refused;
+    const body = (await request.json()) as MemberCreate;
+    const email = body.email.trim().toLowerCase();
+    if (accountByEmail(email)?.userId === db.projects.get(projectId)?.ownerId) {
+      return problemResponse(
+        422,
+        'Validation Failed',
+        instance,
+        "that is the owner's own address",
+        'already_owner',
+      );
+    }
+    const rest = (db.invites.get(projectId) ?? []).filter((i) => i.email !== email);
+    revokeLinks(
+      (link) => link.kind === 'invite' && link.projectId === projectId && link.email === email,
+    );
+    const invite: Invite = {
+      id: db.nextId(),
+      email,
+      role: body.role,
+      createdAt: db.now(),
+      expiresAt: later(168),
+      invitedBy: MOCK_USER.id,
+    };
+    db.invites.set(projectId, [invite, ...rest]);
+    const token = newToken();
+    db.links.set(token, { kind: 'invite', email, projectId, inviteId: invite.id, role: body.role });
+    return HttpResponse.json({ invite, token }, { status: 201 });
+  }),
+  http.delete('*/api/v1/projects/:projectId/invites/:inviteId', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    const instance = new URL(request.url).pathname;
+    const refused = refuse(projectId, instance, 'share') ?? invitesOff(instance);
+    if (refused) return refused;
+    const current = db.invites.get(projectId) ?? [];
+    if (!current.some((i) => i.id === params.inviteId)) {
+      return problemResponse(404, 'Not Found', instance, 'no such invite', 'invite_not_found');
+    }
+    db.invites.set(
+      projectId,
+      current.filter((i) => i.id !== params.inviteId),
+    );
+    revokeLinks((link) => link.inviteId === params.inviteId);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.post('*/api/v1/join/lookup', async ({ request }) => {
+    const instance = new URL(request.url).pathname;
+    const { token } = (await request.json()) as { token: string };
+    const link = db.links.get(token);
+    if (!link) return linkInvalid(instance);
+    return HttpResponse.json({
+      kind: link.kind,
+      email: link.email,
+      accountExists: link.kind === 'password' || allAccounts().some((a) => a.email === link.email),
+      projectTitle: link.projectId ? (db.projects.get(link.projectId)?.title ?? null) : null,
+      role: link.role ?? null,
+    });
+  }),
+  http.post('*/api/v1/join', async ({ request }) => {
+    const instance = new URL(request.url).pathname;
+    const body = (await request.json()) as {
+      token: string;
+      password?: string;
+      displayName?: string;
+    };
+    const link = db.links.get(body.token);
+    if (!link) return linkInvalid(instance);
+    if (body.password !== undefined && body.password.length < 10) {
+      return problemResponse(
+        422,
+        'Validation Failed',
+        instance,
+        'at least 10 characters',
+        'password_too_short',
+      );
+    }
+    db.links.delete(body.token);
+    if (link.projectId) {
+      db.invites.set(
+        link.projectId,
+        (db.invites.get(link.projectId) ?? []).filter((i) => i.id !== link.inviteId),
+      );
+    }
+    const user = allAccounts().find((a) => a.email === link.email);
+    return HttpResponse.json({
+      user: {
+        id: user?.id ?? db.nextId(),
+        email: link.email,
+        displayName: user?.displayName ?? body.displayName ?? link.email,
+        llmKeyConfigurable: db.llmKeyConfigurable,
+        llmKeyPolicy: db.llmKeyPolicy,
+        llmKey: null,
+        isAdmin: false,
+      },
+      projectId: link.projectId ?? null,
+    });
+  }),
+];
+
+function invitesOff(instance: string) {
+  return db.invitesEnabled
+    ? null
+    : problemResponse(
+        403,
+        'Forbidden',
+        instance,
+        'this deployment does not use invite links',
+        'invites_disabled',
+      );
+}
