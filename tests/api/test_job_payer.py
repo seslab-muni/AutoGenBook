@@ -65,3 +65,55 @@ async def test_the_requester_pays_while_they_may_change_sources(
         await session.execute(update(UserRecord).where(UserRecord.id == seeded_user.id).values(is_active=False))
         await session.commit()
     assert await payer() is None  # nobody: the deployment key, under LLM_KEY_POLICY
+
+
+async def test_the_jobs_hand_the_payers_own_key_to_the_model(
+    authed_client: AsyncClient, seeded_user: User, session_factory, file_storage, client_for, monkeypatch
+) -> None:
+    """Not just who pays, but that the payer's decrypted key is what the bibliography LLM step
+    and the figure descriptions get - and that an editor's broken key never falls back to the
+    owner's."""
+    from api.application.bibliography import BibliographyJob
+    from api.application.figure_job import FiguresJob
+    from api.core.secrets import LlmKeyCipher
+
+    fernet = "b" * 43 + "="
+    settings = get_settings().model_copy(update={"llm_key_encryption_key": fernet})
+    cipher = LlmKeyCipher(fernet)
+    project_id = (await authed_client.post("/api/v1/projects", json=PROJECT)).json()["id"]
+    editor, editor_user = await client_for("keyed@example.com")
+    await share(session_factory, project_id, editor_user, "editor")
+    source_id = await _source_by(editor, project_id)
+    async with session_factory() as session:
+        for user, key in ((seeded_user, "sk-owner"), (editor_user, "sk-editor")):
+            await session.execute(
+                update(UserRecord).where(UserRecord.id == user.id).values(llm_api_key_encrypted=cipher.encrypt(key))
+            )
+        await session.commit()
+        jobs = (await session.scalars(select(SourceJobRecord).where(SourceJobRecord.source_id == uuid.UUID(source_id)))).all()
+
+    def ctx(job):  # noqa: ANN001, ANN202
+        return SourceJobContext(
+            job=job, source=None, file=None, settings=settings,  # type: ignore[arg-type]
+            _storage=file_storage, _renew_lease=None, _session_factory=session_factory,  # type: ignore[arg-type]
+        )
+
+    job = jobs[0]
+    assert await BibliographyJob()._payer_key(ctx(job)) == (True, "sk-editor")
+    assert (await FiguresJob()._describe_key(ctx(job))).api_key == "sk-editor"
+    async with session_factory() as session:
+        await session.execute(update(UserRecord).where(UserRecord.id == editor_user.id).values(llm_api_key_encrypted="garbage"))
+        await session.commit()
+    assert await BibliographyJob()._payer_key(ctx(job)) == (False, None)  # no owner's key in its place
+    assert not (await FiguresJob()._describe_key(ctx(job))).allowed
+
+    # A reviewer may not change sources: the owner pays; in observe mode the requester does.
+    async with session_factory() as session:
+        await SqlAlchemyMemberRepository(session).set_role(uuid.UUID(project_id), editor_user.id, ProjectRole.reviewer)
+    assert await BibliographyJob()._payer_key(ctx(job)) == (True, "sk-owner")
+    observing = settings.model_copy(update={"project_access": "observe"})
+    observed = SourceJobContext(
+        job=job, source=None, file=None, settings=observing,  # type: ignore[arg-type]
+        _storage=file_storage, _renew_lease=None, _session_factory=session_factory,  # type: ignore[arg-type]
+    )
+    assert (await observed.payer()).id == editor_user.id  # type: ignore[union-attr]

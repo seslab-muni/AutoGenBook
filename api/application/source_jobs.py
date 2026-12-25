@@ -133,13 +133,17 @@ class SourceJobContext:
         re-queue) while they may still change the project's sources and their
         account is active; otherwise - a job queued by a migration, or a
         requester who has left - the project's owner. None when neither
-        exists or is active (the deployment key, under `LLM_KEY_POLICY`)."""
+        exists or is active (the deployment key, under `LLM_KEY_POLICY`).
+        Under `PROJECT_ACCESS=observe` the requester pays whatever their role:
+        they could attach the source, so they started the work."""
         async with self.session() as session:
             users = SqlAlchemyUserRepository(session)
             requester = self.job.requested_by
             if requester is not None:
                 role = await SqlAlchemyAccessRepository(session).role(requester, self.project_id)
-                if role is not None and Capability.sources in ROLE_CAPABILITIES[role]:
+                if self.settings.project_access == "observe" or (
+                    role is not None and Capability.sources in ROLE_CAPABILITIES[role]
+                ):
                     user = await users.get_by_id(requester)
                     if user is not None and user.is_active:
                         return user
