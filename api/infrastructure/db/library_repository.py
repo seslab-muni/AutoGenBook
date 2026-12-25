@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.domain.models import LibraryEntry
@@ -35,6 +35,15 @@ def _to_domain(record: LibraryEntryRecord) -> LibraryEntry:
 class SqlAlchemyLibraryRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def lock_project(self, project_id: uuid.UUID) -> None:
+        """Serialise imports into one project until this transaction ends (Postgres), so two
+        imports of the same file cannot both find an entry unlisted and list it twice."""
+        if self._session.bind.dialect.name != "postgresql":
+            return
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"library:{project_id}"}
+        )
 
     async def list(self, project_id: uuid.UUID) -> list[LibraryEntry]:
         """The project's live entries, oldest first."""
