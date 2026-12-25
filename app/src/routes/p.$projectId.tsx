@@ -7,6 +7,7 @@ import { ApiError } from '@/api/client';
 import { requireAuth } from '@/auth/require-auth';
 import { AppHeader } from '@/components/layout/app-header';
 import { NotFoundView } from '@/components/layout/not-found-view';
+import { MembersDialog } from '@/features/projects/components/members-dialog';
 import { ProjectAccessProvider } from '@/features/projects/project-access-provider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectSettingsDialog } from '@/features/projects/components/project-settings-dialog';
@@ -104,6 +105,7 @@ function ProjectLayout() {
         <SourcesDialog projectId={projectId} />
         <StartRunDialog project={current} />
         <AccountDialog />
+        <MembersDialog projectId={projectId} />
         <ExportDialog project={current} />
         <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
         <RunsPanel projectId={projectId} />

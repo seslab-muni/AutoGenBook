@@ -276,6 +276,10 @@ docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --wait
 docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T \
   -e AUTOGENBOOK_USER_PASSWORD=E2ePassw0rd! api python -m api.scripts.users \
   create --email e2e@example.com --name "E2E User"
+# ...and a second account for the sharing spec (issue #341), same password:
+docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T \
+  -e AUTOGENBOOK_USER_PASSWORD=E2ePassw0rd! api python -m api.scripts.users \
+  create --email e2e.two@example.com --name "E2E Second User"
 
 # From app/:
 pnpm exec playwright install --with-deps chromium  # once per machine

@@ -11,6 +11,7 @@ import {
   Plus,
   Settings,
   UserRound,
+  Users,
   KeyRound,
 } from 'lucide-react';
 
@@ -140,6 +141,16 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           onClick={() => openModal('run-history')}
         >
           <History />
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Members"
+          title="Members"
+          onClick={() => openModal('members')}
+        >
+          <Users />
         </Button>
 
         {!can.run ? (

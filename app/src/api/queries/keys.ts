@@ -10,6 +10,8 @@ export const projectKeys = {
   details: () => [...projectKeys.all, 'detail'] as const,
   detail: (projectId: string) => [...projectKeys.details(), projectId] as const,
   sources: (projectId: string) => [...projectKeys.detail(projectId), 'sources'] as const,
+  /** Who is in the project (issue #341). */
+  members: (projectId: string) => [...projectKeys.detail(projectId), 'members'] as const,
   /** The project's citations rendered in a style (`citations.preview`), every style. */
   citations: (projectId: string) => [...projectKeys.detail(projectId), 'citations'] as const,
   source: (projectId: string, sourceId: string) =>

@@ -62,13 +62,42 @@ export function ProjectsHub() {
       />
     );
   } else {
-    hubBody = (
+    // Issue #341: one's own projects, then the ones shared with one (in sections only when there
+    // are both kinds).
+    const mine = filtered.filter(
+      (project) => project.myRole === 'owner' || project.myRole === null,
+    );
+    const shared = filtered.filter(
+      (project) => project.myRole !== 'owner' && project.myRole !== null,
+    );
+    const grid = (list: ProjectSummary[]) => (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {filtered.map((project) => (
+        {list.map((project) => (
           <ProjectCard key={project.id} project={project} />
         ))}
       </div>
     );
+    hubBody =
+      shared.length === 0 ? (
+        grid(mine)
+      ) : (
+        <div className="flex flex-col gap-8">
+          {mine.length > 0 ? (
+            <section aria-labelledby="hub-mine" className="flex flex-col gap-3">
+              <h2 id="hub-mine" className="text-xs font-semibold text-muted-foreground">
+                My projects
+              </h2>
+              {grid(mine)}
+            </section>
+          ) : null}
+          <section aria-labelledby="hub-shared" className="flex flex-col gap-3">
+            <h2 id="hub-shared" className="text-xs font-semibold text-muted-foreground">
+              Shared with me
+            </h2>
+            {grid(shared)}
+          </section>
+        </div>
+      );
   }
 
   return (

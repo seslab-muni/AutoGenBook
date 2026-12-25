@@ -1,0 +1,81 @@
+import userEvent from '@testing-library/user-event';
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { accessFor, db } from '@/mocks/db';
+import { MOCK_ACCOUNTS, shareWithMockUser } from '@/mocks/members';
+import { ProjectAccessProvider } from '@/features/projects/project-access-provider';
+import { useUiStore } from '@/stores/ui-store';
+import { renderWithProviders } from '@/test/component-test-utils';
+
+import { MembersDialog } from './members-dialog';
+
+const PROJECT = 'book-consensus-quantum-2026';
+
+afterEach(() => useUiStore.setState({ activeModal: null }));
+
+function renderDialog(role: 'owner' | 'editor' | 'reviewer' | 'reader') {
+  useUiStore.setState({ activeModal: 'members' });
+  return renderWithProviders(
+    <ProjectAccessProvider project={accessFor(role)}>
+      <MembersDialog projectId={PROJECT} />
+    </ProjectAccessProvider>,
+  );
+}
+
+describe('MembersDialog (issue #341)', () => {
+  it('lets the owner add, re-role and remove members, with the refusals inline', async () => {
+    const user = userEvent.setup();
+    renderDialog('owner');
+    const people = await screen.findByRole('list', { name: 'People in this project' });
+    expect(within(people).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(people).getByRole('img', { name: 'Owner' })).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'E-mail' }), 'nobody@example.org');
+    await user.click(screen.getByRole('button', { name: 'Add member' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No active account has this e-mail.',
+    );
+
+    const grace = MOCK_ACCOUNTS[0]!;
+    await user.clear(screen.getByRole('textbox', { name: 'E-mail' }));
+    await user.type(screen.getByRole('textbox', { name: 'E-mail' }), grace.email);
+    await user.click(screen.getByRole('button', { name: 'Add member' }));
+    await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(2));
+    expect(screen.getByRole('textbox', { name: 'E-mail' })).toHaveValue('');
+    expect(db.members.get(PROJECT)?.[0]).toMatchObject({ userId: grace.userId, role: 'reader' });
+
+    await user.click(screen.getByRole('combobox', { name: `Role of ${grace.displayName}` }));
+    await user.click(await screen.findByRole('option', { name: 'Editor' }));
+    await waitFor(() => expect(db.members.get(PROJECT)?.[0]?.role).toBe('editor'));
+
+    await user.click(screen.getByRole('button', { name: `Remove ${grace.displayName}` }));
+    await user.click(await screen.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(1));
+  });
+
+  it('hands the project over: the member becomes owner, the owner an editor', async () => {
+    const user = userEvent.setup();
+    const grace = MOCK_ACCOUNTS[0]!;
+    db.members.set(PROJECT, [{ ...grace, role: 'editor', isActive: true, addedAt: db.now() }]);
+    renderDialog('owner');
+    await user.click(
+      await screen.findByRole('button', { name: `Make ${grace.displayName} the owner` }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Make owner' }));
+    await waitFor(() => expect(db.projects.get(PROJECT)?.ownerId).toBe(grace.userId));
+    expect(db.members.get(PROJECT)?.map((m) => m.role)).toEqual(['editor']);
+  });
+
+  it('shows a member the list read-only, with a way to leave', async () => {
+    shareWithMockUser(PROJECT, 'reviewer');
+    renderDialog('reviewer');
+    const people = await screen.findByRole('list', { name: 'People in this project' });
+    expect(within(people).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByRole('textbox', { name: 'E-mail' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(people).getByRole('img', { name: 'Reviewer' })).toBeInTheDocument();
+    // Leaving navigates away: `members-leave.route.test.tsx`.
+    expect(screen.getByRole('button', { name: 'Leave project' })).toBeInTheDocument();
+  });
+});
