@@ -110,14 +110,20 @@ function isProjectOrList(query: { queryKey: readonly unknown[] }): boolean {
   return kind === 'list' || (kind === 'detail' && query.queryKey.length === 3);
 }
 
+/** Pages a visitor uses without a session: a 401 there is expected, not a session that died. */
+const SESSIONLESS_PAGES = new Set(['/login', '/join']);
+
 const responseMiddleware: Middleware = {
   onResponse({ response, schemaPath }) {
     if (
       response.status === 401 &&
       schemaPath !== '/api/v1/auth/login' &&
-      window.location.pathname !== '/login'
+      // `/join` (issue #348) is used without a session: its own probe of `auth.me()` 401s.
+      !SESSIONLESS_PAGES.has(window.location.pathname)
     ) {
-      const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      // Never the fragment: it can hold a one-time link's token, which must not reach a URL
+      // the server could log (`/login?redirect=...`).
+      const current = `${window.location.pathname}${window.location.search}`;
       // Navigate first, remove the cached query after: `AppHeader`'s `useQuery(auth.me())` is
       // still a mounted, active observer at this point (we're on a protected route), and
       // `removeQueries` on a query with an active observer triggers an immediate refetch to

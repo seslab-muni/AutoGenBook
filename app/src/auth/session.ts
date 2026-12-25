@@ -36,7 +36,7 @@ export function getAuthHeaders(): Record<string, string> {
  * and removing its query while it's still observed would trigger an immediate (and pointless)
  * refetch — navigating away first unmounts that observer.
  */
-export function signOut(): void {
+export function signOut(redirect?: string): void {
   void unwrap(apiClient.POST('/api/v1/auth/logout'))
     .catch(() => {
       // Best-effort: even if the request fails (e.g. already logged out elsewhere), the local
@@ -44,7 +44,9 @@ export function signOut(): void {
     })
     .finally(() => {
       void import('@/app/router')
-        .then(({ router }) => router.navigate({ to: '/login' }))
+        .then(({ router }) =>
+          router.navigate({ to: '/login', search: redirect ? { redirect } : {} }),
+        )
         .then(() => forgetAccountState());
     });
 }

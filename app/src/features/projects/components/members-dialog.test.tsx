@@ -24,7 +24,8 @@ function renderDialog(role: 'owner' | 'editor' | 'reviewer' | 'reader') {
 }
 
 describe('MembersDialog (issue #341)', () => {
-  it('lets the owner add, re-role and remove members, with the refusals inline', async () => {
+  it('without invite links, lets the owner add, re-role and remove members, with the refusals inline', async () => {
+    db.invitesEnabled = false;
     const user = userEvent.setup();
     renderDialog('owner');
     const people = await screen.findByRole('list', { name: 'People in this project' });
@@ -81,5 +82,48 @@ describe('MembersDialog (issue #341)', () => {
     expect(within(people).getByRole('img', { name: 'Reviewer' })).toBeInTheDocument();
     // Leaving navigates away: `members-leave.route.test.tsx`.
     expect(screen.getByRole('button', { name: 'Leave project' })).toBeInTheDocument();
+  });
+
+  it('with invite links (issue #348), makes a link once, lists it as pending and revokes it', async () => {
+    const user = userEvent.setup();
+    renderDialog('owner');
+    const people = await screen.findByRole('list', { name: 'People in this project' });
+    expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument();
+
+    const address = 'new.colleague.with.a.long.address@faculty.example.org';
+    await user.type(screen.getByRole('textbox', { name: 'E-mail' }), address);
+    await user.click(screen.getByRole('combobox', { name: 'Role' }));
+    await user.click(await screen.findByRole('option', { name: 'Reviewer' }));
+    await user.click(screen.getByRole('button', { name: 'Make an invite link' }));
+
+    const link = await screen.findByRole('textbox', { name: `Invite link for ${address}` });
+    const token = [...db.links.keys()][0]!;
+    expect(link).toHaveValue(`${window.location.origin}/join#${token}`);
+    expect(db.links.get(token)).toMatchObject({ kind: 'invite', email: address, role: 'reviewer' });
+    expect(screen.getByRole('textbox', { name: 'E-mail' })).toHaveValue('');
+    await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(2));
+    expect(
+      within(people).getByRole('img', { name: 'Invited, not joined yet' }),
+    ).toBeInTheDocument();
+    expect(within(people).getByRole('img', { name: 'Reviewer' })).toBeInTheDocument();
+
+    await user.click(
+      within(people).getByRole('button', { name: `Revoke the invite for ${address}` }),
+    );
+    await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(1));
+    expect(db.links.size).toBe(0);
+    // The link shown for it goes with it.
+    expect(
+      screen.queryByRole('textbox', { name: `Invite link for ${address}` }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("refuses an invite for the owner's own address inline", async () => {
+    const user = userEvent.setup();
+    renderDialog('owner');
+    await screen.findByRole('list', { name: 'People in this project' });
+    await user.type(screen.getByRole('textbox', { name: 'E-mail' }), 'researcher@autogenbook.dev');
+    await user.click(screen.getByRole('button', { name: 'Make an invite link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That is the owner.');
   });
 });

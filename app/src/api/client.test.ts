@@ -46,6 +46,29 @@ describe('apiClient 401 response middleware', () => {
     });
   });
 
+  it('keeps a fragment out of the redirect, and does not redirect on /join (issue #348)', async () => {
+    const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(undefined);
+    server.use(
+      http.get('*/api/v1/projects', () =>
+        problemResponse(401, 'Not authenticated', '/api/v1/projects'),
+      ),
+    );
+    window.history.replaceState(null, '', '/p/x?node=1#secret-fragment');
+    await expect(unwrap(apiClient.GET('/api/v1/projects', {}))).rejects.toThrow();
+    await waitFor(() =>
+      expect(navigateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ search: { redirect: '/p/x?node=1' } }),
+      ),
+    );
+
+    navigateSpy.mockClear();
+    window.history.replaceState(null, '', '/join');
+    await expect(unwrap(apiClient.GET('/api/v1/projects', {}))).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(navigateSpy).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
+  });
+
   it('does not redirect for a 401 from /auth/login itself (that is a normal invalid-credentials response)', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(undefined);
     server.use(

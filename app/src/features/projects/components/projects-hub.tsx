@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Plus, Search } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { BookOpen, Plus, Search, UsersRound } from 'lucide-react';
+
+import { auth } from '@/api/queries/auth';
 
 import { projects } from '@/api/queries/projects';
 import type { ProjectSummary } from '@/api/types';
@@ -10,6 +13,7 @@ import { CommandField } from '@/features/commands/command-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProjectCard } from '@/features/projects/components/project-card';
 import { includesFolded } from '@/lib/text-match';
 import { useUiStore } from '@/stores/ui-store';
@@ -27,6 +31,7 @@ export function ProjectsHub() {
   const [search, setSearch] = useState('');
   const openModal = useUiStore((state) => state.openModal);
   const { data, isPending } = useQuery(projects.list(LIST_PARAMS));
+  const { data: me } = useQuery(auth.me());
   const items = data?.items ?? [];
   const filtered = items.filter((project) => matchesSearch(project, search));
 
@@ -115,6 +120,18 @@ export function ProjectsHub() {
             <Plus />
             <span className="hidden sm:inline">New Project</span>
           </Button>
+          {me?.isAdmin ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button asChild variant="ghost" size="icon-sm" aria-label="Accounts">
+                  <Link to="/accounts">
+                    <UsersRound />
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Accounts</TooltipContent>
+            </Tooltip>
+          ) : null}
           <ThemeToggle />
         </div>
       </header>

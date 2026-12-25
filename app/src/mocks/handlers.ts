@@ -10,6 +10,7 @@ import { OWNER_ACCESS, db, mockRevisionConfig, stripProjectId, type ProjectRow }
 import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
 import { citationHandlers } from './citations';
+import { accountHandlers } from './accounts';
 import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
 import type {
@@ -184,6 +185,7 @@ const authHandlers = [
       llmKeyConfigurable: db.llmKeyConfigurable,
       llmKeyPolicy: db.llmKeyPolicy,
       llmKey: db.llmKey,
+      isAdmin: db.isAdmin,
     }),
   ),
 
@@ -2982,6 +2984,7 @@ export const handlers = [
   ...fileHandlers,
   ...projectHandlers,
   ...memberHandlers,
+  ...accountHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,

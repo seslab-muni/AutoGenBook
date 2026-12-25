@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountsRouteImport } from './routes/accounts'
+import { Route as JoinRouteImport } from './routes/join'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PProjectIdRouteImport } from './routes/p.$projectId'
 import { Route as PProjectIdIndexRouteImport } from './routes/p.$projectId.index'
@@ -18,6 +20,16 @@ import { Route as PProjectIdRunsRunIdRouteImport } from './routes/p.$projectId.r
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountsRoute = AccountsRouteImport.update({
+  id: '/accounts',
+  path: '/accounts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinRoute = JoinRouteImport.update({
+  id: '/join',
+  path: '/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -43,6 +55,8 @@ const PProjectIdRunsRunIdRoute = PProjectIdRunsRunIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
+  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
   '/p/$projectId': typeof PProjectIdRouteWithChildren
   '/p/$projectId/': typeof PProjectIdIndexRoute
@@ -50,6 +64,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
+  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
   '/p/$projectId': typeof PProjectIdIndexRoute
   '/p/$projectId/runs/$runId': typeof PProjectIdRunsRunIdRoute
@@ -57,6 +73,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
+  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
   '/p/$projectId': typeof PProjectIdRouteWithChildren
   '/p/$projectId/': typeof PProjectIdIndexRoute
@@ -66,15 +84,25 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/accounts'
+    | '/join'
     | '/login'
     | '/p/$projectId'
     | '/p/$projectId/'
     | '/p/$projectId/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/p/$projectId' | '/p/$projectId/runs/$runId'
+  to:
+    | '/'
+    | '/accounts'
+    | '/join'
+    | '/login'
+    | '/p/$projectId'
+    | '/p/$projectId/runs/$runId'
   id:
     | '__root__'
     | '/'
+    | '/accounts'
+    | '/join'
     | '/login'
     | '/p/$projectId'
     | '/p/$projectId/'
@@ -83,6 +111,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountsRoute: typeof AccountsRoute
+  JoinRoute: typeof JoinRoute
   LoginRoute: typeof LoginRoute
   PProjectIdRoute: typeof PProjectIdRouteWithChildren
 }
@@ -94,6 +124,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/accounts': {
+      id: '/accounts'
+      path: '/accounts'
+      fullPath: '/accounts'
+      preLoaderRoute: typeof AccountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join': {
+      id: '/join'
+      path: '/join'
+      fullPath: '/join'
+      preLoaderRoute: typeof JoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -143,6 +187,8 @@ const PProjectIdRouteWithChildren = PProjectIdRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountsRoute: AccountsRoute,
+  JoinRoute: JoinRoute,
   LoginRoute: LoginRoute,
   PProjectIdRoute: PProjectIdRouteWithChildren,
 }

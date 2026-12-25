@@ -1,21 +1,25 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Crown, LogOut, UserPlus, Users, UserX, X } from 'lucide-react';
+import { Clock, Crown, Link2, LogOut, UserPlus, Users, UserX, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
 import { auth } from '@/api/queries/auth';
 import {
+  invites as inviteQueries,
   members as memberQueries,
   useAddMemberMutation,
+  useCreateInviteMutation,
   useLeaveProjectMutation,
   useRemoveMemberMutation,
+  useRevokeInviteMutation,
   useTransferProjectMutation,
   useUpdateMemberMutation,
 } from '@/api/queries/members';
-import type { Member, MemberRole } from '@/api/types';
+import type { Invite, Member, MemberRole } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { OneTimeLink } from '@/components/one-time-link';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -36,6 +40,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ROLE_ICONS, useProjectAccess } from '@/features/projects/access';
 import { initialsOf } from '@/lib/initials';
+import { untilText } from '@/lib/until-text';
 import { useUiStore } from '@/stores/ui-store';
 
 const MEMBER_ROLES: readonly MemberRole[] = ['editor', 'reviewer', 'reader'];
@@ -47,6 +52,13 @@ function addError(error: unknown): string {
   if (code === 'already_member') return 'Already a member.';
   if (code === 'already_owner') return 'That is the owner.';
   return detailOf(error);
+}
+
+/** A link just made, shown this once under the form. */
+interface Issued {
+  email: string;
+  token: string;
+  expiresAt: string;
 }
 
 /** The API's own explanation of a refusal, for a toast. */
@@ -89,9 +101,11 @@ function IconButton({
 }
 
 /**
- * The project's owner and members (issue #341). Every member sees the list; the owner adds an
- * existing account by e-mail, changes roles, removes members and hands the project over (the
- * previous owner becomes an editor); anyone else may leave.
+ * The project's owner and members (issue #341). Every member sees the list; the owner changes
+ * roles, removes members and hands the project over (the previous owner becomes an editor);
+ * anyone else may leave. The owner brings people in by e-mail: where the deployment uses invite
+ * links (issue #348, the default) the form makes one - the same whether or not the e-mail has an
+ * account - and the owner hands it over; otherwise it adds an existing account directly.
  */
 export function MembersDialog({ projectId }: { projectId: string }) {
   const activeModal = useUiStore((state) => state.activeModal);
@@ -101,6 +115,8 @@ export function MembersDialog({ projectId }: { projectId: string }) {
   const { data: me } = useQuery(auth.me());
   const { data, isPending } = useQuery({ ...memberQueries.list(projectId), enabled: open });
   const add = useAddMemberMutation(projectId);
+  const invite = useCreateInviteMutation(projectId);
+  const revoke = useRevokeInviteMutation(projectId);
   const update = useUpdateMemberMutation(projectId);
   const remove = useRemoveMemberMutation(projectId);
   const transfer = useTransferProjectMutation(projectId);
@@ -122,15 +138,48 @@ export function MembersDialog({ projectId }: { projectId: string }) {
   const [removing, setRemoving] = useState<Member | null>(null);
   const [handingOver, setHandingOver] = useState<Member | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [issued, setIssued] = useState<Issued | null>(null);
 
   const manage = can.share;
   const people = data?.items ?? [];
+  const inviting = manage && data?.invitesEnabled === true;
+  const { data: pendingData } = useQuery({
+    ...inviteQueries.list(projectId),
+    enabled: open && inviting,
+  });
+  const pending = pendingData?.items ?? [];
+  const busy = add.isPending || invite.isPending;
+
+  // A link is shown once: closing the dialog forgets it (adjusting state during render).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) setIssued(null);
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const address = email.trim();
     if (!address) return;
     setError(null);
+    setIssued(null);
+    if (inviting) {
+      invite.mutate(
+        { email: address, role },
+        {
+          onSuccess: (made) => {
+            setEmail('');
+            setIssued({
+              email: made.invite.email,
+              token: made.token,
+              expiresAt: made.invite.expiresAt,
+            });
+          },
+          onError: (failure) => setError(addError(failure)),
+        },
+      );
+      return;
+    }
     add.mutate(
       { email: address, role },
       {
@@ -196,13 +245,13 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                     <Button
                       type="submit"
                       size="icon"
-                      aria-label="Add member"
-                      disabled={add.isPending || !email.trim()}
+                      aria-label={inviting ? 'Make an invite link' : 'Add member'}
+                      disabled={busy || !data || !email.trim()}
                     >
-                      <UserPlus />
+                      {inviting ? <Link2 /> : <UserPlus />}
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Add member</TooltipContent>
+                  <TooltipContent>{inviting ? 'Make an invite link' : 'Add member'}</TooltipContent>
                 </Tooltip>
               </div>
               {error ? (
@@ -211,6 +260,15 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                 </p>
               ) : null}
             </form>
+          ) : null}
+
+          {issued ? (
+            <OneTimeLink
+              key={issued.token}
+              token={issued.token}
+              expiresAt={issued.expiresAt}
+              label={`Invite link for ${issued.email}`}
+            />
           ) : null}
 
           {isPending ? (
@@ -332,6 +390,22 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                   </li>
                 );
               })}
+              {pending.map((item) => (
+                <PendingInvite
+                  key={item.id}
+                  invite={item}
+                  revoking={revoke.isPending && revoke.variables === item.id}
+                  onRevoke={() =>
+                    revoke.mutate(item.id, {
+                      onSuccess: () => {
+                        if (issued?.email === item.email) setIssued(null);
+                        focusAfterRowChange();
+                      },
+                      onError: (failure) => toast.error(`Could not revoke: ${detailOf(failure)}`),
+                    })
+                  }
+                />
+              ))}
             </ul>
           )}
         </DialogContent>
@@ -381,5 +455,54 @@ export function MembersDialog({ projectId }: { projectId: string }) {
         }}
       />
     </>
+  );
+}
+
+/** An invite not used yet: who for, which role, until when; the owner may revoke it. */
+function PendingInvite({
+  invite,
+  revoking,
+  onRevoke,
+}: {
+  invite: Invite;
+  revoking: boolean;
+  onRevoke: () => void;
+}) {
+  const role = ROLE_ICONS[invite.role as MemberRole];
+  const RoleIcon = role.icon;
+  return (
+    <li className="flex min-h-12 items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/40">
+      <span
+        role="img"
+        aria-label="Invited, not joined yet"
+        title="Invited, not joined yet"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed text-muted-foreground"
+      >
+        <Clock className="size-3.5" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm text-foreground" title={invite.email}>
+          {invite.email}
+        </p>
+        <p className="truncate text-xs text-muted-foreground">
+          until {untilText(invite.expiresAt)}
+        </p>
+      </div>
+      <span
+        role="img"
+        aria-label={role.label}
+        title={role.label}
+        className="flex size-8 shrink-0 items-center justify-center text-muted-foreground"
+      >
+        <RoleIcon className="size-4" aria-hidden="true" />
+      </span>
+      <IconButton
+        label={`Revoke the invite for ${invite.email}`}
+        unavailable={revoking}
+        onClick={onRevoke}
+      >
+        <X />
+      </IconButton>
+    </li>
   );
 }

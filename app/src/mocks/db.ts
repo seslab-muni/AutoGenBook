@@ -1,7 +1,10 @@
 import type {
+  Account,
   Comment,
   FileDto,
+  Invite,
   Member,
+  MemberRole,
   OutlineNode,
   OutlineNodeTree,
   Project,
@@ -96,6 +99,16 @@ interface SuggestionListener {
   (event: SuggestionProgress | { terminal: SuggestionTerminalEvent; data: unknown }): void;
 }
 
+/** A one-time link the mock API handed out (issue #348). */
+export interface MockLink {
+  kind: 'password' | 'invite';
+  email: string;
+  userId?: string;
+  projectId?: string;
+  inviteId?: string;
+  role?: MemberRole;
+}
+
 class MockDatabase {
   files = new Map<string, FileDto>();
   projects = new Map<string, ProjectRow>();
@@ -134,6 +147,14 @@ class MockDatabase {
   llmKey: { last4: string; updatedAt: string } | null = null;
   llmKeyConfigurable = true;
   llmKeyPolicy: 'optional' | 'required' = 'optional';
+  /** Issue #348: whether the mock user is an administrator, whether the deployment uses invite
+   * links, the projects' pending invites, and every one-time link by token. */
+  isAdmin = false;
+  invitesEnabled = true;
+  invites = new Map<string, Invite[]>();
+  links = new Map<string, MockLink>();
+  createdAccounts: Account[] = [];
+  deactivatedAccounts = new Set<string>();
   private runListeners = new Map<string, Set<RunEventListener>>();
 
   reset(): void {
@@ -157,6 +178,12 @@ class MockDatabase {
     this.llmKey = null;
     this.llmKeyConfigurable = true;
     this.llmKeyPolicy = 'optional';
+    this.isAdmin = false;
+    this.invitesEnabled = true;
+    this.invites.clear();
+    this.links.clear();
+    this.createdAccounts = [];
+    this.deactivatedAccounts.clear();
   }
 
   nextId(): string {
