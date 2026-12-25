@@ -86,8 +86,12 @@ export interface paths {
         put?: never;
         /**
          * Use Link
-         * @description Use a link and sign in. A password link takes `{token, password}` (`422
-         *     password_too_short`).
+         * @description Use a link and sign in.
+         *
+         *     A password link takes `{token, password}` (`422 password_too_short`). An invite takes
+         *     `{token, displayName, password}` when its e-mail has no account (the account is created;
+         *     `422 name_and_password_required`), or `{token}` from that account's own session (`409
+         *     sign_in_required` otherwise); the caller joins the project with the invite's role.
          */
         post: operations["join-use_link"];
         delete?: never;
@@ -1265,6 +1269,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Invites
+         * @description The project's invites that can still be used, newest first (the owner's view).
+         */
+        get: operations["members-list_invites"];
+        put?: never;
+        /**
+         * Create Invite
+         * @description A one-time link that lets `email` join with `role` (issue #348). The same answer whether
+         *     or not the e-mail has an account; it replaces that e-mail's pending invite. `403
+         *     invites_disabled`, `422 already_owner` (the owner's own address).
+         */
+        post: operations["members-create_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Invite
+         * @description Revoke a pending invite: its link stops working. `404 invite_not_found`.
+         */
+        delete: operations["members-revoke_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/models": {
         parameters: {
             query?: never;
@@ -1880,6 +1930,56 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * Invite
+         * @description A pending invite: whom for, which role, until when.
+         */
+        Invite: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            role: components["schemas"]["ProjectRole"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+            /** Invitedby */
+            invitedBy?: string | null;
+        };
+        /** InviteCreate */
+        InviteCreate: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "editor" | "reviewer" | "reader";
+        };
+        /**
+         * InviteLink
+         * @description The link to hand over, `<origin>/join#<token>`: the token is shown this once.
+         */
+        InviteLink: {
+            invite: components["schemas"]["Invite"];
+            /** Token */
+            token: string;
+        };
+        /** InviteList */
+        InviteList: {
+            /** Items */
+            items: components["schemas"]["Invite"][];
+        };
         /** Join */
         Join: {
             /** Token */
@@ -1993,11 +2093,16 @@ export interface components {
         };
         /**
          * MemberList
-         * @description The owner first (absent only for a project without one), then the members, oldest first.
+         * @description The owner first, then the members, oldest first.
          */
         MemberList: {
             /** Items */
             items: components["schemas"]["Member"][];
+            /**
+             * Invitesenabled
+             * @default false
+             */
+            invitesEnabled?: boolean;
         };
         /** MemberUpdate */
         MemberUpdate: {
@@ -6588,6 +6693,123 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MemberList"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "members-list_invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteList"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "members-create_invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteLink"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "members-revoke_invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                invite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
             403: {

@@ -103,10 +103,20 @@ paths:
       tags:
       - join
       summary: Use Link
-      description: 'Use a link and sign in. A password link takes `{token, password}`
-        (`422
+      description: 'Use a link and sign in.
 
-        password_too_short`).'
+
+        A password link takes `{token, password}` (`422 password_too_short`). An invite
+        takes
+
+        `{token, displayName, password}` when its e-mail has no account (the account
+        is created;
+
+        `422 name_and_password_required`), or `{token}` from that account''s own session
+        (`409
+
+        sign_in_required` otherwise); the caller joins the project with the invite''s
+        role.'
       operationId: join-use_link
       requestBody:
         content:
@@ -127,6 +137,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - cookieAuth: []
       x-access: public
   /api/v1/auth/logout:
     post:
@@ -3234,6 +3246,123 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:transfer
+  /api/v1/projects/{project_id}/invites:
+    post:
+      tags:
+      - members
+      summary: Create Invite
+      description: 'A one-time link that lets `email` join with `role` (issue #348).
+        The same answer whether
+
+        or not the e-mail has an account; it replaces that e-mail''s pending invite.
+        `403
+
+        invites_disabled`, `422 already_owner` (the owner''s own address).'
+      operationId: members-create_invite
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteLink'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:share
+    get:
+      tags:
+      - members
+      summary: List Invites
+      description: The project's invites that can still be used, newest first (the
+        owner's view).
+      operationId: members-list_invites
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteList'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:share
+  /api/v1/projects/{project_id}/invites/{invite_id}:
+    delete:
+      tags:
+      - members
+      summary: Revoke Invite
+      description: 'Revoke a pending invite: its link stops working. `404 invite_not_found`.'
+      operationId: members-revoke_invite
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: invite_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Invite Id
+      responses:
+        '204':
+          description: Successful Response
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:share
   /api/v1/system/models:
     get:
       tags:
@@ -4457,6 +4586,85 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    Invite:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          title: Email
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        expiresAt:
+          type: string
+          format: date-time
+          title: Expiresat
+        invitedBy:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Invitedby
+      type: object
+      required:
+      - id
+      - email
+      - role
+      - createdAt
+      - expiresAt
+      title: Invite
+      description: 'A pending invite: whom for, which role, until when.'
+    InviteCreate:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          title: Email
+        role:
+          type: string
+          enum:
+          - editor
+          - reviewer
+          - reader
+          title: Role
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - role
+      title: InviteCreate
+    InviteLink:
+      properties:
+        invite:
+          $ref: '#/components/schemas/Invite'
+        token:
+          type: string
+          title: Token
+      type: object
+      required:
+      - invite
+      - token
+      title: InviteLink
+      description: 'The link to hand over, `<origin>/join#<token>`: the token is shown
+        this once.'
+    InviteList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Invite'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: InviteList
     Join:
       properties:
         token:
@@ -4672,12 +4880,15 @@ components:
             $ref: '#/components/schemas/Member'
           type: array
           title: Items
+        invitesEnabled:
+          type: boolean
+          title: Invitesenabled
+          default: false
       type: object
       required:
       - items
       title: MemberList
-      description: The owner first (absent only for a project without one), then the
-        members, oldest first.
+      description: The owner first, then the members, oldest first.
     MemberUpdate:
       properties:
         role:
