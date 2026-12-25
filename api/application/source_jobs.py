@@ -60,10 +60,14 @@ from typing import Any, Protocol, TypeVar
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from api.application.access import ROLE_CAPABILITIES, Capability
 from api.core.settings import Settings
-from api.domain.models import File, Source, SourceJob
+from api.domain.models import File, Source, SourceJob, User
 from api.domain.ports import FileStorage
+from api.infrastructure.db.access_repository import SqlAlchemyAccessRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
+from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
+from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
 
@@ -122,6 +126,32 @@ class SourceJobContext:
         """A new database session for the handler's own reads and writes:
         `async with ctx.session() as session: ...`."""
         return self._session_factory()
+
+    async def payer(self) -> User | None:
+        """Whose LLM key a model call of this job uses ("pays whoever starts
+        something", issue #341): the person who queued it (an upload, a
+        re-queue) while they may still change the project's sources and their
+        account is active; otherwise - a job queued by a migration, or a
+        requester who has left - the project's owner. None when neither
+        exists or is active (the deployment key, under `LLM_KEY_POLICY`).
+        Under `PROJECT_ACCESS=observe` the requester pays whatever their role:
+        they could attach the source, so they started the work."""
+        async with self.session() as session:
+            users = SqlAlchemyUserRepository(session)
+            requester = self.job.requested_by
+            if requester is not None:
+                role = await SqlAlchemyAccessRepository(session).role(requester, self.project_id)
+                if self.settings.project_access == "observe" or (
+                    role is not None and Capability.sources in ROLE_CAPABILITIES[role]
+                ):
+                    user = await users.get_by_id(requester)
+                    if user is not None and user.is_active:
+                        return user
+            project = await SqlAlchemyProjectRepository(session).get(self.project_id)
+            if project is None or project.owner_id is None:
+                return None
+            owner = await users.get_by_id(project.owner_id)
+        return owner if owner is not None and owner.is_active else None
 
     async def heartbeat(self) -> None:
         """Renew the job's lease; raises `LeaseLost` when it is gone."""
