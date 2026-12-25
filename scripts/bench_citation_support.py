@@ -708,7 +708,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[citation bench] recorded -> {expect}")
             return 0
         recorded = json.loads(expect.read_text(encoding="utf-8"))
-        before = {i: JUDGE_SCORES.get(v) if v else None for i, v in recorded.get("verdicts", {}).items()}
+        verdicts = recorded.get("verdicts") if isinstance(recorded.get("verdicts"), dict) else {}
+        uncovered = sorted(set(labels) - set(verdicts))
+        if uncovered:
+            raise SystemExit(f"{expect} records no verdicts for {len(uncovered)} labelled pair(s) ({', '.join(uncovered[:5])}): "
+                             "re-record it with --record")
+        before = {i: JUDGE_SCORES.get(v) if v else None for i, v in verdicts.items()}
         moved = regressions(items, labels, now, before)
         if moved:
             print("\n!!! CITATION CHECK REGRESSION: the judge on the labelled set lost against its recorded verdicts !!!", file=sys.stderr)

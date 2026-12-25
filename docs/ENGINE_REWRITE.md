@@ -1137,7 +1137,8 @@ intervals:
 The pairs are not independent: 180 pairs cite 43 distinct excerpts, the Czech ones come 72 of 90 from
 one book (four runs of one spec, some sentences nearly repeated across runs) and the English 59 of 90
 from one, and the judge reads a section's pairs in one request. The Wilson intervals assume independent
-pairs; the last column resamples whole sections (2,000 rounds) and is the honest width. Precision has
+pairs; the last column resamples whole sections (2,000 rounds) and is the more honest width - still
+optimistic, since the same excerpt cited in sections of different runs counts as separate clusters. Precision has
 no resampled interval (every flag was right); its Wilson lower bound is the guide. A "no language gap"
 reading is confounded with book and topic.
 
@@ -1147,8 +1148,10 @@ missing only one specific fact the check flagged 1 (it calls 12 of them `partial
 flagged 22 (0.46). So: when the check flags, it is right; it catches about a third of the citations
 that do not state their sentence, about half leaving single-detail gaps aside, and rarely a sentence
 that draws its own conclusion. No difference between Czech and English is visible at this size (the
-intervals overlap almost entirely). A second run of the same check flagged 22 instead of 23 pairs
-(one `inference` pair flipped to `partial`: the gateway's run-to-run variation).
+intervals overlap almost entirely). Two more runs of the same check flagged 22 pairs each: the stored
+re-run differs from the published one by one pair (an `inference` pair flipped to `partial`), the
+other (Czech 13, English 9; its per-pair verdicts were not kept) by at least one: the gateway's
+run-to-run variation.
 
 Measured as alternatives, not adopted:
 
@@ -1177,7 +1180,8 @@ It scores the set with the judge as the gateway serves it now and compares it pa
 verdicts recorded in `expected.json` (the run of the table above; `--record` rewrites it). It exits 1,
 with a `CITATION CHECK REGRESSION` banner naming the pairs that flipped, when a pair is left without a
 verdict, when a supported pair is newly flagged, or when the correct flags of a language (or of all)
-drop by 3 or more net - the two recorded runs differ by one. Every number of this section is
+drop by 3 or more net - runs of the same check differed by one; an `expected.json` without verdicts
+for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 

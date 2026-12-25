@@ -358,3 +358,15 @@ def test_bench_citation_support_regression_and_metrics_units() -> None:
     assert bench.page_text(Kb(), f"kb_{SRC}_page_2_2") == "first\n\nsecond"
     assert bench.page_text(Kb(), f"kb_{SRC}_page_2") == "first\n\nsecond"  # a source-level page marker
     assert bench.page_text(Kb(), "kb_unknown") == "" and bench.page_text(None, f"kb_{SRC}_page_2_1") == ""
+
+
+def test_bench_citation_support_regress_refuses_a_record_without_verdicts(tmp_path) -> None:
+    """A recorded baseline without per-pair verdicts would make every run pass: refused."""
+    bench = _load("bench_citation_support")
+    items = [{"id": "a", "lang": "en", "section": "s", "sentence": "S.", "excerpt": "E.", "key": "k", "start": 0, "end": 2}]
+    items_path, labels_path, expect = tmp_path / "set.jsonl", tmp_path / "labels.jsonl", tmp_path / "expected.json"
+    bench.write_jsonl(items_path, items)
+    bench.write_jsonl(labels_path, [{"id": "a", "label": "supports"}])
+    expect.write_text(json.dumps({"metrics": {}}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="no verdicts"):
+        bench.main(["regress", str(items_path), "--labels", str(labels_path), "--expect", str(expect), "--fake-llm"])
