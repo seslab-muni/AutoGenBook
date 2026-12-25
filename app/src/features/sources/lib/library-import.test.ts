@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LibraryPreviewEntry } from '@/api/types';
+import type { CslItem, LibraryPreviewEntry } from '@/api/types';
 
 import { initialChoices, NO_FILE, recordsDiffer } from './library-import';
 
-const record = {
+const record: CslItem = {
   id: 'a',
   type: 'book',
   title: 'Služby',
   author: [{ family: 'Novák', given: 'Jan' }],
-} as const;
+};
 
 function entry(over: Partial<LibraryPreviewEntry>): LibraryPreviewEntry {
   return { index: 0, record: { ...record }, ...over } as LibraryPreviewEntry;
