@@ -584,14 +584,16 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
 
             <div className="custom-scrollbar flex-1 overflow-y-auto px-6">
               {showNoFile ? (
-                <NoFileYetList projectId={projectId} canChange={can.sources} />
+                <NoFileYetList projectId={projectId} canChange={can.sources} search={search} />
               ) : (
                 tableBody
               )}
             </div>
 
             <div className="border-t px-6 py-2.5 text-[11px] text-muted-foreground">
-              Showing {filtered.length} of {allSources.length}
+              {showNoFile
+                ? `${noFileCount} without a file`
+                : `Showing ${filtered.length} of ${allSources.length}`}
             </div>
           </div>
         </DialogContent>

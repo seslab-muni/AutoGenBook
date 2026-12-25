@@ -10,17 +10,23 @@ import type { LibraryEntry } from '@/api/types';
 import { uploadFile } from '@/api/upload';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { issuedYear, shortAuthors } from '@/features/sources/lib/csl';
+import { issuedYear, referenceText, shortAuthors } from '@/features/sources/lib/csl';
+import { fold } from '@/lib/text-match';
 
 interface NoFileYetListProps {
   projectId: string;
   canChange: boolean;
+  /** The dialog's search text. */
+  search: string;
 }
 
 /** Issue #375: imported references no source is yet - not citable until a file is attached. */
-export function NoFileYetList({ projectId, canChange }: NoFileYetListProps) {
+export function NoFileYetList({ projectId, canChange, search }: NoFileYetListProps) {
   const { data } = useQuery(library.entries(projectId));
-  const items = data?.items ?? [];
+  const needle = fold(search.trim());
+  const items = (data?.items ?? []).filter(
+    (entry) => !needle || fold(referenceText(entry.record)).includes(needle),
+  );
   return (
     <ul aria-label="No file yet" className="divide-y">
       {items.map((entry) => (
