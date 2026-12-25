@@ -60,9 +60,21 @@ async def test_a_ready_suggestion_tells_the_writers_who_may_accept_it(
     assert await _kinds(authed_client) == []
     assert await _kinds(reviewer) == []
 
+    # A second one is a line of its own; deciding one leaves the other waiting.
+    second = await _suggest(reviewer, revision_runner, project_id, node_id)
+    assert await _kinds(editor) == [("suggestion_pending", "Recenzent")] * 2
+    assert (await editor.post(f"/api/v1/suggestions/{second}/reject")).status_code == 200
+    items = (await editor.get("/api/v1/notifications")).json()["items"]
+    assert [(i["kind"], i["commentId"]) for i in items] == [("suggestion_pending", first)]
+
+    # A reader may not accept it: the line is not theirs any more.
+    await authed_client.patch(f"/api/v1/projects/{project_id}/members/{editor_user.id}", json={"role": "reader"})
+    assert [k for k, _ in await _kinds(editor)] == ["role_changed"]
+    await authed_client.patch(f"/api/v1/projects/{project_id}/members/{editor_user.id}", json={"role": "editor"})
+
     # Decided, it waits on nobody and its line goes.
     assert (await editor.post(f"/api/v1/suggestions/{first}/reject")).status_code == 200
-    assert await _kinds(editor) == []
+    assert [k for k, _ in await _kinds(editor)] == ["role_changed", "role_changed"]
 
     # The only writer of a section has left: the owner hears instead.
     leaver, leaver_user = await client_for("leaver@example.com")
@@ -77,5 +89,5 @@ async def test_a_ready_suggestion_tells_the_writers_who_may_accept_it(
 
     # An editor's own suggestion on their own text tells nobody: they decide it themselves.
     await _suggest(editor, revision_runner, project_id, node_id)
-    assert await _kinds(editor) == []
+    assert [k for k, _ in await _kinds(editor)] == ["role_changed", "role_changed"]
     assert await _kinds(authed_client) == [("suggestion_pending", "Recenzent")]

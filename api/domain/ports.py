@@ -206,13 +206,19 @@ class NotificationRepository(Protocol):
     """`notifications` rows (issue #383), and the reads that decide who gets one; see
     `SqlAlchemyNotificationRepository`."""
 
-    async def add(self, notifications: Sequence[NewNotification], *, coalesce: bool, keep_per_user: int) -> None:
-        """Store and commit; `coalesce` folds one into its recipient's unread row of the same
-        kind, section and actor. Then each recipient keeps only its `keep_per_user` newest."""
+    async def add(
+        self, notifications: Sequence[NewNotification], *, coalesce: bool, keep_per_user: int, since: datetime
+    ) -> None:
+        """Store and commit; `coalesce` folds a comment into its recipient's unread row (newer than
+        `since`) of the same kind, section and actor. Then each recipient keeps only its
+        `keep_per_user` newest."""
         ...
 
-    async def list_for(self, user_id: uuid.UUID, *, unread_only: bool, since: datetime) -> list[Notification]:
-        """The user's rows created after `since`, newest first, with their read-time context."""
+    async def list_for(
+        self, user_id: uuid.UUID, *, unread_only: bool, since: datetime, bodies: bool = True
+    ) -> list[Notification]:
+        """The user's rows created after `since`, newest first, with their read-time context
+        (comment texts only with `bodies`)."""
         ...
 
     async def mark_read(self, user_id: uuid.UUID, ids: Sequence[uuid.UUID] | None, *, read: bool) -> int:

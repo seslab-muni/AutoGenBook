@@ -23,6 +23,7 @@ down_revision: Union[str, None] = '0050_artifact_kind_docx'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
+_SUBJECTS = ("project_id", "actor_id", "node_id", "comment_id", "run_id")
 _KINDS = (
     "kind IN ('run_succeeded', 'run_failed', 'member_added', 'role_changed', 'member_removed', "
     "'comment_reply', 'section_comment', 'suggestion_pending', 'invite_accepted')"
@@ -52,9 +53,14 @@ def upgrade() -> None:
     )
     op.create_index("ix_notifications_user_created", "notifications", ["user_id", "created_at"])
     op.create_index("ix_notifications_created_at", "notifications", ["created_at"])
+    # Deleting a project, section, comment, run or account sets these to NULL.
+    for column in _SUBJECTS:
+        op.create_index(f"ix_notifications_{column}", "notifications", [column])
 
 
 def downgrade() -> None:
+    for column in _SUBJECTS:
+        op.drop_index(f"ix_notifications_{column}", table_name="notifications")
     op.drop_index("ix_notifications_created_at", table_name="notifications")
     op.drop_index("ix_notifications_user_created", table_name="notifications")
     op.drop_table("notifications")

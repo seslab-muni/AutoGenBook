@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, delete, select, update
+from sqlalchemy import and_, delete, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -40,18 +40,27 @@ def _same(column, value):  # noqa: ANN001, ANN202 - a column and the value it mu
     return column.is_(None) if value is None else column == value
 
 
+# Comments one folded line remembers (the newest); older ones still count as long as they live.
+MAX_FOLDED = 50
+
+
 class SqlAlchemyNotificationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     async def add(
-        self, notifications: Sequence[NewNotification], *, coalesce: bool, keep_per_user: int
+        self,
+        notifications: Sequence[NewNotification],
+        *,
+        coalesce: bool,
+        keep_per_user: int,
+        since: datetime,
     ) -> None:
-        """Store `notifications` and commit. With `coalesce`, one whose recipient has an unread
-        row of the same kind, section and actor moves that row to the top instead (its
-        `payload.count` grows, its `comment_id` becomes the newest): five replies from one
-        person in one section are one line. Then each recipient keeps its `keep_per_user`
-        newest rows."""
+        """Store `notifications` and commit. With `coalesce` (comments only), one whose recipient
+        has an unread row of the same kind, section and actor, created after `since`, moves that
+        row to the top instead and adds its comment to the row's `payload.commentIds` (the read
+        counts and shows only the ones still there): five replies from one person in one
+        section are one line. Then each recipient keeps its `keep_per_user` newest rows."""
         if not notifications:
             return
         now = datetime.now(timezone.utc)
@@ -64,6 +73,7 @@ class SqlAlchemyNotificationRepository:
                         NotificationRecord.user_id == item.user_id,
                         NotificationRecord.kind == item.kind.value,
                         NotificationRecord.read_at.is_(None),
+                        NotificationRecord.created_at > since,
                         _same(NotificationRecord.project_id, item.project_id),
                         _same(NotificationRecord.node_id, item.node_id),
                         _same(NotificationRecord.actor_id, item.actor_id),
@@ -72,10 +82,10 @@ class SqlAlchemyNotificationRepository:
                     .limit(1)
                 )
             if existing is not None:
-                count = int((existing.payload or {}).get("count", 1)) + 1
-                existing.payload = {**(existing.payload or {}), **item.payload, "count": count}
+                folded = list((existing.payload or {}).get("commentIds") or [str(existing.comment_id)])
+                folded = [*folded, str(item.comment_id)][-MAX_FOLDED:]
+                existing.payload = {**(existing.payload or {}), **item.payload, "commentIds": folded}
                 existing.comment_id = item.comment_id
-                existing.run_id = item.run_id
                 existing.created_at = now
                 continue
             self._session.add(
@@ -88,12 +98,17 @@ class SqlAlchemyNotificationRepository:
                     node_id=item.node_id,
                     comment_id=item.comment_id,
                     run_id=item.run_id,
-                    payload=dict(item.payload),
+                    payload=(
+                        {**item.payload, "commentIds": [str(item.comment_id)]}
+                        if coalesce and item.comment_id is not None
+                        else dict(item.payload)
+                    ),
                     created_at=now,
                 )
             )
         await self._session.flush()
-        for user_id in {item.user_id for item in notifications}:
+        # A fixed order, so two fan-outs pruning the same people cannot deadlock.
+        for user_id in sorted({item.user_id for item in notifications}, key=str):
             newest = (
                 select(NotificationRecord.id)
                 .where(NotificationRecord.user_id == user_id)
@@ -108,7 +123,7 @@ class SqlAlchemyNotificationRepository:
         await self._session.commit()
 
     async def list_for(
-        self, user_id: uuid.UUID, *, unread_only: bool, since: datetime
+        self, user_id: uuid.UUID, *, unread_only: bool, since: datetime, bodies: bool = True
     ) -> list[Notification]:
         """The user's rows created after `since`, newest first, each with what the read joins in:
         the user's role in the live project now, the section's title and whether it is live,
@@ -130,7 +145,7 @@ class SqlAlchemyNotificationRepository:
                     OutlineNodeRecord.deleted_at,
                     NodeCommentRecord.deleted_at,
                     NodeCommentRecord.status,
-                    NodeCommentRecord.body_markdown,
+                    NodeCommentRecord.body_markdown if bodies else literal(None),
                     RunRecord.id,
                     actor.display_name,
                 )
@@ -200,7 +215,34 @@ class SqlAlchemyNotificationRepository:
                     actor_name=actor_name,
                 )
             )
+        await self._resolve_folded(result, bodies=bodies)
         return result
+
+    async def _resolve_folded(self, rows: list[Notification], *, bodies: bool) -> None:
+        """A folded line stands for the comments of `payload.commentIds` still there: it points
+        at the newest of them, quotes it and counts them; with none left it is gone."""
+        folded = {r.id: [uuid.UUID(i) for i in r.payload.get("commentIds") or []] for r in rows}
+        wanted = {i for ids in folded.values() for i in ids}
+        if not wanted:
+            return
+        live = {
+            row[0]: row[1]
+            for row in await self._session.execute(
+                select(
+                    NodeCommentRecord.id,
+                    NodeCommentRecord.body_markdown if bodies else literal(None),
+                ).where(NodeCommentRecord.id.in_(wanted), NodeCommentRecord.deleted_at.is_(None))
+            )
+        }
+        for row in rows:
+            ids = [i for i in folded.get(row.id, []) if i in live]
+            if not folded.get(row.id):
+                continue
+            row.payload = {k: v for k, v in row.payload.items() if k != "commentIds"} | {"count": len(ids) or 1}
+            if not ids:
+                row.comment_live = False
+                continue
+            row.comment_id, row.comment_body, row.comment_live = ids[-1], live[ids[-1]], True
 
     async def mark_read(
         self, user_id: uuid.UUID, ids: Sequence[uuid.UUID] | None, *, read: bool

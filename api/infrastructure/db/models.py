@@ -1231,6 +1231,9 @@ NOTIFICATION_KINDS_SQL = (
 )
 
 
+_NOTIFICATION_SUBJECTS = ("project_id", "actor_id", "node_id", "comment_id", "run_id")
+
+
 class NotificationRecord(Base):
     """Something a user should learn in the app (issue #383): one row per recipient. The ids
     name what it is about; whether the recipient may still see it is decided when it is read
@@ -1243,6 +1246,8 @@ class NotificationRecord(Base):
         sa.CheckConstraint(NOTIFICATION_KINDS_SQL, name="ck_notifications_kind"),
         sa.Index("ix_notifications_user_created", "user_id", "created_at"),
         sa.Index("ix_notifications_created_at", "created_at"),
+        # Deleting a project, section, comment, run or account sets these to NULL.
+        *(sa.Index(f"ix_notifications_{column}", column) for column in _NOTIFICATION_SUBJECTS),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)

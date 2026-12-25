@@ -196,9 +196,14 @@ async def test_comments_reach_the_thread_and_the_section_writers(
     await _comment(reviewer, project_id, node_id, "A ještě.", parent=root["id"])
     assert [(i["read"], i["count"]) for i in await _items(authed_client)] == [(False, 1), (True, 2)]
 
-    # A deleted comment takes its line with it.
+    # A deleted comment leaves a folded line standing for the ones still there.
     assert (await reviewer.delete(f"/api/v1/comments/{last['id']}")).status_code == 204
-    assert [i["count"] for i in await _items(authed_client)] == [1]
+    folded = (await _items(authed_client))[1]
+    assert (folded["count"], folded["excerpt"]) == (1, "Díky.")
+    # The whole thread gone, every line about it goes.
+    assert (await reviewer.delete(f"/api/v1/comments/{root['id']}")).status_code == 204
+    assert await _items(authed_client) == []
+    assert [i["actorName"] for i in await _items(editor)] == []
 
 
 async def test_mark_read_unread_and_all_only_touch_ones_own(
@@ -360,3 +365,92 @@ def test_kinds_and_the_table_agree() -> None:
     for kind in NotificationKind:
         assert (f"'{kind.value}'" in NOTIFICATION_KINDS_SQL) == (kind in STORED_NOTIFICATION_KINDS)
     assert NewNotification(user_id=uuid.uuid4(), kind=NotificationKind.member_added).payload == {}
+
+
+async def test_mark_all_read_touches_only_what_one_can_see(
+    authed_client: AsyncClient, client_for
+) -> None:
+    project_id = await _project(authed_client)
+    first = await _node(authed_client, project_id, "Kapitola 1")
+    second = await _node(authed_client, project_id, "Kapitola 2")
+    editor, editor_user = await client_for("editor@example.com")
+    await authed_client.post(_members(project_id), json={"email": editor_user.email, "role": "editor"})
+    await _save(editor, project_id, first, "a")
+    await _save(editor, project_id, second, "b")
+    await _comment(authed_client, project_id, first, "k první")
+    await _comment(authed_client, project_id, second, "ke druhé")
+    await authed_client.delete(f"{_members(project_id)}/{editor_user.id}")
+
+    assert await _kinds(editor) == ["member_removed"]
+    # One line visible, one marked - nothing about the three hidden ones.
+    assert (await editor.post(f"{URL}/read")).json() == {"changed": 1}
+    await authed_client.post(_members(project_id), json={"email": editor_user.email, "role": "editor"})
+    items = await _items(editor)
+    assert [(i["kind"], i["read"]) for i in items] == [
+        ("member_added", False), ("member_removed", True),
+        ("section_comment", False), ("section_comment", False), ("member_added", False),
+    ]
+
+
+async def test_a_lower_role_a_transfer_a_deleted_section_or_project_hide_their_lines(
+    authed_client: AsyncClient, seeded_user: User, session_factory, client_for, app
+) -> None:
+    project_id = await _project(authed_client)
+    node_id = await _node(authed_client, project_id)
+    editor, editor_user = await client_for("editor@example.com")
+    await authed_client.post(_members(project_id), json={"email": editor_user.email, "role": "editor"})
+    await _save(editor, project_id, node_id, "text")
+    await _comment(authed_client, project_id, node_id, "komentář")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver", headers=CSRF) as visitor:
+        token = (
+            await authed_client.post(f"/api/v1/projects/{project_id}/invites", json={"email": "n@example.org", "role": "reader"})
+        ).json()["token"]
+        await visitor.post("/api/v1/join", json={"token": token, "displayName": "N", "password": "a long password"})
+    assert await _kinds(authed_client) == ["invite_accepted"]
+
+    # The owner hands the project over: the invite line was the owner's business, not an editor's.
+    await authed_client.post(f"/api/v1/projects/{project_id}/owner", json={"userId": str(editor_user.id)})
+    assert await _kinds(authed_client) == []  # they did it themselves
+
+    # A deleted section takes its comment line.
+    assert "section_comment" in await _kinds(editor)
+    assert (await editor.delete(f"/api/v1/projects/{project_id}/outline/{node_id}")).status_code in (200, 204)
+    assert "section_comment" not in await _kinds(editor)
+
+    # A deleted project: nothing about it is listed any more, to anyone.
+    assert (await editor.delete(f"/api/v1/projects/{project_id}")).status_code == 204
+    assert await _kinds(editor) == []
+    assert await _kinds(authed_client) == []
+
+
+async def test_an_administrator_no_longer_sees_access_requests(
+    app, authed_client: AsyncClient, seeded_user: User, session_factory
+) -> None:
+    await _make_admin(session_factory, seeded_user)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver", headers=CSRF) as visitor:
+        await visitor.post("/api/v1/access-requests", json={"displayName": "Jana", "email": "jana@example.com"})
+    assert (await authed_client.get(f"{URL}/unread")).json() == {"unread": 1, "accessRequests": 1}
+    async with session_factory() as session:
+        await SqlAlchemyUserRepository(session).set_admin(seeded_user.id, False)
+    assert (await authed_client.get(f"{URL}/unread")).json() == {"unread": 0, "accessRequests": 0}
+    assert await _kinds(authed_client) == []
+
+
+async def test_a_failed_read_leaves_the_session_usable(
+    authed_client: AsyncClient, session_factory, client_for
+) -> None:
+    """On Postgres a failed statement aborts the transaction: the notifier must roll back, or the
+    request that triggered it fails on its next read although its action is committed."""
+    from sqlalchemy import text
+
+    class Failing(SqlAlchemyNotificationRepository):
+        async def roles(self, project_id, user_ids):  # noqa: ANN001, ANN201
+            await self._session.execute(text("SELECT no_such_column FROM notifications"))
+            return {}
+
+    project_id = uuid.UUID(await _project(authed_client))
+    async with session_factory() as session:
+        notifier = Notifier(Failing(session), get_settings())
+        await notifier.member_added(project_id, uuid.uuid4(), ProjectRole.editor, by=None)
+        await notifier.run_finished(_run(project_id, uuid.uuid4(), RunStatus.succeeded))
+        assert await session.scalar(select(func.count()).select_from(NotificationRecord)) == 0

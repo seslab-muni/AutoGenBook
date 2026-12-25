@@ -208,7 +208,7 @@ notification is logged (`notifications: could not store ...`) and costs only the
 
 **Delivery is polling.** Every signed-in tab asks `GET /api/v1/notifications/unread` once a minute
 while it is visible (and when it becomes visible again); the list is read only when the bell is
-opened. One poll is one indexed query over the person's unread rows (at most
+opened. One poll is one indexed query over the person's unread rows, without comment texts (at most
 `NOTIFICATIONS_PER_USER`), plus, for an administrator, one over the new access requests (at most
 `ACCESS_REQUEST_MAX_PENDING`). 30 people with two tabs each make about one request a second.
 

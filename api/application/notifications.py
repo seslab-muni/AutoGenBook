@@ -17,8 +17,9 @@ them in the app, as a row of `notifications` for each recipient.
   stored: the list reads the `access_requests` rows, so the bell and the count on the Accounts
   entry are one number, and a decided request leaves both at once.
 
-At the time of writing a recipient must be in the project. Repeated comments or suggestions by
-one person in one section fold into their recipient's unread line (`coalesce`).
+At the time of writing a recipient must be in the project. Repeated comments by one person in one
+section fold into their recipient's unread line (`coalesce`); the line counts and quotes only
+those still there. Suggestions are not folded: each waits, and is decided, on its own.
 
 **Read-time authorization** (`visible`). What a list shows is decided when it is read, from the
 recipient's role *now*: someone no longer in the project (removed, left, or the project
@@ -186,8 +187,10 @@ class NotificationService:
     def _since(self) -> datetime:
         return kept_since(self._settings)
 
-    async def _visible(self, user: User, *, unread_only: bool) -> list[NotificationView]:
-        rows = await self._notifications.list_for(user.id, unread_only=unread_only, since=self._since())
+    async def _visible(self, user: User, *, unread_only: bool, bodies: bool = True) -> list[NotificationView]:
+        rows = await self._notifications.list_for(
+            user.id, unread_only=unread_only, since=self._since(), bodies=bodies
+        )
         views = [_view(row) for row in rows if visible(row)]
         if user.is_admin:
             views.extend(
@@ -214,7 +217,7 @@ class NotificationService:
     async def unread(self, user: User) -> tuple[int, int]:
         """How many unread lines the user has, and how many of them are access requests (the
         count the Accounts entry shows: the same rows, read in the same request)."""
-        views = await self._visible(user, unread_only=True)
+        views = await self._visible(user, unread_only=True, bodies=False)
         return len(views), sum(1 for view in views if view.kind == NotificationKind.access_request)
 
     async def mark(self, user: User, notification_id: uuid.UUID, *, read: bool) -> NotificationView:
@@ -229,7 +232,14 @@ class NotificationService:
         return _view(row)
 
     async def mark_all_read(self, user: User) -> int:
-        return await self._notifications.mark_read(user.id, None, read=True)
+        """Mark the user's visible unread notifications read; hidden ones stay as they are (so
+        the answer counts only what the user can see, and a member added again finds the
+        lines they never saw still unread)."""
+        rows = await self._notifications.list_for(user.id, unread_only=True, since=self._since(), bodies=False)
+        ids = [row.id for row in rows if visible(row)]
+        if not ids:
+            return 0
+        return await self._notifications.mark_read(user.id, ids, read=True)
 
 
 class Notifier:
@@ -240,32 +250,43 @@ class Notifier:
         self._notifications = notifications
         self._settings = settings
 
+    async def _failed(self, message: str, *args: object) -> None:
+        """Log a failure and roll the session back: the caller's action is committed already,
+        and its session must stay usable for what the caller reads next (on Postgres a failed
+        statement aborts the transaction)."""
+        logger.exception("notifications: " + message, *args)
+        try:
+            await self._notifications.rollback()
+        except Exception:  # noqa: BLE001
+            logger.exception("notifications: rollback failed")
+
     async def _send(self, items: Iterable[NewNotification], *, coalesce: bool = False) -> None:
         items = [item for item in items if item.actor_id is None or item.user_id != item.actor_id]
         if not items:
             return
         try:
             await self._notifications.add(
-                items, coalesce=coalesce, keep_per_user=self._settings.notifications_per_user
+                items,
+                coalesce=coalesce,
+                keep_per_user=self._settings.notifications_per_user,
+                since=kept_since(self._settings),
             )
         except Exception:  # noqa: BLE001 - the action itself is committed already
-            logger.exception("notifications: could not store %d (%s)", len(items), items[0].kind.value)
-            try:
-                await self._notifications.rollback()
-            except Exception:  # noqa: BLE001
-                logger.exception("notifications: rollback failed")
+            await self._failed("could not store %d (%s)", len(items), items[0].kind.value)
 
-    async def _in_project(self, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, ProjectRole]:
+    async def _in_project(self, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, ProjectRole] | None:
+        """The current roles of `user_ids` in the project; None when they could not be read."""
         try:
             return await self._notifications.roles(project_id, user_ids)
         except Exception:  # noqa: BLE001
-            logger.exception("notifications: could not read the roles of project %s", project_id)
-            return {}
+            await self._failed("could not read the roles of project %s", project_id)
+            return None
 
     async def run_finished(self, run: Run) -> None:
         if run.started_by is None or run.status not in (RunStatus.succeeded, RunStatus.failed):
             return
-        if run.started_by not in await self._in_project(run.project_id, [run.started_by]):
+        roles = await self._in_project(run.project_id, [run.started_by])
+        if not roles or run.started_by not in roles:
             return
         kind = NotificationKind.run_succeeded if run.status == RunStatus.succeeded else NotificationKind.run_failed
         await self._send(
@@ -350,9 +371,11 @@ class Notifier:
             )
             writers = await self._notifications.section_writers(comment.node_id)
         except Exception:  # noqa: BLE001
-            logger.exception("notifications: could not read who follows comment %s", comment.id)
+            await self._failed("could not read who follows comment %s", comment.id)
             return
         roles = await self._in_project(comment.project_id, thread | writers)
+        if roles is None:
+            return
         items = [
             NewNotification(
                 user_id=user_id,
@@ -376,9 +399,11 @@ class Notifier:
         try:
             writers = await self._notifications.section_writers(suggestion.node_id)
         except Exception:  # noqa: BLE001
-            logger.exception("notifications: could not read the writers of section %s", suggestion.node_id)
+            await self._failed("could not read the writers of section %s", suggestion.node_id)
             return
         roles = await self._in_project(suggestion.project_id, writers | {suggestion.author_id})
+        if roles is None:
+            return
         may_accept = {u for u, r in roles.items() if Capability.accept_suggestions in ROLE_CAPABILITIES[r]}
         recipients = may_accept - {suggestion.author_id}
         if not recipients and suggestion.author_id not in may_accept:
@@ -386,7 +411,7 @@ class Notifier:
             try:
                 owner = await self._notifications.owner_of(suggestion.project_id)
             except Exception:  # noqa: BLE001
-                logger.exception("notifications: could not read the owner of project %s", suggestion.project_id)
+                await self._failed("could not read the owner of project %s", suggestion.project_id)
                 return
             recipients = {owner} if owner is not None else set()
         await self._send(
@@ -400,6 +425,5 @@ class Notifier:
                     comment_id=suggestion.id,
                 )
                 for user_id in sorted(recipients, key=str)
-            ],
-            coalesce=True,
+            ]
         )

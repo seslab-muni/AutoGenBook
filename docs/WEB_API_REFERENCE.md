@@ -398,7 +398,7 @@ Owner only (`transfer`). Body `{userId}`, a current member. In one transaction t
 
 ## Notifications
 
-Issue #383. A person's own in-app notifications; there is no mail. Every route is the signed-in user's (rule `user`): nobody reads or marks anyone else's, and an id that is not one of the caller's visible notifications answers `404 notification_not_found`. `Notification`: `id`, `kind`, `createdAt`, `read`, and what the kind names - `projectId`/`projectTitle`, `nodeId`/`nodeTitle`, `commentId`, `runId`/`runKind`, `actorName` (who did it; for `access_request` the name the request gives), `role` (`member_added`, `role_changed`, `invite_accepted`), `excerpt` (the first 160 characters of a comment, on one line), `count` (how many comments or suggestions one line stands for).
+Issue #383. A person's own in-app notifications; there is no mail. Every route is the signed-in user's (rule `user`): nobody reads or marks anyone else's, and an id that is not one of the caller's visible notifications answers `404 notification_not_found`. `Notification`: `id`, `kind`, `createdAt`, `read`, and what the kind names - `projectId`/`projectTitle`, `nodeId`/`nodeTitle`, `commentId`, `runId`/`runKind`, `actorName` (who did it; for `access_request` the name the request gives), `role` (`member_added`, `role_changed`, `invite_accepted`), `excerpt` (the first 160 characters of a comment, on one line), `count` (how many comments one line stands for).
 
 | `kind` | Who gets it | When |
 |---|---|---|
@@ -410,7 +410,7 @@ Issue #383. A person's own in-app notifications; there is no mail. Every route i
 | `suggestion_pending` | those writers of the section who may accept suggestions; the owner when there is none and the person who asked may not accept it either | a copilot suggestion someone asked for is ready |
 | `access_request` | administrators | a request for an account is `new` - read from `access_requests`, not stored, unread until it is decided |
 
-Nobody is told about what they did themselves. At the time of writing a recipient must be in the project. Repeated comments or suggestions by one person in one section fold into the recipient's unread line (`count` grows, `commentId` becomes the newest). **What a list shows is authorized when it is read**: someone no longer in the project (removed, left, or the project deleted) sees only `member_removed`, which carries the project's title as it was when they were removed and no id; a line whose section, comment or run is gone is not listed; `invite_accepted` is listed to the owner only, `suggestion_pending` only while the suggestion is `pending` and to someone who may still accept it. Lines older than `NOTIFICATIONS_KEEP_DAYS` (90) are never listed; each person keeps their newest `NOTIFICATIONS_PER_USER` (200).
+Nobody is told about what they did themselves. At the time of writing a recipient must be in the project. Repeated comments by one person in one section fold into the recipient's unread line: it points at and quotes the newest of them still there and counts those (`count`); a line whose comments are all gone is not listed. Suggestions are not folded. **What a list shows is authorized when it is read**: someone no longer in the project (removed, left, or the project deleted) sees only `member_removed`, which carries the project's title as it was when they were removed and no id; a line whose section, comment or run is gone is not listed; `invite_accepted` is listed to the owner only, `suggestion_pending` only while the suggestion is `pending` and to someone who may still accept it. Lines older than `NOTIFICATIONS_KEEP_DAYS` (90) are never listed; each person keeps their newest `NOTIFICATIONS_PER_USER` (200).
 
 #### `GET /api/v1/notifications`
 
@@ -422,7 +422,7 @@ Nobody is told about what they did themselves. At the time of writing a recipien
 
 #### `POST /api/v1/notifications/read`
 
-Mark every stored notification read (waiting access requests stay unread). `{changed}`.
+Mark every notification the caller can see read (hidden ones are left as they are; waiting access requests stay unread). `{changed}`: how many visible lines changed.
 
 #### `PATCH /api/v1/notifications/{notificationId}`
 
