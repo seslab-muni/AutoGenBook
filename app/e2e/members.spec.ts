@@ -5,8 +5,12 @@ import { E2E_USER_2_EMAIL, login } from './support/auth';
 const CSRF = { 'X-Requested-With': 'XMLHttpRequest' };
 
 // Issue #341: a project is private; the owner shares it, the member sees it as shared and as
-// their role allows, and loses it when removed.
-test('owner shares a project with a reader, then removes them', async ({ page, browser }) => {
+// their role allows, and loses it when removed. Issue #348: sharing goes through an invite link,
+// which the existing account opens from its own session.
+test('owner invites an existing account as reader, then removes them', async ({
+  page,
+  browser,
+}) => {
   await login(page);
   const created = await page.request.post('/api/v1/projects', {
     headers: CSRF,
@@ -19,25 +23,36 @@ test('owner shares a project with a reader, then removes them', async ({ page, b
   await page.getByRole('button', { name: 'Members' }).click();
   const dialog = page.getByRole('dialog', { name: 'Members' });
   await dialog.getByRole('textbox', { name: 'E-mail' }).fill(E2E_USER_2_EMAIL);
-  await dialog.getByRole('button', { name: 'Add member' }).click();
+  await dialog.getByRole('button', { name: 'Make an invite link' }).click();
+  const link = await dialog
+    .getByRole('textbox', { name: `Invite link for ${E2E_USER_2_EMAIL}` })
+    .inputValue();
+  expect(link).toMatch(/\/join#[\w-]{20,}$/);
   const people = dialog.getByRole('list', { name: 'People in this project' });
-  await expect(people.getByRole('listitem')).toHaveCount(2);
+  await expect(people.getByRole('img', { name: 'Invited, not joined yet' })).toHaveCount(1);
 
   const other = await browser.newContext();
   const member = await other.newPage();
   await login(member, E2E_USER_2_EMAIL);
-  const shared = member.getByRole('region', { name: 'Shared with me' });
-  await expect(shared.getByRole('heading', { name: project.title })).toBeVisible();
-  await shared.getByRole('button', { name: `Open ${project.title}` }).click();
+  await member.goto(link);
+  await expect(member).toHaveURL(/\/join$/); // the token left the address bar
+  await member.getByRole('button', { name: 'Join' }).click();
   await expect(member.getByRole('img', { name: 'Your role: Reader' })).toBeVisible();
   await expect(member.getByRole('button', { name: /^Run$/ })).toHaveCount(0);
   await expect(member.getByRole('button', { name: /Settings/ })).toHaveCount(0);
+  await member.goto('/');
+  const shared = member.getByRole('region', { name: 'Shared with me' });
+  await expect(shared.getByRole('heading', { name: project.title })).toBeVisible();
 
+  await page.reload();
+  await page.getByRole('button', { name: 'Members' }).click();
+  await expect(people.getByRole('listitem')).toHaveCount(2);
+  await expect(people.getByRole('img', { name: 'Invited, not joined yet' })).toHaveCount(0);
   await dialog.getByRole('button', { name: /^Remove / }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(people.getByRole('listitem')).toHaveCount(1);
 
-  await member.reload();
+  await member.goto(`/p/${project.id}`);
   await expect(member.getByText("This project doesn't exist or was removed.")).toBeVisible();
   await other.close();
 });

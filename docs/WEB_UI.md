@@ -1334,11 +1334,31 @@ icon). A card's menu offers Duplicate with `can.duplicate`, Delete with
 `can.delete`, and Leave (with a confirm) to a non-owner. The header's Users
 button (and the palette's "Members") opens `MembersDialog`
 (`features/projects/components/members-dialog.tsx`, `api/queries/members.ts`):
-every member sees the owner (a filled crown) and the members; the owner adds
-an existing account by e-mail with a role (a refusal - no such account,
-already a member - is said under the field), changes roles, hands the project
-over (crown button, confirm; the owner becomes an editor) and removes members;
-anyone else leaves from their own row and lands on the hub.
+every member sees the owner (a filled crown) and the members; the owner brings
+people in by e-mail with a role, changes roles, hands the project over (crown
+button, confirm; the owner becomes an editor) and removes members; anyone else
+leaves from their own row and lands on the hub. Where the deployment uses invite
+links (`invitesEnabled`, issue #348, the default) the form's link button makes
+one: the link (`<origin>/join#<token>`, `components/one-time-link.tsx`, copy
+button) is shown once under the form, and the pending invites follow the members
+(a dashed clock, the e-mail, until when, the role icon, revoke). Otherwise the
+form adds an existing account directly (a refusal - no such account, already a
+member - is said under the field).
+
+**One-time links and accounts (issue #348).** `routes/join.tsx` is the public end
+of a link: it takes the token from the fragment, clears it from the address bar
+(keeping it in `sessionStorage` across a sign-in) and asks `/join/lookup` what
+it is for. A password link asks for a password; an invite for an e-mail without
+an account asks for a name and a password and lands in the project; one for an
+existing account asks its holder to sign in as that account, comes back and
+joins. An unusable link says so in one line. `/join` is exempt from the client's
+"a 401 means the session died" redirect, and that redirect never carries a
+fragment. Administrators (`isAdmin`) get `routes/accounts.tsx` (hub header icon,
+the studio's account menu, the palette's "Accounts"): create an account (its
+password link shown once), search, a new password link per account, and a switch
+that deactivates (with a confirm) or reactivates - never one's own. Markers per
+account: administrator, has their own LLM key, projects owned. A sign-in refused
+by nginx's limit (`Retry-After: 60`) is reported at once instead of retried.
 
 A `403 role_forbidden` from any request (the role changed meanwhile) refetches
 the projects, so the controls follow the role the server now holds; a removed
