@@ -224,6 +224,14 @@ def test_one_claim_per_sentence_and_only_a_serious_issue_stands_in_for_it() -> N
     review = out.to_review(single, removed)
     assert [i.type for i in review.issues] == [UNSUPPORTED_CLAIM]  # the minor one would not have been kept
 
+    # Nor does a minor one hide a citation the round made unsupported.
+    mill = ReviewIssue(type="grounding", severity="minor", description="Hm.", quote="The mill did the arithmetic")
+    kept = reconcile_support(
+        single, SectionVerification(checks=[IssueCheck(id=1, fixed=True)], new_issues=[mill]),
+        Checked([_finding(BODY, 0, K1), _finding(BODY, 1, K2)], []), BODY, _index(),
+    )
+    assert [i.type for i in kept.to_review(single, BODY).issues] == [UNSUPPORTED_CITATION, UNSUPPORTED_CITATION]
+
 
 def test_the_final_text_keeps_a_claim_while_its_sentence_stands_uncited() -> None:
     removed = f"The mill did the arithmetic [{K1}]. The store held {UNSUPPORTED_MARK} numbers. Nothing else."

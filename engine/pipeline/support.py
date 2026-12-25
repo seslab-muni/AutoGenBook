@@ -559,7 +559,7 @@ def reconcile_support(
     prose = _sentence_spans(body, index)
     sentences, lines = _cited(body, index)
     cited = [*sentences, *lines]
-    # Only a serious issue on the sentence stands in for the claim: `to_review` keeps no other new one.
+    # Only a serious issue on the sentence stands in for the check's: `to_review` keeps no other new one.
     taken = _taken([i for i in verification.new_issues if i.severity in SERIOUS], body)
     checks = {c.id: c for c in verification.checks}
     covered: set[int] = set()
@@ -594,7 +594,8 @@ def reconcile_support(
             taken.append(span)
     still_open = [i for n, i in enumerate(previous.issues, start=1) if not checks.get(n, IssueCheck(id=n, fixed=False)).fixed]
     new_findings = [f for i, f in enumerate(findings) if i not in covered]
-    new = _new_issues(new_findings, body, index, [*still_open, *verification.new_issues, *claims])
+    serious_new = [i for i in verification.new_issues if i.severity in SERIOUS]  # what `to_review` keeps
+    new = _new_issues(new_findings, body, index, [*still_open, *serious_new, *claims])
     open_sentences = [findings[i].sentence.text for i in sorted(covered)] + [f.sentence.text for f in new_findings]
     queries = list(dict.fromkeys(open_sentences[:MAX_QUERIES] + verification.retrieval_queries))[:3]
     return verification.model_copy(update={
