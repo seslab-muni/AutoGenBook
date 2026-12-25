@@ -493,6 +493,23 @@ class SqlAlchemyCommentRepository:
             statement = statement.where(verb == "proofread" if proofreads else verb.is_distinct_from("proofread"))
         return int(await self._session.scalar(statement) or 0)
 
+    async def list_running_suggestion_ids(
+        self, project_id: uuid.UUID, author_id: uuid.UUID
+    ) -> list[uuid.UUID]:
+        return list(
+            (
+                await self._session.scalars(
+                    select(NodeCommentRecord.id).where(
+                        NodeCommentRecord.project_id == project_id,
+                        NodeCommentRecord.author_id == author_id,
+                        NodeCommentRecord.kind == CommentKind.SUGGESTION.value,
+                        NodeCommentRecord.status == CommentStatus.RUNNING.value,
+                        NodeCommentRecord.deleted_at.is_(None),
+                    )
+                )
+            ).all()
+        )
+
     async def soft_delete_thread(self, thread_id: uuid.UUID) -> None:
         # Lock the root first so a racing reply insert (which locks it too)
         # either lands before this sweep or sees the root deleted.

@@ -39,6 +39,7 @@ from api.application.book_spec import (
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.application.run_errors import describe_cli_failure
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
+from api.application.access import ROLE_CAPABILITIES, Capability
 from api.core.settings import Settings, default_llm_model
 from api.domain.models import (
     ArtifactKind,
@@ -57,6 +58,7 @@ from api.domain.models import (
 )
 from api.domain.outline import OutlineTree, assign_positions, build_tree
 from api.domain.ports import (
+    AccessRepository,
     CommentRepository,
     FileRepository,
     FileStorage,
@@ -136,9 +138,20 @@ _GENERIC_RUN_FAILURE_MESSAGE = (
 )
 
 
-class _LlmKeyUnavailable(Exception):
-    """`GenerationService._resolve_user_llm_key`'s refusal; `str(exc)` is already a
+class _RunRefused(Exception):
+    """The worker refuses a claimed run before it starts; `str(exc)` is already a
     user-facing message, safe to persist as `run.error`."""
+
+
+class _LlmKeyUnavailable(_RunRefused):
+    """`GenerationService._resolve_user_llm_key`'s refusal."""
+
+
+# Issue #341: the run was queued by someone who has since lost the right to start runs in
+# the project (removed, left, or now a reviewer/reader).
+STARTER_LOST_ACCESS_MESSAGE = (
+    "The person who started this run can no longer start runs in this project"
+)
 
 
 def _sanitize_run_error(message: str) -> str:
@@ -458,6 +471,24 @@ class RunService:
             started_by=started_by,
         )
         return await self._runs.add(run)
+
+    async def cancel_queued_of(self, project_id: uuid.UUID, user_id: uuid.UUID) -> int:
+        """Cancel the runs `user_id` queued in the project and that have not
+        started (a member who lost the right to start them, issue #341); a
+        running one finishes. How many were cancelled."""
+        queued, _total = await self._runs.list(
+            project_id, self._settings.max_queued_runs_per_project + 50, 0, statuses=[RunStatus.queued]
+        )
+        cancelled = 0
+        for run in queued:
+            if run.started_by != user_id:
+                continue
+            try:
+                if (await self.cancel(run.id)).status == RunStatus.cancelled:
+                    cancelled += 1
+            except (Conflict, NotFound):
+                continue  # claimed or finished meanwhile
+        return cancelled
 
     async def cancel(self, run_id: uuid.UUID) -> Run:
         run = await self._get(run_id)
@@ -1208,7 +1239,11 @@ class GenerationService:
         comment_repository: CommentRepository | None = None,
         figure_repository: SourceFigureRepository | None = None,
         renew_lease: LeaseRenewer | None = None,
+        access_repository: AccessRepository | None = None,
     ) -> None:
+        # Issue #341: whether the run's starter may still start runs in the project
+        # (`_check_starter`); None = not checked (tests driving `execute` directly).
+        self._access = access_repository
         self._runs = run_repository
         self._events = run_event_repository
         self._queue = run_queue
@@ -1372,7 +1407,7 @@ class GenerationService:
             # Outside the handlers below on purpose: a failed hand-back must not fail the run
             # (the worker logs it, and `requeue_stale` requeues the run).
             return await self._interrupted(run)
-        except _LlmKeyUnavailable as exc:
+        except _RunRefused as exc:
             # A user-facing refusal, not a crash: no traceback, message stored as-is.
             logger.warning("run %s: %s", run.id, exc)
             return await self._fail(run, str(exc), project)
@@ -1450,9 +1485,21 @@ class GenerationService:
         # elapses and `requeue_stale` reclaims it (issue #52).
         return await self._release_for_shutdown(run)
 
+    async def _check_starter(self, run: Run) -> None:
+        """Refuse a run whose starter may no longer start runs in the project (issue
+        #341): they left, were removed or became a reviewer/reader after queueing it.
+        Runs without a recorded starter (legacy) and observe mode are not checked."""
+        if self._access is None or run.started_by is None or self._settings.project_access == "observe":
+            return
+        role = await self._access.role(run.started_by, run.project_id)
+        if role is None or Capability.run not in ROLE_CAPABILITIES[role]:
+            raise _RunRefused(STARTER_LOST_ACCESS_MESSAGE)
+
     async def _prepare(self, run: Run, project: Project) -> tuple[str, str, int] | None:
-        """Everything before the CLI starts: the work directory for the run's kind and the
-        user's LLM key (`_resolve_user_llm_key`), which is returned."""
+        """Everything before the CLI starts: the starter's right to run (`_check_starter`),
+        the work directory for the run's kind and the user's LLM key
+        (`_resolve_user_llm_key`), which is returned."""
+        await self._check_starter(run)
         user_llm_key = await self._resolve_user_llm_key(run)
         if run.kind == RunKind.full:
             if run.options.resume and run.base_run_id is not None:

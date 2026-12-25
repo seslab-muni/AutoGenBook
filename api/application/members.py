@@ -5,10 +5,16 @@ by the admin CLI (`api.scripts.projects`) and the members API."""
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
+from api.application.access import ROLE_CAPABILITIES, Capability
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.domain.models import MEMBER_ROLES, Project, ProjectMember, ProjectRole, User
 from api.domain.ports import MemberRepository, ProjectRepository, UserRepository
+
+if TYPE_CHECKING:
+    from api.application.revisions import RevisionService
+    from api.application.runs import RunService
 
 
 def member_role(value: str | ProjectRole) -> ProjectRole:
@@ -24,16 +30,39 @@ def member_role(value: str | ProjectRole) -> ProjectRole:
     return role
 
 
+class MemberWork:
+    """What a member who loses a right leaves behind (decision 15 of #341):
+    the runs they queued and have not started are cancelled once they may no
+    longer `run`, their running copilot revisions once they may no longer
+    `suggest`. A run already running finishes (an editor can cancel it); their
+    pending suggestions stay for the editors to accept or reject."""
+
+    def __init__(self, runs: RunService, revisions: RevisionService) -> None:
+        self._runs = runs
+        self._revisions = revisions
+
+    async def reduce(
+        self, project_id: uuid.UUID, user_id: uuid.UUID, role: ProjectRole | None, *, by: uuid.UUID | None
+    ) -> None:
+        capabilities = ROLE_CAPABILITIES[role] if role is not None else frozenset()
+        if Capability.run not in capabilities:
+            await self._runs.cancel_queued_of(project_id, user_id)
+        if Capability.suggest not in capabilities:
+            await self._revisions.cancel_running_of(project_id, user_id, by=by)
+
+
 class MembershipService:
     def __init__(
         self,
         members: MemberRepository,
         projects: ProjectRepository,
         users: UserRepository,
+        work: MemberWork | None = None,
     ) -> None:
         self._members = members
         self._projects = projects
         self._users = users
+        self._work = work
 
     async def _project(self, project_id: uuid.UUID) -> Project:
         project = await self._projects.get(project_id)
@@ -73,12 +102,21 @@ class MembershipService:
         return await self._member(project_id, user.id)
 
     async def set_role(
-        self, project_id: uuid.UUID, user_id: uuid.UUID, role: str | ProjectRole
+        self,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        role: str | ProjectRole,
+        *,
+        by: uuid.UUID | None = None,
     ) -> ProjectMember:
         role = member_role(role)
         await self._project(project_id)
         await self._member(project_id, user_id)
-        await self._members.set_role(project_id, user_id, role)
+        if not await self._members.set_role(project_id, user_id, role):
+            # Removed (or made owner) in the meantime: nothing of theirs to reduce here.
+            raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
+        if self._work is not None:
+            await self._work.reduce(project_id, user_id, role, by=by)
         return await self._member(project_id, user_id)
 
     async def remove(self, project_id: uuid.UUID, user_id: uuid.UUID, *, by: uuid.UUID | None) -> None:
@@ -88,8 +126,17 @@ class MembershipService:
             raise Conflict(
                 "the owner cannot leave; transfer the project first", code="owner_cannot_leave"
             )
-        await self._member(project_id, user_id)
-        await self._members.remove(project_id, user_id, removed_by=by)
+        removed = await self._members.get(project_id, user_id) is not None and await self._members.remove(
+            project_id, user_id, removed_by=by
+        )
+        if not removed:
+            # Already gone - a retry after a failure below, or a concurrent removal - so make
+            # sure their work is stopped, unless they have since become the owner.
+            if self._work is not None and user_id != (await self._project(project_id)).owner_id:
+                await self._work.reduce(project_id, user_id, None, by=by)
+            raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
+        if self._work is not None:
+            await self._work.reduce(project_id, user_id, None, by=by)
 
     async def transfer(
         self,
@@ -105,10 +152,11 @@ class MembershipService:
         project = await self._project(project_id)
         if new_owner.id == project.owner_id:
             raise ValidationFailed("that account already owns the project", code="already_owner")
+        if require_member:
+            # First: a non-member's account state is none of the caller's business.
+            await self._member(project_id, new_owner.id)
         if not new_owner.is_active:
             raise ValidationFailed("that account is deactivated", code="inactive_user")
-        if require_member:
-            await self._member(project_id, new_owner.id)
         await self._members.transfer(
             project_id, new_owner.id, previous_owner_id=project.owner_id, by=by
         )

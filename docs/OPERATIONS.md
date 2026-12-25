@@ -67,7 +67,7 @@ The password is read from `AUTOGENBOOK_USER_PASSWORD` or an interactive `getpass
 - Users manage their key in the web UI (account menu → Account settings). Admins can use `python -m api.scripts.users set-llm-key --email ...` (key from `AUTOGENBOOK_USER_LLM_KEY` or stdin/prompt, never argv) and `clear-llm-key --email ...`; `list` shows only whether a key is set and its last four characters.
 - A run executing with a user key records an info event (stage `setup`, last four characters only) and a worker log line.
 
-**Project owners and members (issue #341).** Every project has one owner (`projects.owner_id`) and any number of members, each an `editor`, `reviewer` or `reader` (`project_members`, soft-deleted on removal). `python -m api.scripts.projects` is the administrator's way to see and fix them without SQL:
+**Project owners and members (issue #341).** Every project has one owner (`projects.owner_id`) and any number of members, each an `editor`, `reviewer` or `reader` (`project_members`, soft-deleted on removal). Owners manage members in the app (`/api/v1/projects/{id}/members`, `docs/WEB_API_REFERENCE.md`, **Members**); `python -m api.scripts.projects` is the administrator's way to see and fix them without SQL:
 
 ```bash
 docker compose run --rm api python -m api.scripts.projects list --orphans          # or --inactive-owner, or neither: every live project

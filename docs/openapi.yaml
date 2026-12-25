@@ -2840,6 +2840,210 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:read
+  /api/v1/projects/{project_id}/members:
+    get:
+      tags:
+      - members
+      summary: List Members
+      description: The owner and the members; every member may see them.
+      operationId: members-list_members
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+    post:
+      tags:
+      - members
+      summary: Add Member
+      description: 'Give an existing active account a role: `404 user_not_found` for
+        an
+
+        e-mail with no active account, `409 already_member`, `422 already_owner`.'
+      operationId: members-add_member
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:share
+  /api/v1/projects/{project_id}/members/{user_id}:
+    patch:
+      tags:
+      - members
+      summary: Update Member
+      description: 'Change a member''s role (`404 member_not_found`). Losing `run`
+        cancels
+
+        the runs they queued here; losing `suggest` their running revisions.'
+      operationId: members-update_member
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:share
+    delete:
+      tags:
+      - members
+      summary: Remove Member
+      description: 'Remove a member (`share`), or leave (any member, for themselves).
+        The
+
+        owner cannot leave (`409 owner_cannot_leave`): transfer first. Their queued
+
+        runs here and running revisions are cancelled; a running run finishes.'
+      operationId: members-remove_member
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/owner:
+    post:
+      tags:
+      - members
+      summary: Transfer Project
+      description: 'Hand the project to one of its members; the previous owner becomes
+        an
+
+        editor. `404 member_not_found` for anyone else, `422 inactive_user`.'
+      operationId: members-transfer_project
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerTransfer'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberList'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:transfer
   /api/v1/system/models:
     get:
       tags:
@@ -4045,6 +4249,85 @@ components:
       - formal_proof
       - applied
       title: MathLevel
+    Member:
+      properties:
+        userId:
+          type: string
+          format: uuid
+          title: Userid
+        email:
+          type: string
+          title: Email
+        displayName:
+          type: string
+          title: Displayname
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        isActive:
+          type: boolean
+          title: Isactive
+        addedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Addedat
+      type: object
+      required:
+      - userId
+      - email
+      - displayName
+      - role
+      - isActive
+      title: Member
+      description: 'A person in the project: its owner (`role: owner`) or a member.'
+    MemberCreate:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          title: Email
+        role:
+          type: string
+          enum:
+          - editor
+          - reviewer
+          - reader
+          title: Role
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - role
+      title: MemberCreate
+    MemberList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Member'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: MemberList
+      description: The owner first (absent only for a project without one), then the
+        members, oldest first.
+    MemberUpdate:
+      properties:
+        role:
+          type: string
+          enum:
+          - editor
+          - reviewer
+          - reader
+          title: Role
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      title: MemberUpdate
     ModelInfo:
       properties:
         id:
@@ -4783,6 +5066,17 @@ components:
       - latex
       - pdf
       title: OutputFormat
+    OwnerTransfer:
+      properties:
+        userId:
+          type: string
+          format: uuid
+          title: Userid
+      additionalProperties: false
+      type: object
+      required:
+      - userId
+      title: OwnerTransfer
     Page_Comment_:
       properties:
         items:

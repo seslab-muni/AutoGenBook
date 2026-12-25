@@ -285,6 +285,30 @@ Status codes: `200`; `404` if the project doesn't exist.
 
 Source: `api/application/book_spec.py:SpecRenderer,StructureBuilder`, `api/presentation/routers/projects.py:get_project_spec`
 
+## Members
+
+Who is in a project (issue #341; see **Authorization** for what each role may do). `Member`: `userId`, `email`, `displayName`, `role` (`owner|editor|reviewer|reader`), `isActive` (false for a deactivated account, which keeps its place until removed), `addedAt` (null for the owner). Every change is a soft delete or insert in `project_members`; the owner is `projects.owner_id`, never a member row.
+
+#### `GET /api/v1/projects/{projectId}/members`
+
+Any member. `{items: Member[]}`: the owner first, then the members, oldest first.
+
+#### `POST /api/v1/projects/{projectId}/members`
+
+Owner only (`share`). Body `{email, role}` (`role`: `editor|reviewer|reader`; anything else is a request-validation `422`). `201` with the `Member`. `404 user_not_found` when no active account has that e-mail (there is no signup; accounts come from `python -m api.scripts.users`), `409 already_member` (also when a concurrent share won; `409 membership_conflict` when the project or account went away meanwhile), `422 already_owner`.
+
+#### `PATCH /api/v1/projects/{projectId}/members/{userId}`
+
+Owner only. Body `{role}`. `404 member_not_found`. A member who loses `run` has the runs they queued in this project and that have not started cancelled; one who loses `suggest` their running copilot revisions (a revision or proofread started in the same moment is cancelled by its own request, which re-checks the right once it exists). A run already running finishes (an editor may cancel it) - unless its worker dies and the run is handed to another, which then refuses it as below; pending suggestions stay. Cancelling a revision that runs in this API process waits up to a few seconds for it to stop.
+
+#### `DELETE /api/v1/projects/{projectId}/members/{userId}`
+
+The owner removes anyone; any member removes themselves (leave). `204`; `403 role_forbidden` for a member removing someone else; `409 owner_cannot_leave` for the owner (transfer first); `404 member_not_found` for someone who is not a member (a repeated removal also makes sure their work here is stopped). The removed member's queued runs and running revisions here are cancelled, as above. The worker also refuses, at preparation, a run whose starter may no longer start runs in the project (`run.error`: "The person who started this run can no longer start runs in this project").
+
+#### `POST /api/v1/projects/{projectId}/owner`
+
+Owner only (`transfer`). Body `{userId}`, a current member. In one transaction the member becomes the owner and the previous owner an editor; `200` with the new `{items}`. `404 member_not_found` (checked first), `422 inactive_user`, `422 already_owner` (the caller themselves), `409 owner_changed` when another transfer won.
+
 ## Citations
 
 Issue #176. Stored section Markdown keeps style-neutral markers (`[kb_<kbSourceId>_page_3_1]`); the style is applied when a run assembles the book and, for the editor, by the API through the same engine renderer (`engine.assemble.citeproc.render_document`, pandoc's citeproc), so the preview prints what the PDF prints. The browser runs no citeproc.
