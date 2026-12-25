@@ -73,6 +73,8 @@ export const authKeys = {
 export const accountKeys = {
   all: ['accounts'] as const,
   list: () => [...accountKeys.all, 'list'] as const,
+  /** Issue #355: requests for an account from the public page. */
+  accessRequests: () => [...accountKeys.all, 'access-requests'] as const,
 };
 
 export const systemKeys = {

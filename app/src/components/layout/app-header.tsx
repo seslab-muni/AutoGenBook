@@ -35,6 +35,8 @@ import {
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { CommandField } from '@/features/commands/command-field';
 import { ROLE_ICONS, useProjectAccess } from '@/features/projects/access';
+import { accountsLabel, useNewAccessRequests } from '@/features/accounts/new-access-requests';
+import { NewRequestsDot } from '@/features/accounts/new-requests-dot';
 import { useUiStore } from '@/stores/ui-store';
 
 interface AppHeaderProps {
@@ -53,6 +55,8 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
   // `requireAuth`'s `beforeLoad` has already populated this cache, so this reads it without
   // another round trip rather than re-deriving it from route context.
   const { data: currentUser } = useQuery(auth.me());
+  // Issue #355: administrators see how many requests for an account wait.
+  const newRequests = useNewAccessRequests();
   const { role, can } = useProjectAccess();
   const roleBadge = role && role !== 'owner' ? ROLE_ICONS[role] : null;
 
@@ -212,8 +216,14 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
         {currentUser ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Account menu">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={accountsLabel('Account menu', newRequests)}
+                className="relative"
+              >
                 <UserRound />
+                <NewRequestsDot count={newRequests} />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -230,6 +240,14 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
                 <DropdownMenuItem onSelect={() => void navigate({ to: '/accounts' })}>
                   <UsersRound />
                   Accounts
+                  {newRequests > 0 ? (
+                    <span
+                      aria-label={`${newRequests} new access request${newRequests === 1 ? '' : 's'}`}
+                      className="ml-auto rounded-full bg-primary px-1.5 text-[11px] leading-5 font-semibold text-primary-foreground"
+                    >
+                      {newRequests}
+                    </span>
+                  ) : null}
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem onSelect={() => signOut()}>

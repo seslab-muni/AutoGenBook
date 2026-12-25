@@ -1,4 +1,5 @@
 import type {
+  AccessRequest,
   Account,
   Comment,
   FileDto,
@@ -154,6 +155,8 @@ class MockDatabase {
   invitesEnabled = true;
   /** Issue #355: the domains invites are limited to (`ACCOUNT_EMAIL_DOMAINS`; empty = any). */
   inviteDomains: InviteDomain[] = [];
+  /** Issue #355: requests for an account from the public page, newest last. */
+  accessRequests: AccessRequest[] = [];
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -184,6 +187,7 @@ class MockDatabase {
     this.isAdmin = false;
     this.invitesEnabled = true;
     this.inviteDomains = [];
+    this.accessRequests = [];
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

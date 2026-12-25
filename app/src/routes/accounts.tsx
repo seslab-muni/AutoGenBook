@@ -24,6 +24,7 @@ import { authKeys } from '@/api/queries/keys';
 import type { Account } from '@/api/types';
 import { requireAuth } from '@/auth/require-auth';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { AccessRequestsSection } from '@/features/accounts/components/access-requests-section';
 import { OneTimeLink } from '@/components/one-time-link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -63,7 +64,8 @@ function detailOf(error: unknown): string {
  * Accounts, for administrators (issue #348). There is no mail and no self-service signup: an
  * administrator creates an account and hands its holder a one-time link that sets the password,
  * makes a new link when a password is forgotten, and deactivates accounts that should no longer
- * sign in. Administrator rights themselves come only from the CLI.
+ * sign in. Administrator rights themselves come only from the CLI. Requests for an account from
+ * the public page (issue #355) are approved, dismissed or deleted here.
  */
 function AccountsPage() {
   useDocumentTitle('Accounts');
@@ -212,6 +214,17 @@ function AccountsPage() {
             label={issued.label}
           />
         ) : null}
+
+        <AccessRequestsSection
+          onApproved={(approval) => {
+            if (!approval.link) return;
+            setIssued({
+              label: `Password link for ${approval.account.email}`,
+              token: approval.link.token,
+              expiresAt: approval.link.expiresAt,
+            });
+          }}
+        />
 
         <Input
           type="search"
