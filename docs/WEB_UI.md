@@ -1455,9 +1455,21 @@ the whole in its tooltip) and when it came; approve (the account and its one-tim
 the top like "create account" does; an address that has an account by then is approved with it and
 a toast says so), dismiss, and delete (a confirm; not for approved ones) - one at a time or every
 new (or new and dismissed) request shown at once, for a flood. Decided requests are
-dimmed with an approved or dismissed icon. The hub's Accounts button and the studio's account menu
-carry the count of new requests (`features/accounts/new-access-requests.ts`) in their accessible
-name and a small number.
+dimmed with an approved or dismissed icon. The hub's Accounts button and the studio's Accounts
+menu item carry the count of new requests (`features/accounts/new-access-requests.ts`) in their
+accessible name and a small number - the `accessRequests` of the notifications poll, so it never
+disagrees with the bell, whose count includes them.
+
+**Notifications (issue #383).** A bell in both headers (`features/notifications/notifications-bell.tsx`)
+with the unread count (`GET /notifications/unread`, polled once a minute while the tab is visible
+and on focus; the count is in its accessible name, "Notifications, 3 unread"). It opens a list,
+newest first: per line the kind's icon (its name in the tooltip and for screen readers), the names
+it is about (who, which section, which project), a comment's first words, how many comments one
+line stands for, and when; unread lines are bold on a tint. A line opens what it is about (the
+section, the run, the project, the accounts screen) and marks itself read; the dot at its end
+marks it read or unread; the header's double check marks all read. A request for an account has
+no dot: it stays unread until it is decided. A "removed from the project" line names the title it
+had then and leads nowhere.
 
 A `403 role_forbidden` from any request (the role changed meanwhile) refetches
 the projects, so the controls follow the role the server now holds; a removed

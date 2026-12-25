@@ -75,6 +75,9 @@ x-app-env: &app-env
   RUNS_DIR: /app/runs
   # Issue #364: versions kept per section history (0: all of them, forever).
   SECTION_HISTORY_KEEP: ${SECTION_HISTORY_KEEP:-0}
+  # Issue #383: notifications are listed and kept this many days, at most this many per person.
+  NOTIFICATIONS_KEEP_DAYS: ${NOTIFICATIONS_KEEP_DAYS:-90}
+  NOTIFICATIONS_PER_USER: ${NOTIFICATIONS_PER_USER:-200}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
   OUTLINE_IMPORT_MAX_MB: ${OUTLINE_IMPORT_MAX_MB:-20}
   KB_EXTRACT_CACHE_DIR: /app/kb_cache
