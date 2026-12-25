@@ -209,6 +209,15 @@ describe('the keyboard and the pointer', () => {
       .getAttribute('aria-label')!;
     expect(both).toContain('an unknown source');
     expect(both).not.toContain('nowhere');
+    // Only whole parts: a one-letter key never touches a source's name it occurs in.
+    const short = open('See [@k1; @a]\n', {
+      citations: [{ id: 'k1', sourceDoc: 'Data.pdf', relevanceScore: 1 }],
+    });
+    const read = short.view.dom
+      .querySelector('[data-md-kind="citation"]')!
+      .getAttribute('aria-label')!;
+    expect(read).toContain('Data.pdf');
+    expect(read).toContain('an unknown source');
   });
 
   it('follows the check: a new status renames the chip; a chip no source answers has none', () => {

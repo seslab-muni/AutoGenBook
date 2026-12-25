@@ -239,13 +239,17 @@ function fillChips(
 
 const CITATION_HINT = 'Open the passage and its check (double-click: edit in Source)';
 
-/** A cluster's label as read out: a key no source names (shown as itself) is "an unknown source". */
+/**
+ * A cluster's label as read out: a key no source names is shown as itself, one whole part of the
+ * label (between the brackets and the `; ` that join the parts); read, it is "an unknown source".
+ * Only whole parts are replaced, so a short key never touches a source's name it occurs in.
+ */
 export function spokenLabel(label: string, keys: readonly string[]): string {
-  let spoken = label;
-  for (const key of [...keys].sort((a, b) => b.length - a.length)) {
-    spoken = spoken.split(key).join('an unknown source');
-  }
-  return spoken;
+  const raw = new Set(keys);
+  return label
+    .split(/(; |^\(|\)$)/)
+    .map((part) => (raw.has(part) ? 'an unknown source' : part))
+    .join('');
 }
 
 /** The accessible name of a citation atom of the Write view. */
