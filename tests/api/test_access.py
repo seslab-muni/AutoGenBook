@@ -201,6 +201,7 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
         "project_id": project_id, "node_id": node["id"], "source_id": source["id"],
         "figure_id": str(figure.id), "figure_key": figure.figure_key, "run_id": str(run_id),
         "comment_id": comment["id"], "suggestion_id": str(suggestion_id), "file_id": str(artifact_id),
+        "user_id": str(owner.id),
     }
     return world
 
@@ -230,6 +231,7 @@ _DECIDED_PER_OBJECT = {
     ("delete", "/api/v1/comments/{comment_id}"),
     ("post", "/api/v1/suggestions/{suggestion_id}/reject"),
     ("post", "/api/v1/projects/{project_id}/outline/{node_id}/revisions"),
+    ("delete", "/api/v1/projects/{project_id}/members/{user_id}"),
 }
 
 

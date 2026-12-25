@@ -21,6 +21,7 @@ from api.presentation.routers import (
     comments,
     figures,
     files,
+    members,
     outline,
     projects,
     revisions,
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
         revisions.router,
         runs.router,
         search.router,
+        members.router,
         system.guarded_router,
     ):
         guarded_router.include_router(verify_access_rules(router, public_mount=False))

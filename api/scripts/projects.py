@@ -23,13 +23,16 @@ from typing import NoReturn, TypeVar
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.application.members import MembershipService
+from api.application.members import MemberWork, MembershipService
+from api.application.revisions import RevisionRunner
 from api.core.db import get_sessionmaker
+from api.core.settings import get_settings
 from api.core.errors import ApiError
 from api.domain.models import MEMBER_ROLES, User
 from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
+from api.presentation.deps import get_revision_service, get_run_service
 
 T = TypeVar("T")
 
@@ -40,10 +43,18 @@ def _fail(message: str) -> NoReturn:
 
 
 def _service(session: AsyncSession) -> MembershipService:
+    """As the API builds it: removing someone or lowering their role also
+    cancels the work their new role may not do (`MemberWork`)."""
+    settings = get_settings()
+    runs = get_run_service(session, settings)
+    revisions = get_revision_service(
+        session, settings, RevisionRunner(get_sessionmaker(), settings), runs
+    )
     return MembershipService(
         SqlAlchemyMemberRepository(session),
         SqlAlchemyProjectRepository(session),
         SqlAlchemyUserRepository(session),
+        MemberWork(runs, revisions),
     )
 
 

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.application.auth import AuthService
 from api.application.comments import CommentService
 from api.application.files import FileService
+from api.application.members import MemberWork, MembershipService
 from api.application.outline import OutlineService
 from api.application.outline_import import OutlineImportService
 from api.application.revisions import RevisionRunner, RevisionService
@@ -21,6 +22,7 @@ from api.domain.models import User
 from api.domain.ports import FileStorage, ModelCatalog
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
+from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.revision_repository import SqlAlchemyRevisionRepository
@@ -174,4 +176,17 @@ def get_revision_service(
         run_service=run_service,
         runner=runner,
         settings=settings,
+    )
+
+
+def get_membership_service(
+    session: AsyncSession = Depends(get_session),
+    run_service: RunService = Depends(get_run_service),
+    revision_service: RevisionService = Depends(get_revision_service),
+) -> MembershipService:
+    return MembershipService(
+        SqlAlchemyMemberRepository(session),
+        SqlAlchemyProjectRepository(session),
+        SqlAlchemyUserRepository(session),
+        MemberWork(run_service, revision_service),
     )

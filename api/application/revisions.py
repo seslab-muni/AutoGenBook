@@ -1616,6 +1616,24 @@ class RevisionService:
         row = await self.get_suggestion(suggestion_id)
         if row.author_id != user.id:
             raise Forbidden("only the author can cancel a revision", code="not_author")
+        return await self._cancel(row, by=user.id)
+
+    async def cancel_running_of(
+        self, project_id: uuid.UUID, author_id: uuid.UUID, *, by: uuid.UUID | None
+    ) -> int:
+        """Cancel `author_id`'s running revisions in the project (a member who
+        lost the right to ask for them, issue #341); how many were cancelled."""
+        cancelled = 0
+        for suggestion_id in await self._comments.list_running_suggestion_ids(project_id, author_id):
+            try:
+                await self._cancel(await self.get_suggestion(suggestion_id), by=by)
+                cancelled += 1
+            except (Conflict, NotFound):
+                continue  # it finished meanwhile
+        return cancelled
+
+    async def _cancel(self, row: NodeComment, *, by: uuid.UUID | None) -> NodeComment:
+        suggestion_id = row.id
         if row.status == CommentStatus.CANCELLED:
             return row
         if row.status != CommentStatus.RUNNING:
@@ -1631,11 +1649,9 @@ class RevisionService:
         # stands and the answer is 409 `not_running`).
         current = await self.get_suggestion(suggestion_id)
         if current.status == CommentStatus.RUNNING:
-            payload = {
-                **current.payload,
-                "finishedAt": _iso(_now()),
-                "cancelledBy": str(user.id),
-            }
+            payload = {**current.payload, "finishedAt": _iso(_now())}
+            if by is not None:
+                payload["cancelledBy"] = str(by)
             await self._comments.transition_suggestion(
                 suggestion_id, CommentStatus.RUNNING, status=CommentStatus.CANCELLED, payload=payload
             )
