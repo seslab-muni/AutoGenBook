@@ -130,3 +130,18 @@ async def test_a_deployment_without_invites(
     finally:
         get_settings.cache_clear()
     assert uuid.UUID(project_id)
+
+
+async def test_a_revoked_invite_answers_like_an_unknown_token(app, authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client)
+    made = await _invite(authed_client, project_id, "gone@example.org")
+    await authed_client.delete(f"/api/v1/projects/{project_id}/invites/{made['invite']['id']}")
+    async with _anonymous(app) as visitor:
+        def shape(response):
+            return response.status_code, {k: v for k, v in response.json().items() if k != "instance"}
+
+        for path, extra in (("/api/v1/join/lookup", {}), ("/api/v1/join", {"displayName": "G", "password": "a long password"})):
+            revoked = await visitor.post(path, json={"token": made["token"], **extra})
+            unknown = await visitor.post(path, json={"token": "never-issued-" + "y" * 30, **extra})
+            assert shape(revoked) == shape(unknown)
+            assert shape(revoked)[0] == 404

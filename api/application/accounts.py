@@ -258,7 +258,7 @@ class AccountService:
                 raise Conflict(
                     "sign in with the invited account first", code="sign_in_required"
                 )
-            if not await self._tokens.mark_used(link.id):
+            if not await self._tokens.mark_used(link.id, commit=False):
                 raise link_invalid()
         else:
             if not display_name or not display_name.strip() or password is None:
@@ -266,13 +266,12 @@ class AccountService:
                     "a name and a password are needed", code="name_and_password_required"
                 )
             _check_password(password)
-            # The link is spent in the same commit that creates the account, so two
-            # simultaneous uses cannot both create one.
             if not await self._tokens.mark_used(link.id, commit=False):
                 raise link_invalid()
             now = datetime.now(timezone.utc)
-            user = await self._users.add(
-                User(
+            user = await self._users.add_new(
+                commit=False,
+                user=User(
                     id=uuid.uuid4(),
                     email=link.email,
                     display_name=display_name.strip(),
@@ -281,10 +280,14 @@ class AccountService:
                     password_changed_at=now,
                     created_at=now,
                     updated_at=now,
-                )
+                ),
             )
+        # One commit spends the link, creates the account and adds the membership: two
+        # simultaneous uses cannot both succeed, and a failure leaves the link usable.
         if user.id != project.owner_id and await self._members.get(project.id, user.id) is None:
             await self._members.add(project.id, user.id, link.role, added_by=link.created_by)
+        else:
+            await self._tokens.commit()
         return user, project.id
 
 
