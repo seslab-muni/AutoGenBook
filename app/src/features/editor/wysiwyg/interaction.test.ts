@@ -246,6 +246,33 @@ describe('the keyboard and the pointer', () => {
     expect(lost!.querySelector('[data-cite-status]')).toBeNull();
   });
 
+  it('names and draws each of the four statuses its own way', () => {
+    const h = open('See [@k1]\n', {
+      citations: [{ id: 'k1', sourceDoc: 'Doc.pdf', relevanceScore: 1 }],
+    });
+    const chip = () => h.view.dom.querySelector('[data-md-kind="citation"]')!;
+    const seen = new Map<string, string>();
+    for (const [status, name] of [
+      ['checked', 'Auto-check passed'],
+      ['partial', 'Auto-check found partial support'],
+      ['flagged', 'Auto-check flagged'],
+      ['unchecked', 'Not auto-checked'],
+    ] as const) {
+      h.controller.host.setStatuses(
+        new Map([['See '.length, { status, keys: [{ key: 'k1', status }] }]]),
+      );
+      expect(chip().getAttribute('aria-label')).toBe(
+        `Citation Doc.pdf, ${name}. Press Space to open the passage and its check, Enter to edit in Source.`,
+      );
+      expect(chip().querySelector('[data-cite-status]')).toHaveAttribute(
+        'data-cite-status',
+        status,
+      );
+      seen.set(status, chip().querySelector('svg')!.innerHTML);
+    }
+    expect(new Set(seen.values()).size).toBe(4); // never told apart by colour alone
+  });
+
   it('ignores files dropped on it: no insertion, and the browser does not open them', () => {
     const h = open('Hello\n');
     const drop = new Event('drop', { bubbles: true, cancelable: true });

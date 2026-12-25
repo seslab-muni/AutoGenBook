@@ -350,10 +350,16 @@ edited since, from before the check, a key it cannot judge) is unchecked - so a 
 outlives an edit. Statuses are keyed by where the marker starts (the read-only view's
 `data-src-start`, the Write view's `posToSrc` of the atom, a block atom's offset added) and handed
 down through `CitationStatusContext` and `AtomHost.setStatuses`. A chip shows its status by icon and
-border, not by colour alone: a scan icon (**Auto-check passed**: the system's check did not flag it,
-`partial` included - it misses about 4 in 10, nothing says a person verified it), a warning sign and
-a warning tint (**Auto-check flagged**: the excerpt does not state the sentence, whether or not its
-review card was dismissed), a dashed circle and a dashed border (**Not auto-checked**); the label is
+border, not by colour alone: a scan icon (**Auto-check passed**: the system's check judged the excerpt
+to state the sentence - on the labelled set 91 % of such pairs truly are supported, nothing says a
+person verified it), a circle with one half shaded (**Auto-check found partial support**, issue #387: the
+judge's `partial`, the excerpt states part of the sentence - 30 % of such pairs are truly supported;
+information for the author, never a review card, an issue count or a revision round), a warning sign
+and a warning tint (**Auto-check flagged**: the excerpt does not state the sentence, whether or not
+its review card was dismissed; none of such pairs is supported), a dashed circle and a dashed border
+(**Not auto-checked**); the figures are `docs/ENGINE_REWRITE.md` A.9's. A cluster is flagged when one
+of its keys is, passed when one key states the sentence and the others were judged, partly supported
+when every key was judged and each states only part, else not auto-checked. The label is
 the chip's accessible text and the popover's status line. Until the evidence loads chips show no
 status rather than a wrong one. A click on a chip (Space on a selected citation atom) opens
 `CitationEvidenceDialog`: per cited work its entry, and per key its status, locator and the whole
@@ -1023,7 +1029,9 @@ label on a block atom) switches to Source with the atom's source selected; nothi
 editable region is a tab stop and a formula/chip/table has an accessible name
 ("Formula: x^2. Press Enter to edit in Source."). A citation is named as it reads, with its check
 status and its keys, never by its key ("Citation (Vargo & Lusch, 2016, p. 5), Not auto-checked. Press
-Space to open the passage and its check, Enter to edit in Source."; issue #367), and its title says
+Space to open the passage and its check, Enter to edit in Source."; issue #367; the four statuses
+read "Auto-check passed", "Auto-check found partial support", "Auto-check flagged", "Not
+auto-checked"), and its title says
 what a click does.
 
 *Editing.* Typing, `Enter`/`Backspace`/`Delete` (split, join, leave a list), `Shift+Enter` (hard break),

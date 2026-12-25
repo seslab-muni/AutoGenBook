@@ -1,26 +1,30 @@
-import { CircleDashed, ScanSearch, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { CircleDashed, Contrast, ScanSearch, TriangleAlert, type LucideIcon } from 'lucide-react';
 
 import type { CitationStatus } from '@/features/editor/lib/citation-evidence';
 
 /** The citation chip's look, shared by the read-only view (`CitationChip`) and the Write view's DOM chips (`node-views.ts`). */
 export const CHIP_CLASS =
   'not-prose mx-0.5 inline-flex max-w-72 items-center gap-1 rounded-full border px-1.5 py-0.5 align-baseline text-[11px] font-medium whitespace-nowrap';
-export const CHIP_RESOLVED = 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20';
+// The hover tint stays light enough for the label's 4.5:1 contrast (at /20 it was 4.49:1).
+export const CHIP_RESOLVED = 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15';
 export const CHIP_UNRESOLVED =
   'cursor-default border-dashed border-muted-foreground/40 text-muted-foreground';
 
 /**
  * Issue #367: a status changes the chip's icon and border, never its colour alone - a scan for the
- * system's check that passed it, a warning sign for one it flagged, a dashed circle and a dashed
- * border for a citation it never judged.
+ * system's check that passed it, a circle with one half shaded for one it found partly supported
+ * (issue #387), a warning sign for one it flagged, a dashed circle and a dashed border for a
+ * citation it never judged.
  */
 export const STATUS_ICON: Record<CitationStatus, LucideIcon> = {
   checked: ScanSearch,
+  partial: Contrast,
   flagged: TriangleAlert,
   unchecked: CircleDashed,
 };
 export const CHIP_STATUS: Record<CitationStatus, string> = {
   checked: '',
+  partial: '',
   flagged: 'border-warning bg-warning/20 text-foreground hover:bg-warning/30',
   unchecked: 'border-dashed',
 };
@@ -28,8 +32,8 @@ export const CHIP_STATUS: Record<CitationStatus, string> = {
 type IconNode = readonly (readonly [string, Readonly<Record<string, string>>])[];
 
 /**
- * The same three icons as drawing instructions, for the Write view's DOM chips (no React there):
- * lucide's own nodes for `ScanSearch`, `TriangleAlert` and `CircleDashed`.
+ * The same four icons as drawing instructions, for the Write view's DOM chips (no React there):
+ * lucide's own nodes for `ScanSearch`, `Contrast`, `TriangleAlert` and `CircleDashed`.
  */
 export const ICON_NODES: Record<CitationStatus, IconNode> = {
   checked: [
@@ -39,6 +43,10 @@ export const ICON_NODES: Record<CitationStatus, IconNode> = {
     ['path', { d: 'M7 21H5a2 2 0 0 1-2-2v-2' }],
     ['circle', { cx: '12', cy: '12', r: '3' }],
     ['path', { d: 'm16 16-1.9-1.9' }],
+  ],
+  partial: [
+    ['circle', { cx: '12', cy: '12', r: '10' }],
+    ['path', { d: 'M12 18a6 6 0 0 0 0-12z' }],
   ],
   flagged: [
     ['path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' }],

@@ -33,11 +33,19 @@ describe('the passage and check behind each citation, for a reader (issue #367)'
     // Its name: the citation as it reads and the check's status, never the key; it opens a dialog.
     expect(checked).toHaveAccessibleName(/^\S.*, Auto-check passed$/);
     expect(checked).toHaveAttribute('aria-haspopup', 'dialog');
-    const [flaggedChip] = await chips(k2);
+    const [flaggedChip, partlyChip] = await chips(k2);
     expect(flaggedChip).toHaveAccessibleName(/, Auto-check flagged$/);
+    expect(partlyChip).toHaveAccessibleName(/, Auto-check found partial support$/);
+    expect(partlyChip).toHaveAttribute('data-cite-status', 'partial');
     const [, handAddedChip] = await chips(k1);
     expect(handAddedChip).toHaveAccessibleName(/, Not auto-checked$/);
-    for (const chip of [checked!, flaggedChip!, handAddedChip!]) {
+    // Told apart by icon, never colour alone; partly supported looks like passed but for its icon.
+    const icons = [checked!, partlyChip!, flaggedChip!, handAddedChip!].map((chip) =>
+      chip.querySelector('svg')?.getAttribute('class'),
+    );
+    expect(new Set(icons).size).toBe(4);
+    expect(partlyChip!.className).toBe(checked!.className);
+    for (const chip of [checked!, flaggedChip!, partlyChip!, handAddedChip!]) {
       expect(chip.getAttribute('aria-label') ?? chip.textContent).not.toContain('kb_');
     }
 
@@ -47,5 +55,11 @@ describe('the passage and check behind each citation, for a reader (issue #367)'
     expect(dialog).toHaveTextContent('Generálové se musí shodnout');
     expect(dialog).toHaveTextContent('Konec.'); // the whole excerpt, not a snippet
     expect(dialog).toHaveTextContent('p. 3');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
+    partlyChip!.focus();
+    await user.keyboard('{Enter}');
+    const partial = await screen.findByRole('dialog', {}, LONG);
+    expect(within(partial).getByText('Auto-check found partial support')).toBeInTheDocument();
   }, 30000);
 });

@@ -101,7 +101,35 @@ describe('citation statuses (issue #367)', () => {
     ]);
     const cluster = statuses.get(marker)!;
     expect(cluster.status).toBe('unchecked');
-    expect(cluster.keys.map((k) => k.status)).toEqual(['checked', 'unchecked']);
+    expect(cluster.keys.map((k) => k.status)).toEqual(['partial', 'unchecked']);
+  });
+
+  it('reads a partial verdict as its own status: partly supported unless another key states it', () => {
+    const span = 'Both [kb_a_page_3_1] [kb_b_page_4_1].';
+    const marker = span.indexOf('[');
+    const cluster = (a: string | null, b: string | null) =>
+      citationStatuses(span, [
+        evidence('kb_a_page_3_1', [{ span, at: marker, verdict: a as 'partial' }]),
+        evidence('kb_b_page_4_1', [{ span, at: marker, verdict: b as 'partial' }]),
+      ]).get(marker)!.status;
+    expect(cluster('partial', 'partial')).toBe('partial');
+    expect(cluster('partial', 'supported')).toBe('checked');
+    expect(cluster('partial', 'unsupported')).toBe('flagged');
+    expect(cluster('supported', 'supported')).toBe('checked');
+    // Every key must have been judged: one the check could not judge leaves the cluster unchecked.
+    expect(cluster('supported', null)).toBe('unchecked');
+    expect(cluster('partial', null)).toBe('unchecked');
+    const alone = 'One [kb_a_page_3_1].';
+    const one = citationStatuses(alone, [
+      evidence('kb_a_page_3_1', [{ span: alone, at: alone.indexOf('['), verdict: 'partial' }]),
+    ]);
+    expect(one.get(alone.indexOf('['))!.status).toBe('partial');
+    // Like the others, only while the judged paragraph stands unchanged.
+    const edited = 'One more [kb_a_page_3_1].';
+    const after = citationStatuses(edited, [
+      evidence('kb_a_page_3_1', [{ span: alone, at: alone.indexOf('['), verdict: 'partial' }]),
+    ]);
+    expect(after.get(edited.indexOf('['))!.status).toBe('unchecked');
   });
 
   it('gives a chip its cluster by offset, unchecked when another cluster sits there, none without statuses', () => {

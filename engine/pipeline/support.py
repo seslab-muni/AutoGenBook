@@ -19,8 +19,10 @@ needs: the sentence the marker is attached to and the excerpt it names.
 The engine check (`SupportCheck`, issue #354) flags `unsupported` only: on
 hand-labelled pairs of three book runs it was right 9 times in 10 and found
 56-69 % of the citations whose excerpt does not state the sentence; `partial`
-is mostly the writer's own framing of a supported point and would put a card
-on every fourth citation (docs/ENGINE_REWRITE.md A.8). A flagged sentence is a
+looked mostly like the writer's own framing of a supported point and would put
+a card on every fourth citation (docs/ENGINE_REWRITE.md A.8) - on A.9's
+stricter labels only 30 % of `partial` pairs are supported, and the app shows
+it as a status of its own, with no card (issue #387). A flagged sentence is a
 major `unsupported_citation` review issue: the review pass adds it beside the
 reviewer's, the revision answers it (and retrieves with the sentence as a
 query), the re-check after each round decides whether it is fixed and finds
