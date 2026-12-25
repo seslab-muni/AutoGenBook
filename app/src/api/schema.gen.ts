@@ -1286,7 +1286,8 @@ export interface paths {
          * Create Invite
          * @description A one-time link that lets `email` join with `role` (issue #348). The same answer whether
          *     or not the e-mail has an account; it replaces that e-mail's pending invite. `403
-         *     invites_disabled`, `422 already_owner` (the owner's own address).
+         *     invites_disabled`, `422 already_owner` (the owner's own address), `422
+         *     email_domain_not_allowed` (outside `ACCOUNT_EMAIL_DOMAINS`, issue #355).
          */
         post: operations["members-create_invite"];
         delete?: never;
@@ -1967,6 +1968,17 @@ export interface components {
             role: "editor" | "reviewer" | "reader";
         };
         /**
+         * InviteDomain
+         * @description A domain whose addresses may be invited (issue #355): `domain` itself, and with
+         *     `subdomains` every domain under it (`muni.cz` admits `fi.muni.cz`, not `evilmuni.cz`).
+         */
+        InviteDomain: {
+            /** Domain */
+            domain: string;
+            /** Subdomains */
+            subdomains: boolean;
+        };
+        /**
          * InviteLink
          * @description The link to hand over, `<origin>/join#<token>`: the token is shown this once.
          */
@@ -2103,6 +2115,8 @@ export interface components {
              * @default false
              */
             invitesEnabled?: boolean;
+            /** Invitedomains */
+            inviteDomains?: components["schemas"]["InviteDomain"][];
         };
         /** MemberUpdate */
         MemberUpdate: {

@@ -25,6 +25,14 @@ class Member(BaseSchema):
     added_at: datetime | None = None
 
 
+class InviteDomain(BaseSchema):
+    """A domain whose addresses may be invited (issue #355): `domain` itself, and with
+    `subdomains` every domain under it (`muni.cz` admits `fi.muni.cz`, not `evilmuni.cz`)."""
+
+    domain: str
+    subdomains: bool
+
+
 class MemberList(BaseSchema):
     """The owner first, then the members, oldest first."""
 
@@ -32,6 +40,9 @@ class MemberList(BaseSchema):
     # Issue #348: whether this deployment hands out invite links (`ACCOUNT_INVITES`); without
     # them the owner adds existing accounts directly.
     invites_enabled: bool = False
+    # Issue #355: the domains invites are limited to (`ACCOUNT_EMAIL_DOMAINS`); empty = any
+    # address. Adding an existing account is not limited.
+    invite_domains: list[InviteDomain] = Field(default_factory=list)
 
 
 class InviteCreate(BaseSchema):

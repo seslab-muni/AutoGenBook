@@ -144,7 +144,7 @@ Issue #348. A project owner (`share`) brings people in by e-mail with an **invit
 
 #### `POST /api/v1/projects/{projectId}/invites`
 
-Body `{email, role}` (`editor`, `reviewer`, `reader`). `201 {invite, token}`, **the same whether or not the e-mail has an account**. Whoever holds the link does learn that (`/join/lookup`'s `accountExists`), as the owner could already from `POST .../members` (`404 user_not_found`, phase 1) - neither tells anyone without a project more. It replaces that e-mail's pending invite to the project, and lasts `INVITE_TTL_H` (default 168). `422 already_owner` for the owner's own address.
+Body `{email, role}` (`editor`, `reviewer`, `reader`). `201 {invite, token}`, **the same whether or not the e-mail has an account**. Whoever holds the link does learn that (`/join/lookup`'s `accountExists`), as the owner could already from `POST .../members` (`404 user_not_found`, phase 1) - neither tells anyone without a project more. It replaces that e-mail's pending invite to the project, and lasts `INVITE_TTL_H` (default 168). `422 already_owner` for the owner's own address, `422 email_domain_not_allowed` for an address outside `ACCOUNT_EMAIL_DOMAINS` (issue #355; `GET .../members` carries the list as `inviteDomains: [{domain, subdomains}]`, empty = any address; adding an existing account is not limited).
 
 `Invite`: `id`, `email`, `role`, `createdAt`, `expiresAt`, `invitedBy`.
 

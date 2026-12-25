@@ -20,6 +20,7 @@ from api.presentation.deps import get_account_service, get_membership_service
 from api.presentation.schemas.members import (
     Invite,
     InviteCreate,
+    InviteDomain,
     InviteLink,
     InviteList,
     Member,
@@ -48,7 +49,7 @@ def _member(member: ProjectMember) -> Member:
 
 
 async def _list(
-    project: Project, members: list[ProjectMember], users: UserRepository, *, invites_enabled: bool
+    project: Project, members: list[ProjectMember], users: UserRepository, accounts: AccountService
 ) -> MemberList:
     owner = await users.get_by_id(project.owner_id)
     items = [_member(member) for member in members]
@@ -63,7 +64,14 @@ async def _list(
                 is_active=owner.is_active,
             ),
         )
-    return MemberList(items=items, invites_enabled=invites_enabled)
+    return MemberList(
+        items=items,
+        invites_enabled=accounts.invites_enabled,
+        invite_domains=[
+            InviteDomain(domain=entry.domain, subdomains=entry.subdomains)
+            for entry in accounts.invite_domains.entries
+        ],
+    )
 
 
 @router.get("/members", response_model=MemberList)
@@ -76,7 +84,7 @@ async def list_members(
 ) -> MemberList:
     """The owner and the members; every member may see them."""
     project, members = await service.list(project_id)
-    return await _list(project, members, users, invites_enabled=accounts.invites_enabled)
+    return await _list(project, members, users, accounts)
 
 
 @router.post("/members", response_model=Member, status_code=status.HTTP_201_CREATED)
@@ -137,7 +145,7 @@ async def transfer_project(
         raise NotFound(f"user {body.user_id} is not a member of this project", code="member_not_found")
     await service.transfer(project_id, new_owner, by=access.user_id, require_member=True)
     project, members = await service.list(project_id)
-    return await _list(project, members, users, invites_enabled=accounts.invites_enabled)
+    return await _list(project, members, users, accounts)
 
 
 def _invite(token: AccountToken) -> Invite:
@@ -162,7 +170,8 @@ async def create_invite(
 ) -> InviteLink:
     """A one-time link that lets `email` join with `role` (issue #348). The same answer whether
     or not the e-mail has an account; it replaces that e-mail's pending invite. `403
-    invites_disabled`, `422 already_owner` (the owner's own address)."""
+    invites_disabled`, `422 already_owner` (the owner's own address), `422
+    email_domain_not_allowed` (outside `ACCOUNT_EMAIL_DOMAINS`, issue #355)."""
     invite, link = await accounts.invite(project_id, email=body.email, role=body.role, by=access.user_id)
     return InviteLink(invite=_invite(invite), token=link.token)
 

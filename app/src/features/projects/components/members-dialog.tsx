@@ -17,7 +17,7 @@ import {
   useTransferProjectMutation,
   useUpdateMemberMutation,
 } from '@/api/queries/members';
-import type { Invite, Member, MemberRole } from '@/api/types';
+import type { Invite, InviteDomain, Member, MemberRole } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { OneTimeLink } from '@/components/one-time-link';
 import { Button } from '@/components/ui/button';
@@ -39,18 +39,25 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ROLE_ICONS, useProjectAccess } from '@/features/projects/access';
+import { admitsEmail, domainList } from '@/lib/email-domains';
 import { initialsOf } from '@/lib/initials';
 import { untilText } from '@/lib/until-text';
 import { useUiStore } from '@/stores/ui-store';
 
 const MEMBER_ROLES: readonly MemberRole[] = ['editor', 'reviewer', 'reader'];
 
+/** Issue #355: what an invite outside the deployment's domains is told. */
+function domainError(domains: readonly InviteDomain[]): string {
+  return `Invites are only for addresses at ${domainList(domains)}.`;
+}
+
 /** What an add can be refused with, said where the e-mail is typed. */
-function addError(error: unknown): string {
+function addError(error: unknown, domains: readonly InviteDomain[]): string {
   const code = error instanceof ApiError ? error.problem?.code : undefined;
   if (code === 'user_not_found') return 'No active account has this e-mail.';
   if (code === 'already_member') return 'Already a member.';
   if (code === 'already_owner') return 'That is the owner.';
+  if (code === 'email_domain_not_allowed' && domains.length > 0) return domainError(domains);
   return detailOf(error);
 }
 
@@ -143,6 +150,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
   const manage = can.share;
   const people = data?.items ?? [];
   const inviting = manage && data?.invitesEnabled === true;
+  const inviteDomains = data?.inviteDomains ?? [];
   const { data: pendingData } = useQuery({
     ...inviteQueries.list(projectId),
     enabled: open && inviting,
@@ -164,6 +172,10 @@ export function MembersDialog({ projectId }: { projectId: string }) {
     setError(null);
     setIssued(null);
     if (inviting) {
+      if (!admitsEmail(address, inviteDomains)) {
+        setError(domainError(inviteDomains));
+        return;
+      }
       invite.mutate(
         { email: address, role },
         {
@@ -175,7 +187,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
               expiresAt: made.invite.expiresAt,
             });
           },
-          onError: (failure) => setError(addError(failure)),
+          onError: (failure) => setError(addError(failure, inviteDomains)),
         },
       );
       return;
@@ -184,7 +196,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
       { email: address, role },
       {
         onSuccess: () => setEmail(''),
-        onError: (failure) => setError(addError(failure)),
+        onError: (failure) => setError(addError(failure, inviteDomains)),
       },
     );
   }
@@ -221,7 +233,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                     setEmail(event.target.value);
                     setError(null);
                   }}
-                  placeholder="name@example.org"
+                  placeholder={`name@${(inviting && inviteDomains[0]?.domain) || 'example.org'}`}
                   aria-label="E-mail"
                   aria-invalid={error !== null || undefined}
                   aria-describedby={error ? 'members-add-error' : undefined}

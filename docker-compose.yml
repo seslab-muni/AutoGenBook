@@ -176,6 +176,8 @@ services:
       # Issue #348: one-time links. Invites on|off, and how long an invite / a password link lasts.
       ACCOUNT_INVITES: ${ACCOUNT_INVITES:-on}
       INVITE_TTL_H: ${INVITE_TTL_H:-168}
+      # Issue #355: the domains invites are limited to (`muni.cz` or `=muni.cz`); empty = any.
+      ACCOUNT_EMAIL_DOMAINS: ${ACCOUNT_EMAIL_DOMAINS:-}
       PASSWORD_LINK_TTL_H: ${PASSWORD_LINK_TTL_H:-24}
       AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-autogenbook_session}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-1}

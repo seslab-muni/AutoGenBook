@@ -3257,7 +3257,9 @@ paths:
         or not the e-mail has an account; it replaces that e-mail''s pending invite.
         `403
 
-        invites_disabled`, `422 already_owner` (the owner''s own address).'
+        invites_disabled`, `422 already_owner` (the owner''s own address), `422
+
+        email_domain_not_allowed` (outside `ACCOUNT_EMAIL_DOMAINS`, issue #355).'
       operationId: members-create_invite
       security:
       - cookieAuth: []
@@ -4640,6 +4642,23 @@ components:
       - email
       - role
       title: InviteCreate
+    InviteDomain:
+      properties:
+        domain:
+          type: string
+          title: Domain
+        subdomains:
+          type: boolean
+          title: Subdomains
+      type: object
+      required:
+      - domain
+      - subdomains
+      title: InviteDomain
+      description: 'A domain whose addresses may be invited (issue #355): `domain`
+        itself, and with
+
+        `subdomains` every domain under it (`muni.cz` admits `fi.muni.cz`, not `evilmuni.cz`).'
     InviteLink:
       properties:
         invite:
@@ -4884,6 +4903,11 @@ components:
           type: boolean
           title: Invitesenabled
           default: false
+        inviteDomains:
+          items:
+            $ref: '#/components/schemas/InviteDomain'
+          type: array
+          title: Invitedomains
       type: object
       required:
       - items
