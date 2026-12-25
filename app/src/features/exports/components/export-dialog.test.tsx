@@ -150,6 +150,11 @@ describe('ExportDialog', () => {
 
   it('builds a Word document and offers its download (issue #364)', async () => {
     const user = await openExportDialog();
+    // The author is told before building, and still after, that Word's citations are not fields.
+    const note = 'Citations and bibliography are static text.';
+    expect(within(cardFor('docx')).getByText(note)).toBeInTheDocument();
+    expect(within(cardFor('tex')).queryByText(note)).not.toBeInTheDocument();
+    expect(within(cardFor('pdf')).queryByText(note)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Build Word' }));
     await waitFor(
@@ -162,6 +167,7 @@ describe('ExportDialog', () => {
       },
       { timeout: 60000 },
     );
+    expect(within(cardFor('docx')).getByText(note)).toBeInTheDocument();
   }, 65000);
 
   it("rebuilds with the current text and then offers the rebuilt PDF instead of the base run's", async () => {
