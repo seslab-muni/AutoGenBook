@@ -443,7 +443,8 @@ function FormatCardShell({
 }: {
   title: string;
   description?: string;
-  note?: string;
+  /** Present only for a format that has one (`FORMAT_NOTE`). */
+  note?: string | undefined;
   testId: string;
   children: React.ReactNode;
 }) {
