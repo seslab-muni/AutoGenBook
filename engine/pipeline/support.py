@@ -84,6 +84,8 @@ class CitedSentence:
     keys: tuple[str, ...]
     previous: str = ""
     following: str = ""
+    # The citation markers attached to it: (start, end, their keys as written), in order.
+    markers: tuple[tuple[int, int, tuple[str, ...]], ...] = ()
 
 
 def _plain(text: str) -> str:
@@ -174,17 +176,22 @@ def _cited(body: str, index: CitationIndex) -> tuple[list[CitedSentence], list[C
             continue
         if not prose:
             keys = tuple(dict.fromkeys(index.canonical(k) for m in inside for k in m.keys))
-            skipped.append(CitedSentence(start=p_start, end=p_end, text=_plain(blank[p_start:p_end]), keys=keys))
+            skipped.append(CitedSentence(
+                start=p_start, end=p_end, text=_plain(blank[p_start:p_end]), keys=keys,
+                markers=tuple((m.start, m.end, tuple(m.keys)) for m in inside),
+            ))
             continue
         sentences = [_with_marks(blank, p_start + a, p_start + b, p_start, p_end) for a, b in sentence_spans(split[p_start:p_end])]
         if not sentences:
             continue
         keys: list[list[str]] = [[] for _ in sentences]
+        markers: list[list[tuple[int, int, tuple[str, ...]]]] = [[] for _ in sentences]
         for match in inside:
             # The sentence the marker stands in, else the last one that ends before it.
             at = next((i for i, (a, b) in enumerate(sentences) if a <= match.start < b), None)
             if at is None:
                 at = max([i for i, (_a, b) in enumerate(sentences) if b <= match.start] or [0])
+            markers[at].append((match.start, match.end, tuple(match.keys)))
             for key in match.keys:
                 canonical = index.canonical(key)
                 if canonical not in keys[at]:
@@ -195,6 +202,7 @@ def _cited(body: str, index: CitationIndex) -> tuple[list[CitedSentence], list[C
                 out.append(CitedSentence(
                     start=a, end=b, text=plain[i], keys=tuple(keys[i]),
                     previous=plain[i - 1] if i > 0 else "", following=plain[i + 1] if i + 1 < len(plain) else "",
+                    markers=tuple(markers[i]),
                 ))
     return out, skipped
 
@@ -413,6 +421,44 @@ class SupportCheck:
                 reasons.append(verdict.reason.strip())
         findings = [Finding(s, tuple(keys), tuple(reasons)) for s, keys, reasons in by_sentence.values()]
         return Checked(findings, list(dict.fromkeys(s for s, _key in unchecked)))
+
+    def verdict(self, pair: CitedPair) -> SupportVerdict | None:
+        """The judge's verdict on `pair` in this run, if it gave one."""
+        return self._verdicts.get(_pair_id(pair))
+
+
+# ------------------------------------------------------- the citation record
+def citation_records(
+    body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", check: SupportCheck | None,
+) -> list[dict[str, Any]]:
+    """What stands behind each citation of the finished `body` (issue #367):
+    per marker (a cluster of keys) its place, the sentence it belongs to with
+    the marker in it (`span`; the marker starts at `at` in it), and per key the
+    excerpt it names - as the check reads it: the writer's excerpt under that
+    key, else the knowledge-base chunk or page, never a new search - and the
+    check's verdict (`supported` / `partial` / `unsupported`; null: not
+    judged - a whole source, a key with no text, a line that is not prose, the
+    check off or failed). `reason` is the judge's, for a verdict that is not
+    `supported`. The engine writes it, the API serves it: a later edit of the
+    sentence (its `span` no longer in the text) makes the citation unchecked."""
+    excerpts = Excerpts(context, kb)
+    sentences, lines = _cited(body, index)
+    out: list[dict[str, Any]] = []
+    for sentence in sorted([*sentences, *lines], key=lambda s: s.start):
+        prose = sentence in sentences
+        for start, end, written in sentence.markers:
+            a, b = min(sentence.start, start), max(sentence.end, end)
+            keys = []
+            for token in written:
+                key = index.canonical(token)
+                text = (excerpts.get(key, sentence.text) or "").strip()
+                verdict = check.verdict(CitedPair(sentence, key, text)) if check is not None and text and prose else None
+                keys.append({
+                    "key": token, "excerpt": text, "verdict": verdict.verdict if verdict is not None else None,
+                    "reason": verdict.reason.strip() if verdict is not None and verdict.verdict != "supported" else "",
+                })
+            out.append({"start": start, "end": end, "span": body[a:b], "at": start - a, "keys": keys})
+    return out
 
 
 def _where(key: str, index: CitationIndex) -> str:

@@ -44,6 +44,47 @@ class RagCitation(BaseSchema):
         return row
 
 
+class CitationCheck(BaseSchema):
+    """One citation of a key as the run's citation check saw it (issue #367):
+    the sentence with the marker in it, exactly as the imported text had it
+    (`span`; the marker starts at `at`), and the verdict - `supported`,
+    `partial` (the point is there, a detail is not: not flagged) or
+    `unsupported`; null when the check did not judge it. A `span` the current
+    text no longer contains means the citation was edited since: not checked."""
+
+    span: str
+    at: int
+    verdict: Literal["supported", "partial", "unsupported"] | None = None
+
+
+class CitationEvidence(RagCitation):
+    """A `RagCitation` with what stands behind it (issue #367): the excerpt the
+    key names, as the engine read it for the check (empty: a key that names a
+    whole source, or imported before the run recorded it), and its checks."""
+
+    excerpt: str = ""
+    checks: list[CitationCheck] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _tolerate_stored_evidence(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        row = dict(data)
+        row["excerpt"] = row.get("excerpt") if isinstance(row.get("excerpt"), str) else ""
+        checks = row.get("checks") if isinstance(row.get("checks"), list) else []
+        row["checks"] = [
+            c for c in checks
+            if isinstance(c, dict) and isinstance(c.get("span"), str) and isinstance(c.get("at"), int)
+            and not isinstance(c.get("at"), bool) and c.get("verdict") in ("supported", "partial", "unsupported", None)
+        ]
+        return row
+
+
+class SectionCitationEvidence(BaseSchema):
+    citations: list[CitationEvidence] = Field(default_factory=list)
+
+
 def _as_page(value: object) -> int | None:
     if isinstance(value, bool):
         return None

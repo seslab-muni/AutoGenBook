@@ -77,7 +77,9 @@ from engine.pipeline.resume import decide_resume
 from engine.pipeline.rounds import RoundLog, made_worse, round_record
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
-from engine.pipeline.support import Checked, SupportCheck, reconcile_support, replace_support_issues, with_support_issues
+from engine.pipeline.support import (
+    Checked, SupportCheck, citation_records, reconcile_support, replace_support_issues, with_support_issues,
+)
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -993,14 +995,14 @@ class BookRun:
             if raw:
                 source = Path(raw).expanduser()
                 keep.add((source if source.is_absolute() else self.cfg.out_dir / source).resolve())
-        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports, self.paths.revisions):
+        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports, self.paths.revisions, self.paths.citations):
             if not folder.is_dir():
                 continue
             for path in folder.iterdir():
                 if not path.is_file() or path.resolve() in keep:
                     continue
                 stem = path.name.split(".", 1)[0].removesuffix("_revised")
-                if stem in self.locked and folder in (self.paths.reviews, self.paths.revisions):
+                if stem in self.locked and folder in (self.paths.reviews, self.paths.revisions, self.paths.citations):
                     continue
                 try:
                     path.unlink()
@@ -1612,6 +1614,7 @@ class BookRun:
         body = self._drop_invalid_citations(key, text.body)
         # Before the section file: a section file on disk is a finished leaf to a resume.
         await self._flag_unsupported(key, body, text.context)
+        self._record_citations(key, body, text.context)
         path = self.paths.section(key)
         atomic_write_text(path, body.rstrip() + "\n")
         self._anchor_reviews(key)
@@ -1677,6 +1680,19 @@ class BookRun:
                 "generate", f"Section {key}: {uncited} sentence(s) whose unsupported citation the revision removed; flagged for review",
                 level="warning", node_key=key,
             )
+
+    def _record_citations(self, key: str, body: str, context: str) -> None:
+        """`section_citations/<key>.json` (issue #367): the excerpt and the
+        check's verdict behind each citation of the finished text. Written
+        before the section file, like its review: a deliverable the web app
+        reads, so a failed write fails the section."""
+        records = citation_records(body, context, self.index, self.retrieval.kb, self.support)
+        path = self.paths.citation_record(key)
+        if not records:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(path, {"version": 1, "citations": records})
 
     def _drop_invalid_citations(self, key: str, body: str) -> str:
         pages = self.index.locator_problems(body)

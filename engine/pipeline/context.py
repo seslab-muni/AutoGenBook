@@ -80,6 +80,14 @@ class Paths:
         """What each revision round did (`engine.pipeline.rounds`)."""
         return self.out_dir / "section_revisions"
 
+    @property
+    def citations(self) -> Path:
+        """What stands behind each citation of a finished section (`engine.pipeline.support.citation_records`)."""
+        return self.out_dir / "section_citations"
+
+    def citation_record(self, key: str) -> Path:
+        return self.citations / f"{key}.json"
+
     def polish_report(self, key: str) -> Path:
         return self.polish_reports / f"{key}.json"
 

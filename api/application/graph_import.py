@@ -114,11 +114,53 @@ async def _citation_index(kb_index: dict[str, Any] | None) -> CitationIndex | No
     return await run_in_threadpool(CitationIndex.from_kb_sources, kb_index)
 
 
-def _extract_citations(content: str, citations: CitationIndex) -> list[dict[str, Any]]:
+# Issue #367, per key of `section_citations/<key>.json`: the excerpt is what the engine read
+# (a chunk with its neighbours, or a page window - a few kB), the checks one per citation of it.
+MAX_EXCERPT = 8_000
+MAX_SPAN = 4_000
+MAX_CHECKS = 50
+VERDICTS = ("supported", "partial", "unsupported")
+
+
+def _clean(value: Any, limit: int) -> str:
+    text = (value if isinstance(value, str) else "").replace("\x00", "")[:limit]
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
+def _evidence(record: Any) -> dict[str, dict[str, Any]]:
+    """Per key as written, from the engine's citation record (issue #367):
+    the excerpt it names (its first citation's) and, per citation of it, the
+    sentence with the marker in it (`span`, the marker at `at`) and the
+    check's verdict (None: not judged). Malformed entries are skipped."""
+    out: dict[str, dict[str, Any]] = {}
+    citations = record.get("citations") if isinstance(record, dict) else None
+    for citation in citations if isinstance(citations, list) else []:
+        if not isinstance(citation, dict):
+            continue
+        span, at = _clean(citation.get("span"), MAX_SPAN), citation.get("at")
+        if not span or not isinstance(at, int) or isinstance(at, bool) or not 0 <= at < len(span):
+            continue
+        for key in citation.get("keys") or []:
+            if not isinstance(key, dict) or not isinstance(key.get("key"), str):
+                continue
+            entry = out.setdefault(key["key"], {"excerpt": "", "checks": []})
+            if not entry["excerpt"]:
+                entry["excerpt"] = _clean(key.get("excerpt"), MAX_EXCERPT).strip()
+            if len(entry["checks"]) < MAX_CHECKS:
+                verdict = key.get("verdict")
+                entry["checks"].append({"span": span, "at": at, "verdict": verdict if verdict in VERDICTS else None})
+    return out
+
+
+def _extract_citations(content: str, citations: CitationIndex, record: Any = None) -> list[dict[str, Any]]:
     """`ragCitations`: one entry per distinct citation key the section text
     cites (as written, so the editor's chips find it by id), read with the
     engine's own resolver - chunk keys, RIDs and source-level markers alike.
-    Keys the KB does not know are left out."""
+    Keys the KB does not know are left out. With the run's citation record
+    (issue #367) each entry also stores `excerpt` and `checks`, served by
+    `GET .../outline/{nodeId}/citation-evidence` only (never in the outline:
+    they are a few kB per citation)."""
+    evidence = _evidence(record)
     found: dict[str, dict[str, Any]] = {}
     for match in find_citations(content, citations):
         for token in match.keys:
@@ -133,6 +175,7 @@ def _extract_citations(content: str, citations: CitationIndex) -> list[dict[str,
                 "pageNumber": locator[1] if locator is not None and locator[0] == "page" else None,
                 "relevanceScore": None,
                 "kbSourceId": ref.source_id or None,
+                **evidence.get(token, {}),
             }
     return list(found.values())
 
@@ -205,7 +248,12 @@ async def _leaf_content_changes(
         "status": NodeStatus.COMPILED,
     }
     if citations is not None:
-        changes["rag_citations"] = _extract_citations(content, citations)
+        try:
+            record = await _load_json(out_dir / "section_citations" / f"{cli_key}.json")
+        except Exception:  # noqa: BLE001 - the evidence is not worth the section
+            logger.exception("skipping the malformed citation record of section %s", cli_key)
+            record = None
+        changes["rag_citations"] = _extract_citations(content, citations, record)
     review = await _load_section_review(out_dir, cli_key)
     if review and "notes" in review:
         # `reviewer_score` is deliberately never set from this - see
