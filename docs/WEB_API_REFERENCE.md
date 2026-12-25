@@ -138,18 +138,40 @@ Body `{isActive}`. Deactivating ends the account's sessions at once and for good
 
 A new one-time link that sets a new password; it replaces the account's earlier unused links, and using it signs the account out everywhere else. `422 inactive_user`.
 
+## Invites
+
+Issue #348. A project owner (`share`) brings people in by e-mail with an **invite link**, `<origin>/join#<token>`, handed over by the owner (there is no mail). `ACCOUNT_INVITES=off` turns them off: the routes below answer `403 invites_disabled`, links already handed out stop working, and the app adds existing accounts directly (`POST .../members`). `GET .../members` carries `invitesEnabled`.
+
+#### `POST /api/v1/projects/{projectId}/invites`
+
+Body `{email, role}` (`editor`, `reviewer`, `reader`). `201 {invite, token}`, **the same whether or not the e-mail has an account**, so an invite reveals nothing about who has one. It replaces that e-mail's pending invite to the project, and lasts `INVITE_TTL_H` (default 168). `422 already_owner` for the owner's own address.
+
+`Invite`: `id`, `email`, `role`, `createdAt`, `expiresAt`, `invitedBy`.
+
+#### `GET /api/v1/projects/{projectId}/invites`
+
+`{items: Invite[]}`: the pending ones (not used, revoked or expired), newest first.
+
+#### `DELETE /api/v1/projects/{projectId}/invites/{inviteId}`
+
+`204`; its link stops working. `404 invite_not_found`.
+
 ## Join (one-time links)
 
 Public (no session; the CSRF header is still required), and behind nginx's login rate limit per visitor (5 a minute, burst 5, answered with the marked `429` and `Retry-After: 60`, which the app reports instead of retrying). The page `<origin>/join#<token>` keeps the token in the URL fragment - never in a server log or a `Referer` - and posts it in the body. Every unusable link (unknown, used, expired, replaced, its account deactivated) answers the same `404 link_invalid`.
 
 #### `POST /api/v1/join/lookup`
 
-Body `{token}`. `{kind: "password", email, accountExists: true}` - what the link is for.
+Body `{token}`. What the link is for: `{kind, email, accountExists, projectTitle, role}` (`kind` `password` or `invite`; for a password link `accountExists` is true and the project fields are null).
 
 #### `POST /api/v1/join`
 
 Body `{token, password}` for a password link: sets the password (at least 10 characters, else `422 password_too_short`; without one `422 password_required`), signs the account out everywhere else, and signs the caller in (session cookie, as `POST /auth/login`); `200 {user}`.
 
+
+For an **invite**: `{token, displayName, password}` when its e-mail has no account - the account is created with the invite's e-mail (it cannot be changed; `422 name_and_password_required`), joins the project with the invite's role and is signed in; or `{token}` alone from the invited account's own session (`409 sign_in_required` otherwise). Someone already in the project keeps their place. The answer's `projectId` is the project (null for a password link). Spending the link, creating the account and adding the membership is one commit.
+
+Every unusable token - unknown, expired, revoked, replaced, used, its account deactivated, invites turned off - gets the same `404 link_invalid` on both routes (the body differs only in `instance`).
 ## System endpoints
 
 #### `GET /api/v1/health`
