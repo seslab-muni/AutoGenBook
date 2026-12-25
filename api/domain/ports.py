@@ -7,6 +7,7 @@ from typing import Any, BinaryIO, Literal, Protocol
 from datetime import datetime
 
 from api.domain.models import (
+    BibStatus,
     AccessRequest,
     AccessRequestStatus,
     AccountSummary,
@@ -337,6 +338,8 @@ class SourceRepository(Protocol):
     async def list_all(self, project_id: uuid.UUID) -> list[Source]: ...
 
     async def count(self, project_id: uuid.UUID) -> int: ...
+
+    async def lock_statuses(self, project_id: uuid.UUID, source_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, BibStatus]: ...
 
     async def update(self, source: Source, *, fields: Iterable[str] | None = None, commit: bool = True) -> Source: ...
 

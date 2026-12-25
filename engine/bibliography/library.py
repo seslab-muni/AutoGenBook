@@ -25,8 +25,8 @@ given to a source is the worst outcome, so `sure` is kept for what cannot be two
 
 The best-scoring pairs are taken first, identifiers before titles.
 
-`reference_key` names a record for "is this one already listed": its DOI, ISBN, or its folded title
-and year - exact, never fuzzy.
+`reference_key` names a record for "is this one already listed": its DOI, ISBN, or its folded title,
+year and first author - exact, never fuzzy.
 """
 
 from __future__ import annotations
@@ -117,6 +117,8 @@ def _csl_items(text: str) -> list[dict[str, Any]]:
         raise UnreadableLibrary(f"not valid JSON (line {exc.lineno})") from exc
     except RecursionError as exc:
         raise UnreadableLibrary("JSON nested too deeply") from exc
+    except ValueError as exc:  # e.g. an integer too long to convert
+        raise UnreadableLibrary(f"not readable JSON: {exc}") from exc
     if isinstance(data, Mapping):
         data = data.get("items", [data] if "title" in data else [])
     if not isinstance(data, list):
@@ -185,14 +187,15 @@ def year_of(record: Mapping[str, Any]) -> int | None:
 
 def reference_key(record: Mapping[str, Any]) -> tuple[str, str]:
     """An exact name for a record: its DOI, else its ISBN (not for a part of a book, which shares
-    its book's), else its folded title and year."""
+    its book's), else its folded title, year and first author."""
     doi = _doi(record)
     if doi:
         return ("doi", doi)
     isbn = _isbn(record)
     if isbn and str(record.get("type")) not in _PART_TYPES:
         return ("isbn", isbn)
-    return ("title", f"{compact_title(str(record.get('title') or ''))}|{year_of(record) or ''}")
+    title = compact_title(str(record.get("title") or ""))
+    return ("title", f"{title}|{year_of(record) or ''}|{compact_title(first_family(record))}")
 
 
 def _words(text: str) -> set[str]:
@@ -201,8 +204,13 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"\w{4,}", fold(clean_text(text)).lower()))
 
 
-def _overlap(a: set[str], b: set[str]) -> bool:
-    return not a or not b or len(a & b) >= 0.5 * min(len(a), len(b))
+def _overlap(a: set[str], b: set[str], a_title: str, b_title: str) -> bool:
+    """Worth the costly comparison: half the long words shared, or - when one side has none -
+    titles of about the same length."""
+    if a and b:
+        return len(a & b) >= 0.5 * min(len(a), len(b))
+    x, y = len(compact_title(a_title)), len(compact_title(b_title))
+    return bool(x and y) and 0.7 <= x / y <= 1.4
 
 
 def _alike(a: str, b: str) -> float:
@@ -254,7 +262,7 @@ def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[Source
             continue
         words, year, author = _words(title), year_of(entry), first_family(entry)
         for source, source_title, source_words in titled:
-            if not _overlap(words, source_words):
+            if not _overlap(words, source_words, title, source_title):
                 continue
             score = _alike(title, source_title)
             if score < TITLE_DOUBT:
@@ -267,7 +275,7 @@ def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[Source
             sure = score >= TITLE_SURE and same_when and not _conflicting(entry, record)
             candidates.append(LibraryMatch(index, source.id, "title", sure, score))
         for source, stem, stem_words in bare:
-            if not _overlap(words, stem_words):
+            if not _overlap(words, stem_words, title, stem):
                 continue
             score = _alike(title, stem)
             if score >= TITLE_DOUBT:

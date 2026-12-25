@@ -78,7 +78,8 @@ def _name(value: str) -> dict[str, str] | None:
     given = given.strip()
     if given and given[0].isalpha() and given[0].islower() and given.split(" ")[0] not in {"van", "von", "de"}:
         return {"literal": value}
-    if reads_like_organisation(family):  # "World Health Organization, Regional Office for Europe"
+    # "World Health Organization, Regional Office for Europe" - but "Press, William H." is a person.
+    if len(family.split()) > 1 and reads_like_organisation(family):
         return {"literal": value}
     return parse_name(value)
 

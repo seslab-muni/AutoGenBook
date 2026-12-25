@@ -128,8 +128,9 @@ class BibliographyJob:
         if ctx.source.bib_status is BibStatus.manual:
             # The record is the user's (typed, confirmed, or imported from their library, issue
             # #375) and is never re-resolved; the file's pages are still counted.
-            async with ctx.download() as path:
-                await self._count_locators(ctx, path)
+            if ctx.source.locator_count is None:
+                async with ctx.download() as path:
+                    await self._count_locators(ctx, path)
             return {"skipped": "manual"}
         env = os.environ if self._env is None else self._env
         try:

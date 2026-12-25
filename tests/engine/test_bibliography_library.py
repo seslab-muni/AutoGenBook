@@ -220,3 +220,40 @@ def test_ris_organisations_with_a_comma() -> None:
     assert parse_library(ris, file_name="x.ris").entries[0]["author"] == [
         {"literal": "World Health Organization, Regional Office for Europe"}
     ]
+
+
+def test_unclosed_braces_and_long_concatenations_read_in_linear_time() -> None:
+    open_braces = "".join(f"@misc{{k{i}, title={{{{x}}\n" for i in range(3000)) + "@misc{ok, title={Fine}}\n"
+    started = time.monotonic()
+    library = parse_library(open_braces, file_name="x.bib")
+    assert time.monotonic() - started < 2
+    assert [e["title"] for e in library.entries] == ["Fine"] and library.unreadable == 3000
+    joined = '@misc{a, title = "" ' + '# "" ' * 30_000 + "}\n@misc{b, title={Next}}\n"
+    started = time.monotonic()
+    assert [e["title"] for e in parse_library(joined, file_name="x.bib").entries] == ["Next"]
+    assert time.monotonic() - started < 2
+
+
+def test_a_surname_that_is_also_an_organisation_word_stays_a_person() -> None:
+    ris = "TY  - BOOK\nAU  - Press, William H.\nAU  - Bank, Robert\nTI  - Numerical Recipes\nER  - \n"
+    assert parse_library(ris, file_name="x.ris").entries[0]["author"] == [
+        {"family": "Press", "given": "William H."}, {"family": "Bank", "given": "Robert"},
+    ]
+
+
+def test_short_names_do_not_defeat_the_prefilter_and_huge_integers_are_refused() -> None:
+    entries = [{"title": f"Studie {i} o službách", "issued": {"date-parts": [[2000]]}} for i in range(5000)]
+    sources = [SourceRef(f"s{i}", None, f"{i}.pdf") for i in range(200)]
+    started = time.monotonic()
+    match_library(entries, sources)
+    assert time.monotonic() - started < 10
+    with pytest.raises(UnreadableLibrary):
+        parse_library('[{"title": "T", "volume": ' + "9" * 5000 + "}]", file_name="x.json")
+
+
+def test_two_works_with_one_title_are_two_references() -> None:
+    from engine.bibliography.library import reference_key
+
+    a = {"title": "Introduction", "author": [{"family": "Novák", "given": "Jan"}]}
+    b = {"title": "Introduction", "author": [{"family": "Dvořák", "given": "Jiří"}]}
+    assert reference_key(a) != reference_key(b)

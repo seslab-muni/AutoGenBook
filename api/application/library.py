@@ -140,14 +140,15 @@ class LibraryService:
         for decision in decisions:
             if not 0 <= decision.index < len(library.entries):
                 raise ValidationFailed(f"no entry {decision.index} in this file", code="library_entry_out_of_range")
-        by_id = {str(source.id): source for source, _ in await self._sources.list_all(project_id)}
+        # Locked until the commit: a lookup job cannot store a record in between.
+        statuses = await self._sources.lock_statuses(project_id, targets)
         for decision in decisions:
             if decision.source_id is None:
                 continue
-            source = by_id.get(str(decision.source_id))
-            if source is None:
+            status = statuses.get(decision.source_id)
+            if status is None:
                 raise NotFound(f"source {decision.source_id} does not exist")
-            if decision.expected_status is not None and source.bib_status != decision.expected_status:
+            if decision.expected_status is not None and status != decision.expected_status:
                 raise Conflict(
                     f"the record of source {decision.source_id} changed since the preview",
                     code="library_source_changed",

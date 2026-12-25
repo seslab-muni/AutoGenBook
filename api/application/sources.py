@@ -225,6 +225,10 @@ class SourceService:
         [pair] = await self._pair_with_files([source])
         return pair
 
+    async def lock_statuses(self, project_id: uuid.UUID, source_ids: list[uuid.UUID]) -> dict[uuid.UUID, BibStatus]:
+        """See `SourceRepository.lock_statuses`."""
+        return await self._sources.lock_statuses(project_id, source_ids)
+
     async def update(
         self,
         project_id: uuid.UUID,
