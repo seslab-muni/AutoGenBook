@@ -92,6 +92,17 @@ async def test_the_form_is_checked_and_never_echoed(app, session_factory) -> Non
         _form(secret, status="approved"),  # mass assignment
         _form(secret, id=str(uuid.uuid4())),
         _form(secret, userId=str(uuid.uuid4())),
+        # Invisible and format characters, and names with nothing visible.
+        _form(secret, displayName="Ja\u200bna"),
+        _form(secret, displayName="\u3164"),
+        _form(secret, displayName="\u2800\u2800"),
+        _form(secret, displayName="x\U000e0041"),
+        _form(secret, note="a\u00adb"),
+        _form(secret, displayName="Jana\u200f"),
+        _form("se\u200bcret.person@muni.cz"),
+        _form("\ufeffsecret.person@muni.cz"),
+        _form("secret.p\u0435rson@muni.cz"),  # a Cyrillic e
+        _form("secret.person\uff20muni.cz"),
     ]
     async with _visitor(app) as visitor:
         for body in bad_bodies:
@@ -100,6 +111,62 @@ async def test_the_form_is_checked_and_never_echoed(app, session_factory) -> Non
             assert secret not in refused.text and "PA194" not in refused.text, refused.text
         assert (await visitor.post(URL, content=b"{not json", headers={"Content-Type": "application/json"})).status_code == 422
     assert await _rows(session_factory) == []
+
+
+async def test_one_sender_has_few_requests_waiting(app, session_factory, settings_env) -> None:
+    settings_env(ACCESS_REQUEST_MAX_PER_SOURCE="2")
+    async with _visitor(app) as visitor:
+        for i, ip in enumerate(["2001:db8:1:2::1", "2001:db8:1:2:ffff::9", "2001:db8:1:2::abcd", "203.0.113.5"]):
+            answer = await visitor.post(URL, json=_form(f"sender{i}@muni.cz"), headers={"X-Real-IP": ip})
+            assert answer.status_code == 202
+    # The three IPv6 addresses are one /64: two of theirs are kept, the IPv4 sender's one.
+    assert sorted(r.email for r in await _rows(session_factory)) == [
+        "sender0@muni.cz", "sender1@muni.cz", "sender3@muni.cz"
+    ]
+    assert all(r.source and "2001" not in r.source and "203.0" not in r.source for r in await _rows(session_factory))
+
+
+async def test_dismissing_does_not_make_room_and_a_full_table_is_logged(
+    app, authed_client: AsyncClient, session_factory, seeded_user: User, settings_env,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    settings_env(ACCESS_REQUEST_MAX_PENDING="2")
+    async with _visitor(app) as visitor:
+        for email in ("one@muni.cz", "two@muni.cz"):
+            await visitor.post(URL, json=_form(email), headers={"X-Real-IP": f"198.51.100.{len(email)}"})
+    await _make_admin(session_factory, seeded_user)
+    first = (await authed_client.get("/api/v1/admin/access-requests")).json()["items"][0]["id"]
+    await authed_client.post(f"/api/v1/admin/access-requests/{first}/dismiss")
+    caplog.set_level(logging.INFO)
+    async with _visitor(app) as visitor:
+        await visitor.post(URL, json=_form("three@muni.cz"), headers={"X-Real-IP": "198.51.100.77"})
+    assert len(await _rows(session_factory)) == 2
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings and "three" not in " ".join(warnings)
+    # Deleting what was dealt with makes room.
+    gone = await authed_client.delete("/api/v1/admin/access-requests", params={"status": "dismissed"})
+    assert gone.json() == {"deleted": 1}
+    async with _visitor(app) as visitor:
+        await visitor.post(URL, json=_form("three@muni.cz"), headers={"X-Real-IP": "198.51.100.77"})
+    # The newest ("two") was the one dismissed.
+    assert {r.email for r in await _rows(session_factory)} == {"one@muni.cz", "three@muni.cz"}
+
+
+async def test_bulk_delete_never_takes_approved_requests(
+    app, authed_client: AsyncClient, session_factory, seeded_user: User
+) -> None:
+    async with _visitor(app) as visitor:
+        for i in range(3):
+            await visitor.post(URL, json=_form(f"flood{i}@muni.cz"), headers={"X-Real-IP": f"192.0.2.{i}"})
+    await _make_admin(session_factory, seeded_user)
+    first = (await authed_client.get("/api/v1/admin/access-requests")).json()["items"][0]["id"]
+    await authed_client.post(f"/api/v1/admin/access-requests/{first}/approve")
+    assert (await authed_client.delete("/api/v1/admin/access-requests")).status_code == 422
+    refused = await authed_client.delete("/api/v1/admin/access-requests", params={"status": "approved"})
+    assert refused.status_code == 422
+    both = await authed_client.delete("/api/v1/admin/access-requests", params=[("status", "new"), ("status", "dismissed")])
+    assert both.json() == {"deleted": 2}
+    assert [r.status for r in await _rows(session_factory)] == ["approved"]
 
 
 async def test_texts_are_one_tidy_line(app, session_factory) -> None:

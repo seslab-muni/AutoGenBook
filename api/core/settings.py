@@ -96,10 +96,12 @@ class Settings(BaseSettings):
         default_factory=EmailDomainRule, alias="ACCOUNT_EMAIL_DOMAINS"
     )
     # Issue #355: the public page's "request access" form (`POST /access-requests`). `off`: the
-    # route answers as always and stores nothing. At most this many requests wait at once
-    # (beyond it, nothing more is stored), so the table cannot be flooded.
+    # route answers as always and stores nothing. At most MAX_PENDING requests are kept (new or
+    # dismissed: dismissing does not make room, deleting does), and one sender (IPv4 address or
+    # IPv6 /64) has at most MAX_PER_SOURCE waiting; beyond either nothing more is stored.
     access_requests: Literal["on", "off"] = Field(default="on", alias="ACCESS_REQUESTS")
     access_request_max_pending: int = Field(default=200, ge=0, alias="ACCESS_REQUEST_MAX_PENDING")
+    access_request_max_per_source: int = Field(default=3, ge=0, alias="ACCESS_REQUEST_MAX_PER_SOURCE")
 
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")

@@ -36,9 +36,11 @@ data:
   # Accounts administrators create and sharing with an existing account are not limited.
   ACCOUNT_EMAIL_DOMAINS: "muni.cz, mail.muni.cz"
   # Issue #355: the public page's "request access" form (`off`: answered as always, nothing
-  # stored), and how many requests may wait at once (beyond it nothing more is stored).
+  # stored), how many requests are kept (new or dismissed; a full table is logged), and how many
+  # one sender (IPv4 address / IPv6 /64) may have waiting. Beyond either nothing more is stored.
   ACCESS_REQUESTS: "on"
   ACCESS_REQUEST_MAX_PENDING: "200"
+  ACCESS_REQUEST_MAX_PER_SOURCE: "3"
   LLM_USER_KEY_CONCURRENCY: "3"
   # Copilot revisions run inside the api pod (issue #182; docs/OPERATIONS.md). The pod has 2Gi,
   # so the KB index loaded for retrieval is capped (bytes) and big sections are revised by selection.

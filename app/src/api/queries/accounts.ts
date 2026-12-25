@@ -73,6 +73,17 @@ export function useDeleteAccessRequestMutation() {
   });
 }
 
+/** Delete every new and/or dismissed request (approved ones stay). */
+export function useDeleteAccessRequestsMutation() {
+  const refresh = useRefreshAccounts();
+  return useMutation({
+    meta: { handlesErrors: true },
+    mutationFn: (status: ('new' | 'dismissed')[]) =>
+      unwrap(apiClient.DELETE('/api/v1/admin/access-requests', { params: { query: { status } } })),
+    onSuccess: refresh,
+  });
+}
+
 function useRefreshAccounts() {
   const queryClient = useQueryClient();
   return () => void queryClient.invalidateQueries({ queryKey: accountKeys.all });

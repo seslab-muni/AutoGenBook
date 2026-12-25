@@ -7,7 +7,9 @@ Create Date: 2026-12-26 12:00:00.000000
 Issue #355. Additive: a table of its own. A request is `new` until an administrator approves
 it (an account is created, `user_id`) or dismisses it (`decided_at`, `decided_by`). At most one
 `new` row per address (`uq_access_requests_new_email`): repeated requests collapse into it.
-Name, address and the optional note are plain text. Downgrade drops the table.
+Name, address and the optional note are plain text. `source` is a keyed hash of the sender's
+network (its IPv4 address or IPv6 /64), never the address itself: it caps how many requests
+one sender may have waiting. Downgrade drops the table.
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ def upgrade() -> None:
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("decided_by", sa.Uuid(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("source", sa.Text(), nullable=True),
         sa.CheckConstraint("status IN ('new', 'approved', 'dismissed')", name="ck_access_requests_status"),
         sa.CheckConstraint("(status = 'new') = (decided_at IS NULL)", name="ck_access_requests_decided"),
     )
@@ -49,9 +52,11 @@ def upgrade() -> None:
         postgresql_where=sa.text(_NEW),
     )
     op.create_index("ix_access_requests_created_at", "access_requests", ["created_at"])
+    op.create_index("ix_access_requests_new_source", "access_requests", ["source"], postgresql_where=sa.text(_NEW))
 
 
 def downgrade() -> None:
+    op.drop_index("ix_access_requests_new_source", table_name="access_requests")
     op.drop_index("ix_access_requests_created_at", table_name="access_requests")
     op.drop_index("uq_access_requests_new_email", table_name="access_requests")
     op.drop_table("access_requests")

@@ -257,7 +257,12 @@ export interface paths {
         get: operations["admin-list_access_requests"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Access Requests
+         * @description Delete every request with the given status(es) for good - `?status=new`, `dismissed` or
+         *     both (a flood, or what was dealt with); approved requests stay. `{deleted}`.
+         */
+        delete: operations["admin-delete_access_requests"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1516,6 +1521,11 @@ export interface components {
          * @enum {string}
          */
         AccessRequestStatus: "new" | "approved" | "dismissed";
+        /** AccessRequestsDeleted */
+        AccessRequestsDeleted: {
+            /** Deleted */
+            deleted: number;
+        };
         /**
          * Account
          * @description An account as the accounts screen lists it (issue #348): never the LLM key.
@@ -4399,6 +4409,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    "admin-delete_access_requests": {
+        parameters: {
+            query: {
+                status: ("new" | "dismissed")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestsDeleted"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

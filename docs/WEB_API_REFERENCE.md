@@ -142,6 +142,10 @@ A new one-time link that sets a new password; it replaces the account's earlier 
 
 Issue #355. Requests for an account from the public page: `{items: AccessRequest[], newCount}`, the `new` ones first, then newest first. `AccessRequest`: `id`, `email`, `displayName`, `note` (null when none), `status` (`new`, `approved`, `dismissed`), `createdAt`, `decidedAt`, `decidedBy`, `userId` (the account an approval made or found). Every text is plain text from a stranger.
 
+#### `DELETE /api/v1/admin/access-requests?status=new&status=dismissed`
+
+Deletes every request with the given status(es) for good - `new`, `dismissed` or both (at least one; `approved` is refused with `422`): `{deleted}`. For a flood, or what was dealt with.
+
 #### `POST /api/v1/admin/access-requests/{requestId}/approve`
 
 Creates the account (the request's address and name) and its one-time password link, as `POST /admin/users` does: `{request, account, link, accountExisted: false}`. When the address has an account by then, the request is approved with that account and there is no link: `{..., link: null, accountExisted: true}`. A dismissed request can still be approved. `409 access_request_decided` (approved already), `404 access_request_not_found`.
@@ -158,7 +162,7 @@ Deletes a new or dismissed request for good (`204`): its person never became a u
 
 #### `POST /api/v1/access-requests`
 
-Issue #355. The public page's form: body `{displayName, email, note?, website?}` (`displayName` 1-200 characters, `note` up to 500, each one line without control characters or bidirectional overrides; `website` is a hidden trap field a person leaves empty; any other field is refused). `202` with no body **whatever happens**: stored as a `new` request, the address already waiting (repeats collapse into one), outside `ACCOUNT_EMAIL_DOMAINS`, an account with that address, `ACCESS_REQUESTS=off`, the trap filled in, or `ACCESS_REQUEST_MAX_PENDING` requests waiting already - every answer after at least 0.4 s. `422` for a malformed body, never echoing what was sent. No session; the CSRF header is required. Behind nginx's own zone for the route (5 a minute per visitor, burst 5, the marked `429` with `Retry-After: 60`) and a 4 KB body limit (`413`); nothing it receives is logged.
+Issue #355. The public page's form: body `{displayName, email, note?, website?}` (`displayName` 1-200 characters with at least one letter or digit, `note` up to 500, each one line without control, format or invisible characters; `email` ASCII; `website` is a hidden trap field a person leaves empty; any other field is refused). `202` with no body **whatever happens**: stored as a `new` request, the address already waiting (repeats collapse into one), outside `ACCOUNT_EMAIL_DOMAINS`, an account with that address, `ACCESS_REQUESTS=off`, the trap filled in, the sender (IPv4 address or IPv6 /64) with `ACCESS_REQUEST_MAX_PER_SOURCE` waiting already, or `ACCESS_REQUEST_MAX_PENDING` requests kept (new or dismissed) - every answer after at least 0.4 s. `422` for a malformed body, never echoing what was sent. No session; the CSRF header is required. Behind nginx's own zone for the route (5 a minute per visitor, burst 5, the marked `429` with `Retry-After: 60`) and a 4 KB body limit (`413`); nothing it receives is logged.
 
 ## Invites
 

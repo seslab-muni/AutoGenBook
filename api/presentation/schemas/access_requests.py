@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from api.domain.models import AccessRequestStatus
 from api.presentation.schemas.accounts import Account, OneTimeLink
-from api.presentation.schemas.common import BaseSchema, email_address, single_line
+from api.presentation.schemas.common import BaseSchema, email_address, has_visible_word, single_line
 
 # Issue #355: the longest name and note a request may carry (the public page's form says the same).
 MAX_NAME_CHARS = 200
@@ -29,13 +29,17 @@ class AccessRequestCreate(BaseSchema):
     @classmethod
     def _name(cls, value: str) -> str:
         name = single_line(value)
-        if not name:
+        if not has_visible_word(name):
             raise ValueError("a name is needed")
         return name
 
     @field_validator("email")
     @classmethod
     def _email(cls, value: str) -> str:
+        # ASCII only: a look-alike letter would make a second "same" address (and the admitted
+        # domains are ASCII anyway).
+        if not value.isascii():
+            raise ValueError("not an e-mail address")
         return email_address(single_line(value))
 
     @field_validator("note")
@@ -74,3 +78,7 @@ class AccessRequestApproval(BaseSchema):
     account: Account
     link: OneTimeLink | None = None
     account_existed: bool
+
+
+class AccessRequestsDeleted(BaseSchema):
+    deleted: int

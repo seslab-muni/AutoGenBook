@@ -176,6 +176,17 @@ export const accountHandlers = [
     }
     return HttpResponse.json(decide(found, 'dismissed'));
   }),
+  http.delete('*/api/v1/admin/access-requests', ({ request }) => {
+    const url = new URL(request.url);
+    const refused = notAdmin(url.pathname);
+    if (refused) return refused;
+    const statuses = url.searchParams.getAll('status');
+    const before = db.accessRequests.length;
+    db.accessRequests = db.accessRequests.filter(
+      (r) => !statuses.includes(r.status) || r.status === 'approved',
+    );
+    return HttpResponse.json({ deleted: before - db.accessRequests.length });
+  }),
   http.delete('*/api/v1/admin/access-requests/:requestId', ({ params, request }) => {
     const instance = new URL(request.url).pathname;
     const refused = notAdmin(instance);

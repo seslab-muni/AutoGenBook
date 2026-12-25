@@ -5,11 +5,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.domain.models import AccessRequest, AccessRequestStatus
+from api.domain.ports import AddOutcome
 from api.infrastructure.db.models import AccessRequestRecord
 
 
@@ -34,40 +35,71 @@ def _to_domain(record: AccessRequestRecord) -> AccessRequest:
 
 
 _NEW = AccessRequestRecord.status == AccessRequestStatus.new.value
+# The key of the Postgres advisory lock that serialises `add` (any constant of our own).
+_ADD_LOCK = 355_001
 
 
 class SqlAlchemyAccessRequestRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def pending_count(self) -> int:
-        return int(await self._session.scalar(select(func.count()).where(_NEW)) or 0)
-
-    async def has_pending(self, email: str) -> bool:
-        found = await self._session.scalar(
-            select(AccessRequestRecord.id).where(_NEW, AccessRequestRecord.email == email).limit(1)
-        )
-        return found is not None
-
-    async def add(self, *, email: str, display_name: str, note: str | None) -> bool:
-        """A `new` request; False (nothing stored) when the address has one already - two
-        simultaneous requests meet the unique index."""
-        self._session.add(
-            AccessRequestRecord(
-                id=uuid.uuid4(),
-                email=email,
-                display_name=display_name,
-                note=note,
-                status=AccessRequestStatus.new.value,
-                created_at=datetime.now(timezone.utc),
-            )
-        )
+    async def add(
+        self,
+        *,
+        email: str,
+        display_name: str,
+        note: str | None,
+        source: str,
+        max_kept: int,
+        max_per_source: int,
+    ) -> AddOutcome:
+        """A `new` request, unless the address has one waiting, the sender has `max_per_source`
+        waiting, or `max_kept` requests (new or dismissed) are kept already. Checked and inserted
+        under one lock on Postgres, so simultaneous requests cannot overshoot the caps (the unique
+        index backs the per-address rule anywhere)."""
         try:
+            if self._session.bind.dialect.name == "postgresql":
+                await self._session.execute(select(func.pg_advisory_xact_lock(_ADD_LOCK)))
+            if await self._session.scalar(
+                select(AccessRequestRecord.id).where(_NEW, AccessRequestRecord.email == email).limit(1)
+            ) is not None:
+                return "waiting"
+            if (await self._count(_NEW, AccessRequestRecord.source == source)) >= max_per_source:
+                return "source_full"
+            if (await self._count(AccessRequestRecord.status != AccessRequestStatus.approved.value)) >= max_kept:
+                return "full"
+            self._session.add(
+                AccessRequestRecord(
+                    id=uuid.uuid4(),
+                    email=email,
+                    display_name=display_name,
+                    note=note,
+                    status=AccessRequestStatus.new.value,
+                    created_at=datetime.now(timezone.utc),
+                    source=source,
+                )
+            )
             await self._session.commit()
+            return "stored"
         except IntegrityError:
             await self._session.rollback()
-            return False
-        return True
+            return "waiting"
+        finally:
+            if self._session.in_transaction():
+                await self._session.rollback()
+
+    async def _count(self, *conditions: ColumnElement[bool]) -> int:
+        return int(await self._session.scalar(select(func.count()).where(*conditions)) or 0)
+
+    async def delete_all(self, statuses: set[AccessRequestStatus]) -> int:
+        """Delete every request with one of `statuses` (never `approved`); how many went."""
+        if AccessRequestStatus.approved in statuses:
+            raise ValueError("approved requests stay")
+        result = await self._session.execute(
+            delete(AccessRequestRecord).where(AccessRequestRecord.status.in_([s.value for s in statuses]))
+        )
+        await self._session.commit()
+        return int(result.rowcount or 0)
 
     async def list(self) -> list[AccessRequest]:
         """Every request, the new ones first, then newest first."""

@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query, status
 
 from api.application.access_requests import AccessRequestService
 from api.application.accounts import AccountService, IssuedLink
@@ -16,6 +18,7 @@ from api.presentation.schemas.access_requests import (
     AccessRequestApproval,
     AccessRequestList,
     AccessRequestOut,
+    AccessRequestsDeleted,
 )
 from api.presentation.schemas.accounts import (
     Account,
@@ -98,6 +101,17 @@ async def list_access_requests(
         items=[_request(r) for r in requests],
         new_count=sum(r.status == AccessRequestStatus.new for r in requests),
     )
+
+
+@router.delete("/access-requests", response_model=AccessRequestsDeleted)
+async def delete_access_requests(
+    status_: list[Literal["new", "dismissed"]] = Query(alias="status", min_length=1),
+    service: AccessRequestService = Depends(get_access_request_service),
+) -> AccessRequestsDeleted:
+    """Delete every request with the given status(es) for good - `?status=new`, `dismissed` or
+    both (a flood, or what was dealt with); approved requests stay. `{deleted}`."""
+    deleted = await service.delete_all({AccessRequestStatus(s) for s in status_})
+    return AccessRequestsDeleted(deleted=deleted)
 
 
 @router.post("/access-requests/{request_id}/approve", response_model=AccessRequestApproval)

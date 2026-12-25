@@ -55,19 +55,32 @@ def email_address(value: str) -> str:
     return address
 
 
-# Bidirectional overrides and isolates: they reorder how the rest of a line is shown, so a name
-# could display as something else than it is (issue #355).
-_BIDI_CONTROLS = frozenset("‪‫‬‭‮⁦⁧⁨⁩")
+# Default-ignorable code points outside category Cf (Unicode's DerivedCoreProperties): they show
+# as nothing, so text made of them looks blank and two "equal" names can differ (issue #355).
+_INVISIBLE_RANGES = (
+    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+
+
+def _invisible(c: str) -> bool:
+    code = ord(c)
+    return unicodedata.category(c) == "Cf" or any(lo <= code <= hi for lo, hi in _INVISIBLE_RANGES)
 
 
 def single_line(value: str) -> str:
     """One line of plain text from the public (issue #355): NFC, runs of whitespace as one
-    space, trimmed; no control characters, line breaks or bidirectional overrides."""
+    space, trimmed; no control characters, line breaks, or invisible and format characters
+    (zero-width spaces, joiners, bidirectional marks and overrides, fillers, tags)."""
     text = unicodedata.normalize("NFC", value)
-    if any(unicodedata.category(c) in ("Cc", "Cs") and not c.isspace() for c in text) or any(
-        c in _BIDI_CONTROLS for c in text
-    ):
-        raise ValueError("control characters are not allowed")
-    if any(c in "\r\n  \x0b\x0c\x85" for c in text):
+    if any(c in "\r\n\u2028\u2029\x0b\x0c\x85" for c in text):
         raise ValueError("one line only")
+    if any((unicodedata.category(c) in ("Cc", "Cs") and not c.isspace()) or _invisible(c) for c in text):
+        raise ValueError("control or invisible characters are not allowed")
     return " ".join(text.split())
+
+
+def has_visible_word(value: str) -> bool:
+    """Whether a text has at least one letter or digit (not only blanks and symbols)."""
+    return any(unicodedata.category(c)[0] in ("L", "N") for c in value)

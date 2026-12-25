@@ -3,7 +3,8 @@ decide.
 
 `submit` answers the same whatever it does - stores a new request, finds the address already
 waiting, the address outside `ACCOUNT_EMAIL_DOMAINS`, an account with it, requests switched off
-(`ACCESS_REQUESTS=off`), the trap field filled in, or `ACCESS_REQUEST_MAX_PENDING` reached - so
+(`ACCESS_REQUESTS=off`), the trap field filled in, the sender's `ACCESS_REQUEST_MAX_PER_SOURCE`
+waiting already, or `ACCESS_REQUEST_MAX_PENDING` kept (new or dismissed; a full table is logged) - so
 the answer tells nobody who has an account or who asked. Nothing it receives is logged.
 
 An approval creates the account and the one-time password link exactly as "create account" does:
@@ -13,6 +14,10 @@ person's address from getting in.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import ipaddress
+import logging
 import uuid
 from dataclasses import dataclass
 
@@ -37,6 +42,21 @@ class Approval:
         return self.link is None
 
 
+logger = logging.getLogger(__name__)
+
+
+def source_key(address: str | None, secret: str) -> str:
+    """Who sent a request, as far as caps need it: a keyed hash of the sender's IPv4 address or
+    IPv6 /64 (one machine usually has a whole /64), never the address itself."""
+    try:
+        ip = ipaddress.ip_address((address or "").strip())
+        network = str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
+    except ValueError:
+        network = "unknown"
+    key = hashlib.sha256(b"access-request-source:" + secret.encode()).digest()
+    return hmac.new(key, network.encode(), hashlib.sha256).hexdigest()[:32]
+
+
 def request_not_found(request_id: uuid.UUID) -> NotFound:
     return NotFound(f"access request {request_id} does not exist", code="access_request_not_found")
 
@@ -55,19 +75,37 @@ class AccessRequestService:
         self._settings = settings
 
     # ------------------------------------------------------------- the public page
-    async def submit(self, *, email: str, display_name: str, note: str | None, trap: str | None) -> None:
+    async def submit(
+        self, *, email: str, display_name: str, note: str | None, trap: str | None, source: str
+    ) -> None:
         """Store a request if it should be; the caller answers the same either way. `email` is
-        already normalised (trimmed, lower-cased), the texts already checked."""
+        already normalised (trimmed, lower-cased), the texts already checked, `source` a
+        `source_key`."""
         if (
             self._settings.access_requests != "on"
             or trap
             or not self._settings.account_email_domains.admits(email)
             or await self._users.get_by_email(email) is not None
-            or await self._requests.has_pending(email)
-            or await self._requests.pending_count() >= self._settings.access_request_max_pending
         ):
             return
-        await self._requests.add(email=email, display_name=display_name, note=note)
+        outcome = await self._requests.add(
+            email=email,
+            display_name=display_name,
+            note=note,
+            source=source,
+            max_kept=self._settings.access_request_max_pending,
+            max_per_source=self._settings.access_request_max_per_source,
+        )
+        if outcome == "full":
+            # Nothing of the request: only that the table is full, for whoever watches the logs.
+            logger.warning(
+                "access requests: %d are kept, nothing more is stored until some are deleted",
+                self._settings.access_request_max_pending,
+            )
+
+    async def delete_all(self, statuses: set[AccessRequestStatus]) -> int:
+        """Delete every new and/or dismissed request (a flood, or what was dealt with)."""
+        return await self._requests.delete_all(statuses)
 
     # ------------------------------------------------------------- administrators
     async def list(self) -> list[AccessRequest]:

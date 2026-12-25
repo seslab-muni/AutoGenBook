@@ -380,6 +380,8 @@ paths:
       description: 'Every request from the public page: the new ones first, then newest
         first.'
       operationId: admin-list_access_requests
+      security:
+      - cookieAuth: []
       responses:
         '200':
           description: Successful Response
@@ -389,8 +391,46 @@ paths:
                 $ref: '#/components/schemas/AccessRequestList'
         '403':
           description: 'The signed-in user is not an administrator (`code: not_admin`).'
+      x-access: admin
+    delete:
+      tags:
+      - admin
+      summary: Delete Access Requests
+      description: 'Delete every request with the given status(es) for good - `?status=new`,
+        `dismissed` or
+
+        both (a flood, or what was dealt with); approved requests stay. `{deleted}`.'
+      operationId: admin-delete_access_requests
       security:
       - cookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        required: true
+        schema:
+          type: array
+          items:
+            enum:
+            - new
+            - dismissed
+            type: string
+          minItems: 1
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessRequestsDeleted'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
       x-access: admin
   /api/v1/admin/access-requests/{request_id}/approve:
     post:
@@ -3676,6 +3716,15 @@ components:
       - approved
       - dismissed
       title: AccessRequestStatus
+    AccessRequestsDeleted:
+      properties:
+        deleted:
+          type: integer
+          title: Deleted
+      type: object
+      required:
+      - deleted
+      title: AccessRequestsDeleted
     Account:
       properties:
         id:

@@ -1152,6 +1152,12 @@ class AccessRequestRecord(Base):
             sqlite_where=sa.text(ACCESS_REQUEST_NEW_SQL),
         ),
         sa.Index("ix_access_requests_created_at", "created_at"),
+        sa.Index(
+            "ix_access_requests_new_source",
+            "source",
+            postgresql_where=sa.text(ACCESS_REQUEST_NEW_SQL),
+            sqlite_where=sa.text(ACCESS_REQUEST_NEW_SQL),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
@@ -1169,3 +1175,5 @@ class AccessRequestRecord(Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # A keyed hash of the sender's network (`api.application.access_requests.source_key`).
+    source: Mapped[str | None] = mapped_column(sa.Text, nullable=True)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO, Literal, Protocol
 
 from datetime import datetime
 
@@ -119,14 +119,26 @@ class AccountTokenRepository(Protocol):
     async def commit(self) -> None: ...
 
 
+# What `AccessRequestRepository.add` did: stored, or not because the address has a request
+# waiting, the sender has too many waiting, or too many requests are kept.
+AddOutcome = Literal["stored", "waiting", "source_full", "full"]
+
+
 class AccessRequestRepository(Protocol):
     """Requests for an account (issue #355); see `SqlAlchemyAccessRequestRepository`."""
 
-    async def pending_count(self) -> int: ...
+    async def add(
+        self,
+        *,
+        email: str,
+        display_name: str,
+        note: str | None,
+        source: str,
+        max_kept: int,
+        max_per_source: int,
+    ) -> AddOutcome: ...
 
-    async def has_pending(self, email: str) -> bool: ...
-
-    async def add(self, *, email: str, display_name: str, note: str | None) -> bool: ...
+    async def delete_all(self, statuses: set[AccessRequestStatus]) -> int: ...
 
     async def list(self) -> list[AccessRequest]: ...
 

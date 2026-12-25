@@ -8,6 +8,7 @@ import {
   accessRequests,
   useApproveAccessRequestMutation,
   useDeleteAccessRequestMutation,
+  useDeleteAccessRequestsMutation,
   useDismissAccessRequestMutation,
 } from '@/api/queries/accounts';
 import type { AccessRequest, AccessRequestApproval } from '@/api/types';
@@ -72,12 +73,15 @@ export function AccessRequestsSection({
   const approve = useApproveAccessRequestMutation();
   const dismiss = useDismissAccessRequestMutation();
   const remove = useDeleteAccessRequestMutation();
+  const removeAll = useDeleteAccessRequestsMutation();
+  const [deletingAll, setDeletingAll] = useState(false);
   const [shown, setShown] = useState<Shown>('new');
   const [deleting, setDeleting] = useState<AccessRequest | null>(null);
 
   const all = data?.items ?? [];
   if (all.length === 0) return null;
   const items = shown === 'new' ? all.filter((item) => item.status === 'new') : all;
+  const deletable = items.filter((item) => item.status !== 'approved');
   const busyId = [approve, dismiss, remove].find((m) => m.isPending)?.variables;
 
   return (
@@ -85,7 +89,7 @@ export function AccessRequestsSection({
       <div className="flex items-center gap-2">
         <h2
           id="access-requests-heading"
-          className="flex items-center gap-2 text-sm font-semibold text-foreground"
+          className="mr-auto flex items-center gap-2 text-sm font-semibold text-foreground"
         >
           <Inbox className="size-4" aria-hidden="true" />
           Access requests
@@ -98,11 +102,20 @@ export function AccessRequestsSection({
             </span>
           ) : null}
         </h2>
+        {deletable.length > 1 ? (
+          <IconAction
+            label={`Delete ${deletable.length} requests`}
+            busy={removeAll.isPending}
+            onClick={() => setDeletingAll(true)}
+          >
+            <Trash2 />
+          </IconAction>
+        ) : null}
         <ToggleGroup
           aria-label="Show"
           value={shown}
           onValueChange={(next) => setShown(next as Shown)}
-          className="ml-auto h-7"
+          className="h-7"
         >
           <Tooltip>
             <TooltipTrigger asChild>
@@ -154,6 +167,19 @@ export function AccessRequestsSection({
           <li className="px-3 py-4 text-sm text-muted-foreground">No new requests.</li>
         ) : null}
       </ul>
+      <ConfirmDialog
+        open={deletingAll}
+        onOpenChange={setDeletingAll}
+        title={`Delete ${deletable.length} requests?`}
+        confirmLabel="Delete"
+        tone="destructive"
+        onConfirm={() => {
+          removeAll.mutate(shown === 'new' ? ['new'] : ['new', 'dismissed'], {
+            onError: (failure) => toast.error(`Could not delete: ${detailOf(failure)}`),
+          });
+          setDeletingAll(false);
+        }}
+      />
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(next) => !next && setDeleting(null)}

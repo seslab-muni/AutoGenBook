@@ -96,6 +96,14 @@ server {
         return 429 '{"type":"about:blank","title":"Too many requests","status":429,"detail":"Too many requests at once; try again in a moment.","instance":""}';
     }
 
+    # Paths that only look like the form's (`/api/v1/access-requests/`, `...%2F`) never reach the
+    # general /api/ location, its budget or its log format.
+    location ^~ /api/v1/access-requests/ {
+        access_log /var/log/nginx/access.log path_only;
+        error_log /var/log/nginx/error.log crit;
+        return 404;
+    }
+
     # The form's 429 (the same answer as sign-in's), logged like the form's route.
     location @request_limited {
         access_log /var/log/nginx/access.log path_only;

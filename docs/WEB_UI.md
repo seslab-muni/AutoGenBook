@@ -1379,7 +1379,8 @@ from the public page (`features/accounts/components/access-requests-section.tsx`
 any: a New / All toggle, each request's initials, name, address, note (plain text, two lines,
 the whole in its tooltip) and when it came; approve (the account and its one-time link, shown at
 the top like "create account" does; an address that has an account by then is approved with it and
-a toast says so), dismiss, and delete (a confirm; not for approved ones). Decided requests are
+a toast says so), dismiss, and delete (a confirm; not for approved ones) - one at a time or every
+new (or new and dismissed) request shown at once, for a flood. Decided requests are
 dimmed with an approved or dismissed icon. The hub's Accounts button and the studio's account menu
 carry the count of new requests (`features/accounts/new-access-requests.ts`) in their accessible
 name and a small number.

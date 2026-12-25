@@ -94,6 +94,27 @@ describe('/accounts: access requests (issue #355)', () => {
     expect(db.accessRequests.some((r) => r.email === 'old@muni.cz')).toBe(false);
   });
 
+  it('deletes a flood of requests at once, never an approved one', async () => {
+    db.isAdmin = true;
+    db.accessRequests = [
+      ...Array.from({ length: 30 }, (_, i) =>
+        request({ email: `flood${i}@muni.cz`, displayName: `Flood ${i}` }),
+      ),
+      request({
+        email: 'kept@muni.cz',
+        displayName: 'Kept',
+        status: 'approved',
+        decidedAt: '2026-12-24T10:00:00Z',
+      }),
+    ];
+    const user = userEvent.setup();
+    renderRouterApp('/accounts');
+    await screen.findByRole('list', { name: 'Access requests' });
+    await user.click(screen.getByRole('button', { name: 'Delete 30 requests' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(db.accessRequests.map((r) => r.email)).toEqual(['kept@muni.cz']));
+  });
+
   it('counts the new requests on the way to the accounts screen', async () => {
     db.isAdmin = true;
     db.accessRequests = Array.from({ length: 100 }, (_, i) =>
