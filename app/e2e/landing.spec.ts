@@ -54,7 +54,7 @@ test.describe('landing page', () => {
     await page.getByLabel('University e-mail').fill(`e2e.request.${Date.now()}@example.org`);
     await page.getByLabel(/What would you like to write/).fill('Lecture notes for PA194');
     await page.getByRole('button', { name: 'Request access' }).click();
-    await expect(page.getByRole('status')).toContainText('Thank you. We will reply by e-mail.');
+    await expect(page.getByRole('status')).toContainText(/Thank you\. We will reply by e.mail\./);
     await page.getByRole('button', { name: 'Send another request' }).click();
     await expect(page.getByLabel('Name')).toBeFocused();
     expect(violations).toEqual([]);
