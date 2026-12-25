@@ -38,7 +38,7 @@ async def test_create_project_applies_defaults(authed_client: AsyncClient) -> No
     assert body["authors"] == ["Ada Lovelace"]
     assert body["topic"] == "widgets"
     assert body["targetAudience"] == "graduate"
-    assert body["totalPagesBudget"] == 350
+    assert body["totalPagesBudget"] == 15
     assert body["equationFrequencyLevel"] == 4
     assert body["doConsiderOutline"] is True
     assert body["doConsiderPreviousSections"] is True

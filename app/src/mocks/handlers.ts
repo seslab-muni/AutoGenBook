@@ -331,7 +331,7 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
       [...db.projects.values()].at(-1)?.language ??
       (/[ěščřžýáíéůú]/i.test(`${body.title} ${body.topic}`) ? 'cs' : 'en'),
     targetAudience: body.targetAudience ?? 'graduate',
-    totalPagesBudget: body.totalPagesBudget ?? 350,
+    totalPagesBudget: body.totalPagesBudget ?? 15,
     equationFrequencyLevel: body.equationFrequencyLevel ?? 4,
     doConsiderOutline: body.doConsiderOutline ?? true,
     doConsiderPreviousSections: body.doConsiderPreviousSections ?? true,

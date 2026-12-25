@@ -3155,7 +3155,7 @@ export interface components {
             targetAudience?: components["schemas"]["TargetAudience"];
             /**
              * Totalpagesbudget
-             * @default 350
+             * @default 15
              */
             totalPagesBudget?: number;
             /**
