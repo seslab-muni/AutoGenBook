@@ -143,6 +143,9 @@ services:
       # instead of whatever model this deployment was actually configured
       # with (issue #128 review).
       AUTOGENBOOK_LLM_MODEL: ${AUTOGENBOOK_LLM_MODEL:-}
+      # Migration 0044 gives every project without an owner to this account, when set and
+      # it exists (issue #341; docs/OPERATIONS.md, "Project owners and members").
+      PROJECT_OWNER_FALLBACK_EMAIL: ${PROJECT_OWNER_FALLBACK_EMAIL:-}
     command: alembic -c api/alembic.ini upgrade head
     depends_on:
       db:

@@ -19,6 +19,9 @@ from api.domain.models import (
     ReviewRound,
     OutlineNode,
     Project,
+    ProjectMember,
+    ProjectOwnership,
+    ProjectRole,
     Run,
     RunArtifact,
     RunEvent,
@@ -65,6 +68,46 @@ class UserRepository(Protocol):
     async def clear_llm_api_key(self, user_id: uuid.UUID) -> User: ...
 
     async def list(self) -> list[User]: ...
+
+
+class MemberRepository(Protocol):
+    """Project membership (issue #341); see `SqlAlchemyMemberRepository`."""
+
+    async def list(self, project_id: uuid.UUID) -> list[ProjectMember]: ...
+
+    async def get(self, project_id: uuid.UUID, user_id: uuid.UUID) -> ProjectMember | None: ...
+
+    async def add(
+        self,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        role: ProjectRole,
+        *,
+        added_by: uuid.UUID | None,
+        commit: bool = True,
+    ) -> None: ...
+
+    async def set_role(self, project_id: uuid.UUID, user_id: uuid.UUID, role: ProjectRole) -> bool: ...
+
+    async def remove(
+        self,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        removed_by: uuid.UUID | None,
+        commit: bool = True,
+    ) -> bool: ...
+
+    async def transfer(
+        self,
+        project_id: uuid.UUID,
+        new_owner_id: uuid.UUID,
+        *,
+        previous_owner_id: uuid.UUID | None,
+        by: uuid.UUID | None,
+    ) -> None: ...
+
+    async def ownership(self) -> list[ProjectOwnership]: ...
 
 
 class FileStorage(Protocol):
@@ -186,8 +229,10 @@ class SourceJobRepository(Protocol):
         max_attempts: int,
         payload: dict[str, Any] | None = None,
         commit: bool = True,
+        requested_by: uuid.UUID | None = None,
     ) -> tuple[SourceJob, bool]:
-        """The job, and whether it was queued now (False: an active one existed)."""
+        """The job, and whether it was queued now (False: an active one existed,
+        which keeps its own requester)."""
         ...
 
     async def cancel_for_source(self, source_id: uuid.UUID) -> int: ...

@@ -84,6 +84,7 @@ def _to_domain(row: Any) -> SourceJob:
         started_at=_aware(row.started_at),
         finished_at=_aware(row.finished_at),
         updated_at=_aware(row.updated_at),
+        requested_by=row.requested_by,
     )
 
 
@@ -141,10 +142,11 @@ class SqlAlchemySourceJobQueue:
         max_attempts: int,
         payload: Mapping[str, Any] | None = None,
         commit: bool = True,
+        requested_by: uuid.UUID | None = None,
     ) -> tuple[SourceJob, bool]:
         """Queue a `kind` job for the source, or return the one already queued
         or running (one active job per source and kind). The flag is True when
-        a new job was queued."""
+        a new job was queued; an active job keeps its own `requested_by`."""
         insert = postgresql.insert if self._is_postgres else sqlite.insert
         for _ in range(3):
             now = self._db_now()
@@ -162,6 +164,7 @@ class SqlAlchemySourceJobQueue:
                     available_at=now,
                     created_at=now,
                     updated_at=now,
+                    requested_by=requested_by,
                 )
                 .on_conflict_do_nothing(
                     index_elements=["source_id", "kind"],

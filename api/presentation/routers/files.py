@@ -9,8 +9,8 @@ from fastapi.responses import StreamingResponse
 from starlette import status
 
 from api.application.files import FileService
-from api.domain.models import FileKind
-from api.presentation.deps import get_file_service
+from api.domain.models import FileKind, User
+from api.presentation.deps import current_user, get_file_service
 from api.presentation.schemas.common import Page
 from api.presentation.schemas.files import File as FileSchema
 
@@ -21,10 +21,13 @@ router = APIRouter(prefix="/files", tags=["files"])
 async def upload_file(
     request: Request,
     file: UploadFile = FastAPIFile(...),
+    user: User = Depends(current_user),
     service: FileService = Depends(get_file_service),
 ):
     content_length = request.headers.get("content-length")
-    return await service.upload(file, int(content_length) if content_length else None)
+    return await service.upload(
+        file, int(content_length) if content_length else None, uploaded_by=user.id
+    )
 
 
 @router.get("", response_model=Page[FileSchema])

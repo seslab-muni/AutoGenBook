@@ -67,6 +67,30 @@ The password is read from `AUTOGENBOOK_USER_PASSWORD` or an interactive `getpass
 - Users manage their key in the web UI (account menu → Account settings). Admins can use `python -m api.scripts.users set-llm-key --email ...` (key from `AUTOGENBOOK_USER_LLM_KEY` or stdin/prompt, never argv) and `clear-llm-key --email ...`; `list` shows only whether a key is set and its last four characters.
 - A run executing with a user key records an info event (stage `setup`, last four characters only) and a worker log line.
 
+**Project owners and members (issue #341).** Every project has one owner (`projects.owner_id`) and any number of members, each an `editor`, `reviewer` or `reader` (`project_members`, soft-deleted on removal). `python -m api.scripts.projects` is the administrator's way to see and fix them without SQL:
+
+```bash
+docker compose run --rm api python -m api.scripts.projects list --orphans          # or --inactive-owner, or neither: every live project
+docker compose run --rm api python -m api.scripts.projects members --project <id>
+docker compose run --rm api python -m api.scripts.projects set-owner --project <id> --email new.owner@example.com   # the previous owner becomes an editor
+docker compose run --rm api python -m api.scripts.projects share --project <id> --email someone@example.com --role reviewer
+docker compose run --rm api python -m api.scripts.projects unshare --project <id> --email someone@example.com
+```
+
+Migration `0044_project_members` gives every project whose `owner_id` is NULL (created before accounts existed, including soft-deleted ones) an owner: the account `PROJECT_OWNER_FALLBACK_EMAIL` names when it is set and exists, else the starter of the project's earliest run, else the author of its earliest comment or suggestion, else the earliest-created active account. A deactivated owner stays owner. Each assignment is logged by the `migrate` job (compose) or the api pod (k8s, where the variable comes from the ConfigMap). To see beforehand what it will assign, run this read-only query on the database:
+
+```sql
+SELECT p.id, p.title, p.deleted_at IS NOT NULL AS deleted, u.email AS would_be_owner
+FROM projects p
+LEFT JOIN users u ON u.id = COALESCE(
+  (SELECT r.started_by FROM runs r WHERE r.project_id = p.id AND r.started_by IS NOT NULL ORDER BY r.queued_at, r.id LIMIT 1),
+  (SELECT c.author_id FROM node_comments c WHERE c.project_id = p.id AND c.author_id IS NOT NULL ORDER BY c.created_at, c.id LIMIT 1),
+  (SELECT x.id FROM users x WHERE x.is_active ORDER BY x.created_at, x.id LIMIT 1))
+WHERE p.owner_id IS NULL;
+```
+
+(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) The same migration adds `files.uploaded_by` and `source_jobs.requested_by`, written from then on (who uploaded a file, who queued a source job); older rows stay NULL.
+
 `WEB_BIND_HOST=0.0.0.0` (exposing the stack beyond `localhost`) is now acceptable behind TLS, since the login guard is the real access control rather than network isolation alone; `app/nginx.conf.template` still rate-limits `/api/` generally, plus a tighter dedicated backstop on `/api/v1/auth/login` against brute-forcing the 4 accounts.
 
 ## Source jobs (upload-time background work)

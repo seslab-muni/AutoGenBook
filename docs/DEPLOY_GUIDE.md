@@ -1099,6 +1099,14 @@ cluster never ends up with an api/web pair that were never meant to run together
 Every run targets one stage (section 18): normally a commit goes to `--stage dev` first and
 reaches prod by promotion (`--stage prod --promote`), not by a build of its own.
 
+**Migration 0044 (project owners, issue #341) decides once.** The api pod runs it at start, and
+it gives every project without an owner to `PROJECT_OWNER_FALLBACK_EMAIL`'s account, else to
+its earliest run starter, comment author or the earliest active account; after that there is no
+ownerless project left for the setting to apply to. Before the first deploy of a release that
+contains it, run the read-only preview query in `docs/OPERATIONS.md` ("Project owners and
+members") and, to choose the owner yourself, set the key in the stage's ConfigMap and apply it
+(`--bootstrap`). Fix single projects afterwards with `python -m api.scripts.projects set-owner`.
+
 ```bash
 # Show what would be deployed, without touching anything (the default - always safe to run):
 python scripts/deploy.py --stage dev

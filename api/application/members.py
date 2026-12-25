@@ -1,0 +1,115 @@
+"""Who is in a project and in what role (issue #341). One owner
+(`projects.owner_id`), any number of members (editor, reviewer, reader). Used
+by the admin CLI (`api.scripts.projects`) and the members API."""
+
+from __future__ import annotations
+
+import uuid
+
+from api.core.errors import Conflict, NotFound, ValidationFailed
+from api.domain.models import MEMBER_ROLES, Project, ProjectMember, ProjectRole, User
+from api.domain.ports import MemberRepository, ProjectRepository, UserRepository
+
+
+def member_role(value: str | ProjectRole) -> ProjectRole:
+    """`value` as a role a member may hold; `ValidationFailed` otherwise (the
+    owner is never a member: ownership moves by `transfer`)."""
+    try:
+        role = ProjectRole(value)
+    except ValueError:
+        role = None
+    if role not in MEMBER_ROLES:
+        allowed = ", ".join(r.value for r in MEMBER_ROLES)
+        raise ValidationFailed(f"role must be one of {allowed}", code="invalid_role")
+    return role
+
+
+class MembershipService:
+    def __init__(
+        self,
+        members: MemberRepository,
+        projects: ProjectRepository,
+        users: UserRepository,
+    ) -> None:
+        self._members = members
+        self._projects = projects
+        self._users = users
+
+    async def _project(self, project_id: uuid.UUID) -> Project:
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise NotFound(f"project {project_id} does not exist")
+        return project
+
+    async def _member(self, project_id: uuid.UUID, user_id: uuid.UUID) -> ProjectMember:
+        member = await self._members.get(project_id, user_id)
+        if member is None:
+            raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
+        return member
+
+    async def list(self, project_id: uuid.UUID) -> tuple[Project, list[ProjectMember]]:
+        """The project (its owner) and its live members."""
+        return await self._project(project_id), await self._members.list(project_id)
+
+    async def share(
+        self,
+        project_id: uuid.UUID,
+        *,
+        email: str,
+        role: str | ProjectRole,
+        by: uuid.UUID | None,
+    ) -> ProjectMember:
+        """Give the active account `email` `role` in the project."""
+        role = member_role(role)
+        project = await self._project(project_id)
+        user = await self._users.get_by_email(email)
+        if user is None or not user.is_active:
+            raise NotFound("there is no active account with that e-mail", code="user_not_found")
+        if user.id == project.owner_id:
+            raise ValidationFailed("that account owns the project", code="already_owner")
+        if await self._members.get(project_id, user.id) is not None:
+            raise Conflict("that account is already a member", code="already_member")
+        await self._members.add(project_id, user.id, role, added_by=by)
+        return await self._member(project_id, user.id)
+
+    async def set_role(
+        self, project_id: uuid.UUID, user_id: uuid.UUID, role: str | ProjectRole
+    ) -> ProjectMember:
+        role = member_role(role)
+        await self._project(project_id)
+        await self._member(project_id, user_id)
+        await self._members.set_role(project_id, user_id, role)
+        return await self._member(project_id, user_id)
+
+    async def remove(self, project_id: uuid.UUID, user_id: uuid.UUID, *, by: uuid.UUID | None) -> None:
+        """End `user_id`'s membership (removed by the owner, or left)."""
+        project = await self._project(project_id)
+        if user_id == project.owner_id:
+            raise Conflict(
+                "the owner cannot leave; transfer the project first", code="owner_cannot_leave"
+            )
+        await self._member(project_id, user_id)
+        await self._members.remove(project_id, user_id, removed_by=by)
+
+    async def transfer(
+        self,
+        project_id: uuid.UUID,
+        new_owner: User,
+        *,
+        by: uuid.UUID | None,
+        require_member: bool,
+    ) -> Project:
+        """Make `new_owner` the owner; the previous owner becomes an editor.
+        The API only hands a project to one of its members
+        (`require_member`); the admin CLI may hand it to any active account."""
+        project = await self._project(project_id)
+        if new_owner.id == project.owner_id:
+            raise ValidationFailed("that account already owns the project", code="already_owner")
+        if not new_owner.is_active:
+            raise ValidationFailed("that account is deactivated", code="inactive_user")
+        if require_member:
+            await self._member(project_id, new_owner.id)
+        await self._members.transfer(
+            project_id, new_owner.id, previous_owner_id=project.owner_id, by=by
+        )
+        return await self._project(project_id)
