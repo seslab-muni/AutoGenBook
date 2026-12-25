@@ -321,9 +321,10 @@ REQUIRED_FIX = (
     "Cite an excerpt that states this, or remove the citation and keep the sentence only as uncited general context, "
     "or remove or soften the claim. Do not keep the claim and its citation and only change a number, date or name to fit."
 )
+# Read by the author and, when another round runs, by the reviser.
 CLAIM_FIX = (
-    "Cite a source that states this sentence, or soften or remove the claim. "
-    "If it is general context that needs no source, dismiss this issue."
+    "Cite an excerpt that states this sentence, or soften or remove the claim. "
+    "General context that needs no source may stay as it is."
 )
 CLAIM_NOTE = "The citation was removed and nothing cited instead: the sentence has no source now."
 STILL_UNCITED = "The sentence still has no source."
