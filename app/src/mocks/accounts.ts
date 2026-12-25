@@ -197,16 +197,19 @@ export const accountHandlers = [
   http.post('*/api/v1/join/lookup', async ({ request }) => {
     const instance = new URL(request.url).pathname;
     const { token } = (await request.json()) as { token: string };
-    const link = db.links.get(token);
+    const link = usableLink(token);
     if (!link) return linkInvalid(instance);
     return HttpResponse.json({
       kind: link.kind,
       email: link.email,
-      accountExists: link.kind === 'password' || allAccounts().some((a) => a.email === link.email),
+      accountExists: link.kind === 'password' || accountOf(link.email) !== undefined,
       projectTitle: link.projectId ? (db.projects.get(link.projectId)?.title ?? null) : null,
       role: link.role ?? null,
     });
   }),
+  // As `AccountService.set_password` / `accept_invite`. The mock session is always `MOCK_USER`
+  // (a test that signs out overrides `/auth/me`), so an invite for any other existing account
+  // answers `sign_in_required`.
   http.post('*/api/v1/join', async ({ request }) => {
     const instance = new URL(request.url).pathname;
     const body = (await request.json()) as {
@@ -214,30 +217,71 @@ export const accountHandlers = [
       password?: string;
       displayName?: string;
     };
-    const link = db.links.get(body.token);
+    const link = usableLink(body.token);
     if (!link) return linkInvalid(instance);
-    if (body.password !== undefined && body.password.length < 10) {
-      return problemResponse(
-        422,
-        'Validation Failed',
-        instance,
-        'at least 10 characters',
-        'password_too_short',
-      );
+    const refuse422 = (detail: string, code: string) =>
+      problemResponse(422, 'Validation Failed', instance, detail, code);
+    let account = accountOf(link.email);
+    if (link.kind === 'password') {
+      if (body.password === undefined)
+        return refuse422('a password is needed', 'password_required');
+      if (body.password.length < 10)
+        return refuse422('at least 10 characters', 'password_too_short');
+    } else if (account) {
+      if (account.id !== MOCK_USER.id) {
+        return problemResponse(
+          409,
+          'Conflict',
+          instance,
+          'sign in with the invited account first',
+          'sign_in_required',
+        );
+      }
+    } else {
+      if (!body.displayName?.trim() || body.password === undefined) {
+        return refuse422('a name and a password are needed', 'name_and_password_required');
+      }
+      if (body.password.length < 10)
+        return refuse422('at least 10 characters', 'password_too_short');
+      account = {
+        id: db.nextId(),
+        email: link.email,
+        displayName: body.displayName.trim(),
+        isActive: true,
+        isAdmin: false,
+        hasLlmKey: false,
+        ownedProjects: 0,
+        createdAt: db.now(),
+      };
+      db.createdAccounts.push(account);
     }
     db.links.delete(body.token);
-    if (link.projectId) {
+    if (link.projectId && account) {
       db.invites.set(
         link.projectId,
         (db.invites.get(link.projectId) ?? []).filter((i) => i.id !== link.inviteId),
       );
+      const members = db.members.get(link.projectId) ?? [];
+      const isOwner = db.projects.get(link.projectId)?.ownerId === account.id;
+      if (!isOwner && !members.some((m) => m.userId === account!.id)) {
+        db.members.set(link.projectId, [
+          ...members,
+          {
+            userId: account.id,
+            email: account.email,
+            displayName: account.displayName,
+            role: link.role!,
+            isActive: true,
+            addedAt: db.now(),
+          },
+        ]);
+      }
     }
-    const user = allAccounts().find((a) => a.email === link.email);
     return HttpResponse.json({
       user: {
-        id: user?.id ?? db.nextId(),
+        id: account?.id ?? db.nextId(),
         email: link.email,
-        displayName: user?.displayName ?? body.displayName ?? link.email,
+        displayName: account?.displayName ?? link.email,
         llmKeyConfigurable: db.llmKeyConfigurable,
         llmKeyPolicy: db.llmKeyPolicy,
         llmKey: null,
@@ -247,6 +291,22 @@ export const accountHandlers = [
     });
   }),
 ];
+
+/** A link that can still be used: not deactivated (its account, or the invited e-mail's). */
+function usableLink(token: string): MockLink | undefined {
+  const link = db.links.get(token);
+  if (!link) return undefined;
+  const account = accountOf(link.email);
+  if (account && !account.isActive) return undefined;
+  if (link.kind === 'invite' && (!db.invitesEnabled || !db.projects.get(link.projectId ?? ''))) {
+    return undefined;
+  }
+  return link;
+}
+
+function accountOf(email: string): Account | undefined {
+  return allAccounts().find((a) => a.email === email);
+}
 
 function invitesOff(instance: string) {
   return db.invitesEnabled

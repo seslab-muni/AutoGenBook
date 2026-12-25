@@ -49,9 +49,10 @@ describe('/accounts (issue #348)', () => {
     const user = userEvent.setup();
     renderRouterApp('/accounts');
     const grace = MOCK_ACCOUNTS[0]!;
-    expect(
-      await screen.findByRole('switch', { name: 'Ada Researcher can sign in' }),
-    ).toBeDisabled();
+    const own = await screen.findByRole('switch', { name: 'Ada Researcher can sign in' });
+    expect(own).toHaveAttribute('aria-disabled', 'true');
+    await user.click(own);
+    expect(own).toBeChecked();
 
     await user.click(screen.getByRole('switch', { name: `${grace.displayName} can sign in` }));
     await user.click(await screen.findByRole('button', { name: 'Deactivate' }));

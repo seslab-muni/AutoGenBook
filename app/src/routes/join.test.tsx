@@ -1,7 +1,9 @@
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 import { http } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { router as appRouter } from '@/app/router';
 
 import { db } from '@/mocks/db';
 import { MOCK_ACCOUNTS } from '@/mocks/members';
@@ -97,5 +99,91 @@ describe('/join (issue #348)', () => {
     expect(
       await screen.findByRole('heading', { name: 'This link no longer works' }),
     ).toBeInTheDocument();
+  });
+
+  it('forgets a dead link, also one kept across a sign-in', async () => {
+    window.sessionStorage.setItem('autogenbook.join-token', 'tok-gone');
+    renderRouterApp('/join');
+    expect(
+      await screen.findByRole('heading', { name: 'This link no longer works' }),
+    ).toBeInTheDocument();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('does not call a link dead when the sign-in limit refused the look-up', async () => {
+    db.links.set('tok-busy', { kind: 'password', email: 'maria@example.org', userId: 'u-9' });
+    let refused = true;
+    server.use(
+      http.post('*/api/v1/join/lookup', () =>
+        refused
+          ? new Response('{"title":"Too many attempts","status":429}', {
+              status: 429,
+              headers: { 'X-Rate-Limited': '1', 'Retry-After': '60' },
+            })
+          : undefined,
+      ),
+    );
+    const user = userEvent.setup();
+    openLink('tok-busy');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts');
+    expect(
+      screen.queryByRole('heading', { name: 'This link no longer works' }),
+    ).not.toBeInTheDocument();
+    refused = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Set your password' })).toBeInTheDocument();
+  });
+
+  it('shows the dead-link card when the link died between look-up and submit', async () => {
+    db.links.set('tok-race', { kind: 'password', email: 'maria@example.org', userId: 'u-9' });
+    signedOut();
+    const user = userEvent.setup();
+    openLink('tok-race');
+    await user.type(await screen.findByLabelText('Password'), 'a long enough password');
+    db.links.delete('tok-race');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    expect(
+      await screen.findByRole('heading', { name: 'This link no longer works' }),
+    ).toBeInTheDocument();
+  });
+
+  it('asks to sign in again when the session ended before joining', async () => {
+    db.links.set('tok-mine', {
+      kind: 'invite',
+      email: 'researcher@autogenbook.dev',
+      projectId: PROJECT,
+      role: 'reader',
+    });
+    const user = userEvent.setup();
+    openLink('tok-mine');
+    await screen.findByRole('button', { name: 'Join' });
+    signedOut();
+    server.use(
+      http.post('*/api/v1/join', () =>
+        problemResponse(409, 'Conflict', '/api/v1/join', 'sign in first', 'sign_in_required'),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Join' }));
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('signed in as someone else: signs out and comes back to the link', async () => {
+    const grace = MOCK_ACCOUNTS[0]!;
+    db.links.set('tok-grace', {
+      kind: 'invite',
+      email: grace.email,
+      projectId: PROJECT,
+      role: 'editor',
+    });
+    const user = userEvent.setup();
+    openLink('tok-grace');
+    expect(await screen.findByText(/you are signed in as/)).toBeInTheDocument();
+    const navigate = vi.spyOn(appRouter, 'navigate').mockResolvedValue(undefined);
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: '/login', search: { redirect: '/join' } }),
+    );
+    expect(window.sessionStorage.getItem('autogenbook.join-token')).toBe('tok-grace');
+    navigate.mockRestore();
   });
 });

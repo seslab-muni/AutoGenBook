@@ -133,6 +133,7 @@ export const invites = {
 export function useCreateInviteMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    meta: { handlesErrors: true },
     mutationFn: (body: MemberCreate) =>
       unwrap(
         apiClient.POST('/api/v1/projects/{project_id}/invites', {
@@ -148,6 +149,7 @@ export function useCreateInviteMutation(projectId: string) {
 export function useRevokeInviteMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    meta: { handlesErrors: true },
     mutationFn: (inviteId: string) =>
       unwrap(
         apiClient.DELETE('/api/v1/projects/{project_id}/invites/{invite_id}', {

@@ -256,8 +256,8 @@ interop with MSW here).
 
 ## End-to-end tests
 
-<!-- members.spec.ts (issue #348) shares a project through an invite link, which the second
-account opens from its own session; ACCOUNT_INVITES must stay at its default (`on`). -->
+`members.spec.ts` (issue #348) shares a project through an invite link, which the second
+account opens from its own session, so the stack must keep `ACCOUNT_INVITES` at its default (`on`).
 
 `app/e2e/` (Playwright, `playwright.config.ts`) is a separate suite from the
 Vitest one above — `pnpm e2e` runs it, not `pnpm test`. It drives a full

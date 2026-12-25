@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -23,6 +23,9 @@ export function OneTimeLink({
 }) {
   const url = joinUrl(token);
   const [copied, setCopied] = useState(false);
+  // A new link takes the focus (announcing its name and value), ready to copy (WCAG 2.4.3).
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
 
   function copy() {
     navigator.clipboard
@@ -35,6 +38,7 @@ export function OneTimeLink({
     <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3">
       <div className="flex items-center gap-2">
         <Input
+          ref={field}
           readOnly
           value={url}
           aria-label={label}

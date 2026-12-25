@@ -1,11 +1,12 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { AlertTriangle, Link2Off } from 'lucide-react';
+import { AlertTriangle, Link2Off, RotateCw } from 'lucide-react';
 
 import { ApiError } from '@/api/client';
 import { useJoinLookupMutation, useJoinMutation } from '@/api/queries/accounts';
 import { auth } from '@/api/queries/auth';
+import { authKeys } from '@/api/queries/keys';
 import type { JoinInfo } from '@/api/types';
 import { signOut } from '@/auth/session';
 import { Button } from '@/components/ui/button';
@@ -15,32 +16,54 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ROLE_ICONS } from '@/features/projects/access';
 import { useDocumentTitle } from '@/lib/use-document-title';
 
-/** Where the token waits while its holder signs in: never in a URL the server could log. */
+/** Where the token waits while its holder signs in - and only then: never in a URL the server
+ * could log, and gone as soon as it is read back. */
 const PENDING_TOKEN = 'autogenbook.join-token';
 const MIN_PASSWORD = 10;
 
-/** The token from `/join#<token>`, else the one kept across a sign-in. The fragment is cleared
- * from the address bar at once, so it stays out of the history and of anything copied. */
+/** This page load's token: StrictMode runs the state initializer twice, and the second run must
+ * find the token the first one took out of the address bar. Cleared when the page goes away. */
+let pageToken: string | null = null;
+
+/** The token from `/join#<token>` (then removed from the address bar, keeping the router's
+ * history state), else the one kept across a sign-in (then removed from storage). */
 function takeToken(): string {
   const fromHash = window.location.hash.replace(/^#/, '');
   if (fromHash) {
-    window.sessionStorage.setItem(PENDING_TOKEN, fromHash);
-    window.history.replaceState(null, '', window.location.pathname);
+    pageToken = fromHash;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
     return fromHash;
   }
-  return window.sessionStorage.getItem(PENDING_TOKEN) ?? '';
+  if (pageToken) return pageToken;
+  pageToken = window.sessionStorage.getItem(PENDING_TOKEN);
+  window.sessionStorage.removeItem(PENDING_TOKEN);
+  return pageToken ?? '';
 }
 
-function problemCode(error: unknown): string | undefined {
-  return error instanceof ApiError ? (error.problem?.code ?? undefined) : undefined;
+function forgetToken(): void {
+  pageToken = null;
+  window.sessionStorage.removeItem(PENDING_TOKEN);
 }
 
+function problemOf(error: unknown) {
+  return error instanceof ApiError ? error : undefined;
+}
+
+/** What a refusal means, in a few words; the API's own detail otherwise. */
 function problemText(error: unknown): string {
-  const code = problemCode(error);
-  if (code === 'password_too_short') return `At least ${MIN_PASSWORD} characters.`;
-  if (code === 'link_invalid') return 'This link no longer works.';
-  if (error instanceof ApiError) return error.problem?.detail ?? error.message;
-  return 'Something went wrong.';
+  const failure = problemOf(error);
+  if (failure?.status === 429) return 'Too many attempts; wait a minute and try again.';
+  switch (failure?.problem?.code) {
+    case 'password_too_short':
+      return `The password needs at least ${MIN_PASSWORD} characters.`;
+    case 'password_required':
+      return 'Choose a password.';
+    case 'name_and_password_required':
+      return 'Fill in your name and a password.';
+    case 'account_exists':
+      return 'This e-mail has an account now: sign in with it and open the link again.';
+  }
+  return failure?.problem?.detail ?? 'Could not reach the server; try again.';
 }
 
 export const Route = createFileRoute('/join')({ component: JoinPage });
@@ -53,6 +76,7 @@ export const Route = createFileRoute('/join')({ component: JoinPage });
 function JoinPage() {
   useDocumentTitle('Join');
   const [token] = useState(takeToken);
+  const [dead, setDead] = useState(!token);
   const lookup = useJoinLookupMutation();
   const started = useRef(false);
   useEffect(() => {
@@ -60,20 +84,52 @@ function JoinPage() {
     started.current = true;
     lookup.mutate(token);
   }, [lookup, token]);
+  useEffect(() => () => void (pageToken = null), []);
+
+  const lookupDead = problemOf(lookup.error)?.problem?.code === 'link_invalid';
+  useEffect(() => {
+    if (dead || lookupDead) forgetToken();
+  }, [dead, lookupDead]);
 
   let body: React.ReactNode;
-  if (!token || lookup.isError) {
+  if (dead || lookupDead) {
     body = <Unusable />;
+  } else if (lookup.isError) {
+    body = (
+      <>
+        <CardHeader>
+          <CardTitle>
+            <h1>Join</h1>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p role="alert" className="text-sm text-muted-foreground">
+            {problemText(lookup.error)}
+          </p>
+          <Button variant="outline" className="w-full" onClick={() => lookup.mutate(token)}>
+            <RotateCw aria-hidden="true" />
+            Try again
+          </Button>
+        </CardContent>
+      </>
+    );
   } else if (!lookup.data) {
     body = (
-      <div className="flex flex-col gap-3" aria-busy="true">
+      <div className="flex flex-col gap-3 p-6" aria-busy="true">
         <Skeleton className="h-5 w-2/3" />
         <Skeleton className="h-9 w-full" />
         <Skeleton className="h-9 w-full" />
       </div>
     );
   } else {
-    body = <JoinForm token={token} info={lookup.data} />;
+    body = (
+      <JoinForm
+        token={token}
+        info={lookup.data}
+        onDead={() => setDead(true)}
+        onRecheck={() => lookup.mutate(token)}
+      />
+    );
   }
 
   return (
@@ -112,8 +168,19 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
-function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
+function JoinForm({
+  token,
+  info,
+  onDead,
+  onRecheck,
+}: {
+  token: string;
+  info: JoinInfo;
+  onDead: () => void;
+  onRecheck: () => void;
+}) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const join = useJoinMutation();
   const { data: me, isPending: checkingSession } = useQuery({ ...auth.me(), retry: false });
   const [name, setName] = useState('');
@@ -121,10 +188,13 @@ function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
   const isInvite = info.kind === 'invite';
   const needsAccount = isInvite && !info.accountExists;
   const role = info.role ? ROLE_ICONS[info.role as keyof typeof ROLE_ICONS] : null;
+  const code = problemOf(join.error)?.problem?.code;
 
-  function finish(projectId: string | null | undefined) {
-    window.sessionStorage.removeItem(PENDING_TOKEN);
-    void navigate(projectId ? { to: '/p/$projectId', params: { projectId } } : { to: '/' });
+  /** Off to sign in (or out first), and back here: only now is the token kept, for that trip. */
+  function leaveToSignIn(signedInAsSomeoneElse: boolean) {
+    window.sessionStorage.setItem(PENDING_TOKEN, token);
+    if (signedInAsSomeoneElse) signOut('/join');
+    else void navigate({ to: '/login', search: { redirect: '/join' } });
   }
 
   function submit(event: FormEvent) {
@@ -135,11 +205,30 @@ function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
           ? { token, displayName: name.trim(), password }
           : { token }
         : { token, password },
-      { onSuccess: (joined) => finish(joined.projectId) },
+      {
+        onSuccess: (joined) => {
+          forgetToken();
+          void navigate(
+            joined.projectId
+              ? { to: '/p/$projectId', params: { projectId: joined.projectId } }
+              : { to: '/' },
+          );
+        },
+        onError: (failure) => {
+          const refused = problemOf(failure)?.problem?.code;
+          if (refused === 'link_invalid') onDead();
+          // The session ended meanwhile, or the e-mail got an account: ask again what to do.
+          if (refused === 'sign_in_required' || refused === 'account_exists') {
+            // Reset, not invalidate: a refetch that 401s would keep the stale user on screen.
+            void queryClient.resetQueries({ queryKey: authKeys.me() });
+            onRecheck();
+          }
+        },
+      },
     );
   }
 
-  const error = join.isError ? problemText(join.error) : null;
+  const error = join.isError && code !== 'link_invalid' ? problemText(join.error) : null;
   const title = isInvite ? `Join ${info.projectTitle ?? 'a project'}` : 'Set your password';
 
   // An invite for an existing account is used from that account's own session.
@@ -171,12 +260,7 @@ function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
                 '. Sign in with that account to join.'
               )}
             </p>
-            <Button
-              className="w-full"
-              onClick={() =>
-                me ? void signOut() : void navigate({ to: '/login', search: { redirect: '/join' } })
-              }
-            >
+            <Button className="w-full" onClick={() => leaveToSignIn(Boolean(me))}>
               {me ? 'Sign out' : 'Sign in'}
             </Button>
           </CardContent>
@@ -185,6 +269,7 @@ function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
     }
   }
 
+  const passwordInvalid = code === 'password_too_short' || code === 'password_required';
   return (
     <>
       <CardHeader>
@@ -218,6 +303,7 @@ function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
                 autoComplete="name"
                 maxLength={200}
                 required
+                aria-invalid={code === 'name_and_password_required' || undefined}
                 disabled={join.isPending}
               />
             </Field>
@@ -232,6 +318,7 @@ function JoinForm({ token, info }: { token: string; info: JoinInfo }) {
                 autoComplete="new-password"
                 minLength={MIN_PASSWORD}
                 required
+                aria-invalid={passwordInvalid || undefined}
                 aria-describedby="join-password-hint"
                 disabled={join.isPending}
               />

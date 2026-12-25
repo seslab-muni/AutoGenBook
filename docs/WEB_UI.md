@@ -1350,8 +1350,11 @@ of a link: it takes the token from the fragment, clears it from the address bar
 (keeping it in `sessionStorage` across a sign-in) and asks `/join/lookup` what
 it is for. A password link asks for a password; an invite for an e-mail without
 an account asks for a name and a password and lands in the project; one for an
-existing account asks its holder to sign in as that account, comes back and
-joins. An unusable link says so in one line. `/join` is exempt from the client's
+existing account asks its holder to sign in as that account (or to sign out
+first when another account is signed in), comes back and joins. The token is kept
+in `sessionStorage` only for that trip and removed when read back, when the link
+turns out dead, or on joining. An unusable link says so in one line; a refused or
+failed look-up (the sign-in limit, the network) says that instead, with a retry. `/join` is exempt from the client's
 "a 401 means the session died" redirect, and that redirect never carries a
 fragment. Administrators (`isAdmin`) get `routes/accounts.tsx` (hub header icon,
 the studio's account menu, the palette's "Accounts"): create an account (its

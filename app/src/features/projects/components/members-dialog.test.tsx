@@ -102,14 +102,20 @@ describe('MembersDialog (issue #341)', () => {
     expect(db.links.get(token)).toMatchObject({ kind: 'invite', email: address, role: 'reviewer' });
     expect(screen.getByRole('textbox', { name: 'E-mail' })).toHaveValue('');
     await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(2));
-    expect(within(people).getByRole('img', { name: 'Invited, not joined yet' })).toBeInTheDocument();
+    expect(
+      within(people).getByRole('img', { name: 'Invited, not joined yet' }),
+    ).toBeInTheDocument();
     expect(within(people).getByRole('img', { name: 'Reviewer' })).toBeInTheDocument();
 
-    await user.click(within(people).getByRole('button', { name: `Revoke the invite for ${address}` }));
+    await user.click(
+      within(people).getByRole('button', { name: `Revoke the invite for ${address}` }),
+    );
     await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(1));
     expect(db.links.size).toBe(0);
     // The link shown for it goes with it.
-    expect(screen.queryByRole('textbox', { name: `Invite link for ${address}` })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('textbox', { name: `Invite link for ${address}` }),
+    ).not.toBeInTheDocument();
   });
 
   it("refuses an invite for the owner's own address inline", async () => {

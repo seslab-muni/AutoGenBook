@@ -246,7 +246,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                       type="submit"
                       size="icon"
                       aria-label={inviting ? 'Make an invite link' : 'Add member'}
-                      disabled={busy || !email.trim()}
+                      disabled={busy || !data || !email.trim()}
                     >
                       {inviting ? <Link2 /> : <UserPlus />}
                     </Button>
@@ -264,6 +264,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
 
           {issued ? (
             <OneTimeLink
+              key={issued.token}
               token={issued.token}
               expiresAt={issued.expiresAt}
               label={`Invite link for ${issued.email}`}
@@ -393,6 +394,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                 <PendingInvite
                   key={item.id}
                   invite={item}
+                  revoking={revoke.isPending && revoke.variables === item.id}
                   onRevoke={() =>
                     revoke.mutate(item.id, {
                       onSuccess: () => {
@@ -457,7 +459,15 @@ export function MembersDialog({ projectId }: { projectId: string }) {
 }
 
 /** An invite not used yet: who for, which role, until when; the owner may revoke it. */
-function PendingInvite({ invite, onRevoke }: { invite: Invite; onRevoke: () => void }) {
+function PendingInvite({
+  invite,
+  revoking,
+  onRevoke,
+}: {
+  invite: Invite;
+  revoking: boolean;
+  onRevoke: () => void;
+}) {
   const role = ROLE_ICONS[invite.role as MemberRole];
   const RoleIcon = role.icon;
   return (
@@ -486,7 +496,11 @@ function PendingInvite({ invite, onRevoke }: { invite: Invite; onRevoke: () => v
       >
         <RoleIcon className="size-4" aria-hidden="true" />
       </span>
-      <IconButton label={`Revoke the invite for ${invite.email}`} onClick={onRevoke}>
+      <IconButton
+        label={`Revoke the invite for ${invite.email}`}
+        unavailable={revoking}
+        onClick={onRevoke}
+      >
         <X />
       </IconButton>
     </li>

@@ -28,6 +28,8 @@ function useRefreshAccounts() {
 export function useCreateAccountMutation() {
   const refresh = useRefreshAccounts();
   return useMutation({
+    // Every caller says the refusal itself (inline or its own toast).
+    meta: { handlesErrors: true },
     mutationFn: (body: { email: string; displayName: string }) =>
       unwrap(apiClient.POST('/api/v1/admin/users', { body })),
     onSuccess: refresh,
@@ -37,6 +39,8 @@ export function useCreateAccountMutation() {
 export function useSetAccountActiveMutation() {
   const refresh = useRefreshAccounts();
   return useMutation({
+    // Every caller says the refusal itself (inline or its own toast).
+    meta: { handlesErrors: true },
     mutationFn: ({ userId, isActive }: { userId: string; isActive: boolean }) =>
       unwrap(
         apiClient.PATCH('/api/v1/admin/users/{user_id}', {
@@ -50,6 +54,8 @@ export function useSetAccountActiveMutation() {
 
 export function usePasswordLinkMutation() {
   return useMutation({
+    // Every caller says the refusal itself (inline or its own toast).
+    meta: { handlesErrors: true },
     mutationFn: (userId: string) =>
       unwrap(
         apiClient.POST('/api/v1/admin/users/{user_id}/password-link', {
@@ -62,6 +68,8 @@ export function usePasswordLinkMutation() {
 /** What a one-time link is for (`POST /join/lookup`; the token never goes in a URL). */
 export function useJoinLookupMutation() {
   return useMutation({
+    // Every caller says the refusal itself (inline or its own toast).
+    meta: { handlesErrors: true },
     mutationFn: (token: string) =>
       unwrap(apiClient.POST('/api/v1/join/lookup', { body: { token } })),
   });
@@ -72,6 +80,8 @@ export function useJoinLookupMutation() {
 export function useJoinMutation() {
   const queryClient = useQueryClient();
   return useMutation({
+    // Every caller says the refusal itself (inline or its own toast).
+    meta: { handlesErrors: true },
     mutationFn: (body: { token: string; password?: string; displayName?: string }) =>
       unwrap(apiClient.POST('/api/v1/join', { body })),
     onSuccess: (joined) => {

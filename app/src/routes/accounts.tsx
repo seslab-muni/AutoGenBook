@@ -1,6 +1,6 @@
-import { type FormEvent, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { createFileRoute, Link, redirect } from '@tanstack/react-router';
+import { type FormEvent, useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeft,
   BookOpen,
@@ -20,6 +20,7 @@ import {
   useSetAccountActiveMutation,
 } from '@/api/queries/accounts';
 import { auth } from '@/api/queries/auth';
+import { authKeys } from '@/api/queries/keys';
 import type { Account } from '@/api/types';
 import { requireAuth } from '@/auth/require-auth';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -67,7 +68,16 @@ function detailOf(error: unknown): string {
 function AccountsPage() {
   useDocumentTitle('Accounts');
   const { data: me } = useQuery(auth.me());
-  const { data, isPending } = useQuery(accounts.list());
+  const { data, isPending, error: listError } = useQuery(accounts.list());
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  // Administrator rights taken away (the CLI) while this screen's guard read a cached session.
+  const notAdmin = listError instanceof ApiError && listError.problem?.code === 'not_admin';
+  useEffect(() => {
+    if (!notAdmin) return;
+    void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+    void navigate({ to: '/' });
+  }, [notAdmin, navigate, queryClient]);
   const create = useCreateAccountMutation();
   const setActive = useSetAccountActiveMutation();
   const passwordLink = usePasswordLinkMutation();
@@ -195,7 +205,12 @@ function AccountsPage() {
         </form>
 
         {issued ? (
-          <OneTimeLink token={issued.token} expiresAt={issued.expiresAt} label={issued.label} />
+          <OneTimeLink
+            key={issued.token}
+            token={issued.token}
+            expiresAt={issued.expiresAt}
+            label={issued.label}
+          />
         ) : null}
 
         <Input
@@ -207,7 +222,11 @@ function AccountsPage() {
           className="max-w-sm"
         />
 
-        {isPending ? (
+        {listError ? (
+          <p role="alert" className="text-sm text-destructive">
+            Could not load the accounts: {detailOf(listError)}
+          </p>
+        ) : isPending ? (
           <div className="flex flex-col gap-2">
             {['a', 'b', 'c', 'd'].map((key) => (
               <Skeleton key={key} className="h-14 w-full" />
@@ -226,6 +245,9 @@ function AccountsPage() {
                 }
               />
             ))}
+            {items.length === 0 ? (
+              <li className="px-3 py-4 text-sm text-muted-foreground">No account matches.</li>
+            ) : null}
           </ul>
         )}
       </main>
@@ -327,14 +349,13 @@ function AccountRow({
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <span>
-            <Switch
-              checked={account.isActive}
-              disabled={isMe}
-              onCheckedChange={onActiveChange}
-              aria-label={`${account.displayName} can sign in`}
-            />
-          </span>
+          <Switch
+            checked={account.isActive}
+            aria-disabled={isMe || undefined}
+            className={isMe ? 'opacity-50' : undefined}
+            onCheckedChange={isMe ? undefined : onActiveChange}
+            aria-label={`${account.displayName} can sign in`}
+          />
         </TooltipTrigger>
         <TooltipContent>
           {isMe ? 'You cannot deactivate yourself' : account.isActive ? 'Active' : 'Deactivated'}
