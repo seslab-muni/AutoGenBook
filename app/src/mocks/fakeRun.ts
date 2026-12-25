@@ -252,25 +252,40 @@ function completeNode(nodeId: string): void {
   });
 }
 
+const EXPORT_FILES = {
+  pdf: { filename: 'book.pdf', contentType: 'application/pdf', sizeBytes: 1_048_576 },
+  tex: { filename: 'book.tex', contentType: 'text/x-tex', sizeBytes: 65_536 },
+  docx: {
+    filename: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    sizeBytes: 524_288,
+  },
+} as const;
+
 function appendExportArtifact(run: Run): void {
-  const format = run.options.outputFormat === 'pdf' ? 'pdf' : 'tex';
+  const format =
+    run.options.outputFormat === 'pdf'
+      ? 'pdf'
+      : run.options.outputFormat === 'docx'
+        ? 'docx'
+        : 'tex';
+  const { filename, contentType, sizeBytes } = EXPORT_FILES[format];
   const artifacts: RunArtifact[] = db.runArtifacts.get(run.id) ?? [];
   const fileId = `${run.id}-artifact-${format}`;
-  const filename = format === 'pdf' ? 'book.pdf' : 'book.tex';
   artifacts.push({
     kind: format,
     relativePath: filename,
     fileId,
     filename,
-    sizeBytes: format === 'pdf' ? 1_048_576 : 65_536,
-    contentType: format === 'pdf' ? 'application/pdf' : 'text/x-tex',
+    sizeBytes,
+    contentType,
   });
   db.runArtifacts.set(run.id, artifacts);
   db.files.set(fileId, {
     id: fileId,
     filename,
-    contentType: format === 'pdf' ? 'application/pdf' : 'text/x-tex',
-    sizeBytes: format === 'pdf' ? 1_048_576 : 65_536,
+    contentType,
+    sizeBytes,
     sha256: fileId,
     kind: 'artifact',
     kbEligible: false,

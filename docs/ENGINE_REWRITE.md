@@ -81,7 +81,7 @@ must honour every item in 3.1 to 3.5. Anything not listed here is free to change
 | `-j book_structure.json --use-json` | outline mode "project" (`-j` is relative to `-o`) |
 | `--use-txt` | outline mode "generate" |
 | `--kb-dir <work_dir>/kb` | when the directory exists; one sub-directory per project source |
-| `--no-tex --no-pdf` / `--export-tex --no-pdf` / `--export-tex` | output format markdown / latex / pdf |
+| `--no-tex --no-pdf` / `--export-tex --no-pdf` / `--export-tex` / `--export-docx --no-tex --no-pdf` | output format markdown / latex / pdf / docx (issue #364: `engine/assemble/docx.py`, from the document the PDF is built from; a failure is a warning) |
 | `--resume` | retries, per-node regenerate, exports |
 | `--rebuild-kb`, `--enable-web-rag`, `--audit-book [--audit-book-mode off|strict]`, `--legacy-tex`, `--fail-fast-schema` | per-run options |
 | `--plan-only [--plan-node KEY] [--plan-hint FILE] [--plan-instruction TEXT]` | outline proposals (issue #185, run kind `plan`): KB, then chapters (from the spec, the hint and each source's heading map) and each chapter's sections, or only `KEY`'s sections in the `-j` structure; writes `structure_graph.json` and `plan.json` (the proposal as a draft tree, rewritten as sections arrive) and no sections |

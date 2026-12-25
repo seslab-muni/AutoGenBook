@@ -69,6 +69,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--no-pdf", action="store_true")
     p.add_argument("--no-md", action="store_true")
     p.add_argument("--export-tex", action="store_true")
+    p.add_argument("--export-docx", action="store_true")
     p.add_argument("--legacy-tex", action="store_true")
     p.add_argument("--audit-book", action="store_true")
     p.add_argument("--audit-book-mode", choices=["off", "warn", "strict"], default="warn")
@@ -410,6 +411,11 @@ def main(argv: list[str] | None = None) -> int:
             print("[PDF] Kompiluji PDF")
             time.sleep(STEP_SLEEP_S)
             (out_dir / f"{title}.pdf").write_bytes(b"%PDF-1.4\n% fake pdf for tests\n")
+
+    if args.export_docx:
+        print("[DOCX] Word document written")
+        time.sleep(STEP_SLEEP_S)
+        (out_dir / f"{title}.docx").write_bytes(b"PK\x03\x04 fake docx for tests")
 
     run_meta = {"status": "ok", "mode": "book", "args": vars(args)}
     (out_dir / "run_meta.json").write_text(

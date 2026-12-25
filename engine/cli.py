@@ -65,6 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-tex", action="store_true")
     p.add_argument("--no-pdf", action="store_true")
     p.add_argument("--export-tex", action="store_true", help="book: also export LaTeX (and PDF unless --no-pdf)")
+    p.add_argument("--export-docx", action="store_true", help="book/paper: also export Word (.docx)")
     p.add_argument("--legacy-tex", action="store_true", help="accepted for compatibility; ignored")
     p.add_argument("--audit-book", action="store_true", help="book: audit the assembled document")
     p.add_argument("--audit-book-mode", choices=["off", "warn", "strict"], default="warn")

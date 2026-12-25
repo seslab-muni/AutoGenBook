@@ -11,7 +11,7 @@ import { persist } from 'zustand/middleware';
  * already persists it and drives the `sonner` toaster's theme.
  */
 /** An export format card of the export dialog (its `export-card-*`). */
-export type ExportFormat = 'markdown' | 'bib' | 'tex' | 'pdf';
+export type ExportFormat = 'markdown' | 'bib' | 'tex' | 'pdf' | 'docx';
 
 export type ModalKind =
   | 'new-project'

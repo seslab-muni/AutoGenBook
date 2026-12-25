@@ -229,7 +229,7 @@ class RunService:
         project_id: uuid.UUID,
         *,
         outline: Literal["project", "generate"] = "project",
-        output_format: Literal["markdown", "latex", "pdf"] | None = None,
+        output_format: Literal["markdown", "latex", "pdf", "docx"] | None = None,
         allow_subdivision: bool = True,
         enable_web_rag: bool = False,
         audit_book: bool = False,
@@ -765,7 +765,7 @@ class RunService:
         self,
         run_id: uuid.UUID,
         *,
-        output_format: Literal["latex", "pdf"],
+        output_format: Literal["latex", "pdf", "docx"],
         started_by: uuid.UUID | None = None,
     ) -> Run:
         base_run = await self._get(run_id)

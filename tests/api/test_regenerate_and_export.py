@@ -292,6 +292,30 @@ async def test_export_end_to_end_does_not_regenerate_sections(
     assert project_after.json()["lastRunId"] == base_run["id"]
 
 
+async def test_a_word_export_runs_with_export_docx_and_uploads_a_docx_artifact(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Issue #364: `format: docx` builds a Word document through the same export run."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    await _create_node(authed_client, project["id"], "Chapter A")
+    base_run = await _run_full(authed_client, project["id"], session_factory, file_storage, settings)
+
+    response = await authed_client.post(f"/api/v1/runs/{base_run['id']}/exports", json={"format": "docx"})
+    assert response.status_code == 202, response.text
+    assert response.json()["options"]["outputFormat"] == "docx"
+    finished = await _drive_generation(response.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    artifacts = (await authed_client.get(f"/api/v1/runs/{response.json()['id']}/artifacts")).json()["items"]
+    assert "docx" in {item["kind"] for item in artifacts}
+    assert (await authed_client.post(f"/api/v1/runs/{base_run['id']}/exports", json={"format": "odt"})).status_code == 422
+
+
 async def test_export_builds_from_the_text_as_edited_since_the_base_run(
     app,
     authed_client: AsyncClient,

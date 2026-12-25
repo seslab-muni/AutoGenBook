@@ -69,6 +69,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_LLM_RETRY_BUDGET_S",
     # Engine (engine/) setting: sub-headings inside section bodies, off by default.
     "AUTOGENBOOK_BODY_HEADINGS",
+    # A department's Word reference document for the .docx export's styles (issue #364).
+    "AUTOGENBOOK_DOCX_REFERENCE",
     # Engine (engine/) retrieval settings. A dedicated embedding/rerank key (valid only for
     # those models, no parallel-request limit) is carried here and never overwritten by a
     # per-user chat key (see `build_command`): without it the engine falls back to the main
@@ -281,6 +283,8 @@ def build_command(
         argv += ["--export-tex", "--no-pdf"]
     elif options.output_format == "pdf":
         argv += ["--export-tex"]
+    elif options.output_format == "docx":
+        argv += ["--export-docx", "--no-tex", "--no-pdf"]
     else:
         raise ValueError(f"Unknown RunOptions.output_format: {options.output_format!r}")
 

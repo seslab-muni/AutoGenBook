@@ -1743,7 +1743,7 @@ export interface components {
          * ArtifactKind
          * @enum {string}
          */
-        ArtifactKind: "markdown" | "tex" | "pdf" | "structure_graph" | "book_structure" | "section" | "section_review" | "kb_sources" | "run_meta" | "llm_usage" | "audit_report" | "log" | "bib" | "markdown_bundle" | "other";
+        ArtifactKind: "markdown" | "tex" | "pdf" | "docx" | "structure_graph" | "book_structure" | "section" | "section_review" | "kb_sources" | "run_meta" | "llm_usage" | "audit_report" | "log" | "bib" | "markdown_bundle" | "other";
         /**
          * BibStatus
          * @description How a source's bibliographic record (`Source.bib_record`, CSL-JSON)
@@ -2310,7 +2310,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "latex" | "pdf";
+            format: "latex" | "pdf" | "docx";
         };
         /** File */
         File: {
@@ -3738,7 +3738,7 @@ export interface components {
              */
             outline?: "project" | "generate";
             /** Outputformat */
-            outputFormat?: ("markdown" | "latex" | "pdf") | null;
+            outputFormat?: ("markdown" | "latex" | "pdf" | "docx") | null;
             /**
              * Allowsubdivision
              * @default true
@@ -3789,7 +3789,7 @@ export interface components {
              * Outputformat
              * @enum {string}
              */
-            outputFormat: "markdown" | "latex" | "pdf";
+            outputFormat: "markdown" | "latex" | "pdf" | "docx";
             /** Allowsubdivision */
             allowSubdivision: boolean;
             /** Enablewebrag */

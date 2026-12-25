@@ -80,6 +80,18 @@ def test_output_format_pdf_exports_tex_with_pdf(settings: Settings, work_dir: Pa
     assert "--no-pdf" not in argv
 
 
+def test_output_format_docx_exports_word_only(settings: Settings, work_dir: Path):
+    options = RunOptions(outline="generate", output_format="docx")
+    argv, _env, _cwd = build_command(work_dir, options, settings)
+
+    assert argv[-3:] == ["--export-docx", "--no-tex", "--no-pdf"]
+    assert "--export-tex" not in argv
+
+
+def test_the_word_reference_document_setting_reaches_the_engine():
+    assert "AUTOGENBOOK_DOCX_REFERENCE" in ENV_ALLOWLIST
+
+
 def test_runs_never_look_bibliographic_records_up(settings: Settings, work_dir: Path):
     # Issue #175: the API owns the records (the `bibliography` source job) and
     # stages them as sidecars; a run reads those and makes no lookups.

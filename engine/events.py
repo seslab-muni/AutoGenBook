@@ -28,6 +28,7 @@ STAGE_PREFIX: dict[str, str] = {
     "markdown": "[MD]",
     "latex": "[LATEX]",
     "pdf": "[PDF]",
+    "docx": "[DOCX]",
     "resume": "[RESUME]",
     "warning": "[WARN]",
     "info": "[INFO]",

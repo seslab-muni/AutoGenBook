@@ -67,6 +67,13 @@ def test_paths_and_output_toggles(tmp_path: Path) -> None:
     assert (cfg.tex_output, cfg.pdf_output) == (True, True)
     cfg = _cfg(["-i", "x.txt", "-o", str(out), "--no-tex", "--no-pdf"], {})
     assert (cfg.tex_output, cfg.pdf_output) == (False, False)
+    assert not cfg.docx_output and cfg.docx_reference is None
+    cfg = _cfg(["-i", "x.txt", "-o", str(out), "--export-docx", "--no-tex", "--no-pdf"], {})
+    assert (cfg.docx_output, cfg.tex_output, cfg.pdf_output) == (True, False, False)
+    reference = tmp_path / "department.docx"
+    reference.write_bytes(b"PK")
+    cfg = _cfg(["-i", "x.txt", "-o", str(out), "--export-docx"], {"AUTOGENBOOK_DOCX_REFERENCE": str(reference)})
+    assert cfg.docx_reference == reference
     cfg = _cfg(["-i", "x.txt", "-o", str(out), "--audit-book", "--audit-book-mode", "strict"], {})
     assert cfg.audit_enabled and cfg.audit_mode == "strict"
     assert not _cfg(["-i", "x.txt", "-o", str(out), "--audit-book", "--audit-book-mode", "off"], {}).audit_enabled
@@ -82,6 +89,10 @@ def test_invalid_env_values_are_config_errors(tmp_path: Path) -> None:
         _cfg(["-i", "x", "-o", str(tmp_path), "--concurrency", "0"], {})
     with pytest.raises(ConfigError):
         _cfg(["-i", "x", "-o", str(tmp_path)], {"AUTOGENBOOK_RERANK": "magic"})
+    missing = {"AUTOGENBOOK_DOCX_REFERENCE": str(tmp_path / "missing.docx")}
+    with pytest.raises(ConfigError, match="AUTOGENBOOK_DOCX_REFERENCE"):
+        _cfg(["-i", "x", "-o", str(tmp_path), "--export-docx"], missing)
+    _cfg(["-i", "x", "-o", str(tmp_path)], missing)  # only checked when Word is asked for
 
 
 def test_config_is_immutable_and_describe_hides_keys(tmp_path: Path) -> None:
@@ -96,7 +107,7 @@ def test_config_is_immutable_and_describe_hides_keys(tmp_path: Path) -> None:
     [
         ("kb", "[KB]", "kb"), ("json", "[JSON]", "json"), ("subdivide", "[SUBDIVIDE]", "subdivide"),
         ("generate", "[GEN]", "generate"), ("markdown", "[MD]", "markdown"), ("latex", "[LATEX]", "latex"),
-        ("pdf", "[PDF]", "pdf"), ("resume", "[RESUME]", "resume"), ("info", "[INFO]", "info"),
+        ("pdf", "[PDF]", "pdf"), ("docx", "[DOCX]", "docx"), ("resume", "[RESUME]", "resume"), ("info", "[INFO]", "info"),
         ("tokens", "[TOKENS]", "tokens"), ("cost", "[COST]", "cost"),
     ],
 )

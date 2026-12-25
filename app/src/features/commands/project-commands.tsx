@@ -16,6 +16,7 @@ const EXPORT_FORMATS: readonly { id: ExportFormat; title: string }[] = [
   { id: 'bib', title: 'BibTeX' },
   { id: 'tex', title: 'LaTeX' },
   { id: 'pdf', title: 'PDF' },
+  { id: 'docx', title: 'Word' },
 ];
 
 /** The commands of an open project (mounted by its layout): its dialogs and settings. */

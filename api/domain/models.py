@@ -720,7 +720,7 @@ class RunOptions:
     """
 
     outline: Literal["project", "generate"]
-    output_format: Literal["markdown", "latex", "pdf"] = "markdown"
+    output_format: Literal["markdown", "latex", "pdf", "docx"] = "markdown"
     allow_subdivision: bool = True
     enable_web_rag: bool = False
     audit_book: bool = False
@@ -782,6 +782,8 @@ class ArtifactKind(str, enum.Enum):
     markdown = "markdown"
     tex = "tex"
     pdf = "pdf"
+    # Issue #364: the Word export.
+    docx = "docx"
     structure_graph = "structure_graph"
     book_structure = "book_structure"
     section = "section"

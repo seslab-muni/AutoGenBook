@@ -101,6 +101,7 @@ def _make_out_dir(tmp_path: Path) -> Path:
     _write(out_dir / "Fake Book.md", "**Author:** Nobody\n\nBody.\n")
     _write(out_dir / "Fake Book.tex", "tex")
     _write(out_dir / "Fake Book.pdf", "pdf")
+    _write(out_dir / "Fake Book.docx", "docx")
     _write(out_dir / "structure_graph.json", "{}")
     _write(out_dir / "structure_graph.json.bak", "{}")
     _write(out_dir / "book_structure.json", "{}")
@@ -124,6 +125,7 @@ def test_collect_artifact_paths_classifies_known_kinds(tmp_path: Path) -> None:
     assert by_path["Fake Book.md"] == ArtifactKind.markdown
     assert by_path["Fake Book.tex"] == ArtifactKind.tex
     assert by_path["Fake Book.pdf"] == ArtifactKind.pdf
+    assert by_path["Fake Book.docx"] == ArtifactKind.docx
     assert by_path["structure_graph.json"] == ArtifactKind.structure_graph
     assert by_path["book_structure.json"] == ArtifactKind.book_structure
     assert by_path["kb_sources.json"] == ArtifactKind.kb_sources
