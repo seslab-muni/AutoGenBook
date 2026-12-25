@@ -22,12 +22,16 @@ CSV sheet `sheet --csv` writes, so a person can fill it in):
 
 Commands:
 
-    sample RUN_OUT --kb KB_DIR [--tag T] [--lang cs] [--n 150] [--seed 354] --out items.jsonl
+    sample RUN_OUT --kb KB_DIR [--tag T] [--lang cs] [--text draft] [--n 150] [--seed 354] --out items.jsonl
         Every cited (sentence, key) pair of the run's sections, or a seeded
         random sample of `--n` of them, with the cited excerpt and the whole
         cited page (`page`). `--tag` names the run (ids and sections are
         prefixed with it, so pairs of several runs can be scored together);
-        `--lang` defaults to the run's `book_structure.json` language.
+        `--lang` defaults to the run's `book_structure.json` language;
+        `--text draft` takes the writer's drafts from the version log instead
+        of the finished sections: the citations before the check acted on
+        them (the finished text is what the check let through, so it
+        over-represents what it misses).
     pick items.jsonl ... --per-lang 90 [--seed 371] --out set.jsonl
         A seeded sample of that many pairs per language, spread evenly over
         the runs (tags).
@@ -150,15 +154,30 @@ def _language(out: Path) -> str:
     return str(data.get("language") or "") if isinstance(data, dict) else ""
 
 
-def collect(out: Path, kb_dir: Path | None, *, tag: str = "", lang: str = "") -> list[dict[str, Any]]:
-    """Every checkable cited pair of the run in `out` (sections in key order)."""
+def _draft(out: Path, key: str) -> tuple[str, str]:
+    """A section's draft as the writer returned it, and the excerpts it was shown (the version log)."""
+    path = out / ".kb_cache" / "engine" / "versions" / f"{key}.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    draft = (data.get("texts") or {}).get("draft") or {}
+    return str(draft.get("body") or ""), str(draft.get("context") or "")
+
+
+def collect(out: Path, kb_dir: Path | None, *, tag: str = "", lang: str = "", text: str = "final") -> list[dict[str, Any]]:
+    """Every checkable cited pair of the run in `out` (sections in key order):
+    of the finished sections, or (`text="draft"`) of the drafts the writer
+    returned, before the review loop and its citation check changed anything -
+    the population the check works on."""
     index = CitationIndex.from_kb_sources(json.loads((out / "kb_sources.json").read_text(encoding="utf-8")))
     kb = KnowledgeBase.load_cached(kb_dir, out / ".kb_cache") if kb_dir is not None else None
     lang = lang or _language(out)
     items: list[dict[str, Any]] = []
     for path in sorted((out / "sections").glob("*.md")):
-        excerpts = Excerpts(_context_of(out, path.stem), kb)
-        pairs, _unchecked = cited_pairs(path.read_text(encoding="utf-8"), index, excerpts)
+        if text == "draft":
+            body, context = _draft(out, path.stem)
+        else:
+            body, context = path.read_text(encoding="utf-8"), _context_of(out, path.stem)
+        excerpts = Excerpts(context, kb)
+        pairs, _unchecked = cited_pairs(body, index, excerpts)
         section = f"{tag}/{path.stem}" if tag else path.stem
         for pair in pairs:
             ref = index.lookup(pair.key)
@@ -533,6 +552,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--seed", type=int, default=354)
     s.add_argument("--tag", default="", help="a name for the run: prefixes the pair ids and sections")
     s.add_argument("--lang", default="", help="the book language (default: the run's book_structure.json)")
+    s.add_argument("--text", choices=("final", "draft"), default="final",
+                   help="the finished sections, or the writer's drafts (before the review loop and its check)")
     s.add_argument("--out", required=True)
     pk = sub.add_parser("pick", help="a seeded sample per language, spread over the runs")
     pk.add_argument("items", nargs="+")
@@ -573,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "sample":
         kb = Path(args.kb).expanduser() if args.kb else None
-        items = sample(collect(Path(args.run).expanduser(), kb, tag=args.tag, lang=args.lang), args.n, args.seed)
+        items = sample(collect(Path(args.run).expanduser(), kb, tag=args.tag, lang=args.lang, text=args.text), args.n, args.seed)
         write_jsonl(Path(args.out), items)
         print(f"[citation bench] {len(items)} pair(s) in {len({i['section'] for i in items})} section(s) -> {args.out}")
         return 0

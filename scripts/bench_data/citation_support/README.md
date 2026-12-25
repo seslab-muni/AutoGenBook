@@ -1,0 +1,66 @@
+# Citation-support set (issue #371)
+
+180 pairs of a sentence and the excerpt its citation names, 90 Czech and 90 English, labelled by
+error type, on which the engine's citation check (`engine/pipeline/support.py`, issue #354) is
+measured. Numbers and method: `docs/ENGINE_REWRITE.md`, A.9.
+
+| file | what |
+|---|---|
+| `set.jsonl` | the pairs (`scripts/bench_citation_support.py sample ... --text draft`, then `pick --per-lang 90`): `id`, `lang`, `tag` (the run), `section`, `key`, `source`, `loc`, `sentence` with `previous`/`following`, `excerpt` (the text the writer was shown under the key: what the check reads), `page` (the whole cited page, for the page-context variant) |
+| `labels.jsonl` | the reference labels: the two labellings below, disagreements decided by reading both texts (`resolved`: `agreed`, `first`, `second`) |
+| `labels_agent_a.jsonl`, `labels_agent_b.jsonl` | the two independent labellings |
+| `expected.json` | today's check on the set, recorded for `regress` |
+
+## Where the pairs come from
+
+Eight runs of the new engine on 25 December 2026 with prod's models (writer `qwen3.8-flash-next`,
+reasoning effort none; reviewer effort low), four books, each with six Wikipedia articles as its
+sources: "The first computers" (English, two runs: Analytical Engine, Charles Babbage, Ada Lovelace,
+ENIAC, Von Neumann architecture, Manchester Baby), "Plates in motion" (English: Plate tectonics,
+Continental drift, Alfred Wegener, Seafloor spreading, Subduction, Mid-ocean ridge), "Karel IV. a
+jeho Praha" (Czech, four runs: Karel IV., Zlatá bula Karla IV., Univerzita Karlova, Karlův most,
+Karlštejn, Nové Město) and "Fotosyntéza a dýchání" (Czech: Fotosyntéza, Chloroplast, Chlorofyl,
+Calvinův cyklus, Buněčné dýchání). The articles were fetched as PDFs from the English and Czech
+Wikipedia on 25 December 2026; their text, and so the excerpts here, is licensed under
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) by the Wikipedia contributors of each
+article, and this set is shared under the same licence. The sentences were written by the model.
+
+The pairs are the writers' **drafts** (the version log), not the finished sections: the finished
+text is what the check let through and revised, so it over-represents the citations the check
+misses. The pairs of #354's runs were not reused: they cite the owner's teaching material (not
+publishable) and were labelled by the agent that built the check.
+
+## Labels
+
+- `supports`: the excerpt states every specific fact the sentence asserts - names, dates, numbers,
+  places, relations, causes. The writer's evaluative framing ("a key role", "this showed his
+  ability"), a restatement, a formula that restates a stated fact or a sum of stated numbers do not
+  count against it.
+- `related`: on the topic, but the excerpt does not state the sentence or misses a specific fact it
+  asserts (a date, a place, a name, a descriptor, a mechanism). A reference list whose titles touch
+  the topic is `related`. The labels' notes mark `detail` where a single specific fact is missing.
+- `unrelated`: about something else, or unreadable metadata.
+- `neighbour`: the citation sits on the wrong sentence: the excerpt states the content of the
+  sentence before or after, which does not carry that citation itself. (A neighbouring sentence
+  that cites the same excerpt and is supported does not make this pair `neighbour`.)
+- `inference`: the excerpt states facts and the sentence draws its own conclusion from them - a
+  cause, a consequence, a generalisation, a comparison, a computed bound.
+
+Judged only from the excerpt and the two neighbouring sentences, not from knowledge of the subject.
+
+## Who labelled, and the limits
+
+No lecturer or other person has labelled the set. Labelling A was made by the agent that ran the
+measurement, before any pair was scored; labelling B by a fresh agent that saw only the set and the
+guideline above, never A nor the scores. Agreement: Cohen's kappa 0.72 over the five labels (Czech
+0.71, English 0.73) and 0.89 over supports / does not support (Czech 0.86, English 0.92); 154 of 180
+labels equal. 14 of the 26 disagreements were B reading `neighbour` as "an adjacent sentence citing
+the same excerpt is supported" (resolved to `related`, the definition above sharpened); the other 12
+were decided by reading both texts (10 for B, 2 for A). Both labellers are language models: a person
+may draw the `supports` line elsewhere, most likely on single missing details.
+
+A person can replace these labels: write the sheet, fill in its `label` column (one of the labels
+above) and use it in place of `labels.jsonl` (`report`, `agree` and `regress` read the CSV):
+
+    python scripts/bench_citation_support.py sheet scripts/bench_data/citation_support/set.jsonl --csv sheet.csv
+    python scripts/bench_citation_support.py agree scripts/bench_data/citation_support/set.jsonl --labels scripts/bench_data/citation_support/labels.jsonl sheet.csv

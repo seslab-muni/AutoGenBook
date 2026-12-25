@@ -1,0 +1,171 @@
+{
+ "judge": {
+  "method": "judge",
+  "model": "qwen3.8-flash-next",
+  "effort": "none",
+  "excerpt": "excerpt",
+  "pairs": 180,
+  "sections": 32,
+  "requests": 32,
+  "total_tokens": 80317,
+  "seconds": 45.9
+ },
+ "metrics": {
+  "all": {
+   "pairs": 180,
+   "not_supporting": 64,
+   "flagged": 22,
+   "true_flags": 22,
+   "precision": 1.0,
+   "precision_ci": [
+    0.851,
+    1.0
+   ],
+   "recall": 0.344,
+   "recall_ci": [
+    0.239,
+    0.466
+   ],
+   "unscored": 0,
+   "by_label": {
+    "supports": {
+     "pairs": 116,
+     "flagged": 0,
+     "rate": 0.0,
+     "ci": [
+      0.0,
+      0.032
+     ]
+    },
+    "related": {
+     "pairs": 44,
+     "flagged": 19,
+     "rate": 0.432,
+     "ci": [
+      0.297,
+      0.578
+     ]
+    },
+    "unrelated": {
+     "pairs": 1,
+     "flagged": 1,
+     "rate": 1.0,
+     "ci": [
+      0.207,
+      1.0
+     ]
+    },
+    "inference": {
+     "pairs": 19,
+     "flagged": 2,
+     "rate": 0.105,
+     "ci": [
+      0.029,
+      0.314
+     ]
+    }
+   }
+  },
+  "cs": {
+   "pairs": 90,
+   "not_supporting": 35,
+   "flagged": 13,
+   "true_flags": 13,
+   "precision": 1.0,
+   "precision_ci": [
+    0.772,
+    1.0
+   ],
+   "recall": 0.371,
+   "recall_ci": [
+    0.232,
+    0.537
+   ],
+   "unscored": 0,
+   "by_label": {
+    "supports": {
+     "pairs": 55,
+     "flagged": 0,
+     "rate": 0.0,
+     "ci": [
+      0.0,
+      0.065
+     ]
+    },
+    "related": {
+     "pairs": 26,
+     "flagged": 11,
+     "rate": 0.423,
+     "ci": [
+      0.255,
+      0.611
+     ]
+    },
+    "unrelated": {
+     "pairs": 1,
+     "flagged": 1,
+     "rate": 1.0,
+     "ci": [
+      0.207,
+      1.0
+     ]
+    },
+    "inference": {
+     "pairs": 8,
+     "flagged": 1,
+     "rate": 0.125,
+     "ci": [
+      0.022,
+      0.471
+     ]
+    }
+   }
+  },
+  "en": {
+   "pairs": 90,
+   "not_supporting": 29,
+   "flagged": 9,
+   "true_flags": 9,
+   "precision": 1.0,
+   "precision_ci": [
+    0.701,
+    1.0
+   ],
+   "recall": 0.31,
+   "recall_ci": [
+    0.173,
+    0.492
+   ],
+   "unscored": 0,
+   "by_label": {
+    "supports": {
+     "pairs": 61,
+     "flagged": 0,
+     "rate": 0.0,
+     "ci": [
+      0.0,
+      0.059
+     ]
+    },
+    "related": {
+     "pairs": 18,
+     "flagged": 8,
+     "rate": 0.444,
+     "ci": [
+      0.246,
+      0.663
+     ]
+    },
+    "inference": {
+     "pairs": 11,
+     "flagged": 1,
+     "rate": 0.091,
+     "ci": [
+      0.016,
+      0.377
+     ]
+    }
+   }
+  }
+ }
+}
