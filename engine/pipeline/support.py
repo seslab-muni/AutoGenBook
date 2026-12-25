@@ -219,11 +219,14 @@ class Excerpts:
 
     context: str = ""
     kb: "KnowledgeBase | None" = None
+    # Excerpts known from elsewhere, by canonical key: what a section's citation record says it read
+    # (a section re-checked after its leaf finished has no context any more). The context wins.
+    known: dict[str, str] = field(default_factory=dict)
     _shown: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _chunks: dict[str, int] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._shown = excerpts_by_key(self.context)
+        self._shown = {**self.known, **excerpts_by_key(self.context)}
 
     def _chunk_index(self) -> dict[str, int]:
         if self._chunks is None:
@@ -395,11 +398,12 @@ class SupportCheck:
 
     async def unsupported(
         self, body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", *, llm: "LLMClient", node_key: str | None = None,
+        known: dict[str, str] | None = None,
     ) -> Checked:
         """The sentences of `body` with a citation whose excerpt does not state
         them, in order. A pair the judge gives no verdict on is not flagged
-        now and is asked about again at the next check."""
-        pairs, unchecked = cited_pairs(body, index, Excerpts(context, kb))
+        now and is asked about again at the next check. `known`: see `Excerpts`."""
+        pairs, unchecked = cited_pairs(body, index, Excerpts(context, kb, known or {}))
         todo = list({_pair_id(p): p for p in pairs if _pair_id(p) not in self._verdicts}.values())
         if todo:
             verdicts = await judge_support(llm, todo, model=self.model, reasoning_effort=self.reasoning_effort, node_key=node_key)
@@ -430,6 +434,7 @@ class SupportCheck:
 # ------------------------------------------------------- the citation record
 def citation_records(
     body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", check: SupportCheck | None,
+    known: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """What stands behind each citation of the finished `body` (issue #367):
     per marker (a cluster of keys) its place, the sentence it belongs to with
@@ -440,8 +445,9 @@ def citation_records(
     judged - a whole source, a key with no text, a line that is not prose, the
     check off or failed). `reason` is the judge's, for a verdict that is not
     `supported`. The engine writes it, the API serves it: a later edit of the
-    sentence (its `span` no longer in the text) makes the citation unchecked."""
-    excerpts = Excerpts(context, kb)
+    sentence (its `span` no longer in the text) makes the citation unchecked.
+    `known`: see `Excerpts`."""
+    excerpts = Excerpts(context, kb, known or {})
     sentences, lines = _cited(body, index)
     out: list[dict[str, Any]] = []
     for sentence in sorted([*sentences, *lines], key=lambda s: s.start):
@@ -458,6 +464,20 @@ def citation_records(
                     "reason": verdict.reason.strip() if verdict is not None and verdict.verdict != "supported" else "",
                 })
             out.append({"start": start, "end": end, "span": body[a:b], "at": start - a, "keys": keys})
+    return out
+
+
+def recorded_excerpts(record: Any, index: CitationIndex) -> dict[str, str]:
+    """The excerpts a section's citation record says the engine read, by
+    canonical key: what a re-check of the section after its leaf finished (a
+    consistency patch) reads again, so unchanged citations keep their verdict
+    without a new request."""
+    out: dict[str, str] = {}
+    citations = record.get("citations") if isinstance(record, dict) else None
+    for citation in citations if isinstance(citations, list) else []:
+        for key in (citation.get("keys") or []) if isinstance(citation, dict) else []:
+            if isinstance(key, dict) and isinstance(key.get("key"), str) and isinstance(key.get("excerpt"), str) and key["excerpt"]:
+                out.setdefault(index.canonical(key["key"]), key["excerpt"])
     return out
 
 

@@ -68,3 +68,37 @@ def test_a_run_writes_the_record_of_each_finished_section(tmp_path: Path) -> Non
     assert "supported" in verdicts
     # The sentence the revision left uncited carries no marker: nothing recorded for it.
     assert not any(UNSUPPORTED_MARK in c["span"] for c in records.get("1-2-1", {}).get("citations", []))
+
+
+def test_a_consistency_patch_is_checked_again_and_recorded_as_shipped(tmp_path: Path) -> None:
+    """The book-level consistency pass rewrites finished sections with new model text: its citations
+    are checked again against the excerpts the record says the engine read, and the record and the
+    review describe the text that ships (in a real Czech run three of four sections were patched)."""
+    import re
+
+    import responders
+
+    patched: list[str] = []
+
+    def revise(call):  # noqa: ANN001 - FakeCall
+        out = responders.respond(call)
+        if "do not add new ones" in call.prompt:  # a consistency patch: edit the first cited sentence
+            body = responders._BODY_RE.findall(call.prompt)[-1]
+            out["body_markdown"] = re.sub(r"(\w+)( \[kb_[^\]]+\]\.)", rf"\1 and {UNSUPPORTED_MARK} it ran on steam\2", body, count=1)
+            patched.append(responders.node_key_of(call.prompt) or "")
+        return out
+
+    fake = FakeLLM(overrides={"SectionRevision": revise})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    assert patched and "Consistency fix applied" in run.text
+    for key in {k for k in patched if k}:
+        section = (run.out_dir / "sections" / f"{key}.md").read_text(encoding="utf-8")
+        record = json.loads((run.out_dir / "section_citations" / f"{key}.json").read_text(encoding="utf-8"))
+        assert all(c["span"] in section for c in record["citations"])
+        [edited] = [c for c in record["citations"] if UNSUPPORTED_MARK in c["span"]]
+        assert edited["keys"][0]["verdict"] == "unsupported" and edited["keys"][0]["excerpt"]
+        review = json.loads((run.out_dir / "section_reviews" / f"{key}_revised.json").read_text(encoding="utf-8"))
+        assert any(i["type"] == "unsupported_citation" and UNSUPPORTED_MARK in i["quote"] for i in review["issues"])
+    meta = json.loads((run.out_dir / "run_meta.json").read_text(encoding="utf-8"))
+    assert meta["stats"]["citation_support"]["flagged"] == len({k for k in patched if k})
