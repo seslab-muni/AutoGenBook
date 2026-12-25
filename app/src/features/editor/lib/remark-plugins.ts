@@ -193,6 +193,63 @@ function spanPiece(value: string, properties: Record<string, string>): PhrasingC
   } as unknown as PhrasingContent;
 }
 
+type Marked = { data?: { hProperties?: Record<string, string> } };
+const propsOf = (node: unknown): Record<string, string> | undefined =>
+  (node as Marked).data?.hProperties;
+// What may stand between a citation and a figure reference in its own parentheses: the opening
+// parenthesis and a short carrier ("viz ", "see "), as the engine's `_OWN_PARENS_RE` reads it.
+const OPENING = /^[ \t]*\(((?:[^()[\]\n]{0,12}[ \t])?)$/;
+
+/**
+ * Remark plugin (after `remarkFigures` and `remarkCitations`, issue #337): a citation cluster
+ * followed by a figure reference in parentheses of its own ("[kb_…] ([fig:x])", or a bare one the
+ * engine puts into parentheses) is marked so the view prints them as the book does: the citation
+ * span gets `citejoin`, and the text between them becomes a `span` with `citesep` (the cluster's
+ * signature) and `citeprefix` (the carrier word). Whether they join depends on how the style
+ * renders the cluster (`parentheticalInner`), which only the view knows; unjoined, the separator
+ * prints its own text.
+ */
+export function remarkJoinedReferences() {
+  return (tree: Root) => {
+    visit(tree, (node) => {
+      const children = (node as { children?: PhrasingContent[] }).children;
+      if (!Array.isArray(children)) return;
+      for (let i = 0; i < children.length; i++) {
+        const signature = propsOf(children[i])?.['citekey'];
+        if (signature === undefined) continue;
+        let j = i + 1;
+        let between = '';
+        while (j < children.length && children[j]!.type === 'text' && !propsOf(children[j])) {
+          between += (children[j] as Text).value;
+          j++;
+        }
+        const reference = children[j];
+        const after = children[j + 1];
+        const opening = OPENING.exec(between);
+        if (
+          !opening ||
+          j === i + 1 ||
+          propsOf(reference)?.['figref'] === undefined ||
+          after?.type !== 'text' ||
+          propsOf(after) ||
+          !(after as Text).value.startsWith(')')
+        ) {
+          continue;
+        }
+        propsOf(children[i])!['citejoin'] = 'true';
+        const first = children[i + 1]!;
+        const last = children[j - 1]!;
+        const separator = spanPiece(between, { citesep: signature, citeprefix: opening[1]! });
+        if (first.position && last.position) {
+          separator.position = { start: first.position.start, end: last.position.end };
+        }
+        children.splice(i + 1, j - i - 1, separator);
+        i += 2;
+      }
+    });
+  };
+}
+
 /** The `fig:` image of a paragraph that holds nothing else (a figure placement), or null. */
 export function loneFigureImage(node: Paragraph): Image | null {
   const meaningful = node.children.filter(

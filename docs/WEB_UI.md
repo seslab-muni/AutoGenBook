@@ -395,7 +395,9 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   dialog on click), the caption line `<label> <number>: <caption>.` with `<source word>` and the
   source's citation chip (file name; page or slide in its tooltip; nothing for own work), and
   references as `obr. 3.2` links that scroll to the figure, with the thumbnail in a hover card
-  (200 ms). An unknown or excluded figure is an image-off placeholder with an accessible name
+  (200 ms). A citation chip followed by a reference in parentheses reads as one parenthesis when
+  the style prints the cluster in one, as the book does: `(` chip `9, s. 3` `; obr. 3.2)` (#337).
+  The Write view keeps the citation atom and the reference as they are typed. An unknown or excluded figure is an image-off placeholder with an accessible name
   (`Missing figure: <caption>`); outside the provider (artifact previews) every figure is one.
 - *Write view.* A placement paragraph is a `figure` block atom drawn by the same renderer, with a
   pencil button (on hover) opening a small caption form that rewrites the alt text in the

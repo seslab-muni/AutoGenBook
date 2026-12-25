@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Source, SourceFigure } from '@/api/types';
 import type { FigureEnvironment } from '@/features/editor/hooks/use-figures';
+import { CitationRenderingContext, NO_RENDERING } from '@/features/editor/lib/citation-rendering';
 import { FiguresContext } from '@/features/editor/lib/figure-context';
 import { figureWords } from '@/features/editor/lib/figures';
 import { SEED_FIGURES } from '@/mocks/fixtures';
@@ -103,6 +104,33 @@ describe('figures in MarkdownView', () => {
       'Economics sees productivity (obr. 2.1). Science sees tools. As shown in obr. 2.2, it grows.',
     );
     expect(container.querySelector('p[hidden]')).not.toBeNull();
+  });
+
+  it('joins a citation and the reference after it into one parenthesis when the style prints one (#337)', () => {
+    const key = 'kb_src_pdf_00000000_page_1_1';
+    const markdown =
+      `Economics sees productivity [${key}] [fig:${FIRST.key}]. ` +
+      `Science sees tools [${key}] (viz [fig:${SECOND.key}]).`;
+    const withStyle = (text: string) =>
+      render(
+        <CitationRenderingContext.Provider
+          value={{ ...NO_RENDERING, clusters: { [key]: { text, markdown: text } } }}
+        >
+          <FiguresContext.Provider value={environment()}>
+            <MarkdownView markdown={markdown} sourceMap />
+          </FiguresContext.Provider>
+        </CitationRenderingContext.Provider>,
+      );
+    const numeric = withStyle('(9, s. 1)');
+    expect(numeric.container.querySelector('p')!).toHaveTextContent(
+      'Economics sees productivity (9, s. 1; obr. 2.1). Science sees tools (9, s. 1; viz obr. 2.2).',
+    );
+    numeric.unmount();
+    // Square brackets: no doubled bracket, and inside them the reference would read as a page of the source.
+    const brackets = withStyle('[9, s. 1]');
+    expect(brackets.container.querySelector('p')!).toHaveTextContent(
+      'Economics sees productivity [9, s. 1] (obr. 2.1). Science sees tools [9, s. 1] (viz obr. 2.2).',
+    );
   });
 
   it("falls back to the figure's own caption, and credits nothing for own work", () => {

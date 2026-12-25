@@ -16,7 +16,7 @@ import { defaultSchema, type Schema } from 'hast-util-sanitize';
  *   as ordinary tags so `MarkdownView`'s `components` map stays within
  *   `react-markdown`'s `JSX.IntrinsicElements`-keyed `Components` type.
  * - `remarkFigures`, which turns a figure placement into an (empty) `<figure>` carrying
- *   `figurekey`/`figurecaption` (and `figurerepeat` on a repeated placement), and figure references into `span`s carrying `figref`/`figstart`
+ *   `figurekey`/`figurecaption` (and `figurerepeat` on a repeated placement), and figure references into `span`s carrying `figref`/`figstart` (a citation joined with a reference in parentheses: `citejoin`, and its separator `citesep`/`citeprefix`)
  *   (an inline `fig:` image into a `span` with `figurekey`). The picture itself is drawn by
  *   `MarkdownView`'s overrides from the figure endpoints, never from a URL in the Markdown.
  *
@@ -69,6 +69,9 @@ export const mathAwareSchema: Schema = {
       'style',
       'ariaHidden',
       'citekey',
+      'citejoin',
+      'citesep',
+      'citeprefix',
       'figref',
       'figstart',
       'figurekey',

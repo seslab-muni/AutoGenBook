@@ -637,7 +637,10 @@ caption's text box (`_CAPTION_CLEARANCE`): accents and anti-aliasing reach past 
 **Assembly** (`engine/assemble/figures.py`): figures are numbered per chapter in a book ("3.2"),
 labelled per language ("Obrázek 3.2", "Figure 3.2"; references "obr. 3.2", "Fig. 3.2") and
 credited "Zdroj: [<credit key>]" - an ordinary citation marker that the citation step then
-resolves, so the credit follows the reference style. Figures of a source the user marked as their
+resolves, so the credit follows the reference style. A reference in parentheses of its own right
+after a citation joins it when the style prints the citation in one parenthesis: "(9, s. 3; tab.
+2.1)", "(Vargo & Lusch, 2008, p. 3; see Tab. 2.1)" (#337; `citeproc.ADJOIN_OPEN`); after a
+citation in square brackets ("[9] (Tab. 2.1)") or a footnote it keeps its own. Figures of a source the user marked as their
 own work get no credit. LaTeX gets pandoc figures (captions without LaTeX's own label, floats kept
 within their section by `placeins`).
 

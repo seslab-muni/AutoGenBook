@@ -42,6 +42,23 @@ export function toRendering(payload: ProjectCitations | undefined): CitationRend
  */
 export const CitationRenderingContext = createContext<CitationRendering>(NO_RENDERING);
 
+/**
+ * The text inside a cluster rendered as one parenthesis ("(9, s. 1)" -> "9, s. 1"); null for any
+ * other form ("[9]", a footnote, "(a) and (b)"). Such a cluster takes a figure reference in
+ * parentheses right after it in: "(9, s. 1; tab. 2.1)" (issue #337, the engine's
+ * `engine/assemble/citeproc.py:parenthetical_inner`, the same rule).
+ */
+export function parentheticalInner(rendered: string): string | null {
+  if (rendered.length < 2 || !rendered.startsWith('(') || !rendered.endsWith(')')) return null;
+  let depth = 0;
+  for (let i = 0; i < rendered.length; i++) {
+    const ch = rendered[i];
+    depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+    if (depth === 0 && i < rendered.length - 1) return null;
+  }
+  return depth === 0 ? rendered.slice(1, -1) : null;
+}
+
 export function signatureKeys(signature: string): string[] {
   return signature.split('|').filter(Boolean);
 }

@@ -9,6 +9,7 @@ import {
   clusterReferences,
   describeCluster,
   entriesForClusters,
+  parentheticalInner,
   toRendering,
 } from './citation-rendering';
 
@@ -157,5 +158,16 @@ describe('citationsAsLabels', () => {
     expect(citationsAsLabels('A [kb_b_1a2b3c4d_page_3].', () => null)).toBe(
       'A [kb_b_1a2b3c4d_page_3].',
     );
+  });
+});
+
+describe('parentheticalInner', () => {
+  it('reads a cluster printed as one parenthesis, nothing else', () => {
+    expect(parentheticalInner('(9, s. 1)')).toBe('9, s. 1');
+    expect(parentheticalInner('(Alter, 2008, p. 3)')).toBe('Alter, 2008, p. 3');
+    expect(parentheticalInner('(Smith (ed.), 2020)')).toBe('Smith (ed.), 2020');
+    expect(parentheticalInner('[9]')).toBeNull();
+    expect(parentheticalInner('(a) and (b)')).toBeNull();
+    expect(parentheticalInner('Alter (2008)')).toBeNull();
   });
 });
