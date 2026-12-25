@@ -1006,6 +1006,53 @@ default, which run at the default floor 0.35:
 - Caveats: one generated Czech book and one English book, 50 questions each (a difference of 0.04 is two questions);
   a 60-page book makes recall at 10 easier than a 300-page one would.
 
+### A.8 Citation-support benchmark: does the cited excerpt support the sentence (issue #354)
+
+A citation key names one retrieved excerpt (or a page of a source), so every cited sentence of a finished run can be
+paired with the text it cites (`engine/pipeline/support.py`: the excerpt the writer was shown under that key, from the
+run's version log, else the knowledge-base chunk). `scripts/bench_citation_support.py` lists the pairs, a person labels
+them by hand (`supports`, `related` - same topic, the sentence's point is not in the excerpt -, `unrelated`,
+`neighbour` - it supports the sentence before or after), and detectors are scored against the labels:
+
+```bash
+set -a; . ./.env; set +a   # e-INFRA endpoint and key; one book run or one scoring batch at a time
+python scripts/bench_citation_support.py sample <run out dir> --kb <its kb dir> --out items.jsonl   # --n 150: a sample
+python scripts/bench_citation_support.py sheet items.jsonl --grouped > sheet.txt   # read, then write labels.jsonl
+python scripts/bench_citation_support.py score items.jsonl --method judge --model qwen3.8-flash-next --effort none --out judge.jsonl
+python scripts/bench_citation_support.py score items.jsonl --method rerank --out rerank.jsonl   # or embed
+python scripts/bench_citation_support.py report items.jsonl --labels labels.jsonl --scores judge.jsonl rerank.jsonl
+```
+
+`judge` is the engine's checker (`judge_support`, prompt `book/citation_support`, one request per section): it says per
+pair `supported`, `partial` (the point is there, a detail is not) or `unsupported`; the report flags `unsupported`
+(threshold 0.25) or also `partial` (0.75). `rerank` and `embed` score the sentence against the excerpt with
+`qwen3-reranker-4b` / `qwen3-embedding-4b`. Books, labels and scores are not in the repository (the sources include the
+owner's teaching material).
+
+Results of 25 December 2026, labelled by hand, every cited pair of two books written with prod's models:
+
+| book | pairs | supports | related | unrelated | neighbour |
+|---|---:|---:|---:|---:|---:|
+| Czech, 60 pages, 5 sources (run of 20 December) | 124 | 79.0 % | 18.5 % | 2.4 % | 0 |
+| English, 30 pages, 25 sources (current main) | 124 | 79.8 % | 20.2 % | 0 | 0 |
+
+So about one citation in five names a source that is on the topic but does not say what the sentence says - the writer
+attaches the nearest key to its own elaboration, generalisation or framing. With several sources the problem is not
+rarer than with one; an excerpt about something else entirely is rare.
+
+| detector (flag) | Czech P / R | English P / R | requests, tokens per book |
+|---|---|---|---|
+| reranker (best threshold) | 0.40 / 0.58 | | one request per pair |
+| judge qwen3.8-flash-next, effort low, `unsupported` | 0.94 / 0.58 | 0.85 / 0.44 | 13-16, 74-90k, ~30 s each |
+| judge qwen3.8-flash-next, effort none, `unsupported` | 0.90 / 0.69 | 0.94 / 0.60 | 13-16, 41-50k, ~7 s each |
+| judge deepseek-v4.1-flash, effort none, `unsupported` | | 0.88 / 0.60 | 13, 38k |
+| any judge, `partial` or `unsupported` | 0.41-0.44 / 0.92-0.96 | 0.41-0.53 / 0.84-1.00 | |
+
+The reranker scores relevance, and the excerpt was retrieved because it is relevant to the section: it cannot tell
+"on the topic" from "says this" (precision 0.40 against a base rate of 0.21; no threshold is usable as a filter
+before the judge). Effort `low` made the judge slower and no better. `partial` is mostly the writer's own framing of
+a supported point, so flagging it would put a card on every fourth citation.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.
