@@ -17,6 +17,7 @@ import {
   Download,
   BookMarked,
   ExternalLink,
+  GitCompareArrows,
   Info,
   Lock,
   MoreHorizontal,
@@ -88,6 +89,10 @@ import {
 import { normalizeEol } from '@/features/editor/lib/eol';
 import { sha256Hex } from '@/lib/content-hash';
 import { problemMessage } from '@/features/editor/margin/errors';
+import {
+  SectionConflictDialog,
+  type SeenVersion,
+} from '@/features/editor/components/section-conflict-dialog';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { anchorFromUnitRange, CodePointIndex, type Anchor } from '@/features/editor/lib/anchors';
 import type { MarkdownEditorHandle } from '@/features/editor/wysiwyg/markdown-editor';
@@ -198,7 +203,14 @@ export function ManuscriptSheet({
   const { can, role } = useProjectAccess();
   const notAllowed = notAllowedReason(role);
   const generating = node.status === 'drafting';
-  const readOnly = generating || !can.edit;
+  // A full run replaces every section that is not content-locked when it finishes: what is typed
+  // into one meanwhile would be lost, so the server refuses it (`run_active`, issue #364). Locking
+  // the section keeps it out of the run and makes it editable again.
+  const { runningRun, queuedRuns, activeRuns } = useProjectRuns(projectId);
+  const lockedNow = (flatNodes.find((item) => item.id === node.id) ?? node).contentLocked;
+  const rewriting = !generating && !lockedNow && activeRuns.some((run) => run.kind === 'full');
+  const runWrites = generating || rewriting;
+  const readOnly = runWrites || !can.edit;
 
   // Counted over LF text everywhere (CodeMirror normalises line endings, so anchors must too).
   const serverText = normalizeEol(node[field]);
@@ -291,13 +303,12 @@ export function ManuscriptSheet({
         const body: OutlineNodeUpdate = useLatex
           ? { contentLatex: text }
           : { contentMarkdown: text };
-        if (!useLatex) {
-          // Without the hash of the text this draft was based on the server would take the write as
-          // last-write-wins and overwrite an accepted suggestion or another editor's save.
-          const expectedContentHash =
-            baseHashRef.current ?? (await sha256Hex(baseRawRef.current)) ?? undefined;
-          if (expectedContentHash) body.expectedContentHash = expectedContentHash;
-        }
+        // Without the hash of the text this draft was based on the server would take the write as
+        // last-write-wins and overwrite an accepted suggestion or another editor's save. A LaTeX
+        // section's hash is of its LaTeX, which only this client hashes.
+        const expectedContentHash =
+          baseHashRef.current ?? (await sha256Hex(baseRawRef.current)) ?? undefined;
+        if (expectedContentHash) body.expectedContentHash = expectedContentHash;
         try {
           const saved = await updateMutation.mutateAsync(body);
           // What this save wrote is the new baseline, with the hash the server gave it.
@@ -311,8 +322,8 @@ export function ManuscriptSheet({
         } catch (error) {
           if (error instanceof ApiError && error.problem?.code === 'content_conflict') {
             // The section changed under this draft: fetch the other version. The effect below turns
-            // it into the "changed elsewhere" notice (Keep mine / Load the other version) - the save
-            // is never retried over it.
+            // it into the "changed elsewhere" notice (Compare / Take theirs) - the save is never
+            // retried over it.
             sentRef.current.delete(text);
             setSaveError(null);
             // Cancelled by a save or an accept that starts meanwhile: nothing to report.
@@ -503,20 +514,28 @@ export function ManuscriptSheet({
     return () => hold(false);
   }, [incoming, hold]);
 
-  /** "Keep mine": the other version is deliberately overwritten by the draft, based on its hash. */
-  const keepMine = useCallback(async () => {
-    // Behind this editor's own save, if one is still in flight: its outcome can change what the other
-    // version is (or whether there is one), and moving the baseline under it would make them race.
-    await whenIdle();
-    const other = incomingRef.current;
-    if (!other) return;
-    moveBaseline(other.raw, other.hash);
-    incomingRef.current = null;
-    setIncoming(null);
-    hold(false);
-    schedule(draftRef.current);
-    flush();
-  }, [hold, schedule, flush, moveBaseline, whenIdle]);
+  /**
+   * "Keep mine", chosen in the comparison: the version it showed is deliberately overwritten by the
+   * draft, based on that version's hash - a newer one that arrived meanwhile is refused again.
+   */
+  const keepMine = useCallback(
+    async (seen: SeenVersion) => {
+      // Behind this editor's own save, if one is still in flight: its outcome can change what the
+      // other version is (or whether there is one), and moving the baseline under it would race.
+      await whenIdle();
+      if (!incomingRef.current) return;
+      moveBaseline(seen.raw, seen.hash);
+      incomingRef.current = null;
+      setIncoming(null);
+      hold(false);
+      schedule(draftRef.current);
+      flush();
+    },
+    [hold, schedule, flush, moveBaseline, whenIdle],
+  );
+  /** The comparison of the draft with the other version (issue #364). */
+  const [comparing, setComparing] = useState(false);
+  if (comparing && incoming === null) setComparing(false);
 
   // ---- margin: comments anchored to ranges of the text (issue #182, phase 2) ------------------
   const marginHost = useMarginHost();
@@ -853,7 +872,6 @@ export function ManuscriptSheet({
   }, [initialRewrite, copilot, onInitialRewriteConsumed, can.suggest]);
 
   // Why a whole-section Rewrite (a regenerate run) cannot start, found out before anything is sent.
-  const { runningRun, queuedRuns } = useProjectRuns(projectId);
   const queuedHere = queuedRuns.some(
     (run) => run.kind === 'regenerate_section' && run.targetNodeId === node.id,
   );
@@ -916,7 +934,7 @@ export function ManuscriptSheet({
 
   const editBlockedReason =
     incoming !== null
-      ? 'This section was changed elsewhere. Choose Keep mine or Load the other version first.'
+      ? 'This section was changed elsewhere. Compare it with yours and choose first.'
       : null;
 
   const cardContext = useMemo<MarginCardContext>(
@@ -1007,7 +1025,8 @@ export function ManuscriptSheet({
         sectionOf(current.search) !== sectionOf(next.search)) &&
       unsavedWork(),
     enableBeforeUnload: unsavedWork,
-    disabled: readOnly,
+    // Not `readOnly`: a run can make the section read-only while edits it refused are still here.
+    disabled: !can.edit,
     withResolver: true,
   });
 
@@ -1019,7 +1038,7 @@ export function ManuscriptSheet({
     view !== 'write'
       ? 'Only in the Write view.'
       : readOnly
-        ? generating
+        ? runWrites
           ? 'Not while a run is writing this section.'
           : notAllowed
         : !writeEditable
@@ -1132,7 +1151,7 @@ export function ManuscriptSheet({
       title: BINDINGS['editor.save'].title,
       group: 'Editor',
       disabledReason: readOnly
-        ? generating
+        ? runWrites
           ? 'This section is read-only.'
           : notAllowed
         : undefined,
@@ -1300,14 +1319,23 @@ export function ManuscriptSheet({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-            {can.edit ? <SaveStatusBadge status={status} collapsible /> : null}
+            {can.edit ? (
+              // A save refused because the text changed elsewhere is not an error: the edits are
+              // kept, unsaved, until the author chooses in the notice.
+              <SaveStatusBadge
+                status={incoming !== null && status === 'error' ? 'dirty' : status}
+                collapsible
+              />
+            ) : null}
           </div>
         </PaneToolbar>
 
-        {generating ? (
+        {runWrites ? (
           <div className="flex items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs font-medium text-warning-foreground">
             <Lock className="size-3.5 shrink-0" />
-            This section is being generated by a run — editing is disabled until it finishes.
+            {generating
+              ? 'This section is being generated by a run — editing is disabled until it finishes.'
+              : 'A full run will replace this section — lock it to keep editing.'}
           </div>
         ) : null}
         {incoming !== null ? (
@@ -1317,11 +1345,11 @@ export function ManuscriptSheet({
           >
             <Info className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              This section was changed elsewhere (another editor, or an accepted suggestion). Your
-              unsaved edits are kept and nothing is saved until you choose.
+              This section was changed elsewhere. Your edits are kept, unsaved.
             </span>
-            <Button type="button" size="xs" variant="outline" onClick={() => void keepMine()}>
-              Keep mine
+            <Button type="button" size="xs" onClick={() => setComparing(true)}>
+              <GitCompareArrows aria-hidden="true" />
+              Compare
             </Button>
             <Button
               type="button"
@@ -1331,9 +1359,26 @@ export function ManuscriptSheet({
                 adoptServerContent(incomingRef.current?.raw ?? incoming, incomingRef.current?.hash)
               }
             >
-              Load the other version
+              Take theirs
             </Button>
           </div>
+        ) : null}
+        {comparing ? (
+          <SectionConflictDialog
+            open
+            onOpenChange={setComparing}
+            projectId={projectId}
+            nodeId={node.id}
+            draft={draft}
+            onKeepMine={(seen) => {
+              setComparing(false);
+              void keepMine(seen);
+            }}
+            onTakeTheirs={(seen) => {
+              setComparing(false);
+              adoptServerContent(seen.raw, seen.hash);
+            }}
+          />
         ) : null}
         {saveError !== null && incoming === null ? (
           <div

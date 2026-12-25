@@ -7,6 +7,7 @@ import type {
   OutlineNodeTree,
   OutlineNodeUpdate,
   Page,
+  SectionCompare,
 } from '@/api/types';
 import { sha256Hex } from '@/lib/content-hash';
 import { assignPositions, descendantIds, nextOrderIndex } from '@/features/outline/model';
@@ -108,6 +109,26 @@ export const outline = {
             params: { path: { project_id: projectId, node_id: nodeId } },
           }),
         ),
+    }),
+
+  /**
+   * What saving `text` over the section's stored text would change (issue #364). Fetched once per
+   * opening of the comparison (`gcTime: 0`): the stored text moves on, an old answer is never reused.
+   * Keyed outside the project's keys, so invalidating the section never swaps the comparison shown.
+   */
+  compare: (projectId: string, nodeId: string, text: string) =>
+    queryOptions<SectionCompare>({
+      queryKey: ['section-compare', projectId, nodeId, text] as const,
+      queryFn: () =>
+        unwrap(
+          apiClient.POST('/api/v1/projects/{project_id}/outline/{node_id}/compare', {
+            params: { path: { project_id: projectId, node_id: nodeId } },
+            body: { text },
+          }),
+        ),
+      staleTime: Infinity,
+      gcTime: 0,
+      retry: false,
     }),
 };
 

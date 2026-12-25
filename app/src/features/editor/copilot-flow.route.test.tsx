@@ -482,8 +482,11 @@ describe('expectedContentHash (routed, MSW-backed)', () => {
     // The draft is kept.
     expect(editorText()).toMatch(/^MINE /);
 
-    // Keep mine: the next save is based on the other version's hash and now succeeds.
-    await user.click(screen.getByRole('button', { name: 'Keep mine' }));
+    // Keep mine (from the comparison): the next save is based on the other version's hash and now succeeds.
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    const keep = await screen.findByRole('button', { name: 'Keep mine' });
+    await waitFor(() => expect(keep).toBeEnabled());
+    await user.click(keep);
     await waitFor(
       () => expect(db.outlineNodes.get(NODE_ID)!.contentMarkdown).toMatch(/^MINE /),
       LONG,
@@ -491,14 +494,14 @@ describe('expectedContentHash (routed, MSW-backed)', () => {
     expect(screen.queryByText(/This section was changed elsewhere/)).not.toBeInTheDocument();
   }, 45000);
 
-  it('"Load the other version" replaces the draft and saves nothing', async () => {
+  it('"Take theirs" replaces the draft and saves nothing', async () => {
     const user = userEvent.setup();
     await openSource();
     const other = `${db.outlineNodes.get(NODE_ID)!.contentMarkdown}\n\nAdded by someone else.`;
     db.outlineNodes.set(NODE_ID, { ...db.outlineNodes.get(NODE_ID)!, contentMarkdown: other });
     act(() => editorView().dispatch({ changes: { from: 0, insert: 'MINE ' } }));
     await screen.findByText(/This section was changed elsewhere/, {}, { timeout: 12000 });
-    await user.click(screen.getByRole('button', { name: 'Load the other version' }));
+    await user.click(screen.getByRole('button', { name: 'Take theirs' }));
     await waitFor(() => expect(editorText()).toBe(other), LONG);
     expect(db.outlineNodes.get(NODE_ID)!.contentMarkdown).toBe(other);
   }, 45000);

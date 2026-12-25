@@ -429,9 +429,9 @@ describe('server content changing under an open editor', () => {
     expect(editorView().state.doc.toString()).toBe(mine);
   }, 30000);
 
-  it('"Load the other version" replaces the draft without saving, and the highlights come back', async () => {
+  it('"Take theirs" replaces the draft without saving, and the highlights come back', async () => {
     const { user, notice, sent, theirs } = await openWithConflict();
-    await user.click(within(notice).getByRole('button', { name: 'Load the other version' }));
+    await user.click(within(notice).getByRole('button', { name: 'Take theirs' }));
     await waitFor(() => expect(editorView().state.doc.toString()).toBe(theirs), LONG);
     await waitFor(() => expect(marks()).toBe('theorem statement'), LONG);
     expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
@@ -441,7 +441,10 @@ describe('server content changing under an open editor', () => {
 
   it('"Keep mine" saves the draft over the other version and clears the notice', async () => {
     const { user, notice, sent, mine } = await openWithConflict();
-    await user.click(within(notice).getByRole('button', { name: 'Keep mine' }));
+    await user.click(within(notice).getByRole('button', { name: 'Compare' }));
+    const keep = await screen.findByRole('button', { name: 'Keep mine' });
+    await waitFor(() => expect(keep).toBeEnabled());
+    await user.click(keep);
     await waitFor(() => expect(sent).toEqual([mine]), LONG);
     expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
     expect(editorView().state.doc.toString()).toBe(mine);

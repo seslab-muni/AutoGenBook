@@ -126,8 +126,8 @@ describe('typing while the copilot writes the section (routed, MSW-backed)', () 
     expect(editorText()).toMatch(/^X/);
     expect(editorText()).not.toContain('As requested');
 
-    // Load the other version: the accepted text lands, the typed character is dropped by choice.
-    await user.click(screen.getByRole('button', { name: 'Load the other version' }));
+    // Take theirs: the accepted text lands, the typed character is dropped by choice.
+    await user.click(screen.getByRole('button', { name: 'Take theirs' }));
     await waitFor(() => expect(editorText()).toContain('As requested'), LONG);
     expect(editorText()).not.toMatch(/^X/);
   }, 60000);
@@ -141,7 +141,10 @@ describe('typing while the copilot writes the section (routed, MSW-backed)', () 
     type('X');
     await screen.findByText(/This section was changed elsewhere/, {}, LONG);
     const io = recordWrites();
-    await user.click(screen.getByRole('button', { name: 'Keep mine' }));
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    const keep = await screen.findByRole('button', { name: 'Keep mine' });
+    await waitFor(() => expect(keep).toBeEnabled());
+    await user.click(keep);
     await waitFor(() => expect(serverText()).toMatch(/^X/), LONG);
     io.stop();
     // A deliberate overwrite, based on the accepted text's hash: accepted by the server, no conflict.
@@ -194,9 +197,7 @@ describe('writes the copilot must refuse to make over text the person is not loo
     const io = recordWrites();
     const accept = within(card).getByRole('button', { name: 'Accept' });
     expect(accept).toBeDisabled();
-    expect(
-      within(card).getByText(/Choose Keep mine or Load the other version first/),
-    ).toBeVisible();
+    expect(within(card).getByText(/Compare it with yours and choose first/)).toBeVisible();
     await user.click(accept);
     io.stop();
     expect(io.writes).toEqual([]);

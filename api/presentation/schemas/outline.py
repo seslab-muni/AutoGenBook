@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from api.domain.models import MathLevel, NodeStatus, RunStatus, SourceScope
+from api.presentation.schemas.comments import TextHunk
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 from engine.retrieval.ids import kb_source_of
 
@@ -222,6 +223,26 @@ class OutlineParseRequest(BaseSchema):
         if (self.text is None) == (self.file_id is None):
             raise ValueError("send exactly one of text or fileId")
         return self
+
+
+class SectionCompareRequest(BaseSchema):
+    """A text to compare with the section's stored text (issue #364): an
+    editor's unsaved draft, or an earlier version of the section."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=2_000_000)
+
+
+class SectionCompare(BaseSchema):
+    """The section's stored text (`contentMarkdown`, or a LaTeX-only section's
+    `contentLatex`) with its hash, and the word-level edits (`hunks`,
+    code-point offsets into `content`) that turn it into the text sent: what
+    saving that text over the stored one would change."""
+
+    content: str
+    content_hash: str
+    hunks: list[TextHunk]
 
 
 class OutlineDraftNode(BaseSchema):

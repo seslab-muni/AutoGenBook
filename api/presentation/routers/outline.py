@@ -30,7 +30,10 @@ from api.presentation.schemas.outline import (
     OutlineProposal,
     OutlineProposalRequest,
     OutlineTreeReplaceNode,
+    SectionCompare,
+    SectionCompareRequest,
 )
+from api.presentation.schemas.comments import TextHunk
 from engine.outline import MergedNode
 
 router = APIRouter(prefix="/projects/{project_id}/outline", tags=["outline"])
@@ -299,6 +302,25 @@ async def get_outline_node(
 ) -> OutlineNode:
     node = await service.get(project_id, node_id)
     return with_hash(to_schema(node), node)
+
+
+@router.post("/{node_id}/compare", response_model=SectionCompare)
+async def compare_section_text(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: SectionCompareRequest,
+    service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
+) -> SectionCompare:
+    """What saving `text` over the section's stored text would change (issue
+    #364): the stored text, its hash and the word-level edits from it to `text`. Writes nothing - the editor shows it when its save was
+    refused with `content_conflict`."""
+    content, hunks = await service.compare(project_id, node_id, body.text)
+    return SectionCompare(
+        content=content,
+        content_hash=content_hash(content),
+        hunks=[TextHunk(**hunk.to_dict()) for hunk in hunks],
+    )
 
 
 @router.patch("/{node_id}", response_model=OutlineNode)
