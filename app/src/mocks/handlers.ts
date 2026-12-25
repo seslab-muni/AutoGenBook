@@ -2175,6 +2175,21 @@ const commentHandlers = [
     return HttpResponse.json(commentPage(threadRows(rows, new URL(request.url)), true));
   }),
 
+  // What stands behind each citation of a section (issue #367): seeded per node in
+  // `db.citationEvidence`, else its ragCitations with no excerpt and no checks.
+  http.get(
+    '*/api/v1/projects/:projectId/outline/:nodeId/citation-evidence',
+    ({ params, request }) => {
+      const node = projectNode(params.projectId as string, params.nodeId as string);
+      if (!node) return notFound('Outline node', new URL(request.url).pathname);
+      const seeded = db.citationEvidence.get(node.id);
+      const citations =
+        seeded ??
+        (node.ragCitations ?? []).map((citation) => ({ ...citation, excerpt: '', checks: [] }));
+      return HttpResponse.json({ citations });
+    },
+  ),
+
   // A section's revision rounds (issue #310), each issue's card state as it is now.
   http.get('*/api/v1/projects/:projectId/outline/:nodeId/review-rounds', ({ params, request }) => {
     const node = projectNode(params.projectId as string, params.nodeId as string);

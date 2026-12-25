@@ -87,7 +87,7 @@ function withoutNode<P extends ExtraProps>(props: P): Omit<P, 'node'> {
 const MarkdownContext = createContext<{
   citationsById: Map<string, RagCitation>;
   sourceNames: SourceNames;
-  onCitationClick: ((citeKey: string) => void) | undefined;
+  onCitationClick: ((signature: string, offset: number | null) => void) | undefined;
 }>({ citationsById: new Map(), sourceNames: NO_SOURCE_NAMES, onCitationClick: undefined });
 
 /**
@@ -118,6 +118,13 @@ function sourceTags(props: SourceTags): SourceTags {
     'data-anchor-kind': props['data-anchor-kind'],
     className: props.className,
   };
+}
+
+/** A `data-src-start` tag as a number (the chip's marker in the section's text), else null. */
+function sourceOffset(value: unknown): number | null {
+  const offset =
+    typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : NaN;
+  return Number.isInteger(offset) && offset >= 0 ? offset : null;
 }
 
 function CitationSpan(spanProps: CitationSpanProps) {
@@ -159,6 +166,7 @@ function CitationSpan(spanProps: CitationSpanProps) {
       citationsById={citationsById}
       sourceNames={sourceNames}
       onClick={onCitationClick}
+      offset={sourceOffset(rest['data-src-start'])}
     />
   );
   // `rehypeAnchorSource` tags the chip with its source offsets (and, under a comment, the
@@ -364,7 +372,7 @@ interface MarkdownViewProps {
   /** `Source.kbSourceId` -> file name: a chip names its source through the key's source id. */
   sourceNames?: SourceNames;
   /** Called with a citekey when its chip is clicked; omit to render chips as inert labels. */
-  onCitationClick?: (citeKey: string) => void;
+  onCitationClick?: (signature: string, offset: number | null) => void;
   /** Comment/suggestion/review ranges to highlight, in UTF-16 offsets over `markdown` (issue #182). */
   anchorMarks?: readonly AnchorMark[];
   /** The highlight to draw as focused. Changing it (or `anchorMarks`) never re-renders the Markdown. */

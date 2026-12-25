@@ -69,7 +69,7 @@ export interface EditorCallbacks {
   /** Enter on a selected atom: open the Source view on `[from, to)` of the draft (UTF-16 offsets). */
   onEditInSource: (pos: number) => void;
   /** Space on a selected citation: open its source (the keyboard's way to the chip's click). */
-  onCitation?: (label: string) => void;
+  onCitation?: (label: string, pos: number) => void;
   /** Ctrl/Cmd-K: ask for the link target; resolves to `null` when cancelled. */
   requestLink: (current: string | null) => Promise<string | null> | string | null;
   /** `[@` or Ctrl/Cmd-Alt-K: ask for a source to cite (`citation-insert.ts`); absent: no picker. */
@@ -317,7 +317,7 @@ function openCitationCommand(callbacks: EditorCallbacks): Command {
     if (!(selection instanceof NodeSelection)) return false;
     const node = selection.node;
     if (node.type.name !== 'atom_inline' || node.attrs['kind'] !== 'citation') return false;
-    callbacks.onCitation?.(node.attrs['label'] as string);
+    callbacks.onCitation?.(node.attrs['label'] as string, selection.from);
     return true;
   };
 }

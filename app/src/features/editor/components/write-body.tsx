@@ -36,7 +36,7 @@ interface WriteBodyProps {
   anchorMarks: readonly AnchorMark[];
   focusedAnchorId: string | null;
   highlights: readonly HighlightInput[];
-  onCitationClick: (citeKey: string) => void;
+  onCitationClick: (signature: string, offset: number | null) => void;
   onAnchorClick: (ids: string[]) => void;
   editorProps: Omit<
     MarkdownEditorProps,

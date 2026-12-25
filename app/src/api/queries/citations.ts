@@ -31,4 +31,22 @@ export const citations = {
       placeholderData: (previous, previousQuery) =>
         previousQuery?.queryKey[2] === projectId ? previous : undefined,
     }),
+
+  /**
+   * What stands behind each citation the last run imported for a section (issue #367): per key the
+   * excerpt the engine read and the citation check's verdicts. Under the section's outline key, so
+   * a finished run (which invalidates the outline) refetches it.
+   */
+  evidence: (projectId: string, nodeId: string) =>
+    queryOptions({
+      queryKey: [...projectKeys.outlineNode(projectId, nodeId), 'citation-evidence'],
+      queryFn: async () =>
+        (
+          await unwrap(
+            apiClient.GET('/api/v1/projects/{project_id}/outline/{node_id}/citation-evidence', {
+              params: { path: { project_id: projectId, node_id: nodeId } },
+            }),
+          )
+        ).citations,
+    }),
 };

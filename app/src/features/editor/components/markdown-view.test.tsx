@@ -70,7 +70,8 @@ describe('MarkdownView', () => {
       />,
     );
     screen.getByTestId('citation-chip-lamport_1982').click();
-    expect(onCitationClick).toHaveBeenCalledWith('lamport_1982');
+    // The offset is known only where the view maps its source (the manuscript): null here.
+    expect(onCitationClick).toHaveBeenCalledWith('lamport_1982', null);
   });
 
   it('renders adjacent engine markers as one cluster chip named by their sources, and leaves other brackets alone', () => {

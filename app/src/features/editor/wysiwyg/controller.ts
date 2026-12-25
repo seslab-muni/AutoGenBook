@@ -18,7 +18,8 @@ import {
   startsSentence,
 } from '@/features/editor/lib/figures';
 import { selectionInfo } from '@/features/editor/lib/selection-info';
-import type { SourceNames } from '@/features/editor/lib/citation-keys';
+import { clusterSignature, type SourceNames } from '@/features/editor/lib/citation-keys';
+import type { CitationStatuses } from '@/features/editor/lib/citation-evidence';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { CitationRendering } from '@/features/editor/lib/citation-rendering';
 import {
@@ -69,7 +70,9 @@ export interface ControllerProps {
   sourceNames: SourceNames;
   /** The project's citations in its style (`CitationRenderingContext`). */
   rendering: CitationRendering;
-  onCitationClick?: ((key: string) => void) | undefined;
+  onCitationClick?: ((signature: string, offset: number | null) => void) | undefined;
+  /** The section's citation statuses by marker offset (issue #367); null: none shown. */
+  statuses?: CitationStatuses | null | undefined;
   /** Located anchors (UTF-16 offsets over the draft). */
   highlights: readonly HighlightInput[];
   focusedId: string | null;
@@ -272,9 +275,11 @@ export class EditorController {
     const callbacks: EditorCallbacks = {
       onFlush: () => this.props.onFlush(),
       onEditInSource: (pos) => this.editInSource(pos),
-      onCitation: (label) => {
-        const key = label.split(', ')[0];
-        if (key && this.host.resolves(key)) this.host.onCitationClick?.(key);
+      onCitation: (label, pos) => {
+        const signature = clusterSignature(label.split(', ').filter(Boolean));
+        if (signature && this.host.resolves(signature)) {
+          this.host.onCitationClick?.(signature, this.core.model.posToSrc(pos, 'start'));
+        }
       },
       requestLink: (current) => this.props.requestLink(current),
       requestCitation: () => (this.props.readOnly ? undefined : this.props.requestCitation),
@@ -294,6 +299,8 @@ export class EditorController {
     this.core = new EditorCore(props.value, plugins);
     host.onEditInSource = (pos) => this.editInSource(pos);
     host.onCitationClick = props.onCitationClick;
+    host.sourceStart = (pos) => this.core.model.posToSrc(pos, 'start');
+    host.statuses = props.statuses ?? null;
     host.setCitations(
       new Map(props.citations.map((citation) => [citation.id, citation])),
       props.sourceNames,
@@ -450,6 +457,8 @@ export class EditorController {
     } else {
       this.pending = [];
     }
+    // After the text is in: the chips' offsets are read from the editor as it now stands.
+    if (next.statuses !== previous.statuses) this.host.setStatuses(next.statuses ?? null);
 
     const highlightsChanged = next.highlights !== previous.highlights;
     // A new set of ranges (comments loaded, a card filtered out) or another focused card is drawn at

@@ -16,6 +16,11 @@ import { cleanCaption, lonePlacement, parseFigrefLabel } from '@/features/editor
 import type { TextRange } from '@/features/editor/lib/anchors';
 import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
 import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
+import {
+  CitationOffsetBase,
+  CitationStatusContext,
+  type CitationStatuses,
+} from '@/features/editor/lib/citation-evidence';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EditorSelection } from '@/stores/editor-selection-store';
 
@@ -57,7 +62,9 @@ export interface MarkdownEditorProps {
   citations?: readonly RagCitation[];
   /** `Source.kbSourceId` -> file name, for the citation chips' labels. */
   sourceNames?: SourceNames;
-  onCitationClick?: ((key: string) => void) | undefined;
+  onCitationClick?: ((signature: string, offset: number | null) => void) | undefined;
+  /** The section's citation statuses by marker offset (issue #367); null or absent: none shown. */
+  statuses?: CitationStatuses | null;
   highlights?: readonly HighlightInput[];
   focusedAnchorId?: string | null;
   onHighlightClick?: (ids: string[]) => void;
@@ -102,7 +109,7 @@ function AtomPortals({
   host: AtomHost;
   citations: readonly RagCitation[];
   sourceNames: SourceNames;
-  onCitationClick: ((key: string) => void) | undefined;
+  onCitationClick: ((signature: string, offset: number | null) => void) | undefined;
   onEditCaption: (record: BlockAtomRecord, anchor: HTMLElement) => void;
 }) {
   useSyncExternalStore(host.subscribe, host.getSnapshot);
@@ -130,13 +137,19 @@ function AtomPortals({
       const { key, sentenceStart, form } = parseFigrefLabel(record.label);
       return <FigureRef figureKey={key} sentenceStart={sentenceStart} form={form} />;
     }
+    // Its chips' offsets count from the block's start in the section (none known: no statuses).
+    const base = record.pos ? host.offsetOf(record.pos) : null;
     const view = (
-      <MarkdownView
-        markdown={record.source}
-        citations={citations}
-        sourceNames={sourceNames}
-        {...(onCitationClick ? { onCitationClick } : {})}
-      />
+      <CitationOffsetBase.Provider value={base ?? 0}>
+        <CitationStatusContext.Provider value={base === null ? null : host.statuses}>
+          <MarkdownView
+            markdown={record.source}
+            citations={citations}
+            sourceNames={sourceNames}
+            {...(onCitationClick ? { onCitationClick } : {})}
+          />
+        </CitationStatusContext.Provider>
+      </CitationOffsetBase.Provider>
     );
     if (record.kind !== 'figure') return view;
     return (
@@ -260,6 +273,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     sourceNames: p.sourceNames ?? NO_SOURCE_NAMES,
     rendering,
     onCitationClick: p.onCitationClick,
+    statuses: p.statuses ?? null,
     highlights: p.highlights ?? NO_HIGHLIGHTS,
     focusedId: p.focusedAnchorId ?? null,
     onHighlightClick: (ids) => p.onHighlightClick?.(ids),

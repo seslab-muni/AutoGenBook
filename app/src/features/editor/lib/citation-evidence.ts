@@ -1,7 +1,11 @@
 import { createContext } from 'react';
 
 import type { components } from '@/api/schema.gen';
-import { clusterSignature, findCitations, mergeAdjacent } from '@/features/editor/lib/citation-keys';
+import {
+  clusterSignature,
+  findCitations,
+  mergeAdjacent,
+} from '@/features/editor/lib/citation-keys';
 
 /** What stands behind one key a section cites (issue #367): its excerpt and the check per citation. */
 export type CitationEvidence = components['schemas']['CitationEvidence'];
@@ -20,13 +24,22 @@ export interface ClusterStatus {
   keys: { key: string; status: CitationStatus }[];
 }
 
-/** Per cluster signature, one entry per occurrence in the text, in order. */
-export type CitationStatuses = ReadonlyMap<string, readonly ClusterStatus[]>;
+/** Per citation cluster of the text, by the (UTF-16) offset its marker starts at. */
+export type CitationStatuses = ReadonlyMap<number, ClusterStatus>;
 
 export const NO_STATUSES: CitationStatuses = new Map();
 
-/** The statuses of the surrounding section's citations (`citationStatuses` of its text). */
-export const CitationStatusContext = createContext<CitationStatuses>(NO_STATUSES);
+/**
+ * The statuses of the surrounding section's citations (`citationStatuses` of its current text), or
+ * null where none apply (a figure caption, a margin card): a chip there shows no status.
+ */
+export const CitationStatusContext = createContext<CitationStatuses | null>(null);
+
+/**
+ * Where the Markdown being rendered starts in the section's text: 0 for the section itself, the
+ * block's offset for a block atom of the Write view (a table, a callout) rendered on its own.
+ */
+export const CitationOffsetBase = createContext(0);
 
 // Fenced blocks and inline code spans, as the engine skips them (`citation-rendering.ts:CODE`).
 const CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g;
@@ -44,8 +57,13 @@ function occurrences(text: string, needle: string): number[] {
   return out;
 }
 
+/** `at` code points into `text`, in UTF-16 code units (the API counts code points). */
+function utf16(text: string, at: number): number {
+  return Array.from(text).slice(0, at).join('').length;
+}
+
 /**
- * The status of every citation cluster of `markdown`, by signature and occurrence. A check applies
+ * The status of every citation cluster of `markdown`, by where its marker starts. A check applies
  * only where the text still holds the sentence it judged, marker included, exactly (its `span`,
  * with the marker at `at`): a citation added or edited since the run is unchecked.
  */
@@ -57,16 +75,16 @@ export function citationStatuses(
   const judged = new Map<number, Map<string, CitationStatus>>();
   for (const entry of evidence) {
     for (const check of entry.checks) {
+      const at = utf16(check.span, check.at);
       for (const start of occurrences(markdown, check.span)) {
-        const at = start + check.at;
-        const keys = judged.get(at) ?? new Map<string, CitationStatus>();
+        const keys = judged.get(start + at) ?? new Map<string, CitationStatus>();
         keys.set(entry.id, verdictStatus(check.verdict));
-        judged.set(at, keys);
+        judged.set(start + at, keys);
       }
     }
   }
   const prose = markdown.replace(CODE, (code) => '\u0000'.repeat(code.length));
-  const out = new Map<string, ClusterStatus[]>();
+  const out = new Map<number, ClusterStatus>();
   for (const match of mergeAdjacent(prose, findCitations(prose))) {
     const known = judged.get(match.index);
     const keys = match.keys.map((key) => ({ key, status: known?.get(key) ?? 'unchecked' }));
@@ -75,19 +93,25 @@ export function citationStatuses(
       : keys.length > 0 && keys.every((k) => k.status === 'checked')
         ? 'checked'
         : 'unchecked';
-    const signature = clusterSignature(match.keys);
-    out.set(signature, [...(out.get(signature) ?? []), { status, keys }]);
+    out.set(match.index, { status, keys });
   }
   return out;
 }
 
-/** The status of a cluster's `occurrence`-th chip (unchecked when the text holds no such one). */
-export function clusterStatus(
-  statuses: CitationStatuses,
+/**
+ * A chip's status: the cluster at `offset` when it is this cluster, else unchecked (a chip the
+ * text no longer places there); null where no statuses apply.
+ */
+export function chipStatus(
+  statuses: CitationStatuses | null,
   signature: string,
-  occurrence: number,
+  offset: number | null | undefined,
 ): ClusterStatus | null {
-  return statuses.get(signature)?.[occurrence] ?? null;
+  if (statuses === null) return null;
+  const found = offset == null ? undefined : statuses.get(offset);
+  if (found && clusterSignature(found.keys.map((k) => k.key)) === signature) return found;
+  const keys = signature.split('|').filter(Boolean);
+  return { status: 'unchecked', keys: keys.map((key) => ({ key, status: 'unchecked' as const })) };
 }
 
 /** How a status reads: the chip's icon tooltip and accessible name. Never "verified". */

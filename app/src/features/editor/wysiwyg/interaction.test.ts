@@ -161,7 +161,8 @@ describe('the keyboard and the pointer', () => {
     });
     h.view.dispatch(h.view.state.tr.setSelection(NodeSelection.create(h.view.state.doc, pos)));
     expect(press(h.view, ' ')).toBe(true);
-    expect(onCitationClick).toHaveBeenCalledWith('k1');
+    // With where its marker starts in the source: it picks the citation's status (issue #367).
+    expect(onCitationClick).toHaveBeenCalledWith('k1', 'See '.length);
     // Space on anything else is just a space.
     select(h.view, posOf(h.view, 'See', 0));
     expect(h.view.state.selection).toBeInstanceOf(TextSelection);
