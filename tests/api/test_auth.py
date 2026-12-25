@@ -458,6 +458,8 @@ _PUBLIC_ROUTES = {
     # Issue #348: one-time links, used before their holder has a session.
     ("POST", "/api/v1/join"),
     ("POST", "/api/v1/join/lookup"),
+    # Issue #355: the public page's request form.
+    ("POST", "/api/v1/access-requests"),
     ("GET", "/api/v1/health"),
     ("GET", "/api/v1/ready"),
 }

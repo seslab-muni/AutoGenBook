@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import unicodedata
 from typing import Annotated, Generic, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -52,3 +53,21 @@ def email_address(value: str) -> str:
     if not at or not local or "." not in domain.strip(".") or "@" in domain or any(c.isspace() for c in address):
         raise ValueError("not an e-mail address")
     return address
+
+
+# Bidirectional overrides and isolates: they reorder how the rest of a line is shown, so a name
+# could display as something else than it is (issue #355).
+_BIDI_CONTROLS = frozenset("‪‫‬‭‮⁦⁧⁨⁩")
+
+
+def single_line(value: str) -> str:
+    """One line of plain text from the public (issue #355): NFC, runs of whitespace as one
+    space, trimmed; no control characters, line breaks or bidirectional overrides."""
+    text = unicodedata.normalize("NFC", value)
+    if any(unicodedata.category(c) in ("Cc", "Cs") and not c.isspace() for c in text) or any(
+        c in _BIDI_CONTROLS for c in text
+    ):
+        raise ValueError("control characters are not allowed")
+    if any(c in "\r\n  \x0b\x0c\x85" for c in text):
+        raise ValueError("one line only")
+    return " ".join(text.split())

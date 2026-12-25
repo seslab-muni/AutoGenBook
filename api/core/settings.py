@@ -89,12 +89,17 @@ class Settings(BaseSettings):
     # from administrators, and owners add existing accounts directly), and how long one lasts.
     account_invites: Literal["on", "off"] = Field(default="on", alias="ACCOUNT_INVITES")
     invite_ttl_h: float = Field(default=168.0, gt=0, alias="INVITE_TTL_H")
-    # Issue #355: the domains whose addresses may be invited, e.g.
+    # Issue #355: the domains whose addresses may be invited and may request access, e.g.
     # `muni.cz` (it and every domain under it) or `=muni.cz` (that domain only), separated by
     # commas or spaces; empty admits every address. `api.domain.email_domains`.
     account_email_domains: Annotated[EmailDomainRule, NoDecode] = Field(
         default_factory=EmailDomainRule, alias="ACCOUNT_EMAIL_DOMAINS"
     )
+    # Issue #355: the public page's "request access" form (`POST /access-requests`). `off`: the
+    # route answers as always and stores nothing. At most this many requests wait at once
+    # (beyond it, nothing more is stored), so the table cannot be flooded.
+    access_requests: Literal["on", "off"] = Field(default="on", alias="ACCESS_REQUESTS")
+    access_request_max_pending: int = Field(default=200, ge=0, alias="ACCESS_REQUEST_MAX_PENDING")
 
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")

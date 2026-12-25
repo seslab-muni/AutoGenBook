@@ -7,6 +7,8 @@ from typing import Any, BinaryIO, Protocol
 from datetime import datetime
 
 from api.domain.models import (
+    AccessRequest,
+    AccessRequestStatus,
     AccountSummary,
     AccountToken,
     AccountTokenKind,
@@ -93,6 +95,7 @@ class AccountTokenRepository(Protocol):
         user_id: uuid.UUID | None = None,
         project_id: uuid.UUID | None = None,
         role: ProjectRole | None = None,
+        commit: bool = True,
     ) -> AccountToken: ...
 
     async def by_hash(self, token_hash: str) -> AccountToken | None: ...
@@ -114,6 +117,32 @@ class AccountTokenRepository(Protocol):
     async def revoke(self, token_id: uuid.UUID, *, project_id: uuid.UUID) -> bool: ...
 
     async def commit(self) -> None: ...
+
+
+class AccessRequestRepository(Protocol):
+    """Requests for an account (issue #355); see `SqlAlchemyAccessRequestRepository`."""
+
+    async def pending_count(self) -> int: ...
+
+    async def has_pending(self, email: str) -> bool: ...
+
+    async def add(self, *, email: str, display_name: str, note: str | None) -> bool: ...
+
+    async def list(self) -> list[AccessRequest]: ...
+
+    async def get_for_update(self, request_id: uuid.UUID) -> AccessRequest | None: ...
+
+    async def decide(
+        self,
+        request_id: uuid.UUID,
+        status: AccessRequestStatus,
+        *,
+        by: uuid.UUID,
+        user_id: uuid.UUID | None = None,
+        commit: bool = True,
+    ) -> AccessRequest: ...
+
+    async def delete(self, request_id: uuid.UUID) -> None: ...
 
 
 class MemberRepository(Protocol):

@@ -96,14 +96,18 @@ class AccountService:
     async def list(self) -> list[AccountSummary]:
         return await self._users.summaries()
 
-    async def create(self, *, email: str, display_name: str, by: uuid.UUID) -> tuple[User, IssuedLink]:
-        """A new active account with no usable password, and a link that sets one."""
+    async def create(
+        self, *, email: str, display_name: str, by: uuid.UUID, commit: bool = True
+    ) -> tuple[User, IssuedLink]:
+        """A new active account with no usable password, and a link that sets one, in one
+        commit (`commit=False`: in the caller's)."""
         address = email.strip().lower()
         if await self._users.get_by_email(address) is not None:
             raise Conflict("an account with this e-mail exists", code="account_exists")
         now = datetime.now(timezone.utc)
         user = await self._users.add_new(
-            User(
+            commit=False,
+            user=User(
                 id=uuid.uuid4(),
                 email=address,
                 display_name=display_name.strip(),
@@ -113,9 +117,9 @@ class AccountService:
                 password_changed_at=now,
                 created_at=now,
                 updated_at=now,
-            )
+            ),
         )
-        return user, await self._password_link(user, by=by)
+        return user, await self._password_link(user, by=by, commit=commit)
 
     async def set_active(self, user_id: uuid.UUID, active: bool, *, by: uuid.UUID) -> User:
         """Deactivating ends the account's sessions at once (every request re-checks it) and
@@ -140,7 +144,7 @@ class AccountService:
             raise NotFound(f"user {user_id} does not exist", code="user_not_found")
         return user
 
-    async def _password_link(self, user: User, *, by: uuid.UUID) -> IssuedLink:
+    async def _password_link(self, user: User, *, by: uuid.UUID, commit: bool = True) -> IssuedLink:
         """A new link replaces the account's earlier unused ones."""
         await self._tokens.revoke_pending(kind=AccountTokenKind.password, user_id=user.id, commit=False)
         token, digest = new_token()
@@ -152,6 +156,7 @@ class AccountService:
             user_id=user.id,
             created_by=by,
             expires_at=expires,
+            commit=commit,
         )
         return IssuedLink(token=token, expires_at=expires)
 
