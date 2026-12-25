@@ -21,6 +21,10 @@ describe('admitsEmail', () => {
     'x@muni.cz.',
     'x@munі.cz',
     'x@muni.cz@evil.org',
+    'x@\uff4d\uff55\uff4e\uff49.cz',
+    'x@-muni.cz',
+    'x@fi..muni.cz',
+    '"a@evil.org"@muni.cz',
     'muni.cz',
     '',
   ])('refuses %s', (address) => expect(admitsEmail(address, MUNI)).toBe(false));

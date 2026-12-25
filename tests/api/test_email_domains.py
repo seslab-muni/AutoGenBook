@@ -1,4 +1,4 @@
-"""`ACCOUNT_EMAIL_DOMAINS` (issue #355): which addresses may be invited or request access."""
+"""`ACCOUNT_EMAIL_DOMAINS` (issue #355): which addresses may be invited."""
 
 from __future__ import annotations
 

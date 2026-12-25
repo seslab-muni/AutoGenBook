@@ -30,7 +30,7 @@ data:
   # Issue #341: `enforce` (projects private to owner and members) or `observe` (decisions only
   # logged, "access would deny"; nothing refused). Flip with a ConfigMap change + api restart.
   PROJECT_ACCESS: "enforce"
-  # Issue #355: whose addresses may be invited (and request access). `muni.cz` admits it and every
+  # Issue #355: whose addresses may be invited. `muni.cz` admits it and every
   # domain under it (mail.muni.cz, fi.muni.cz, ...), so `mail.muni.cz` is only named because the
   # owner named it; `=muni.cz, =mail.muni.cz` would admit exactly those two. Empty = any address.
   # Accounts administrators create and sharing with an existing account are not limited.

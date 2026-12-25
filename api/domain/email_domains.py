@@ -1,4 +1,4 @@
-"""Which e-mail addresses may get an account through an invite or an access request (issue #355).
+"""Which e-mail addresses may get an account through an invite (issue #355).
 
 `ACCOUNT_EMAIL_DOMAINS` lists domains, separated by commas or spaces. A plain entry admits the
 domain and every domain under it (`muni.cz` admits `x@muni.cz`, `x@mail.muni.cz` and

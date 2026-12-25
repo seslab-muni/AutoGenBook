@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     # from administrators, and owners add existing accounts directly), and how long one lasts.
     account_invites: Literal["on", "off"] = Field(default="on", alias="ACCOUNT_INVITES")
     invite_ttl_h: float = Field(default=168.0, gt=0, alias="INVITE_TTL_H")
-    # Issue #355: the domains whose addresses may be invited (and may request access), e.g.
+    # Issue #355: the domains whose addresses may be invited, e.g.
     # `muni.cz` (it and every domain under it) or `=muni.cz` (that domain only), separated by
     # commas or spaces; empty admits every address. `api.domain.email_domains`.
     account_email_domains: Annotated[EmailDomainRule, NoDecode] = Field(

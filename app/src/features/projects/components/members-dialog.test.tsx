@@ -152,4 +152,17 @@ describe('MembersDialog (issue #341)', () => {
       await screen.findByRole('textbox', { name: 'Invite link for someone@fi.muni.cz' }),
     ).toBeInTheDocument();
   });
+
+  it('says the same when only the API knows the domains changed', async () => {
+    const user = userEvent.setup();
+    renderDialog('owner');
+    await screen.findByRole('list', { name: 'People in this project' });
+    db.inviteDomains = [{ domain: 'muni.cz', subdomains: false }];
+    await user.type(screen.getByRole('textbox', { name: 'E-mail' }), 'x@example.org');
+    await user.click(screen.getByRole('button', { name: 'Make an invite link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'invites are only for addresses at the admitted domains',
+    );
+    expect(db.links.size).toBe(0);
+  });
 });
