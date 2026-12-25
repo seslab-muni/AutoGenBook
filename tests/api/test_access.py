@@ -29,7 +29,7 @@ from api.domain.models import (
     User,
 )
 from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
-from api.infrastructure.db.models import NodeCommentRecord, RunArtifactRecord, RunRecord
+from api.infrastructure.db.models import LibraryEntryRecord, NodeCommentRecord, RunArtifactRecord, RunRecord
 from api.presentation.access import (
     project_rule,
     public,
@@ -180,6 +180,7 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
     ).json()
     now = datetime.now(timezone.utc)
     review_id, suggestion_id, run_id, artifact_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    entry_id = uuid.uuid4()
     figure = SourceFigure(
         id=uuid.uuid4(), project_id=pid, source_id=uuid.UUID(source["id"]), figure_key=f"fig_walk_{uuid.uuid4().hex[:8]}_page_1_1",
         locator="page", number=1, position=1, label="", caption_original="Original", caption=None, context="",
@@ -212,6 +213,8 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
         await session.flush()
         session.add(RunArtifactRecord(run_id=run_id, file_id=artifact_id, kind=ArtifactKind.markdown,
                                       relative_path="out/book.md"))
+        session.add(LibraryEntryRecord(id=entry_id, project_id=pid, record={"id": "e", "type": "book", "title": "Kniha"},
+                                       created_at=now))
         await session.commit()
     world.ids = {
         "project_id": project_id, "node_id": node["id"], "source_id": source["id"],
@@ -219,6 +222,7 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
         "comment_id": comment["id"], "suggestion_id": str(suggestion_id), "file_id": str(artifact_id),
         "user_id": str(owner.id),
         "invite_id": invite["id"],
+        "entry_id": str(entry_id),
     }
     versions = (await owner_client.get(f"/api/v1/projects/{project_id}/outline/{node['id']}/versions")).json()
     world.ids["version_id"] = versions["items"][0]["id"]
