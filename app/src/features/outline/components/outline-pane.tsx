@@ -867,7 +867,7 @@ export function OutlinePane({
         </div>
       ) : null}
 
-      {draft.rows || draft.proposal ? (
+      {editable && (draft.rows || draft.proposal) ? (
         <OutlineDraftTree
           projectId={projectId}
           flat={flat}

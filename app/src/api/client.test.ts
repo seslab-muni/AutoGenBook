@@ -8,7 +8,7 @@ import { queryClient } from '@/app/query-client';
 import { router } from '@/app/router';
 
 import { apiClient, fetchWithRateLimitRetry, RATE_LIMIT_RETRY_DELAYS_MS, unwrap } from './client';
-import { authKeys } from './queries/keys';
+import { authKeys, projectKeys } from './queries/keys';
 
 describe('apiClient 401 response middleware', () => {
   afterEach(() => {
@@ -190,5 +190,55 @@ describe('rate-limited requests (issue #255)', () => {
     await settled;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(calls).toBe(1);
+  });
+});
+
+describe('apiClient access middleware (issue #341)', () => {
+  afterEach(() => queryClient.clear());
+
+  it.each([
+    [403, 'role_forbidden', 'a project reader cannot do this (edit)'],
+    [404, undefined, 'project p1 does not exist'],
+  ])(
+    'a %s that says the role changed re-reads the projects, not what is in them',
+    async (status, code, detail) => {
+      queryClient.setQueryData(projectKeys.detail('p1'), { id: 'p1' });
+      queryClient.setQueryData(projectKeys.list({ limit: 100 }), { items: [] });
+      queryClient.setQueryData(projectKeys.outline('p1'), { items: [] });
+      server.use(
+        http.patch('*/api/v1/projects/:projectId', () =>
+          problemResponse(status, 'Refused', '/api/v1/projects/p1', detail, code),
+        ),
+      );
+
+      await expect(
+        unwrap(
+          apiClient.PATCH('/api/v1/projects/{project_id}', {
+            params: { path: { project_id: 'p1' } },
+            body: { title: 'x' },
+          }),
+        ),
+      ).rejects.toThrow();
+
+      await waitFor(() =>
+        expect(queryClient.getQueryState(projectKeys.detail('p1'))?.isInvalidated).toBe(true),
+      );
+      expect(queryClient.getQueryState(projectKeys.list({ limit: 100 }))?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(projectKeys.outline('p1'))?.isInvalidated).toBe(false);
+    },
+  );
+
+  it('leaves the cache alone for any other 404', async () => {
+    queryClient.setQueryData(projectKeys.detail('p1'), { id: 'p1' });
+    server.use(
+      http.get('*/api/v1/runs/:runId', () =>
+        problemResponse(404, 'Not Found', '/api/v1/runs/r1', 'run r1 does not exist'),
+      ),
+    );
+    await expect(
+      unwrap(apiClient.GET('/api/v1/runs/{run_id}', { params: { path: { run_id: 'r1' } } })),
+    ).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(queryClient.getQueryState(projectKeys.detail('p1'))?.isInvalidated).toBe(false);
   });
 });

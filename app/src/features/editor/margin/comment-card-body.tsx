@@ -212,7 +212,7 @@ export function CommentCardBody({
         <SuggestionBlock key={suggestion.id} suggestion={suggestion} thread={thread} ctx={ctx} />
       ))}
 
-      {replying ? (
+      {replying && mayReply ? (
         <CommentComposer
           label="Reply"
           placeholder="Reply…"

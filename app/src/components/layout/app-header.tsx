@@ -20,6 +20,7 @@ import type { Project, Run } from '@/api/types';
 import { signOut } from '@/auth/session';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { LanguageMenu } from '@/features/projects/components/language-menu';
 import {
   DropdownMenu,
@@ -68,14 +69,19 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           <div className="flex items-center gap-1">
             <h1 className="truncate text-sm font-bold text-foreground">{project.title}</h1>
             {roleBadge ? (
-              <span
-                role="img"
-                aria-label={`Your role: ${roleBadge.label}`}
-                title={`Your role: ${roleBadge.label}`}
-                className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground"
-              >
-                <roleBadge.icon className="size-3.5" aria-hidden="true" />
-              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    role="img"
+                    tabIndex={0}
+                    aria-label={`Your role: ${roleBadge.label}`}
+                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    <roleBadge.icon className="size-3.5" aria-hidden="true" />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>Your role: {roleBadge.label}</TooltipContent>
+              </Tooltip>
             ) : null}
             {can.settings ? (
               <LanguageMenu projectId={project.id} language={project.language ?? null} />

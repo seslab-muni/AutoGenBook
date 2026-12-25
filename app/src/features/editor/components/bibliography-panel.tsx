@@ -18,6 +18,7 @@ import { ReferenceText } from '@/features/editor/components/reference-text';
 import { StateIcon } from '@/features/sources/components/source-status-icons';
 import { RECORD_STATE_PRESENTATION } from '@/features/sources/lib/source-status';
 import { useUiStore } from '@/stores/ui-store';
+import { useProjectAccess } from '@/features/projects/access';
 
 type Scope = 'section' | 'book';
 
@@ -57,6 +58,8 @@ export function BibliographyPanel({
   const updateProject = useUpdateProjectMutation(projectId);
   const openSourceRecord = useUiStore((state) => state.openSourceRecord);
   const entries = scope === 'section' ? sectionEntries : bookEntries;
+  // Issue #341: the style is a project setting, the record belongs to the source.
+  const { can } = useProjectAccess();
 
   return (
     <div className="flex min-h-0 flex-col gap-2">
@@ -64,7 +67,7 @@ export function BibliographyPanel({
         <Select
           value={style?.id ?? ''}
           onValueChange={(citationStyle) => updateProject.mutate({ citationStyle })}
-          disabled={!styles || !style}
+          disabled={!styles || !style || !can.settings}
         >
           <SelectTrigger size="sm" aria-label="Citation style" className="h-7 w-64 text-xs">
             <SelectValue />
@@ -128,14 +131,25 @@ export function BibliographyPanel({
                 </span>
                 {presentation && entry.sourceId ? (
                   <IconTip label={presentation.label}>
-                    <button
-                      type="button"
-                      aria-label={presentation.label}
-                      onClick={() => openSourceRecord(entry.sourceId!)}
-                      className="shrink-0 rounded-sm"
-                    >
-                      <StateIcon presentation={presentation} />
-                    </button>
+                    {can.sources ? (
+                      <button
+                        type="button"
+                        aria-label={presentation.label}
+                        onClick={() => openSourceRecord(entry.sourceId!)}
+                        className="shrink-0 rounded-sm"
+                      >
+                        <StateIcon presentation={presentation} />
+                      </button>
+                    ) : (
+                      <span
+                        role="img"
+                        tabIndex={0}
+                        aria-label={presentation.label}
+                        className="shrink-0 rounded-sm"
+                      >
+                        <StateIcon presentation={presentation} />
+                      </span>
+                    )}
                   </IconTip>
                 ) : null}
               </li>

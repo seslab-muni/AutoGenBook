@@ -94,6 +94,8 @@ describe('margin cards by role (issue #341)', () => {
     expect(button(/^Accept/)).toBeNull();
     expect(button('Reject')).toBeNull();
     expect(button('Withdraw')).toBeNull();
+    // Trying it again would reject it, which a reviewer may not do to someone else's.
+    expect(button(/Try again/)).toBeNull();
     second.unmount();
     renderAs('editor', makeThread(theirs, { range: { start: 4, end: 20 } }));
     expect(button(/^Accept/)).not.toBeNull();

@@ -8,6 +8,7 @@ import { BibliographyPanel } from '@/features/editor/components/bibliography-pan
 import { countBySource, type RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EffectiveSourceScope } from '@/features/outline/source-scope';
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
+import { useProjectAccess } from '@/features/projects/access';
 
 export type SourcesDrawerView = 'sources' | 'citations';
 
@@ -70,6 +71,7 @@ export function SourcesDrawer({
   onChangeScope,
   onClose,
 }: SourcesDrawerProps) {
+  const { can } = useProjectAccess();
   // `ragCitations` is what the last run recorded for this section (one entry per cited key) — not
   // a live count of occurrences in the current text.
   const citedBy = countBySource(citations);
@@ -112,15 +114,17 @@ export function SourcesDrawer({
         {view === 'sources' ? (
           <span className="flex items-center gap-2 text-muted-foreground">
             Scope: {describeScope(scope, scopeFromLabel)}
-            <Button
-              type="button"
-              variant="link"
-              size="xs"
-              className="h-auto p-0"
-              onClick={onChangeScope}
-            >
-              Change scope
-            </Button>
+            {can.edit ? (
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto p-0"
+                onClick={onChangeScope}
+              >
+                Change scope
+              </Button>
+            ) : null}
           </span>
         ) : null}
       </div>

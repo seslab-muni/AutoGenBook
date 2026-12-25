@@ -4,6 +4,7 @@ import { apiClient, unwrap } from '@/api/client';
 import type { LoginRequest } from '@/api/types';
 
 import { authKeys } from './keys';
+import { forgetAccountState } from '@/auth/forget-account';
 
 export const auth = {
   /**
@@ -29,7 +30,7 @@ export function useLoginMutation() {
     onSuccess: (user) => {
       // Issue #341: nothing another account loaded on this browser (its projects, their
       // contents) may be shown to this one: a sign-in starts from an empty cache.
-      queryClient.clear();
+      forgetAccountState(queryClient);
       queryClient.setQueryData(authKeys.me(), user);
     },
   });

@@ -337,7 +337,8 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   const canDismiss = suggestion.authorId === null ? can.dismissReview : own && can.comment;
   const mayAccept = can.acceptSuggestions;
   const mayReject = mayAccept || (own && can.suggest);
-  const mayRetry = can.suggest;
+  // Trying a pending suggestion again rejects it once the new one is asked for.
+  const mayRetry = can.suggest && (status !== 'pending' || mayReject);
 
   async function run(
     task: () => Promise<{ ok: true } | { ok: false; failure: CopilotFailure }>,

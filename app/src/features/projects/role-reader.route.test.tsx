@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { db } from '@/mocks/db';
@@ -31,6 +32,14 @@ describe('Studio as a reader (issue #341)', () => {
     expect(screen.queryByRole('button', { name: 'Add chapter' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo outline edit' })).not.toBeInTheDocument();
     expect(within(tree).queryByRole('spinbutton', { name: 'Pages' })).not.toBeInTheDocument();
+    // The tree's edit keys do nothing: no rename field, no delete confirmation, no move.
+    const user = userEvent.setup();
+    const row = within(tree).getAllByRole('treeitem')[0]!;
+    row.focus();
+    for (const key of ['{F2}', '{Delete}', '{Alt>}{ArrowDown}{/Alt}']) await user.keyboard(key);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(within(tree).getAllByRole('treeitem')[0]).toBe(row);
     // Editor: no lock, options, copilot, proofread, figures; no comment composer.
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Source' })).toBeEnabled(), LONG);
     for (const name of ['Copilot', 'Proofread', 'Comment on the whole section']) {

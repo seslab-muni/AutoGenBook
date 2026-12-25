@@ -12,6 +12,7 @@ import { trimRange } from '@/features/editor/lib/dom-source-selection';
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
 import type { MarginGeometry } from './geometry';
 import { SelectionToolbar } from './selection-toolbar';
+import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 
 interface Box {
   top: number;
@@ -197,6 +198,7 @@ export function SelectionLayer({
   useEffect(() => {
     escapeRef.current = { visible, selectionKey };
   });
+  const { can, role } = useProjectAccess();
   // `useHotkeys` hands the listener the callbacks of the latest render.
   const comment = () => {
     if (selection && selection.from !== selection.to && onComment) {
@@ -251,7 +253,7 @@ export function SelectionLayer({
         ? 'Comments are on Markdown text only.'
         : onComment
           ? undefined
-          : 'Not allowed for your role in this project.',
+          : notAllowedReason(role),
       run: comment,
     },
     {
@@ -259,7 +261,11 @@ export function SelectionLayer({
       title: BINDINGS['selection.prompt'].title,
       group: 'Editor',
       keywords: ['ai', 'copilot', 'revise'],
-      disabledReason: onPrompt ? undefined : 'The copilot cannot revise this text.',
+      disabledReason: onPrompt
+        ? undefined
+        : !can.suggest
+          ? notAllowedReason(role)
+          : 'The copilot cannot revise this text.',
       run: prompt,
     },
   ]);

@@ -1,5 +1,5 @@
 import { apiClient, unwrap } from '@/api/client';
-import { queryClient } from '@/app/query-client';
+import { forgetAccountState } from '@/auth/forget-account';
 
 /**
  * The signed-in user. There is no synchronous "do we have a session" check — the session cookie
@@ -45,6 +45,6 @@ export function signOut(): void {
     .finally(() => {
       void import('@/app/router')
         .then(({ router }) => router.navigate({ to: '/login' }))
-        .then(() => queryClient.clear());
+        .then(() => forgetAccountState());
     });
 }

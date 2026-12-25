@@ -842,7 +842,7 @@ export function ManuscriptSheet({
   // "Regenerate again" on a run page lands here: the window opens on Rewrite, once.
   const rewriteOpened = useRef(false);
   useEffect(() => {
-    if (!initialRewrite || rewriteOpened.current) return;
+    if (!initialRewrite || rewriteOpened.current || !can.suggest) return;
     rewriteOpened.current = true;
     copilot.openPrompt(null, 'header', {
       verb: 'rewrite',
@@ -850,7 +850,7 @@ export function ManuscriptSheet({
       explicit: true,
     });
     onInitialRewriteConsumed?.();
-  }, [initialRewrite, copilot, onInitialRewriteConsumed]);
+  }, [initialRewrite, copilot, onInitialRewriteConsumed, can.suggest]);
 
   // Why a whole-section Rewrite (a regenerate run) cannot start, found out before anything is sent.
   const { runningRun, queuedRuns } = useProjectRuns(projectId);
@@ -1529,7 +1529,7 @@ export function ManuscriptSheet({
                 currentText={draft}
                 // The hash is of the imported Markdown: a LaTeX section's text is not comparable.
                 importedHash={useLatex ? null : (reviewSummary?.textHash ?? null)}
-                onFix={anchorsEnabled ? fixFromChanges : undefined}
+                onFix={anchorsEnabled && can.suggest ? fixFromChanges : undefined}
                 onCloseAutoFocus={(event) => {
                   const target = changesReturn.current;
                   changesReturn.current = null;

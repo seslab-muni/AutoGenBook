@@ -82,15 +82,24 @@ export function SourceRow({
       <td className="overflow-hidden py-1.5 pr-3">
         <Tooltip>
           <TooltipTrigger asChild>
-            <button
-              type="button"
-              disabled={!can.sources}
-              onClick={onEditRecord}
-              className="flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-[11px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:hover:text-muted-foreground"
-            >
-              <RecordStatusIcon source={source} className="size-3.5" />
-              {summary ? <span className="truncate">{summary}</span> : null}
-            </button>
+            {can.sources ? (
+              <button
+                type="button"
+                onClick={onEditRecord}
+                className="flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-[11px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <RecordStatusIcon source={source} className="size-3.5" />
+                {summary ? <span className="truncate">{summary}</span> : null}
+              </button>
+            ) : (
+              <span
+                tabIndex={0}
+                className="flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-[11px] text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <RecordStatusIcon source={source} className="size-3.5" />
+                {summary ? <span className="truncate">{summary}</span> : null}
+              </span>
+            )}
           </TooltipTrigger>
           <TooltipContent className="max-w-sm">
             <p className="font-semibold">{recordLabel(source)}</p>

@@ -29,6 +29,7 @@ import { ReviewTypeBadge } from '@/features/editor/margin/review-type-badge';
 import { changePieces, outcomeCounts, wordCounts } from '@/features/review/changes-model';
 import { sha256Hex } from '@/lib/content-hash';
 import { cn } from '@/lib/utils';
+import { useProjectAccess } from '@/features/projects/access';
 
 type Issue = ReviewRound['issues'][number];
 
@@ -219,6 +220,8 @@ function RevisionChanges({
   const [selected, setSelected] = useState<number | null>(null);
   const [active, setActive] = useState<ActiveIssue | null>(null);
   const dismiss = useResolveCommentMutation(projectId, nodeId);
+  // Issue #341: dismissing a reviewer issue needs `dismissReview`.
+  const mayDismiss = useProjectAccess().can.dismissReview;
   const edited = useEditedSince(currentText, importedHash);
   const text = useRef<HTMLElement>(null);
 
@@ -415,7 +418,7 @@ function RevisionChanges({
                 {issue.outcome !== 'fixed' && issue.note ? (
                   <p className="text-xs break-words text-foreground/75">{labels(issue.note)}</p>
                 ) : null}
-                {pending && live ? (
+                {pending && live && (onFix || mayDismiss) ? (
                   <div className="relative z-10 flex flex-wrap gap-1.5">
                     {onFix ? (
                       <Button type="button" variant="outline" size="xs" onClick={() => onFix(card)}>
@@ -423,21 +426,23 @@ function RevisionChanges({
                         Fix with Copilot
                       </Button>
                     ) : null}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={dismiss.isPending}
-                      onClick={() =>
-                        dismiss.mutate(
-                          { commentId: card, resolved: true },
-                          // The button goes away with the refetch: focus stays on its issue.
-                          { onSettled: () => focusIssue(issue.number) },
-                        )
-                      }
-                    >
-                      Dismiss
-                    </Button>
+                    {mayDismiss ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={dismiss.isPending}
+                        onClick={() =>
+                          dismiss.mutate(
+                            { commentId: card, resolved: true },
+                            // The button goes away with the refetch: focus stays on its issue.
+                            { onSettled: () => focusIssue(issue.number) },
+                          )
+                        }
+                      >
+                        Dismiss
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
               </li>

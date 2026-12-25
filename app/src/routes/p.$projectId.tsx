@@ -76,7 +76,7 @@ function ProjectLayout() {
   // reading `Route.useLoaderData()` alone) picks up settings/duplicate/delete mutations
   // without needing a full route reload.
   const { project } = Route.useLoaderData();
-  const { data: liveProject } = useQuery(projects.detail(projectId));
+  const { data: liveProject, error } = useQuery(projects.detail(projectId));
 
   const current = liveProject ?? project;
   // Mounted once here (rather than in AppHeader individually) so the SSE
@@ -84,6 +84,11 @@ function ProjectLayout() {
   // not just while a particular pane happens to be mounted.
   const { runningRun, queuedRuns } = useProjectRuns(projectId);
   useSourceJobsWatch(projectId, current.sourcesCount ?? 0);
+
+  // Removed from the project since it loaded (issue #341): its refetch answers 404.
+  if (error instanceof ApiError && error.status === 404) {
+    return <NotFoundView message="This project doesn't exist or was removed." />;
+  }
 
   return (
     // What the signed-in user may do here (issue #341): every control below reads it.

@@ -17,6 +17,7 @@ import { useDocumentTitle } from '@/lib/use-document-title';
 import { recordSection } from '@/features/commands/recents';
 
 import { Route as ProjectRoute } from './p.$projectId';
+import { useProjectAccess } from '@/features/projects/access';
 
 /** How long a section stays selected before it counts as visited. */
 const VISIT_MS = 1500;
@@ -43,7 +44,9 @@ function StudioPage() {
   const flatNodes = data?.items ?? [];
   // Issue #185: an empty outline - or an import being prepared - fills the centre with the composer.
   const draft = useProjectDraft(projectId);
-  const composing = draft.open || (data !== undefined && flatNodes.length === 0);
+  // Only for who may write the outline (issue #341): proposing is a run, importing an edit.
+  const { can } = useProjectAccess();
+  const composing = can.edit && (draft.open || (data !== undefined && flatNodes.length === 0));
   // The draft is shown in the outline pane: composing opens it.
   const toggleOutline = useUiStore((state) => state.toggleOutline);
   useEffect(() => {
