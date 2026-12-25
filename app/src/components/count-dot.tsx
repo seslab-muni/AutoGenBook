@@ -1,6 +1,6 @@
-/** The count on the entry point to the accounts screen. Its accessible name says the same number
- * (a visible "99+" would not match it). */
-export function NewRequestsDot({ count }: { count: number }) {
+/** A count on an icon button (the bell, the Accounts entry). The button's accessible name says the
+ * same number (a visible "99+" would not match it). */
+export function CountDot({ count }: { count: number }) {
   if (count === 0) return null;
   return (
     <span

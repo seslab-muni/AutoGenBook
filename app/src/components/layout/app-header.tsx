@@ -35,8 +35,8 @@ import {
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { CommandField } from '@/features/commands/command-field';
 import { ROLE_ICONS, useProjectAccess } from '@/features/projects/access';
-import { accountsLabel, useNewAccessRequests } from '@/features/accounts/new-access-requests';
-import { NewRequestsDot } from '@/features/accounts/new-requests-dot';
+import { useNewAccessRequests } from '@/features/accounts/new-access-requests';
+import { NotificationsBell } from '@/features/notifications/notifications-bell';
 import { useUiStore } from '@/stores/ui-store';
 
 interface AppHeaderProps {
@@ -55,7 +55,8 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
   // `requireAuth`'s `beforeLoad` has already populated this cache, so this reads it without
   // another round trip rather than re-deriving it from route context.
   const { data: currentUser } = useQuery(auth.me());
-  // Issue #355: administrators see how many requests for an account wait.
+  // Issue #355: administrators see how many requests for an account wait (on the Accounts item;
+  // the bell carries the same number on the header, issue #383).
   const newRequests = useNewAccessRequests();
   const { role, can } = useProjectAccess();
   const roleBadge = role && role !== 'owner' ? ROLE_ICONS[role] : null;
@@ -211,19 +212,15 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           <span className="hidden md:inline">New Project</span>
         </Button>
 
+        <NotificationsBell />
+
         <ThemeToggle />
 
         {currentUser ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={accountsLabel('Account menu', newRequests)}
-                className="relative"
-              >
+              <Button variant="ghost" size="icon-sm" aria-label="Account menu">
                 <UserRound />
-                <NewRequestsDot count={newRequests} />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

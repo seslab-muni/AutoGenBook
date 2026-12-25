@@ -215,10 +215,10 @@ async def test_mark_read_unread_and_all_only_touch_ones_own(
     assert (await member.patch(f"{URL}/{uuid.uuid4()}", json={"read": True})).status_code == 404
     assert (await member.patch(f"{URL}/{first['id']}", json={"read": True, "x": 1})).status_code == 422
     assert (await member.patch(f"{URL}/{first['id']}", json={"read": True})).json()["read"] is True
-    assert (await member.get(f"{URL}/unread")).json() == {"unread": 1}
+    assert (await member.get(f"{URL}/unread")).json() == {"unread": 1, "accessRequests": 0}
     assert (await member.patch(f"{URL}/{first['id']}", json={"read": False})).json()["read"] is False
     assert (await member.post(f"{URL}/read")).json() == {"changed": 2}
-    assert (await member.get(f"{URL}/unread")).json() == {"unread": 0}
+    assert (await member.get(f"{URL}/unread")).json() == {"unread": 0, "accessRequests": 0}
     assert (await other.post(f"{URL}/read")).json() == {"changed": 0}
     page = (await member.get(URL, params={"limit": 1, "offset": 1})).json()
     assert (page["total"], page["limit"], page["offset"], [i["id"] for i in page["items"]]) == (2, 1, 1, [second["id"]])
@@ -261,7 +261,7 @@ async def test_access_requests_are_the_administrators_lines_and_the_same_count(
         ("access_request", "Jana Nováková", False, None),
     ]
     listed = (await authed_client.get("/api/v1/admin/access-requests")).json()
-    assert listed["newCount"] == (await authed_client.get(f"{URL}/unread")).json()["unread"] == 2
+    assert (await authed_client.get(f"{URL}/unread")).json() == {"unread": 2, "accessRequests": listed["newCount"]}
     # They cannot be marked read: they leave when decided.
     assert (await authed_client.patch(f"{URL}/{items[0]['id']}", json={"read": True})).status_code == 404
     assert (await authed_client.post(f"{URL}/read")).json() == {"changed": 0}

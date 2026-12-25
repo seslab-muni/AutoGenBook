@@ -51,8 +51,10 @@ async def unread_notifications(
     user: User = Depends(signed_in),
     service: NotificationService = Depends(get_notification_service),
 ) -> UnreadCount:
-    """How many unread notifications the user has - what the app polls."""
-    return UnreadCount(unread=await service.unread(user))
+    """How many unread notifications the user has, and how many of them are waiting access
+    requests - what the app polls (the bell and the Accounts entry show these two)."""
+    unread, access_requests = await service.unread(user)
+    return UnreadCount(unread=unread, access_requests=access_requests)
 
 
 @router.post("/read", response_model=NotificationsMarked)

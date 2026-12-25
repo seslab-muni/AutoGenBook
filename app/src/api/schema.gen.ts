@@ -1557,6 +1557,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notifications
+         * @description Newest first, read and unread, with `unread` (the same number as `GET
+         *     /notifications/unread`).
+         */
+        get: operations["notifications-list_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unread Notifications
+         * @description How many unread notifications the user has, and how many of them are waiting access
+         *     requests - what the app polls (the bell and the Accounts entry show these two).
+         */
+        get: operations["notifications-unread_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark All Notifications Read
+         * @description Mark every notification read (a waiting access request stays unread until it is
+         *     decided). `{changed}`.
+         */
+        post: operations["notifications-mark_all_notifications_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{notification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Notification
+         * @description Mark one read or unread: `{read}`. `404 notification_not_found` for an id that is not
+         *     one of the user's visible notifications (or is an access request).
+         */
+        patch: operations["notifications-update_notification"];
+        trace?: never;
+    };
     "/api/v1/usage": {
         parameters: {
             query?: never;
@@ -1810,10 +1894,7 @@ export interface components {
         };
         /** Body_files-upload_file */
         "Body_files-upload_file": {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BookSearchIndex */
@@ -2566,6 +2647,86 @@ export interface components {
          * @enum {string}
          */
         NodeStatus: "not_started" | "drafting" | "review_ready" | "compiled";
+        /**
+         * NotificationKind
+         * @description What a notification tells its recipient (issue #383). Every kind but
+         *     `access_request` is a `notifications` row; an access request is the
+         *     `access_requests` row itself, listed for administrators while it is `new`.
+         * @enum {string}
+         */
+        NotificationKind: "run_succeeded" | "run_failed" | "member_added" | "role_changed" | "member_removed" | "comment_reply" | "section_comment" | "suggestion_pending" | "invite_accepted" | "access_request";
+        /** NotificationList */
+        NotificationList: {
+            /** Items */
+            items: components["schemas"]["NotificationOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * NotificationOut
+         * @description One line of a person's notifications (issue #383). What it names depends on `kind`:
+         *     the project (not for `access_request`, and for `member_removed` only its title as it was
+         *     then), the section, comment or run it is about while they exist, who did it (`actorName`;
+         *     for `access_request` the name the request gives), the role given (`member_added`,
+         *     `role_changed`, `invite_accepted`), the start of a comment (`excerpt`) and how many
+         *     comments or suggestions one line stands for (`count`). An `access_request` line is unread
+         *     while the request waits and cannot be marked read.
+         */
+        NotificationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["NotificationKind"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Read */
+            read: boolean;
+            /** Projectid */
+            projectId?: string | null;
+            /** Projecttitle */
+            projectTitle?: string | null;
+            /** Nodeid */
+            nodeId?: string | null;
+            /** Nodetitle */
+            nodeTitle?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Runid */
+            runId?: string | null;
+            /** Runkind */
+            runKind?: string | null;
+            /** Actorname */
+            actorName?: string | null;
+            role?: components["schemas"]["ProjectRole"] | null;
+            /** Excerpt */
+            excerpt?: string | null;
+            /**
+             * Count
+             * @default 1
+             */
+            count?: number;
+        };
+        /** NotificationUpdate */
+        NotificationUpdate: {
+            /** Read */
+            read: boolean;
+        };
+        /** NotificationsMarked */
+        NotificationsMarked: {
+            /** Changed */
+            changed: number;
+        };
         /**
          * OneTimeLink
          * @description A link to hand over by hand: `<origin>/app/join#<token>`. The token is shown this once and
@@ -4276,6 +4437,17 @@ export interface components {
             removed: string;
             /** Added */
             added: string;
+        };
+        /**
+         * UnreadCount
+         * @description `unread` counts every unread line, `accessRequests` those of them that are requests for an
+         *     account (administrators only; 0 for anyone else).
+         */
+        UnreadCount: {
+            /** Unread */
+            unread: number;
+            /** Accessrequests */
+            accessRequests: number;
         };
         /** UnresolvedCitation */
         UnresolvedCitation: {
@@ -7865,6 +8037,113 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "notifications-list_notifications": {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "notifications-unread_notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+        };
+    };
+    "notifications-mark_all_notifications_read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsMarked"];
+                };
+            };
+        };
+    };
+    "notifications-update_notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationOut"];
+                };
             };
             /** @description Validation Error */
             422: {

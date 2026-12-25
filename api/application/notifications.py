@@ -211,8 +211,11 @@ class NotificationService:
             unread=sum(1 for view in views if not view.read),
         )
 
-    async def unread(self, user: User) -> int:
-        return len(await self._visible(user, unread_only=True))
+    async def unread(self, user: User) -> tuple[int, int]:
+        """How many unread lines the user has, and how many of them are access requests (the
+        count the Accounts entry shows: the same rows, read in the same request)."""
+        views = await self._visible(user, unread_only=True)
+        return len(views), sum(1 for view in views if view.kind == NotificationKind.access_request)
 
     async def mark(self, user: User, notification_id: uuid.UUID, *, read: bool) -> NotificationView:
         """Mark one of the user's own visible notifications read or unread; any other id

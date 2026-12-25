@@ -15,7 +15,8 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { accountsLabel, useNewAccessRequests } from '@/features/accounts/new-access-requests';
-import { NewRequestsDot } from '@/features/accounts/new-requests-dot';
+import { CountDot } from '@/components/count-dot';
+import { NotificationsBell } from '@/features/notifications/notifications-bell';
 import { ProjectCard } from '@/features/projects/components/project-card';
 import { APP_NAME } from '@/lib/app-name';
 import { includesFolded } from '@/lib/text-match';
@@ -124,6 +125,7 @@ export function ProjectsHub() {
             <Plus />
             <span className="hidden sm:inline">New Project</span>
           </Button>
+          <NotificationsBell />
           {me?.isAdmin ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -136,7 +138,7 @@ export function ProjectsHub() {
                 >
                   <Link to="/accounts">
                     <UsersRound />
-                    <NewRequestsDot count={newRequests} />
+                    <CountDot count={newRequests} />
                   </Link>
                 </Button>
               </TooltipTrigger>

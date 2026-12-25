@@ -40,7 +40,11 @@ class NotificationList(Page[NotificationOut]):
 
 
 class UnreadCount(BaseSchema):
+    """`unread` counts every unread line, `accessRequests` those of them that are requests for an
+    account (administrators only; 0 for anyone else)."""
+
     unread: int
+    access_requests: int
 
 
 class NotificationUpdate(BaseSchema):
