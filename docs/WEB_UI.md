@@ -1328,6 +1328,18 @@ Eye reader).
 | Margin | Comment and reply; resolve only own threads; Fix with Copilot / Send to Copilot; no Dismiss on reviewer issues; own suggestions withdrawn, others' not accepted | Read only |
 | Selection toolbar | Comment, Prompt… | Hidden |
 
+**Hub and members.** The projects hub lists one's own projects, then "Shared
+with me" (sections only when there are both; a shared card shows the role
+icon). A card's menu offers Duplicate with `can.duplicate`, Delete with
+`can.delete`, and Leave (with a confirm) to a non-owner. The header's Users
+button (and the palette's "Members") opens `MembersDialog`
+(`features/projects/components/members-dialog.tsx`, `api/queries/members.ts`):
+every member sees the owner (a filled crown) and the members; the owner adds
+an existing account by e-mail with a role (a refusal - no such account,
+already a member - is said under the field), changes roles, hands the project
+over (crown button, confirm; the owner becomes an editor) and removes members;
+anyone else leaves from their own row and lands on the hub.
+
 A `403 role_forbidden` from any request (the role changed meanwhile) refetches
 the projects, so the controls follow the role the server now holds; a removed
 member's next project load renders the not-found view.

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Copy,
@@ -9,11 +10,15 @@ import {
   MoreVertical,
   Trash2,
   UserRound,
+  LogOut,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { auth } from '@/api/queries/auth';
+import { ApiError } from '@/api/client';
+import { useLeaveProjectMutation } from '@/api/queries/members';
 import { useDeleteProjectMutation, useDuplicateProjectMutation } from '@/api/queries/projects';
-import type { LastRun, ProjectSummary } from '@/api/types';
+import type { LastRun, MemberRole, ProjectSummary } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,19 +37,12 @@ import {
   RUN_STATUS_LABELS,
   RUN_STATUS_TEXT_CLASSES,
 } from '@/features/runs/lib/run-format';
+import { ROLE_ICONS } from '@/features/projects/access';
+import { initialsOf } from '@/lib/initials';
 import { cn } from '@/lib/utils';
 
 interface ProjectCardProps {
   project: ProjectSummary;
-}
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
 }
 
 /** One `pages / sources / nodes / cost` chip. They wrap as a group instead of sharing one
@@ -101,6 +99,15 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const duplicateMutation = useDuplicateProjectMutation(project.id);
   const deleteMutation = useDeleteProjectMutation(project.id);
+  // Issue #341: what the signed-in user may do with this project, and their role in it.
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  // The card goes away with the project: the focus moves to the hub's search.
+  const leaveMutation = useLeaveProjectMutation(project.id, () =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Search projects"]')?.focus(),
+  );
+  const { data: me } = useQuery(auth.me());
+  const shared = project.myRole !== null && project.myRole !== 'owner';
+  const roleBadge = shared && project.myRole ? ROLE_ICONS[project.myRole as MemberRole] : null;
   // In the list response itself: a fetch per card made a hub of N projects N + ~5 requests (#327).
   const lastRun = project.lastRun;
   const lastRunCost = lastRun ? formatCost(lastRun.totalCostUsd) : null;
@@ -115,6 +122,17 @@ export function ProjectCard({ project }: ProjectCardProps) {
         toast.success(`Duplicated as "${copy.title}"`);
         void navigate({ to: '/p/$projectId', params: { projectId: copy.id } });
       },
+    });
+  }
+
+  function handleLeave() {
+    if (!me) return;
+    leaveMutation.mutate(me.id, {
+      onSuccess: () => toast.success(`Left "${project.title}"`),
+      onError: (error) =>
+        toast.error(
+          `Could not leave: ${error instanceof ApiError ? (error.problem?.detail ?? error.message) : error.message}`,
+        ),
     });
   }
 
@@ -143,9 +161,24 @@ export function ProjectCard({ project }: ProjectCardProps) {
         <div className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-3">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold text-card-foreground">
-                {project.title}
-              </h3>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3
+                  className="truncate text-sm font-semibold text-card-foreground"
+                  title={project.title}
+                >
+                  {project.title}
+                </h3>
+                {roleBadge ? (
+                  <span
+                    role="img"
+                    aria-label={`Your role: ${roleBadge.label}`}
+                    title={`Your role: ${roleBadge.label}`}
+                    className="shrink-0 text-muted-foreground"
+                  >
+                    <roleBadge.icon className="size-3.5" aria-hidden="true" />
+                  </span>
+                ) : null}
+              </div>
               {project.subtitle ? (
                 <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                   {project.subtitle}
@@ -165,15 +198,34 @@ export function ProjectCard({ project }: ProjectCardProps) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="pointer-events-auto">
                 <DropdownMenuItem onSelect={open}>Open</DropdownMenuItem>
-                <DropdownMenuItem onSelect={handleDuplicate} disabled={duplicateMutation.isPending}>
-                  <Copy />
-                  Duplicate
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDeleteOpen(true)}>
-                  <Trash2 />
-                  Delete
-                </DropdownMenuItem>
+                {project.can.duplicate ? (
+                  <DropdownMenuItem
+                    onSelect={handleDuplicate}
+                    disabled={duplicateMutation.isPending}
+                  >
+                    <Copy />
+                    Duplicate
+                  </DropdownMenuItem>
+                ) : null}
+                {project.can.delete || shared ? <DropdownMenuSeparator /> : null}
+                {project.can.delete ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setConfirmDeleteOpen(true)}
+                  >
+                    <Trash2 />
+                    Delete
+                  </DropdownMenuItem>
+                ) : null}
+                {shared ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setConfirmLeaveOpen(true)}
+                  >
+                    <LogOut />
+                    Leave
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -227,6 +279,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
         description="This permanently removes the project, its sources, outline, and run history. This action cannot be undone."
         confirmLabel="Delete project"
         onConfirm={handleDelete}
+      />
+      <ConfirmDialog
+        open={confirmLeaveOpen}
+        onOpenChange={setConfirmLeaveOpen}
+        title={`Leave "${project.title}"?`}
+        confirmLabel="Leave"
+        onConfirm={handleLeave}
       />
     </>
   );

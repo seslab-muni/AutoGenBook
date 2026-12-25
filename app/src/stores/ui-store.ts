@@ -21,7 +21,9 @@ export type ModalKind =
   | 'start-run'
   | 'run-history'
   | 'account'
-  | 'review';
+  | 'review'
+  // Issue #341: the project's owner and members.
+  | 'members';
 
 /** Default width (px) of the outline pane — matches the old fixed `lg:w-80`. */
 export const DEFAULT_OUTLINE_WIDTH = 320;

@@ -47,6 +47,11 @@ export type AudienceLevel = components['schemas']['TargetAudience'];
 export type OutputFormat = components['schemas']['OutputFormat'];
 export type Project = components['schemas']['Project'];
 export type ProjectSummary = components['schemas']['ProjectSummary'];
+/** Issue #341: the owner (`role: owner`) or a member of a project. */
+export type Member = components['schemas']['Member'];
+export type MemberList = components['schemas']['MemberList'];
+export type MemberCreate = components['schemas']['MemberCreate'];
+export type MemberRole = MemberCreate['role'];
 export type LastRun = components['schemas']['LastRun'];
 export type ProjectCreate = components['schemas']['ProjectCreate'];
 export type ProjectUpdate = components['schemas']['ProjectUpdate'];

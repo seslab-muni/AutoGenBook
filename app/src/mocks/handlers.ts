@@ -10,6 +10,7 @@ import { OWNER_ACCESS, db, mockRevisionConfig, stripProjectId, type ProjectRow }
 import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
 import { citationHandlers } from './citations';
+import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
 import type {
   OutlineDraftNode,
@@ -2980,6 +2981,7 @@ export const handlers = [
   ...authHandlers,
   ...fileHandlers,
   ...projectHandlers,
+  ...memberHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,

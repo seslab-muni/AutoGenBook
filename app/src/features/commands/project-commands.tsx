@@ -57,6 +57,13 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
         run: () => openModal('review'),
       },
       {
+        id: 'project.members',
+        title: 'Members',
+        group: 'Project',
+        keywords: ['share', 'people', 'roles', 'owner', 'leave'],
+        run: () => openModal('members'),
+      },
+      {
         id: 'project.sources',
         title: 'Sources',
         group: 'Project',

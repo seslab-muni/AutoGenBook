@@ -1,6 +1,7 @@
 import type {
   Comment,
   FileDto,
+  Member,
   OutlineNode,
   OutlineNodeTree,
   Project,
@@ -98,6 +99,8 @@ interface SuggestionListener {
 class MockDatabase {
   files = new Map<string, FileDto>();
   projects = new Map<string, ProjectRow>();
+  /** Members of each project besides its owner (issue #341). */
+  members = new Map<string, Member[]>();
   sources = new Map<string, Source & { projectId: string }>();
   /** Figures mined from sources (issue #187), by figure id. */
   figures = new Map<string, SourceFigure & { projectId: string }>();
@@ -134,6 +137,7 @@ class MockDatabase {
   private runListeners = new Map<string, Set<RunEventListener>>();
 
   reset(): void {
+    this.members.clear();
     this.files.clear();
     this.projects.clear();
     this.sources.clear();
