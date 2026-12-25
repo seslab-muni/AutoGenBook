@@ -112,7 +112,9 @@ class MembershipService:
         role = member_role(role)
         await self._project(project_id)
         await self._member(project_id, user_id)
-        await self._members.set_role(project_id, user_id, role)
+        if not await self._members.set_role(project_id, user_id, role):
+            # Removed (or made owner) in the meantime: nothing of theirs to reduce here.
+            raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
         if self._work is not None:
             await self._work.reduce(project_id, user_id, role, by=by)
         return await self._member(project_id, user_id)
@@ -124,8 +126,15 @@ class MembershipService:
             raise Conflict(
                 "the owner cannot leave; transfer the project first", code="owner_cannot_leave"
             )
-        await self._member(project_id, user_id)
-        await self._members.remove(project_id, user_id, removed_by=by)
+        removed = await self._members.get(project_id, user_id) is not None and await self._members.remove(
+            project_id, user_id, removed_by=by
+        )
+        if not removed:
+            # Already gone - a retry after a failure below, or a concurrent removal - so make
+            # sure their work is stopped, unless they have since become the owner.
+            if self._work is not None and user_id != (await self._project(project_id)).owner_id:
+                await self._work.reduce(project_id, user_id, None, by=by)
+            raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
         if self._work is not None:
             await self._work.reduce(project_id, user_id, None, by=by)
 
@@ -143,10 +152,11 @@ class MembershipService:
         project = await self._project(project_id)
         if new_owner.id == project.owner_id:
             raise ValidationFailed("that account already owns the project", code="already_owner")
+        if require_member:
+            # First: a non-member's account state is none of the caller's business.
+            await self._member(project_id, new_owner.id)
         if not new_owner.is_active:
             raise ValidationFailed("that account is deactivated", code="inactive_user")
-        if require_member:
-            await self._member(project_id, new_owner.id)
         await self._members.transfer(
             project_id, new_owner.id, previous_owner_id=project.owner_id, by=by
         )

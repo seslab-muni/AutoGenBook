@@ -115,11 +115,11 @@ async def test_transfer_hands_the_project_to_a_member(
     assert (await authed_client.delete(f"/api/v1/projects/{project_id}")).status_code == 403
 
 
-async def _queued_run(session_factory, project_id: str, starter: User) -> uuid.UUID:
+async def _queued_run(session_factory, project_id: str, starter: User, status: RunStatus = RunStatus.queued) -> uuid.UUID:
     run_id = uuid.uuid4()
     async with session_factory() as session:
         session.add(RunRecord(id=run_id, project_id=uuid.UUID(project_id), kind=RunKind.full,
-                              status=RunStatus.queued, work_dir=f"/tmp/never/{run_id}", started_by=starter.id,
+                              status=status, work_dir=f"/tmp/never/{run_id}", started_by=starter.id,
                               options={"outline": "project"}, queued_at=datetime.now(timezone.utc)))
         await session.commit()
     return run_id
@@ -170,25 +170,108 @@ async def test_losing_a_right_cancels_the_work_that_needs_it(
 
 @pytest.mark.parametrize("role, refused", [("reader", True), ("reviewer", True), ("editor", False), (None, True)])
 async def test_the_worker_refuses_a_run_whose_starter_may_no_longer_run(
-    role: str | None, refused: bool, authed_client: AsyncClient, session_factory, client_for
+    role: str | None, refused: bool, authed_client: AsyncClient, session_factory, file_storage, client_for, tmp_path
 ) -> None:
+    from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
+    from api.infrastructure.db.run_repository import SqlAlchemyRunRepository
+    from tests.api.test_generation_service import _make_service
+
     project_id = await _project(authed_client)
     _, starter = await client_for("starter@example.com")
     if role is not None:
         await share(session_factory, project_id, starter, role)
-    run = Run(
-        id=uuid.uuid4(), project_id=uuid.UUID(project_id), kind=RunKind.full, status=RunStatus.running,
-        options=RunOptions(outline="project"), base_run_id=None, target_node_id=None,
-        target_node_previous_status=None, work_dir="/tmp/x", exit_code=None, error=None, cancel_requested=False,
-        locked_by=None, heartbeat_at=None, queued_at=datetime.now(timezone.utc), started_at=None, finished_at=None,
-        total_tokens=None, total_cost_usd=None, started_by=starter.id,
-    )
+    run = await _queued_run(session_factory, project_id, starter, RunStatus.running)  # as claimed
     async with session_factory() as session:
-        service = GenerationService.__new__(GenerationService)
-        service._access = SqlAlchemyAccessRepository(session)
-        service._settings = get_settings()
+        claimed = await SqlAlchemyRunRepository(session).get(run)
+        service = _make_service(
+            session, file_storage, get_settings(), access_repository=SqlAlchemyAccessRepository(session)
+        )
         if refused:
-            with pytest.raises(_RunRefused, match=STARTER_LOST_ACCESS_MESSAGE):
-                await service._check_starter(run)
+            finished = await service.execute(claimed)
+            assert (finished.status, finished.error) == (RunStatus.failed, STARTER_LOST_ACCESS_MESSAGE)
         else:
-            await service._check_starter(run)
+            await service._check_starter(claimed)  # an editor's run goes on to the CLI
+    assert (await SqlAlchemyProjectRepository(session_factory()).get(uuid.UUID(project_id))) is not None
+
+
+async def test_role_changes_cancel_exactly_what_the_new_role_may_not_do(
+    authed_client: AsyncClient, seeded_user: User, session_factory, client_for
+) -> None:
+    project_id = await _project(authed_client)
+    node_id = (await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Ch"})).json()["id"]
+    member_client, member = await client_for("mover@example.com")
+    await share(session_factory, project_id, member, "reviewer")
+    revising = await _running_suggestion(session_factory, project_id, node_id, member)
+    # Up to editor, and editor to editor: nothing is cancelled.
+    for role in ("editor", "editor"):
+        assert (await authed_client.patch(f"{_members(project_id)}/{member.id}", json={"role": role})).status_code == 200
+    queued = await _queued_run(session_factory, project_id, member)
+    assert (await _status(session_factory, RunRecord, queued), await _status(session_factory, NodeCommentRecord, revising)) == ("queued", "running")
+    # Down to reader: both go.
+    assert (await authed_client.patch(f"{_members(project_id)}/{member.id}", json={"role": "reader"})).status_code == 200
+    assert (await _status(session_factory, RunRecord, queued), await _status(session_factory, NodeCommentRecord, revising)) == ("cancelled", "cancelled")
+
+    # Leaving cancels one's own work, by oneself.
+    await authed_client.patch(f"{_members(project_id)}/{member.id}", json={"role": "editor"})
+    again = await _running_suggestion(session_factory, project_id, node_id, member)
+    assert (await member_client.delete(f"{_members(project_id)}/{member.id}")).status_code == 204
+    async with session_factory() as session:
+        payload = await session.scalar(select(NodeCommentRecord.payload).where(NodeCommentRecord.id == again))
+    assert payload["cancelledBy"] == str(member.id)
+    # A removed member may be shared again.
+    back = await authed_client.post(_members(project_id), json={"email": member.email, "role": "reader"})
+    assert (back.status_code, back.json()["role"]) == (201, "reader")
+
+
+async def test_transfer_refusals(authed_client: AsyncClient, seeded_user: User, session_factory, client_for) -> None:
+    from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
+
+    project_id = await _project(authed_client)
+    _, sleeper = await client_for("sleeper@example.com")
+    _, stranger = await client_for("asleep@example.com")
+    await share(session_factory, project_id, sleeper, "editor")
+    async with session_factory() as session:
+        for user in (sleeper, stranger):
+            await SqlAlchemyUserRepository(session).set_active(user.id, False)
+    owner_url = f"/api/v1/projects/{project_id}/owner"
+    for target, status, code in (
+        (seeded_user.id, 422, "already_owner"),
+        (sleeper.id, 422, "inactive_user"),
+        (stranger.id, 404, "member_not_found"),  # a deactivated non-member is just a non-member
+    ):
+        response = await authed_client.post(owner_url, json={"userId": str(target)})
+        assert (response.status_code, response.json()["code"]) == (status, code)
+
+
+async def test_a_suggestion_started_as_its_author_loses_the_right_is_cancelled(
+    authed_client: AsyncClient, session_factory, client_for, monkeypatch, fake_llm
+) -> None:
+    """The race the removal cannot see: the request passed its access check, then
+    the removal committed and swept running work, then the suggestion was stored."""
+    from api.application.access import AccessService
+    from api.core.errors import NotFound
+
+    project_id = await _project(authed_client)
+    node = (await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Ch"})).json()
+    await authed_client.patch(f"/api/v1/projects/{project_id}/outline/{node['id']}", json={"contentMarkdown": "Some text here."})
+    reviewer, user = await client_for("racer@example.com")
+    await share(session_factory, project_id, user, "reviewer")
+    original = AccessService.project
+    calls = {"n": 0}
+
+    async def removed_after_the_rule(self, who, pid, capability):  # noqa: ANN001
+        calls["n"] += 1
+        if calls["n"] > 1:  # the re-check after the suggestion exists
+            raise NotFound(f"project {pid} does not exist")
+        return await original(self, who, pid, capability)
+
+    fake_llm.latency_s = 5.0  # still running when the re-check refuses
+    monkeypatch.setattr(AccessService, "project", removed_after_the_rule)
+    started = await reviewer.post(
+        f"/api/v1/projects/{project_id}/outline/{node['id']}/revisions",
+        json={"verb": "revise", "scope": "section", "instruction": "Shorter."},
+    )
+    assert started.status_code == 404
+    async with session_factory() as session:
+        statuses = (await session.scalars(select(NodeCommentRecord.status).where(NodeCommentRecord.author_id == user.id))).all()
+    assert statuses == ["cancelled"]

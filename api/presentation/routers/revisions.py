@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 from typing import Union
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -12,11 +13,12 @@ from sse_starlette.sse import EventSourceResponse
 from api.application.outline import OutlineService
 from api.application.revisions import RevisionParamsData, RevisionService
 from api.core.db import get_sessionmaker
+from api.core.errors import ApiError
 from api.domain.models import CommentStatus, NodeComment, User
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 from api.infrastructure.db.revision_repository import SqlAlchemyRevisionRepository
-from api.application.access import Capability, ProjectAccess
-from api.presentation.access import StillAllowed, project_rule, still_reads, suggestion_rule
+from api.application.access import AccessService, Capability, ProjectAccess
+from api.presentation.access import StillAllowed, get_access_service, project_rule, still_reads, suggestion_rule
 from api.presentation.deps import get_outline_service, get_revision_service
 from api.presentation.routers.comments import to_schema as comment_to_schema
 from api.presentation.routers.outline import to_schema as node_to_schema
@@ -52,6 +54,7 @@ async def create_revision(
     body: RevisionCreate,
     service: RevisionService = Depends(get_revision_service),
     access: ProjectAccess = Depends(project_rule(Capability.suggest)),
+    access_service: AccessService = Depends(get_access_service),
 ) -> SuggestionStarted | RunStarted:
     """Start a copilot revision of a section (or a selected range of it).
 
@@ -89,6 +92,7 @@ async def create_revision(
             run=await run_to_schema(started.run, queue_position=await service.queue_position(started.run)),
         )
     assert started.suggestion is not None
+    await _still_suggesting(access, access_service, service, [started.suggestion.id])
     return SuggestionStarted(suggestion=comment_to_schema(started.suggestion))
 
 
@@ -102,6 +106,7 @@ async def proofread_node(
     node_id: uuid.UUID,
     service: RevisionService = Depends(get_revision_service),
     access: ProjectAccess = Depends(project_rule(Capability.suggest)),
+    access_service: AccessService = Depends(get_access_service),
 ) -> ProofreadStarted:
     """Proofread a section, or every section under a chapter: one `running`
     `proofread` suggestion per section that has text, is not being generated
@@ -109,7 +114,26 @@ async def proofread_node(
     single section the specific reason - and 429 `too_many_proofreads` beyond
     `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`."""
     created = await service.proofread_chapter(project_id, node_id, access.user)
+    await _still_suggesting(access, access_service, service, [c.id for c in created])
     return ProofreadStarted(suggestions=[comment_to_schema(c) for c in created])
+
+
+async def _still_suggesting(
+    access: ProjectAccess,
+    access_service: AccessService,
+    service: RevisionService,
+    suggestion_ids: list[uuid.UUID],
+) -> None:
+    """Re-check, after the suggestions exist, that their author may still ask for
+    them (issue #341): a removal or downgrade that committed while this request
+    ran cancelled whatever was running then, and this cancels what it missed."""
+    try:
+        await access_service.project(access.user, access.project_id, Capability.suggest)
+    except ApiError:
+        for suggestion_id in suggestion_ids:
+            with contextlib.suppress(ApiError):
+                await service.cancel(suggestion_id, access.user)
+        raise
 
 
 @router.post("/suggestions/{suggestion_id}/accept", response_model=SuggestionAccepted)
