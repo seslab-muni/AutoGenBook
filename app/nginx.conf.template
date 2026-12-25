@@ -48,8 +48,9 @@ map $cookie_landing_lang $landing_lang_cookie {
     cs cs;
     default "";
 }
+# A Slovak browser gets the Czech page: of the page's two languages it is the closer one.
 map $http_accept_language $landing_lang_browser {
-    "~*^\s*cs\b" cs;
+    "~*^\s*(cs|sk)\b" cs;
     default en;
 }
 map "$landing_lang_arg:$landing_lang_cookie" $landing_lang {
