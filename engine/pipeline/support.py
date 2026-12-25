@@ -36,7 +36,7 @@ _LINE_RE = re.compile(r"[^\n]*\n?")
 # Lines that are not prose: headings, figures, table rows, display math, code fences, HTML.
 _NOT_PROSE_RE = re.compile(r"^\s*(#{1,6}\s|!\[|\||\$\$|```|~~~|<)")
 # A list item opens a segment of its own; its text starts after the bullet.
-_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:(?P<bullet>[-*+]\s+)|\d+[.)]\s+)")
 # Emphasis and code marks, blanked only to find sentence ends: a sentence may open with `**`.
 _MARKS_RE = re.compile(r"[*_`]")
 # Lines of an excerpt that would read as the judge listing's own delimiters.
@@ -93,7 +93,8 @@ def _segments(body: str) -> list[tuple[int, int, bool]]:
             continue
         item = _LIST_ITEM_RE.match(line)
         if item or current is None:
-            out.append((start + (item.end() if item else 0), end, True))
+            # A bullet is dropped from the claim; a number is kept ("2. světová válka ...").
+            out.append((start + (item.end() if item and item.group("bullet") else 0), end, True))
             current = [len(out) - 1]
         else:
             seg_start, _end, _prose = out[current[0]]
@@ -199,11 +200,14 @@ class Excerpts:
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.kind not in ("page", "slide"):
             return None  # a whole source, or a key the knowledge base does not have
-        texts = [
-            c.text for c in self.kb.chunks
+        chunks = [
+            c for c in self.kb.chunks
             if c.source_id == parsed.source_id and (c.page if parsed.kind == "page" else c.slide) == parsed.number
         ]
-        return sanitize(best_window("\n\n".join(texts), sentence, EXCERPT_CHARS * 2)) or None
+        if not chunks:
+            return None
+        text = best_window("\n\n".join(c.text for c in chunks), sentence, EXCERPT_CHARS * 2, chunks[0].lang)
+        return sanitize(text) or None
 
 
 @dataclass(frozen=True)

@@ -138,6 +138,9 @@ def test_list_items_bold_openers_headings_and_math_are_split_where_they_belong()
         "Intro.", "**Bold** opens this one.", "A first item.", "A second item.", "Prose under it.", "After the math.",
     ]
     assert body[sentences[1].start : sentences[1].end] == f"**Bold** opens this one [{K2}]."
+    # A line opening with an ordinal keeps its number.
+    assert [s.text for s in cited_sentences(f"2. světová válka začala v roce 1939 [{K1}].", _index())] == [
+        "2. světová válka začala v roce 1939."]
     _checkable, unchecked = cited_pairs(body, _index(), Excerpts())
     # Citations outside prose cannot be checked, but are not lost either.
     assert [(s.text, key) for s, key in unchecked][:2] == [("### A heading", K1), ("x = 1", K1)]
@@ -185,8 +188,10 @@ def test_verdicts_are_read_leniently_and_one_bad_entry_drops_only_itself() -> No
         {"claim": 2, "excerpt": "E1", "verdict": "supports"},
         {"claim": 3, "excerpt": "E1", "verdict": "maybe"},
         {"claim": 4, "excerpt": "E1", "verdict": "no"},
+        {"claim": 5, "excerpt": "E1", "verdict": "unclear"},  # a non-answer: dropped, not a flag
+        {"claim": 6, "excerpt": "E1", "verdict": "Not supported"},
     ]})
-    assert [(v.claim, v.verdict) for v in out.verdicts] == [(1, "partial"), (2, "supported"), (4, "unsupported")]
+    assert [(v.claim, v.verdict) for v in out.verdicts] == [(1, "partial"), (2, "supported"), (4, "unsupported"), (6, "unsupported")]
     body = f"A [{K1}]. B [{K2}]."
     pairs = [CitedPair(s, key, f"text {key}") for s in cited_sentences(body, _index()) for key in s.keys]
     fake = FakeLLM(overrides={"CitationSupport": lambda call: {"verdicts": [

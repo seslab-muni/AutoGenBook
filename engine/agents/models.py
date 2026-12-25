@@ -280,10 +280,10 @@ class SupportVerdict(BaseModel):
     def _verdict(cls, value: Any) -> str:
         """Models word the three verdicts freely; anything else stays as given and fails."""
         text = str(value or "").strip().lower().replace("_", " ").replace("-", " ")
-        if "partial" in text or "partly" in text:
-            return "partial"
-        if text.startswith(("not ", "no", "un")) or "contradict" in text or "unrelated" in text:
+        if text.startswith(("unsupport", "not support", "contradict", "unrelated")) or text == "no":
             return "unsupported"
+        if text.startswith(("partial", "partly")):
+            return "partial"
         if text.startswith("support") or text in {"yes", "true"}:
             return "supported"
         return text
