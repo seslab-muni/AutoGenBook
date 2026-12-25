@@ -50,6 +50,7 @@ export type ProjectSummary = components['schemas']['ProjectSummary'];
 /** Issue #341: the owner (`role: owner`) or a member of a project. */
 export type Member = components['schemas']['Member'];
 export type MemberList = components['schemas']['MemberList'];
+export type InviteDomain = components['schemas']['InviteDomain'];
 export type MemberCreate = components['schemas']['MemberCreate'];
 export type MemberRole = MemberCreate['role'];
 export type Invite = components['schemas']['Invite'];

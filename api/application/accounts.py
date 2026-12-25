@@ -19,6 +19,7 @@ from api.application.auth import AuthService
 from api.application.members import member_role
 from api.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from api.core.settings import Settings
+from api.domain.email_domains import EmailDomainRule
 from api.domain.models import AccountSummary, AccountToken, AccountTokenKind, ProjectRole, User
 from api.domain.ports import (
     AccountTokenRepository,
@@ -82,6 +83,10 @@ class AccountService:
     @property
     def invites_enabled(self) -> bool:
         return self._settings.account_invites == "on"
+
+    @property
+    def invite_domains(self) -> EmailDomainRule:
+        return self._settings.account_email_domains
 
     def _require_invites(self) -> None:
         if not self.invites_enabled:
@@ -159,6 +164,11 @@ class AccountService:
         self._require_invites()
         role = member_role(role)
         address = email.strip().lower()
+        if not self._settings.account_email_domains.admits(address):
+            raise ValidationFailed(
+                f"invites are only for addresses at {self._settings.account_email_domains}",
+                code="email_domain_not_allowed",
+            )
         project = await self._projects.get(project_id)
         if project is None:
             raise NotFound(f"project {project_id} does not exist")

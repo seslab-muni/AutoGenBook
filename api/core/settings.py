@@ -3,10 +3,12 @@ from __future__ import annotations
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from api.domain.email_domains import EmailDomainRule
 
 # HS256 with a secret shorter than this is trivially brute-forceable; PyJWT
 # itself doesn't enforce a minimum length, so the check is ours.
@@ -87,6 +89,12 @@ class Settings(BaseSettings):
     # from administrators, and owners add existing accounts directly), and how long one lasts.
     account_invites: Literal["on", "off"] = Field(default="on", alias="ACCOUNT_INVITES")
     invite_ttl_h: float = Field(default=168.0, gt=0, alias="INVITE_TTL_H")
+    # Issue #355: the domains whose addresses may be invited (and may request access), e.g.
+    # `muni.cz` (it and every domain under it) or `=muni.cz` (that domain only), separated by
+    # commas or spaces; empty admits every address. `api.domain.email_domains`.
+    account_email_domains: Annotated[EmailDomainRule, NoDecode] = Field(
+        default_factory=EmailDomainRule, alias="ACCOUNT_EMAIL_DOMAINS"
+    )
 
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")
@@ -250,6 +258,11 @@ class Settings(BaseSettings):
     proofread_max_sections: int = Field(default=20, ge=1, alias="PROOFREAD_MAX_SECTIONS")
     # How long a finished revision's progress events are kept.
     revision_events_keep_s: float = Field(default=300.0, ge=0, alias="REVISION_EVENTS_KEEP_S")
+
+    @field_validator("account_email_domains", mode="before")
+    @classmethod
+    def _parse_email_domains(cls, value: object) -> object:
+        return EmailDomainRule.parse(value) if isinstance(value, str) else value
 
     @field_validator("autogenbook_concurrency", mode="before")
     @classmethod

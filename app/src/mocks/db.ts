@@ -3,6 +3,7 @@ import type {
   Comment,
   FileDto,
   Invite,
+  InviteDomain,
   Member,
   MemberRole,
   OutlineNode,
@@ -151,6 +152,8 @@ class MockDatabase {
    * links, the projects' pending invites, and every one-time link by token. */
   isAdmin = false;
   invitesEnabled = true;
+  /** Issue #355: the domains invites are limited to (`ACCOUNT_EMAIL_DOMAINS`; empty = any). */
+  inviteDomains: InviteDomain[] = [];
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -180,6 +183,7 @@ class MockDatabase {
     this.llmKeyPolicy = 'optional';
     this.isAdmin = false;
     this.invitesEnabled = true;
+    this.inviteDomains = [];
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

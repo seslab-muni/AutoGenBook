@@ -77,7 +77,11 @@ export const memberHandlers = [
     const projectId = params.projectId as string;
     return (
       refuse(projectId, new URL(request.url).pathname) ??
-      HttpResponse.json({ items: list(projectId), invitesEnabled: db.invitesEnabled })
+      HttpResponse.json({
+        items: list(projectId),
+        invitesEnabled: db.invitesEnabled,
+        inviteDomains: db.inviteDomains,
+      })
     );
   }),
   http.post('*/api/v1/projects/:projectId/members', async ({ params, request }) => {
@@ -174,7 +178,11 @@ export const memberHandlers = [
     db.projects.set(projectId, { ...project, ownerId: heir.userId, ownerName: heir.displayName });
     // The mock user handed their own project over: they are an editor of it now.
     if (previous?.userId === ME.userId) db.setRole(projectId, 'editor');
-    return HttpResponse.json({ items: list(projectId), invitesEnabled: db.invitesEnabled });
+    return HttpResponse.json({
+      items: list(projectId),
+      invitesEnabled: db.invitesEnabled,
+      inviteDomains: db.inviteDomains,
+    });
   }),
 ];
 

@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw';
 
 import type { Account, Invite, MemberCreate } from '@/api/types';
+import { admitsEmail } from '@/lib/email-domains';
 
 import { db, type MockLink } from './db';
 import { MOCK_USER } from './fixtures';
@@ -151,6 +152,15 @@ export const accountHandlers = [
     if (refused) return refused;
     const body = (await request.json()) as MemberCreate;
     const email = body.email.trim().toLowerCase();
+    if (!admitsEmail(email, db.inviteDomains)) {
+      return problemResponse(
+        422,
+        'Validation Failed',
+        instance,
+        'invites are only for addresses at the admitted domains',
+        'email_domain_not_allowed',
+      );
+    }
     if (accountByEmail(email)?.userId === db.projects.get(projectId)?.ownerId) {
       return problemResponse(
         422,

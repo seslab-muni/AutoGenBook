@@ -126,4 +126,30 @@ describe('MembersDialog (issue #341)', () => {
     await user.click(screen.getByRole('button', { name: 'Make an invite link' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That is the owner.');
   });
+
+  it('says before sending that an invite is outside the admitted domains (issue #355)', async () => {
+    db.inviteDomains = [
+      { domain: 'muni.cz', subdomains: true },
+      { domain: 'mail.muni.cz', subdomains: true },
+    ];
+    const user = userEvent.setup();
+    renderDialog('owner');
+    await screen.findByRole('list', { name: 'People in this project' });
+    const field = screen.getByRole('textbox', { name: 'E-mail' });
+    expect(field).toHaveAttribute('placeholder', 'name@muni.cz');
+
+    await user.type(field, 'someone@evilmuni.cz');
+    await user.click(screen.getByRole('button', { name: 'Make an invite link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Invites are only for addresses at muni.cz or mail.muni.cz.',
+    );
+    expect(db.links.size).toBe(0);
+
+    await user.clear(field);
+    await user.type(field, 'Someone@FI.muni.cz');
+    await user.click(screen.getByRole('button', { name: 'Make an invite link' }));
+    expect(
+      await screen.findByRole('textbox', { name: 'Invite link for someone@fi.muni.cz' }),
+    ).toBeInTheDocument();
+  });
 });

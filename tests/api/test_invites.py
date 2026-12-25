@@ -211,3 +211,51 @@ async def test_a_failed_acceptance_leaves_the_link_usable(
         joined = await visitor.post("/api/v1/join", json={"token": token, "displayName": "F", "password": "a long password"})
         assert joined.status_code == 200
 
+
+
+async def test_invites_are_limited_to_the_admitted_domains(
+    app, authed_client: AsyncClient, session_factory, seeded_user: User, seeded_user_2: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #355: `ACCOUNT_EMAIL_DOMAINS` limits invites, not sharing with an existing account,
+    accounts an administrator creates, or invites made before it was set."""
+    from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
+
+    project_id = await _project(authed_client)
+    earlier = (await _invite(authed_client, project_id, "earlier@example.org"))["token"]
+    monkeypatch.setenv("ACCOUNT_EMAIL_DOMAINS", "muni.cz, =mail.example.net")
+    get_settings.cache_clear()
+    try:
+        listing = (await authed_client.get(f"/api/v1/projects/{project_id}/members")).json()
+        assert listing["inviteDomains"] == [
+            {"domain": "muni.cz", "subdomains": True},
+            {"domain": "mail.example.net", "subdomains": False},
+        ]
+        for address in ("Someone@FI.MUNI.cz", "x@muni.cz", "x@mail.example.net"):
+            await _invite(authed_client, project_id, address)
+        for address in ("x@evilmuni.cz", "x@muni.cz.example.org", "x@sub.mail.example.net", "x@munі.cz"):
+            refused = await authed_client.post(
+                f"/api/v1/projects/{project_id}/invites", json={"email": address, "role": "reader"}
+            )
+            assert (refused.status_code, refused.json()["code"]) == (422, "email_domain_not_allowed"), address
+        # An existing account outside the list is shared with directly.
+        added = await authed_client.post(
+            f"/api/v1/projects/{project_id}/members", json={"email": seeded_user_2.email, "role": "reader"}
+        )
+        assert added.status_code == 201, added.text
+        # An invite made before the list existed still works.
+        async with _anonymous(app) as visitor:
+            joined = await visitor.post(
+                "/api/v1/join", json={"token": earlier, "displayName": "Earlier", "password": "a long password"}
+            )
+            assert joined.status_code == 200, joined.text
+        # Administrators create accounts for any address.
+        async with session_factory() as session:
+            await SqlAlchemyUserRepository(session).set_admin(seeded_user.id, True)
+        created = await authed_client.post(
+            "/api/v1/admin/users", json={"email": "guest@example.org", "displayName": "Guest"}
+        )
+        assert created.status_code == 201, created.text
+    finally:
+        monkeypatch.delenv("ACCOUNT_EMAIL_DOMAINS")
+        get_settings.cache_clear()
+    assert (await authed_client.get(f"/api/v1/projects/{project_id}/members")).json()["inviteDomains"] == []

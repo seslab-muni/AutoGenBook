@@ -1341,7 +1341,10 @@ leaves from their own row and lands on the hub. Where the deployment uses invite
 links (`invitesEnabled`, issue #348, the default) the form's link button makes
 one: the link (`<origin>/join#<token>`, `components/one-time-link.tsx`, copy
 button) is shown once under the form, and the pending invites follow the members
-(a dashed clock, the e-mail, until when, the role icon, revoke). Otherwise the
+(a dashed clock, the e-mail, until when, the role icon, revoke). Where invites
+are limited to some domains (`inviteDomains`, issue #355) the placeholder names
+the first one and an address outside them is refused under the field before
+anything is sent (`lib/email-domains.ts` mirrors the API's rule). Otherwise the
 form adds an existing account directly (a refusal - no such account, already a
 member - is said under the field).
 
