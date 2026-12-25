@@ -109,6 +109,23 @@ def format_item(item: RetrievalItem, item_chars: int = 1500) -> str:
     return f"{header}\n{excerpt}"
 
 
+_HEADER_RE = re.compile(r'^\[[^\]\n]+\] kind=\S+ source=".*?" loc=".*?" score=\S+ cite_key="(?P<key>[^"]*)".*$', re.MULTILINE)
+
+
+def excerpts_by_key(context: str) -> dict[str, str]:
+    """The excerpt each `cite_key` of a formatted context names (the inverse
+    of `format_context`; a key listed twice keeps its first excerpt). Merged
+    contexts (`_merge_context`) parse the same way."""
+    out: dict[str, str] = {}
+    headers = list(_HEADER_RE.finditer(context or ""))
+    for i, match in enumerate(headers):
+        end = headers[i + 1].start() if i + 1 < len(headers) else len(context)
+        key = match.group("key")
+        if key and key not in out:
+            out[key] = context[match.end() : end].strip()
+    return out
+
+
 def format_context(items: Sequence[RetrievalItem], *, max_chars_total: int = 6000, item_chars: int = 1500) -> str:
     blocks: list[str] = []
     remaining = max_chars_total
