@@ -1,0 +1,33 @@
+{
+ "citations": [
+  {
+   "at": 34,
+   "end": 98,
+   "keys": [
+    {
+     "excerpt": "ENIAC, the Electronic Numerical Integrator and Computer, was built at the University of Pennsylvania by John Mauchly and J. Presper Eckert and was completed in 1945. It was designed to calculate artillery firing tables for the United States Army. The machine contained about 17,468 vacuum tubes, weighed around 27 tonnes and occupied a large room. ENIAC was fast, performing about five thousand additions per second, but it had no stored program. To change the problem it solved, operators had to reconnect cables on plugboards and set thousands of switches, a process that could take days. The women who programmed it, among them Kathleen McNulty, Jean Jennings and Frances Elizabeth Holberton, worked out the wiring from the mathematical description of each problem.",
+     "key": "kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "span": "Fake point 1 about Motivation (1) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]",
+   "start": 36
+  },
+  {
+   "at": 34,
+   "end": 198,
+   "keys": [
+    {
+     "excerpt": "In 1842 the Italian engineer Luigi Menabrea published a description of the Analytical Engine in French, based on lectures Babbage gave in Turin. Ada Lovelace, a mathematician and the daughter of the poet Lord Byron, translated the article into English in 1843 and added a series of notes that were about three times longer than the original text.\n\nIn the last of these notes, Note G, Lovelace described in detail how the engine could compute the Bernoulli numbers, listing the sequence of operations and the variables involved. This table is often described as the first published computer program. Lovelace also understood that the engine could manipulate symbols other than numbers. She suggested that it might compose elaborate pieces of music if the relations between musical sounds could be expressed in its notation, while insisting that the engine could not originate anything by itself and could only do what it was ordered to perform.",
+     "key": "kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "span": "Fake point 2 about Motivation (1) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6]",
+   "start": 135
+  }
+ ],
+ "version": 1
+}

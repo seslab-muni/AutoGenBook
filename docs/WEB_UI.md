@@ -335,10 +335,32 @@ focusing it (the read-only view's chips are buttons; unresolved ones are `aria-d
 focusable) or moving the Write view's selection onto a citation atom (the atom fires
 `citation-select`, `wysiwyg/citation-events.ts`) opens `CitationPopover`: a fixed-position
 `role="tooltip"` the chip is `aria-describedby`, with each cited work's entry in the style and the
-locator (in the book language's terms: `s. 5` in Czech, `p. 5` in English) and passage
-(`ragCitations` snippet) of each key; it never takes focus and closes on
+locator (in the book language's terms: `s. 5` in Czech, `p. 5` in English), status and passage
+of each key; it never takes focus and closes on
 Escape, scroll, or when the pointer/focus/selection leaves (it follows a chip a new rendering
-replaces). Typing `[@` in the Write view, pressing Ctrl+Shift+B (⇧⌘B; Ctrl+Alt+K still works where AltGr does not take it) or the editor menu's
+replaces).
+
+**The passage and check behind each citation (issue #367).** The sheet reads
+`GET .../outline/{nodeId}/citation-evidence` (`citations.evidence`, under the section's outline key,
+so a finished run refetches it): per key the excerpt the engine read for it and the citation
+check's verdict per citation, each with the sentence it judged, marker included. `lib/citation-
+evidence.ts:citationStatuses` matches those sentences against the current text: a citation whose
+sentence is still there exactly gets its verdict, any other (added by hand or through the copilot,
+edited since, from before the check, a key it cannot judge) is unchecked - so a status never
+outlives an edit. Statuses are keyed by where the marker starts (the read-only view's
+`data-src-start`, the Write view's `posToSrc` of the atom, a block atom's offset added) and handed
+down through `CitationStatusContext` and `AtomHost.setStatuses`. A chip shows its status by icon and
+border, not by colour alone: a scan icon (**Auto-check passed**: the system's check did not flag it,
+`partial` included - it misses about 4 in 10, nothing says a person verified it), a warning sign and
+a warning tint (**Auto-check flagged**: the excerpt does not state the sentence, whether or not its
+review card was dismissed), a dashed circle and a dashed border (**Not auto-checked**); the label is
+the chip's accessible text and the popover's status line. Until the evidence loads chips show no
+status rather than a wrong one. A click on a chip (Space on a selected citation atom) opens
+`CitationEvidenceDialog`: per cited work its entry, and per key its status, locator and the whole
+excerpt (scrolling, `whitespace-pre-wrap`), a file-with-a-cross icon when the source is no longer in
+the project (the excerpt is still what the run read), and an icon button to the sources drawer's
+bibliography (what the click opened before). Readers and reviewers see the same: it is reading. The
+Source view shows markers as text, without chips or statuses. Typing `[@` in the Write view, pressing Ctrl+Shift+B (⇧⌘B; Ctrl+Alt+K still works where AltGr does not take it) or the editor menu's
 "Insert citation" opens `CitationPicker` (`wysiwyg/citation-picker.tsx`) at the caret: the
 section's sources searched by author, title, year or file name, arrows and Enter (or a click) to
 cite one, a small field for a page (a slide for a deck; placeholder in the book language's term,

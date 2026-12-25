@@ -1,0 +1,33 @@
+{
+ "citations": [
+  {
+   "at": 42,
+   "end": 106,
+   "keys": [
+    {
+     "excerpt": "ENIAC, the Electronic Numerical Integrator and Computer, was built at the University of Pennsylvania by John Mauchly and J. Presper Eckert and was completed in 1945. It was designed to calculate artillery firing tables for the United States Army. The machine contained about 17,468 vacuum tubes, weighed around 27 tonnes and occupied a large room. ENIAC was fast, performing about five thousand additions per second, but it had no stored program. To change the problem it solved, operators had to reconnect cables on plugboards and set thousands of switches, a process that could take days. The women who programmed it, among them Kathleen McNulty, Jean Jennings and Frances Elizabeth Holberton, worked out the wiring from the mathematical description of each problem.",
+     "key": "kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "span": "Fake point 1 about Mechanical engines (2) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]",
+   "start": 44
+  },
+  {
+   "at": 42,
+   "end": 214,
+   "keys": [
+    {
+     "excerpt": "Babbage's ideas had little direct influence on the builders of the first electronic computers a century later, most of whom rediscovered the same principles independently. Mechanical computing nevertheless advanced in practice. Swedish printers Georg and Edvard Scheutz built a working difference engine in 1853, inspired by Babbage's work.\n\nAt the end of the century, Herman Hollerith used punched cards for a different purpose. For the 1890 United States census he built electric tabulating machines that read cards by passing pins through the holes and closing electrical circuits. The census was processed in a fraction of the time needed for the previous one. Hollerith's company later became part of the firm that was renamed International Business Machines (IBM) in 1924, and punched cards remained the standard medium for data processing until the 1970s.",
+     "key": "kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "span": "Fake point 2 about Mechanical engines (2) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7]",
+   "start": 151
+  }
+ ],
+ "version": 1
+}

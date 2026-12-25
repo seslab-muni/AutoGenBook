@@ -1,0 +1,33 @@
+{
+ "citations": [
+  {
+   "at": 563,
+   "end": 625,
+   "keys": [
+    {
+     "excerpt": "In 1936 the British mathematician Alan Turing published a paper on computable numbers in which he described an abstract machine that reads and writes symbols on an unbounded tape according to a finite table of rules. Turing showed that a single universal machine could imitate any other such machine if the description of that machine was written on its tape. The universal machine anticipated the idea that a program is itself a kind of data. In the same year the American logician Alonzo Church reached equivalent conclusions with a different formalism, and the claim that these models capture everything that can be computed mechanically became known as the Church–Turing thesis.",
+     "key": "kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_2",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "span": "Fake generated content for Results (4), part 1: consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_2].",
+   "start": 563
+  },
+  {
+   "at": 557,
+   "end": 1248,
+   "keys": [
+    {
+     "excerpt": "A second line of development came from the textile industry. In 1804 Joseph Marie Jacquard demonstrated a loom controlled by a chain of punched cards. Each card corresponded to one row of the fabric, and the pattern of holes determined which warp threads were lifted. Changing the cards changed the pattern without rebuilding the machine. The Jacquard loom showed that a sequence of instructions could be stored on an external medium and read by a machine, an idea that would become central to computing.",
+     "key": "kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "span": "Fake generated content for Results (4), part 2: part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3].",
+   "start": 1185
+  }
+ ],
+ "version": 1
+}
