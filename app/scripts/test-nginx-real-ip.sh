@@ -96,7 +96,16 @@ check "no WEB_TRUSTED_PROXIES: the header is never believed" \
     "real=$proxy_ip xff=$proxy_ip" \
     "$(client "$proxy_ip" -H 'X-Forwarded-For: 203.0.113.7' "http://$default_ip:8080/api/v1/echo")"
 
-if docker logs "$name-web" 2>/dev/null | grep -q '^203\.0\.113\.7 - .*"GET /api/v1/echo '; then
+# The access log reaches `docker logs` a moment after the response: give it a few seconds.
+logged=""
+for _ in $(seq 10); do
+    if docker logs "$name-web" 2>/dev/null | grep -q '^203\.0\.113\.7 - .*"GET /api/v1/echo '; then
+        logged=1
+        break
+    fi
+    sleep 0.5
+done
+if [ -n "$logged" ]; then
     echo "ok   access log: the visitor is the first field"
 else
     echo "FAIL access log: no line starting with 203.0.113.7"
