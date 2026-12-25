@@ -115,7 +115,8 @@ class SqlAlchemyUsageRepository:
 
     async def _suggestions(self, since, until, user_id, project_id) -> list[UsageRecord]:
         usage = NodeCommentRecord.payload["usage"]
-        tokens = usage["total_tokens"].as_integer()
+        # As a float: the ledger writes integers, but a stray "1.0" must not fail the whole report.
+        tokens = usage["total_tokens"].as_float()
         cost = usage["total_cost_usd"].as_float()
         statement = (
             select(
