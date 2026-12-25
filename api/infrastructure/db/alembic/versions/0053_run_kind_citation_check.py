@@ -1,7 +1,7 @@
 """run_kind 'citation_check': the citation check of sections as they stand
 
-Revision ID: 0052_run_kind_citation_check
-Revises: 0051_notifications
+Revision ID: 0053_run_kind_citation_check
+Revises: 0052_library_entries
 Create Date: 2026-12-26 12:00:00.000000
 
 Issue #386 (A4): a `citation_check` run is the engine's `--check-citations`
@@ -16,8 +16,8 @@ from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "0052_run_kind_citation_check"
-down_revision: Union[str, None] = "0051_notifications"
+revision: str = "0053_run_kind_citation_check"
+down_revision: Union[str, None] = "0052_library_entries"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
