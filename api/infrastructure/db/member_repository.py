@@ -145,28 +145,25 @@ class SqlAlchemyMemberRepository:
         project_id: uuid.UUID,
         new_owner_id: uuid.UUID,
         *,
-        previous_owner_id: uuid.UUID | None,
+        previous_owner_id: uuid.UUID,
         by: uuid.UUID | None,
     ) -> None:
         """One transaction: `new_owner_id` owns the project and is no longer a
-        member; the previous owner, if any, becomes an editor."""
+        member; the previous owner becomes an editor."""
         await self.remove(project_id, new_owner_id, removed_by=by, commit=False)
         # Compare-and-set on the owner the caller read: a concurrent transfer loses with a 409.
         moved = await self._session.execute(
             update(ProjectRecord)
             .where(
                 ProjectRecord.id == project_id,
-                ProjectRecord.owner_id.is_not_distinct_from(previous_owner_id),
+                ProjectRecord.owner_id == previous_owner_id,
             )
             .values(owner_id=new_owner_id, updated_at=datetime.now(timezone.utc))
         )
         if moved.rowcount == 0:
             await self._session.rollback()
             raise Conflict("the project's owner changed meanwhile", code="owner_changed")
-        if previous_owner_id is not None:
-            await self.add(
-                project_id, previous_owner_id, ProjectRole.editor, added_by=by, commit=False
-            )
+        await self.add(project_id, previous_owner_id, ProjectRole.editor, added_by=by, commit=False)
         try:
             await self._session.commit()
         except IntegrityError as exc:

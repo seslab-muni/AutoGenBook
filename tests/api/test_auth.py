@@ -354,7 +354,7 @@ async def test_a_project_cannot_be_without_an_owner(
     async with session_factory() as session:
         session.add(ProjectRecord(id=uuid.uuid4(), owner_id=TEST_OWNER_ID, **fields))
         await session.commit()
-        with pytest.raises(IntegrityError):  # SQLite refuses at the statement, Postgres at commit
+        with pytest.raises(IntegrityError):  # refused at the statement (RESTRICT)
             await session.execute(delete(UserRecord).where(UserRecord.id == TEST_OWNER_ID))
             await session.commit()
 

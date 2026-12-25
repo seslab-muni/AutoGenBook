@@ -450,7 +450,7 @@ class BookIndexer:
     async def embed(
         self,
         project_id: uuid.UUID,
-        owner_id: uuid.UUID | None,
+        owner_id: uuid.UUID,
         stop: asyncio.Event | None = None,
         *,
         budget_s: float = EMBED_TICK_BUDGET_S,

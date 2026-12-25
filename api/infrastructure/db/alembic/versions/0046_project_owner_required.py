@@ -13,9 +13,14 @@ NOT NULL and switches its foreign key from ON DELETE SET NULL to RESTRICT
 If a project still has no owner - only possible when no active account exists
 - the upgrade stops with an error naming the projects; the api pod then
 crash-loops until an owner is set (`python -m api.scripts.projects set-owner`)
-or an account is created. Takes an ACCESS EXCLUSIVE lock on `projects` (a small
-table) for the length of the ALTER, with a 10 s lock timeout. Downgrade restores
-the nullable column and SET NULL.
+or an account is created. Alembic runs every pending migration in one
+transaction, so on a stage still below 0044 such a failure rolls 0044 and 0045
+back too; nothing is half-applied.
+
+Locks: ACCESS EXCLUSIVE on `projects` (the NOT NULL check reads every row; a
+small table) and SHARE ROW EXCLUSIVE on `users` (dropping and re-adding the
+foreign key, which re-checks every project row), with a 3 s lock timeout.
+Downgrade restores the nullable column and SET NULL.
 """
 from __future__ import annotations
 
@@ -77,7 +82,9 @@ def _assign_owners(conn: sa.Connection) -> list[uuid.UUID]:
 
 
 def upgrade() -> None:
-    op.execute("SET LOCAL lock_timeout = '10s'")
+    # Old pods keep serving during the rollout: while this waits for its locks, their reads of
+    # `projects` queue behind it, so it gives up early (the pod restarts and tries again).
+    op.execute("SET LOCAL lock_timeout = '3s'")
     left = _assign_owners(op.get_bind())
     if left:
         raise RuntimeError(

@@ -521,21 +521,29 @@ def test_migration_0046_requires_an_owner(monkeypatch: pytest.MonkeyPatch) -> No
             conn.execute(sa.text("DROP SCHEMA public CASCADE"))
             conn.execute(sa.text("CREATE SCHEMA public"))
 
-    def add_project(conn) -> uuid.UUID:  # noqa: ANN001
+    def add_project(conn, deleted: bool = False) -> uuid.UUID:  # noqa: ANN001
         pid = uuid.uuid4()
         conn.execute(sa.text(
             "INSERT INTO projects (id, owner_id, title, subtitle, authors, topic, target_audience, "
             "total_pages_budget, equation_frequency_level, do_consider_outline, "
-            "do_consider_previous_sections, output_format, max_outline_levels, llm_model) "
-            "VALUES (:id, NULL, 't', 's', '[]', 'x', 'graduate', 10, 1, true, true, 'markdown', 3, 'm')"
+            "do_consider_previous_sections, output_format, max_outline_levels, llm_model, deleted_at) "
+            "VALUES (:id, NULL, 't', 's', '[]', 'x', 'graduate', 10, 1, true, true, 'markdown', 3, 'm', "
+            f"{'now()' if deleted else 'NULL'})"
         ), {"id": pid})
         return pid
+
+    def on_delete() -> str:
+        with engine.connect() as conn:
+            return conn.execute(sa.text(
+                "SELECT confdeltype FROM pg_constraint WHERE conname = 'fk_projects_owner_id_users'"
+            )).scalar_one()
 
     reset()
     try:
         command.upgrade(config, "0045_project_collaborators")
         with engine.begin() as conn:
             orphan = add_project(conn)
+            deleted_orphan = add_project(conn, deleted=True)  # soft-deleted projects too
         with pytest.raises(RuntimeError, match=str(orphan)):
             command.upgrade(config, "0046_project_owner_required")
         user = uuid.uuid4()
@@ -544,16 +552,28 @@ def test_migration_0046_requires_an_owner(monkeypatch: pytest.MonkeyPatch) -> No
                 "INSERT INTO users (id, email, display_name, password_hash) VALUES (:id, 'o@example.com', 'O', 'x')"
             ), {"id": user})
         command.upgrade(config, "head")
+        assert on_delete() == "r"  # RESTRICT
         with engine.connect() as conn:
-            assert conn.execute(sa.text("SELECT owner_id FROM projects WHERE id = :id"), {"id": orphan}).scalar() == user
+            for pid in (orphan, deleted_orphan):
+                assert conn.execute(sa.text("SELECT owner_id FROM projects WHERE id = :id"), {"id": pid}).scalar() == user
             assert conn.execute(sa.text(
                 "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'projects' AND column_name = 'owner_id'"
             )).scalar() == "NO"
         with pytest.raises(sa.exc.IntegrityError), engine.begin() as conn:
             conn.execute(sa.text("DELETE FROM users WHERE id = :id"), {"id": user})
         command.downgrade(config, "0045_project_collaborators")
+        assert on_delete() == "n"  # SET NULL again
+        # The fallback e-mail (when it names an account) wins over the other rules.
+        fallback = uuid.uuid4()
         with engine.begin() as conn:
-            add_project(conn)  # nullable again
+            conn.execute(sa.text(
+                "INSERT INTO users (id, email, display_name, password_hash) VALUES (:id, 'chosen@example.com', 'C', 'x')"
+            ), {"id": fallback})
+            again = add_project(conn)  # nullable again
+        monkeypatch.setenv("PROJECT_OWNER_FALLBACK_EMAIL", "Chosen@Example.com")
+        command.upgrade(config, "head")
+        with engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT owner_id FROM projects WHERE id = :id"), {"id": again}).scalar() == fallback
     finally:
         reset()
         engine.dispose()

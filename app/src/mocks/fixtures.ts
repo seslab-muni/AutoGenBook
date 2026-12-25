@@ -745,7 +745,7 @@ const CONSENSUS_QUANTUM: SeedProject = {
 const REINFORCEMENT_LEARNING: SeedProject = {
   id: 'book-reinforcement-learning',
   legacyRun: true,
-  // A legacy project predating accounts — exercises the "—" owner fallback.
+  // Its seeded run predates recording who started a run (`legacyRun`).
   title: 'Deep Reinforcement Learning & Multi-Agent Planning',
   subtitle: 'From Policy Gradients to Game-Theoretic Multi-Agent Systems',
   authors: ['Dr. Arthur Hayes', 'Prof. Sarah Chen'],

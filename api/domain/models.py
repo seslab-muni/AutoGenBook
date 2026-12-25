@@ -53,7 +53,7 @@ class Project:
     # `users.display_name` at read time, joined in by the repository
     # (`SqlAlchemyProjectRepository`) rather than looked up per-row by a
     # service.
-    owner_name: str | None = None
+    owner_name: str = ""
     # Issue #185: the outline's structural version (its ETag), read-only here -
     # only `SqlAlchemyOutlineRepository` ever writes it.
     outline_version: int = 0
@@ -98,7 +98,7 @@ class ProjectSummary:
     created_at: datetime
     updated_at: datetime
     owner_id: uuid.UUID
-    owner_name: str | None = None
+    owner_name: str = ""
     # `last_run_id`'s run; None when there is none (or the row is gone).
     last_run: LastRun | None = None
     # Issue #341: the listing user's role; None only under `PROJECT_ACCESS=observe`

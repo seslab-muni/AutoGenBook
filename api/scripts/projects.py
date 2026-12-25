@@ -91,7 +91,8 @@ async def _members(project_id: uuid.UUID) -> None:
     async def action(session: AsyncSession) -> None:
         project, members = await _service(session).list(project_id)
         owner = await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
-        assert owner is not None  # projects.owner_id is NOT NULL with a RESTRICT FK
+        if owner is None:  # impossible: projects.owner_id is NOT NULL with a RESTRICT FK
+            _fail(f"project {project_id} has no owner account")
         print(f"owner\t{owner.email}\t{owner.display_name}")
         for member in members:
             state = "" if member.is_active else "\tinactive"

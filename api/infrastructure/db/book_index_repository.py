@@ -34,7 +34,7 @@ def aware(value: datetime | None) -> datetime | None:
 @dataclass(frozen=True)
 class IndexCandidate:
     project_id: uuid.UUID
-    owner_id: uuid.UUID | None
+    owner_id: uuid.UUID
     # The newest outline row of the project (deleted rows included) or the
     # project row itself (its language), whichever changed last.
     changed: datetime
