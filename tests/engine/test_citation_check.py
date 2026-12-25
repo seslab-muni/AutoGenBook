@@ -17,7 +17,7 @@ from engine.events import MemorySink
 from engine.llm.client import LLMClient
 from engine.llm.usage import UsageLedger
 from engine.pipeline.support import (
-    UNSUPPORTED_CITATION, Finding, SupportCheck, cited_sentences, reconcile_support, replace_support_issues, with_support_issues,
+    UNSUPPORTED_CITATION, Checked, Finding, SupportCheck, cited_sentences, reconcile_support, replace_support_issues, with_support_issues,
 )
 from fake_llm import FakeLLM
 from helpers import api_argv, api_run, engine_env, make_work_dir, run_cli
@@ -53,7 +53,7 @@ def test_the_check_judges_each_pair_once_and_groups_findings_by_sentence() -> No
     fake = FakeLLM()
     check = SupportCheck()
 
-    async def go() -> tuple[list[Finding], list[Finding]]:
+    async def go() -> tuple[Checked, Checked]:
         llm = _client(fake)
         try:
             first = await check.unsupported(BODY, CONTEXT, _index(), None, llm=llm, node_key="1")
@@ -63,10 +63,29 @@ def test_the_check_judges_each_pair_once_and_groups_findings_by_sentence() -> No
             await llm.aclose()
 
     first, again = asyncio.run(go())
-    assert [(f.sentence.text, f.keys) for f in first] == [(f"The store held {UNSUPPORTED_MARK} numbers.", (K2,))]
-    assert [f.keys for f in again] == [(K2,)]
+    assert [(f.sentence.text, f.keys) for f in first.findings] == [(f"The store held {UNSUPPORTED_MARK} numbers.", (K2,))]
+    assert [f.keys for f in again.findings] == [(K2,)]
     assert len(fake.chat_calls("CitationSupport")) == 1  # the second check had nothing new to ask
-    assert check.stats == {"requests": 1, "judged": 2, "unsupported": 1, "flagged": 0}
+    assert check.stats == {"requests": 1, "judged": 2, "unsupported": 1, "no_verdict": 0, "flagged": 0}
+
+
+def test_a_pair_without_a_verdict_is_asked_about_again() -> None:
+    answers = iter([{"verdicts": []}, {"verdicts": [{"claim": 1, "excerpt": "E1", "verdict": "unsupported", "reason": "No."}]}])
+    fake = FakeLLM(overrides={"CitationSupport": lambda call: next(answers)})
+    check = SupportCheck()
+    body = f"The store held numbers [{K2}]."
+
+    async def go() -> tuple[Checked, Checked]:
+        llm = _client(fake)
+        try:
+            return (await check.unsupported(body, CONTEXT, _index(), None, llm=llm),
+                    await check.unsupported(body, CONTEXT, _index(), None, llm=llm))
+        finally:
+            await llm.aclose()
+
+    first, second = asyncio.run(go())
+    assert first.findings == [] and [f.keys for f in second.findings] == [(K2,)]
+    assert check.stats["no_verdict"] == 1 and check.stats["requests"] == 2
 
 
 def test_a_finding_becomes_an_issue_unless_the_reviewer_raised_one_on_the_sentence() -> None:
@@ -91,18 +110,32 @@ def test_the_re_check_decides_the_citation_issues_of_a_round() -> None:
 
     # The revision removed the citation: fixed, whatever else is in the text.
     removed = f"The mill did the arithmetic [{K1}]. The store held numbers. Nothing else."
-    out = reconcile_support(previous, llm_says, [], removed, _index())
+    out = reconcile_support(previous, llm_says, Checked([], []), removed, _index())
     assert [c.fixed for c in out.checks] == [True, True] and out.new_issues == []
 
     # It kept the sentence and its key: still open, whatever the verifier said; and the
     # first sentence, now unsupported too, is a new issue the round made.
     kept = BODY
-    out = reconcile_support(previous, llm_says, [_finding(kept, 0, K1), _finding(kept, 1, K2)], kept, _index())
+    out = reconcile_support(previous, llm_says, Checked([_finding(kept, 0, K1), _finding(kept, 1, K2)], []), kept, _index())
     assert [(c.id, c.fixed) for c in out.checks] == [(1, True), (2, False)]
     assert out.checks[1].quote == f"The store held {UNSUPPORTED_MARK} numbers [{K2}]." and out.checks[1].note
     assert [(i.type, i.quote) for i in out.new_issues] == [(UNSUPPORTED_CITATION, f"The mill did the arithmetic [{K1}].")]
     review = out.to_review(previous, kept)
     assert [i.type for i in review.issues] == [UNSUPPORTED_CITATION, UNSUPPORTED_CITATION] and not review.ok_to_keep
+    # The open sentences lead the next round's retrieval.
+    assert out.retrieval_queries[:2] == [f"The store held {UNSUPPORTED_MARK} numbers.", "The mill did the arithmetic."]
+
+    # The revision reworded the sentence (a number changed) and kept its key: still open, not "fixed".
+    reworded = f"The mill did the arithmetic [{K1}]. The store held {UNSUPPORTED_MARK} 1000 numbers [{K2}]. Nothing else."
+    llm_open = SectionVerification(checks=[IssueCheck(id=1, fixed=True), IssueCheck(id=2, fixed=False)])
+    out = reconcile_support(previous, llm_open, Checked([_finding(reworded, 1, K2)], []), reworded, _index())
+    assert [(c.id, c.fixed) for c in out.checks] == [(1, True), (2, False)] and out.new_issues == []
+
+    # The key became one the check cannot judge (a whole source): the verifier's verdict stands.
+    whole = f"The mill did the arithmetic [{K1}]. The store held {UNSUPPORTED_MARK} numbers [kb_babbage_ab12cd34]. Nothing else."
+    unjudged = cited_sentences(whole, _index())[1]
+    out = reconcile_support(previous, llm_open, Checked([], [unjudged]), whole, _index())
+    assert [(c.id, c.fixed) for c in out.checks] == [(1, True), (2, False)]
 
 
 def test_the_final_text_replaces_the_checks_earlier_issues() -> None:
@@ -116,7 +149,9 @@ def test_the_final_text_replaces_the_checks_earlier_issues() -> None:
     assert updated["issues"][1]["quote"].startswith("The store held") and updated["ok_to_keep"] is False
     cleared, open_ = replace_support_issues(old, [], BODY, _index())
     assert [i["type"] for i in cleared["issues"]] == ["coverage"] and open_ == 0
-    assert cleared["ok_to_keep"] is True  # nothing serious is left
+    assert cleared["ok_to_keep"] is True  # a revised review with nothing serious left
+    draft = {k: v for k, v in old.items() if k != "revision_rounds"}
+    assert replace_support_issues(draft, [], BODY, _index())[0]["ok_to_keep"] is False  # the reviewer's verdict stays
     assert replace_support_issues({"ok_to_keep": True, "issues": []}, [], BODY, _index()) == ({"ok_to_keep": True, "issues": []}, 0)
 
 
@@ -184,3 +219,13 @@ def test_the_check_can_be_switched_off(tmp_path: Path) -> None:
     assert not fake.chat_calls("CitationSupport")
     review = json.loads((run.out_dir / "section_reviews" / "1-2-1.json").read_text(encoding="utf-8"))
     assert all(i["type"] != UNSUPPORTED_CITATION for i in review["issues"])  # nothing notices it
+
+
+def test_a_failing_check_never_fails_the_section(tmp_path: Path) -> None:
+    fake = FakeLLM(overrides={"SectionDraft": _citing_draft, "CitationSupport": lambda call: {"verdicts": "not a list"}})
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate")
+    assert run.exit_code == 0, run.text
+    assert "the citation check failed; citations not checked" in run.text
+    assert (run.out_dir / "sections" / "1-2-1.md").exists()
+    review = json.loads((run.out_dir / "section_reviews" / "1-2-1.json").read_text(encoding="utf-8"))
+    assert all(i["type"] != UNSUPPORTED_CITATION for i in review["issues"])

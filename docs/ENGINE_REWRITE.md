@@ -1065,7 +1065,9 @@ to cite an excerpt that states the sentence, drop the citation or remove/soften 
 and change a number; after each round the engine re-checks (its verdict replaces the verifier's on these issues, and an
 unsupported citation the round wrote is a new serious issue, so a round that only makes them is undone); the finished
 text (after length and polish) is checked once more and its open ones replace the check's issues in the review file.
-Each (sentence, key, excerpt) is judged once per run, so later checks ask only about what changed. The writer is told
+Each (sentence, key, excerpt) is judged once per run, so later checks ask only about what changed (a pair the judge
+gave no verdict on is asked about again); `run_meta.json` `stats.citation_support` counts this process only, a resume
+starts afresh. The writer is told
 up front that a key supports only what its excerpt states (`common/citations`).
 
 Real runs on 25 December 2026 with prod's models, before (main at `d3bb5d7`) and after (this check), every cited pair

@@ -30,6 +30,7 @@ left unflagged (`replace_support_issues`).
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -57,6 +58,7 @@ _LIST_ITEM_RE = re.compile(r"^\s*(?:(?P<bullet>[-*+]\s+)|\d+[.)]\s+)")
 # Emphasis and code marks, blanked only to find sentence ends: a sentence may open with `**`.
 _MARKS_RE = re.compile(r"[*_`]")
 # Lines of an excerpt that would read as the judge listing's own delimiters.
+_MARKER_RE = re.compile(r"\[(?:kb_|web_|RID:)[^\]]*\]")
 _DELIMITER_RE = re.compile(r"^(<<<|>>>|\[E\d+\])", re.MULTILINE)
 EXCERPT_CHARS = 1500
 
@@ -317,6 +319,15 @@ MAX_QUERIES = 2  # of a review's (up to three) retrieval queries, how many may b
 
 
 @dataclass(frozen=True)
+class Checked:
+    """A check of one text: the sentences whose cited excerpt does not state
+    them, and the cited sentences (or lines) the check could not judge."""
+
+    findings: list["Finding"]
+    unchecked: list[CitedSentence]
+
+
+@dataclass(frozen=True)
 class Finding:
     """A sentence of a section with the cited keys whose excerpt does not state it."""
 
@@ -336,24 +347,28 @@ class SupportCheck:
     def __init__(self, *, model: str | None = None, reasoning_effort: str | None = None) -> None:
         self.model = model
         self.reasoning_effort = reasoning_effort
-        self._verdicts: dict[str, SupportVerdict | None] = {}
-        # requests, pairs judged, of them unsupported; sentences left flagged in finished sections (`flagged`).
-        self.stats: dict[str, int] = {"requests": 0, "judged": 0, "unsupported": 0, "flagged": 0}
+        self._verdicts: dict[str, SupportVerdict] = {}
+        # This process's requests, pairs judged, of them unsupported, pairs the judge gave no
+        # verdict on (asked again at the next check), sentences left flagged in finished sections.
+        self.stats: dict[str, int] = {"requests": 0, "judged": 0, "unsupported": 0, "no_verdict": 0, "flagged": 0}
 
     async def unsupported(
         self, body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", *, llm: "LLMClient", node_key: str | None = None,
-    ) -> list[Finding]:
+    ) -> Checked:
         """The sentences of `body` with a citation whose excerpt does not state
-        them, in order; a pair the judge gives no verdict on counts as supported."""
-        pairs, _unchecked = cited_pairs(body, index, Excerpts(context, kb))
+        them, in order. A pair the judge gives no verdict on is not flagged
+        now and is asked about again at the next check."""
+        pairs, unchecked = cited_pairs(body, index, Excerpts(context, kb))
         todo = list({_pair_id(p): p for p in pairs if _pair_id(p) not in self._verdicts}.values())
         if todo:
             verdicts = await judge_support(llm, todo, model=self.model, reasoning_effort=self.reasoning_effort, node_key=node_key)
             self.stats["requests"] += 1
             self.stats["judged"] += len(todo)
             self.stats["unsupported"] += sum(1 for v in verdicts if v is not None and v.verdict == "unsupported")
+            self.stats["no_verdict"] += sum(1 for v in verdicts if v is None)
             for pair, verdict in zip(todo, verdicts):
-                self._verdicts[_pair_id(pair)] = verdict
+                if verdict is not None:
+                    self._verdicts[_pair_id(pair)] = verdict
         by_sentence: dict[tuple[int, int], tuple[CitedSentence, list[str], list[str]]] = {}
         for pair in pairs:
             verdict = self._verdicts.get(_pair_id(pair))
@@ -363,7 +378,8 @@ class SupportCheck:
             keys.append(pair.key)
             if verdict.reason.strip() and verdict.reason.strip() not in reasons:
                 reasons.append(verdict.reason.strip())
-        return [Finding(s, tuple(keys), tuple(reasons)) for s, keys, reasons in by_sentence.values()]
+        findings = [Finding(s, tuple(keys), tuple(reasons)) for s, keys, reasons in by_sentence.values()]
+        return Checked(findings, list(dict.fromkeys(s for s, _key in unchecked)))
 
 
 def _where(key: str, index: CitationIndex) -> str:
@@ -414,13 +430,32 @@ def with_support_issues(review: SectionReview, findings: list[Finding], body: st
     return review.model_copy(update={"ok_to_keep": False, "issues": [*review.issues, *added], "retrieval_queries": queries})
 
 
+def _reworded(issue: ReviewIssue, findings: list[Finding], index: CitationIndex) -> int | None:
+    """A finding that is the issue's sentence reworded: it cites one of the
+    keys the issue's quote cites and reads mostly like it."""
+    keys = {index.canonical(k) for m in find_citations(issue.quote, index) for k in m.keys}
+    quote = _plain(_MARKER_RE.sub(" ", issue.quote))
+    best, ratio = None, 0.5
+    for i, finding in enumerate(findings):
+        if keys & set(finding.keys):
+            r = difflib.SequenceMatcher(None, quote, finding.sentence.text, autojunk=False).ratio()
+            if r > ratio:
+                best, ratio = i, r
+    return best
+
+
 def reconcile_support(
-    previous: SectionReview, verification: SectionVerification, findings: list[Finding], body: str, index: CitationIndex,
+    previous: SectionReview, verification: SectionVerification, checked: Checked, body: str, index: CitationIndex,
 ) -> SectionVerification:
-    """The verifier's verdict with the check's: each citation issue of
-    `previous` is fixed unless its sentence (where the revised `body` still
-    has it) is among `findings`; a finding no open issue covers is a new
-    serious issue the revision made."""
+    """The verifier's verdict with the check's. A citation issue of
+    `previous` is open when its sentence - where the revised `body` still has
+    it, else reworded with one of its keys - is among the findings; fixed when
+    the sentence is gone or is now supported; left to the verifier when the
+    check cannot tell (the sentence carries a citation it could not judge, or
+    it cannot be found). A finding no open issue covers is a new serious
+    issue the revision made. The unsupported sentences lead the next round's
+    retrieval queries."""
+    findings = checked.findings
     checks = {c.id: c for c in verification.checks}
     covered: set[int] = set()
     for number, issue in enumerate(previous.issues, start=1):
@@ -428,7 +463,11 @@ def reconcile_support(
             continue
         span = _span(body, issue.quote)
         hit = next((i for i, f in enumerate(findings) if _overlaps(span, f.sentence)), None)
+        if hit is None and span is None:
+            hit = _reworded(issue, findings, index)
         if hit is None:
+            if span is None or any(_overlaps(span, s) for s in checked.unchecked):
+                continue  # the check cannot tell: the verifier's verdict stands
             checks[number] = IssueCheck(id=number, fixed=True)
             continue
         covered.add(hit)
@@ -438,9 +477,12 @@ def reconcile_support(
             note=" ".join(finding.reasons) or "The cited excerpt still does not state this sentence.",
         )
     still_open = [i for n, i in enumerate(previous.issues, start=1) if not checks.get(n, IssueCheck(id=n, fixed=False)).fixed]
-    new = _new_issues([f for i, f in enumerate(findings) if i not in covered], body, index, [*still_open, *verification.new_issues])
+    new_findings = [f for i, f in enumerate(findings) if i not in covered]
+    new = _new_issues(new_findings, body, index, [*still_open, *verification.new_issues])
+    open_sentences = [findings[i].sentence.text for i in sorted(covered)] + [f.sentence.text for f in new_findings]
+    queries = list(dict.fromkeys(open_sentences[:MAX_QUERIES] + verification.retrieval_queries))[:3]
     return verification.model_copy(update={
-        "checks": [checks[n] for n in sorted(checks)], "new_issues": [*verification.new_issues, *new],
+        "checks": [checks[n] for n in sorted(checks)], "new_issues": [*verification.new_issues, *new], "retrieval_queries": queries,
     })
 
 
@@ -453,6 +495,8 @@ def replace_support_issues(review: dict[str, Any], findings: list[Finding], body
     updated = {**review, "issues": [*kept, *[i.model_dump() for i in added]]}
     if added:
         updated["ok_to_keep"] = False
-    elif len(kept) < len(review.get("issues") or []) and not any(i.severity in SERIOUS for i in others):
-        updated["ok_to_keep"] = True  # what made the section not ok is gone, and nothing serious is left
+    elif "revision_rounds" in review and len(kept) < len(review.get("issues") or []) and not any(i.severity in SERIOUS for i in others):
+        # A revised review's verdict is "nothing serious open" (`to_review`): with the check's issues
+        # gone it holds again. A draft review's verdict is the reviewer's and stays.
+        updated["ok_to_keep"] = True
     return updated, len(added)
