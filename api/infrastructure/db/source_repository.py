@@ -144,7 +144,21 @@ class SqlAlchemySourceRepository:
         )
         return int(total or 0)
 
-    async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source:
+    async def lock_statuses(self, project_id: uuid.UUID, source_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, BibStatus]:
+        """The record status of each live source of `source_ids`, its row locked until the
+        transaction ends (Postgres), so a job cannot store a record between this read and the
+        caller's write (issue #375: an import that checks what the author saw)."""
+        ids = list(source_ids)
+        if not ids:
+            return {}
+        query = select(SourceRecord.id, SourceRecord.bib_status).where(
+            SourceRecord.project_id == project_id, SourceRecord.id.in_(ids), SourceRecord.deleted_at.is_(None)
+        )
+        if self._session.bind.dialect.name == "postgresql":
+            query = query.with_for_update()
+        return {row[0]: BibStatus(row[1]) for row in await self._session.execute(query)}
+
+    async def update(self, source: Source, *, fields: Iterable[str] | None = None, commit: bool = True) -> Source:
         """Persist `source`; with `fields`, only those attributes (so a PATCH
         of one field never writes back a stale copy of the others, e.g. a
         bibliographic record a job stored meanwhile)."""
@@ -161,7 +175,10 @@ class SqlAlchemySourceRepository:
                 raise ValueError(f"source field {name!r} cannot be updated")
             value = getattr(source, name)
             setattr(record, name, value.value if isinstance(value, BibStatus) else value)
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
         return _to_domain(record)
 
     async def confirm_bibliography(

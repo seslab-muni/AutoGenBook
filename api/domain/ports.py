@@ -7,6 +7,7 @@ from typing import Any, BinaryIO, Literal, Protocol
 from datetime import datetime
 
 from api.domain.models import (
+    BibStatus,
     AccessRequest,
     AccessRequestStatus,
     AccountSummary,
@@ -17,6 +18,7 @@ from api.domain.models import (
     FileKind,
     CommentKind,
     LastRun,
+    LibraryEntry,
     CommentStatus,
     LlmModelInfo,
     NewNotification,
@@ -249,6 +251,25 @@ class NotificationRepository(Protocol):
     async def rollback(self) -> None: ...
 
 
+class LibraryRepository(Protocol):
+    """Imported reference-library entries no source is yet (issue #375); see
+    `SqlAlchemyLibraryRepository`."""
+
+    async def list(self, project_id: uuid.UUID) -> list[LibraryEntry]: ...
+
+    async def get(self, project_id: uuid.UUID, entry_id: uuid.UUID) -> LibraryEntry | None: ...
+
+    async def add_many(
+        self, project_id: uuid.UUID, records: Sequence[dict[str, Any]], *, created_by: uuid.UUID | None, commit: bool = True
+    ) -> None: ...
+
+    async def remove(self, entry_id: uuid.UUID, *, source_id: uuid.UUID | None = None, commit: bool = True) -> bool: ...
+
+    async def link(self, entry_id: uuid.UUID, source_id: uuid.UUID) -> None: ...
+
+    async def commit(self) -> None: ...
+
+
 class AccessRepository(Protocol):
     """The reads access decisions need (issue #341); see `SqlAlchemyAccessRepository`."""
 
@@ -318,7 +339,9 @@ class SourceRepository(Protocol):
 
     async def count(self, project_id: uuid.UUID) -> int: ...
 
-    async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source: ...
+    async def lock_statuses(self, project_id: uuid.UUID, source_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, BibStatus]: ...
+
+    async def update(self, source: Source, *, fields: Iterable[str] | None = None, commit: bool = True) -> Source: ...
 
     # Issue #175: compare-and-set `suggested` -> `manual`.
     async def confirm_bibliography(

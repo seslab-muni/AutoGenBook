@@ -393,7 +393,7 @@ class Source:
     deleted_at: datetime | None
     # Issue #175: the source's CSL-JSON item (`id` = its KB source id) and
     # where it came from (`bib_source`: doi|isbn|arxiv|crossref-search|
-    # openalex-search|llm|bibtex|user).
+    # openalex-search|llm|bibtex|user|import - a reference library, issue #375).
     bib_record: dict[str, Any] | None = None
     bib_status: BibStatus = BibStatus.missing
     bib_source: str | None = None
@@ -420,6 +420,22 @@ class Source:
 
 # `SourceFigure.exclude_reason` of a figure the user set aside.
 USER_EXCLUDED = "user"
+
+
+@dataclass
+class LibraryEntry:
+    """An entry of a reference library a person imported that no source of the project is yet
+    (issue #375): its CSL-JSON record, listed as "no file yet". It is not citable - citations
+    are checked against a source's text - until a file is attached, which makes it a source
+    with this record (`source_id`, and the entry is gone from the list)."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    record: dict[str, Any]
+    created_by: uuid.UUID | None
+    created_at: datetime
+    source_id: uuid.UUID | None = None
+    deleted_at: datetime | None = None
 
 
 @dataclass

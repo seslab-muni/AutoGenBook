@@ -1,9 +1,10 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { fold } from '@/lib/text-match';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Database, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Database, FileX, LibraryBig, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { library as libraryQueries } from '@/api/queries/library';
 import { outline as outlineQueries } from '@/api/queries/outline';
 import {
   sources as sourcesQueries,
@@ -30,6 +31,8 @@ import { childrenOf } from '@/features/outline/model';
 import { nodesBySource } from '@/features/outline/source-scope';
 import { AssignToChaptersPopover } from '@/features/sources/components/assign-to-chapters-popover';
 import { FigureGallery } from '@/features/sources/components/figure-gallery';
+import { ImportLibraryDialog } from '@/features/sources/components/import-library-dialog';
+import { NoFileYetList } from '@/features/sources/components/no-file-yet-list';
 import { SourceRow } from '@/features/sources/components/source-row';
 import { StateIcon } from '@/features/sources/components/source-status-icons';
 import { UploadDropzone } from '@/features/sources/components/upload-dropzone';
@@ -203,6 +206,9 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const [detachingSource, setDetachingSource] = useState<Source | null>(null);
   const [bulkDetachOpen, setBulkDetachOpen] = useState(false);
   const [figuresSourceId, setFiguresSourceId] = useState<string | null>(null);
+  // Issue #375: the library import, and the imported entries no source is yet.
+  const [importOpen, setImportOpen] = useState(false);
+  const [noFileOnly, setNoFileOnly] = useState(false);
 
   const pollJobs = useSourceJobsPolling();
   const { data, isPending } = useQuery({
@@ -210,6 +216,9 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
     enabled: open,
     refetchInterval: pollJobs,
   });
+  const { data: libraryData } = useQuery({ ...libraryQueries.entries(projectId), enabled: open });
+  const noFileCount = libraryData?.items.length ?? 0;
+  const showNoFile = noFileOnly && noFileCount > 0;
   const citationCounts = useSourceCitationCounts(projectId);
   // No params: shares the route loader's `outline.flat` cache entry.
   const { data: outlineData } = useQuery({ ...outlineQueries.flat(projectId), enabled: open });
@@ -436,11 +445,17 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
             </DialogHeader>
 
             {can.sources ? (
-              <UploadDropzone
-                compact
-                onUploaded={handleUploaded}
-                {...(createXhr ? { createXhr } : {})}
-              />
+              <div className="flex flex-col gap-2">
+                <UploadDropzone
+                  compact
+                  onUploaded={handleUploaded}
+                  {...(createXhr ? { createXhr } : {})}
+                />
+                <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                  <LibraryBig />
+                  Import library
+                </Button>
+              </div>
             ) : null}
 
             <RailGroup title="Type">
@@ -484,16 +499,35 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
               <RailFilter
                 label="Any record"
                 count={allSources.length}
-                active={!attentionOnly}
-                onClick={() => setAttentionOnly(false)}
+                active={!attentionOnly && !showNoFile}
+                onClick={() => {
+                  setAttentionOnly(false);
+                  setNoFileOnly(false);
+                }}
               />
               <RailFilter
                 label="Needs attention"
                 presentation={RECORD_STATE_PRESENTATION.missing}
                 count={attentionCount}
-                active={attentionOnly}
-                onClick={() => setAttentionOnly(true)}
+                active={attentionOnly && !showNoFile}
+                onClick={() => {
+                  setAttentionOnly(true);
+                  setNoFileOnly(false);
+                }}
               />
+              {noFileCount > 0 ? (
+                <RailFilter
+                  label="No file yet"
+                  presentation={{
+                    label: 'No file yet',
+                    icon: FileX,
+                    className: 'text-muted-foreground',
+                  }}
+                  count={noFileCount}
+                  active={showNoFile}
+                  onClick={() => setNoFileOnly(true)}
+                />
+              ) : null}
             </RailGroup>
 
             <p className="mt-auto px-2.5 text-[11px] text-muted-foreground">
@@ -548,10 +582,18 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
               ) : null}
             </div>
 
-            <div className="custom-scrollbar flex-1 overflow-y-auto px-6">{tableBody}</div>
+            <div className="custom-scrollbar flex-1 overflow-y-auto px-6">
+              {showNoFile ? (
+                <NoFileYetList projectId={projectId} canChange={can.sources} search={search} />
+              ) : (
+                tableBody
+              )}
+            </div>
 
             <div className="border-t px-6 py-2.5 text-[11px] text-muted-foreground">
-              Showing {filtered.length} of {allSources.length}
+              {showNoFile
+                ? `${noFileCount} without a file`
+                : `Showing ${filtered.length} of ${allSources.length}`}
             </div>
           </div>
         </DialogContent>
@@ -588,6 +630,10 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
         confirmLabel="Detach"
         onConfirm={() => void handleBulkDetach()}
       />
+
+      {can.sources ? (
+        <ImportLibraryDialog projectId={projectId} open={importOpen} onOpenChange={setImportOpen} />
+      ) : null}
 
       <FigureGallery
         projectId={projectId}

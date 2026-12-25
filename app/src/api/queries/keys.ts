@@ -10,6 +10,8 @@ export const projectKeys = {
   details: () => [...projectKeys.all, 'detail'] as const,
   detail: (projectId: string) => [...projectKeys.details(), projectId] as const,
   sources: (projectId: string) => [...projectKeys.detail(projectId), 'sources'] as const,
+  /** Imported library entries no source is yet (issue #375). */
+  library: (projectId: string) => [...projectKeys.detail(projectId), 'library'] as const,
   /** Who is in the project (issue #341). */
   members: (projectId: string) => [...projectKeys.detail(projectId), 'members'] as const,
   /** The project's pending invite links (issue #348), the owner's view. */

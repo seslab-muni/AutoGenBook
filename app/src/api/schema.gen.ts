@@ -498,7 +498,9 @@ export interface paths {
         put?: never;
         /**
          * Add Source
-         * @description Attach one of the caller's own uploads (issue #341).
+         * @description Attach one of the caller's own uploads (issue #341). With `libraryEntryId` (issue #375)
+         *     the file is that "no file yet" entry's: the source gets its record (`manual`, `bibSource`
+         *     `import`) and the entry leaves the list. `404 library_entry_not_found`.
          */
         post: operations["sources-add_source"];
         delete?: never;
@@ -588,6 +590,100 @@ export interface paths {
          */
         post: operations["sources-lookup_source_bibliography"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/library/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Library
+         * @description Read an export (BibTeX, CSL-JSON, RIS; up to 10 MB and 5000 entries) and propose, per
+         *     entry with a title, the source it is: `basis` `doi`/`isbn`/`title` with `sure` (the same
+         *     identifier, or the title and the same year), or not sure (a year missing or different, a
+         *     title only alike, a source's file name) - for the author to confirm. `source` is the
+         *     matched source as it is now; `listedEntryId` an entry already listed as "no file yet".
+         *     `skipped` counts entries without a title, `unreadable` entries that could not be read.
+         *     Nothing is stored. `422 library_unreadable`.
+         */
+        post: operations["library-preview_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/library/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Library
+         * @description The same file again, with the author's decisions by entry `index`: `sourceId` gives that
+         *     source the entry's record (the author's own: `manual`, `bibSource` `import`), none lists the
+         *     entry as "no file yet" (not again when it already is). Entries not named are left out.
+         *     `expectedStatus`: the source's `bibStatus` the author saw - `409 library_source_changed`
+         *     when it is not that any more. One transaction. `422 library_unreadable`,
+         *     `library_entry_out_of_range`, `library_decision_twice`, `library_source_twice`,
+         *     `library_full` (5000 entries without a file per project); `404` for a source not in the
+         *     project.
+         */
+        post: operations["library-import_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Library Entries
+         * @description The imported entries no source is yet ("no file yet"), oldest first. Not citable until a
+         *     file is attached (`POST /sources` with `libraryEntryId`).
+         */
+        get: operations["library-list_library_entries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/library/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Library Entry
+         * @description Remove an entry from the list (soft delete). `404 library_entry_not_found`.
+         */
+        delete: operations["library-remove_library_entry"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2550,6 +2646,122 @@ export interface components {
             /** Totalcostusd */
             totalCostUsd: number | null;
         };
+        /** LibraryDecision */
+        LibraryDecision: {
+            /** Index */
+            index: number;
+            /** Sourceid */
+            sourceId?: string | null;
+            expectedStatus?: components["schemas"]["BibStatus"] | null;
+        };
+        /** LibraryEntryList */
+        LibraryEntryList: {
+            /** Items */
+            items: components["schemas"]["LibraryEntryOut"][];
+        };
+        /** LibraryEntryOut */
+        LibraryEntryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            record: components["schemas"]["CslItem"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /**
+         * LibraryFile
+         * @description An export as the person chose it: its name (which tells the format: `.bib`, `.json`,
+         *     `.ris`; the content decides otherwise) and its text (UTF-8).
+         */
+        LibraryFile: {
+            /**
+             * Filename
+             * @default
+             */
+            fileName?: string;
+            /** Text */
+            text: string;
+        };
+        /** LibraryImport */
+        LibraryImport: {
+            /**
+             * Filename
+             * @default
+             */
+            fileName?: string;
+            /** Text */
+            text: string;
+            /** Decisions */
+            decisions: components["schemas"]["LibraryDecision"][];
+        };
+        /** LibraryImportResult */
+        LibraryImportResult: {
+            /** Updated */
+            updated: number;
+            /** Listed */
+            listed: number;
+            /** Alreadylisted */
+            alreadyListed: number;
+        };
+        /** LibraryMatchOut */
+        LibraryMatchOut: {
+            /**
+             * Sourceid
+             * Format: uuid
+             */
+            sourceId: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "doi" | "isbn" | "title" | "file_name";
+            /** Sure */
+            sure: boolean;
+        };
+        /** LibraryPreview */
+        LibraryPreview: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "bibtex" | "csljson" | "ris";
+            /** Skipped */
+            skipped: number;
+            /** Unreadable */
+            unreadable: number;
+            /** Entries */
+            entries: components["schemas"]["LibraryPreviewEntry"][];
+        };
+        /** LibraryPreviewEntry */
+        LibraryPreviewEntry: {
+            /** Index */
+            index: number;
+            record: components["schemas"]["CslItem"];
+            match?: components["schemas"]["LibraryMatchOut"] | null;
+            source?: components["schemas"]["LibrarySourceOut"] | null;
+            /** Listedentryid */
+            listedEntryId?: string | null;
+        };
+        /**
+         * LibrarySourceOut
+         * @description The matched source as it is now.
+         */
+        LibrarySourceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            bibStatus: components["schemas"]["BibStatus"];
+            bibRecord?: components["schemas"]["CslItem"] | null;
+        };
         /** LlmKeyOut */
         LlmKeyOut: {
             /** Last4 */
@@ -4217,6 +4429,8 @@ export interface components {
             url?: string | null;
             /** Description */
             description?: string | null;
+            /** Libraryentryid */
+            libraryEntryId?: string | null;
         };
         /**
          * SourceFigure
@@ -5915,6 +6129,158 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BibliographyLookupResult"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "library-preview_library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryFile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryPreview"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "library-import_library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryImportResult"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "library-list_library_entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryEntryList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "library-remove_library_entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
             403: {

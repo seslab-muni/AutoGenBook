@@ -70,21 +70,40 @@ _BARE = re.compile(r"[^\s,#})]+")
 MAX_BIBTEX_CHARS = 64 * 1024
 
 
+# The longest a field may grow by `@string` macros and `#` concatenation (a few nested macros
+# would otherwise expand to gigabytes), and how many `#`-joined parts it may have.
+MAX_FIELD_CHARS = 64 * 1024
+MAX_FIELD_PARTS = 256
+_NEXT_ENTRY = re.compile(r"\n[ \t]*@")
+
+
 class _Parser:
     def __init__(self, text: str) -> None:
         self.text = text
         self.pos = 0
         self.macros: dict[str, str] = {m: str(i) for m, i in _MONTHS.items()}
+        self.unreadable = 0
+        """Entries skipped because they could not be read (the reading goes on at the next one)."""
 
-    def entries(self) -> list[tuple[str, str, dict[str, str]]]:
+    def entries(self, limit: int | None = None) -> list[tuple[str, str, dict[str, str]]]:
+        """Every entry, at most `limit` (the reading stops after one more, so a caller can tell
+        that there were more; so does it after `limit` unreadable ones).
+
+        An entry is read only up to the next line that starts with `@` (the next entry): a
+        brace left open cannot make one entry read the rest of the file, and the reading goes
+        on there."""
+        full = self.text
         out: list[tuple[str, str, dict[str, str]]] = []
-        while True:
-            match = _ENTRY.search(self.text, self.pos)
+        position = 0
+        while limit is None or (len(out) <= limit and self.unreadable <= limit):
+            match = _ENTRY.search(full, position)
             if match is None:
-                return out
+                break
             kind = match.group(1).lower()
-            self.pos = match.end()
+            following = _NEXT_ENTRY.search(full, match.end())
+            end = following.start() + 1 if following is not None else len(full)
             close = "}" if match.group(2) == "{" else ")"
+            self.text, self.pos = full[match.start() : end], match.end() - match.start()
             try:
                 if kind == "string":
                     name, value = self._field()
@@ -98,7 +117,11 @@ class _Parser:
                     fields = self._fields(close)
                     out.append((kind, key, fields))
             except (IndexError, ValueError):
-                return out
+                if kind not in {"string", "comment", "preamble"}:
+                    self.unreadable += 1
+            position = end
+        self.text = full
+        return out
 
     def _ws(self) -> None:
         while self.pos < len(self.text) and self.text[self.pos].isspace():
@@ -142,6 +165,7 @@ class _Parser:
             raise ValueError(f"bad field name {name!r}")
         self.pos += 1
         parts: list[str] = []
+        length = 0
         while True:
             self._ws()
             ch = self.text[self.pos]
@@ -156,6 +180,9 @@ class _Parser:
                 self.pos = token.end()
                 word = token.group(0)
                 parts.append(self.macros.get(word.lower(), word))
+            length += len(parts[-1])
+            if length > MAX_FIELD_CHARS or len(parts) > MAX_FIELD_PARTS:
+                raise ValueError(f"field {name!r} too long")
             self._ws()
             if self.text[self.pos] == "#":
                 self.pos += 1
@@ -298,10 +325,18 @@ def entry_to_csl(kind: str, key: str, fields: dict[str, str]) -> dict[str, Any]:
     return item
 
 
-def parse_bibtex(text: str) -> list[dict[str, Any]]:
+def parse_bibtex(text: str, *, max_chars: int = MAX_BIBTEX_CHARS) -> list[dict[str, Any]]:
     """Every entry with a title, as CSL-JSON-shaped dicts (`id` = BibTeX key).
-    Raises `ValueError` for input over `MAX_BIBTEX_CHARS` (a pasted entry is
-    a few hundred characters)."""
-    if len(text or "") > MAX_BIBTEX_CHARS:
-        raise ValueError(f"BibTeX input over {MAX_BIBTEX_CHARS // 1024} KB")
+    Raises `ValueError` for input over `max_chars` (a pasted entry is a few
+    hundred characters; a whole library is read with a larger limit)."""
+    if len(text or "") > max_chars:
+        raise ValueError(f"BibTeX input over {max_chars // 1024} KB")
     return [item for item in (entry_to_csl(*entry) for entry in _Parser(text or "").entries()) if item.get("title")]
+
+
+def read_bibtex(text: str, *, limit: int) -> tuple[list[dict[str, Any]], int, int]:
+    """A whole library: the entries as CSL-JSON-shaped dicts (titled or not, at most `limit`
+    plus one), how many could not be read, how many were read."""
+    parser = _Parser(text or "")
+    entries = parser.entries(limit)
+    return [entry_to_csl(*entry) for entry in entries], parser.unreadable, len(entries)

@@ -159,6 +159,8 @@ class SourceCreate(BaseSchema):
     doi: str | None = None
     url: str | None = None
     description: str | None = None
+    # Issue #375: the imported "no file yet" entry this file is.
+    library_entry_id: uuid.UUID | None = None
 
 
 class SourceUpdate(BaseSchema):

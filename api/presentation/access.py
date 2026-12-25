@@ -174,7 +174,7 @@ _PATH_KINDS: tuple[tuple[str, RuleKind], ...] = (
 # placeholder not listed here stops the app from starting until it is scoped and added.
 SCOPED_BY_SERVICE = frozenset(
     {"node_id", "version_id", "source_id", "figure_id", "figure_key", "run_id", "user_id", "invite_id", "request_id",
-     "notification_id"}
+     "notification_id", "entry_id"}
 )
 _PLACEHOLDER = re.compile(r"\{([^}]+)\}")
 

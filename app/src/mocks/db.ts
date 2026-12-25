@@ -3,6 +3,9 @@ import type {
   Account,
   Comment,
   Notification,
+  LibraryDecision,
+  LibraryEntry,
+  LibraryPreview,
   FileDto,
   Invite,
   InviteDomain,
@@ -170,6 +173,10 @@ class MockDatabase {
   accessRequests: AccessRequest[] = [];
   /** Issue #383: the mock user's stored notifications, newest first. */
   notifications: Notification[] = [];
+  /** Issue #375: what a library preview answers, the imports made, the "no file yet" entries. */
+  libraryPreview: LibraryPreview | null = null;
+  libraryImports: LibraryDecision[][] = [];
+  libraryEntries: LibraryEntry[] = [];
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -205,6 +212,9 @@ class MockDatabase {
     this.inviteDomains = [];
     this.accessRequests = [];
     this.notifications = [];
+    this.libraryPreview = null;
+    this.libraryImports = [];
+    this.libraryEntries = [];
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

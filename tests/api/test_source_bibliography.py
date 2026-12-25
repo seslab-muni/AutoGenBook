@@ -210,6 +210,22 @@ async def test_a_job_never_overwrites_a_manual_record(
     assert (await _job(session_factory, source["id"])).result == {"skipped": "manual"}
 
 
+async def test_a_manual_record_still_gets_its_page_count(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
+) -> None:
+    """Issue #375: a file attached to an imported entry arrives with a `manual` record; its job
+    resolves nothing but counts the pages the citation picker checks against."""
+    project_id = await _project(authed_client)
+    notes = await _attach(authed_client, project_id, "notes.md", b"# Notes\n\nText.")
+    await authed_client.patch(
+        f"/api/v1/projects/{project_id}/sources/{notes['id']}", json={"bibRecord": {"type": "book", "title": "Mine"}}
+    )
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    assert resolver.calls == []
+    stored = await _source(authed_client, project_id, notes["id"])
+    assert (stored["bibStatus"], stored["locatorCount"]) == ("manual", 0)
+
+
 async def test_a_record_made_manual_while_the_job_runs_is_kept(
     authed_client: AsyncClient, session_factory, file_storage, registry, resolver
 ) -> None:

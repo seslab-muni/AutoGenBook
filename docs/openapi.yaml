@@ -1059,7 +1059,13 @@ paths:
       tags:
       - sources
       summary: Add Source
-      description: 'Attach one of the caller''s own uploads (issue #341).'
+      description: 'Attach one of the caller''s own uploads (issue #341). With `libraryEntryId`
+        (issue #375)
+
+        the file is that "no file yet" entry''s: the source gets its record (`manual`,
+        `bibSource`
+
+        `import`) and the entry leaves the list. `404 library_entry_not_found`.'
       operationId: sources-add_source
       security:
       - cookieAuth: []
@@ -1364,6 +1370,193 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BibliographyLookupResult'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
+  /api/v1/projects/{project_id}/library/preview:
+    post:
+      tags:
+      - library
+      summary: Preview Library
+      description: 'Read an export (BibTeX, CSL-JSON, RIS; up to 10 MB and 5000 entries)
+        and propose, per
+
+        entry with a title, the source it is: `basis` `doi`/`isbn`/`title` with `sure`
+        (the same
+
+        identifier, or the title and the same year), or not sure (a year missing or
+        different, a
+
+        title only alike, a source''s file name) - for the author to confirm. `source`
+        is the
+
+        matched source as it is now; `listedEntryId` an entry already listed as "no
+        file yet".
+
+        `skipped` counts entries without a title, `unreadable` entries that could
+        not be read.
+
+        Nothing is stored. `422 library_unreadable`.'
+      operationId: library-preview_library
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryFile'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryPreview'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
+  /api/v1/projects/{project_id}/library/import:
+    post:
+      tags:
+      - library
+      summary: Import Library
+      description: 'The same file again, with the author''s decisions by entry `index`:
+        `sourceId` gives that
+
+        source the entry''s record (the author''s own: `manual`, `bibSource` `import`),
+        none lists the
+
+        entry as "no file yet" (not again when it already is). Entries not named are
+        left out.
+
+        `expectedStatus`: the source''s `bibStatus` the author saw - `409 library_source_changed`
+
+        when it is not that any more. One transaction. `422 library_unreadable`,
+
+        `library_entry_out_of_range`, `library_decision_twice`, `library_source_twice`,
+
+        `library_full` (5000 entries without a file per project); `404` for a source
+        not in the
+
+        project.'
+      operationId: library-import_library
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryImport'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryImportResult'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
+  /api/v1/projects/{project_id}/library:
+    get:
+      tags:
+      - library
+      summary: List Library Entries
+      description: 'The imported entries no source is yet ("no file yet"), oldest
+        first. Not citable until a
+
+        file is attached (`POST /sources` with `libraryEntryId`).'
+      operationId: library-list_library_entries
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryEntryList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/library/{entry_id}:
+    delete:
+      tags:
+      - library
+      summary: Remove Library Entry
+      description: Remove an entry from the list (soft delete). `404 library_entry_not_found`.
+      operationId: library-remove_library_entry
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: entry_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Entry Id
+      responses:
+        '204':
+          description: Successful Response
         '403':
           description: 'The signed-in user''s role in the project does not allow this
             (`code: role_forbidden`).'
@@ -5758,6 +5951,216 @@ components:
       title: LastRun
       description: 'The project''s last run as the projects hub shows it: status,
         when, and what it cost.'
+    LibraryDecision:
+      properties:
+        index:
+          type: integer
+          minimum: 0.0
+          title: Index
+        sourceId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Sourceid
+        expectedStatus:
+          anyOf:
+          - $ref: '#/components/schemas/BibStatus'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - index
+      title: LibraryDecision
+    LibraryEntryList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LibraryEntryOut'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: LibraryEntryList
+    LibraryEntryOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        record:
+          $ref: '#/components/schemas/CslItem'
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+      type: object
+      required:
+      - id
+      - record
+      - createdAt
+      title: LibraryEntryOut
+    LibraryFile:
+      properties:
+        fileName:
+          type: string
+          maxLength: 255
+          title: Filename
+          default: ''
+        text:
+          type: string
+          maxLength: 10485760
+          minLength: 1
+          title: Text
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      title: LibraryFile
+      description: 'An export as the person chose it: its name (which tells the format:
+        `.bib`, `.json`,
+
+        `.ris`; the content decides otherwise) and its text (UTF-8).'
+    LibraryImport:
+      properties:
+        fileName:
+          type: string
+          maxLength: 255
+          title: Filename
+          default: ''
+        text:
+          type: string
+          maxLength: 10485760
+          minLength: 1
+          title: Text
+        decisions:
+          items:
+            $ref: '#/components/schemas/LibraryDecision'
+          type: array
+          maxItems: 5000
+          title: Decisions
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      - decisions
+      title: LibraryImport
+    LibraryImportResult:
+      properties:
+        updated:
+          type: integer
+          title: Updated
+        listed:
+          type: integer
+          title: Listed
+        alreadyListed:
+          type: integer
+          title: Alreadylisted
+      type: object
+      required:
+      - updated
+      - listed
+      - alreadyListed
+      title: LibraryImportResult
+    LibraryMatchOut:
+      properties:
+        sourceId:
+          type: string
+          format: uuid
+          title: Sourceid
+        basis:
+          type: string
+          enum:
+          - doi
+          - isbn
+          - title
+          - file_name
+          title: Basis
+        sure:
+          type: boolean
+          title: Sure
+      type: object
+      required:
+      - sourceId
+      - basis
+      - sure
+      title: LibraryMatchOut
+    LibraryPreview:
+      properties:
+        format:
+          type: string
+          enum:
+          - bibtex
+          - csljson
+          - ris
+          title: Format
+        skipped:
+          type: integer
+          title: Skipped
+        unreadable:
+          type: integer
+          title: Unreadable
+        entries:
+          items:
+            $ref: '#/components/schemas/LibraryPreviewEntry'
+          type: array
+          title: Entries
+      type: object
+      required:
+      - format
+      - skipped
+      - unreadable
+      - entries
+      title: LibraryPreview
+    LibraryPreviewEntry:
+      properties:
+        index:
+          type: integer
+          title: Index
+        record:
+          $ref: '#/components/schemas/CslItem'
+        match:
+          anyOf:
+          - $ref: '#/components/schemas/LibraryMatchOut'
+          - type: 'null'
+        source:
+          anyOf:
+          - $ref: '#/components/schemas/LibrarySourceOut'
+          - type: 'null'
+        listedEntryId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Listedentryid
+      type: object
+      required:
+      - index
+      - record
+      title: LibraryPreviewEntry
+    LibrarySourceOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        bibStatus:
+          $ref: '#/components/schemas/BibStatus'
+        bibRecord:
+          anyOf:
+          - $ref: '#/components/schemas/CslItem'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - name
+      - bibStatus
+      title: LibrarySourceOut
+      description: The matched source as it is now.
     LlmKeyOut:
       properties:
         last4:
@@ -8826,6 +9229,12 @@ components:
           - type: string
           - type: 'null'
           title: Description
+        libraryEntryId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Libraryentryid
       type: object
       required:
       - fileId

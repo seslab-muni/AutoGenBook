@@ -225,12 +225,30 @@ def test_normalize_item_strips_jats_merges_subtitle_and_drops_affiliation_author
         "subtitle": ["A <jats:sc>review</jats:sc>"],
         "author": [{"name": "University of San Francisco"}, {"family": "Alter", "given": "Steven"}, {"literal": "Wulf, Jochen"}],
         "ISBN": ["978-1-63742-303-5"], "DOI": "not-a-doi",
-    })
+    }, split_literal_names=True)
     assert item["title"] == "Service science & logic: A review"
     assert item["author"] == [{"family": "Alter", "given": "Steven"}, {"family": "Wulf", "given": "Jochen"}]
     assert item["ISBN"] == "9781637423035" and "DOI" not in item
     assert normalize_item({"type": "posted-content", "title": "x"})["type"] == "article"
     assert normalize_item({"type": "nonsense", "title": "x"})["type"] == "document"
+
+
+def test_a_literal_name_with_a_comma_stays_one_name_outside_provider_records() -> None:
+    """Issue #375: a braced BibTeX organisation, or a CSL-JSON literal, is never re-split."""
+    record = from_bibtex(
+        "@report{a, author = {{Rada pro výzkum, vývoj a inovace}}, title={T}, year={2012}}"
+    ).record
+    assert record["author"] == [{"literal": "Rada pro výzkum, vývoj a inovace"}]
+    assert normalize_item({"title": "T", "author": [{"literal": "Rada pro výzkum, vývoj a inovace"}]})["author"] == [
+        {"literal": "Rada pro výzkum, vývoj a inovace"}
+    ]
+    assert from_bibtex("@misc{b, author = {{Technologická agentura České republiky}}, title={T}}").record["author"] == [
+        {"literal": "Technologická agentura České republiky"}
+    ]
+    # A provider's "Family, Given" literal (DataCite) is still a person.
+    assert normalize_item({"title": "T", "author": [{"literal": "Wulf, Jochen"}]}, split_literal_names=True)["author"] == [
+        {"family": "Wulf", "given": "Jochen"}
+    ]
 
 
 def test_fallback_and_webpage_records() -> None:
