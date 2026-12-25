@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     project_access: Literal["enforce", "observe"] = Field(default="enforce", alias="PROJECT_ACCESS")
     # Issue #348: how long a one-time password link (`/join#<token>`) stays usable.
     password_link_ttl_h: float = Field(default=24.0, gt=0, alias="PASSWORD_LINK_TTL_H")
+    # Issue #348: whether project owners may hand out invite links (`off`: accounts come only
+    # from administrators, and owners add existing accounts directly), and how long one lasts.
+    account_invites: Literal["on", "off"] = Field(default="on", alias="ACCOUNT_INVITES")
+    invite_ttl_h: float = Field(default=168.0, gt=0, alias="INVITE_TTL_H")
 
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")

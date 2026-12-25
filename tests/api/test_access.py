@@ -167,6 +167,11 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
     )
     world.upload_id = upload.json()["id"]
     source = (await owner_client.post(f"/api/v1/projects/{project_id}/sources", json={"fileId": world.upload_id})).json()
+    invite = (
+        await owner_client.post(
+            f"/api/v1/projects/{project_id}/invites", json={"email": "invited@example.com", "role": "reader"}
+        )
+    ).json()["invite"]
     comment = (
         await owner_client.post(
             f"/api/v1/projects/{project_id}/outline/{node['id']}/comments", json={"bodyMarkdown": "A note"}
@@ -212,6 +217,7 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
         "figure_id": str(figure.id), "figure_key": figure.figure_key, "run_id": str(run_id),
         "comment_id": comment["id"], "suggestion_id": str(suggestion_id), "file_id": str(artifact_id),
         "user_id": str(owner.id),
+        "invite_id": invite["id"],
     }
     return world
 
@@ -558,7 +564,8 @@ async def test_another_projects_ids_under_a_members_project_find_nothing(
         if not rule.startswith("project:") or not secondary or path.endswith("/events/stream"):
             continue
         response = await _call(editor, method, _fill(path, mixed))
-        assert response.status_code in (404, 422), (method, path, response.status_code, response.text[:300])
+        refused = response.status_code == 403 and response.json().get("code") == "role_forbidden"
+        assert response.status_code in (404, 422) or refused, (method, path, response.status_code, response.text[:300])
         checked += 1
     assert checked > 15
     # B is untouched.
