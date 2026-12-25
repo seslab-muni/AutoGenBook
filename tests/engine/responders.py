@@ -415,6 +415,26 @@ def section_verification(call: Any) -> dict:
     return {"checks": checks, "new_issues": [], "retrieval_queries": []}
 
 
+_SUPPORT_CLAIM_RE = re.compile(r"^(\d+)\. Claim: (.*)\n   Cites: (.*)$", re.MULTILINE)
+UNSUPPORTED_MARK = "UNSUPPORTED-CLAIM"  # a claim with this word is judged unsupported by every excerpt
+
+
+@register("CitationSupport")
+def citation_support(call: Any) -> dict:
+    """Per claim and cited excerpt: unsupported when the claim carries
+    `UNSUPPORTED_MARK`, else supported (the fake writer's filler cites keys
+    for prose that shares nothing with their excerpts)."""
+    verdicts = []
+    for number, claim, cites in _SUPPORT_CLAIM_RE.findall(call.prompt):
+        for label in (c.strip() for c in cites.split(",")):
+            unsupported = UNSUPPORTED_MARK in claim
+            verdicts.append({
+                "claim": int(number), "excerpt": label, "verdict": "unsupported" if unsupported else "supported",
+                "reason": "The excerpt is about something else." if unsupported else "",
+            })
+    return {"verdicts": verdicts}
+
+
 @register("SectionRevision")
 def section_revision(call: Any) -> dict:
     """Appends an example; rewrites the span a `redundancy` issue quotes."""

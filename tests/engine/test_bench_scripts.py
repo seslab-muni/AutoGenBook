@@ -213,3 +213,38 @@ def test_bench_book_search_end_to_end_with_the_fake_llm(tmp_path) -> None:
     assert 0.0 <= floored["unanswered_with_hits"] <= 1.0
     assert all(0.0 <= row["recall"]["5"] <= 1.0 and row["n"] == 4 for row in report["rows"])
     assert (tmp_path / "report.md").read_text(encoding="utf-8").startswith("# Book-search benchmark")
+
+
+def test_bench_citation_support_sample_score_and_report(tmp_path) -> None:
+    """The citation-support harness on a fake run: every cited pair with the
+    excerpt its key names, the fake judge's scores, and the report against
+    hand labels."""
+    sys.path.insert(0, str(REPO_ROOT / "tests" / "engine"))
+    from fake_llm import FakeLLM
+    from helpers import api_run, make_work_dir
+
+    bench = _load("bench_citation_support")
+    work = make_work_dir(tmp_path)
+    assert api_run(work, FakeLLM(), outline="generate").exit_code == 0
+    items_path, scores_path, labels_path = tmp_path / "items.jsonl", tmp_path / "judge.jsonl", tmp_path / "labels.jsonl"
+    assert bench.main(["sample", str(work / "out"), "--kb", str(work / "kb"), "--out", str(items_path)]) == 0
+    items = bench.read_jsonl(items_path)
+    assert items and all(i["excerpt"] and i["sentence"] and i["origin"] in {"shown", "kb"} for i in items)
+    assert bench.main(["sample", str(work / "out"), "--n", "3", "--out", str(tmp_path / "three.jsonl")]) == 0
+    assert len(bench.read_jsonl(tmp_path / "three.jsonl")) == 3
+    assert "# Section" in bench.grouped_sheet(items) and "SENTENCE:" in bench.sheet(items, 300)
+
+    assert bench.main(["score", str(items_path), "--method", "judge", "--fake-llm", "--out", str(scores_path)]) == 0
+    cost, *rows = bench.read_jsonl(scores_path)
+    assert cost["requests"] == cost["sections"] and len(rows) == len(items)
+    labels = [{"id": item["id"], "label": "supports" if n % 2 else "unrelated"} for n, item in enumerate(items)]
+    bench.write_jsonl(labels_path, labels)
+    assert bench.main(["report", str(items_path), "--labels", str(labels_path), "--scores", str(scores_path)]) == 0
+    text = bench.report(items, {r["id"]: r["label"] for r in labels}, [scores_path])
+    assert "| unrelated |" in text and "| 0.25 |" in text
+
+    labels = {"a": "supports", "b": "related", "c": "unrelated", "d": "neighbour"}
+    table = bench.threshold_table(labels, {"a": 1.0, "b": 0.0, "c": None}, [0.25, 0.0])
+    # A pair the detector gave no score (c) or that is missing from its file (d) is not flagged: a miss.
+    assert table[0]["flagged"] == 1 and table[0]["precision"] == 1.0 and table[0]["recall"] == round(1 / 3, 3)
+    assert table[1]["flagged"] == 0 and table[1]["precision"] is None  # nothing flagged: no precision

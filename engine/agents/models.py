@@ -264,6 +264,55 @@ class SectionVerification(BaseModel):
         )
 
 
+SupportLevel = Literal["supported", "partial", "unsupported"]
+
+
+class SupportVerdict(BaseModel):
+    """Whether one cited excerpt supports the sentence that cites it (issue #354)."""
+
+    claim: int = Field(description="The number of the claim")
+    excerpt: str = Field(description="The excerpt label as listed (E1, E2, ...)")
+    verdict: SupportLevel = Field(description="supported | partial | unsupported")
+    reason: str = Field("", description="Partial or unsupported: in one sentence, what the excerpt does say and what of the claim it lacks")
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _verdict(cls, value: Any) -> str:
+        """Models word the three verdicts freely; anything else stays as given and fails."""
+        text = str(value or "").strip().lower().replace("_", " ").replace("-", " ")
+        if text.startswith(("unsupport", "not support", "contradict", "unrelated")) or text == "no":
+            return "unsupported"
+        if text.startswith(("partial", "partly")):
+            return "partial"
+        if text.startswith("support") or text in {"yes", "true"}:
+            return "supported"
+        return text
+
+    @field_validator("reason", "excerpt", mode="before")
+    @classmethod
+    def _text(cls, value: Any) -> str:
+        return value if isinstance(value, str) else ""
+
+
+class CitationSupport(BaseModel):
+    verdicts: list[SupportVerdict] = Field(default_factory=list)
+
+    @field_validator("verdicts", mode="before")
+    @classmethod
+    def _valid_only(cls, value: Any) -> Any:
+        """A verdict that does not validate is dropped, not the whole answer:
+        its pair counts as not judged (`judge_support` gives it None)."""
+        if not isinstance(value, list):
+            return value
+        kept = []
+        for item in value:
+            try:
+                kept.append(SupportVerdict.model_validate(item))
+            except ValueError:
+                continue
+        return kept
+
+
 class SectionRevision(BaseModel):
     body_markdown: str
     summary: str = ""
