@@ -298,10 +298,10 @@ def entry_to_csl(kind: str, key: str, fields: dict[str, str]) -> dict[str, Any]:
     return item
 
 
-def parse_bibtex(text: str) -> list[dict[str, Any]]:
+def parse_bibtex(text: str, *, max_chars: int = MAX_BIBTEX_CHARS) -> list[dict[str, Any]]:
     """Every entry with a title, as CSL-JSON-shaped dicts (`id` = BibTeX key).
-    Raises `ValueError` for input over `MAX_BIBTEX_CHARS` (a pasted entry is
-    a few hundred characters)."""
-    if len(text or "") > MAX_BIBTEX_CHARS:
-        raise ValueError(f"BibTeX input over {MAX_BIBTEX_CHARS // 1024} KB")
+    Raises `ValueError` for input over `max_chars` (a pasted entry is a few
+    hundred characters; a whole library is read with a larger limit)."""
+    if len(text or "") > max_chars:
+        raise ValueError(f"BibTeX input over {max_chars // 1024} KB")
     return [item for item in (entry_to_csl(*entry) for entry in _Parser(text or "").entries()) if item.get("title")]
