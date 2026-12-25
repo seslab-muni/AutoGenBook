@@ -16,7 +16,8 @@
 // caption editor) took it to 1234.5 kB: 1248 kB. The accounts screen, the /join page and the
 // invite flow (issue #348, both pages lazily loaded) took it to 1249.5 kB: 1264 kB. The save-conflict
 // comparison and the section history (issue #364, the history dialog lazily loaded) took it to
-// 1264.4 kB in CI: 1280 kB. Both are overridable
+// 1264.4 kB in CI: 1280 kB. The notification bell (issue #383) and the reference-library import
+// with its "no file yet" list (issue #375) took it to 1281.9 kB: 1296 kB. Both are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
@@ -35,7 +36,7 @@ import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
 const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 336) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1280) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1296) * 1024;
 
 function sumLeafGzip(node, nodeParts) {
   if (node.uid !== undefined) {
