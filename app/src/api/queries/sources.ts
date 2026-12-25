@@ -94,6 +94,8 @@ export function useAddSourceMutation(projectId: string) {
       if (invalidateTimer.current) clearTimeout(invalidateTimer.current);
       invalidateTimer.current = setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
+        // Issue #375: a file attached to a "no file yet" entry takes it off that list.
+        void queryClient.invalidateQueries({ queryKey: projectKeys.library(projectId) });
         // `exact`: the detail's own `sourcesCount`, not every query nested under it.
         void queryClient.invalidateQueries({
           queryKey: projectKeys.detail(projectId),

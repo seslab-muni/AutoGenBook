@@ -66,7 +66,22 @@ the API. A `suggested` record shows as the form with **Confirm** (`POST
 which makes it `manual`); the footer's re-lookup icon re-queues the
 `bibliography` job (hidden for `manual` records, which no job overwrites). The
 dialog follows the live source, so a lookup that finishes while it is open
-replaces an untouched form. While the Sources table is open and any source has
+replaces an untouched form.
+
+**Reference library (issue #375).** The rail's **Import library** (owner, editor) opens a dialog
+(`import-library-dialog.tsx`): choose a `.bib`, `.json` or `.ris` export; the server reads it and
+the dialog lists each entry (title, authors, year), a check icon for a sure match or a question
+mark for a doubtful one (what matched in its tooltip), the record state of the source and a source
+picker with "No file yet" first. Ticked on opening (`lib/library-import.ts`): a sure match that
+fills a missing or unconfirmed record, and an entry no source is that is not listed yet; a
+doubtful match, or one that would replace a verified or confirmed record, waits for the author; a
+record identical to the source's cannot be ticked; two ticked entries on one source block the
+import. **Import N** sends the same file with the decisions. Entries without a file appear
+under the rail's **No file yet** filter (with their count; only when there are any) as a list
+with an attach icon (upload a file: it becomes a source with the entry's record) and a remove
+icon.
+
+While the Sources table is open and any source has
 a queued or running job, it refetches the list (`useSourceJobsPolling`, the
 table's own `refetchInterval`): every 2 s while jobs move, backing off to 30 s
 while none changes its status or `updatedAt`, and stopping after 5 minutes

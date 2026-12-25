@@ -479,7 +479,7 @@ Status codes: `200`; `404` if the project doesn't exist.
 
 #### `POST /api/v1/projects/{projectId}/sources`
 
-Body: `fileId` (required) + optional `type`/`authors`/`year`/`doi`/`url`/`description`.
+Body: `fileId` (required) + optional `type`/`authors`/`year`/`doi`/`url`/`description`, and `libraryEntryId` (issue #375): the file is that "no file yet" entry's - the source gets the entry's record (`manual`, `bibSource` `import`, no `bibliography` job) and the entry leaves the list (`404 library_entry_not_found` when it is gone).
 
 Status codes: `201`; `404` if the project or `fileId` doesn't exist; `422` if the file isn't KB-eligible (`kbEligible=false`); `409` if the file is already attached to this project.
 
@@ -524,6 +524,30 @@ Body: `kind` (a registered job kind). Queues that job again, e.g. after it `fail
 Status codes: `202` (queued), `200` (already active); `404` if the project or source doesn't exist; `422` if `kind` is not registered or does not apply to the source's file.
 
 Source (all eight): `api/application/sources.py:SourceService`, `api/application/bibliography.py`, `api/presentation/routers/sources.py`
+
+### Reference library (issue #375)
+
+A person's literature from Zotero, Citavi or similar, as an export: BibTeX (`.bib`), CSL-JSON (`.json`) or RIS (`.ris`), up to 10 MB and 5000 entries, read on the server by `engine.bibliography.library` (no account, no API key, no network). Entries without a title are skipped (`skipped`). A braced BibTeX organisation and a CSL-JSON literal stay one name, comma or not; in RIS a name without a comma, or whose part after the comma starts with a small letter, is an organisation.
+
+**Matching**, one source per entry and one entry per source, best pairs first: the same DOI or ISBN (`sure`); the title (folded, without punctuation, at least 0.92 alike) with the same year or no year on either side (`sure`); a title alike with a year missing on one side or different, a title only 0.8 alike, or a source without a record by its file name (not sure: the author confirms).
+
+**"No file yet"**: an entry the author imports without a source is listed, not citable - citations are checked against the text of uploaded sources, and a reference without one cannot be checked. Attaching a file makes it a source with the entry's record. An entry already listed (same DOI/ISBN, or the same title and year) is not listed twice.
+
+#### `POST /api/v1/projects/{projectId}/library/preview`
+
+`sources`. Body `{fileName, text}`. `{format, skipped, entries: [{index, record, match: {sourceId, basis: doi|isbn|title|file_name, sure} | null, source: {id, name, bibStatus, bibRecord} | null, listedEntryId}]}` - `source` is the matched source as it is now, `listedEntryId` the "no file yet" entry this one already is. Nothing is stored. `422 library_unreadable`.
+
+#### `POST /api/v1/projects/{projectId}/library/import`
+
+`sources`. Body `{fileName, text, decisions: [{index, sourceId?}]}` - the same file again (records are read on the server, never taken from the client) and the author's decision per entry index: `sourceId` gives that source the entry's record as the author's own (`manual`, `bibSource` `import`, which no job overwrites), none lists the entry as "no file yet". Entries not named are left alone. `{updated, listed, alreadyListed}`. `422 library_unreadable`, `library_entry_out_of_range`, `library_decision_twice`, `library_source_twice`; `404` for a source not in the project.
+
+#### `GET /api/v1/projects/{projectId}/library`
+
+`read`. `{items: [{id, record, createdAt}]}`: the "no file yet" entries, oldest first.
+
+#### `DELETE /api/v1/projects/{projectId}/library/{entryId}`
+
+`sources`. Removes an entry from the list (soft delete). `204`; `404 library_entry_not_found`.
 
 ### Figures
 

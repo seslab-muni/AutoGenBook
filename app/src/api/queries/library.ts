@@ -66,6 +66,7 @@ export function useRemoveLibraryEntryMutation(projectId: string) {
           params: { path: { project_id: projectId, entry_id: entryId } },
         }),
       ),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: projectKeys.library(projectId) }),
+    onSettled: () =>
+      void queryClient.invalidateQueries({ queryKey: projectKeys.library(projectId) }),
   });
 }

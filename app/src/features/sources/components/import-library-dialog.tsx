@@ -1,9 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
-import { BookPlus, CircleCheck, CircleHelp, FileX, LibraryBig, ListPlus, Upload } from 'lucide-react';
+import {
+  BookPlus,
+  CircleCheck,
+  CircleHelp,
+  FileX,
+  LibraryBig,
+  ListPlus,
+  Upload,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
-import { usePreviewLibraryMutation, useImportLibraryMutation, type LibraryFile } from '@/api/queries/library';
+import {
+  usePreviewLibraryMutation,
+  useImportLibraryMutation,
+  type LibraryFile,
+} from '@/api/queries/library';
 import type { LibraryPreview, LibraryPreviewEntry, Source } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -48,7 +60,12 @@ interface ImportLibraryDialogProps {
  * list it as "no file yet"; a sure match that fills an empty or unconfirmed record is ticked, a
  * doubtful one or one that would replace a confirmed record is not.
  */
-export function ImportLibraryDialog({ projectId, sources, open, onOpenChange }: ImportLibraryDialogProps) {
+export function ImportLibraryDialog({
+  projectId,
+  sources,
+  open,
+  onOpenChange,
+}: ImportLibraryDialogProps) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<LibraryFile | null>(null);
   const [preview, setPreview] = useState<LibraryPreview | null>(null);
@@ -110,7 +127,11 @@ export function ImportLibraryDialog({ projectId, sources, open, onOpenChange }: 
           onOpenChange(false);
         },
         onError: (error) => {
-          toast.error(error instanceof ApiError ? (error.problem?.detail ?? error.problem?.title ?? 'Import failed') : 'Import failed');
+          toast.error(
+            error instanceof ApiError
+              ? (error.problem?.detail ?? error.problem?.title ?? 'Import failed')
+              : 'Import failed',
+          );
         },
       },
     );
@@ -138,7 +159,8 @@ export function ImportLibraryDialog({ projectId, sources, open, onOpenChange }: 
             Import library
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Read a BibTeX, CSL-JSON or RIS export and match its entries to the project&apos;s sources.
+            Read a BibTeX, CSL-JSON or RIS export and match its entries to the project&apos;s
+            sources.
           </DialogDescription>
         </DialogHeader>
 
@@ -193,7 +215,10 @@ export function ImportLibraryDialog({ projectId, sources, open, onOpenChange }: 
               <Button variant="ghost" onClick={reset}>
                 Another file
               </Button>
-              <Button onClick={submit} disabled={ticked.length === 0 || conflict || importMutation.isPending}>
+              <Button
+                onClick={submit}
+                disabled={ticked.length === 0 || conflict || importMutation.isPending}
+              >
                 <BookPlus />
                 Import {ticked.length}
               </Button>
@@ -240,7 +265,7 @@ function PreviewTable({ preview, sources, choices, taken, onChange }: PreviewTab
             </th>
           </tr>
         </thead>
-        <tbody className="[&>tr>td]:border-b [&>tr:last-child>td]:border-b-0">
+        <tbody className="[&>tr:last-child>td]:border-b-0 [&>tr>td]:border-b">
           {preview.entries.map((entry) => (
             <PreviewRow
               key={entry.index}
@@ -248,7 +273,10 @@ function PreviewTable({ preview, sources, choices, taken, onChange }: PreviewTab
               sources={sources}
               matched={entry.match ? byId.get(entry.match.sourceId) : undefined}
               choice={choices[entry.index]!}
-              clash={(taken.get(choices[entry.index]?.target ?? '') ?? 0) > 1 && choices[entry.index]!.apply}
+              clash={
+                (taken.get(choices[entry.index]?.target ?? '') ?? 0) > 1 &&
+                choices[entry.index]!.apply
+              }
               onChange={(choice) => onChange(entry.index, choice)}
             />
           ))}
@@ -273,8 +301,10 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
   const year = issuedYear(record);
   const title = record.title;
   const target = choice.target === NO_FILE ? null : sources.find((s) => s.id === choice.target);
-  const same = target && entry.source?.id === target.id && !recordsDiffer(record, entry.source.bibRecord);
-  const status = target && entry.source?.id === target.id ? entry.source.bibStatus : target?.bibStatus;
+  const same =
+    target && entry.source?.id === target.id && !recordsDiffer(record, entry.source.bibRecord);
+  const status =
+    target && entry.source?.id === target.id ? entry.source.bibStatus : target?.bibStatus;
   return (
     <tr className={clash ? 'bg-destructive/5' : undefined}>
       <td className="py-1.5 pl-3 align-top">
@@ -307,8 +337,15 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
           ) : (
             <FileX className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           )}
-          <Select value={choice.target} onValueChange={(value) => onChange({ target: value, apply: true })}>
-            <SelectTrigger size="sm" className="h-7 min-w-0 flex-1 text-xs" aria-label={`Source for ${title}`}>
+          <Select
+            value={choice.target}
+            onValueChange={(value) => onChange({ target: value, apply: true })}
+          >
+            <SelectTrigger
+              size="sm"
+              className="h-7 min-w-0 flex-1 text-xs"
+              aria-label={`Source for ${title}`}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -329,9 +366,19 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
   );
 }
 
-function MatchIcon({ entry, matched, same }: { entry: LibraryPreviewEntry; matched: Source | undefined; same: boolean }) {
+function MatchIcon({
+  entry,
+  matched,
+  same,
+}: {
+  entry: LibraryPreviewEntry;
+  matched: Source | undefined;
+  same: boolean;
+}) {
   if (!entry.match || !matched) return null;
-  const how = { doi: 'DOI', isbn: 'ISBN', title: 'title', file_name: 'file name' }[entry.match.basis];
+  const how = { doi: 'DOI', isbn: 'ISBN', title: 'title', file_name: 'file name' }[
+    entry.match.basis
+  ];
   const label = same
     ? `Same record as ${matched.name}`
     : entry.match.sure
@@ -341,9 +388,16 @@ function MatchIcon({ entry, matched, same }: { entry: LibraryPreviewEntry; match
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span role="img" tabIndex={0} aria-label={label} className="inline-flex rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+        <span
+          role="img"
+          tabIndex={0}
+          aria-label={label}
+          className="inline-flex rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
           <Icon
-            className={entry.match.sure ? 'size-3.5 text-success-text' : 'size-3.5 text-warning-text'}
+            className={
+              entry.match.sure ? 'size-3.5 text-success-text' : 'size-3.5 text-warning-text'
+            }
             aria-hidden="true"
           />
         </span>
@@ -352,4 +406,3 @@ function MatchIcon({ entry, matched, same }: { entry: LibraryPreviewEntry; match
     </Tooltip>
   );
 }
-

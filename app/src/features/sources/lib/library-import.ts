@@ -32,13 +32,18 @@ export function recordsDiffer(a: CslItem, b: CslItem | null | undefined): boolea
  * imported; a doubtful match, or one that would replace a verified or confirmed record, waits for
  * the author; an entry no source is goes to "no file yet" unless it is listed there already.
  */
-export function initialChoices(entries: readonly LibraryPreviewEntry[]): Record<number, LibraryChoice> {
+export function initialChoices(
+  entries: readonly LibraryPreviewEntry[],
+): Record<number, LibraryChoice> {
   const choices: Record<number, LibraryChoice> = {};
   for (const entry of entries) {
     if (entry.match && entry.source) {
       const empty = entry.source.bibStatus === 'missing' || entry.source.bibStatus === 'suggested';
       const differs = recordsDiffer(entry.record, entry.source.bibRecord);
-      choices[entry.index] = { target: entry.match.sourceId, apply: entry.match.sure && empty && differs };
+      choices[entry.index] = {
+        target: entry.match.sourceId,
+        apply: entry.match.sure && empty && differs,
+      };
     } else {
       choices[entry.index] = { target: NO_FILE, apply: !entry.listedEntryId };
     }

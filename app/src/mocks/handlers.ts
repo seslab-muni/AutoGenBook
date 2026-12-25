@@ -12,6 +12,7 @@ import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } fr
 import { citationHandlers } from './citations';
 import { accountHandlers } from './accounts';
 import { notificationHandlers } from './notifications';
+import { libraryHandlers } from './library';
 import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
 import type {
@@ -869,8 +870,25 @@ const sourceHandlers = [
     const projectId = params.projectId as string;
     if (!db.projects.has(projectId)) return notFound('Project', new URL(request.url).pathname);
     const body = (await request.json()) as SourceCreate;
+    // Issue #375: a file for a "no file yet" entry takes its record and the entry leaves the list.
+    const entry = body.libraryEntryId
+      ? db.libraryEntries.find((e) => e.id === body.libraryEntryId)
+      : undefined;
+    if (body.libraryEntryId && !entry) {
+      return problemResponse(
+        404,
+        'Not Found',
+        new URL(request.url).pathname,
+        undefined,
+        'library_entry_not_found',
+      );
+    }
     const { source, error } = attachSource(projectId, body);
     if (error) return problemResponse(error.status, error.title, new URL(request.url).pathname);
+    if (entry && source) {
+      Object.assign(source, { bibRecord: entry.record, bibStatus: 'manual', bibSource: 'import' });
+      db.libraryEntries = db.libraryEntries.filter((e) => e.id !== entry.id);
+    }
     db.touchProject(projectId);
     return HttpResponse.json(source && db.sourceDto({ ...source, projectId }), { status: 201 });
   }),
@@ -3142,6 +3160,7 @@ export const handlers = [
   ...memberHandlers,
   ...accountHandlers,
   ...notificationHandlers,
+  ...libraryHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,
