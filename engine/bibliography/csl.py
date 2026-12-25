@@ -125,9 +125,12 @@ def _date(value: Any) -> dict[str, Any] | None:
                 clean_parts.append(numbers)
         if clean_parts:
             out["date-parts"] = clean_parts
-    for key in ("literal", "raw", "season", "circa"):
+    for key in ("literal", "raw", "season"):
         if value.get(key) not in (None, ""):
-            out[key] = value[key] if key == "circa" else clean_text(value[key])
+            out[key] = clean_text(value[key])
+    if value.get("circa") not in (None, "", False, 0):
+        # A flag in CSL; anything else a file says is reduced to it (it is stored and sent on).
+        out["circa"] = True
     return out or None
 
 
@@ -239,6 +242,11 @@ _ORG_HINT = re.compile(
     r"office|department|centre|center|school|team|consortium|forum|press|program+e|network|lab(?:oratory)?|ibm|"
     r"openai|anthropic|google|microsoft|nber|oecd|eurostat|issip|world)\b"
 )
+
+
+def reads_like_organisation(text: str) -> bool:
+    """Whether a name reads like an institution ("... Organization", "Ministry of ...")."""
+    return bool(_ORG_HINT.search(text or ""))
 
 
 _SUFFIX = re.compile(r"(?i)^(?:jr\.?|sr\.?|ii|iii|iv)$")

@@ -1400,7 +1400,10 @@ paths:
         matched source as it is now; `listedEntryId` an entry already listed as "no
         file yet".
 
-        `skipped` counts entries without a title. Nothing is stored. `422 library_unreadable`.'
+        `skipped` counts entries without a title, `unreadable` entries that could
+        not be read.
+
+        Nothing is stored. `422 library_unreadable`.'
       operationId: library-preview_library
       security:
       - cookieAuth: []
@@ -1449,9 +1452,16 @@ paths:
         entry as "no file yet" (not again when it already is). Entries not named are
         left out.
 
-        `422 library_unreadable`, `library_entry_out_of_range`, `library_decision_twice`,
+        `expectedStatus`: the source''s `bibStatus` the author saw - `409 library_source_changed`
 
-        `library_source_twice`; `404` for a source not in the project.'
+        when it is not that any more. One transaction. `422 library_unreadable`,
+
+        `library_entry_out_of_range`, `library_decision_twice`, `library_source_twice`,
+
+        `library_full` (5000 entries without a file per project); `404` for a source
+        not in the
+
+        project.'
       operationId: library-import_library
       security:
       - cookieAuth: []
@@ -5953,6 +5963,10 @@ components:
             format: uuid
           - type: 'null'
           title: Sourceid
+        expectedStatus:
+          anyOf:
+          - $ref: '#/components/schemas/BibStatus'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -6084,6 +6098,9 @@ components:
         skipped:
           type: integer
           title: Skipped
+        unreadable:
+          type: integer
+          title: Unreadable
         entries:
           items:
             $ref: '#/components/schemas/LibraryPreviewEntry'
@@ -6093,6 +6110,7 @@ components:
       required:
       - format
       - skipped
+      - unreadable
       - entries
       title: LibraryPreview
     LibraryPreviewEntry:

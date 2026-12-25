@@ -632,12 +632,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
       />
 
       {can.sources ? (
-        <ImportLibraryDialog
-          projectId={projectId}
-          sources={allSources}
-          open={importOpen}
-          onOpenChange={setImportOpen}
-        />
+        <ImportLibraryDialog projectId={projectId} open={importOpen} onOpenChange={setImportOpen} />
       ) : null}
 
       <FigureGallery

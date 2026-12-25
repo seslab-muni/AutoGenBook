@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from engine.bibliography.csl import parse_name
+from engine.bibliography.csl import parse_name, reads_like_organisation
 from engine.bibliography.identifiers import InvalidIdentifier, normalize_isbn
 
 _TAG = re.compile(r"^([A-Z][A-Z0-9])  -(?: (.*))?$")
@@ -37,28 +37,28 @@ _DATES = ("PY", "Y1", "DA")
 MAX_RIS_RECORDS = 10_000
 
 
-def _records(text: str) -> list[list[tuple[str, str]]]:
+def _records(text: str, limit: int) -> list[list[tuple[str, str]]]:
+    """At most `limit` records plus one (so a caller can tell there were more)."""
     records: list[list[tuple[str, str]]] = []
-    current: list[tuple[str, str]] | None = None
+    current: list[tuple[str, list[str]]] | None = None
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        line = raw.lstrip("﻿").rstrip()
+        line = raw.lstrip("\ufeff").rstrip()
         match = _TAG.match(line)
         if match is None:
             if current and line.strip():
-                tag, value = current[-1]
-                current[-1] = (tag, f"{value} {line.strip()}")
+                current[-1][1].append(line.strip())  # a continuation line
             continue
         tag, value = match.group(1), (match.group(2) or "").strip()
         if tag == "TY":
-            current = [("TY", value)]
+            current = [("TY", [value])]
         elif tag == "ER":
             if current:
-                records.append(current)
-                if len(records) >= MAX_RIS_RECORDS:
+                records.append([(t, " ".join(parts)) for t, parts in current])
+                if len(records) > limit:
                     break
             current = None
         elif current is not None:
-            current.append((tag, value))
+            current.append((tag, [value]))
     return records
 
 
@@ -74,8 +74,11 @@ def _name(value: str) -> dict[str, str] | None:
     value = value.strip()
     if "," not in value:
         return {"literal": value} if value else None
-    given = value.partition(",")[2].strip()
+    family, _, given = value.partition(",")
+    given = given.strip()
     if given and given[0].isalpha() and given[0].islower() and given.split(" ")[0] not in {"van", "von", "de"}:
+        return {"literal": value}
+    if reads_like_organisation(family):  # "World Health Organization, Regional Office for Europe"
         return {"literal": value}
     return parse_name(value)
 
@@ -144,6 +147,7 @@ def record_to_csl(record: list[tuple[str, str]], index: int) -> dict[str, Any]:
     return item
 
 
-def parse_ris(text: str) -> list[dict[str, Any]]:
-    """Every record with a title, as CSL-JSON-shaped dicts (`id` its `ID` tag or `ris-<n>`)."""
-    return [item for item in (record_to_csl(r, i) for i, r in enumerate(_records(text or ""))) if item.get("title")]
+def parse_ris(text: str, *, limit: int = MAX_RIS_RECORDS) -> list[dict[str, Any]]:
+    """Every record (titled or not, at most `limit` plus one), as CSL-JSON-shaped dicts (`id`
+    its `ID` tag or `ris-<n>`)."""
+    return [record_to_csl(r, i) for i, r in enumerate(_records(text or "", limit))]

@@ -126,6 +126,10 @@ class BibliographyJob:
 
     async def run(self, ctx: SourceJobContext) -> dict[str, Any]:
         if ctx.source.bib_status is BibStatus.manual:
+            # The record is the user's (typed, confirmed, or imported from their library, issue
+            # #375) and is never re-resolved; the file's pages are still counted.
+            async with ctx.download() as path:
+                await self._count_locators(ctx, path)
             return {"skipped": "manual"}
         env = os.environ if self._env is None else self._env
         try:
@@ -173,15 +177,19 @@ class BibliographyJob:
         record_id = kb_source_id(ctx.source.id, ctx.file.filename)
         try:
             async with ctx.download() as path, self._resolver_factory(settings, llm) as resolver:
-                extent = await ctx.run_sync(locator_extent, path)
-                # 0 for formats without pages (DOCX, Markdown, text); None when a paged file
-                # could not be read.
-                count = extent[1] if extent else (None if path.suffix.lower() in _PAGED else 0)
-                async with ctx.session() as session:
-                    await SqlAlchemySourceRepository(session).set_locator_count(ctx.project_id, ctx.source.id, count)
+                await self._count_locators(ctx, path)
                 return await resolver.resolve_file(path, id=record_id)
         except UnreadableDocument as exc:
             raise PermanentSourceJobError("the file could not be read") from exc
+
+    @staticmethod
+    async def _count_locators(ctx: SourceJobContext, path: Path) -> None:
+        extent = await ctx.run_sync(locator_extent, path)
+        # 0 for formats without pages (DOCX, Markdown, text); None when a paged file could not
+        # be read.
+        count = extent[1] if extent else (None if path.suffix.lower() in _PAGED else 0)
+        async with ctx.session() as session:
+            await SqlAlchemySourceRepository(session).set_locator_count(ctx.project_id, ctx.source.id, count)
 
     async def _llm(self, ctx: SourceJobContext, env: Mapping[str, str]) -> LLMClient | None:
         """The resolver's model: the deployment's endpoint and mini model with

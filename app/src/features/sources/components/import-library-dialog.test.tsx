@@ -27,6 +27,7 @@ function preview(): LibraryPreview {
   return {
     format: 'bibtex',
     skipped: 1,
+    unreadable: 0,
     entries: [
       {
         index: 0,
@@ -117,7 +118,7 @@ describe('ImportLibraryDialog (issue #375)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Import 2' }));
     await waitFor(() => expect(db.libraryImports).toHaveLength(1));
     expect(db.libraryImports[0]).toEqual([
-      { index: 1, sourceId: sourceId('Castro_Liskov_PBFT_TOCS.pdf') },
+      { index: 1, sourceId: sourceId('Castro_Liskov_PBFT_TOCS.pdf'), expectedStatus: 'missing' },
       { index: 2 },
     ]);
     await waitFor(() =>

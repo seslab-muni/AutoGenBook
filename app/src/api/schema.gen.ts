@@ -611,7 +611,8 @@ export interface paths {
          *     identifier, or the title and the same year), or not sure (a year missing or different, a
          *     title only alike, a source's file name) - for the author to confirm. `source` is the
          *     matched source as it is now; `listedEntryId` an entry already listed as "no file yet".
-         *     `skipped` counts entries without a title. Nothing is stored. `422 library_unreadable`.
+         *     `skipped` counts entries without a title, `unreadable` entries that could not be read.
+         *     Nothing is stored. `422 library_unreadable`.
          */
         post: operations["library-preview_library"];
         delete?: never;
@@ -634,8 +635,11 @@ export interface paths {
          * @description The same file again, with the author's decisions by entry `index`: `sourceId` gives that
          *     source the entry's record (the author's own: `manual`, `bibSource` `import`), none lists the
          *     entry as "no file yet" (not again when it already is). Entries not named are left out.
-         *     `422 library_unreadable`, `library_entry_out_of_range`, `library_decision_twice`,
-         *     `library_source_twice`; `404` for a source not in the project.
+         *     `expectedStatus`: the source's `bibStatus` the author saw - `409 library_source_changed`
+         *     when it is not that any more. One transaction. `422 library_unreadable`,
+         *     `library_entry_out_of_range`, `library_decision_twice`, `library_source_twice`,
+         *     `library_full` (5000 entries without a file per project); `404` for a source not in the
+         *     project.
          */
         post: operations["library-import_library"];
         delete?: never;
@@ -2648,6 +2652,7 @@ export interface components {
             index: number;
             /** Sourceid */
             sourceId?: string | null;
+            expectedStatus?: components["schemas"]["BibStatus"] | null;
         };
         /** LibraryEntryList */
         LibraryEntryList: {
@@ -2727,6 +2732,8 @@ export interface components {
             format: "bibtex" | "csljson" | "ris";
             /** Skipped */
             skipped: number;
+            /** Unreadable */
+            unreadable: number;
             /** Entries */
             entries: components["schemas"]["LibraryPreviewEntry"][];
         };

@@ -48,6 +48,9 @@ class LibraryPreviewEntry(BaseSchema):
 class LibraryPreview(BaseSchema):
     format: Literal["bibtex", "csljson", "ris"]
     skipped: int
+    """Entries without a title."""
+    unreadable: int
+    """Entries that could not be read at all (the reading went on at the next one)."""
     entries: list[LibraryPreviewEntry]
 
 
@@ -56,6 +59,8 @@ class LibraryDecision(BaseSchema):
 
     index: int = Field(ge=0)
     source_id: uuid.UUID | None = None
+    # The source's record status the author saw; a source whose record changed since is refused.
+    expected_status: BibStatus | None = None
 
 
 class LibraryImport(LibraryFile):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select, update
@@ -59,10 +59,15 @@ class SqlAlchemyLibraryRepository:
         self, project_id: uuid.UUID, records: Sequence[dict[str, Any]], *, created_by: uuid.UUID | None, commit: bool = True
     ) -> None:
         now = datetime.now(timezone.utc)
-        for record in records:
+        for position, record in enumerate(records):
+            # One microsecond apart: the list keeps the file's order.
             self._session.add(
                 LibraryEntryRecord(
-                    id=uuid.uuid4(), project_id=project_id, record=record, created_by=created_by, created_at=now
+                    id=uuid.uuid4(),
+                    project_id=project_id,
+                    record=record,
+                    created_by=created_by,
+                    created_at=now + timedelta(microseconds=position),
                 )
             )
         if commit:

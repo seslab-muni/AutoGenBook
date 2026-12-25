@@ -70,19 +70,30 @@ _BARE = re.compile(r"[^\s,#})]+")
 MAX_BIBTEX_CHARS = 64 * 1024
 
 
+# The longest a field may grow by `@string` macros and `#` concatenation (a few nested macros
+# would otherwise expand to gigabytes).
+MAX_FIELD_CHARS = 64 * 1024
+_NEXT_ENTRY = re.compile(r"\n[ \t]*@")
+
+
 class _Parser:
     def __init__(self, text: str) -> None:
         self.text = text
         self.pos = 0
         self.macros: dict[str, str] = {m: str(i) for m, i in _MONTHS.items()}
+        self.unreadable = 0
+        """Entries skipped because they could not be read (the reading goes on at the next one)."""
 
-    def entries(self) -> list[tuple[str, str, dict[str, str]]]:
+    def entries(self, limit: int | None = None) -> list[tuple[str, str, dict[str, str]]]:
+        """Every entry, at most `limit` (the reading stops after one more, so a caller can tell
+        that there were more)."""
         out: list[tuple[str, str, dict[str, str]]] = []
-        while True:
+        while limit is None or len(out) <= limit:
             match = _ENTRY.search(self.text, self.pos)
             if match is None:
                 return out
             kind = match.group(1).lower()
+            start = match.start()
             self.pos = match.end()
             close = "}" if match.group(2) == "{" else ")"
             try:
@@ -98,7 +109,14 @@ class _Parser:
                     fields = self._fields(close)
                     out.append((kind, key, fields))
             except (IndexError, ValueError):
-                return out
+                # Unreadable: go on at the next line that starts an entry.
+                if kind not in {"string", "comment", "preamble"}:
+                    self.unreadable += 1
+                following = _NEXT_ENTRY.search(self.text, start + 1)
+                if following is None:
+                    return out
+                self.pos = following.start() + 1
+        return out
 
     def _ws(self) -> None:
         while self.pos < len(self.text) and self.text[self.pos].isspace():
@@ -156,6 +174,8 @@ class _Parser:
                 self.pos = token.end()
                 word = token.group(0)
                 parts.append(self.macros.get(word.lower(), word))
+            if sum(len(part) for part in parts) > MAX_FIELD_CHARS:
+                raise ValueError(f"field {name!r} longer than {MAX_FIELD_CHARS} characters")
             self._ws()
             if self.text[self.pos] == "#":
                 self.pos += 1
@@ -305,3 +325,11 @@ def parse_bibtex(text: str, *, max_chars: int = MAX_BIBTEX_CHARS) -> list[dict[s
     if len(text or "") > max_chars:
         raise ValueError(f"BibTeX input over {max_chars // 1024} KB")
     return [item for item in (entry_to_csl(*entry) for entry in _Parser(text or "").entries()) if item.get("title")]
+
+
+def read_bibtex(text: str, *, limit: int) -> tuple[list[dict[str, Any]], int, int]:
+    """A whole library: the entries as CSL-JSON-shaped dicts (titled or not, at most `limit`
+    plus one), how many could not be read, how many were read."""
+    parser = _Parser(text or "")
+    entries = parser.entries(limit)
+    return [entry_to_csl(*entry) for entry in entries], parser.unreadable, len(entries)

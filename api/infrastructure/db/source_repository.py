@@ -144,7 +144,7 @@ class SqlAlchemySourceRepository:
         )
         return int(total or 0)
 
-    async def update(self, source: Source, *, fields: Iterable[str] | None = None) -> Source:
+    async def update(self, source: Source, *, fields: Iterable[str] | None = None, commit: bool = True) -> Source:
         """Persist `source`; with `fields`, only those attributes (so a PATCH
         of one field never writes back a stale copy of the others, e.g. a
         bibliographic record a job stored meanwhile)."""
@@ -161,7 +161,10 @@ class SqlAlchemySourceRepository:
                 raise ValueError(f"source field {name!r} cannot be updated")
             value = getattr(source, name)
             setattr(record, name, value.value if isinstance(value, BibStatus) else value)
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
         return _to_domain(record)
 
     async def confirm_bibliography(

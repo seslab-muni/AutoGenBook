@@ -1,4 +1,4 @@
-import type { CslItem, LibraryPreviewEntry } from '@/api/types';
+import type { BibStatus, CslItem, LibraryPreviewEntry } from '@/api/types';
 
 /** The target of an entry that is no source yet. */
 export const NO_FILE = 'no-file';
@@ -8,6 +8,8 @@ export interface LibraryChoice {
   apply: boolean;
   /** A source id, or `NO_FILE`. */
   target: string;
+  /** The target's record status as the dialog showed it (the server refuses a changed one). */
+  expectedStatus?: BibStatus;
 }
 
 function canonical(value: unknown): string {
@@ -43,6 +45,7 @@ export function initialChoices(
       choices[entry.index] = {
         target: entry.match.sourceId,
         apply: entry.match.sure && empty && differs,
+        expectedStatus: entry.source.bibStatus,
       };
     } else {
       choices[entry.index] = { target: NO_FILE, apply: !entry.listedEntryId };

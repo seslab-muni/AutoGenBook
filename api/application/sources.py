@@ -5,7 +5,6 @@ from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from typing import Any
 
-from api.application.bibliography import KIND as BIBLIOGRAPHY_KIND
 from api.application.bibliography import legacy_fields, lookup, verified_lookup_source
 from api.application.source_jobs import SourceJobRegistry
 from api.core.errors import Conflict, NotFound, ValidationFailed
@@ -138,8 +137,6 @@ class SourceService:
         # The source and its upload-time jobs commit together.
         source = await self._sources.add(source, commit=False)
         for handler in self._registry.applicable(source, file):
-            if bib_record is not None and handler.kind == BIBLIOGRAPHY_KIND:
-                continue
             job, _created = await self._enqueue(
                 source, handler.kind, commit=False, requested_by=requested_by
             )
@@ -237,6 +234,7 @@ class SourceService:
         lookup_token: str | None = None,
         lookup_secret: str | None = None,
         bib_origin: str = "user",
+        commit: bool = True,
     ) -> tuple[Source, File]:
         """Apply a PATCH (`bib_origin`: `import` for a record from a reference library). `bib_record` (a CSL-JSON item, or None to clear it)
         sets the record as the user's own (`manual`, source `user`, its `id`
@@ -254,7 +252,7 @@ class SourceService:
             )
         for field_name, value in changes.items():
             setattr(source, field_name, value)
-        updated = await self._sources.update(source, fields=changes.keys())
+        updated = await self._sources.update(source, fields=changes.keys(), commit=commit)
         updated.jobs = source.jobs
         updated.figures_count = source.figures_count
         return updated, file

@@ -8,10 +8,10 @@ import uuid
 from pathlib import Path
 
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import update
 
 from api.domain.models import User
-from api.infrastructure.db.models import SourceJobRecord, SourceRecord
+from api.infrastructure.db.models import SourceRecord
 from tests.api.conftest import share
 
 FIXTURES = Path(__file__).parents[1] / "engine" / "fixtures" / "bibliography" / "library"
@@ -110,9 +110,7 @@ async def test_preview_import_and_no_file_yet(authed_client: AsyncClient, sessio
     assert (attached["bibStatus"], attached["bibSource"]) == ("manual", "import")
     assert attached["bibRecord"]["author"] == [{"literal": "Rada pro výzkum, vývoj a inovace"}]
     assert [e["id"] for e in (await authed_client.get(_url(project_id))).json()["items"]] == [listed[1]["id"]]
-    async with session_factory() as session:
-        kinds = set(await session.scalars(select(SourceJobRecord.kind).where(SourceJobRecord.source_id == uuid.UUID(attached["id"]))))
-    assert "bibliography" not in kinds  # nobody re-resolves the author's record
+    # Its `bibliography` job only counts the file's pages: the record is the author's (`manual`).
     again_attach = await authed_client.post(
         f"/api/v1/projects/{project_id}/sources",
         json={"fileId": await _upload(authed_client, "x.md"), "libraryEntryId": listed[0]["id"]},
@@ -164,3 +162,57 @@ async def test_who_may_import(authed_client: AsyncClient, session_factory, clien
         _url(project_id, "/import"), json={**file, "decisions": [{"index": 0, "sourceId": source["id"]}]}
     )
     assert response.status_code == 404
+
+
+async def test_a_record_changed_since_the_preview_is_not_replaced(authed_client: AsyncClient, session_factory) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id, "cermak.md")
+    file = _file("czech-zotero.bib")
+    preview = (await authed_client.post(_url(project_id, "/preview"), json=file)).json()
+    index = next(e["index"] for e in preview["entries"] if e["record"]["title"].startswith("Spoluvytváření"))
+    # A lookup finishes between the preview (the author saw `missing`) and the import.
+    await _set_record(session_factory, source["id"], {"id": "x", "type": "book", "title": "Found by DOI"})
+    response = await authed_client.post(_url(project_id, "/import"), json={
+        **file, "decisions": [{"index": index, "sourceId": source["id"], "expectedStatus": "missing"}, {"index": 0}],
+    })
+    assert (response.status_code, response.json()["code"]) == (409, "library_source_changed")
+    after = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()
+    assert after["bibRecord"]["title"] == "Found by DOI"
+    assert (await authed_client.get(_url(project_id))).json()["items"] == []  # nothing of it happened
+
+
+async def test_a_listed_entry_leaves_when_its_record_goes_to_a_source(authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client)
+    file = _file("czech-zotero.bib")
+    preview = (await authed_client.post(_url(project_id, "/preview"), json=file)).json()
+    index = next(e["index"] for e in preview["entries"] if e["record"]["title"].startswith("Metodika"))
+    await authed_client.post(_url(project_id, "/import"), json={**file, "decisions": [{"index": index}]})
+    assert len((await authed_client.get(_url(project_id))).json()["items"]) == 1
+    source = await _attach(authed_client, project_id, "metodika.md")
+    await authed_client.post(_url(project_id, "/import"), json={**file, "decisions": [{"index": index, "sourceId": source["id"]}]})
+    assert (await authed_client.get(_url(project_id))).json()["items"] == []
+
+
+async def test_entries_stay_in_their_project(authed_client: AsyncClient, monkeypatch) -> None:
+    import api.application.library as library_module
+
+    first, second = await _project(authed_client), await _project(authed_client)
+    file = _file("czech-zotero.bib")
+    await authed_client.post(_url(first, "/import"), json={**file, "decisions": [{"index": 2}]})
+    entry = (await authed_client.get(_url(first))).json()["items"][0]
+    upload = await _upload(authed_client, "cizi.md")
+    across = await authed_client.post(f"/api/v1/projects/{second}/sources", json={"fileId": upload, "libraryEntryId": entry["id"]})
+    assert (across.status_code, across.json()["code"]) == (404, "library_entry_not_found")
+    assert (await authed_client.delete(_url(second, f"/{entry['id']}"))).status_code == 404
+    # A file that cannot be attached (not for the knowledge base) leaves the entry listed.
+    bad = await authed_client.post("/api/v1/files", files={"file": ("x.exe", b"MZ", "application/octet-stream")})
+    if bad.status_code == 201:
+        refused = await authed_client.post(
+            f"/api/v1/projects/{first}/sources", json={"fileId": bad.json()["id"], "libraryEntryId": entry["id"]}
+        )
+        assert refused.status_code == 422
+    assert [e["id"] for e in (await authed_client.get(_url(first))).json()["items"]] == [entry["id"]]
+    # A project keeps a bounded list.
+    monkeypatch.setattr(library_module, "MAX_LIBRARY_ENTRIES", 2)
+    full = await authed_client.post(_url(first, "/import"), json={**file, "decisions": [{"index": 3}, {"index": 4}]})
+    assert (full.status_code, full.json()["code"]) == (422, "library_full")

@@ -134,3 +134,89 @@ def test_format_detection_and_refusals() -> None:
         parse_library("{not json", file_name="x.json")
     with pytest.raises(UnreadableLibrary):
         parse_library("@" * (11 * 1024 * 1024), file_name="x.bib")
+
+
+# ------------------------------------------------------------- review: what must never happen
+
+
+def test_a_wrong_record_is_never_a_sure_match() -> None:
+    sources = [
+        SourceRef("sdl", {"title": "Service-Dominant Logic: Continuing the Evolution", "DOI": "10.1007/s11747-007-0069-6",
+                          "issued": {"date-parts": [[2008]]}}, "a.pdf"),
+        SourceRef("ss", {"title": "Service Science", "issued": {"date-parts": [[2007]]}}, "b.pdf"),
+        SourceRef("intro", {"title": "Introduction"}, "c.pdf"),
+        SourceRef("book", {"type": "book", "title": "Handbook of Service Science", "ISBN": "978-80-210-9000-2"}, "d.pdf"),
+        SourceRef("twin", {"title": "Value co-creation in public services", "DOI": "10.5555/a",
+                           "issued": {"date-parts": [[2021]]}}, "e.pdf"),
+    ]
+    entries = [
+        {"title": "Service-Dominant Logic", "DOI": "10.1016/j.indmarman.2008.01.001", "issued": {"date-parts": [[2008]]}},
+        {"title": "Service science: a new academic discipline?", "issued": {"date-parts": [[2007]]}},
+        {"title": "Introduction"},
+        {"type": "chapter", "title": "Ekosystémy služeb", "ISBN": "978-80-210-9000-2"},
+        {"title": "Value co-creation in public services", "DOI": "10.5555/b", "issued": {"date-parts": [[2021]]}},
+    ]
+    assert [m.sure for m in match_library(entries, sources)] == [False] * 5
+
+
+def test_a_same_title_without_years_needs_the_same_first_author() -> None:
+    source = SourceRef("s", {"title": "Strategie podpory výzkumu", "author": [{"literal": "TA ČR"}]}, "x.pdf")
+    same = {"title": "Strategie podpory výzkumu", "author": [{"literal": "TA ČR"}]}
+    other = {"title": "Strategie podpory výzkumu", "author": [{"family": "Novák", "given": "Jan"}]}
+    assert match_library([same], [source])[0].sure is True
+    assert match_library([other], [source])[0].sure is False
+
+
+def test_a_year_in_a_raw_date_counts() -> None:
+    source = SourceRef("s", {"title": "Ekosystémy služeb", "issued": {"date-parts": [[2020]]}}, "x.pdf")
+    match = match_library([{"title": "Ekosystémy služeb", "issued": {"raw": "2020"}}], [source])[0]
+    assert (match.source, match.sure) == ("s", True)
+
+
+def test_one_bad_bibtex_entry_does_not_lose_the_rest() -> None:
+    text = (
+        "@article{a, title = {První}, year = {2020}}\n"
+        "@comment{rozpracované (koncept}\n"
+        "@article{b, 2bad = {x}, title = {Druhý}}\n"
+        "@article{c, title = {Třetí}, year = {2021}}\n"
+    )
+    library = parse_library(text, file_name="x.bib")
+    assert [e["title"] for e in library.entries] == ["První", "Třetí"]
+    assert library.unreadable == 1
+
+
+def test_hostile_input_stays_bounded() -> None:
+    # Nested @string macros that would double to gigabytes are refused per field.
+    bomb = "@string{a0 = {xxxxxxxxxx}}\n" + "".join(f"@string{{a{i} = a{i - 1} # a{i - 1}}}\n" for i in range(1, 30))
+    started = time.monotonic()
+    library = parse_library(bomb + "@misc{z, title = a29}\n@misc{ok, title = {Fine}}", file_name="x.bib")
+    assert time.monotonic() - started < 2
+    assert max(len(e["title"]) for e in library.entries) <= 64 * 1024
+    assert library.entries[-1]["title"] == "Fine"
+    # A non-flag `circa` is reduced to the flag; nested JSON is refused, not a crash.
+    item = parse_library('[{"title": "T", "issued": {"date-parts": [[2020]], "circa": {"x": "' + "y" * 600_000 + '"}}}]',
+                         file_name="x.json").entries[0]
+    assert item["issued"] == {"date-parts": [[2020]], "circa": True}
+    with pytest.raises(UnreadableLibrary):
+        parse_library("[" * 100_000 + "]" * 100_000, file_name="x.json")
+    # Long RIS continuations read in linear time.
+    ris = "TY  - JOUR\nTI  - T\nAB  - a\n" + "pokračování řádku\n" * 200_000 + "ER  - \n"
+    started = time.monotonic()
+    assert parse_library(ris, file_name="x.ris").entries[0]["title"] == "T"
+    assert time.monotonic() - started < 3
+
+
+def test_matching_the_largest_library_against_record_less_sources_is_bounded() -> None:
+    entries = [{"title": f"Studie číslo {i} o službách veřejné správy", "issued": {"date-parts": [[2000 + i % 20]]}}
+               for i in range(5000)]
+    sources = [SourceRef(f"s{i}", None, f"poznamky_{i}_k_prednasce.pdf") for i in range(200)]
+    started = time.monotonic()
+    match_library(entries, sources)
+    assert time.monotonic() - started < 10
+
+
+def test_ris_organisations_with_a_comma() -> None:
+    ris = "TY  - RPRT\nAU  - World Health Organization, Regional Office for Europe\nTI  - Report\nER  - \n"
+    assert parse_library(ris, file_name="x.ris").entries[0]["author"] == [
+        {"literal": "World Health Organization, Regional Office for Europe"}
+    ]

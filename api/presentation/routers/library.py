@@ -44,11 +44,13 @@ async def preview_library(
     identifier, or the title and the same year), or not sure (a year missing or different, a
     title only alike, a source's file name) - for the author to confirm. `source` is the
     matched source as it is now; `listedEntryId` an entry already listed as "no file yet".
-    `skipped` counts entries without a title. Nothing is stored. `422 library_unreadable`."""
+    `skipped` counts entries without a title, `unreadable` entries that could not be read.
+    Nothing is stored. `422 library_unreadable`."""
     preview = await service.preview(project_id, file_name=body.file_name, text=body.text)
     return LibraryPreview(
         format=preview.format,  # type: ignore[arg-type]
         skipped=preview.skipped,
+        unreadable=preview.unreadable,
         entries=[
             LibraryPreviewEntry(
                 index=entry.index,
@@ -85,13 +87,18 @@ async def import_library(
     """The same file again, with the author's decisions by entry `index`: `sourceId` gives that
     source the entry's record (the author's own: `manual`, `bibSource` `import`), none lists the
     entry as "no file yet" (not again when it already is). Entries not named are left out.
-    `422 library_unreadable`, `library_entry_out_of_range`, `library_decision_twice`,
-    `library_source_twice`; `404` for a source not in the project."""
+    `expectedStatus`: the source's `bibStatus` the author saw - `409 library_source_changed`
+    when it is not that any more. One transaction. `422 library_unreadable`,
+    `library_entry_out_of_range`, `library_decision_twice`, `library_source_twice`,
+    `library_full` (5000 entries without a file per project); `404` for a source not in the
+    project."""
     result = await service.apply(
         project_id,
         file_name=body.file_name,
         text=body.text,
-        decisions=[Decision(index=d.index, source_id=d.source_id) for d in body.decisions],
+        decisions=[
+            Decision(index=d.index, source_id=d.source_id, expected_status=d.expected_status) for d in body.decisions
+        ],
         by=access.user_id,
     )
     return LibraryImportResult(updated=result.updated, listed=result.listed, already_listed=result.already_listed)

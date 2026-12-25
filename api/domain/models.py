@@ -393,7 +393,7 @@ class Source:
     deleted_at: datetime | None
     # Issue #175: the source's CSL-JSON item (`id` = its KB source id) and
     # where it came from (`bib_source`: doi|isbn|arxiv|crossref-search|
-    # openalex-search|llm|bibtex|user).
+    # openalex-search|llm|bibtex|user|import - a reference library, issue #375).
     bib_record: dict[str, Any] | None = None
     bib_status: BibStatus = BibStatus.missing
     bib_source: str | None = None

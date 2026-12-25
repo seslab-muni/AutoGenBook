@@ -51,9 +51,9 @@ describe('library import choices (issue #375)', () => {
       entry({ index: 4, listedEntryId: 'e' }),
     ]);
     expect(choices).toEqual({
-      0: { target: 's', apply: true },
-      1: { target: 's', apply: false },
-      2: { target: 's', apply: false },
+      0: { target: 's', apply: true, expectedStatus: 'missing' },
+      1: { target: 's', apply: false, expectedStatus: 'suggested' },
+      2: { target: 's', apply: false, expectedStatus: 'verified' },
       3: { target: NO_FILE, apply: true },
       4: { target: NO_FILE, apply: false },
     });

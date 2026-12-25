@@ -8,16 +8,25 @@ records, and each record matched to the sources a project already has.
 
 **Formats**: BibTeX (`.bib`), CSL-JSON (`.json`: a list of items, or `{"items": [...]}`) and RIS
 (`.ris`, `.txt`), told apart by the file name and then by the content. No account, no network.
+At most `MAX_LIBRARY_BYTES` and `MAX_LIBRARY_ENTRIES`; an entry that cannot be read is skipped and
+counted (`unreadable`), the reading goes on at the next one.
 
-**Matching**, one source per entry at most and one entry per source:
+**Matching**, one source per entry at most and one entry per source. A wrong record silently
+given to a source is the worst outcome, so `sure` is kept for what cannot be two works:
 
-1. an identifier both name (DOI, ISBN) - `sure`;
-2. the title (at least `TITLE_SURE` alike, folded and without punctuation) with the same year, or
-   no year on either side - `sure`; the title alike but a year missing on one side or different, or the title only
-   `TITLE_DOUBT` alike - not sure (the author confirms);
-3. a source without a record: the entry's title against the file's name - never sure.
+1. the same DOI - `sure`; the same ISBN - `sure` when neither side is a part of a book (a chapter
+   carries its book's ISBN) or the titles agree too;
+2. the same title (whole titles, at least `TITLE_SURE` alike, folded and without punctuation) and
+   the same year, or no year on either side but the same first author - `sure`, unless the two
+   records name different DOIs or ISBNs (then not sure);
+3. anything weaker - a title alike with a year missing on one side or different, a title only
+   `TITLE_DOUBT` alike, a source without a record by its file name - not sure (the author
+   confirms).
 
 The best-scoring pairs are taken first, identifiers before titles.
+
+`reference_key` names a record for "is this one already listed": its DOI, ISBN, or its folded title
+and year - exact, never fuzzy.
 """
 
 from __future__ import annotations
@@ -28,10 +37,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Mapping, Sequence
 
-from engine.bibliography.bibtex import parse_bibtex
+from engine.bibliography.bibtex import read_bibtex
 from engine.bibliography.csl import (
     clean_text,
     compact_title,
+    first_family,
     fold,
     item_year,
     normalize_item,
@@ -48,6 +58,7 @@ MAX_LIBRARY_BYTES = 10 * 1024 * 1024
 MAX_LIBRARY_ENTRIES = 5000
 TITLE_SURE = 0.92
 TITLE_DOUBT = 0.8
+_PART_TYPES = frozenset({"chapter", "paper-conference", "entry-encyclopedia", "entry-dictionary", "entry"})
 
 
 class UnreadableLibrary(ValueError):
@@ -61,6 +72,8 @@ class Library:
     """Normalised CSL items with a title; each `id` is the export's key (or `entry-<n>`)."""
     skipped: int
     """Entries the export had that carry no title (nothing to cite)."""
+    unreadable: int = 0
+    """Entries that could not be read at all."""
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,8 @@ def _csl_items(text: str) -> list[dict[str, Any]]:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise UnreadableLibrary(f"not valid JSON (line {exc.lineno})") from exc
+    except RecursionError as exc:
+        raise UnreadableLibrary("JSON nested too deeply") from exc
     if isinstance(data, Mapping):
         data = data.get("items", [data] if "title" in data else [])
     if not isinstance(data, list):
@@ -114,26 +129,31 @@ def parse_library(text: str, *, file_name: str = "", format: Format | None = Non
     if len(text.encode("utf-8")) > MAX_LIBRARY_BYTES:
         raise UnreadableLibrary(f"over {MAX_LIBRARY_BYTES // (1024 * 1024)} MB")
     fmt = format or detect_format(text, file_name)
+    unreadable = 0
     if fmt == "bibtex":
-        raw = parse_bibtex(text, max_chars=MAX_LIBRARY_BYTES)
-        total = len(re.findall(r"(?m)^\s*@(?!string|comment|preamble)[A-Za-z]+\s*[{(]", text, re.IGNORECASE))
+        raw, unreadable, _ = read_bibtex(text, limit=MAX_LIBRARY_ENTRIES)
     elif fmt == "ris":
-        raw = parse_ris(text)
-        total = len(re.findall(r"(?m)^TY  - ", text))
+        raw = parse_ris(text, limit=MAX_LIBRARY_ENTRIES)
     else:
         raw = _csl_items(text)
-        total = len(raw)
     if len(raw) > MAX_LIBRARY_ENTRIES:
         raise UnreadableLibrary(f"more than {MAX_LIBRARY_ENTRIES} entries")
     entries = []
+    bad = 0
     for index, item in enumerate(raw):
         key = str(item.get("id") or "").strip() or f"entry-{index + 1}"
-        record = normalize_item(item, id=key)
+        try:
+            record = normalize_item(item, id=key)
+        except (TypeError, ValueError, AttributeError, RecursionError):
+            bad += 1
+            continue
         if record.get("title"):
             entries.append(record)
-    if not entries and total == 0:
+    if not raw and not unreadable:
         raise UnreadableLibrary("no entries found")
-    return Library(format=fmt, entries=entries, skipped=max(0, total - len(entries)))
+    return Library(
+        format=fmt, entries=entries, skipped=len(raw) - len(entries) - bad, unreadable=unreadable + bad
+    )
 
 
 def _doi(record: Mapping[str, Any]) -> str | None:
@@ -150,46 +170,106 @@ def _isbn(record: Mapping[str, Any]) -> str | None:
         return None
 
 
+def year_of(record: Mapping[str, Any]) -> int | None:
+    """The record's year from its date parts, else from a `raw` or `literal` date ("2019")."""
+    year = item_year(record)
+    if year is not None:
+        return year
+    issued = record.get("issued")
+    if isinstance(issued, Mapping):
+        match = re.search(r"\b(1[5-9]\d\d|20\d\d)\b", f"{issued.get('raw') or ''} {issued.get('literal') or ''}")
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def reference_key(record: Mapping[str, Any]) -> tuple[str, str]:
+    """An exact name for a record: its DOI, else its ISBN (not for a part of a book, which shares
+    its book's), else its folded title and year."""
+    doi = _doi(record)
+    if doi:
+        return ("doi", doi)
+    isbn = _isbn(record)
+    if isbn and str(record.get("type")) not in _PART_TYPES:
+        return ("isbn", isbn)
+    return ("title", f"{compact_title(str(record.get('title') or ''))}|{year_of(record) or ''}")
+
+
 def _words(text: str) -> set[str]:
     """A title's folded words of four letters or more: a cheap overlap check before the costly
     comparison."""
     return set(re.findall(r"\w{4,}", fold(clean_text(text)).lower()))
 
 
-def _alike(a: str, b: Mapping[str, Any]) -> float:
-    return max(title_similarity(a, b), title_similarity(str(b.get("title") or ""), {"title": a}))
+def _overlap(a: set[str], b: set[str]) -> bool:
+    return not a or not b or len(a & b) >= 0.5 * min(len(a), len(b))
+
+
+def _alike(a: str, b: str) -> float:
+    """Whole titles against each other, both ways (never the part before a colon: "Service
+    Science" is not "Service Science: a new academic discipline?")."""
+    return max(
+        title_similarity(a, {"title": b}, main_title=False),
+        title_similarity(b, {"title": a}, main_title=False),
+    )
+
+
+def _conflicting(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Both name a DOI, or both an ISBN, and they differ."""
+    da, db = _doi(a), _doi(b)
+    ia, ib = _isbn(a), _isbn(b)
+    return bool((da and db and da != db) or (ia and ib and ia != ib))
 
 
 def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[SourceRef]) -> list[LibraryMatch]:
     """One `LibraryMatch` per entry, in entry order (`source` None: no source is it)."""
     candidates: list[LibraryMatch] = []
-    by_doi = {d: s.id for s in sources if s.record and (d := _doi(s.record))}
-    by_isbn = {i: s.id for s in sources if s.record and (i := _isbn(s.record))}
-    titled = [(s, _words(str(s.record.get("title") or "")), item_year(s.record)) for s in sources if s.record and s.record.get("title")]
-    bare = [(s, readable_stem(s.file_name)) for s in sources if not (s.record and s.record.get("title"))]
+    by_doi = {d: s for s in sources if s.record and (d := _doi(s.record))}
+    by_isbn = {i: s for s in sources if s.record and (i := _isbn(s.record))}
+    titled = [
+        (s, str(s.record.get("title")), _words(str(s.record.get("title"))))
+        for s in sources
+        if s.record and s.record.get("title")
+    ]
+    bare = [
+        (s, stem, _words(stem))
+        for s in sources
+        if not (s.record and s.record.get("title"))
+        for stem in [readable_stem(s.file_name)]
+    ]
     for index, entry in enumerate(entries):
+        title = str(entry.get("title") or "")
         doi, isbn = _doi(entry), _isbn(entry)
         if doi and doi in by_doi:
-            candidates.append(LibraryMatch(index, by_doi[doi], "doi", True, 2.0))
+            candidates.append(LibraryMatch(index, by_doi[doi].id, "doi", True, 2.0))
             continue
         if isbn and isbn in by_isbn:
-            candidates.append(LibraryMatch(index, by_isbn[isbn], "isbn", True, 2.0))
+            source = by_isbn[isbn]
+            record = source.record or {}
+            part = str(entry.get("type")) in _PART_TYPES or str(record.get("type")) in _PART_TYPES
+            sure = not part or _alike(title, str(record.get("title") or "")) >= TITLE_SURE
+            candidates.append(LibraryMatch(index, source.id, "isbn", sure, 2.0 if sure else 1.5))
             continue
-        title = str(entry.get("title") or "")
         if not compact_title(title):
             continue
-        words, year = _words(title), item_year(entry)
-        for source, source_words, source_year in titled:
-            if words and source_words and len(words & source_words) < 0.5 * min(len(words), len(source_words)):
+        words, year, author = _words(title), year_of(entry), first_family(entry)
+        for source, source_title, source_words in titled:
+            if not _overlap(words, source_words):
                 continue
-            score = _alike(title, source.record or {})
-            if score >= TITLE_SURE:
-                # The same year, or neither has one: sure. One without a year, or another year: not.
-                candidates.append(LibraryMatch(index, source.id, "title", year == source_year, score))
-            elif score >= TITLE_DOUBT:
-                candidates.append(LibraryMatch(index, source.id, "title", False, score))
-        for source, stem in bare:
-            score = _alike(title, {"title": stem})
+            score = _alike(title, source_title)
+            if score < TITLE_DOUBT:
+                continue
+            record = source.record or {}
+            source_year = year_of(record)
+            same_when = (year is not None and year == source_year) or (
+                year is None and source_year is None and bool(author) and author == first_family(record)
+            )
+            sure = score >= TITLE_SURE and same_when and not _conflicting(entry, record)
+            candidates.append(LibraryMatch(index, source.id, "title", sure, score))
+        for source, stem, stem_words in bare:
+            if not _overlap(words, stem_words):
+                continue
+            score = _alike(title, stem)
             if score >= TITLE_DOUBT:
                 candidates.append(LibraryMatch(index, source.id, "file_name", False, score * 0.9))
     taken_entries: set[int] = set()

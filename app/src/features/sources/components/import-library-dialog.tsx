@@ -43,13 +43,13 @@ import {
   type LibraryChoice,
 } from '@/features/sources/lib/library-import';
 import { RECORD_STATE_PRESENTATION } from '@/features/sources/lib/source-status';
+import { useProjectSources } from '@/features/editor/hooks/use-project-sources';
 import { StateIcon } from '@/features/sources/components/source-status-icons';
 
 const ACCEPT = '.bib,.bibtex,.json,.ris,.txt';
 
 interface ImportLibraryDialogProps {
   projectId: string;
-  sources: readonly Source[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -60,12 +60,7 @@ interface ImportLibraryDialogProps {
  * list it as "no file yet"; a sure match that fills an empty or unconfirmed record is ticked, a
  * doubtful one or one that would replace a confirmed record is not.
  */
-export function ImportLibraryDialog({
-  projectId,
-  sources,
-  open,
-  onOpenChange,
-}: ImportLibraryDialogProps) {
+export function ImportLibraryDialog({ projectId, open, onOpenChange }: ImportLibraryDialogProps) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<LibraryFile | null>(null);
   const [preview, setPreview] = useState<LibraryPreview | null>(null);
@@ -108,8 +103,10 @@ export function ImportLibraryDialog({
   function submit() {
     if (!file || !preview) return;
     const decisions = ticked.map((entry) => {
-      const target = choices[entry.index]!.target;
-      return target === NO_FILE ? { index: entry.index } : { index: entry.index, sourceId: target };
+      const { target, expectedStatus } = choices[entry.index]!;
+      return target === NO_FILE
+        ? { index: entry.index }
+        : { index: entry.index, sourceId: target, ...(expectedStatus ? { expectedStatus } : {}) };
     });
     importMutation.mutate(
       { file, decisions },
@@ -192,8 +189,8 @@ export function ImportLibraryDialog({
           </button>
         ) : (
           <PreviewTable
+            projectId={projectId}
             preview={preview}
-            sources={sources}
             choices={choices}
             taken={taken}
             onChange={(index, choice) => setChoices((current) => ({ ...current, [index]: choice }))}
@@ -210,6 +207,7 @@ export function ImportLibraryDialog({
             <span className="text-xs text-muted-foreground">
               {file?.fileName} · {preview.entries.length} entries
               {preview.skipped ? ` · ${preview.skipped} without a title` : ''}
+              {preview.unreadable ? ` · ${preview.unreadable} unreadable` : ''}
             </span>
             <div className="flex gap-2">
               <Button variant="ghost" onClick={reset}>
@@ -231,15 +229,16 @@ export function ImportLibraryDialog({
 }
 
 interface PreviewTableProps {
+  projectId: string;
   preview: LibraryPreview;
-  sources: readonly Source[];
   choices: Record<number, LibraryChoice>;
   taken: Map<string, number>;
   onChange: (index: number, choice: LibraryChoice) => void;
 }
 
-function PreviewTable({ preview, sources, choices, taken, onChange }: PreviewTableProps) {
-  const byId = useMemo(() => new Map(sources.map((source) => [source.id, source])), [sources]);
+function PreviewTable({ projectId, preview, choices, taken, onChange }: PreviewTableProps) {
+  // Every source (the dialog's own list holds the first page only).
+  const { sources } = useProjectSources(projectId);
   return (
     <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto rounded-md border">
       <table className="w-full table-fixed border-separate border-spacing-0 text-left text-xs">
@@ -271,7 +270,6 @@ function PreviewTable({ preview, sources, choices, taken, onChange }: PreviewTab
               key={entry.index}
               entry={entry}
               sources={sources}
-              matched={entry.match ? byId.get(entry.match.sourceId) : undefined}
               choice={choices[entry.index]!}
               clash={
                 (taken.get(choices[entry.index]?.target ?? '') ?? 0) > 1 &&
@@ -289,22 +287,20 @@ function PreviewTable({ preview, sources, choices, taken, onChange }: PreviewTab
 interface PreviewRowProps {
   entry: LibraryPreviewEntry;
   sources: readonly Source[];
-  matched: Source | undefined;
   choice: LibraryChoice;
   clash: boolean;
   onChange: (choice: LibraryChoice) => void;
 }
 
-function PreviewRow({ entry, sources, matched, choice, clash, onChange }: PreviewRowProps) {
+function PreviewRow({ entry, sources, choice, clash, onChange }: PreviewRowProps) {
   const record = entry.record;
   const who = shortAuthors(record.author) || shortAuthors(record.editor);
   const year = issuedYear(record);
   const title = record.title;
+  const onMatched = choice.target !== NO_FILE && entry.source?.id === choice.target;
   const target = choice.target === NO_FILE ? null : sources.find((s) => s.id === choice.target);
-  const same =
-    target && entry.source?.id === target.id && !recordsDiffer(record, entry.source.bibRecord);
-  const status =
-    target && entry.source?.id === target.id ? entry.source.bibStatus : target?.bibStatus;
+  const same = onMatched && !recordsDiffer(record, entry.source?.bibRecord);
+  const status = onMatched ? entry.source?.bibStatus : target?.bibStatus;
   return (
     <tr className={clash ? 'bg-destructive/5' : undefined}>
       <td className="py-1.5 pl-3 align-top">
@@ -324,7 +320,7 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
         </span>
       </td>
       <td className="py-1.5 align-top">
-        <MatchIcon entry={entry} matched={matched} same={Boolean(same)} />
+        <MatchIcon entry={entry} same={Boolean(same)} />
       </td>
       <td className="py-1.5 pr-3 align-top">
         <div className="flex items-center gap-1.5">
@@ -339,7 +335,15 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
           )}
           <Select
             value={choice.target}
-            onValueChange={(value) => onChange({ target: value, apply: true })}
+            onValueChange={(value) => {
+              const picked =
+                value === entry.source?.id ? entry.source : sources.find((s) => s.id === value);
+              onChange({
+                target: value,
+                apply: true,
+                ...(picked ? { expectedStatus: picked.bibStatus } : {}),
+              });
+            }}
           >
             <SelectTrigger
               size="sm"
@@ -353,6 +357,9 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
                 <ListPlus aria-hidden="true" />
                 {entry.listedEntryId ? 'No file yet (listed)' : 'No file yet'}
               </SelectItem>
+              {entry.source && !sources.some((s) => s.id === entry.source?.id) ? (
+                <SelectItem value={entry.source.id}>{entry.source.name}</SelectItem>
+              ) : null}
               {sources.map((source) => (
                 <SelectItem key={source.id} value={source.id}>
                   {source.name}
@@ -366,15 +373,9 @@ function PreviewRow({ entry, sources, matched, choice, clash, onChange }: Previe
   );
 }
 
-function MatchIcon({
-  entry,
-  matched,
-  same,
-}: {
-  entry: LibraryPreviewEntry;
-  matched: Source | undefined;
-  same: boolean;
-}) {
+function MatchIcon({ entry, same }: { entry: LibraryPreviewEntry; same: boolean }) {
+  // Named from the preview itself, so a source beyond any list page still shows.
+  const matched = entry.source;
   if (!entry.match || !matched) return null;
   const how = { doi: 'DOI', isbn: 'ISBN', title: 'title', file_name: 'file name' }[
     entry.match.basis
