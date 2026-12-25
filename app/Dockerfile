@@ -28,4 +28,6 @@ COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --chmod=0755 nginx-trusted-proxies.sh /docker-entrypoint.d/25-trusted-proxies.sh
 # Issue #355: the app is served under /app (src/lib/app-base.ts); / is the landing page.
 COPY --from=build /app/dist /usr/share/nginx/html/app
+# The landing page at / (scripts/build-landing.mjs, run by `pnpm build`).
+COPY --from=build /app/dist-landing /usr/share/nginx/html
 EXPOSE 8080

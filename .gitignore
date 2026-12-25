@@ -1,5 +1,6 @@
 app/node_modules
 app/dist
+app/dist-landing
 app/.env*
 !app/.env.example
 app/coverage

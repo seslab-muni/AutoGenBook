@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { accountsLabel, useNewAccessRequests } from '@/features/accounts/new-access-requests';
 import { NewRequestsDot } from '@/features/accounts/new-requests-dot';
 import { ProjectCard } from '@/features/projects/components/project-card';
+import { APP_NAME } from '@/lib/app-name';
 import { includesFolded } from '@/lib/text-match';
 import { useUiStore } from '@/stores/ui-store';
 
@@ -52,7 +53,7 @@ export function ProjectsHub() {
       <EmptyState
         icon={BookOpen}
         title="No projects yet"
-        description="Create your first AutoGenBook project to get started."
+        description={`Create your first ${APP_NAME} project to get started.`}
         action={
           <Button size="sm" onClick={() => openModal('new-project')}>
             <Plus />
@@ -115,7 +116,7 @@ export function ProjectsHub() {
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
             Ω
           </span>
-          <h1 className="text-sm font-bold text-foreground">AutoGenBook Studio</h1>
+          <h1 className="text-sm font-bold text-foreground">{APP_NAME} Studio</h1>
         </div>
         <CommandField />
         <div className="flex shrink-0 items-center gap-2">

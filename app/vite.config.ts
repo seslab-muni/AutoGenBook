@@ -8,12 +8,18 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import { defineConfig } from 'vite';
 
 import { APP_BASE } from './src/lib/app-base.ts';
+import { APP_NAME } from './src/lib/app-name.ts';
 
 // https://vite.dev/config/
 export default defineConfig({
   // Issue #355: the app lives under /app; `/` is the landing page.
   base: `${APP_BASE}/`,
   plugins: [
+    // `%APP_NAME%` in index.html: the product's name lives in src/lib/app-name.ts alone.
+    {
+      name: 'app-name',
+      transformIndexHtml: (html: string) => html.replaceAll('%APP_NAME%', APP_NAME),
+    },
     tanstackRouter({
       target: 'react',
       autoCodeSplitting: true,

@@ -1,0 +1,322 @@
+/*
+ * The landing page (issue #355). Colours, radius and font are the app's own: the build
+ * (`scripts/build-landing.mjs`) puts the app's tokens (`src/index.css`, light and dark) and the
+ * Plus Jakarta Sans faces in place of the marker below. The page follows the system theme.
+ */
+/* @tokens */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* The background fills the whole window, whatever the content's height. */
+html {
+  min-height: 100%;
+  background: var(--background);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  html {
+    color-scheme: dark;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent-foreground);
+}
+a:hover {
+  color: var(--foreground);
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+@media (max-width: 560px) {
+  .page {
+    padding: 0 20px;
+  }
+}
+
+/* Header: the name, the language switch, sign in. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--border);
+}
+.wordmark {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 700;
+}
+.languages {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 1px);
+  background: var(--muted);
+}
+.languages a {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: calc(var(--radius) - 3px);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.languages a[aria-current] {
+  background: var(--card);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+@media (max-width: 420px) {
+  .top {
+    gap: 8px;
+  }
+  .wordmark {
+    font-size: 16px;
+  }
+  .languages a {
+    min-width: 0;
+    padding: 0 8px;
+  }
+  .top .button-outline {
+    padding: 0 12px;
+  }
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: calc(var(--radius) - 2px);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button-outline {
+  border: 1px solid var(--field-border);
+  background: var(--card);
+  color: var(--foreground);
+}
+.top .button-outline {
+  height: 40px;
+}
+.button-outline:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.button-primary {
+  height: 46px;
+  border: 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 15px;
+}
+.button-primary:hover {
+  filter: brightness(1.08);
+}
+.button[disabled],
+.button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+  padding: 56px 0 72px;
+}
+
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 48px;
+}
+.pitch {
+  flex: 999 1 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 12px;
+}
+h1 {
+  margin: 0;
+  font-size: clamp(32px, 5vw, 46px);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.lead {
+  margin: 0;
+  max-width: 34em;
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--secondary-foreground);
+}
+
+.card {
+  flex: 1 1 360px;
+  min-width: 0;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--card);
+  box-shadow: 0 1px 3px color-mix(in oklch, var(--foreground) 6%, transparent);
+}
+
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+}
+.request h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.optional {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.field input,
+.field textarea {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--field-border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+}
+.field textarea {
+  height: auto;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.field input[aria-invalid='true'],
+.field textarea[aria-invalid='true'] {
+  border-color: var(--destructive-text);
+}
+
+/* The trap a person never sees (nor reaches by keyboard or screen reader). */
+.trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.error {
+  margin: 0;
+  font-size: 14px;
+  color: var(--destructive-text);
+}
+.aside {
+  margin: 0;
+  font-size: 14px;
+  color: var(--secondary-foreground);
+}
+.aside a {
+  font-weight: 600;
+}
+
+.sent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 24px 0;
+}
+.sent p {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.sent p:focus {
+  outline: none;
+}
+.icon-success {
+  color: var(--success-text);
+}
+[hidden] {
+  display: none !important;
+}
+
+.features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px;
+  padding-top: 40px;
+  border-top: 1px solid var(--border);
+}
+.features section {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.features svg {
+  color: var(--primary);
+}
+.features h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.features p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--secondary-foreground);
+}

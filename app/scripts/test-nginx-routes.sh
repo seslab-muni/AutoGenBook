@@ -62,7 +62,7 @@ check() { # check <description> <expected> <actual>
 check "the app's pages are revalidated" "200  no-cache" "$(get /app/)"
 check "an app route gets the app's page" "200  no-cache" "$(get /app/p/123/runs/456)"
 check "/app gets its slash, query kept" "301 /app/?a=1 no-store" "$(get '/app?a=1')"
-check "/ goes to the app until the landing page exists" "302 /app/ no-store" "$(get /)"
+check "/ is the landing page, revalidated, never kept by a shared cache" "200  no-cache, private" "$(get /)"
 check "/login keeps its query string" "301 /app/login?redirect=%2Fp%2F1 no-store" "$(get '/login?redirect=%2Fp%2F1')"
 check "/join moves (its fragment never reaches the server)" "301 /app/join no-store" "$(get /join)"
 check "/accounts moves" "301 /app/accounts no-store" "$(get /accounts)"
@@ -73,6 +73,30 @@ check "a path that was never the app's is not found" "404  " "$(get /something-e
 check "the base image's own pages are not served" "404  " "$(get /index.html)"
 check "nor its error page" "404  " "$(get /50x.html)"
 check "a redirect names a path, not http://host:8080" "301 /app/login no-store" "$(get /login -H 'Host: example.org')"
+
+# get_header <path> <header> [curl args...]: one response header's value.
+get_header() {
+    local path=$1 header=$2
+    shift 2
+    docker run --rm --network "$name" --entrypoint curl "$image" -s -o /dev/null --max-time 10 \
+        -w "%header{$header}" "$@" "http://web:8080$path"
+}
+page_lang() { docker run --rm --network "$name" --entrypoint curl "$image" -s --max-time 10 "$@" | grep -o '<html lang="[a-z]*"'; }
+check "the browser's first language picks the page" '<html lang="cs"' "$(page_lang -H 'Accept-Language: cs-CZ,cs;q=0.9,en;q=0.8' http://web:8080/)"
+check "English otherwise" '<html lang="en"' "$(page_lang -H 'Accept-Language: de-DE,de;q=0.9,cs;q=0.5' http://web:8080/)"
+check "the switch wins over the browser" '<html lang="en"' "$(page_lang -H 'Accept-Language: cs' 'http://web:8080/?lang=en')"
+check "and is remembered" "landing_lang=en; Path=/; Max-Age=31536000; SameSite=Lax" "$(get_header '/?lang=en' set-cookie)"
+check "the remembered choice wins too" '<html lang="cs"' "$(page_lang -H 'Accept-Language: en' -H 'Cookie: landing_lang=cs' http://web:8080/)"
+check "no cookie without a switch" "" "$(get_header / set-cookie)"
+check "it varies by language and cookie" "Accept-Language, Cookie" "$(get_header / vary)"
+check "its policy allows no inline script, style or third party" \
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" \
+    "$(get_header / content-security-policy)"
+check "it cannot be framed" "DENY" "$(get_header / x-frame-options)"
+check "its pages are not served under their file names" "404  " "$(get /en.html)"
+landing_css=$(docker run --rm --entrypoint sh "$image" -c 'ls /usr/share/nginx/html/landing | grep -m1 "\.css$"')
+check "its hashed files are cached for good" "200  public, max-age=31536000, immutable" "$(get "/landing/$landing_css")"
+check "a missing one is a 404" "404  " "$(get /landing/gone.css)"
 
 asset=$(docker run --rm --entrypoint sh "$image" -c 'ls /usr/share/nginx/html/app/assets | grep -m1 "\.js$"')
 check "a hashed asset is cached for good" "200  public, max-age=31536000, immutable" "$(get "/app/assets/$asset")"

@@ -36,6 +36,33 @@ limit_req_zone $binary_remote_addr zone=request_req:10m rate=5r/m;
 log_format path_only '$remote_addr - [$time_local] "$request_method $uri $server_protocol" '
                      '$status $body_bytes_sent "$http_user_agent"';
 
+# The landing page's language (issue #355): `?lang=` (its switch links, which also set the
+# cookie below), else that cookie, else the browser's first language.
+map $arg_lang $landing_lang_arg {
+    en en;
+    cs cs;
+    default "";
+}
+map $cookie_landing_lang $landing_lang_cookie {
+    en en;
+    cs cs;
+    default "";
+}
+map $http_accept_language $landing_lang_browser {
+    "~*^\s*cs\b" cs;
+    default en;
+}
+map "$landing_lang_arg:$landing_lang_cookie" $landing_lang {
+    "~^(?<chosen>en|cs):" $chosen;
+    "~^:(?<kept>en|cs)$" $kept;
+    default $landing_lang_browser;
+}
+map $landing_lang_arg $landing_lang_set_cookie {
+    en "landing_lang=en; Path=/; Max-Age=31536000; SameSite=Lax";
+    cs "landing_lang=cs; Path=/; Max-Age=31536000; SameSite=Lax";
+    default "";
+}
+
 server {
     # 8080, not 80: the container runs as the non-root `nginx` user (see
     # app/Dockerfile), which can't bind a privileged (<1024) port.
@@ -174,11 +201,28 @@ server {
     # port: behind the ingress that would send visitors to http://<host>:8080.
     absolute_redirect off;
 
-    # Issue #355: the app lives under /app (`src/lib/app-base.ts`); `/` belongs to the landing
-    # page. Until it exists, `/` goes to the app.
+    # Issue #355: the app lives under /app (`src/lib/app-base.ts`); `/` is the landing page,
+    # static files built by `scripts/build-landing.mjs`: one per language, revalidated on every
+    # visit. Its policy allows nothing but this site's own stylesheet, script, fonts and the
+    # request form's API call - no inline script or style, no third party, no framing.
     location = / {
-        add_header Cache-Control "no-store" always;
-        return 302 /app/;
+        try_files /$landing_lang.html =404;
+        # `private`: a shared cache must not keep a switch's answer (with its cookie) for others.
+        add_header Cache-Control "no-cache, private" always;
+        add_header Vary "Accept-Language, Cookie" always;
+        add_header Set-Cookie $landing_lang_set_cookie always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    }
+    # Its stylesheet, script and fonts: content-hashed names, so cached for good.
+    location /landing/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     # Every address the app had before it moved keeps working: the same path and query string
