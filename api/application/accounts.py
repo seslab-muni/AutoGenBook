@@ -1,7 +1,7 @@
 """Accounts without mail (issue #348): administrators create and deactivate accounts and hand
-out one-time links that set a password; the link's holder uses it on the public `/join` page.
+out one-time links that set a password; the link's holder uses it on the public `/app/join` page.
 
-A link is `<origin>/join#<token>`: the token travels in the URL fragment (never in a server
+A link is `<origin>/app/join#<token>`: the token travels in the URL fragment (never in a server
 log or a `Referer`) and only its SHA-256 is stored. Every way a link can be unusable - unknown,
 used, expired, revoked, its account deactivated - answers the same `link_invalid`, so a guess
 learns nothing.

@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     # decision is computed and logged ("access would deny") but nothing is refused and
     # project lists are not filtered: for a first deploy on a live database.
     project_access: Literal["enforce", "observe"] = Field(default="enforce", alias="PROJECT_ACCESS")
-    # Issue #348: how long a one-time password link (`/join#<token>`) stays usable.
+    # Issue #348: how long a one-time password link (`/app/join#<token>`) stays usable.
     password_link_ttl_h: float = Field(default=24.0, gt=0, alias="PASSWORD_LINK_TTL_H")
     # Issue #348: whether project owners may hand out invite links (`off`: accounts come only
     # from administrators, and owners add existing accounts directly), and how long one lasts.

@@ -26,5 +26,6 @@ USER 101
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 # Turns WEB_TRUSTED_PROXIES into the real-IP settings before nginx starts (issue #327).
 COPY --chmod=0755 nginx-trusted-proxies.sh /docker-entrypoint.d/25-trusted-proxies.sh
-COPY --from=build /app/dist /usr/share/nginx/html
+# Issue #355: the app is served under /app (src/lib/app-base.ts); / is the landing page.
+COPY --from=build /app/dist /usr/share/nginx/html/app
 EXPOSE 8080

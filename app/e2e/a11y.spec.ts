@@ -38,7 +38,7 @@ async function expectNoSeriousViolations(
 
 test.describe('accessibility', () => {
   test('login screen', async ({ page }) => {
-    await page.goto('/login');
+    await page.goto('/app/login');
     await expectNoSeriousViolations(page, 'login');
   });
 
@@ -64,7 +64,7 @@ test.describe('accessibility', () => {
       timeout: 30_000,
     });
     await expectNoSeriousViolations(page, 'run detail with a succeeded run');
-    await page.goto('/');
+    await page.goto('/app/');
     await expect(page.getByText('Succeeded').first()).toBeVisible();
     await expectNoSeriousViolations(page, 'projects hub with a succeeded run');
   });

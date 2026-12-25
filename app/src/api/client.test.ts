@@ -53,7 +53,8 @@ describe('apiClient 401 response middleware', () => {
         problemResponse(401, 'Not authenticated', '/api/v1/projects'),
       ),
     );
-    window.history.replaceState(null, '', '/p/x?node=1#secret-fragment');
+    // The address bar has the app's prefix (issue #355); the redirect names the router's path.
+    window.history.replaceState(null, '', '/app/p/x?node=1#secret-fragment');
     await expect(unwrap(apiClient.GET('/api/v1/projects', {}))).rejects.toThrow();
     await waitFor(() =>
       expect(navigateSpy).toHaveBeenCalledWith(
@@ -62,7 +63,7 @@ describe('apiClient 401 response middleware', () => {
     );
 
     navigateSpy.mockClear();
-    window.history.replaceState(null, '', '/join');
+    window.history.replaceState(null, '', '/app/join');
     await expect(unwrap(apiClient.GET('/api/v1/projects', {}))).rejects.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(navigateSpy).not.toHaveBeenCalled();

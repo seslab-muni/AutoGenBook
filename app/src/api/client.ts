@@ -3,6 +3,7 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import { authKeys, projectKeys } from '@/api/queries/keys';
 import { queryClient } from '@/app/query-client';
 import { getAuthHeaders } from '@/auth/session';
+import { routerPath } from '@/lib/app-path';
 
 import type { paths } from './schema.gen';
 import type { Problem } from './types';
@@ -119,11 +120,11 @@ const responseMiddleware: Middleware = {
       response.status === 401 &&
       schemaPath !== '/api/v1/auth/login' &&
       // `/join` (issue #348) is used without a session: its own probe of `auth.me()` 401s.
-      !SESSIONLESS_PAGES.has(window.location.pathname)
+      !SESSIONLESS_PAGES.has(routerPath())
     ) {
       // Never the fragment: it can hold a one-time link's token, which must not reach a URL
       // the server could log (`/login?redirect=...`).
-      const current = `${window.location.pathname}${window.location.search}`;
+      const current = `${routerPath()}${window.location.search}`;
       // Navigate first, remove the cached query after: `AppHeader`'s `useQuery(auth.me())` is
       // still a mounted, active observer at this point (we're on a protected route), and
       // `removeQueries` on a query with an active observer triggers an immediate refetch to

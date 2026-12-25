@@ -123,7 +123,33 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # Vite emits every asset under /assets/ with a content hash in its name
+    # Redirects carry a path only (`Location: /app/...`), never this container's own scheme and
+    # port: behind the ingress that would send visitors to http://<host>:8080.
+    absolute_redirect off;
+
+    # Issue #355: the app lives under /app (`src/lib/app-base.ts`); `/` belongs to the landing
+    # page. Until it exists, `/` goes to the app.
+    location = / {
+        add_header Cache-Control "no-store" always;
+        return 302 /app/;
+    }
+
+    # Every address the app had before it moved keeps working: the same path and query string
+    # under /app. The fragment stays in the browser (it is never sent, so a one-time link's
+    # `/join#<token>` reaches `/app/join#<token>` without the token passing through here or a
+    # log). `/app` itself gets its trailing slash.
+    # `no-store`: a browser keeps an uncached 301 for good, which would strand it on /app/...
+    # if this image were rolled back (or a path taken back for the landing page).
+    location ~ ^/(login|join|accounts|p)(/|$) {
+        add_header Cache-Control "no-store" always;
+        return 301 /app$request_uri;
+    }
+    location = /app {
+        add_header Cache-Control "no-store" always;
+        return 301 /app/$is_args$args;
+    }
+
+    # Vite emits every asset under /app/assets/ with a content hash in its name
     # (`index-D8XrdFA3.js`), so an asset URL is immutable: cache it for as
     # long as browsers allow. `=404` instead of the SPA fallback below: after
     # a deploy, a tab still running the previous build asks for chunks that
@@ -131,13 +157,13 @@ server {
     # turns a clear "module not found" - which TanStack Router recovers from
     # by reloading the page once - into an HTML document fed to the module
     # loader, which only fails later and more confusingly.
-    location /assets/ {
+    location /app/assets/ {
         try_files $uri =404;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
-    location / {
-        try_files $uri $uri/ /index.html;
+    location /app/ {
+        try_files $uri /app/index.html;
         # `index.html` (also what every SPA route URL resolves to) carries
         # no hash, so it must never be served from a browser cache without
         # revalidation: with no Cache-Control at all, browsers apply the
@@ -147,5 +173,11 @@ server {
         # `no-cache` means "always revalidate", and revalidation is a cheap
         # 304 via the ETag nginx already sends.
         add_header Cache-Control "no-cache";
+    }
+
+    # Anything else is not ours: no fallback to a page (the base image's own index.html and
+    # 50x.html stay unreachable).
+    location / {
+        return 404;
     }
 }

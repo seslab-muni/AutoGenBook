@@ -2,11 +2,13 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createRouter } from '@tanstack/react-router';
 
 import { queryClient } from '@/app/query-client';
+import { APP_BASE } from '@/lib/app-base';
 import { routeTree } from '@/routeTree.gen';
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree,
+    basepath: APP_BASE,
     context: { queryClient },
     defaultPreload: 'intent',
     scrollRestoration: true,

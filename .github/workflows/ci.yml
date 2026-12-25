@@ -159,6 +159,9 @@ jobs:
       - name: Check the image's client address and rate limits behind a proxy (issue #327)
         run: scripts/test-nginx-real-ip.sh autogenbook-web:ci
 
+      - name: Check where the image serves the app and the old addresses' redirects (issue #355)
+        run: scripts/test-nginx-routes.sh autogenbook-web:ci
+
   # Known-vulnerability audit of everything the image and the app ship (issue #186). Like `e2e`
   # it runs on `main` and nightly, not per PR: a new advisory should flag main, not block an
   # unrelated PR. Dependabot alerts are off in the repository settings, so this is the alarm.

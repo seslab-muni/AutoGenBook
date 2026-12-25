@@ -54,7 +54,7 @@ class AccountUpdate(BaseSchema):
 
 
 class OneTimeLink(BaseSchema):
-    """A link to hand over by hand: `<origin>/join#<token>`. The token is shown this once and
+    """A link to hand over by hand: `<origin>/app/join#<token>`. The token is shown this once and
     never stored; it stops working at `expiresAt`, once used, or when replaced."""
 
     token: str

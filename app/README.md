@@ -27,7 +27,7 @@ it when the deployment's `LLM_KEY_POLICY` is `required`.
 
 ```bash
 pnpm install        # install dependencies
-pnpm dev             # start the Vite dev server on :3000
+pnpm dev             # start the Vite dev server: http://localhost:3000/app/
 pnpm gen:api         # regenerate src/api/schema.gen.ts from ../docs/openapi.yaml
 pnpm lint            # eslint + tsc --noEmit
 pnpm format          # prettier --write .
@@ -57,7 +57,8 @@ Copy `.env.example` to `.env` to override the defaults:
   (`vite.config.ts`), so `pnpm dev` can talk to a locally running `api/` service.
   Defaults to `http://localhost:8080`. In the Docker Compose stack, nginx
   (`nginx.conf.template`) proxies `/api/` to the `api` container instead, serves
-  hashed `/assets/*` as immutable (missing ones are a real `404`) and `index.html`
+  the app under `/app` (issue #355, `src/lib/app-base.ts`; the old addresses redirect there),
+  hashed `/app/assets/*` as immutable (missing ones are a real `404`) and `index.html`
   as `no-cache`; `src/api/client.ts` sends every API request with `cache: 'no-store'`
   and `src/lib/stale-build.ts` reloads a tab once when a chunk from a previous
   build fails to load after a deploy.

@@ -73,7 +73,7 @@ class InviteList(BaseSchema):
 
 
 class InviteLink(BaseSchema):
-    """The link to hand over, `<origin>/join#<token>`: the token is shown this once."""
+    """The link to hand over, `<origin>/app/join#<token>`: the token is shown this once."""
 
     invite: Invite
     token: str
