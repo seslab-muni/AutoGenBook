@@ -65,10 +65,9 @@ describe('/accounts (issue #348)', () => {
       ).not.toBeChecked(),
     );
     expect(db.deactivatedAccounts.has(grace.userId)).toBe(true);
-    expect(screen.getByRole('switch', { name: `${grace.displayName} can sign in` })).toHaveAttribute(
-      'data-state',
-      'unchecked',
-    );
+    expect(
+      screen.getByRole('switch', { name: `${grace.displayName} can sign in` }),
+    ).toHaveAttribute('data-state', 'unchecked');
     // A deactivated account gets no password link.
     await user.click(
       screen.getByRole('button', { name: `New password link for ${grace.displayName}` }),
