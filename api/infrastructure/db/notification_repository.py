@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, delete, literal, select, update
+from sqlalchemy import and_, delete, null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -36,11 +36,18 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc)
 
 
+def _uuid(value: object) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
 def _same(column, value):  # noqa: ANN001, ANN202 - a column and the value it must hold
     return column.is_(None) if value is None else column == value
 
 
-# Comments one folded line remembers (the newest); older ones still count as long as they live.
+# Comments one folded line remembers (the newest); its count stops there.
 MAX_FOLDED = 50
 
 
@@ -82,7 +89,9 @@ class SqlAlchemyNotificationRepository:
                     .limit(1)
                 )
             if existing is not None:
-                folded = list((existing.payload or {}).get("commentIds") or [str(existing.comment_id)])
+                folded = list((existing.payload or {}).get("commentIds") or [])
+                if not folded and existing.comment_id is not None:
+                    folded = [str(existing.comment_id)]
                 folded = [*folded, str(item.comment_id)][-MAX_FOLDED:]
                 existing.payload = {**(existing.payload or {}), **item.payload, "commentIds": folded}
                 existing.comment_id = item.comment_id
@@ -145,7 +154,7 @@ class SqlAlchemyNotificationRepository:
                     OutlineNodeRecord.deleted_at,
                     NodeCommentRecord.deleted_at,
                     NodeCommentRecord.status,
-                    NodeCommentRecord.body_markdown if bodies else literal(None),
+                    NodeCommentRecord.body_markdown if bodies else null(),
                     RunRecord.id,
                     actor.display_name,
                 )
@@ -221,7 +230,7 @@ class SqlAlchemyNotificationRepository:
     async def _resolve_folded(self, rows: list[Notification], *, bodies: bool) -> None:
         """A folded line stands for the comments of `payload.commentIds` still there: it points
         at the newest of them, quotes it and counts them; with none left it is gone."""
-        folded = {r.id: [uuid.UUID(i) for i in r.payload.get("commentIds") or []] for r in rows}
+        folded = {r.id: [i for i in map(_uuid, r.payload.get("commentIds") or []) if i] for r in rows}
         wanted = {i for ids in folded.values() for i in ids}
         if not wanted:
             return
@@ -230,7 +239,7 @@ class SqlAlchemyNotificationRepository:
             for row in await self._session.execute(
                 select(
                     NodeCommentRecord.id,
-                    NodeCommentRecord.body_markdown if bodies else literal(None),
+                    NodeCommentRecord.body_markdown if bodies else null(),
                 ).where(NodeCommentRecord.id.in_(wanted), NodeCommentRecord.deleted_at.is_(None))
             )
         }
