@@ -82,7 +82,22 @@ def csl_type(value: Any) -> str:
     return mapped or "document"
 
 
-def _name(value: Any) -> dict[str, str] | None:
+def _looks_like_personal_name(literal: str) -> bool:
+    """`Family, Given` with capitalised name words (particles aside), as in
+    DataCite's one-string deposits. An organisation literal such as
+    `Rada pro výzkum, vývoj a inovace` has ordinary lowercase words and
+    must stay a literal, also when a stored record is normalised again."""
+    if not re.fullmatch(r"[^,]+, [^,]+", literal) or _ORG_HINT.search(literal):
+        return False
+    return all(
+        word.lower() in _PARTICLES or word[:1].isupper()
+        for part in literal.split(", ")
+        for word in part.replace("-", " ").split(" ")
+        if word
+    )
+
+
+def _name(value: Any, *, keep_literal: bool = False) -> dict[str, str] | None:
     if isinstance(value, str):
         return parse_name(value)
     if not isinstance(value, Mapping):
@@ -90,7 +105,7 @@ def _name(value: Any) -> dict[str, str] | None:
     name = {part: clean_text(value.get(part)) for part in _NAME_PARTS if clean_text(value.get(part))}
     if not name.get("family") and not name.get("literal") and clean_text(value.get("name")):
         name["literal"] = clean_text(value.get("name"))  # DataCite organisations
-    if set(name) == {"literal"} and re.fullmatch(r"[^,]+, [^,]+", name["literal"]) and not _ORG_HINT.search(name["literal"]):
+    if not keep_literal and set(name) == {"literal"} and _looks_like_personal_name(name["literal"]):
         name = parse_name(name["literal"]) or name  # some DataCite deposits put "Family, Given" in one string
     if "family" not in name and "literal" not in name:
         return None
@@ -123,10 +138,12 @@ def _date(value: Any) -> dict[str, Any] | None:
     return out or None
 
 
-def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[str, Any]:
+def normalize_item(item: Mapping[str, Any], *, id: str | None = None, keep_literal_names: bool = False) -> dict[str, Any]:
     """A clean CSL-JSON item: known variables only, plain-text strings, names
     and dates in CSL shape, a CSL `type`, subtitle folded into the title,
-    DOI/ISBN canonical, `id` set from the caller when given."""
+    DOI/ISBN canonical, `id` set from the caller when given.
+    `keep_literal_names` is for sources that mark literals explicitly
+    (BibTeX double braces): such a name is final and never re-split."""
     out: dict[str, Any] = {"id": id if id is not None else clean_text(item.get("id")) or "item", "type": csl_type(item.get("type"))}
     for var in TEXT_VARIABLES:
         text = clean_text(item.get(var))
@@ -137,7 +154,7 @@ def normalize_item(item: Mapping[str, Any], *, id: str | None = None) -> dict[st
         out["title"] = f"{out['title'].rstrip(' :')}: {subtitle}"
     for var in NAME_VARIABLES:
         values = item.get(var)
-        names = [n for n in (_name(v) for v in values if v) if n] if isinstance(values, list) else []
+        names = [n for n in (_name(v, keep_literal=keep_literal_names) for v in values if v) if n] if isinstance(values, list) else []
         if any("family" in n for n in names):
             # Some deposits (AIS eLibrary) list the authors' university as a co-author.
             names = [n for n in names if not _AFFILIATION.search(n.get("literal", ""))]

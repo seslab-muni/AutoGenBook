@@ -132,7 +132,8 @@ def from_bibtex(text: str, *, id: str | None = None) -> ResolveResult:
     items = parse_bibtex(text)
     if not items:
         raise ValueError("no BibTeX entry with a title found")
-    item = normalize_item(items[0], id=id if id is not None else items[0].get("id"))
+    # BibTeX double braces mark a literal name explicitly; keep it final.
+    item = normalize_item(items[0], id=id if id is not None else items[0].get("id"), keep_literal_names=True)
     return ResolveResult(item, "manual", "bibtex", identifiers=_item_identifiers(item))
 
 

@@ -692,6 +692,25 @@ def test_bibtex_names_across_line_breaks_and_math_titles() -> None:
     assert item["title"] == "The α-helix in O(n^2) time"
 
 
+def test_braced_bibtex_organisation_with_comma_stays_literal() -> None:
+    result = from_bibtex(
+        "@report{a, author = {{Rada pro výzkum, vývoj a inovace}}, title={T}, year={2012}}"
+    )
+    assert result.record["author"] == [{"literal": "Rada pro výzkum, vývoj a inovace"}]
+    # The no-comma literal keeps working, and a stored record with the
+    # comma literal normalises to itself instead of becoming a person.
+    plain = from_bibtex(
+        "@report{b, author = {{Technologická agentura České republiky}}, title={T}, year={2012}}"
+    )
+    assert plain.record["author"] == [{"literal": "Technologická agentura České republiky"}]
+    assert normalize_item(result.record)["author"] == result.record["author"]
+    # DataCite's one-string "Family, Given" literal still splits by default,
+    # but not when the source marked the literal explicitly.
+    datacite = {"type": "article-journal", "title": "x", "author": [{"literal": "Wulf, Jochen"}]}
+    assert normalize_item(datacite)["author"] == [{"family": "Wulf", "given": "Jochen"}]
+    assert normalize_item(datacite, keep_literal_names=True)["author"] == [{"literal": "Wulf, Jochen"}]
+
+
 async def test_provider_answers_of_unexpected_shape_are_lookup_failures(tmp_path: Path) -> None:
     pdf = paper_pdf(tmp_path, "odd.pdf", [(9, "2017"), (20, "Rebuilding Evolution: A Service Science Perspective"), (11, "Jim Spohrer")])
     recorder = Recorder({
