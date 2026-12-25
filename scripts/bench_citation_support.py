@@ -21,9 +21,10 @@ Commands:
     sample RUN_OUT --kb KB_DIR [--n 150] [--seed 354] --out items.jsonl
         Every cited (sentence, key) pair of the run's sections, or a seeded
         random sample of `--n` of them, with the cited excerpt.
-    sheet items.jsonl [--window 700]
+    sheet items.jsonl [--window 700 | --grouped]
         The pairs as a text sheet for labelling by hand (the excerpt cut to
-        the window that best matches the sentence; `--window 0`: whole).
+        the window that best matches the sentence; `--window 0`: whole;
+        `--grouped`: per section, each excerpt listed once, whole).
     score items.jsonl --method judge|rerank|embed [--model M] [--effort E] --out scores.jsonl
         A support score per pair (higher: more supported). `judge` is the
         engine's checker (`engine.pipeline.support.judge_support`, one
@@ -132,6 +133,27 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def grouped_sheet(items: list[dict[str, Any]]) -> str:
+    """The pairs per section, each excerpt listed once (whole) and each pair as
+    `id  sentence -> E<n>`: shorter to read when sections cite an excerpt often."""
+    blocks = []
+    by_section: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in items:
+        by_section[item["section"]].append(item)
+    for section, group in by_section.items():
+        labels: dict[str, str] = {}
+        lines = [f"# Section {section}"]
+        for item in group:
+            if item["excerpt"] not in labels:
+                labels[item["excerpt"]] = f"E{len(labels) + 1}"
+                lines.append(f"[{labels[item['excerpt']]}] {item['source']} {item['loc']}: {item['excerpt']}")
+        lines.append("")
+        for item in group:
+            lines.append(f"{item['id']} -> {labels[item['excerpt']]}: {item['sentence']}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
 
 
 def sheet(items: list[dict[str, Any]], window: int) -> str:
@@ -279,6 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     sh = sub.add_parser("sheet", help="the pairs as a text sheet for labelling")
     sh.add_argument("items")
     sh.add_argument("--window", type=int, default=700)
+    sh.add_argument("--grouped", action="store_true", help="per section, each excerpt once (whole)")
     sc = sub.add_parser("score", help="a detector's support score per pair")
     sc.add_argument("items")
     sc.add_argument("--method", choices=("judge", "rerank", "embed"), required=True)
@@ -300,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     items = read_jsonl(Path(args.items))
     if args.command == "sheet":
-        print(sheet(items, args.window))
+        print(grouped_sheet(items) if args.grouped else sheet(items, args.window))
         return 0
     if args.command == "score":
         rows, cost = asyncio.run(score(items, args.method, model=args.model, effort=args.effort, fake=args.fake_llm, concurrency=args.concurrency))
