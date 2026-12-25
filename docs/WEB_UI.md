@@ -9,6 +9,14 @@ Playwright e2e/a11y suite).
 
 ## Screens
 
+Every screen lives under `/app` (issue #355; `src/lib/app-base.ts` is the one place that names it:
+Vite's `base` and the router's `basepath` are made from it), so `/app/login`, `/app/p/<id>`; the
+routes below are written as the router names them, without the prefix. `/` is left to the
+landing page. nginx redirects every address the app had before (`/login`, `/join`, `/accounts`,
+`/p/...`) to the same path and query under `/app`; the browser keeps the fragment, so a one-time
+link handed out as `<origin>/join#<token>` still opens. Links the app builds for someone else go
+through `lib/app-path.ts` (`appUrl`); the 401 handler names the current screen with `routerPath()`.
+
 | Route | Component | What it does |
 | --- | --- | --- |
 | `/login` | `routes/login.tsx` | Email/password sign-in; redirects to `/` (or `?redirect=`) on success. |
@@ -1339,7 +1347,7 @@ people in by e-mail with a role, changes roles, hands the project over (crown
 button, confirm; the owner becomes an editor) and removes members; anyone else
 leaves from their own row and lands on the hub. Where the deployment uses invite
 links (`invitesEnabled`, issue #348, the default) the form's link button makes
-one: the link (`<origin>/join#<token>`, `components/one-time-link.tsx`, copy
+one: the link (`<origin>/app/join#<token>`, `components/one-time-link.tsx`, copy
 button) is shown once under the form, and the pending invites follow the members
 (a dashed clock, the e-mail, until when, the role icon, revoke). Where invites
 are limited to some domains (`inviteDomains`, issue #355) the placeholder names

@@ -34,15 +34,15 @@ export async function login(page: Page, email: string = E2E_USER_EMAIL): Promise
       cookies: Parameters<ReturnType<Page['context']>['addCookies']>[0];
     };
     await page.context().addCookies(state.cookies);
-    await page.goto('/');
-    await expect(page).toHaveURL('/');
+    await page.goto('/app/');
+    await expect(page).toHaveURL('/app/');
     return;
   } catch {
     // No saved session (a single spec run without global setup): sign in through the form.
   }
-  await page.goto('/login');
+  await page.goto('/app/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(E2E_USER_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/app/');
 }

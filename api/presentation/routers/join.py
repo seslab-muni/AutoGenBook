@@ -1,4 +1,4 @@
-"""The public end of one-time links (issue #348): `<origin>/join#<token>` posts the token
+"""The public end of one-time links (issue #348): `<origin>/app/join#<token>` posts the token
 here. Behind nginx's login rate limit, per visitor (`app/nginx.conf.template`)."""
 
 from __future__ import annotations

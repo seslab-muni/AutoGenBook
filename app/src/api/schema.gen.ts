@@ -1980,7 +1980,7 @@ export interface components {
         };
         /**
          * InviteLink
-         * @description The link to hand over, `<origin>/join#<token>`: the token is shown this once.
+         * @description The link to hand over, `<origin>/app/join#<token>`: the token is shown this once.
          */
         InviteLink: {
             invite: components["schemas"]["Invite"];
@@ -2153,7 +2153,7 @@ export interface components {
         NodeStatus: "not_started" | "drafting" | "review_ready" | "compiled";
         /**
          * OneTimeLink
-         * @description A link to hand over by hand: `<origin>/join#<token>`. The token is shown this once and
+         * @description A link to hand over by hand: `<origin>/app/join#<token>`. The token is shown this once and
          *     never stored; it stops working at `expiresAt`, once used, or when replaced.
          */
         OneTimeLink: {

@@ -742,7 +742,7 @@ spec:
           requests: {cpu: 100m, memory: 128Mi}
           limits: {cpu: 500m, memory: 256Mi}
         readinessProbe:
-          httpGet: {path: /, port: 8080}
+          httpGet: {path: /app/, port: 8080}
 ---
 apiVersion: v1
 kind: Service

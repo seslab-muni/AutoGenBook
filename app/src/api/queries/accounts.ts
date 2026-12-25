@@ -2,13 +2,14 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 
 import { apiClient, unwrap } from '@/api/client';
 import { forgetAccountState } from '@/auth/forget-account';
+import { appUrl } from '@/lib/app-path';
 
 import { accountKeys, authKeys } from './keys';
 
 /** The link the app shows once, for whoever hands it over: the token rides in the fragment, so
  * it never reaches a server log or a `Referer` (issue #348). */
 export function joinUrl(token: string): string {
-  return `${window.location.origin}/join#${token}`;
+  return `${appUrl('/join')}#${token}`;
 }
 
 /** Every account, for administrators (`GET /admin/users`). */

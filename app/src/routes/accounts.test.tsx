@@ -30,7 +30,7 @@ describe('/accounts (issue #348)', () => {
 
     const link = await screen.findByRole('textbox', { name: `Password link for ${email}` });
     const token = [...db.links.keys()][0]!;
-    expect(link).toHaveValue(`${window.location.origin}/join#${token}`);
+    expect(link).toHaveValue(`${window.location.origin}/app/join#${token}`);
     expect(db.links.get(token)).toMatchObject({ kind: 'password', email });
     await waitFor(() =>
       expect(within(list).getAllByRole('listitem')).toHaveLength(2 + MOCK_ACCOUNTS.length),

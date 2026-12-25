@@ -7,8 +7,12 @@ import react from '@vitejs/plugin-react';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { defineConfig } from 'vite';
 
+import { APP_BASE } from './src/lib/app-base.ts';
+
 // https://vite.dev/config/
 export default defineConfig({
+  // Issue #355: the app lives under /app; `/` is the landing page.
+  base: `${APP_BASE}/`,
   plugins: [
     tanstackRouter({
       target: 'react',

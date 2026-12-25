@@ -120,7 +120,7 @@ Author-only actions (edit or delete one's own comment, cancel one's own revision
 
 Issue #348. Accounts still have no self-service signup and no mail. An **administrator** (`users.is_admin`, granted only with `python -m api.scripts.users set-admin --email …`; `GET /auth/me` reports `isAdmin`) manages them from the app. Every `/api/v1/admin/...` route has the access rule `admin` and answers `403 not_admin` to anyone else.
 
-`Account`: `id`, `email`, `displayName`, `isActive`, `isAdmin`, `hasLlmKey` (whether a personal LLM key is stored - never the key or any part of it), `ownedProjects` (live projects), `createdAt`. A **one-time link** is `{token, expiresAt}`: the app shows `<origin>/join#<token>` once, for the administrator to hand over; only the token's SHA-256 is stored, and it stops working once used, when replaced, when its account is deactivated, or at `expiresAt` (`PASSWORD_LINK_TTL_H`, default 24).
+`Account`: `id`, `email`, `displayName`, `isActive`, `isAdmin`, `hasLlmKey` (whether a personal LLM key is stored - never the key or any part of it), `ownedProjects` (live projects), `createdAt`. A **one-time link** is `{token, expiresAt}`: the app shows `<origin>/app/join#<token>` once, for the administrator to hand over; only the token's SHA-256 is stored, and it stops working once used, when replaced, when its account is deactivated, or at `expiresAt` (`PASSWORD_LINK_TTL_H`, default 24).
 
 #### `GET /api/v1/admin/users`
 
@@ -140,7 +140,7 @@ A new one-time link that sets a new password; it replaces the account's earlier 
 
 ## Invites
 
-Issue #348. A project owner (`share`) brings people in by e-mail with an **invite link**, `<origin>/join#<token>`, handed over by the owner (there is no mail). `ACCOUNT_INVITES=off` turns them off: the routes below answer `403 invites_disabled`, links already handed out stop working while it is off (they work again within their lifetime if it is turned back on), and the app adds existing accounts directly (`POST .../members`). `GET .../members` carries `invitesEnabled`.
+Issue #348. A project owner (`share`) brings people in by e-mail with an **invite link**, `<origin>/app/join#<token>`, handed over by the owner (there is no mail). `ACCOUNT_INVITES=off` turns them off: the routes below answer `403 invites_disabled`, links already handed out stop working while it is off (they work again within their lifetime if it is turned back on), and the app adds existing accounts directly (`POST .../members`). `GET .../members` carries `invitesEnabled`.
 
 #### `POST /api/v1/projects/{projectId}/invites`
 
@@ -158,7 +158,7 @@ Body `{email, role}` (`editor`, `reviewer`, `reader`). `201 {invite, token}`, **
 
 ## Join (one-time links)
 
-Public (no session; the CSRF header is still required), and behind nginx's login rate limit per visitor (5 a minute, burst 5, answered with the marked `429` and `Retry-After: 60`, which the app reports instead of retrying). The page `<origin>/join#<token>` keeps the token in the URL fragment - never in a server log or a `Referer` - and posts it in the body. Every unusable link (unknown, used, expired, replaced, its account deactivated) answers the same `404 link_invalid`.
+Public (no session; the CSRF header is still required), and behind nginx's login rate limit per visitor (5 a minute, burst 5, answered with the marked `429` and `Retry-After: 60`, which the app reports instead of retrying). The page `<origin>/app/join#<token>` keeps the token in the URL fragment - never in a server log or a `Referer` - and posts it in the body. A link handed out before the app moved under `/app` (issue #355), `<origin>/join#<token>`, is redirected by nginx to `/app/join` with the fragment kept by the browser (it is never sent). Every unusable link (unknown, used, expired, replaced, its account deactivated) answers the same `404 link_invalid`.
 
 #### `POST /api/v1/join/lookup`
 

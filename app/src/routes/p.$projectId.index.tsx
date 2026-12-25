@@ -61,10 +61,11 @@ function StudioPage() {
     const params = new URLSearchParams(searchStr);
     if (!params.has('tab')) return;
     // The router already ignores it (its search state is validated), so a navigation would be a
-    // no-op: replace the history entry itself.
+    // no-op: replace the history entry itself (the history's own path, which keeps the router's
+    // basepath).
     params.delete('tab');
     const rest = params.toString();
-    router.history.replace(`${router.state.location.pathname}${rest ? `?${rest}` : ''}`);
+    router.history.replace(`${router.history.location.pathname}${rest ? `?${rest}` : ''}`);
   }, [searchStr, router]);
 
   const initialRewrite = copilot === 'rewrite' ? { instruction: instruction ?? '' } : null;

@@ -98,7 +98,7 @@ describe('MembersDialog (issue #341)', () => {
 
     const link = await screen.findByRole('textbox', { name: `Invite link for ${address}` });
     const token = [...db.links.keys()][0]!;
-    expect(link).toHaveValue(`${window.location.origin}/join#${token}`);
+    expect(link).toHaveValue(`${window.location.origin}/app/join#${token}`);
     expect(db.links.get(token)).toMatchObject({ kind: 'invite', email: address, role: 'reviewer' });
     expect(screen.getByRole('textbox', { name: 'E-mail' })).toHaveValue('');
     await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(2));

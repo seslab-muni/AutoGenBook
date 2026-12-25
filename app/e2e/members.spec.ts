@@ -19,7 +19,7 @@ test('owner invites an existing account as reader, then removes them', async ({
   expect(created.ok()).toBe(true);
   const project = (await created.json()) as { id: string; title: string };
 
-  await page.goto(`/p/${project.id}`);
+  await page.goto(`/app/p/${project.id}`);
   await page.getByRole('button', { name: 'Members' }).click();
   const dialog = page.getByRole('dialog', { name: 'Members' });
   await dialog.getByRole('textbox', { name: 'E-mail' }).fill(E2E_USER_2_EMAIL);
@@ -27,20 +27,22 @@ test('owner invites an existing account as reader, then removes them', async ({
   const link = await dialog
     .getByRole('textbox', { name: `Invite link for ${E2E_USER_2_EMAIL}` })
     .inputValue();
-  expect(link).toMatch(/\/join#[\w-]{20,}$/);
+  expect(link).toMatch(/\/app\/join#[\w-]{20,}$/);
   const people = dialog.getByRole('list', { name: 'People in this project' });
   await expect(people.getByRole('img', { name: 'Invited, not joined yet' })).toHaveCount(1);
 
   const other = await browser.newContext();
   const member = await other.newPage();
   await login(member, E2E_USER_2_EMAIL);
-  await member.goto(link);
-  await expect(member).toHaveURL(/\/join$/); // the token left the address bar
+  // Issue #355: a link handed out before the app moved under /app (`/join#<token>`) still works:
+  // the server redirects the path and the browser keeps the fragment, which it never sends.
+  await member.goto(link.replace('/app/join#', '/join#'));
+  await expect(member).toHaveURL(/\/app\/join$/); // the token left the address bar
   await member.getByRole('button', { name: 'Join' }).click();
   await expect(member.getByRole('img', { name: 'Your role: Reader' })).toBeVisible();
   await expect(member.getByRole('button', { name: /^Run$/ })).toHaveCount(0);
   await expect(member.getByRole('button', { name: /Settings/ })).toHaveCount(0);
-  await member.goto('/');
+  await member.goto('/app/');
   const shared = member.getByRole('region', { name: 'Shared with me' });
   await expect(shared.getByRole('heading', { name: project.title })).toBeVisible();
 
@@ -52,7 +54,7 @@ test('owner invites an existing account as reader, then removes them', async ({
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(people.getByRole('listitem')).toHaveCount(1);
 
-  await member.goto(`/p/${project.id}`);
+  await member.goto(`/app/p/${project.id}`);
   await expect(member.getByText("This project doesn't exist or was removed.")).toBeVisible();
   await other.close();
 });
