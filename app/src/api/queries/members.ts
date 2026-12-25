@@ -60,7 +60,7 @@ export function useUpdateMemberMutation(projectId: string) {
   });
 }
 
-/** Removes a member, or - with one's own id - leaves the project. */
+/** Removes another member (the owner). Leaving is `useLeaveProjectMutation`. */
 export function useRemoveMemberMutation(projectId: string) {
   const refresh = useRefresh(projectId);
   return useMutation({
@@ -74,7 +74,10 @@ export function useRemoveMemberMutation(projectId: string) {
   });
 }
 
+/** Hands the project over. The answer is the new member list, cached at once, so the dialog never
+ * shows the former owner's controls on their own row while the project's `can` is re-read. */
 export function useTransferProjectMutation(projectId: string) {
+  const queryClient = useQueryClient();
   const refresh = useRefresh(projectId);
   return useMutation({
     mutationFn: (userId: string) =>
@@ -84,6 +87,31 @@ export function useTransferProjectMutation(projectId: string) {
           body: { userId },
         }),
       ),
-    onSuccess: () => refresh(true),
+    onSuccess: (list) => {
+      queryClient.setQueryData(projectKeys.members(projectId), list);
+      refresh(true);
+    },
+  });
+}
+
+/**
+ * Leaves the project (`DELETE .../members/{own id}`). The caller goes somewhere else first
+ * (`onLeft`); only then is the project dropped from the cache and the lists re-read, so nothing
+ * still on screen asks for a project that now answers 404.
+ */
+export function useLeaveProjectMutation(projectId: string, onLeft: () => Promise<unknown> | void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ownId: string) =>
+      unwrap(
+        apiClient.DELETE('/api/v1/projects/{project_id}/members/{user_id}', {
+          params: { path: { project_id: projectId, user_id: ownId } },
+        }),
+      ),
+    onSuccess: async () => {
+      await onLeft();
+      queryClient.removeQueries({ queryKey: projectKeys.detail(projectId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
+    },
   });
 }

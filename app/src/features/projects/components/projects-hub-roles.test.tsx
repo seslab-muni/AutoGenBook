@@ -28,4 +28,25 @@ describe('ProjectsHub by role (issue #341)', () => {
     );
     expect(screen.getByText(/2 projects/i)).toBeInTheDocument();
   });
+
+  it('uses no sections when all projects are of one kind', async () => {
+    renderRouterApp('/');
+    expect(await screen.findByText(/3 projects/i)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'My projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Shared with me' })).not.toBeInTheDocument();
+  });
+
+  it('shows only "Shared with me" to someone who owns nothing', async () => {
+    for (const id of [
+      'book-consensus-quantum-2026',
+      'book-reinforcement-learning',
+      'book-geometric-deep-learning',
+    ]) {
+      shareWithMockUser(id, 'reviewer');
+    }
+    renderRouterApp('/');
+    const shared = await screen.findByRole('region', { name: 'Shared with me' });
+    expect(within(shared).getAllByRole('heading', { level: 3 })).toHaveLength(3);
+    expect(screen.queryByRole('region', { name: 'My projects' })).not.toBeInTheDocument();
+  });
 });

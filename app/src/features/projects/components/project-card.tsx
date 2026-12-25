@@ -15,7 +15,8 @@ import {
 import { toast } from 'sonner';
 
 import { auth } from '@/api/queries/auth';
-import { useRemoveMemberMutation } from '@/api/queries/members';
+import { ApiError } from '@/api/client';
+import { useLeaveProjectMutation } from '@/api/queries/members';
 import { useDeleteProjectMutation, useDuplicateProjectMutation } from '@/api/queries/projects';
 import type { LastRun, MemberRole, ProjectSummary } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -100,7 +101,10 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const deleteMutation = useDeleteProjectMutation(project.id);
   // Issue #341: what the signed-in user may do with this project, and their role in it.
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
-  const leaveMutation = useRemoveMemberMutation(project.id);
+  // The card goes away with the project: the focus moves to the hub's search.
+  const leaveMutation = useLeaveProjectMutation(project.id, () =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Search projects"]')?.focus(),
+  );
   const { data: me } = useQuery(auth.me());
   const shared = project.myRole !== null && project.myRole !== 'owner';
   const roleBadge = shared && project.myRole ? ROLE_ICONS[project.myRole as MemberRole] : null;
@@ -125,7 +129,10 @@ export function ProjectCard({ project }: ProjectCardProps) {
     if (!me) return;
     leaveMutation.mutate(me.id, {
       onSuccess: () => toast.success(`Left "${project.title}"`),
-      onError: (error) => toast.error(`Could not leave: ${error.message}`),
+      onError: (error) =>
+        toast.error(
+          `Could not leave: ${error instanceof ApiError ? (error.problem?.detail ?? error.message) : error.message}`,
+        ),
     });
   }
 
@@ -154,7 +161,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
         <div className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-3">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-card-foreground">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3
+                  className="truncate text-sm font-semibold text-card-foreground"
+                  title={project.title}
+                >
+                  {project.title}
+                </h3>
                 {roleBadge ? (
                   <span
                     role="img"
@@ -165,10 +178,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
                     <roleBadge.icon className="size-3.5" aria-hidden="true" />
                   </span>
                 ) : null}
-                <span className="truncate" title={project.title}>
-                  {project.title}
-                </span>
-              </h3>
+              </div>
               {project.subtitle ? (
                 <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                   {project.subtitle}

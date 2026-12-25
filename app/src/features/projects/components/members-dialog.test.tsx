@@ -42,6 +42,10 @@ describe('MembersDialog (issue #341)', () => {
     await user.type(screen.getByRole('textbox', { name: 'E-mail' }), grace.email);
     await user.click(screen.getByRole('button', { name: 'Add member' }));
     await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(2));
+    await user.type(screen.getByRole('textbox', { name: 'E-mail' }), grace.email);
+    await user.click(screen.getByRole('button', { name: 'Add member' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Already a member.');
+    await user.clear(screen.getByRole('textbox', { name: 'E-mail' }));
     expect(screen.getByRole('textbox', { name: 'E-mail' })).toHaveValue('');
     expect(db.members.get(PROJECT)?.[0]).toMatchObject({ userId: grace.userId, role: 'reader' });
 

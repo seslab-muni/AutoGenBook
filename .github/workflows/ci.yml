@@ -217,9 +217,10 @@ jobs:
           # A second account for the sharing spec (issue #341), same password.
           docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T \
             -e AUTOGENBOOK_USER_PASSWORD="${E2E_USER_PASSWORD}" api \
-            python -m api.scripts.users create --email e2e.two@example.com --name "E2E Second User"
+            python -m api.scripts.users create --email "${E2E_USER_2_EMAIL}" --name "E2E Second User"
         env:
           E2E_USER_EMAIL: e2e@example.com
+          E2E_USER_2_EMAIL: e2e.two@example.com
           E2E_USER_PASSWORD: e2e-ci-password-not-a-secret
 
       - uses: pnpm/action-setup@v6
@@ -246,6 +247,7 @@ jobs:
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:8080
           E2E_USER_EMAIL: e2e@example.com
+          E2E_USER_2_EMAIL: e2e.two@example.com
           E2E_USER_PASSWORD: e2e-ci-password-not-a-secret
 
       - name: Dump service logs on failure

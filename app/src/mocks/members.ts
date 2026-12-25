@@ -18,41 +18,79 @@ export const MOCK_ACCOUNTS: readonly Pick<Member, 'userId' | 'email' | 'displayN
   },
 ];
 
+type Account = Pick<Member, 'userId' | 'email' | 'displayName'>;
+
+const ME: Account = {
+  userId: MOCK_USER.id,
+  email: MOCK_USER.email,
+  displayName: MOCK_USER.displayName,
+};
+
+function accountById(userId: string): Account | undefined {
+  return userId === ME.userId ? ME : MOCK_ACCOUNTS.find((a) => a.userId === userId);
+}
+
+function accountByEmail(email: string): Account | undefined {
+  const address = email.trim().toLowerCase();
+  return address === ME.email ? ME : MOCK_ACCOUNTS.find((a) => a.email === address);
+}
+
 function list(projectId: string): Member[] {
   const project = db.projects.get(projectId);
-  const owner: Member[] = project?.ownerId
+  const owner = project?.ownerId ? accountById(project.ownerId) : undefined;
+  const ownerRow: Member[] = project?.ownerId
     ? [
         {
           userId: project.ownerId,
-          email: project.ownerId === MOCK_USER.id ? MOCK_USER.email : 'owner@example.org',
-          displayName: project.ownerName ?? 'Owner',
+          email: owner?.email ?? 'owner@example.org',
+          displayName: project.ownerName ?? owner?.displayName ?? 'Owner',
           role: 'owner',
           isActive: true,
           addedAt: null,
         },
       ]
     : [];
-  return [...owner, ...(db.members.get(projectId) ?? [])];
+  return [...ownerRow, ...(db.members.get(projectId) ?? [])];
+}
+
+/** As the API answers: 404 for a project the mock user cannot see, 403 `role_forbidden` for a
+ * capability their role lacks. */
+function refuse(projectId: string, instance: string, capability?: 'share' | 'transfer') {
+  const project = db.projects.get(projectId);
+  if (!project) {
+    return problemResponse(404, 'Not Found', instance, `project ${projectId} does not exist`);
+  }
+  if (capability && !project.can[capability]) {
+    return problemResponse(
+      403,
+      'Forbidden',
+      instance,
+      `a project ${project.myRole ?? 'outsider'} cannot do this (${capability})`,
+      'role_forbidden',
+    );
+  }
+  return null;
+}
+
+function memberNotFound(instance: string) {
+  return problemResponse(404, 'Not Found', instance, 'not a member', 'member_not_found');
 }
 
 export const memberHandlers = [
-  http.get('*/api/v1/projects/:projectId/members', ({ params }) =>
-    HttpResponse.json({ items: list(params.projectId as string) }),
-  ),
+  http.get('*/api/v1/projects/:projectId/members', ({ params, request }) => {
+    const projectId = params.projectId as string;
+    return (
+      refuse(projectId, new URL(request.url).pathname) ??
+      HttpResponse.json({ items: list(projectId) })
+    );
+  }),
   http.post('*/api/v1/projects/:projectId/members', async ({ params, request }) => {
     const projectId = params.projectId as string;
-    const body = (await request.json()) as MemberCreate;
     const instance = new URL(request.url).pathname;
-    const account = MOCK_ACCOUNTS.find((a) => a.email === body.email.trim().toLowerCase());
-    if (body.email.trim().toLowerCase() === MOCK_USER.email) {
-      return problemResponse(
-        422,
-        'Validation Failed',
-        instance,
-        'that account owns the project',
-        'already_owner',
-      );
-    }
+    const refused = refuse(projectId, instance, 'share');
+    if (refused) return refused;
+    const body = (await request.json()) as MemberCreate;
+    const account = accountByEmail(body.email);
     if (!account) {
       return problemResponse(
         404,
@@ -60,6 +98,15 @@ export const memberHandlers = [
         instance,
         'there is no active account with that e-mail',
         'user_not_found',
+      );
+    }
+    if (account.userId === db.projects.get(projectId)?.ownerId) {
+      return problemResponse(
+        422,
+        'Validation Failed',
+        instance,
+        'that account owns the project',
+        'already_owner',
       );
     }
     const current = db.members.get(projectId) ?? [];
@@ -78,56 +125,50 @@ export const memberHandlers = [
   }),
   http.patch('*/api/v1/projects/:projectId/members/:userId', async ({ params, request }) => {
     const projectId = params.projectId as string;
+    const instance = new URL(request.url).pathname;
+    const refused = refuse(projectId, instance, 'share');
+    if (refused) return refused;
     const { role } = (await request.json()) as { role: MemberRole };
-    const current = db.members.get(projectId) ?? [];
-    const member = current.find((m) => m.userId === params.userId);
-    if (!member) {
-      return problemResponse(
-        404,
-        'Not Found',
-        new URL(request.url).pathname,
-        'not a member',
-        'member_not_found',
-      );
-    }
+    const member = (db.members.get(projectId) ?? []).find((m) => m.userId === params.userId);
+    if (!member) return memberNotFound(instance);
     member.role = role;
     return HttpResponse.json(member);
   }),
   http.delete('*/api/v1/projects/:projectId/members/:userId', ({ params, request }) => {
     const projectId = params.projectId as string;
-    const current = db.members.get(projectId) ?? [];
-    if (!current.some((m) => m.userId === params.userId)) {
+    const userId = params.userId as string;
+    const instance = new URL(request.url).pathname;
+    const refused = refuse(projectId, instance, userId === ME.userId ? undefined : 'share');
+    if (refused) return refused;
+    if (userId === db.projects.get(projectId)?.ownerId) {
       return problemResponse(
-        404,
-        'Not Found',
-        new URL(request.url).pathname,
-        'not a member',
-        'member_not_found',
+        409,
+        'Conflict',
+        instance,
+        'the owner cannot leave; transfer the project first',
+        'owner_cannot_leave',
       );
     }
+    const current = db.members.get(projectId) ?? [];
+    if (!current.some((m) => m.userId === userId)) return memberNotFound(instance);
     db.members.set(
       projectId,
-      current.filter((m) => m.userId !== params.userId),
+      current.filter((m) => m.userId !== userId),
     );
     // The mock user left: the project is no longer theirs to see.
-    if (params.userId === MOCK_USER.id) db.projects.delete(projectId);
+    if (userId === ME.userId) db.projects.delete(projectId);
     return new HttpResponse(null, { status: 204 });
   }),
   http.post('*/api/v1/projects/:projectId/owner', async ({ params, request }) => {
     const projectId = params.projectId as string;
+    const instance = new URL(request.url).pathname;
+    const refused = refuse(projectId, instance, 'transfer');
+    if (refused) return refused;
     const { userId } = (await request.json()) as { userId: string };
-    const project = db.projects.get(projectId);
+    const project = db.projects.get(projectId)!;
     const current = db.members.get(projectId) ?? [];
     const heir = current.find((m) => m.userId === userId);
-    if (!project || !heir) {
-      return problemResponse(
-        404,
-        'Not Found',
-        new URL(request.url).pathname,
-        'not a member',
-        'member_not_found',
-      );
-    }
+    if (!heir) return memberNotFound(instance);
     const previous = list(projectId)[0];
     const rest = current.filter((m) => m.userId !== userId);
     db.members.set(
@@ -135,6 +176,8 @@ export const memberHandlers = [
       previous ? [...rest, { ...previous, role: 'editor', addedAt: db.now() }] : rest,
     );
     db.projects.set(projectId, { ...project, ownerId: heir.userId, ownerName: heir.displayName });
+    // The mock user handed their own project over: they are an editor of it now.
+    if (previous?.userId === ME.userId) db.setRole(projectId, 'editor');
     return HttpResponse.json({ items: list(projectId) });
   }),
 ];

@@ -4,10 +4,12 @@ import { defineConfig, devices } from '@playwright/test';
  * End-to-end/a11y smoke suite (issue #23) - runs against the real Docker Compose stack
  * (`docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --wait`), with the CLI
  * subprocess swapped for `tests/api/fake_cli.py` so no LLM key is needed. Not run by `pnpm test`
- * (that's Vitest, against MSW) - see `pnpm e2e` / `.github/workflows/web.yml`'s `e2e` job.
+ * (that's Vitest, against MSW) - see `pnpm e2e` / `.github/workflows/ci.yml`'s `e2e` job.
  */
 export default defineConfig({
   testDir: './e2e',
+  // One sign-in per account for the whole run (the login route is rate limited).
+  globalSetup: './e2e/global-setup.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

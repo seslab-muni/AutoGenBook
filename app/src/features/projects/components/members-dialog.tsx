@@ -1,15 +1,15 @@
-import { useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Crown, LogOut, UserPlus, Users, UserX, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
 import { auth } from '@/api/queries/auth';
-import { projectKeys } from '@/api/queries/keys';
 import {
   members as memberQueries,
   useAddMemberMutation,
+  useLeaveProjectMutation,
   useRemoveMemberMutation,
   useTransferProjectMutation,
   useUpdateMemberMutation,
@@ -55,15 +55,17 @@ function detailOf(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
 
+/** An icon button with its name as tooltip. `unavailable` keeps it focusable (so the tooltip,
+ * which says why, is reachable by keyboard) but does nothing. */
 function IconButton({
   label,
   onClick,
-  disabled,
+  unavailable = false,
   children,
 }: {
   label: string;
   onClick: () => void;
-  disabled?: boolean;
+  unavailable?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -74,8 +76,9 @@ function IconButton({
           variant="ghost"
           size="icon-sm"
           aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
+          aria-disabled={unavailable || undefined}
+          className={unavailable ? 'opacity-50' : undefined}
+          onClick={unavailable ? undefined : onClick}
         >
           {children}
         </Button>
@@ -102,7 +105,16 @@ export function MembersDialog({ projectId }: { projectId: string }) {
   const remove = useRemoveMemberMutation(projectId);
   const transfer = useTransferProjectMutation(projectId);
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const leaveMutation = useLeaveProjectMutation(projectId, () => {
+    closeModal();
+    return navigate({ to: '/' });
+  });
+  const emailField = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  /** After a row's own control went away with it (removed, handed over): keep the focus here. */
+  function focusAfterRowChange() {
+    requestAnimationFrame(() => (emailField.current ?? listRef.current)?.focus());
+  }
 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<MemberRole>('reader');
@@ -130,13 +142,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
 
   function leave() {
     if (!me) return;
-    remove.mutate(me.id, {
-      onSuccess: () => {
-        closeModal();
-        void navigate({ to: '/' }).then(() =>
-          queryClient.removeQueries({ queryKey: projectKeys.detail(projectId) }),
-        );
-      },
+    leaveMutation.mutate(me.id, {
       onError: (failure) => toast.error(`Could not leave: ${detailOf(failure)}`),
     });
   }
@@ -159,7 +165,8 @@ export function MembersDialog({ projectId }: { projectId: string }) {
             <form onSubmit={submit} className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <Input
-                  type="email"
+                  ref={emailField}
+                  inputMode="email"
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
@@ -214,6 +221,8 @@ export function MembersDialog({ projectId }: { projectId: string }) {
             </div>
           ) : (
             <ul
+              ref={listRef}
+              tabIndex={-1}
               aria-label="People in this project"
               className="custom-scrollbar -mx-2 flex max-h-[min(60vh,32rem)] flex-col overflow-y-auto"
             >
@@ -252,7 +261,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                         {person.email}
                       </p>
                     </div>
-                    {manage && !isOwner ? (
+                    {manage && !isOwner && !isMe ? (
                       <>
                         <Select
                           value={person.role}
@@ -282,8 +291,12 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                         </Select>
                         {can.transfer ? (
                           <IconButton
-                            label={`Make ${person.displayName} the owner`}
-                            disabled={!person.isActive}
+                            label={
+                              person.isActive
+                                ? `Make ${person.displayName} the owner`
+                                : `${person.displayName}'s account is deactivated: it cannot own the project`
+                            }
+                            unavailable={!person.isActive}
                             onClick={() => setHandingOver(person)}
                           >
                             <Crown />
@@ -305,7 +318,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
                           className="flex size-8 shrink-0 items-center justify-center text-muted-foreground"
                         >
                           <RoleIcon
-                            className={isOwner ? 'size-4 fill-current text-amber-500' : 'size-4'}
+                            className={isOwner ? 'size-4 fill-current text-amber-700' : 'size-4'}
                             aria-hidden="true"
                           />
                         </span>
@@ -333,6 +346,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
         onConfirm={() => {
           if (!removing) return;
           remove.mutate(removing.userId, {
+            onSuccess: focusAfterRowChange,
             onError: (failure) => toast.error(`Could not remove: ${detailOf(failure)}`),
           });
           setRemoving(null);
@@ -348,6 +362,7 @@ export function MembersDialog({ projectId }: { projectId: string }) {
         onConfirm={() => {
           if (!handingOver) return;
           transfer.mutate(handingOver.userId, {
+            onSuccess: focusAfterRowChange,
             onError: (failure) =>
               toast.error(`Could not hand the project over: ${detailOf(failure)}`),
           });
