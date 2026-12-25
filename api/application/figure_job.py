@@ -49,8 +49,6 @@ from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.domain.models import File, Source
 from api.infrastructure.cli.book_command import engine_env
 from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
-from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
-from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 
 logger = logging.getLogger(__name__)
 
@@ -115,26 +113,21 @@ class FiguresJob:
         return {"figures": len(mined.figures), "kept": kept}
 
     async def _describe_key(self, ctx: SourceJobContext) -> _DescribeKey:
-        """Mirrors `GenerationService._resolve_user_llm_key` for the
-        project's owner, except that a missing or broken key turns
+        """Mirrors `GenerationService._resolve_user_llm_key` for the person
+        the job is for (`SourceJobContext.payer`: whoever uploaded or re-queued
+        it, else the owner), except that a missing or broken key turns
         descriptions off instead of failing the job."""
         cipher = LlmKeyCipher.from_settings(ctx.settings)
         if cipher is None:
             return _DescribeKey(allowed=True)
-        async with ctx.session() as session:
-            project = await SqlAlchemyProjectRepository(session).get(ctx.project_id)
-            owner = (
-                await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
-                if project is not None and project.owner_id is not None
-                else None
-            )
-        encrypted = owner.llm_api_key_encrypted if owner is not None and owner.is_active else None
+        payer = await ctx.payer()
+        encrypted = payer.llm_api_key_encrypted if payer is not None else None
         if not encrypted:
             return _DescribeKey(allowed=ctx.settings.llm_key_policy != "required")
         try:
             return _DescribeKey(allowed=True, api_key=cipher.decrypt(encrypted))
         except LlmKeyDecryptError:
-            logger.warning("figures job %s: the owner's LLM key does not decrypt", ctx.job.id)
+            logger.warning("figures job %s: the payer's LLM key does not decrypt", ctx.job.id)
             return _DescribeKey(allowed=False)
 
     async def _download(self, ctx: SourceJobContext, path: Path) -> None:

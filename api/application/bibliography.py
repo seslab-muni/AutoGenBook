@@ -42,9 +42,7 @@ from api.core.errors import NotFound, ServiceUnavailable, TooManyRequests, Valid
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.domain.models import BibStatus, File, Source, attempts_left
 from api.infrastructure.cli.book_command import kb_source_id
-from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
-from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from engine.bibliography import (
     InvalidIdentifier,
     Resolver,
@@ -187,10 +185,10 @@ class BibliographyJob:
 
     async def _llm(self, ctx: SourceJobContext, env: Mapping[str, str]) -> LLMClient | None:
         """The resolver's model: the deployment's endpoint and mini model with
-        the project owner's own key when they stored one (as their runs do),
-        else the deployment key. None (the LLM step is skipped, lookups still
-        run) when no key is usable."""
-        usable, api_key = await self._owner_key(ctx)
+        the key of the person the job is for (`SourceJobContext.payer`) when
+        they stored one (as their runs do), else the deployment key. None (the
+        LLM step is skipped, lookups still run) when no key is usable."""
+        usable, api_key = await self._payer_key(ctx)
         if not usable or (api_key is None and ctx.settings.llm_key_policy == "required"):
             return None
         effort = (env.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip().lower() or None
@@ -208,25 +206,21 @@ class BibliographyJob:
             return None
         return LLMClient(llm_settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1)
 
-    async def _owner_key(self, ctx: SourceJobContext) -> tuple[bool, str | None]:
-        """`(usable, key)`: the owner's own key, or None for the deployment
-        key; not usable when the owner stored a key that no longer decrypts
+    async def _payer_key(self, ctx: SourceJobContext) -> tuple[bool, str | None]:
+        """`(usable, key)`: the payer's own key, or None for the deployment
+        key; not usable when the payer stored a key that no longer decrypts
         (runs and revisions refuse then; this job skips its LLM step rather
         than fall back to the deployment key)."""
         cipher = LlmKeyCipher.from_settings(ctx.settings)
         if cipher is None:
             return True, None
-        async with ctx.session() as session:
-            project = await SqlAlchemyProjectRepository(session).get(ctx.project_id)
-            if project is None or project.owner_id is None:
-                return True, None
-            owner = await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
-        if owner is None or not owner.is_active or not owner.llm_api_key_encrypted:
+        payer = await ctx.payer()
+        if payer is None or not payer.llm_api_key_encrypted:
             return True, None
         try:
-            return True, cipher.decrypt(owner.llm_api_key_encrypted)
+            return True, cipher.decrypt(payer.llm_api_key_encrypted)
         except LlmKeyDecryptError:
-            logger.warning("bibliography job %s: the owner's stored LLM key does not decrypt; no LLM step", ctx.job.id)
+            logger.warning("bibliography job %s: the payer's stored LLM key does not decrypt; no LLM step", ctx.job.id)
             return False, None
 
 
