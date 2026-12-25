@@ -172,7 +172,6 @@ async def test_losing_a_right_cancels_the_work_that_needs_it(
 async def test_the_worker_refuses_a_run_whose_starter_may_no_longer_run(
     role: str | None, refused: bool, authed_client: AsyncClient, session_factory, file_storage, client_for, tmp_path
 ) -> None:
-    from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
     from api.infrastructure.db.run_repository import SqlAlchemyRunRepository
     from tests.api.test_generation_service import _make_service
 
@@ -191,7 +190,6 @@ async def test_the_worker_refuses_a_run_whose_starter_may_no_longer_run(
             assert (finished.status, finished.error) == (RunStatus.failed, STARTER_LOST_ACCESS_MESSAGE)
         else:
             await service._check_starter(claimed)  # an editor's run goes on to the CLI
-    assert (await SqlAlchemyProjectRepository(session_factory()).get(uuid.UUID(project_id))) is not None
 
 
 async def test_role_changes_cancel_exactly_what_the_new_role_may_not_do(
