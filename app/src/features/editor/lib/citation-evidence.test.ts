@@ -57,6 +57,17 @@ describe('citation statuses (issue #367)', () => {
     }
   });
 
+  it('makes a paragraph unchecked when a line is added to it, above or below', () => {
+    for (const edited of [
+      `Není pravda, že\n${TEXT}`,
+      TEXT.replace(PARAGRAPH, `${PARAGRAPH}\nA new line.`),
+    ]) {
+      expect(citationStatuses(edited, EVIDENCE).get(at(edited, '[kb_a'))?.status).toBe('unchecked');
+    }
+    const headed = `# Heading\n${TEXT}`;
+    expect(citationStatuses(headed, EVIDENCE).get(at(headed, '[kb_a'))?.status).toBe('checked');
+  });
+
   it('matches a list item from after its bullet, and no longer once text is added to it', () => {
     const item = 'Founded in 1348 [kb_a_page_3_1]';
     const checks: Checks = [{ span: item, at: at(item, '['), verdict: 'supported' }];

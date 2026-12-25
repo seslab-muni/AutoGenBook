@@ -111,3 +111,16 @@ async def test_the_evidence_is_served_per_section_and_not_in_the_outline(
         for citation in row["ragCitations"]:
             assert "excerpt" not in citation and "checks" not in citation
     assert (await authed_client.get(f"{base}/{uuid.uuid4()}/citation-evidence")).status_code == 404
+
+
+def test_a_citation_whose_own_excerpt_does_not_fit_has_no_verdict_rather_than_another_text(monkeypatch) -> None:
+    import api.application.graph_import as graph_import
+
+    monkeypatch.setattr(graph_import, "MAX_EVIDENCE", 60)
+    record = {"citations": [
+        {"span": "One [k].", "at": 4, "keys": [{"key": "k", "excerpt": "window one", "verdict": "supported"}]},
+        {"span": "Two [k].", "at": 4, "keys": [{"key": "k", "excerpt": "w" * 50, "verdict": "unsupported"}]},
+    ]}
+    entry = graph_import._evidence(record)["k"]
+    assert entry["excerpt"] == "window one"
+    assert entry["checks"] == [{"span": "One [k].", "at": 4, "verdict": "supported"}]

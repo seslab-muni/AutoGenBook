@@ -54,13 +54,31 @@ function verdictStatus(verdict: Check['verdict']): CitationStatus {
   return verdict === 'supported' || verdict === 'partial' ? 'checked' : 'unchecked';
 }
 
-// What may stand on a line before a block: nothing, or a list item's bullet (the engine's block
-// starts after it; a numbered item keeps its number).
+// The engine's blocks (`engine/pipeline/support.py:_segments`): a paragraph is a run of prose lines
+// up to a blank line, a line that is not prose or a list item; a list item's block starts after its
+// bullet (a numbered item keeps its number).
 const BLOCK_PREFIX = /^[ \t]*(?:[-*+][ \t]+)?$/;
+const NOT_PROSE = /^\s*(#{1,6}\s|!\[|\||\$\$|```|~~~|<)/;
+const LIST_ITEM = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/;
+
+/** Whether a neighbouring line ends a block there: blank, the text's edge, not prose, a list item. */
+function ends(line: string | null, listItemsToo: boolean): boolean {
+  return (
+    line === null || !line.trim() || NOT_PROSE.test(line) || (listItemsToo && LIST_ITEM.test(line))
+  );
+}
+
+/** The line of `text` that `index` stands on (without its newline). */
+function lineAt(text: string, index: number): string {
+  const start = text.lastIndexOf('\n', index - 1) + 1;
+  const end = text.indexOf('\n', index);
+  return text.slice(start, end === -1 ? undefined : end);
+}
 
 /**
- * Where `block` occurs in `text` as a whole block: from a line's start (after a bullet) to a line's
- * end. A sentence edited before or after the judged one, inside the same paragraph, is no match.
+ * Where `block` occurs in `text` as one of its blocks, whole: from a line's start (after a bullet) to
+ * a line's end, with nothing on the lines around it the engine would have joined to it. A sentence
+ * or a line added before or after the judged one, inside the same paragraph, is no match.
  */
 function blocks(text: string, block: string): number[] {
   const out: number[] = [];
@@ -69,11 +87,17 @@ function blocks(text: string, block: string): number[] {
     const end = at + block.length;
     const lineStart = text.lastIndexOf('\n', at - 1) + 1;
     if (
-      BLOCK_PREFIX.test(text.slice(lineStart, at)) &&
-      (end === text.length || text[end] === '\n')
+      !BLOCK_PREFIX.test(text.slice(lineStart, at)) ||
+      (end !== text.length && text[end] !== '\n')
     ) {
-      out.push(at);
+      continue;
     }
+    const first = lineAt(text, at);
+    // A list item (or a line that is not prose) may follow another; a paragraph may not.
+    const separate = LIST_ITEM.test(first) || NOT_PROSE.test(first);
+    const before = lineStart === 0 ? null : lineAt(text, lineStart - 1);
+    const after = end === text.length ? null : lineAt(text, end + 1);
+    if (ends(before, separate) && ends(after, true)) out.push(at);
   }
   return out;
 }

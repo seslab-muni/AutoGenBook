@@ -163,13 +163,14 @@ def _evidence(record: Any) -> dict[str, dict[str, Any]]:
             verdict = key.get("verdict")
             check: dict[str, Any] = {"span": span, "at": at, "verdict": verdict if verdict in VERDICTS else None}
             budget -= len(span)
-            if excerpt and budget >= len(excerpt):
-                if not entry["excerpt"]:
-                    entry["excerpt"] = excerpt
-                    budget -= len(excerpt)
-                elif excerpt != entry["excerpt"]:
+            if excerpt and excerpt != entry["excerpt"]:
+                if budget < len(excerpt):
+                    continue  # its own text does not fit: no verdict rather than one beside another text
+                budget -= len(excerpt)
+                if entry["excerpt"]:
                     check["excerpt"] = excerpt
-                    budget -= len(excerpt)
+                else:
+                    entry["excerpt"] = excerpt
             if budget < 0:
                 return out
             entry["checks"].append(check)
