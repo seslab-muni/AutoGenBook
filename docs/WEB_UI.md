@@ -11,8 +11,10 @@ Playwright e2e/a11y suite).
 
 Every screen lives under `/app` (issue #355; `src/lib/app-base.ts` is the one place that names it:
 Vite's `base` and the router's `basepath` are made from it), so `/app/login`, `/app/p/<id>`; the
-routes below are written as the router names them, without the prefix. `/` is left to the
-landing page. nginx redirects every address the app had before (`/login`, `/join`, `/accounts`,
+routes below are written as the router names them, without the prefix. `/` is the landing page:
+static files outside the app (`app/landing/`, built by `scripts/build-landing.mjs`; English and
+Czech, the request form; see **The landing page** in `docs/OPERATIONS.md`). The product's name is
+written once, in `src/lib/app-name.ts` (page title, hub, landing page). nginx redirects every address the app had before (`/login`, `/join`, `/accounts`,
 `/p/...`) to the same path and query under `/app`; the browser keeps the fragment, so a one-time
 link handed out as `<origin>/join#<token>` still opens. Links the app builds for someone else go
 through `lib/app-path.ts` (`appUrl`); the 401 handler names the current screen with `routerPath()`.

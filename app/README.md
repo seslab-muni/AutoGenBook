@@ -34,7 +34,7 @@ pnpm format          # prettier --write .
 pnpm format:check    # prettier --check .
 pnpm test            # vitest (watch mode)
 pnpm test:ci         # vitest run (single pass, for CI)
-pnpm build           # tsc -b && vite build -> dist/
+pnpm build           # tsc -b && vite build -> dist/, then the landing page (scripts/build-landing.mjs -> dist-landing/)
 pnpm preview         # preview the production build locally
 pnpm check:bundle-budget  # enforce dist/'s gzip size budget (also runs in CI after pnpm build)
 pnpm e2e             # Playwright e2e/a11y suite (app/e2e/) against the real Docker Compose stack
