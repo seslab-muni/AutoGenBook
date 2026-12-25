@@ -448,6 +448,8 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   shows its number, and its tile inserts a reference instead (a figure is printed once).
 - *Word (issue #364).* A Word card next to LaTeX and PDF builds a `.docx` export run (`format: docx`) from the
   same document as the PDF and then offers its download; readers and reviewers download one that exists.
+  The card says, in every state, that citations and the bibliography are static text (`FORMAT_NOTE`):
+  they are rendered in the project's style, not fields a reference manager could update.
 - *Export.* The export dialog's Markdown download is the run's `markdown_bundle` (`<name>.zip`, the
   Markdown with its `figures/` folder) when the run made one, else the `.md`. Next to the base run, a rebuild button (tooltip "Rebuild with the current text")
   starts an export run that builds the Markdown, LaTeX and PDF from the text and citation style as they are now

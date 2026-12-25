@@ -51,6 +51,15 @@ const BUILD_ARTIFACT_KIND: Record<BuildFormat, 'tex' | 'pdf' | 'docx'> = {
 
 const FORMAT_TITLE: Record<BuildFormat, string> = { latex: 'LaTeX', pdf: 'PDF', docx: 'Word' };
 
+/**
+ * What an author must know before choosing a format, shown on its card in every state. Word: the
+ * citations and the bibliography are rendered text in the project's style, not fields that Word's
+ * reference manager, Zotero or Citavi could update (issue #364; the owner asked for this note).
+ */
+const FORMAT_NOTE: Partial<Record<BuildFormat, string>> = {
+  docx: 'Citations and bibliography are static text.',
+};
+
 const BUILD_LABEL: Record<BuildFormat, string> = {
   latex: 'Build LaTeX',
   pdf: 'Build PDF',
@@ -428,11 +437,13 @@ export function ExportDialog({ project }: ExportDialogProps) {
 function FormatCardShell({
   title,
   description,
+  note,
   testId,
   children,
 }: {
   title: string;
   description?: string;
+  note?: string;
   testId: string;
   children: React.ReactNode;
 }) {
@@ -441,6 +452,7 @@ function FormatCardShell({
       <div>
         <p className="text-xs font-semibold text-foreground">{title}</p>
         {description ? <p className="text-[11px] text-muted-foreground">{description}</p> : null}
+        {note ? <p className="text-[11px] text-muted-foreground">{note}</p> : null}
       </div>
       {children}
     </div>
@@ -555,6 +567,7 @@ function BuildableFormatCard({
   onBuild,
 }: BuildableFormatCardProps) {
   const title = FORMAT_TITLE[format];
+  const note = FORMAT_NOTE[format];
   const testId = `export-card-${BUILD_ARTIFACT_KIND[format]}`;
 
   if (
@@ -562,7 +575,7 @@ function BuildableFormatCard({
     !(buildState && (!buildState.run || RUNNING_STATUSES.has(buildState.run.status)))
   ) {
     return (
-      <FormatCardShell title={title} description={artifact.filename} testId={testId}>
+      <FormatCardShell title={title} description={artifact.filename} note={note} testId={testId}>
         <Button type="button" variant="outline" size="sm" asChild>
           <a href={fileContentUrl(artifact.fileId)} download={artifact.filename}>
             <Download />
@@ -575,7 +588,7 @@ function BuildableFormatCard({
 
   if (buildState && (!buildState.run || RUNNING_STATUSES.has(buildState.run.status))) {
     return (
-      <FormatCardShell title={title} testId={testId}>
+      <FormatCardShell title={title} note={note} testId={testId}>
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
           Building…
@@ -586,7 +599,7 @@ function BuildableFormatCard({
 
   if (buildState?.run?.status === 'failed') {
     return (
-      <FormatCardShell title={title} testId={testId}>
+      <FormatCardShell title={title} note={note} testId={testId}>
         <p className="text-[11px] text-destructive">{buildState.run.error ?? 'Build failed.'}</p>
         <Button
           type="button"
@@ -603,7 +616,7 @@ function BuildableFormatCard({
   }
 
   return (
-    <FormatCardShell title={title} testId={testId}>
+    <FormatCardShell title={title} note={note} testId={testId}>
       <Button
         type="button"
         variant="outline"
