@@ -453,3 +453,94 @@ def test_the_rendered_frame_leaves_the_caption_out() -> None:
     assert _clear_of_caption(frame, Box(60, 310, 440, 330)) == frame  # clear already
     assert _clear_of_caption(frame, None) == frame
     assert _clear_of_caption(frame, Box(60, 150, 440, 330)) == frame  # would cut most of the drawing: left alone
+
+
+def test_outlined_and_one_path_drawings_need_their_caption(tmp_path: Path) -> None:
+    """Issue #232: a flowchart of grey hairline boxes and a diagram drawn as one path are figures
+    when a figure caption sits next to them; the same drawings without a caption stay out (a lone
+    path is a box or a rule, faint strokes alone are no proof of a drawing)."""
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    fx.make_outline_pdf(kb / "outlines.pdf")
+    result = _mine(kb, "outlines.pdf", tmp_path / "out")
+    assert [(f.number, f.label) for f in result.kept] == [(1, "Figure 1"), (2, "Figure 2")]
+    first, second = result.kept
+    assert first.caption == "How a service request moves through the desk."
+    assert second.caption == "Structuration in service ecosystems."  # not continued by the drawing's first label
+
+
+def test_a_crop_box_larger_than_the_media_box_renders_where_the_boxes_are(tmp_path: Path) -> None:
+    """A malformed page whose crop box reaches past its media box is rendered as the media box:
+    geometry in the crop box's frame would put the crop off by the difference."""
+    import pypdfium2 as pdfium
+
+    from engine.figures.pdf import _page_box
+
+    source = fx.make_pdf(tmp_path / "report.pdf")
+    pdf = pdfium.PdfDocument(str(source))
+    page = pdf[1]
+    left, bottom, right, top = page.get_mediabox()
+    page.set_cropbox(left, bottom, right + 144, top + 60)
+    assert _page_box(page) == (left, bottom, right, top)
+    pdf.save(str(tmp_path / "wide.pdf"))
+    pdf.close()
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (tmp_path / "wide.pdf").rename(kb / "wide.pdf")
+    (kb / "report.pdf").write_bytes(source.read_bytes())
+    chart = next(f for f in _mine(kb, "wide.pdf", tmp_path / "out").kept if f.number == 2)
+    plain = next(f for f in _mine(kb, "report.pdf", tmp_path / "plain").kept if f.number == 2)
+    assert chart.label == "Figure 1" and chart.bbox == plain.bbox and chart.width == plain.width
+
+
+def test_a_doubtful_table_claims_its_own_caption_not_the_figures(tmp_path: Path) -> None:
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    fx.make_caption_race_pdf(kb / "race.pdf")
+    kept = _mine(kb, "race.pdf", tmp_path / "out").kept
+    assert [f.label for f in kept] == ["Figure 2"]
+    figure = kept[0]
+    assert figure.caption == "The service desk process, from the initial request on our own crews"
+    assert figure.bbox is not None and figure.bbox[1] > 300  # the flowchart, under its caption, not the table
+
+
+def test_the_page_box_follows_an_inherited_media_box(tmp_path: Path) -> None:
+    """Review of #232: a page with its own crop box and the media box only on /Pages."""
+    import pypdfium2 as pdfium
+
+    from engine.figures.pdf import _page_box
+
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>",
+        b"<< /Type /Page /Parent 2 0 R /CropBox [0 0 595 842] >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for n, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % n + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    (tmp_path / "inherit.pdf").write_bytes(bytes(out))
+    pdf = pdfium.PdfDocument(str(tmp_path / "inherit.pdf"))
+    assert _page_box(pdf[0]) == (0.0, 0.0, 595.0, 842.0)
+    pdf.close()
+
+
+def test_a_caption_goes_on_under_a_hanging_indent_but_not_into_a_label_set_apart() -> None:
+    from engine.figures.captions import parse_caption
+    from engine.figures.layout import Box, TextLine
+    from engine.figures.pdf import _caption_paragraph
+
+    first = TextLine(Box(72, 500, 472, 510), "Figure 3: Customer journey across the service encounter in")
+    hanging = [first, TextLine(Box(118, 512, 260, 522), "the twelve case firms.")]
+    caption = parse_caption(first.text)
+    assert caption is not None
+    assert _caption_paragraph(hanging, 0, caption)[0].text.endswith("in the twelve case firms.")
+    centred = TextLine(Box(216.7, 82.4, 394.8, 91.0), "Figure 1. Structuration in Service (Eco)Systems")
+    label = [centred, TextLine(Box(212.0, 97.1, 244.7, 102.6), "Institution")]
+    caption = parse_caption(centred.text)
+    assert caption is not None and _caption_paragraph(label, 0, caption)[0].text == "Structuration in Service (Eco)Systems"

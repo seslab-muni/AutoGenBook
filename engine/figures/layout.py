@@ -76,6 +76,7 @@ class TextLine:
 class Graphic:
     box: Box
     kind: str  # image | path | shading
+    segments: int = 1  # a path's line and curve segments (a box is 4-5, a whole diagram can be one path)
 
 
 @dataclass
@@ -90,6 +91,10 @@ class Region:
     @property
     def n_images(self) -> int:
         return sum(1 for g in self.members if g.kind == "image")
+
+    @property
+    def n_segments(self) -> int:
+        return sum(max(1, g.segments) for g in self.members if g.kind != "image")
 
     @property
     def image_area(self) -> float:
