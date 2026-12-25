@@ -138,10 +138,14 @@ server {
     # under /app. The fragment stays in the browser (it is never sent, so a one-time link's
     # `/join#<token>` reaches `/app/join#<token>` without the token passing through here or a
     # log). `/app` itself gets its trailing slash.
+    # `no-store`: a browser keeps an uncached 301 for good, which would strand it on /app/...
+    # if this image were rolled back (or a path taken back for the landing page).
     location ~ ^/(login|join|accounts|p)(/|$) {
+        add_header Cache-Control "no-store" always;
         return 301 /app$request_uri;
     }
     location = /app {
+        add_header Cache-Control "no-store" always;
         return 301 /app/$is_args$args;
     }
 
@@ -169,5 +173,11 @@ server {
         # `no-cache` means "always revalidate", and revalidation is a cheap
         # 304 via the ETag nginx already sends.
         add_header Cache-Control "no-cache";
+    }
+
+    # Anything else is not ours: no fallback to a page (the base image's own index.html and
+    # 50x.html stay unreachable).
+    location / {
+        return 404;
     }
 }

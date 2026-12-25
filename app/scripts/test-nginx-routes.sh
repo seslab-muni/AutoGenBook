@@ -61,16 +61,18 @@ check() { # check <description> <expected> <actual>
 
 check "the app's pages are revalidated" "200  no-cache" "$(get /app/)"
 check "an app route gets the app's page" "200  no-cache" "$(get /app/p/123/runs/456)"
-check "/app gets its slash, query kept" "301 /app/?a=1 " "$(get '/app?a=1')"
+check "/app gets its slash, query kept" "301 /app/?a=1 no-store" "$(get '/app?a=1')"
 check "/ goes to the app until the landing page exists" "302 /app/ no-store" "$(get /)"
-check "/login keeps its query string" "301 /app/login?redirect=%2Fp%2F1 " "$(get '/login?redirect=%2Fp%2F1')"
-check "/join moves (its fragment never reaches the server)" "301 /app/join " "$(get /join)"
-check "/accounts moves" "301 /app/accounts " "$(get /accounts)"
-check "/p/... moves with its whole path and query" "301 /app/p/abc/runs/def?node=n1&review=r2 " \
+check "/login keeps its query string" "301 /app/login?redirect=%2Fp%2F1 no-store" "$(get '/login?redirect=%2Fp%2F1')"
+check "/join moves (its fragment never reaches the server)" "301 /app/join no-store" "$(get /join)"
+check "/accounts moves" "301 /app/accounts no-store" "$(get /accounts)"
+check "/p/... moves with its whole path and query" "301 /app/p/abc/runs/def?node=n1&review=r2 no-store" \
     "$(get '/p/abc/runs/def?node=n1&review=r2')"
 check "a lookalike prefix is not an old route" "404  " "$(get /joinery)"
 check "a path that was never the app's is not found" "404  " "$(get /something-else)"
-check "a redirect names a path, not http://host:8080" "301 /app/login " "$(get /login -H 'Host: example.org')"
+check "the base image's own pages are not served" "404  " "$(get /index.html)"
+check "nor its error page" "404  " "$(get /50x.html)"
+check "a redirect names a path, not http://host:8080" "301 /app/login no-store" "$(get /login -H 'Host: example.org')"
 
 asset=$(docker run --rm --entrypoint sh "$image" -c 'ls /usr/share/nginx/html/app/assets | grep -m1 "\.js$"')
 check "a hashed asset is cached for good" "200  public, max-age=31536000, immutable" "$(get "/app/assets/$asset")"
