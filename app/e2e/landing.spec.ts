@@ -73,6 +73,18 @@ test.describe('landing page', () => {
     await context.close();
   });
 
+  test('keeps the trap out of reach of people', async ({ page }) => {
+    await page.goto('/?lang=en');
+    await expect(page.getByRole('textbox', { name: 'Website' })).toHaveCount(0);
+    await page.getByLabel('Name').focus();
+    const reached: (string | null)[] = [];
+    for (let step = 0; step < 6; step += 1) {
+      await page.keyboard.press('Tab');
+      reached.push(await page.evaluate(() => document.activeElement?.getAttribute('name') ?? null));
+    }
+    expect(reached).not.toContain('website');
+  });
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`has no serious accessibility findings (${colorScheme})`, async ({ browser }) => {
       const context = await browser.newContext({ colorScheme });
@@ -88,4 +100,36 @@ test.describe('landing page', () => {
       await context.close();
     });
   }
+
+  // Last: it spends this visitor's budget for the form's route (5 a minute, burst 5).
+  test('says "wait a minute" when nginx limits the form, in both languages', async ({ page }) => {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await page.request.post('/api/v1/access-requests', {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        data: { displayName: 'Limit', email: `limit.${attempt}@example.org` },
+      });
+    }
+    for (const [lang, name, email, send, text] of [
+      [
+        'en',
+        'Name',
+        'University e-mail',
+        'Request access',
+        'Too many requests. Wait a minute and try again.',
+      ],
+      [
+        'cs',
+        'Jméno',
+        'Univerzitní e-mail',
+        'Požádat o přístup',
+        'Příliš mnoho žádostí. Počkejte minutu a zkuste to znovu.',
+      ],
+    ] as const) {
+      await page.goto(`/?lang=${lang}`);
+      await page.getByLabel(name).fill('Jana Nováková');
+      await page.getByLabel(email).fill('jana@example.org');
+      await page.getByRole('button', { name: send }).click();
+      await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible();
+    }
+  });
 });

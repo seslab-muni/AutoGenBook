@@ -43,6 +43,7 @@
                   required
                   maxlength="200"
                   autocomplete="name"
+                  pattern=".*[\p{L}\p{N}].*"
                 />
               </label>
               <label class="field">
@@ -53,7 +54,7 @@
                   required
                   maxlength="320"
                   autocomplete="email"
-                  pattern="[^@\s]+@[^@\s]+\.[^@\s]+"
+                  pattern="[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+"
                 />
               </label>
               <label class="field">

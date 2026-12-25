@@ -8,14 +8,14 @@
 // own src/index.css and @fontsource-variable/plus-jakarta-sans, the texts from landing/texts.json.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { APP_NAME } from '../src/lib/app-name.ts';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = join(APP, 'landing');
-const OUT = process.argv[2] ? join(process.cwd(), process.argv[2]) : join(APP, 'dist-landing');
+const OUT = process.argv[2] ? resolve(process.argv[2]) : join(APP, 'dist-landing');
 export const LANGUAGES = ['en', 'cs'];
 
 const read = (path) => readFileSync(path, 'utf8');
@@ -38,7 +38,7 @@ function tokens() {
     return match[1];
   };
   return [
-    `:root {${block(':root')}  --field-border: color-mix(in oklch, var(--muted-foreground) 70%, var(--background));\n}`,
+    `:root {${block(':root')}  --field-border: color-mix(in oklch, var(--muted-foreground) 85%, var(--background));\n}`,
     `@media (prefers-color-scheme: dark) {\n  :root {${block('.dark')}  }\n}`,
   ].join('\n');
 }
@@ -59,7 +59,9 @@ function fonts(emit) {
 }
 
 export function buildLanding(out = OUT) {
-  rmSync(out, { recursive: true, force: true });
+  // Only what an earlier build wrote goes: whatever else is in `out` stays.
+  rmSync(join(out, 'landing'), { recursive: true, force: true });
+  for (const lang of LANGUAGES) rmSync(join(out, `${lang}.html`), { force: true });
   mkdirSync(join(out, 'landing'), { recursive: true });
   const emit = (name, content) => {
     const dot = name.lastIndexOf('.');

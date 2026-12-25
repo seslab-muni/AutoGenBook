@@ -207,7 +207,8 @@ server {
     # request form's API call - no inline script or style, no third party, no framing.
     location = / {
         try_files /$landing_lang.html =404;
-        add_header Cache-Control "no-cache" always;
+        # `private`: a shared cache must not keep a switch's answer (with its cookie) for others.
+        add_header Cache-Control "no-cache, private" always;
         add_header Vary "Accept-Language, Cookie" always;
         add_header Set-Cookie $landing_lang_set_cookie always;
         add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" always;
@@ -215,7 +216,7 @@ server {
         add_header Referrer-Policy "no-referrer" always;
         add_header X-Frame-Options "DENY" always;
         add_header Cross-Origin-Opener-Policy "same-origin" always;
-        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
     }
     # Its stylesheet, script and fonts: content-hashed names, so cached for good.
     location /landing/ {

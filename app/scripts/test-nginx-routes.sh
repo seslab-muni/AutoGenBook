@@ -62,7 +62,7 @@ check() { # check <description> <expected> <actual>
 check "the app's pages are revalidated" "200  no-cache" "$(get /app/)"
 check "an app route gets the app's page" "200  no-cache" "$(get /app/p/123/runs/456)"
 check "/app gets its slash, query kept" "301 /app/?a=1 no-store" "$(get '/app?a=1')"
-check "/ is the landing page, revalidated" "200  no-cache" "$(get /)"
+check "/ is the landing page, revalidated, never kept by a shared cache" "200  no-cache, private" "$(get /)"
 check "/login keeps its query string" "301 /app/login?redirect=%2Fp%2F1 no-store" "$(get '/login?redirect=%2Fp%2F1')"
 check "/join moves (its fragment never reaches the server)" "301 /app/join no-store" "$(get /join)"
 check "/accounts moves" "301 /app/accounts no-store" "$(get /accounts)"

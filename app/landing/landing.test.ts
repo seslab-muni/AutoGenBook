@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,6 +38,16 @@ describe('the landing page build (issue #355)', () => {
     expect(html).not.toContain('{{');
     // Without the script the form cannot be sent (and sends nothing anywhere).
     expect(html).toMatch(/<button class="button button-primary" type="submit" disabled>/);
+  });
+
+  it('replaces only what it built in its output folder', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'landing-keep-'));
+    writeFileSync(join(folder, 'keep.txt'), 'mine');
+    buildLanding(folder);
+    buildLanding(folder);
+    expect(readdirSync(folder).sort()).toEqual(['cs.html', 'en.html', 'keep.txt', 'landing']);
+    expect(readdirSync(join(folder, 'landing'))).toHaveLength(4);
+    rmSync(folder, { recursive: true, force: true });
   });
 
   it('ships its own fonts and hashed files only', () => {
@@ -117,6 +127,47 @@ describe('the request form (issue #355)', () => {
     expect(view.form.hidden).toBe(false);
     expect(view.field('displayName').value).toBe('');
     expect(document.activeElement).toBe(view.field('displayName'));
+  });
+
+  it('drops the invisible characters pasted text carries, as the API would refuse them', async () => {
+    const view = load();
+    view.fill();
+    view.field('displayName').value = 'Jana\u200b Nováková';
+    view.field('note').value = 'co\u00adoperation, team \u{1F469}\u200d\u{1F52C}\u200f';
+    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    await view.submit();
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toMatchObject({
+      displayName: 'Jana Nováková',
+      note: 'cooperation, team \u{1F469}\u{1F52C}',
+    });
+  });
+
+  it('asks for a name with a letter and an ASCII address, as the API does', async () => {
+    const view = load();
+    view.fill();
+    view.field('displayName').value = '—';
+    view.field('email').value = 'jana.nov\u00e1kov\u00e1@muni.cz';
+    await view.submit();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(view.field('displayName').getAttribute('aria-invalid')).toBe('true');
+    expect(view.field('email').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('keeps the focus on the button while sending, and sends once', async () => {
+    const view = load();
+    view.fill();
+    let answer: (value: Response) => void = () => undefined;
+    fetchMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    view.button.focus();
+    view.form.dispatchEvent(new Event('submit', { cancelable: true }));
+    view.form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(view.button.disabled).toBe(false);
+    expect(view.button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(view.button);
+    answer(new Response(null, { status: 429 }));
+    await vi.waitFor(() => expect(view.form.getAttribute('aria-busy')).toBeNull());
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(view.button.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('checks the fields first and sends nothing when one is missing', async () => {

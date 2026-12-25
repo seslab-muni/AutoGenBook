@@ -13,6 +13,10 @@
     limited: form.querySelector('[data-error="limited"]'),
   };
   const fields = [...form.querySelectorAll('input[name]:not([name="website"]), textarea[name]')];
+  // Format characters and the other default-ignorable code points (api/presentation/schemas/common.py).
+  const INVISIBLE =
+    /[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
+  let sending = false;
 
   function showError(kind) {
     for (const [name, element] of Object.entries(errors)) element.hidden = name !== kind;
@@ -45,10 +49,14 @@
       invalid.reportValidity();
       return;
     }
+    if (sending) return;
     const data = new FormData(form);
-    // One line each: the API refuses line breaks, so the note's become spaces here.
+    // One line each, as the API takes them: line breaks become spaces, and the invisible format
+    // characters text pasted from a PDF or a word processor carries (soft hyphens, zero-width
+    // spaces and joiners, direction marks) are dropped - the API refuses them.
     const oneLine = (value) =>
       String(value ?? '')
+        .replace(INVISIBLE, '')
         .replace(/\s+/g, ' ')
         .trim();
     const body = {
@@ -60,7 +68,9 @@
     const trap = oneLine(data.get('website'));
     if (trap) body.website = trap;
 
-    button.disabled = true;
+    // Not `disabled`: that would take the focus away from the button just pressed.
+    sending = true;
+    button.setAttribute('aria-disabled', 'true');
     form.setAttribute('aria-busy', 'true');
     let status = 0;
     try {
@@ -75,7 +85,8 @@
     } catch {
       status = 0;
     } finally {
-      button.disabled = false;
+      sending = false;
+      button.removeAttribute('aria-disabled');
       form.removeAttribute('aria-busy');
     }
     if (status >= 200 && status < 300) {
