@@ -11,8 +11,9 @@ export const CHIP_UNRESOLVED =
 
 /**
  * Issue #367: a status changes the chip's icon and border, never its colour alone - a scan for the
- * system's check that passed it, a circle with one half shaded for one it found partly supported, a warning
- * sign for one it flagged, a dashed circle and a dashed border for a citation it never judged.
+ * system's check that passed it, a circle with one half shaded for one it found partly supported
+ * (issue #387), a warning sign for one it flagged, a dashed circle and a dashed border for a
+ * citation it never judged.
  */
 export const STATUS_ICON: Record<CitationStatus, LucideIcon> = {
   checked: ScanSearch,

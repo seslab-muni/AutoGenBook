@@ -352,7 +352,7 @@ outlives an edit. Statuses are keyed by where the marker starts (the read-only v
 down through `CitationStatusContext` and `AtomHost.setStatuses`. A chip shows its status by icon and
 border, not by colour alone: a scan icon (**Auto-check passed**: the system's check judged the excerpt
 to state the sentence - on the labelled set 91 % of such pairs truly are supported, nothing says a
-person verified it), a circle with one half shaded (**Auto-check found partial support**, issue #386: the
+person verified it), a circle with one half shaded (**Auto-check found partial support**, issue #387: the
 judge's `partial`, the excerpt states part of the sentence - 30 % of such pairs are truly supported;
 information for the author, never a review card, an issue count or a revision round), a warning sign
 and a warning tint (**Auto-check flagged**: the excerpt does not state the sentence, whether or not

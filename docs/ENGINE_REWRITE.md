@@ -1169,7 +1169,7 @@ the same cost: a paired McNemar test on the 64 errors gives p = 0.06, not clearl
 so the check is unchanged; it is the first thing to re-measure on a larger set. Flagging `partial` would catch most errors, but put a card on 37 % of all citations,
 13 of them on supported ones: a product decision (A3b/A2b), not a measurement.
 
-**What each status means on this set** (issue #386: the owner chose to show `partial` as a status of
+**What each status means on this set** (issue #387: the owner chose to show `partial` as a status of
 its own, with no card). The editor shows four statuses; the run of the table above puts the 180 pairs
 under the first three, and how many of each are truly supported (labelled `supports`) is the honest
 reading of a chip:
