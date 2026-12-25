@@ -31,9 +31,10 @@ describe('the passage and check behind each citation, in the editable Write view
       expect(checked).toHaveAttribute('data-cite-status', 'checked');
       expect(handAdded).toHaveAttribute('data-cite-status', 'unchecked');
       expect(chips(k2)[0]).toHaveAttribute('data-cite-status', 'flagged');
+      expect(chips(k2)[1]).toHaveAttribute('data-cite-status', 'partial');
     }, LONG);
     const [checked, handAdded] = chips(k1);
-    const [flagged] = chips(k2);
+    const [flagged, partly] = chips(k2);
     // Named as it reads with its status and keys, never by its key, never "verified"; and not by
     // colour alone: each has its own icon.
     const name = (chip: HTMLElement) =>
@@ -43,13 +44,16 @@ describe('the passage and check behind each citation, in the editable Write view
       new RegExp(`^Citation \\S.*, Auto-check passed${keys.replace(/\./g, '\\.')}$`),
     );
     expect(name(flagged!)).toMatch(/, Auto-check flagged\. Press Space/);
+    expect(name(partly!)).toMatch(/, Auto-check found partial support\. Press Space/);
     expect(name(handAdded!)).toMatch(/, Not auto-checked\. Press Space/);
-    for (const chip of [checked!, flagged!, handAdded!]) expect(name(chip)).not.toContain('kb_');
+    const all = [checked!, partly!, flagged!, handAdded!];
+    for (const chip of all) expect(name(chip)).not.toContain('kb_');
     expect(document.body).not.toHaveTextContent(/verified/i);
-    const icons = [checked, flagged, handAdded].map(
-      (chip) => chip!.querySelector('svg')?.innerHTML,
-    );
-    expect(new Set(icons).size).toBe(3);
+    const icons = all.map((chip) => chip.querySelector('svg')?.innerHTML);
+    expect(new Set(icons).size).toBe(4);
+    // A partly supported citation is information, not a warning: it looks like a passed one but
+    // for its icon.
+    expect(partly!.className).toBe(checked!.className);
     expect(handAdded!.className).toContain('border-dashed');
 
     await user.click(flagged!);

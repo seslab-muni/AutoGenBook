@@ -7,8 +7,9 @@ export const EVIDENCE_NODE = 'sec-1-1';
 export const LONG_EXCERPT = `${'Generálové se musí shodnout na společném plánu, i když někteří z nich jsou zrádci. '.repeat(40)}Konec.`;
 
 /**
- * Issue #367: the section cites one passage the check passed, one it flagged, and the first one
- * again, added by hand since the run (never checked).
+ * Issue #367: the section cites one passage the check passed, one it flagged, the second one again
+ * where the check found it partly supported, and the first one again, added by hand since the run
+ * (never checked).
  */
 export function seedEvidence(): { k1: string; k2: string } {
   const lamport = db.sources.get('file-lamport-1982-source')!.kbSourceId;
@@ -25,9 +26,10 @@ export function seedEvidence(): { k1: string; k2: string } {
   ];
   // The engine records the block (paragraph) each citation stands in; the hand-added one is new.
   const paragraph = `${s1} ${s2}`;
+  const partly = `Signed messages shorten every proof [${k2}].`;
   db.outlineNodes.set(EVIDENCE_NODE, {
     ...node,
-    contentMarkdown: `${paragraph}\n\nAdded by hand [${k1}].\n`,
+    contentMarkdown: `${paragraph}\n\n${partly}\n\nAdded by hand [${k1}].\n`,
     ragCitations,
   });
   db.citationEvidence.set(EVIDENCE_NODE, [
@@ -39,7 +41,10 @@ export function seedEvidence(): { k1: string; k2: string } {
     {
       ...ragCitations[1]!,
       excerpt: 'Nothing about networks here.',
-      checks: [{ span: paragraph, at: paragraph.indexOf(`[${k2}]`), verdict: 'unsupported' }],
+      checks: [
+        { span: paragraph, at: paragraph.indexOf(`[${k2}]`), verdict: 'unsupported' },
+        { span: partly, at: partly.indexOf(`[${k2}]`), verdict: 'partial' },
+      ],
     },
   ]);
   return { k1, k2 };

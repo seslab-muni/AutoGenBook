@@ -1168,6 +1168,23 @@ the same cost: a paired McNemar test on the 64 errors gives p = 0.06, not clearl
 so the check is unchanged; it is the first thing to re-measure on a larger set. Flagging `partial` would catch most errors, but put a card on 37 % of all citations,
 13 of them on supported ones: a product decision (A3b/A2b), not a measurement.
 
+**What each status means on this set** (issue #386: the owner chose to show `partial` as a status of
+its own, with no card). The editor shows four statuses; the run of the table above puts the 180 pairs
+under the first three, and how many of each are truly supported (labelled `supports`) is the honest
+reading of a chip:
+
+| the chip says | pairs | truly supported | the others |
+| --- | --- | --- | --- |
+| Auto-check passed (`supported`) | 113 | 103, 0.91 (0.84-0.95) | 4 related, 6 inference |
+| Auto-check found partial support (`partial`) | 44 | 13, 0.30 (0.18-0.44) | 21 related, 10 inference |
+| Auto-check flagged (`unsupported`) | 23 | 0, 0.00 (0.00-0.14) | 19 related, 3 inference, 1 unrelated |
+
+Of the 64 pairs that are not supported, 23 are flagged, 31 partly supported and 10 passed; the re-run
+gives 116 / 42 / 22 with 104 / 12 / 0 supported. A passed chip is right nine times in ten; a partly
+supported one is more often a sentence the excerpt does not state than one it does, which is what its
+name and half-filled icon say; "Not auto-checked" (a key the check cannot judge, an edit since the
+run) has no figure.
+
 **Regression mode.** When the gateway changes a model, run (local only, never in CI; about 35 requests):
 
 ```bash

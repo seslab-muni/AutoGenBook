@@ -11,12 +11,14 @@ import {
 export type CitationEvidence = components['schemas']['CitationEvidence'];
 
 /**
- * A citation's status. `checked`: the system's citation check read the excerpt and did not flag it
- * (it misses about 4 in 10 - never a person's verification); `flagged`: the check found the excerpt
- * does not state the sentence; `unchecked`: never judged - added by hand or through the copilot,
- * edited since the run, written before the check existed, or a key the check cannot judge.
+ * A citation's status. `checked`: the system's citation check read the excerpt and found it states
+ * the sentence (it misses about 6 in 10 unsupported citations - never a person's verification);
+ * `partial`: the check found the excerpt states part of the sentence, not all of it - information
+ * for the author, never a review card; `flagged`: the check found the excerpt does not state the
+ * sentence; `unchecked`: never judged - added by hand or through the copilot, edited since the run,
+ * written before the check existed, or a key the check cannot judge.
  */
-export type CitationStatus = 'checked' | 'flagged' | 'unchecked';
+export type CitationStatus = 'checked' | 'partial' | 'flagged' | 'unchecked';
 
 /**
  * One citation cluster in the text: its status, and each of its keys' (in order) with the excerpt
@@ -51,7 +53,19 @@ type Check = NonNullable<CitationEvidence['checks']>[number];
 
 function verdictStatus(verdict: Check['verdict']): CitationStatus {
   if (verdict === 'unsupported') return 'flagged';
-  return verdict === 'supported' || verdict === 'partial' ? 'checked' : 'unchecked';
+  if (verdict === 'partial') return 'partial';
+  return verdict === 'supported' ? 'checked' : 'unchecked';
+}
+
+/**
+ * A cluster's status from its keys': flagged when one is; else, once every key was judged, passed
+ * when one key states the sentence, partly supported when each states only part of it; else not
+ * auto-checked.
+ */
+function clusterStatus(keys: readonly { status: CitationStatus }[]): CitationStatus {
+  if (keys.some((k) => k.status === 'flagged')) return 'flagged';
+  if (keys.length === 0 || keys.some((k) => k.status === 'unchecked')) return 'unchecked';
+  return keys.some((k) => k.status === 'checked') ? 'checked' : 'partial';
 }
 
 // The engine's blocks (`engine/pipeline/support.py:_segments`): a paragraph is a run of prose lines
@@ -143,12 +157,7 @@ export function citationStatuses(
         ? { key, status: read.status, excerpt: read.excerpt }
         : { key, status: 'unchecked' as const };
     });
-    const status: CitationStatus = keys.some((k) => k.status === 'flagged')
-      ? 'flagged'
-      : keys.length > 0 && keys.every((k) => k.status === 'checked')
-        ? 'checked'
-        : 'unchecked';
-    out.set(match.index, { status, keys });
+    out.set(match.index, { status: clusterStatus(keys), keys });
   }
   return out;
 }
@@ -172,6 +181,7 @@ export function chipStatus(
 /** How a status reads: the chip's icon tooltip and accessible name. Never "verified". */
 export const STATUS_LABEL: Record<CitationStatus, string> = {
   checked: 'Auto-check passed',
+  partial: 'Auto-check found partial support',
   flagged: 'Auto-check flagged',
   unchecked: 'Not auto-checked',
 };
