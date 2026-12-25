@@ -609,7 +609,10 @@ def test_rendering_matches_the_shared_fixture(tmp_path: Path, language: str) -> 
     renderer.number_sections(sections)
     assert renderer.numbers == data["expected"]["numbers"]
     expected = data["expected"]["languages"][language]
-    rendered = [renderer.render(body, key) for key, _chapter, body in sections]
+    from engine.assemble.citeproc import close_adjoined
+
+    # A reference in its own parentheses is handed to the citation step (#337); with no citation next to it, it prints in them.
+    rendered = [close_adjoined(renderer.render(body, key)) for key, _chapter, body in sections]
     whole = "\n\n".join(rendered)
     for caption in expected["captions"]:
         assert f"*{caption}*" in whole

@@ -18,6 +18,11 @@ import {
 import { resolveImageSrc } from '@/features/editor/lib/resolve-image-src';
 import { normalizeDisplayMathMapped } from '@/features/editor/lib/normalize-display-math';
 import { NO_SOURCE_NAMES, type SourceNames } from '@/features/editor/lib/citation-keys';
+import {
+  CitationRenderingContext,
+  describeCluster,
+  parentheticalInner,
+} from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import {
   rehypeAnchorSource,
@@ -28,6 +33,7 @@ import {
   remarkCallouts,
   remarkCitations,
   remarkFigures,
+  remarkJoinedReferences,
 } from '@/features/editor/lib/remark-plugins';
 import {
   applyWriteHighlights,
@@ -37,7 +43,14 @@ import {
 import { mathAwareSchema } from '@/features/editor/lib/sanitize-schema';
 import { cn } from '@/lib/utils';
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkFigures, remarkCitations, remarkCallouts];
+const REMARK_PLUGINS = [
+  remarkGfm,
+  remarkMath,
+  remarkFigures,
+  remarkCitations,
+  remarkJoinedReferences,
+  remarkCallouts,
+];
 type RehypePlugins = NonNullable<React.ComponentProps<typeof Markdown>['rehypePlugins']>;
 const KATEX_PLUGIN: RehypePlugins[number] = [
   rehypeKatex,
@@ -86,6 +99,9 @@ type CitationSpanProps = React.ComponentProps<'span'> &
   ExtraProps &
   SourceTags & {
     citekey?: string;
+    citejoin?: string;
+    citesep?: string;
+    citeprefix?: string;
     figref?: string;
     figstart?: string;
     figurekey?: string;
@@ -106,8 +122,27 @@ function sourceTags(props: SourceTags): SourceTags {
 
 function CitationSpan(spanProps: CitationSpanProps) {
   const { citationsById, sourceNames, onCitationClick } = useContext(MarkdownContext);
-  const { citekey, figref, figstart, figurekey, figurecaption, children, ...rest } =
-    withoutNode(spanProps);
+  const rendering = useContext(CitationRenderingContext);
+  const {
+    citekey,
+    citejoin,
+    citesep,
+    citeprefix,
+    figref,
+    figstart,
+    figurekey,
+    figurecaption,
+    children,
+    ...rest
+  } = withoutNode(spanProps);
+  // A citation and the figure reference in parentheses after it (`remarkJoinedReferences`): one
+  // parenthesis when the style prints the cluster in one, as the book does (issue #337).
+  const joined = (signature: string) =>
+    parentheticalInner(describeCluster(signature, citationsById, sourceNames, rendering).label) !==
+    null;
+  if (typeof citesep === 'string') {
+    return <span {...rest}>{joined(citesep) ? `; ${citeprefix ?? ''}` : children}</span>;
+  }
   if (typeof figref === 'string') {
     return (
       <FigureRef figureKey={figref} sentenceStart={figstart === 'true'} tags={sourceTags(rest)} />
@@ -119,6 +154,7 @@ function CitationSpan(spanProps: CitationSpanProps) {
   if (typeof citekey !== 'string') return <span {...rest}>{children}</span>;
   const chip = (
     <CitationChip
+      opensParenthesis={citejoin === 'true' && joined(citekey)}
       signature={citekey}
       citationsById={citationsById}
       sourceNames={sourceNames}

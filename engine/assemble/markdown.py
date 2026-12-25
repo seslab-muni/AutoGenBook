@@ -21,7 +21,7 @@ from engine.assemble.citations import (
     references_title,
     resolve_numeric,
 )
-from engine.assemble.citeproc import BibliographyEntry, DocumentCitations
+from engine.assemble.citeproc import BibliographyEntry, DocumentCitations, close_adjoined
 from engine.graph.doc_graph import DocGraph
 
 if TYPE_CHECKING:
@@ -499,6 +499,8 @@ def assemble_document(
         rendered = {key: resolve(body, numbering, key) for key, body in bodies}  # document order: numbering follows it
         if numbering.numbers and bibliography is not None:
             references = bibliography(numbering, language)
+    # Figure references no citation took in (`citeproc.ADJOIN_OPEN`) get their own parentheses back.
+    rendered = {key: close_adjoined(text) for key, text in rendered.items()}
     parts: list[str] = list(front_matter or [])
     for key, heading, body in entries:
         if heading:

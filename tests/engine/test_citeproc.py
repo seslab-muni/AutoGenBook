@@ -183,3 +183,62 @@ def test_list_markers_and_unbalanced_brackets_stay_text() -> None:
         assert bibliography_entry(BibliographyEntry("x", "", title, title)) == safe
     assert _bracket_safe(Rendered("[1, p. 3]", "[1, p. 3]")).markdown == "[1, p. 3]"
     assert _bracket_safe(Rendered("(report]final.pdf, n.d.)", "")).markdown == "(report&#93;final.pdf, n.d.)"
+
+
+def _joined(style_id: str, language: str, body: str) -> str:
+    """`body` through the figure renderer, the citation step and the assembly's closing pass."""
+    import figure_fixtures as fx
+    import tempfile
+
+    from engine.assemble.citations import CitationIndex
+    from engine.assemble.citeproc import close_adjoined, render_document
+    from engine.assemble.figures import FigureRenderer
+    from engine.figures.kb import RunFigure, RunFigures
+    from engine.figures.types import FigureRecord
+
+    with tempfile.TemporaryDirectory() as tmp:
+        asset = Path(tmp) / "t.png"
+        asset.write_bytes(fx.logo_png())
+        figure = "fig_x_pdf_00000000_page_3_1"
+        record = FigureRecord(
+            id=figure, source_id="x_pdf_00000000", rel_path="x.pdf", locator="page", number=3, index=1, asset="t.png",
+            width=800, height=600, sha256="1" * 64, phash="0" * 16, origin="raster", caption="Views", kind="table",
+            table=[["a", "b"], ["1", "2"]], table_check="models",
+        )
+        renderer = FigureRenderer(RunFigures({figure: RunFigure(record, asset, Path(tmp) / "x.pdf", credit=False)}), language)
+        text = body.replace("FIG", figure) + f"\n\n![Views](fig:{figure})"
+        renderer.number_sections([("2.1", 2, text)])
+        rendered = renderer.render(text, "2.1")
+    doc = render_document([("2.1", rendered)], CitationIndex(), _item_for, get_style(style_id), language)
+    return close_adjoined(doc.sections[0][1]).split("\n\n")[0].replace("\u00a0", " ")
+
+
+@requires_pinned_pandoc
+@pytest.mark.parametrize(("style_id", "language", "bare", "carried"), [
+    # Parenthetical styles: one parenthesis, the parts apart by a semicolon (issue #337).
+    ("iso690-numeric-cs", "cs", "Trend (1 s. 3; tab. 2.1).", "Trend (1 s. 3; viz tab. 2.1)."),
+    ("iso690-numeric-en", "en", "Trend (1, p. 3; Tab. 2.1).", "Trend (1, p. 3; see Tab. 2.1)."),
+    ("iso690-author-date-cs", "cs", "Trend (Vargo a Lusch 2008, s. 3; tab. 2.1).", "Trend (Vargo a Lusch 2008, s. 3; viz tab. 2.1)."),
+    ("apa", "en", "Trend (Vargo & Lusch, 2008, p. 3; Tab. 2.1).", "Trend (Vargo & Lusch, 2008, p. 3; see Tab. 2.1)."),
+    ("chicago-author-date", "en", "Trend (Vargo and Lusch 2008, 3; Tab. 2.1).", "Trend (Vargo and Lusch 2008, 3; see Tab. 2.1)."),
+    ("nlm-citation-sequence", "en", "Trend (1; Tab. 2.1).", "Trend (1; see Tab. 2.1)."),
+    # Square brackets: two different delimiters, nothing doubled; inside them it would read as a place in the source.
+    ("ieee", "en", "Trend [1, p. 3] (Tab. 2.1).", "Trend [1, p. 3] (see Tab. 2.1)."),
+    ("iso690-numeric-brackets-cs", "cs", "Trend [1 s. 3] (tab. 2.1).", "Trend [1 s. 3] (viz tab. 2.1)."),
+])
+def test_a_citation_and_the_reference_after_it_print_as_one_parenthesis(
+    style_id: str, language: str, bare: str, carried: str,
+) -> None:
+    carrier = "viz" if language == "cs" else "see"
+    assert _joined(style_id, language, "Trend [kb_src_vargo_1234abcd_page_3_1] [fig:FIG].") == bare
+    assert _joined(style_id, language, f"Trend [kb_src_vargo_1234abcd_page_3_1] ({carrier} [fig:FIG]).") == carried
+
+
+@requires_pinned_pandoc
+def test_a_reference_away_from_a_citation_and_a_note_style_keep_their_own_parentheses() -> None:
+    assert _joined("apa", "en", "As [fig:FIG] shows, trends differ [kb_src_vargo_1234abcd_page_3_1].") == \
+        "As Tab. 2.1 shows, trends differ (Vargo & Lusch, 2008, p. 3)."
+    assert _joined("apa", "en", "Trends differ ([fig:FIG]), as noted [kb_src_vargo_1234abcd_page_3_1].") == \
+        "Trends differ (Tab. 2.1), as noted (Vargo & Lusch, 2008, p. 3)."
+    note = _joined("footnote", "en", "Trend [kb_src_vargo_1234abcd_page_3_1] [fig:FIG].")
+    assert note.startswith("Trend^[") and note.endswith("] (Tab. 2.1).")

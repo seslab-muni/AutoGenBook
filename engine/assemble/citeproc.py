@@ -51,6 +51,38 @@ _BRACKETS = {"[": "&#91;", "]": "&#93;"}
 # the API's preview cache and ETags include it.
 RENDERER_VERSION = "1"
 
+# A parenthetical another step set right after a citation marker (the figure
+# renderer's "(Tab. 2.1)", issue #337), written between these marks without its
+# parentheses. A citation the style prints in parentheses takes it in: one
+# parenthesis, the two parts apart by a semicolon - "(9, s. 1; tab. 2.1)",
+# "(Alter, 2008, p. 3; Fig. 1.1)" - as a typesetter joins two parentheticals
+# side by side; the semicolon keeps it apart from the citation's locator (a
+# comma would read as the source's own table). A citation in square brackets
+# ("[9]") or a footnote leaves it in its own parentheses: inside the brackets it
+# would read as a place in the source. `close_adjoined` writes the parentheses
+# of every one not taken in.
+ADJOIN_OPEN, ADJOIN_CLOSE = "\x1e", "\x1f"
+_ADJOINED_RE = re.compile(r"^[ \t]*\x1e([^\x1e\x1f\n]*)\x1f")
+_ADJOIN_RE = re.compile(r"\x1e([^\x1e\x1f]*)\x1f")
+
+
+def parenthetical_inner(rendered: str) -> str | None:
+    """The text inside a rendered citation that is one parenthesis ("(9, s. 1)"
+    -> "9, s. 1"); None for any other form ("[9]", "(a) and (b)")."""
+    if len(rendered) < 2 or rendered[0] != "(" or rendered[-1] != ")":
+        return None
+    depth = 0
+    for i, ch in enumerate(rendered):
+        depth += 1 if ch == "(" else -1 if ch == ")" else 0
+        if depth == 0 and i < len(rendered) - 1:
+            return None
+    return rendered[1:-1] if depth == 0 else None
+
+
+def close_adjoined(text: str) -> str:
+    """Every adjoined parenthetical not taken into a citation, in its own parentheses."""
+    return _ADJOIN_RE.sub(r"(\1)", text) if ADJOIN_OPEN in text else text
+
 
 class CiteprocError(RuntimeError):
     pass
@@ -345,7 +377,13 @@ def render_document(
         elif note:  # a notes style cites in a footnote attached to the preceding word
             texts[s_index] = _before_footnote(text[:start]) + f"^[{rendered}]" + text[end:]
         else:
-            texts[s_index] = text[:start] + rendered + text[end:]
+            after = text[end:]
+            adjoined = _ADJOINED_RE.match(after)
+            inner = parenthetical_inner(rendered) if adjoined else None
+            if adjoined and inner is not None:
+                texts[s_index] = text[:start] + f"({inner}; {adjoined.group(1)})" + after[adjoined.end():]
+            else:
+                texts[s_index] = text[:start] + rendered + after
     out.sections = [(key, texts[i]) for i, (key, _text) in enumerate(sections)]
     return out
 

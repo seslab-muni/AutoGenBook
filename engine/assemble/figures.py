@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Sequence
 
+from engine.assemble.citeproc import ADJOIN_CLOSE, ADJOIN_OPEN
 from engine.figures.kb import RunFigures
 from engine.figures.markers import (
     PLACEMENT_RE,
@@ -62,6 +63,9 @@ SOURCE_WORD = {
     "pt": "Fonte:", "nl": "Bron:", "hu": "Forrás:", "uk": "Джерело:",
 }
 _SENTENCE_START = re.compile(r"(?:^|[.!?]\s+|\n\s*|^\s*[-*+]\s+)$")
+# A reference standing in parentheses of its own ("([fig:x])", "(viz [fig:x])" - the short carrier
+# of `markers._PAREN_REF_RE`): handed to the citation step, which may join it with a citation.
+_OWN_PARENS_RE = re.compile(rf"\((?P<inner>(?:[^()\[\]\n]{{0,12}}[ \t])?\[fig:[A-Za-z0-9_]+\])\)")
 
 
 def figure_label(language: str) -> str:
@@ -210,6 +214,9 @@ class FigureRenderer:
         body = tidy_references(drop_lone_references(body))
         text = PLACEMENT_RE.sub(placement, body)
         text, _gone = remove_references(text, set(self.numbers))
+        # A reference in parentheses of its own goes to the citation step without them
+        # (`citeproc.ADJOIN_OPEN`): next to a parenthetical citation the two print as one parenthesis.
+        text = sub_outside(_OWN_PARENS_RE, lambda m: f"{ADJOIN_OPEN}{m.group('inner')}{ADJOIN_CLOSE}", text, code_spans(text))
         text = sub_outside(REFERENCE_RE, reference, text, code_spans(text))
         return re.sub(r"\n{3,}", "\n\n", text).strip()
 

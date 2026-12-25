@@ -10,6 +10,7 @@ import type { SourceNames } from '@/features/editor/lib/citation-keys';
 import {
   CitationRenderingContext,
   describeCluster,
+  parentheticalInner,
 } from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,12 @@ interface CitationChipProps {
   citationsById: ReadonlyMap<string, RagCitation>;
   sourceNames: SourceNames;
   onClick: ((signature: string) => void) | undefined;
+  /**
+   * The cluster opens a parenthesis a figure reference after it closes ("(9, s. 1; tab. 2.1)",
+   * `remarkJoinedReferences`): the chip shows its rendering without the parentheses, the opening
+   * one printed before it.
+   */
+  opensParenthesis?: boolean;
 }
 
 /**
@@ -34,12 +41,16 @@ export function CitationChip({
   citationsById,
   sourceNames,
   onClick,
+  opensParenthesis = false,
 }: CitationChipProps) {
   const rendering = useContext(CitationRenderingContext);
-  const { label, resolved } = describeCluster(signature, citationsById, sourceNames, rendering);
+  const described = describeCluster(signature, citationsById, sourceNames, rendering);
+  const { resolved } = described;
+  const inner = opensParenthesis ? parentheticalInner(described.label) : null;
+  const label = inner ?? described.label;
   const clickable = resolved && onClick;
 
-  return (
+  const chip = (
     <button
       type="button"
       data-testid={`citation-chip-${signature}`}
@@ -52,4 +63,5 @@ export function CitationChip({
       <span className="truncate">{label}</span>
     </button>
   );
+  return inner === null ? chip : <>({chip}</>;
 }
