@@ -151,6 +151,13 @@ async def test_transfer_makes_the_previous_owner_an_editor(
         assert project.owner_id == editor.id
         _, members = await service.list(project_id)
         assert [(m.user_id, m.role) for m in members] == [(seeded_user.id, ProjectRole.editor)]
+        # A transfer that read an owner who is no longer the owner loses (compare-and-set).
+        with pytest.raises(Conflict) as stale:
+            await SqlAlchemyMemberRepository(session).transfer(
+                project_id, outsider.id, previous_owner_id=seeded_user.id, by=None
+            )
+        assert stale.value.code == "owner_changed"
+        assert (await service.list(project_id))[0].owner_id == editor.id
 
 
 async def test_cli_lists_fixes_and_shares(
@@ -290,6 +297,7 @@ def test_migration_0044_gives_every_project_an_owner(monkeypatch: pytest.MonkeyP
     try:
         command.upgrade(config, "0043_review_round_kept")
         users = {name: uuid.uuid4() for name in ("first", "inactive", "starter", "author", "fallback")}
+        # `inactive` also started the earliest run of `by-runs`: skipped, it cannot sign in.
         with engine.begin() as conn:
             # `first` is the earliest active account; `inactive` is older but deactivated.
             for offset, name in enumerate(("inactive", "first", "starter", "author", "fallback")):
@@ -319,7 +327,7 @@ def test_migration_0044_gives_every_project_an_owner(monkeypatch: pytest.MonkeyP
             with_comments = project("by-comments", None, deleted=True)
             project("by-first-user", None)
             # Two runs: the earlier starter wins; a run with no starter is skipped.
-            for offset, starter in ((0, None), (1, users["starter"]), (2, users["author"])):
+            for offset, starter in ((0, None), (1, users["inactive"]), (2, users["starter"]), (3, users["author"])):
                 conn.execute(sa.text(
                     "INSERT INTO runs (id, project_id, kind, work_dir, started_by, queued_at) "
                     "VALUES (:id, :pid, 'full', 'w', :starter, now() + make_interval(secs => :offset))"

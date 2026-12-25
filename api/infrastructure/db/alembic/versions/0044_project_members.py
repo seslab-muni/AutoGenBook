@@ -16,14 +16,15 @@ Data: a project whose `owner_id` is NULL (created before accounts existed, live
 or soft-deleted) gets an owner, the first of:
 
 1. the user `PROJECT_OWNER_FALLBACK_EMAIL` names, when it is set and exists;
-2. the user who started the project's earliest run;
-3. the author of the project's earliest human comment or suggestion;
+2. the active user who started the project's earliest run;
+3. the active author of the project's earliest human comment or suggestion;
 4. the earliest-created active user.
 
 Otherwise (no users at all) it stays NULL. A deactivated owner stays owner.
 Every assignment is logged. Never raises on data: it runs at API start. A second
 upgrade changes nothing (no NULL owner left to fill). Downgrade drops the table
-and the two columns; the owners it assigned stay.
+(every membership, removed ones included, is lost) and the two columns; the
+owners it assigned stay.
 """
 from __future__ import annotations
 
@@ -46,13 +47,14 @@ logger = logging.getLogger("alembic.runtime.migration")
 
 _FALLBACK_EMAIL_ENV = "PROJECT_OWNER_FALLBACK_EMAIL"
 
+# Only active accounts: a project handed to someone who cannot sign in helps nobody.
 _RUN_STARTER = sa.text(
-    "SELECT started_by FROM runs WHERE project_id = :project AND started_by IS NOT NULL "
-    "ORDER BY queued_at, id LIMIT 1"
+    "SELECT r.started_by FROM runs r JOIN users u ON u.id = r.started_by "
+    "WHERE r.project_id = :project AND u.is_active ORDER BY r.queued_at, r.id LIMIT 1"
 )
 _COMMENT_AUTHOR = sa.text(
-    "SELECT author_id FROM node_comments WHERE project_id = :project AND author_id IS NOT NULL "
-    "ORDER BY created_at, id LIMIT 1"
+    "SELECT c.author_id FROM node_comments c JOIN users u ON u.id = c.author_id "
+    "WHERE c.project_id = :project AND u.is_active ORDER BY c.created_at, c.id LIMIT 1"
 )
 
 
@@ -95,6 +97,10 @@ def _assign_owners(conn: sa.Connection) -> None:
 
 
 def upgrade() -> None:
+    # The ALTERs below take ACCESS EXCLUSIVE locks on `files` and `source_jobs` while the old
+    # pods still serve: give up (the pod restarts and retries) rather than queue every reader
+    # behind a long-running transaction.
+    op.execute("SET LOCAL lock_timeout = '10s'")
     op.create_table(
         "project_members",
         sa.Column("id", sa.Uuid(), primary_key=True),

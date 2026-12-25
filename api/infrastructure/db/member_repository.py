@@ -23,6 +23,15 @@ def _aware(value: datetime) -> datetime:
 _LIVE = ProjectMemberRecord.deleted_at.is_(None)
 
 
+def _conflict(exc: IntegrityError) -> Conflict:
+    """A 409 for a write a concurrent one beat: the partial unique index (the
+    account became a member meanwhile) or a foreign key (the project or account
+    went away)."""
+    if "uq_project_members_active" in str(exc.orig) or "UNIQUE" in str(exc.orig):
+        return Conflict("that account is already a member", code="already_member")
+    return Conflict("the project or the account changed meanwhile", code="membership_conflict")
+
+
 class SqlAlchemyMemberRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -92,9 +101,8 @@ class SqlAlchemyMemberRepository:
             try:
                 await self._session.commit()
             except IntegrityError as exc:
-                # A concurrent share of the same account (the partial unique index).
                 await self._session.rollback()
-                raise Conflict("that account is already a member", code="already_member") from exc
+                raise _conflict(exc) from exc
 
     async def set_role(self, project_id: uuid.UUID, user_id: uuid.UUID, role: ProjectRole) -> bool:
         result = await self._session.execute(
@@ -143,16 +151,27 @@ class SqlAlchemyMemberRepository:
         """One transaction: `new_owner_id` owns the project and is no longer a
         member; the previous owner, if any, becomes an editor."""
         await self.remove(project_id, new_owner_id, removed_by=by, commit=False)
-        await self._session.execute(
+        # Compare-and-set on the owner the caller read: a concurrent transfer loses with a 409.
+        moved = await self._session.execute(
             update(ProjectRecord)
-            .where(ProjectRecord.id == project_id)
+            .where(
+                ProjectRecord.id == project_id,
+                ProjectRecord.owner_id.is_not_distinct_from(previous_owner_id),
+            )
             .values(owner_id=new_owner_id, updated_at=datetime.now(timezone.utc))
         )
-        if previous_owner_id is not None and previous_owner_id != new_owner_id:
+        if moved.rowcount == 0:
+            await self._session.rollback()
+            raise Conflict("the project's owner changed meanwhile", code="owner_changed")
+        if previous_owner_id is not None:
             await self.add(
                 project_id, previous_owner_id, ProjectRole.editor, added_by=by, commit=False
             )
-        await self._session.commit()
+        try:
+            await self._session.commit()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            raise _conflict(exc) from exc
 
     async def ownership(self) -> list[ProjectOwnership]:
         """Every live project with its owner account (None when it has none),
