@@ -36,6 +36,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: public
   /api/v1/health:
     get:
       tags:
@@ -52,6 +53,7 @@ paths:
                   type: string
                 type: object
                 title: Response System-Health
+      x-access: public
   /api/v1/ready:
     get:
       tags:
@@ -68,6 +70,7 @@ paths:
                   type: string
                 type: object
                 title: Response System-Ready
+      x-access: public
   /api/v1/auth/logout:
     post:
       tags:
@@ -79,6 +82,7 @@ paths:
           description: Successful Response
       security:
       - cookieAuth: []
+      x-access: user
   /api/v1/auth/me:
     get:
       tags:
@@ -94,6 +98,7 @@ paths:
                 $ref: '#/components/schemas/UserOut'
       security:
       - cookieAuth: []
+      x-access: user
   /api/v1/auth/me/llm-key:
     put:
       tags:
@@ -121,6 +126,7 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - cookieAuth: []
+      x-access: user
     delete:
       tags:
       - auth
@@ -131,6 +137,7 @@ paths:
           description: Successful Response
       security:
       - cookieAuth: []
+      x-access: user
   /api/v1/files:
     post:
       tags:
@@ -158,10 +165,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
     get:
       tags:
       - files
       summary: List Files
+      description: 'The signed-in user''s own uploads (issue #341); `kind=artifact`
+        is
+
+        therefore always empty: run artifacts are listed per run.'
       operationId: files-list_files
       security:
       - cookieAuth: []
@@ -204,6 +216,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
   /api/v1/files/{file_id}:
     get:
       tags:
@@ -233,6 +246,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: file:read
     delete:
       tags:
       - files
@@ -251,12 +265,16 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: file:uploader
   /api/v1/files/{file_id}/content:
     get:
       tags:
@@ -285,11 +303,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: file:read
   /api/v1/projects:
     get:
       tags:
       - projects
       summary: List Projects
+      description: 'The projects the signed-in user owns or is a member of, each with
+        their
+
+        role and what it allows (issue #341).'
       operationId: projects-list_projects
       security:
       - cookieAuth: []
@@ -324,6 +347,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
     post:
       tags:
       - projects
@@ -350,6 +374,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
   /api/v1/projects/{project_id}:
     get:
       tags:
@@ -379,6 +404,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
     patch:
       tags:
       - projects
@@ -407,12 +433,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Project'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:settings
     delete:
       tags:
       - projects
@@ -431,12 +461,16 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:delete
   /api/v1/projects/{project_id}/duplicate:
     post:
       tags:
@@ -460,12 +494,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Project'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:duplicate
   /api/v1/projects/{project_id}/spec:
     get:
       tags:
@@ -514,6 +552,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/sources:
     get:
       tags:
@@ -560,10 +599,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
     post:
       tags:
       - sources
       summary: Add Source
+      description: 'Attach one of the caller''s own uploads (issue #341).'
       operationId: sources-add_source
       security:
       - cookieAuth: []
@@ -588,12 +629,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Source'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
   /api/v1/projects/{project_id}/sources/{source_id}:
     get:
       tags:
@@ -630,6 +675,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
     patch:
       tags:
       - sources
@@ -665,12 +711,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Source'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
     delete:
       tags:
       - sources
@@ -696,12 +746,16 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
   /api/v1/projects/{project_id}/sources/{source_id}/jobs:
     post:
       tags:
@@ -748,12 +802,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SourceJob'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
   /api/v1/projects/{project_id}/sources/{source_id}/bibliography/confirm:
     post:
       tags:
@@ -796,12 +854,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Source'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
   /api/v1/projects/{project_id}/sources/{source_id}/bibliography/lookup:
     post:
       tags:
@@ -847,12 +909,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BibliographyLookupResult'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
   /api/v1/citation-styles:
     get:
       tags:
@@ -872,6 +938,7 @@ paths:
                 title: Response Citations-List Citation Styles
       security:
       - cookieAuth: []
+      x-access: user
   /api/v1/projects/{project_id}/citations:
     get:
       tags:
@@ -928,6 +995,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/sources/{source_id}/figures:
     get:
       tags:
@@ -969,6 +1037,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/sources/{source_id}/figures/{figure_id}:
     patch:
       tags:
@@ -1012,12 +1081,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SourceFigure'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:sources
   /api/v1/projects/{project_id}/figures:
     get:
       tags:
@@ -1077,6 +1150,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/figures/{figure_key}/image:
     get:
       tags:
@@ -1126,6 +1200,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/outline:
     get:
       tags:
@@ -1186,6 +1261,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
     put:
       tags:
       - outline
@@ -1225,12 +1301,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page_OutlineNode_'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
     post:
       tags:
       - outline
@@ -1259,20 +1339,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OutlineNode'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/outline/parse:
     post:
       tags:
       - outline
       summary: Parse Outline
-      description: 'Preview pasted text or an uploaded file as an outline draft diffed
+      description: 'Preview pasted text or an uploaded file (one of the caller''s
+        own
 
-        against the current outline (issue #185). Writes nothing.'
+        uploads) as an outline draft diffed against the current outline (issue
+
+        #185). Writes nothing.'
       operationId: outline-parse_outline
       security:
       - cookieAuth: []
@@ -1297,12 +1384,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OutlineDraft'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/outline/proposals:
     post:
       tags:
@@ -1342,12 +1433,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:run
   /api/v1/projects/{project_id}/outline/proposals/{run_id}:
     get:
       tags:
@@ -1389,6 +1484,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/outline/fit-budget:
     post:
       tags:
@@ -1415,12 +1511,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page_OutlineNode_'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/outline/unlock-all:
     post:
       tags:
@@ -1450,12 +1550,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page_OutlineNode_'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/outline/{node_id}:
     get:
       tags:
@@ -1492,6 +1596,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
     patch:
       tags:
       - outline
@@ -1527,12 +1632,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OutlineNode'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
     delete:
       tags:
       - outline
@@ -1558,12 +1667,16 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/comments:
     get:
       tags:
@@ -1629,6 +1742,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/review:
     get:
       tags:
@@ -1663,6 +1777,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/outline/{node_id}/review-rounds:
     get:
       tags:
@@ -1708,6 +1823,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/comments/{comment_id}:
     get:
       tags:
@@ -1740,6 +1856,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: comment:read
     patch:
       tags:
       - comments
@@ -1768,12 +1885,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Comment'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: comment:comment
     delete:
       tags:
       - comments
@@ -1792,12 +1913,16 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: comment:comment
   /api/v1/projects/{project_id}/outline/{node_id}/comments:
     get:
       tags:
@@ -1851,6 +1976,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
     post:
       tags:
       - comments
@@ -1886,12 +2012,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Comment'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:comment
   /api/v1/comments/{comment_id}/resolve:
     post:
       tags:
@@ -1926,12 +2056,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Comment'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: comment:resolve_own
   /api/v1/projects/{project_id}/outline/{node_id}/revisions:
     post:
       tags:
@@ -1947,7 +2081,9 @@ paths:
 
         (or the node''s comment list). `verb: "rewrite"` -> 202 `{kind: "run", runId,
 
-        run}`: it is a regenerate run, with the regenerate endpoint''s 409s.'
+        run}`: it is a regenerate run, with the regenerate endpoint''s 409s, and needs
+
+        the `run` capability (issue #341).'
       operationId: revisions-create_revision
       security:
       - cookieAuth: []
@@ -1987,12 +2123,16 @@ paths:
                     suggestion: '#/components/schemas/SuggestionStarted'
                     run: '#/components/schemas/RunStarted'
                 title: Response Revisions-Create Revision
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:suggest
   /api/v1/projects/{project_id}/outline/{node_id}/proofread:
     post:
       tags:
@@ -2033,12 +2173,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProofreadStarted'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:suggest
   /api/v1/suggestions/{suggestion_id}/accept:
     post:
       tags:
@@ -2078,12 +2222,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SuggestionAccepted'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: suggestion:accept_suggestions
   /api/v1/suggestions/{suggestion_id}/reject:
     post:
       tags:
@@ -2107,12 +2255,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Comment'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: suggestion:suggest
   /api/v1/suggestions/{suggestion_id}/cancel:
     post:
       tags:
@@ -2139,12 +2291,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Comment'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: suggestion:suggest
   /api/v1/suggestions/{suggestion_id}/events/stream:
     get:
       tags:
@@ -2191,6 +2347,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: suggestion:read
   /api/v1/projects/{project_id}/runs:
     post:
       tags:
@@ -2220,12 +2377,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:run
     get:
       tags:
       - runs
@@ -2291,6 +2452,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/outline/{node_id}/regenerate:
     post:
       tags:
@@ -2327,12 +2489,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:run
   /api/v1/runs/{run_id}:
     get:
       tags:
@@ -2362,6 +2528,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:read
   /api/v1/runs/{run_id}/cancel:
     post:
       tags:
@@ -2385,12 +2552,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:cancel_runs
   /api/v1/runs/{run_id}/exports:
     post:
       tags:
@@ -2420,12 +2591,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:run
   /api/v1/runs/{run_id}/retry:
     post:
       tags:
@@ -2449,12 +2624,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:run
   /api/v1/runs/{run_id}/events:
     get:
       tags:
@@ -2501,6 +2680,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:read
   /api/v1/runs/{run_id}/artifacts:
     get:
       tags:
@@ -2555,6 +2735,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:read
   /api/v1/runs/{run_id}/artifacts/summary:
     get:
       tags:
@@ -2584,6 +2765,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:read
   /api/v1/runs/{run_id}/events/stream:
     get:
       tags:
@@ -2612,6 +2794,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: run:read
   /api/v1/projects/{project_id}/search:
     post:
       tags:
@@ -2656,6 +2839,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/system/models:
     get:
       tags:
@@ -2671,6 +2855,7 @@ paths:
                 $ref: '#/components/schemas/ModelList'
       security:
       - cookieAuth: []
+      x-access: user
 components:
   schemas:
     ArtifactKind:
@@ -4908,6 +5093,12 @@ components:
           type: string
           format: date-time
           title: Updatedat
+        myRole:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectRole'
+          - type: 'null'
+        can:
+          $ref: '#/components/schemas/ProjectPermissions'
       type: object
       required:
       - id
@@ -4925,6 +5116,8 @@ components:
       - llmModel
       - createdAt
       - updatedAt
+      - myRole
+      - can
       title: Project
     ProjectCitations:
       properties:
@@ -5065,6 +5258,89 @@ components:
       - title
       - topic
       title: ProjectCreate
+    ProjectPermissions:
+      properties:
+        comment:
+          type: boolean
+          title: Comment
+        resolveOwn:
+          type: boolean
+          title: Resolveown
+        resolve:
+          type: boolean
+          title: Resolve
+        dismissReview:
+          type: boolean
+          title: Dismissreview
+        suggest:
+          type: boolean
+          title: Suggest
+        acceptSuggestions:
+          type: boolean
+          title: Acceptsuggestions
+        edit:
+          type: boolean
+          title: Edit
+        sources:
+          type: boolean
+          title: Sources
+        run:
+          type: boolean
+          title: Run
+        cancelRuns:
+          type: boolean
+          title: Cancelruns
+        settings:
+          type: boolean
+          title: Settings
+        duplicate:
+          type: boolean
+          title: Duplicate
+        share:
+          type: boolean
+          title: Share
+        delete:
+          type: boolean
+          title: Delete
+        transfer:
+          type: boolean
+          title: Transfer
+      type: object
+      required:
+      - comment
+      - resolveOwn
+      - resolve
+      - dismissReview
+      - suggest
+      - acceptSuggestions
+      - edit
+      - sources
+      - run
+      - cancelRuns
+      - settings
+      - duplicate
+      - share
+      - delete
+      - transfer
+      title: ProjectPermissions
+      description: 'What the signed-in user may do in the project (issue #341), from
+        their
+
+        role (`api.application.access.ROLE_CAPABILITIES`); reading is implied.
+
+        The app shows controls by these, never by re-deriving them from the role.'
+    ProjectRole:
+      type: string
+      enum:
+      - owner
+      - editor
+      - reviewer
+      - reader
+      title: ProjectRole
+      description: 'What a user is in a project (issue #341). Exactly one `owner`,
+        held in
+
+        `projects.owner_id`; the other three are `project_members` rows.'
     ProjectSummary:
       properties:
         id:
@@ -5125,6 +5401,12 @@ components:
           type: string
           format: date-time
           title: Updatedat
+        myRole:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectRole'
+          - type: 'null'
+        can:
+          $ref: '#/components/schemas/ProjectPermissions'
       type: object
       required:
       - id
@@ -5138,6 +5420,8 @@ components:
       - outlineNodeCount
       - createdAt
       - updatedAt
+      - myRole
+      - can
       title: ProjectSummary
     ProjectUpdate:
       properties:

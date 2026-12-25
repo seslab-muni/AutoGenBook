@@ -27,6 +27,9 @@ data:
   # when it exists, else to their earliest run starter / comment author / the earliest active
   # account. Empty = those rules only. Set it (stage override) before the deploy that runs 0044.
   PROJECT_OWNER_FALLBACK_EMAIL: ""
+  # Issue #341: `enforce` (projects private to owner and members) or `observe` (decisions only
+  # logged, "access would deny"; nothing refused). Flip with a ConfigMap change + api restart.
+  PROJECT_ACCESS: "enforce"
   LLM_USER_KEY_CONCURRENCY: "3"
   # Copilot revisions run inside the api pod (issue #182; docs/OPERATIONS.md). The pod has 2Gi,
   # so the KB index loaded for retrieval is capped (bytes) and big sections are revised by selection.

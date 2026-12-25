@@ -6,7 +6,7 @@ import { assignPositions } from '@/features/outline/model';
 import { sha256Hex } from '@/lib/content-hash';
 import { claimNextQueued, driveFakeRun, scheduleFakeRunStep } from './fakeRun';
 import { applyHunksTo, fakeRevise } from './fakeRevise';
-import { db, mockRevisionConfig, stripProjectId, type ProjectRow } from './db';
+import { OWNER_ACCESS, db, mockRevisionConfig, stripProjectId, type ProjectRow } from './db';
 import { fakeKbSourceId } from './kb-source-id';
 import { DEFAULT_MOCK_LLM_MODEL, MOCK_MODELS, MOCK_USER, MOCK_USER_PASSWORD } from './fixtures';
 import { citationHandlers } from './citations';
@@ -339,6 +339,7 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     lastRunId: null,
     createdAt: now,
     updatedAt: now,
+    ...OWNER_ACCESS,
   };
 }
 

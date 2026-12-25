@@ -17,6 +17,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import share
 from api.application.revisions import RevisionRunner, map_error
 from api.core.settings import get_settings
 from api.domain.models import CommentKind, CommentStatus, NodeComment
@@ -406,10 +407,11 @@ async def test_cancel_from_another_replica_stops_the_owner(
 
 
 async def test_only_the_author_cancels(
-    authed_client: AsyncClient, authed_client_2: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM
+    authed_client: AsyncClient, authed_client_2: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM, session_factory, seeded_user_2,
 ) -> None:
     fake_llm.latency_s = 5.0
     project_id, node_id = await _setup(authed_client)
+    await share(session_factory, project_id, seeded_user_2, "editor")  # issue #341: a member
     card = (await _start(authed_client, project_id, node_id))["suggestion"]
     assert (await authed_client_2.post(f"/api/v1/suggestions/{card['id']}/cancel")).status_code == 403
     assert (await authed_client.post(f"/api/v1/suggestions/{card['id']}/cancel")).status_code == 200

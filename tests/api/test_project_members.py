@@ -22,7 +22,7 @@ from api.infrastructure.db.models import ProjectMemberRecord, ProjectRecord, Sou
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from api.scripts import projects as projects_script
-from tests.api.conftest import _seed_user
+from tests.api.conftest import _seed_user, share
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _PG_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite://")
@@ -219,6 +219,7 @@ async def test_uploads_record_the_uploader_and_jobs_their_requester(
     assert stored.uploaded_by == seeded_user.id
 
     project_id = await _project(authed_client)
+    await share(session_factory, project_id, seeded_user_2, "editor")
     source = await authed_client.post(f"/api/v1/projects/{project_id}/sources", json={"fileId": str(file_id)})
     assert source.status_code == 201, source.text
     source_id = uuid.UUID(source.json()["id"])
@@ -376,6 +377,123 @@ def test_migration_0044_gives_every_project_an_owner(monkeypatch: pytest.MonkeyP
         monkeypatch.setenv("PROJECT_OWNER_FALLBACK_EMAIL", "nobody@example.com")
         command.upgrade(config, "head")
         assert owners()["by-runs"] == users["starter"]
+    finally:
+        reset()
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+@pytest.mark.skipif(not _PG_URL.startswith("postgresql"), reason="the migrations run on Postgres only")
+def test_migration_0045_makes_collaborators_editors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run starters, comment authors, source attachers and job requesters who do
+    not own the project become editors; the owner, people with a membership row
+    (also a removed one), other projects' people and NULL authors do not; twice
+    changes nothing."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    url = _PG_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(REPO_ROOT / "api" / "infrastructure" / "db" / "alembic"))
+
+    def reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+
+    def members() -> set[tuple[str, str, str, bool]]:
+        with engine.connect() as conn:
+            return set(conn.execute(sa.text(
+                "SELECT p.title, u.display_name, m.role, m.deleted_at IS NULL FROM project_members m "
+                "JOIN projects p ON p.id = m.project_id JOIN users u ON u.id = m.user_id"
+            )).all())
+
+    reset()
+    try:
+        command.upgrade(config, "0044_project_members")
+        names = ("owner", "starter", "author", "uploader", "requester", "removed", "elsewhere")
+        users = {name: uuid.uuid4() for name in names}
+        with engine.begin() as conn:
+            for name, uid in users.items():
+                conn.execute(sa.text(
+                    "INSERT INTO users (id, email, display_name, password_hash) VALUES (:id, :e, :n, 'x')"
+                ), {"id": uid, "e": f"{name}@example.com", "n": name})
+
+            def project(title: str) -> uuid.UUID:
+                pid = uuid.uuid4()
+                conn.execute(sa.text(
+                    "INSERT INTO projects (id, owner_id, title, subtitle, authors, topic, target_audience, "
+                    "total_pages_budget, equation_frequency_level, do_consider_outline, "
+                    "do_consider_previous_sections, output_format, max_outline_levels, llm_model) "
+                    "VALUES (:id, :owner, :title, 's', '[]', 'x', 'graduate', 10, 1, true, true, 'markdown', 3, 'm')"
+                ), {"id": pid, "owner": users["owner"], "title": title})
+                return pid
+
+            book, other = project("book"), project("other")
+            for starter in (users["starter"], users["owner"], None):
+                conn.execute(sa.text(
+                    "INSERT INTO runs (id, project_id, kind, work_dir, started_by) VALUES (:id, :p, 'full', 'w', :s)"
+                ), {"id": uuid.uuid4(), "p": book, "s": starter})
+            conn.execute(sa.text(
+                "INSERT INTO runs (id, project_id, kind, work_dir, started_by) VALUES (:id, :p, 'full', 'w', :s)"
+            ), {"id": uuid.uuid4(), "p": other, "s": users["elsewhere"]})
+            node = uuid.uuid4()
+            conn.execute(sa.text(
+                "INSERT INTO outline_nodes (id, project_id, order_index, title, target_pages, word_budget, "
+                "equation_density_level, math_level) VALUES (:id, :p, 0, 'n', 1, 100, 1, 'applied')"
+            ), {"id": node, "p": book})
+            for author in (users["author"], users["removed"], None):
+                cid = uuid.uuid4()
+                conn.execute(sa.text(
+                    "INSERT INTO node_comments (id, project_id, node_id, kind, status, thread_id, author_id) "
+                    "VALUES (:id, :p, :n, 'comment', 'open', :id, :a)"
+                ), {"id": cid, "p": book, "n": node, "a": author})
+            fid, sid = uuid.uuid4(), uuid.uuid4()
+            conn.execute(sa.text(
+                "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, kb_eligible, "
+                "created_at, uploaded_by) VALUES (:id, 'k', 'a.md', 'text/markdown', 1, :sha, 'upload', true, now(), :u)"
+            ), {"id": fid, "sha": "0" * 64, "u": users["uploader"]})
+            conn.execute(sa.text(
+                "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at) "
+                "VALUES (:id, :p, :f, 'md', 'ready', now())"
+            ), {"id": sid, "p": book, "f": fid})
+            conn.execute(sa.text(
+                "INSERT INTO source_jobs (id, project_id, source_id, kind, status, max_attempts, requested_by) "
+                "VALUES (:id, :p, :s, 'bibliography', 'succeeded', 3, :r)"
+            ), {"id": uuid.uuid4(), "p": book, "s": sid, "r": users["requester"]})
+            conn.execute(sa.text(
+                "INSERT INTO project_members (id, project_id, user_id, role, deleted_at) "
+                "VALUES (:id, :p, :u, 'reader', now())"
+            ), {"id": uuid.uuid4(), "p": book, "u": users["removed"]})
+            # Uploads from before 0044: one a project holds (adopted by its owner), one nobody holds.
+            held, loose = uuid.uuid4(), uuid.uuid4()
+            for fid_, key in ((held, "held"), (loose, "loose")):
+                conn.execute(sa.text(
+                    "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, "
+                    "kb_eligible, created_at) VALUES (:id, :k, 'b.md', 'text/markdown', 1, :sha, 'upload', true, now())"
+                ), {"id": fid_, "k": key, "sha": "1" * 64})
+            conn.execute(sa.text(
+                "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at) "
+                "VALUES (:id, :p, :f, 'md', 'ready', now())"
+            ), {"id": uuid.uuid4(), "p": other, "f": held})
+
+        command.upgrade(config, "0045_project_collaborators")
+        expected = {
+            ("book", "starter", "editor", True), ("book", "author", "editor", True),
+            ("book", "uploader", "editor", True), ("book", "requester", "editor", True),
+            ("book", "removed", "reader", False), ("other", "elsewhere", "editor", True),
+        }
+        assert members() == expected
+        with engine.connect() as conn:
+            uploaders = dict(conn.execute(sa.text("SELECT storage_key, uploaded_by FROM files")).all())
+        assert (uploaders["held"], uploaders["loose"], uploaders["k"]) == (users["owner"], None, users["uploader"])
+        command.downgrade(config, "0044_project_members")
+        command.upgrade(config, "head")
+        assert members() == expected
     finally:
         reset()
         engine.dispose()

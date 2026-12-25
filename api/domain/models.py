@@ -102,6 +102,9 @@ class ProjectSummary:
     owner_name: str | None = None
     # `last_run_id`'s run; None when there is none (or the row is gone).
     last_run: LastRun | None = None
+    # Issue #341: the listing user's role; None only under `PROJECT_ACCESS=observe`
+    # for a project they are not in.
+    my_role: ProjectRole | None = None
 
 
 @dataclass

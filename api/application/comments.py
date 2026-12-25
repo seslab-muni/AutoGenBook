@@ -4,6 +4,7 @@ import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from api.application.access import Capability, ProjectAccess
 from api.application.comment_anchors import is_resolved, resolve_anchor
 from api.application.reanchor import reanchored_status
 from api.application.review_overview import ReviewOverview, build_overview
@@ -209,30 +210,42 @@ class CommentService:
     async def edit(self, comment_id: uuid.UUID, user: User, *, body_markdown: str) -> NodeComment:
         comment = await self._get_comment(comment_id)
         if comment.kind != CommentKind.COMMENT or comment.author_id != user.id:
-            raise Forbidden("only the author can edit a comment")
+            raise Forbidden("only the author can edit a comment", code="not_author")
         comment.body_markdown = body_markdown
         comment.edited_at = comment.updated_at = datetime.now(timezone.utc)
         updated = await self._comments.update(comment, fields=("body_markdown", "edited_at"))
         return await self._present_one(updated)
 
-    async def delete(self, comment_id: uuid.UUID, user: User) -> None:
+    async def delete(self, comment_id: uuid.UUID, access: ProjectAccess) -> None:
         """Soft-delete. Author only; rows without an author (copilot/reviewer
-        cards) can be dismissed by any signed-in user. Deleting a root removes
-        its whole thread."""
+        cards) can be dismissed by whoever may dismiss reviewer issues. Deleting
+        a root removes its whole thread."""
         comment = await self._get_comment(comment_id)
-        if comment.author_id is not None and comment.author_id != user.id:
-            raise Forbidden("only the author can delete a comment")
+        if comment.kind == CommentKind.REVIEW or (
+            comment.kind == CommentKind.SUGGESTION and comment.author_id is None
+        ):
+            access.require(Capability.dismiss_review)
+        elif comment.author_id != access.user_id:
+            raise Forbidden("only the author can delete a comment", code="not_author")
         if comment.parent_id is None:
             await self._comments.soft_delete_thread(comment.thread_id)
         else:
             await self._comments.soft_delete(comment.id)
 
-    async def set_resolved(self, comment_id: uuid.UUID, *, resolved: bool) -> NodeComment:
+    async def set_resolved(
+        self, comment_id: uuid.UUID, access: ProjectAccess, *, resolved: bool
+    ) -> NodeComment:
+        """Resolve or reopen a thread: a reviewer issue needs `dismiss_review`;
+        a comment thread `resolve`, or `resolve_own` for one the user started."""
         comment = await self._get_comment(comment_id)
         if comment.parent_id is not None:
             raise Conflict("only a thread's first comment can be resolved or reopened")
         if comment.kind not in _RESOLVABLE_KINDS:
             raise Conflict(f"a {comment.kind.value} cannot be resolved")
+        if comment.kind == CommentKind.REVIEW:
+            access.require(Capability.dismiss_review)
+        elif comment.author_id != access.user_id or not access.has(Capability.resolve_own):
+            access.require(Capability.resolve)
         if resolved:
             comment.status = CommentStatus.RESOLVED
         else:

@@ -101,6 +101,7 @@ from api.application.revision_apply import (
     content_hash,
 )
 from api.application.runs import LLM_KEY_REQUIRED_CODE, LLM_KEY_REQUIRED_MESSAGE
+from api.application.access import Capability, ProjectAccess
 from api.core.errors import Conflict, Forbidden, NotFound, TooManyRequests, ValidationFailed
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.core.settings import Settings
@@ -1588,8 +1589,13 @@ class RevisionService:
         ]
 
     # ------------------------------------------------- reject and cancel
-    async def reject(self, suggestion_id: uuid.UUID, user: User) -> NodeComment:
+    async def reject(self, suggestion_id: uuid.UUID, access: ProjectAccess) -> NodeComment:
+        """`pending -> rejected`: anyone's with `accept_suggestions`, one's own
+        (withdrawing it) otherwise."""
+        user = access.user
         row = await self.get_suggestion(suggestion_id)
+        if row.author_id != user.id:
+            access.require(Capability.accept_suggestions)
         if row.status != CommentStatus.PENDING:
             raise Conflict(
                 f"this suggestion is {row.status.value}; only a pending one can be rejected",
@@ -1608,8 +1614,8 @@ class RevisionService:
         the owner of the task notices within a second; a replica that owns it
         stops it at once and records the usage so far."""
         row = await self.get_suggestion(suggestion_id)
-        if row.author_id is not None and row.author_id != user.id:
-            raise Forbidden("only the author can cancel a revision")
+        if row.author_id != user.id:
+            raise Forbidden("only the author can cancel a revision", code="not_author")
         if row.status == CommentStatus.CANCELLED:
             return row
         if row.status != CommentStatus.RUNNING:

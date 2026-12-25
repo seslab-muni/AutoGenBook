@@ -44,7 +44,7 @@ Configuration for `api`/`worker` (`api/core/settings.py:Settings`) comes entirel
 
 ### Authentication and user management
 
-Every `/api/v1` route requires a login session except `POST /auth/login` and the health/ready probes (issue #96) — an httpOnly, `SameSite=Lax` JWT cookie, 24h TTL by default (`AUTH_TOKEN_TTL_H`). There is still no CORS middleware and no per-owner visibility filtering (`ProjectRepository.list_with_counts`/`.get` return every project to every logged-in user) — auth exists because the target hosting platform (CERIT-SC Kubernetes) requires it, not to segregate 4 mutually-trusted lab accounts from each other.
+Every `/api/v1` route requires a login session except `POST /auth/login` and the health/ready probes (issue #96) — an httpOnly, `SameSite=Lax` JWT cookie, 24h TTL by default (`AUTH_TOKEN_TTL_H`). There is no CORS middleware. Projects are private (issue #341): each is visible only to its owner and members, each limited by their role (`docs/WEB_API_REFERENCE.md`, **Authorization**). `PROJECT_ACCESS=observe` (default `enforce`) computes and logs every decision (`access would deny ...`, logger `api.access`) without refusing anything, for a first deploy on a live database; flip it to `enforce` in the ConfigMap and restart `api` (no code deploy).
 
 `AUTH_JWT_SECRET` has no default; the API refuses to boot without one at least 32 bytes long (`openssl rand -hex 32`). Set it, `AUTH_TOKEN_TTL_H`, `AUTH_COOKIE_NAME`, and `AUTH_COOKIE_SECURE` in `.env` (see `.env.example`) — `AUTH_COOKIE_SECURE=0` is only for plain-http LAN dev; anything reachable beyond `localhost` needs TLS in front of it (`AUTH_COOKIE_SECURE=1`, the default, sets the cookie's `Secure` attribute).
 
@@ -89,7 +89,22 @@ LEFT JOIN users u ON u.id = COALESCE(
 WHERE p.owner_id IS NULL;
 ```
 
-(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) The same migration adds `files.uploaded_by` and `source_jobs.requested_by`, written from then on (who uploaded a file, who queued a source job); older rows stay NULL.
+(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed; soft-deleted comments and sources count too), and gives uploads from before 0044 that a project holds as a live source to that project's owner; prune with `members` / `unshare`. Preview of what it adds:
+
+```sql
+SELECT p.id AS project, p.title, u.email AS becomes_editor
+FROM (SELECT project_id, started_by AS user_id FROM runs WHERE started_by IS NOT NULL
+      UNION SELECT project_id, author_id FROM node_comments WHERE author_id IS NOT NULL
+      UNION SELECT project_id, requested_by FROM source_jobs WHERE requested_by IS NOT NULL
+      UNION SELECT s.project_id, f.uploaded_by FROM project_sources s JOIN files f ON f.id = s.file_id
+            WHERE f.uploaded_by IS NOT NULL) c
+JOIN projects p ON p.id = c.project_id JOIN users u ON u.id = c.user_id
+WHERE c.user_id IS DISTINCT FROM p.owner_id
+  AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = c.project_id AND m.user_id = c.user_id)
+ORDER BY p.title, u.email;
+```
+
+The same migration adds `files.uploaded_by` and `source_jobs.requested_by`, written from then on (who uploaded a file, who queued a source job); older rows stay NULL.
 
 `WEB_BIND_HOST=0.0.0.0` (exposing the stack beyond `localhost`) is now acceptable behind TLS, since the login guard is the real access control rather than network isolation alone; `app/nginx.conf.template` still rate-limits `/api/` generally, plus a tighter dedicated backstop on `/api/v1/auth/login` against brute-forcing the 4 accounts.
 

@@ -23,6 +23,10 @@ from api.presentation.schemas.citations import (
 )
 from engine.assemble.styles import available_styles
 
+from api.application.access import Capability, ProjectAccess
+from api.presentation.access import project_rule, signed_in
+from api.domain.models import User
+
 router = APIRouter(tags=["citations"])
 
 # The browser may keep a rendering but must ask (`If-None-Match`) before using it.
@@ -38,7 +42,9 @@ def get_citation_preview_service(session: AsyncSession = Depends(get_session)) -
 
 
 @router.get("/citation-styles", response_model=list[CitationStyle])
-async def list_citation_styles() -> list[CitationStyle]:
+async def list_citation_styles(
+    _user: User = Depends(signed_in),
+) -> list[CitationStyle]:
     """The CSL styles shipped with the engine (`engine/styles/`)."""
     # Notes styles are left out: a book in the app cites in the text (the preview shows one rendering
     # per citation, where a notes style prints later notes short or as "Ibid.").
@@ -87,6 +93,7 @@ async def get_project_citations(
     if_none_match: str | None = Header(default=None),
     service: CitationPreviewService = Depends(get_citation_preview_service),
     source_service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> ProjectCitations | Response:
     """Every citation cluster of the project's outline rendered in `style`,
     numbered in outline order, plus the bibliography: keyed by cluster

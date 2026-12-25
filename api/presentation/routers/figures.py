@@ -15,6 +15,8 @@ from api.domain.ports import FileStorage
 from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
+from api.application.access import Capability, ProjectAccess
+from api.presentation.access import project_rule
 from api.presentation.deps import get_file_storage
 from api.presentation.schemas.common import Page, PageParams
 from api.presentation.schemas.figures import SourceFigure, SourceFigureUpdate, figure_to_schema
@@ -44,6 +46,7 @@ async def list_source_figures(
     project_id: uuid.UUID,
     source_id: uuid.UUID,
     service: FigureService = Depends(get_figure_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> list[SourceFigure]:
     """Every figure of the source, excluded ones included, in reading order."""
     figures = await service.list_for_source(project_id, source_id)
@@ -57,6 +60,7 @@ async def update_source_figure(
     figure_id: uuid.UUID,
     body: SourceFigureUpdate,
     service: FigureService = Depends(get_figure_service),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
 ) -> SourceFigure:
     figure = await service.update(
         project_id, source_id, figure_id, body.model_dump(exclude_unset=True)
@@ -70,6 +74,7 @@ async def search_figures(
     q: str | None = Query(default=None, max_length=200),
     params: PageParams = Depends(),
     service: FigureService = Depends(get_figure_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Page[SourceFigure]:
     """The project's kept figures, optionally only those whose caption, label
     or description contains every word of `q` (case-insensitive)."""
@@ -94,6 +99,7 @@ async def get_figure_image(
     figure_key: str = FigureKey,
     size: Literal["thumb", "full"] = Query(default="full"),
     service: FigureService = Depends(get_figure_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> StreamingResponse:
     """The figure's image (`full`) or a JPEG at most 320 px on its long edge
     (`thumb`). Excluded figures are served too (users bring them back)."""

@@ -14,7 +14,9 @@ from api.domain.models import OutlineNode as OutlineNodeDomain
 from api.domain.outline import OutlineTree
 from api.application.runs import RunService
 from api.domain.models import User
-from api.presentation.deps import current_user, get_outline_import_service, get_outline_service, get_run_service
+from api.application.access import AccessService, Capability, ProjectAccess
+from api.presentation.access import get_access_service, project_rule
+from api.presentation.deps import get_outline_import_service, get_outline_service, get_run_service
 from api.presentation.schemas.runs import Run, run_to_schema
 from api.presentation.schemas.common import Page
 from api.presentation.schemas.outline import (
@@ -134,6 +136,7 @@ async def list_outline_nodes(
     limit: int = Query(default=_DEFAULT_LIST_LIMIT, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Page[OutlineNode] | Page[OutlineNodeTree]:
     """`ETag` is the outline's structural version: send it back as
     `If-Match` on `PUT` to replace only the outline you loaded."""
@@ -155,6 +158,7 @@ async def replace_outline(
     response: Response,
     if_match: str | None = Header(default=None),
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> Page[OutlineNode]:
     tree = [entry.model_dump(exclude_unset=True) for entry in body]
     nodes, version = await service.replace(project_id, tree, expected_version=_expected_version(if_match))
@@ -173,6 +177,7 @@ async def create_outline_node(
     body: OutlineNodeCreate,
     response: Response,
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> OutlineNode:
     node = await service.create(
         project_id,
@@ -196,9 +201,16 @@ async def parse_outline(
     body: OutlineParseRequest,
     response: Response,
     service: OutlineImportService = Depends(get_outline_import_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
+    access_service: AccessService = Depends(get_access_service),
 ) -> OutlineDraft:
-    """Preview pasted text or an uploaded file as an outline draft diffed
-    against the current outline (issue #185). Writes nothing."""
+    """Preview pasted text or an uploaded file (one of the caller's own
+    uploads) as an outline draft diffed against the current outline (issue
+    #185). Writes nothing."""
+    if body.file_id is not None:
+        await access_service.require_own_upload(
+            access.user, body.file_id, not_found=f"file {body.file_id} not found"
+        )
     draft = await service.preview(project_id, text=body.text, file_id=body.file_id)
     # The version the draft was diffed against: `If-Match` when applying it.
     response.headers["ETag"] = _etag(draft.version)
@@ -212,8 +224,8 @@ async def parse_outline(
 async def propose_outline(
     project_id: uuid.UUID,
     body: OutlineProposalRequest,
-    user: User = Depends(current_user),
     runs: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(project_rule(Capability.run)),
 ) -> Run:
     """Queue an outline proposal (issue #185): a `plan` run - chapters from
     the topic, the author's draft and what the sources cover, then each
@@ -225,7 +237,7 @@ async def propose_outline(
         node_id=body.node_id,
         hint=body.hint,
         instruction=body.instruction,
-        started_by=user.id,
+        started_by=access.user.id,
     )
     return await run_to_schema(run, queue_position=await runs.queue_position(run))
 
@@ -237,6 +249,7 @@ async def get_outline_proposal(
     response: Response,
     runs: RunService = Depends(get_run_service),
     service: OutlineImportService = Depends(get_outline_import_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> OutlineProposal:
     """The proposal so far as a draft diffed against the current outline;
     `ETag` is the outline version it was diffed against (`If-Match` when
@@ -254,6 +267,7 @@ async def get_outline_proposal(
 async def fit_outline_budget(
     project_id: uuid.UUID,
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> Page[OutlineNode]:
     """Rescale every page budget to the project's `totalPagesBudget`
     (issue #185). Returns the whole outline."""
@@ -266,6 +280,7 @@ async def fit_outline_budget(
 async def unlock_all_outline_nodes(
     project_id: uuid.UUID,
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> Page[OutlineNode]:
     """Clear `contentLocked` on every node of the project (issue #113) so
     the next full run regenerates everything. Idempotent. Returns the
@@ -280,6 +295,7 @@ async def get_outline_node(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> OutlineNode:
     node = await service.get(project_id, node_id)
     return with_hash(to_schema(node), node)
@@ -292,6 +308,7 @@ async def update_outline_node(
     body: OutlineNodeUpdate,
     response: Response,
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> OutlineNode:
     changes = body.model_dump(exclude_unset=True)
     node = await service.update(project_id, node_id, changes)
@@ -304,6 +321,7 @@ async def delete_outline_node(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> Response:
     await service.delete(project_id, node_id)
     return Response(

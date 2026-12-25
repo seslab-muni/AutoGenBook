@@ -811,12 +811,14 @@ async def test_malformed_hunks_on_the_hash_match_path_are_a_409_not_a_500(
     assert response.status_code == 409 and response.json()["code"] == "invalid_suggestion"
 
 
-async def test_expected_content_hash_format_and_null_content(authed_client: AsyncClient) -> None:
+async def test_expected_content_hash_format_and_null_content(authed_client: AsyncClient, session_factory) -> None:
     project_id, node_id = await _setup(authed_client)
     url = f"/api/v1/projects/{project_id}/outline/{node_id}"
+    # A real suggestion: an unknown id answers 404 before the body is read (issue #341).
+    card = await _add_card(session_factory, project_id, node_id, CommentKind.SUGGESTION, status=CommentStatus.PENDING)
     for bad in ("A" * 64, "g" * 64, _sha(BODY).upper()):
         assert (await authed_client.patch(url, json={"contentMarkdown": "x", "expectedContentHash": bad})).status_code == 422
-        assert (await authed_client.post(_accept(str(uuid.uuid4())), json={"expectedContentHash": bad})).status_code == 422
+        assert (await authed_client.post(_accept(str(card)), json={"expectedContentHash": bad})).status_code == 422
     assert (await authed_client.patch(url, json={"contentMarkdown": None})).status_code == 422
     # checked whenever contentMarkdown is present, even when the text is identical
     stale = await authed_client.patch(url, json={"contentMarkdown": BODY, "expectedContentHash": _sha("other")})

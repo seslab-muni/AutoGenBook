@@ -13,7 +13,9 @@ from api.application.runs import RunService, build_done_event
 from api.core.db import get_sessionmaker
 from api.domain.models import ArtifactKind, RunKind, RunStatus, User
 from api.infrastructure.db.run_repository import SqlAlchemyRunEventRepository, SqlAlchemyRunRepository
-from api.presentation.deps import current_user, get_run_service
+from api.application.access import Capability, ProjectAccess
+from api.presentation.access import StillAllowed, project_rule, run_rule, still_reads
+from api.presentation.deps import get_run_service
 from api.presentation.schemas.common import Page, PageParams
 from api.presentation.schemas.runs import (
     ExportRequestIn,
@@ -46,8 +48,8 @@ _TERMINAL_RUN_STATUSES = {RunStatus.succeeded, RunStatus.failed, RunStatus.cance
 async def create_run(
     project_id: uuid.UUID,
     body: RunOptionsIn,
-    user: User = Depends(current_user),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(project_rule(Capability.run)),
 ) -> Run:
     run = await service.create(
         project_id,
@@ -60,7 +62,7 @@ async def create_run(
         legacy_tex=body.legacy_tex,
         fail_fast_schema=body.fail_fast_schema,
         llm_model=body.llm_model,
-        started_by=user.id,
+        started_by=access.user.id,
         unlock_all=body.unlock_all,
     )
     return await run_to_schema(run, queue_position=await service.queue_position(run))
@@ -75,6 +77,7 @@ async def list_runs(
     kind: list[RunKind] | None = Query(default=None),
     params: PageParams = Depends(),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Page[Run]:
     runs, total = await service.list(
         project_id, limit=params.limit, offset=params.offset, statuses=run_status, kinds=kind
@@ -99,18 +102,20 @@ async def regenerate_node(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     body: RegenerateRequestIn,
-    user: User = Depends(current_user),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(project_rule(Capability.run)),
 ) -> Run:
     run = await service.regenerate_node(
-        project_id, node_id, prompt_modifier=body.prompt_modifier, started_by=user.id
+        project_id, node_id, prompt_modifier=body.prompt_modifier, started_by=access.user.id
     )
     return await run_to_schema(run, queue_position=await service.queue_position(run))
 
 
 @router.get("/runs/{run_id}", response_model=Run)
 async def get_run(
-    run_id: uuid.UUID, service: RunService = Depends(get_run_service)
+    run_id: uuid.UUID,
+    service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.read)),
 ) -> Run:
     run = await service.get(run_id)
     return await run_to_schema(run, queue_position=await service.queue_position(run))
@@ -120,7 +125,9 @@ async def get_run(
     "/runs/{run_id}/cancel", response_model=Run, status_code=status.HTTP_202_ACCEPTED
 )
 async def cancel_run(
-    run_id: uuid.UUID, service: RunService = Depends(get_run_service)
+    run_id: uuid.UUID,
+    service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.cancel_runs)),
 ) -> Run:
     run = await service.cancel(run_id)
     return await run_to_schema(run, queue_position=await service.queue_position(run))
@@ -132,10 +139,10 @@ async def cancel_run(
 async def export_run(
     run_id: uuid.UUID,
     body: ExportRequestIn,
-    user: User = Depends(current_user),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.run)),
 ) -> Run:
-    run = await service.export(run_id, output_format=body.format, started_by=user.id)
+    run = await service.export(run_id, output_format=body.format, started_by=access.user.id)
     return await run_to_schema(run, queue_position=await service.queue_position(run))
 
 
@@ -144,10 +151,10 @@ async def export_run(
 )
 async def retry_run(
     run_id: uuid.UUID,
-    user: User = Depends(current_user),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.run)),
 ) -> Run:
-    run = await service.retry(run_id, started_by=user.id)
+    run = await service.retry(run_id, started_by=access.user.id)
     return await run_to_schema(run, queue_position=await service.queue_position(run))
 
 
@@ -157,6 +164,7 @@ async def list_run_events(
     after_seq: int = Query(default=0, ge=0, alias="afterSeq"),
     limit: int = Query(default=200, ge=1, le=1000),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.read)),
 ) -> RunEventPage:
     events, total = await service.events(run_id, after_seq=after_seq, limit=limit)
     return RunEventPage(
@@ -173,6 +181,7 @@ async def list_run_artifacts(
     kind: ArtifactKind | None = Query(default=None),
     params: PageParams = Depends(),
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.read)),
 ) -> Page[RunArtifact]:
     pairs, total = await service.artifacts(
         run_id, limit=params.limit, offset=params.offset, kind=kind
@@ -189,6 +198,7 @@ async def list_run_artifacts(
 async def get_run_artifacts_summary(
     run_id: uuid.UUID,
     service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(run_rule(Capability.read)),
 ) -> RunArtifactSummary:
     counts = await service.artifact_counts_by_kind(run_id)
     return artifact_counts_to_schema(counts)
@@ -208,8 +218,10 @@ async def _stream_events(
     is_disconnected: Callable[[], Awaitable[bool]],
     session_factory: async_sessionmaker[AsyncSession],
     poll_interval_s: float,
+    still_allowed: StillAllowed | None = None,
 ) -> AsyncIterator[dict]:
-    """Split out of `stream_run_events` so it can be driven directly in
+    """Ends (without a terminal event) once `still_allowed` says the reader
+    lost access to the project (issue #341). Split out of `stream_run_events` so it can be driven directly in
     tests (a fake `is_disconnected`, no real network stream) instead of only
     through a live SSE connection - see issue #63's regression test for the
     "a run ends without ever emitting done" fallback below, which would
@@ -224,6 +236,8 @@ async def _stream_events(
         # would silently re-acquire and pin a pooled connection for the
         # entire lifetime of the stream.
         async with session_factory() as session:
+            if still_allowed is not None and not await still_allowed(session):
+                return
             events = await SqlAlchemyRunEventRepository(session).list_after(
                 run_id, after_seq, limit=_SSE_EVENT_BATCH_LIMIT
             )
@@ -265,6 +279,7 @@ async def stream_run_events(
     request: Request,
     service: RunService = Depends(get_run_service),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_sessionmaker),
+    access: ProjectAccess = Depends(run_rule(Capability.read)),
 ) -> EventSourceResponse:
     await service.get(run_id)  # 404 if the run doesn't exist
 
@@ -273,6 +288,11 @@ async def stream_run_events(
 
     return EventSourceResponse(
         _stream_events(
-            run_id, after_seq, request.is_disconnected, session_factory, _SSE_POLL_INTERVAL_S
+            run_id,
+            after_seq,
+            request.is_disconnected,
+            session_factory,
+            _SSE_POLL_INTERVAL_S,
+            still_allowed=still_reads(access),
         )
     )

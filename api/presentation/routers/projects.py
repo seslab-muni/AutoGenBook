@@ -13,16 +13,25 @@ from api.application.sources import SourceService
 from api.core.db import get_session
 from api.core.settings import Settings, get_settings
 from api.domain.models import Project as ProjectDomain
-from api.domain.models import User
+from api.domain.models import ProjectRole, User
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_repository import SqlAlchemyRunRepository
-from api.presentation.deps import current_user, get_outline_service
+from api.application.access import (
+    ROLE_CAPABILITIES,
+    AccessService,
+    Capability,
+    ProjectAccess,
+    capabilities_of,
+)
+from api.presentation.access import get_access_service, project_rule, signed_in
+from api.presentation.deps import get_outline_service
 from api.presentation.routers.sources import get_source_service
 from api.presentation.schemas.common import Page, PageParams
 from api.presentation.schemas.projects import (
     Project,
     ProjectCreate,
+    ProjectPermissions,
     ProjectSummary,
     ProjectUpdate,
 )
@@ -46,9 +55,13 @@ def get_project_service(
 async def _to_schema(
     project: ProjectDomain,
     source_service: SourceService,
+    role: ProjectRole | None,
+    capabilities: frozenset[Capability],
 ) -> Project:
     sources_count = await source_service.count(project.id)
     return Project(
+        my_role=role,
+        can=ProjectPermissions.of(capabilities),
         id=project.id,
         owner_id=project.owner_id,
         owner_name=project.owner_name,
@@ -96,10 +109,25 @@ async def _add_sources(
 async def list_projects(
     params: PageParams = Depends(),
     service: ProjectService = Depends(get_project_service),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(signed_in),
 ) -> Page[ProjectSummary]:
-    summaries, total = await service.list(limit=params.limit, offset=params.offset)
+    """The projects the signed-in user owns or is a member of, each with their
+    role and what it allows (issue #341)."""
+    observe = settings.project_access == "observe"
+    summaries, total = await service.list(
+        viewer=user.id, limit=params.limit, offset=params.offset, everything=observe
+    )
     return Page[ProjectSummary](
-        items=[ProjectSummary.model_validate(summary) for summary in summaries],
+        items=[
+            ProjectSummary.model_validate(
+                {
+                    **{name: getattr(summary, name) for name in ProjectSummary.model_fields if name != "can"},
+                    "can": ProjectPermissions.of(capabilities_of(summary.my_role, observe=observe)),
+                }
+            )
+            for summary in summaries
+        ],
         total=total,
         limit=params.limit,
         offset=params.offset,
@@ -109,11 +137,17 @@ async def list_projects(
 @router.post("", response_model=Project, status_code=status.HTTP_201_CREATED)
 async def create_project(
     body: ProjectCreate,
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in),
     service: ProjectService = Depends(get_project_service),
     source_service: SourceService = Depends(get_source_service),
     outline_service: OutlineService = Depends(get_outline_service),
+    access_service: AccessService = Depends(get_access_service),
 ) -> Project:
+    # Issue #341: a new project's sources may only be the caller's own uploads.
+    for source_input in body.sources or []:
+        await access_service.require_own_upload(
+            user, source_input.file_id, not_found=f"file {source_input.file_id} does not exist"
+        )
     payload = body.model_dump(exclude={"sources", "outline"})
     project = await service.create(owner_id=user.id, owner_name=user.display_name, **payload)
     try:
@@ -132,7 +166,7 @@ async def create_project(
     except Exception:
         await service.delete(project.id)
         raise
-    return await _to_schema(project, source_service)
+    return await _to_schema(project, source_service, ProjectRole.owner, ROLE_CAPABILITIES[ProjectRole.owner])
 
 
 @router.get("/{project_id}", response_model=Project)
@@ -140,9 +174,10 @@ async def get_project(
     project_id: uuid.UUID,
     service: ProjectService = Depends(get_project_service),
     source_service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Project:
     project = await service.get(project_id)
-    return await _to_schema(project, source_service)
+    return await _to_schema(project, source_service, access.role, access.capabilities)
 
 
 @router.patch("/{project_id}", response_model=Project)
@@ -151,16 +186,18 @@ async def update_project(
     body: ProjectUpdate,
     service: ProjectService = Depends(get_project_service),
     source_service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.settings)),
 ) -> Project:
     changes = body.model_dump(exclude_unset=True)
     project = await service.update(project_id, changes)
-    return await _to_schema(project, source_service)
+    return await _to_schema(project, source_service, access.role, access.capabilities)
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project_id: uuid.UUID,
     service: ProjectService = Depends(get_project_service),
+    access: ProjectAccess = Depends(project_rule(Capability.delete)),
 ) -> Response:
     await service.delete(project_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -171,13 +208,13 @@ async def delete_project(
 )
 async def duplicate_project(
     project_id: uuid.UUID,
-    user: User = Depends(current_user),
     service: ProjectService = Depends(get_project_service),
     source_service: SourceService = Depends(get_source_service),
     outline_service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.duplicate)),
 ) -> Project:
     original_sources = await source_service.list_all(project_id)
-    project = await service.duplicate(project_id, owner_id=user.id)
+    project = await service.duplicate(project_id, owner_id=access.user.id)
     source_id_map: dict[uuid.UUID, uuid.UUID] = {}
     for source, _file in original_sources:
         copy, _copy_file = await source_service.add(
@@ -190,11 +227,12 @@ async def duplicate_project(
             url=source.url,
             description=source.description,
             own_work=source.own_work,
-            requested_by=user.id,
+            requested_by=access.user.id,
         )
         source_id_map[source.id] = copy.id
     await outline_service.duplicate_from(project_id, project.id, source_id_map=source_id_map)
-    return await _to_schema(project, source_service)
+    # The copy is the caller's; members are not copied.
+    return await _to_schema(project, source_service, ProjectRole.owner, ROLE_CAPABILITIES[ProjectRole.owner])
 
 
 @router.get(
@@ -215,6 +253,7 @@ async def get_project_spec(
     include_outline: bool = Query(default=True, alias="includeOutline"),
     service: ProjectService = Depends(get_project_service),
     outline_service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Response:
     project = await service.get(project_id)
     tree, _total = await outline_service.list(project_id, format="tree")

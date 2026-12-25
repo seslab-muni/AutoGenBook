@@ -99,16 +99,16 @@ async def test_list_files_filters_by_kind(
             )
         )
 
+    # Issue #341: only the caller's own uploads; run artifacts are listed per run.
     unfiltered = await authed_client.get("/api/v1/files")
-    assert unfiltered.json()["total"] == 2
+    assert unfiltered.json()["total"] == 1
 
     uploads_only = await authed_client.get("/api/v1/files", params={"kind": "upload"})
     assert uploads_only.json()["total"] == 1
     assert [item["id"] for item in uploads_only.json()["items"]] == [upload_id]
 
     artifacts_only = await authed_client.get("/api/v1/files", params={"kind": "artifact"})
-    assert artifacts_only.json()["total"] == 1
-    assert artifacts_only.json()["items"][0]["filename"] == "book.md"
+    assert artifacts_only.json()["total"] == 0
 
 
 async def test_get_missing_file_returns_404(authed_client: AsyncClient) -> None:

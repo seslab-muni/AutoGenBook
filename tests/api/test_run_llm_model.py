@@ -13,8 +13,9 @@ from datetime import datetime, timezone
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from api.presentation.deps import get_run_service
 from api.core.settings import default_llm_model, get_settings
-from api.domain.models import OutputFormat, Project, RunKind, RunOptions, RunStatus, TargetAudience
+from api.domain.models import OutputFormat, Project, RunKind, RunOptions, RunStatus, TargetAudience, User
 from api.infrastructure.db.models import RunRecord
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_repository import SqlAlchemyRunRepository
@@ -115,11 +116,11 @@ async def _seed_run_with_raw_options(
 
 
 async def test_legacy_run_without_llm_model_is_backfilled_from_its_project(
-    session_factory: async_sessionmaker[AsyncSession], authed_client: AsyncClient
+    session_factory: async_sessionmaker[AsyncSession], authed_client: AsyncClient, seeded_user: User
 ) -> None:
     stored = dataclasses.asdict(RunOptions(outline="project"))
     del stored["llm_model"]
-    project = _make_project(llm_model="mistral/mistral-large")
+    project = _make_project(llm_model="mistral/mistral-large", owner_id=seeded_user.id)
 
     run_id, project_id = await _seed_run_with_raw_options(session_factory, stored, project=project)
 
@@ -147,6 +148,9 @@ async def test_legacy_run_falls_back_to_deployment_default_if_its_project_is_gon
     async with session_factory() as session:
         await SqlAlchemyProjectRepository(session).delete(project_id)
 
-    response = await authed_client.get(f"/api/v1/runs/{run_id}")
-    assert response.status_code == 200, response.text
-    assert response.json()["options"]["llmModel"] == default_llm_model(get_settings())
+    # Issue #341: a deleted project's runs are nobody's to read over HTTP any more; the
+    # fallback still holds for every other reader of the run (the service).
+    assert (await authed_client.get(f"/api/v1/runs/{run_id}")).status_code == 404
+    async with session_factory() as session:
+        run = await get_run_service(session, get_settings()).get(run_id)
+    assert run.options.llm_model == default_llm_model(get_settings())

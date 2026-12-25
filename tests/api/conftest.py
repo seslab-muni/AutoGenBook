@@ -317,3 +317,34 @@ def count_statements(session_factory: async_sessionmaker[AsyncSession]):
             event.remove(engine, "before_cursor_execute", _before_cursor_execute)
 
     return _count_statements
+
+
+@pytest_asyncio.fixture
+async def client_for(app, session_factory: async_sessionmaker[AsyncSession]):
+    """`await client_for("someone@example.com")`: a new account and a client
+    signed in as it, closed after the test (issue #341: one client per role)."""
+    clients: list[AsyncClient] = []
+
+    async def make(email: str, name: str | None = None) -> tuple[AsyncClient, User]:
+        password = "role walk password"  # noqa: S105 - test fixture only
+        user = await _seed_user(session_factory, email=email, name=name or email.split("@")[0], password=password)
+        client = AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver")
+        clients.append(client)
+        return await _log_in(client, email=email, password=password), user
+
+    try:
+        yield make
+    finally:
+        for client in clients:
+            await client.aclose()
+
+
+async def share(session_factory: async_sessionmaker[AsyncSession], project_id, user: User, role: str) -> None:
+    """Make `user` a member of the project with `role` (issue #341)."""
+    from api.domain.models import ProjectRole
+    from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
+
+    async with session_factory() as session:
+        await SqlAlchemyMemberRepository(session).add(
+            uuid.UUID(str(project_id)), user.id, ProjectRole(role), added_by=None
+        )

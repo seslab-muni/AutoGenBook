@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     # feature, not a race to prevent.
     max_queued_runs_per_project: int = Field(default=5, alias="MAX_QUEUED_RUNS_PER_PROJECT")
 
+    # Issue #341: `enforce` - a project is visible only to its owner and members, each
+    # limited to what their role allows (`api.application.access`). `observe` - every
+    # decision is computed and logged ("access would deny") but nothing is refused and
+    # project lists are not filtered: for a first deploy on a live database.
+    project_access: Literal["enforce", "observe"] = Field(default="enforce", alias="PROJECT_ACCESS")
+
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")
     worker_stale_s: int = Field(default=300, alias="WORKER_STALE_S")

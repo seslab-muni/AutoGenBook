@@ -16,6 +16,7 @@ import jwt
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import share
 from api.application.runs import GenerationService
 from api.core.settings import Settings, get_settings
 from api.domain.models import OutputFormat, RunKind, RunStatus, TargetAudience, User
@@ -315,9 +316,11 @@ async def test_duplicate_assigns_the_duplicating_user_as_owner(
     authed_client_2: AsyncClient,
     seeded_user: User,
     seeded_user_2: User,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     created = await authed_client.post("/api/v1/projects", json=_MINIMAL_PROJECT)
     project_id = created.json()["id"]
+    await share(session_factory, project_id, seeded_user_2, "editor")  # issue #341: a member
 
     duplicated = await authed_client_2.post(f"/api/v1/projects/{project_id}/duplicate")
     assert duplicated.status_code == 201, duplicated.text
@@ -328,7 +331,7 @@ async def test_duplicate_assigns_the_duplicating_user_as_owner(
 
 
 async def test_legacy_project_without_owner_renders_null_owner_name(
-    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession]
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], seeded_user: User
 ) -> None:
     async with session_factory() as session:
         record = ProjectRecord(
@@ -351,6 +354,10 @@ async def test_legacy_project_without_owner_renders_null_owner_name(
         session.add(record)
         await session.commit()
         project_id = record.id
+    # Issue #341: an owner-less project is nobody's to see until someone is made a member
+    # (migration 0044 gives every such project an owner on upgrade).
+    assert (await authed_client.get(f"/api/v1/projects/{project_id}")).status_code == 404
+    await share(session_factory, project_id, seeded_user, "reader")
 
     get_response = await authed_client.get(f"/api/v1/projects/{project_id}")
     assert get_response.status_code == 200

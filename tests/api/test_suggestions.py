@@ -17,6 +17,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import share
 from api.application.revision_apply import content_hash
 from api.application.revisions import RevisionRunner
 from api.core.settings import get_settings
@@ -331,9 +332,10 @@ async def test_post_endpoints_need_the_csrf_header(authed_client: AsyncClient) -
 
 
 async def test_another_user_may_accept_and_reject_but_not_cancel(
-    authed_client: AsyncClient, authed_client_2: AsyncClient, revision_runner: RevisionRunner
+    authed_client: AsyncClient, authed_client_2: AsyncClient, revision_runner: RevisionRunner, session_factory, seeded_user_2,
 ) -> None:
     project_id, node_id = await _setup(authed_client)
+    await share(session_factory, project_id, seeded_user_2, "editor")  # issue #341: a member
     done = await _revise(authed_client, revision_runner, project_id, node_id)
     assert done["authorName"] == "Test User"
     assert (await authed_client_2.get(f"/api/v1/comments/{done['id']}")).status_code == 200

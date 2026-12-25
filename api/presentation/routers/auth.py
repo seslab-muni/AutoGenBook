@@ -6,7 +6,8 @@ from starlette import status
 from api.application.auth import AuthService
 from api.core.settings import Settings, get_settings, llm_key_feature_enabled
 from api.domain.models import User
-from api.presentation.deps import current_user, get_auth_service
+from api.presentation.access import public, signed_in
+from api.presentation.deps import get_auth_service
 from api.presentation.schemas.auth import (
     LoginRequest,
     SetLlmKeyRequest,
@@ -18,7 +19,7 @@ from api.presentation.schemas.auth import (
 # dependency-free while everything else in this module goes on the guarded
 # `/api/v1` router alongside every other route - see issue #96's "public
 # routes" decision and the router-split rationale in `main.py`.
-public_router = APIRouter(prefix="/auth", tags=["auth"])
+public_router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(public)])
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -73,7 +74,9 @@ public_router.add_api_route(
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
-    response: Response, settings: Settings = Depends(get_settings)
+    response: Response,
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(signed_in),
 ) -> Response:
     # Mutate (and return) the `Response` FastAPI injects, rather than
     # building a fresh one - a handler that returns its own `Response`
@@ -86,7 +89,8 @@ async def logout(
 
 @router.get("/me", response_model=UserOut)
 async def me(
-    user: User = Depends(current_user), settings: Settings = Depends(get_settings)
+    user: User = Depends(signed_in),
+    settings: Settings = Depends(get_settings),
 ) -> UserOut:
     return _user_out(user, settings)
 
@@ -99,7 +103,7 @@ async def me(
 @router.put("/me/llm-key", response_model=UserOut)
 async def set_llm_key(
     body: SetLlmKeyRequest,
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in),
     settings: Settings = Depends(get_settings),
     auth_service: AuthService = Depends(get_auth_service),
 ) -> UserOut:
@@ -109,7 +113,7 @@ async def set_llm_key(
 
 @router.delete("/me/llm-key", status_code=status.HTTP_204_NO_CONTENT)
 async def clear_llm_key(
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in),
     auth_service: AuthService = Depends(get_auth_service),
 ) -> Response:
     await auth_service.clear_llm_key(user)
