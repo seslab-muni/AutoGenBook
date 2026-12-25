@@ -10,6 +10,7 @@ same strings because the API renders through the same function.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -242,3 +243,14 @@ def test_a_reference_away_from_a_citation_and_a_note_style_keep_their_own_parent
         "Trends differ (Tab. 2.1), as noted (Vargo & Lusch, 2008, p. 3)."
     note = _joined("footnote", "en", "Trend [kb_src_vargo_1234abcd_page_3_1] [fig:FIG].")
     assert note.startswith("Trend^[") and note.endswith("] (Tab. 2.1).")
+
+
+@requires_pinned_pandoc
+def test_a_reference_in_its_own_parentheses_keeps_its_case_and_its_parentheses_at_the_edges() -> None:
+    """Review of #337: the marks are no whitespace - a body ending or starting with the reference
+    keeps both parentheses, and a reference after a sentence's end is not capitalised."""
+    assert _joined("iso690-numeric-cs", "cs", "Trend ukazuje ([fig:FIG])") == "Trend ukazuje (tab. 2.1)"
+    assert _joined("iso690-numeric-cs", "cs", "([fig:FIG]) ukazuje trend.") == "(tab. 2.1) ukazuje trend."
+    assert _joined("iso690-numeric-cs", "cs", "Konec. ([fig:FIG]) Další.") == "Konec. (tab. 2.1) Další."
+    for body in ("Trend [kb_src_vargo_1234abcd_page_3_1] ([fig:FIG])", "([fig:FIG]) x [kb_src_vargo_1234abcd_page_3_1]."):
+        assert not re.search("[]", _joined("apa", "en", body))

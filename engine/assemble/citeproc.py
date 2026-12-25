@@ -61,9 +61,10 @@ RENDERER_VERSION = "1"
 # ("[9]") or a footnote leaves it in its own parentheses: inside the brackets it
 # would read as a place in the source. `close_adjoined` writes the parentheses
 # of every one not taken in.
-ADJOIN_OPEN, ADJOIN_CLOSE = "\x1e", "\x1f"
-_ADJOINED_RE = re.compile(r"^[ \t]*\x1e([^\x1e\x1f\n]*)\x1f")
-_ADJOIN_RE = re.compile(r"\x1e([^\x1e\x1f]*)\x1f")
+# Private-use characters: never whitespace (`str.strip`, `\\s`) nor line breaks, never escaped by pandoc.
+ADJOIN_OPEN, ADJOIN_CLOSE = "\ue000", "\ue001"
+_ADJOINED_RE = re.compile(rf"^[ \t]*{ADJOIN_OPEN}([^{ADJOIN_OPEN}{ADJOIN_CLOSE}\n]*){ADJOIN_CLOSE}")
+_ADJOIN_RE = re.compile(rf"{ADJOIN_OPEN}([^{ADJOIN_OPEN}{ADJOIN_CLOSE}]*){ADJOIN_CLOSE}")
 
 
 def parenthetical_inner(rendered: str) -> str | None:

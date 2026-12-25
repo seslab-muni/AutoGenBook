@@ -168,7 +168,11 @@ class FigureRenderer:
     def render(self, body: str, node_key: str) -> str:
         """The body with its figure markers rendered. A figure is printed once
         in the document (a second placement of it is dropped); references to
-        figures that are not printed are removed with their parentheses."""
+        figures that are not printed are removed with their parentheses. A
+        reference in parentheses of its own comes out between
+        `citeproc.ADJOIN_OPEN`/`ADJOIN_CLOSE` instead: whoever prints the text
+        runs the citation step and then `citeproc.close_adjoined` over it (as
+        `assemble_document` does)."""
 
         def placement(match: re.Match[str]) -> str:
             figure_id = match.group("id")
