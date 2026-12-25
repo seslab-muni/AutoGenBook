@@ -437,7 +437,8 @@ def citation_support(call: Any) -> dict:
 
 @register("SectionRevision")
 def section_revision(call: Any) -> dict:
-    """Appends an example; rewrites the span a `redundancy` issue quotes."""
+    """Appends an example; rewrites the span a `redundancy` issue quotes;
+    drops the citation from the sentence an `unsupported_citation` issue quotes."""
     prompt = call.prompt
     bodies = _BODY_RE.findall(prompt)
     body = bodies[-1] if bodies else ""
@@ -451,6 +452,8 @@ def section_revision(call: Any) -> dict:
             quote = issue.get("quote") or ""
             if issue.get("type") == "redundancy" and quote:
                 body = body.replace(quote, "This sentence was rewritten to remove the repetition.")
+            elif issue.get("type") == "unsupported_citation" and quote:  # the fix: drop the citation
+                body = body.replace(quote, re.sub(r" ?\[kb_[^\]]+\]", "", quote))
     return {"body_markdown": body.rstrip() + "\n\nFake generated content (revised) with the example the review asked for.",
             "summary": "Revised section.", "changes_made": ["added an example"]}
 

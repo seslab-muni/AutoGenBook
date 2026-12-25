@@ -1630,7 +1630,7 @@ class BookRun:
         if self.support is None:
             return None
         try:
-            return await self.support.unsupported(body, context, self.index, self.retrieval.kb, node_key=key)
+            return await self.support.unsupported(body, context, self.index, self.retrieval.kb, llm=self.ctx.llm, node_key=key)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - see the docstring
@@ -1654,6 +1654,8 @@ class BookRun:
         updated, still_open = replace_support_issues(base or {"ok_to_keep": True, "issues": []}, findings, body, self.index)
         if updated != base:
             atomic_write_json(self.paths.review(key, revised=True), updated)
+        assert self.support is not None  # findings come only from the check
+        self.support.stats["flagged"] += still_open
         if still_open:
             self.sink.emit(
                 "generate", f"Section {key}: {still_open} cited sentence(s) whose excerpt does not state them; flagged for review",

@@ -13,20 +13,37 @@ needs: the sentence the marker is attached to and the excerpt it names.
   chunk itself with its neighbours, as retrieval expands it, or the text of
   the page a source-level marker names. None for a key that names a whole
   source or nothing the knowledge base has: it cannot be checked.
+- `judge_support`: one request per section asks, per (sentence, excerpt),
+  `supported` / `partial` / `unsupported`.
+
+The engine check (`SupportCheck`, issue #354) flags `unsupported` only: on
+hand-labelled pairs of three book runs it was right 9 times in 10 and found
+56-69 % of the citations whose excerpt does not state the sentence; `partial`
+is mostly the writer's own framing of a supported point and would put a card
+on every fourth citation (docs/ENGINE_REWRITE.md A.8). A flagged sentence is a
+major `unsupported_citation` review issue: the review pass adds it beside the
+reviewer's, the revision answers it (and retrieves with the sentence as a
+query), the re-check after each round decides whether it is fixed and finds
+the ones a round made, and the finished text is checked once more so none is
+left unflagged (`replace_support_issues`).
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from engine.agents.base import Agent
-from engine.agents.models import CitationSupport, SupportVerdict
+from engine.agents.models import (
+    GROUNDING_TYPES, SERIOUS, CitationSupport, IssueCheck, ReviewIssue, SectionReview, SectionVerification, SupportVerdict,
+)
 from engine.assemble.citations import CitationIndex, find_citations, merge_adjacent
 from engine.retrieval.chunking import sentence_spans
 from engine.retrieval.context import best_window, excerpts_by_key, expand_excerpt, sanitize
 from engine.retrieval.ids import parse_kb_key
+from engine.util.anchors import resolve_quote
 
 if TYPE_CHECKING:
     from engine.llm.client import LLMClient
@@ -288,3 +305,154 @@ async def judge_support(
         if number is not None:
             verdicts.setdefault((verdict.claim, f"E{int(number.group())}"), verdict)
     return [verdicts.get(position) for position in order]
+
+
+# ------------------------------------------------------------ the engine check
+UNSUPPORTED_CITATION = "unsupported_citation"
+REQUIRED_FIX = (
+    "Cite an excerpt that states this, or remove the citation and keep the sentence only as uncited general context, "
+    "or remove or soften the claim. Do not keep the claim and its citation and only change a number, date or name to fit."
+)
+MAX_QUERIES = 2  # of a review's (up to three) retrieval queries, how many may be unsupported sentences
+
+
+@dataclass(frozen=True)
+class Finding:
+    """A sentence of a section with the cited keys whose excerpt does not state it."""
+
+    sentence: CitedSentence
+    keys: tuple[str, ...]
+    reasons: tuple[str, ...]
+
+
+def _pair_id(pair: CitedPair) -> str:
+    return hashlib.sha256(f"{pair.sentence.text}\x1f{pair.key}\x1f{pair.excerpt}".encode()).hexdigest()
+
+
+class SupportCheck:
+    """A run's citation check: each (sentence, key, excerpt) is judged once,
+    so a later check of the same section only asks about what changed."""
+
+    def __init__(self, *, model: str | None = None, reasoning_effort: str | None = None) -> None:
+        self.model = model
+        self.reasoning_effort = reasoning_effort
+        self._verdicts: dict[str, SupportVerdict | None] = {}
+        # requests, pairs judged, of them unsupported; sentences left flagged in finished sections (`flagged`).
+        self.stats: dict[str, int] = {"requests": 0, "judged": 0, "unsupported": 0, "flagged": 0}
+
+    async def unsupported(
+        self, body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", *, llm: "LLMClient", node_key: str | None = None,
+    ) -> list[Finding]:
+        """The sentences of `body` with a citation whose excerpt does not state
+        them, in order; a pair the judge gives no verdict on counts as supported."""
+        pairs, _unchecked = cited_pairs(body, index, Excerpts(context, kb))
+        todo = list({_pair_id(p): p for p in pairs if _pair_id(p) not in self._verdicts}.values())
+        if todo:
+            verdicts = await judge_support(llm, todo, model=self.model, reasoning_effort=self.reasoning_effort, node_key=node_key)
+            self.stats["requests"] += 1
+            self.stats["judged"] += len(todo)
+            self.stats["unsupported"] += sum(1 for v in verdicts if v is not None and v.verdict == "unsupported")
+            for pair, verdict in zip(todo, verdicts):
+                self._verdicts[_pair_id(pair)] = verdict
+        by_sentence: dict[tuple[int, int], tuple[CitedSentence, list[str], list[str]]] = {}
+        for pair in pairs:
+            verdict = self._verdicts.get(_pair_id(pair))
+            if verdict is None or verdict.verdict != "unsupported":
+                continue
+            _s, keys, reasons = by_sentence.setdefault((pair.sentence.start, pair.sentence.end), (pair.sentence, [], []))
+            keys.append(pair.key)
+            if verdict.reason.strip() and verdict.reason.strip() not in reasons:
+                reasons.append(verdict.reason.strip())
+        return [Finding(s, tuple(keys), tuple(reasons)) for s, keys, reasons in by_sentence.values()]
+
+
+def _where(key: str, index: CitationIndex) -> str:
+    ref = index.lookup(key)
+    if ref is None:
+        return key
+    loc = ref.loc.split(",")[0].strip() if ref.loc else ""
+    return f"{ref.file_name or ref.title or key}{', ' + loc if loc else ''}"
+
+
+def support_issue(finding: Finding, body: str, index: CitationIndex) -> ReviewIssue:
+    """The review issue for one sentence: its quote is the sentence as `body` has it."""
+    sources = "; ".join(_where(k, index) for k in finding.keys)
+    noun = "excerpt" if len(finding.keys) == 1 else "excerpts"
+    reason = " ".join(finding.reasons)
+    return ReviewIssue(
+        type=UNSUPPORTED_CITATION, severity="major",
+        description=f"The cited {noun} ({sources}) does not state this sentence.{' ' + reason if reason else ''}",
+        required_fix=REQUIRED_FIX, quote=body[finding.sentence.start : finding.sentence.end],
+    )
+
+
+def _span(body: str, quote: str) -> tuple[int, int] | None:
+    if not quote.strip():
+        return None
+    anchor = resolve_quote(body, quote)
+    return (anchor["start"], anchor["end"]) if anchor["start"] is not None else None
+
+
+def _overlaps(span: tuple[int, int] | None, sentence: CitedSentence) -> bool:
+    return span is not None and span[0] < sentence.end and sentence.start < span[1]
+
+
+def _new_issues(findings: list[Finding], body: str, index: CitationIndex, existing: list[ReviewIssue]) -> list[ReviewIssue]:
+    """Issues for `findings` that no grounding or citation issue in `existing` already quotes."""
+    taken = [_span(body, i.quote) for i in existing if i.type.strip().lower() in GROUNDING_TYPES]
+    return [support_issue(f, body, index) for f in findings if not any(_overlaps(span, f.sentence) for span in taken)]
+
+
+def with_support_issues(review: SectionReview, findings: list[Finding], body: str, index: CitationIndex) -> SectionReview:
+    """`review` with an issue per finding (not one the reviewer already
+    raised on the same sentence), and the unsupported sentences as the first
+    retrieval queries: the revision gets excerpts that may state them."""
+    added = _new_issues(findings, body, index, review.issues)
+    if not added:
+        return review
+    queries = list(dict.fromkeys([f.sentence.text for f in findings][:MAX_QUERIES] + review.retrieval_queries))[:3]
+    return review.model_copy(update={"ok_to_keep": False, "issues": [*review.issues, *added], "retrieval_queries": queries})
+
+
+def reconcile_support(
+    previous: SectionReview, verification: SectionVerification, findings: list[Finding], body: str, index: CitationIndex,
+) -> SectionVerification:
+    """The verifier's verdict with the check's: each citation issue of
+    `previous` is fixed unless its sentence (where the revised `body` still
+    has it) is among `findings`; a finding no open issue covers is a new
+    serious issue the revision made."""
+    checks = {c.id: c for c in verification.checks}
+    covered: set[int] = set()
+    for number, issue in enumerate(previous.issues, start=1):
+        if issue.type != UNSUPPORTED_CITATION:
+            continue
+        span = _span(body, issue.quote)
+        hit = next((i for i, f in enumerate(findings) if _overlaps(span, f.sentence)), None)
+        if hit is None:
+            checks[number] = IssueCheck(id=number, fixed=True)
+            continue
+        covered.add(hit)
+        finding = findings[hit]
+        checks[number] = IssueCheck(
+            id=number, fixed=False, quote=body[finding.sentence.start : finding.sentence.end],
+            note=" ".join(finding.reasons) or "The cited excerpt still does not state this sentence.",
+        )
+    still_open = [i for n, i in enumerate(previous.issues, start=1) if not checks.get(n, IssueCheck(id=n, fixed=False)).fixed]
+    new = _new_issues([f for i, f in enumerate(findings) if i not in covered], body, index, [*still_open, *verification.new_issues])
+    return verification.model_copy(update={
+        "checks": [checks[n] for n in sorted(checks)], "new_issues": [*verification.new_issues, *new],
+    })
+
+
+def replace_support_issues(review: dict[str, Any], findings: list[Finding], body: str, index: CitationIndex) -> tuple[dict[str, Any], int]:
+    """A review file (`section_reviews/*.json`) with the check's issues
+    replaced by those of `findings` on the final `body`; and how many are open."""
+    kept = [i for i in review.get("issues") or [] if not (isinstance(i, dict) and i.get("type") == UNSUPPORTED_CITATION)]
+    others = [ReviewIssue.model_validate(i) for i in kept if isinstance(i, dict)]
+    added = _new_issues(findings, body, index, others)
+    updated = {**review, "issues": [*kept, *[i.model_dump() for i in added]]}
+    if added:
+        updated["ok_to_keep"] = False
+    elif len(kept) < len(review.get("issues") or []) and not any(i.severity in SERIOUS for i in others):
+        updated["ok_to_keep"] = True  # what made the section not ok is gone, and nothing serious is left
+    return updated, len(added)

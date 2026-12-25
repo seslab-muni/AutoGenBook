@@ -66,7 +66,7 @@ def test_the_check_judges_each_pair_once_and_groups_findings_by_sentence() -> No
     assert [(f.sentence.text, f.keys) for f in first] == [(f"The store held {UNSUPPORTED_MARK} numbers.", (K2,))]
     assert [f.keys for f in again] == [(K2,)]
     assert len(fake.chat_calls("CitationSupport")) == 1  # the second check had nothing new to ask
-    assert check.stats == {"requests": 1, "judged": 2, "unsupported": 1}
+    assert check.stats == {"requests": 1, "judged": 2, "unsupported": 1, "flagged": 0}
 
 
 def test_a_finding_becomes_an_issue_unless_the_reviewer_raised_one_on_the_sentence() -> None:
@@ -122,9 +122,9 @@ def test_the_final_text_replaces_the_checks_earlier_issues() -> None:
 
 # ------------------------------------------------------------- end to end
 def _citing_draft(call):
-    """The fake writer's draft, with one cited sentence no excerpt states in section 1-1."""
+    """The fake writer's draft, with one cited sentence no excerpt states in section 1-2-1."""
     out = responders.respond(call)
-    if responders.node_key_of(call.prompt) == "1-1":
+    if responders.node_key_of(call.prompt) == "1-2-1":
         body = out["body_markdown"]
         out["body_markdown"] = re.sub(r" \[(kb_[^\]]+)\]\.", rf" and {UNSUPPORTED_MARK} it ran on steam [\1].", body, count=1)
     return out
@@ -139,17 +139,17 @@ def test_an_unsupported_citation_is_flagged_revised_and_re_checked(tmp_path: Pat
     fake = FakeLLM(overrides={"SectionDraft": _citing_draft})
     run = api_run(make_work_dir(tmp_path, name="on"), fake, outline="generate")
     assert run.exit_code == 0, run.text
-    draft_review = json.loads((run.out_dir / "section_reviews" / "1-1.json").read_text(encoding="utf-8"))
+    draft_review = json.loads((run.out_dir / "section_reviews" / "1-2-1.json").read_text(encoding="utf-8"))
     [issue] = [i for i in draft_review["issues"] if i["type"] == UNSUPPORTED_CITATION]
     assert UNSUPPORTED_MARK in issue["quote"] and draft_review["ok_to_keep"] is False
     # The reviser was told; the fake one removes the citation, and the re-check finds it fixed.
     revisions = [c for c in fake.chat_calls("SectionRevision") if UNSUPPORTED_CITATION in c.user]
     assert revisions
-    rounds = json.loads((run.out_dir / "section_revisions" / "1-1.json").read_text(encoding="utf-8"))["rounds"]
+    rounds = json.loads((run.out_dir / "section_revisions" / "1-2-1.json").read_text(encoding="utf-8"))["rounds"]
     [answered] = [i for i in rounds[0]["issues"] if i["type"] == UNSUPPORTED_CITATION]
     assert answered["outcome"] == "fixed"
-    assert all(i["type"] != UNSUPPORTED_CITATION for i in _reviews(run, "1-1")["issues"])
-    section = (run.out_dir / "sections" / "1-1.md").read_text(encoding="utf-8")
+    assert all(i["type"] != UNSUPPORTED_CITATION for i in _reviews(run, "1-2-1")["issues"])
+    section = (run.out_dir / "sections" / "1-2-1.md").read_text(encoding="utf-8")
     assert not re.search(rf"{UNSUPPORTED_MARK}[^\n]*?\[kb_", section)
     meta = json.loads((run.out_dir / "run_meta.json").read_text(encoding="utf-8"))
     assert meta["stats"]["citation_support"]["requests"] >= 12 and meta["usage"]["by_label"]["book.citation_support"]["requests"] >= 12
@@ -166,9 +166,9 @@ def test_a_citation_the_revision_cannot_fix_stays_flagged_in_the_final_review(tm
     fake = FakeLLM(overrides={"SectionDraft": _citing_draft, "SectionRevision": keep_citation})
     run = api_run(make_work_dir(tmp_path), fake, outline="generate")
     assert run.exit_code == 0, run.text
-    final = _reviews(run, "1-1")
+    final = _reviews(run, "1-2-1")
     [issue] = [i for i in final["issues"] if i["type"] == UNSUPPORTED_CITATION]
-    section = (run.out_dir / "sections" / "1-1.md").read_text(encoding="utf-8")
+    section = (run.out_dir / "sections" / "1-2-1.md").read_text(encoding="utf-8")
     assert issue["start"] is not None and section[issue["start"] : issue["end"]] == issue["quote"]
     assert final["ok_to_keep"] is False and final["revision_rounds"] == 2  # a major citation issue earns round two
     assert "flagged for review" in run.text
@@ -182,5 +182,5 @@ def test_the_check_can_be_switched_off(tmp_path: Path) -> None:
     run = run_cli(argv[2:], fake=fake, env={**env, **engine_env(tmp_path), "AUTOGENBOOK_CITATION_CHECK": "0"})
     assert run.exit_code == 0, run.text
     assert not fake.chat_calls("CitationSupport")
-    review = json.loads((run.out_dir / "section_reviews" / "1-1.json").read_text(encoding="utf-8"))
+    review = json.loads((run.out_dir / "section_reviews" / "1-2-1.json").read_text(encoding="utf-8"))
     assert all(i["type"] != UNSUPPORTED_CITATION for i in review["issues"])  # nothing notices it
