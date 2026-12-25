@@ -34,7 +34,8 @@ _PENDING = "used_at IS NULL AND revoked_at IS NULL"
 
 
 def upgrade() -> None:
-    op.execute("SET LOCAL lock_timeout = '10s'")
+    # Every request reads `users`: give up early rather than queue them (the pod retries).
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.add_column("users", sa.Column("is_admin", sa.Boolean(), server_default=sa.false(), nullable=False))
     op.create_table(
         "account_tokens",
