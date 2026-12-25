@@ -138,15 +138,16 @@ check "untrusted peer forging the limited visitor's address: not limited" "200" 
 # The login zone (5/min, burst 5) is per visitor too: one visitor's failed logins lock out only them.
 login_statuses=$(docker run --rm --network "$name" --ip "$proxy_ip" --entrypoint sh "$image" -c '
     for i in $(seq 8); do
-        curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "X-Forwarded-For: 203.0.113.60" "$1"
+        curl -s -o /dev/null -w "%{http_code} %header{x-rate-limited}\n" -X POST -H "X-Forwarded-For: 203.0.113.60" "$1"
     done' sh "http://$web_ip:8080/api/v1/auth/login")
-check "one visitor's first login: admitted" "200" "$(head -1 <<<"$login_statuses")"
-if [ "$(tail -1 <<<"$login_statuses")" = "200" ]; then
-    echo "FAIL one visitor's 8 logins: none refused"
-    failures=$((failures + 1))
-else
-    echo "ok   one visitor's 8 logins: the 8th refused ($(tail -1 <<<"$login_statuses"))"
-fi
+check "one visitor's first login: admitted" "200 " "$(head -1 <<<"$login_statuses")"
+check "one visitor's 8th login: refused with the marked 429" "429 1" "$(tail -1 <<<"$login_statuses")"
+# The one-time links' public routes (issue #348) spend the same budget: that visitor is refused
+# there too, by the same marked 429.
+check "the same visitor's /join: refused like a login" "429 1" \
+    "$(client "$proxy_ip" -o /dev/null -w '%{http_code} %header{x-rate-limited}' -X POST -H 'X-Forwarded-For: 203.0.113.60' "http://$web_ip:8080/api/v1/join")"
+check "the same visitor's /join/lookup: refused like a login" "429 1" \
+    "$(client "$proxy_ip" -o /dev/null -w '%{http_code} %header{x-rate-limited}' -X POST -H 'X-Forwarded-For: 203.0.113.60' "http://$web_ip:8080/api/v1/join/lookup")"
 check "another visitor's login behind the same proxy: not refused" "200" \
     "$(client "$proxy_ip" -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 203.0.113.61' "http://$web_ip:8080/api/v1/auth/login")"
 

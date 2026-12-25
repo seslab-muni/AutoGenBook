@@ -44,7 +44,13 @@ from tests.api.conftest import share
 _HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _PLACEHOLDER = re.compile(r"\{([^}]+)\}")
-_PUBLIC = {("post", "/api/v1/auth/login"), ("get", "/api/v1/health"), ("get", "/api/v1/ready")}
+_PUBLIC = {
+    ("post", "/api/v1/auth/login"),
+    ("get", "/api/v1/health"),
+    ("get", "/api/v1/ready"),
+    ("post", "/api/v1/join"),
+    ("post", "/api/v1/join/lookup"),
+}
 PROJECT = {"title": "Access walk", "subtitle": "s", "authors": ["A"], "topic": "roles"}
 BODY = "Quantum error correction protects quantum information. It explains how errors are detected."
 
@@ -68,7 +74,11 @@ def test_every_operation_declares_a_rule_matching_its_path(app) -> None:
     for method, path, rule in operations:
         assert rule, f"{method} {path} has no x-access"
         kind = rule.split(":")[0]
-        if "{project_id}" in path:
+        if path.startswith("/api/v1/admin/") or path == "/api/v1/admin":
+            assert kind == "admin", (method, path, rule)
+        elif kind == "admin":
+            raise AssertionError(f"{method} {path}: the admin rule outside /admin")
+        elif "{project_id}" in path:
             assert kind == "project", (method, path, rule)
         elif "{run_id}" in path:
             assert kind == "run", (method, path, rule)
@@ -249,7 +259,8 @@ def _walk_order(operation: tuple[str, str, str]) -> tuple[int, int]:
 
 def _id_operations(app) -> list[tuple[str, str, str]]:
     return sorted(
-        (op for op in _operations(app) if op[2].split(":")[0] not in ("user", "public")), key=_walk_order
+        (op for op in _operations(app) if op[2].split(":")[0] not in ("user", "public", "admin")),
+        key=_walk_order,
     )
 
 

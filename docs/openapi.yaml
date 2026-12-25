@@ -71,6 +71,63 @@ paths:
                 type: object
                 title: Response System-Ready
       x-access: public
+  /api/v1/join/lookup:
+    post:
+      tags:
+      - join
+      summary: Lookup Link
+      description: What a link is for. Every unusable link answers `404 link_invalid`.
+      operationId: join-lookup_link
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinLookup'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinInfo'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: public
+  /api/v1/join:
+    post:
+      tags:
+      - join
+      summary: Use Link
+      description: 'Use a link and sign in. A password link takes `{token, password}`
+        (`422
+
+        password_too_short`).'
+      operationId: join-use_link
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Join'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Joined'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: public
   /api/v1/auth/logout:
     post:
       tags:
@@ -138,6 +195,131 @@ paths:
       security:
       - cookieAuth: []
       x-access: user
+  /api/v1/admin/users:
+    get:
+      tags:
+      - admin
+      summary: List Accounts
+      description: 'Every account: whether it is active or an administrator, whether
+        it stored an LLM key
+
+        (never the key), how many live projects it owns.'
+      operationId: admin-list_accounts
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountList'
+      security:
+      - cookieAuth: []
+      x-access: admin
+    post:
+      tags:
+      - admin
+      summary: Create Account
+      description: 'A new account with no usable password, and the one-time link that
+        sets one (`409
+
+        account_exists`).'
+      operationId: admin-create_account
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedAccount'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - cookieAuth: []
+      x-access: admin
+  /api/v1/admin/users/{user_id}:
+    patch:
+      tags:
+      - admin
+      summary: Update Account
+      description: 'Deactivate (its sessions end at once, its unused password links
+        stop working) or
+
+        reactivate an account. `422 cannot_deactivate_self`, `404 user_not_found`.'
+      operationId: admin-update_account
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
+  /api/v1/admin/users/{user_id}/password-link:
+    post:
+      tags:
+      - admin
+      summary: Password Link
+      description: 'A one-time link that sets a new password (and signs the account
+        out elsewhere once
+
+        used); replaces the account''s earlier unused links. `422 inactive_user`.'
+      operationId: admin-password_link
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OneTimeLink'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
   /api/v1/files:
     post:
       tags:
@@ -3062,6 +3244,86 @@ paths:
       x-access: user
 components:
   schemas:
+    Account:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          title: Email
+        displayName:
+          type: string
+          title: Displayname
+        isActive:
+          type: boolean
+          title: Isactive
+        isAdmin:
+          type: boolean
+          title: Isadmin
+        hasLlmKey:
+          type: boolean
+          title: Hasllmkey
+        ownedProjects:
+          type: integer
+          title: Ownedprojects
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+      type: object
+      required:
+      - id
+      - email
+      - displayName
+      - isActive
+      - isAdmin
+      - hasLlmKey
+      - ownedProjects
+      - createdAt
+      title: Account
+      description: 'An account as the accounts screen lists it (issue #348): never
+        the LLM key.'
+    AccountCreate:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          title: Email
+        displayName:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Displayname
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - displayName
+      title: AccountCreate
+    AccountList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Account'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: AccountList
+    AccountUpdate:
+      properties:
+        isActive:
+          type: boolean
+          title: Isactive
+      additionalProperties: false
+      type: object
+      required:
+      - isActive
+      title: AccountUpdate
     ArtifactKind:
       type: string
       enum:
@@ -3692,6 +3954,17 @@ components:
       required:
       - bodyMarkdown
       title: CommentUpdate
+    CreatedAccount:
+      properties:
+        account:
+          $ref: '#/components/schemas/Account'
+        link:
+          $ref: '#/components/schemas/OneTimeLink'
+      type: object
+      required:
+      - account
+      - link
+      title: CreatedAccount
     CslDate:
       properties:
         date-parts:
@@ -4176,6 +4449,89 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    Join:
+      properties:
+        token:
+          type: string
+          maxLength: 200
+          minLength: 10
+          title: Token
+        password:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Password
+        displayName:
+          anyOf:
+          - type: string
+            maxLength: 200
+            minLength: 1
+          - type: 'null'
+          title: Displayname
+      additionalProperties: false
+      type: object
+      required:
+      - token
+      title: Join
+    JoinInfo:
+      properties:
+        kind:
+          type: string
+          enum:
+          - password
+          - invite
+          title: Kind
+        email:
+          type: string
+          title: Email
+        accountExists:
+          type: boolean
+          title: Accountexists
+        projectTitle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projecttitle
+        role:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectRole'
+          - type: 'null'
+      type: object
+      required:
+      - kind
+      - email
+      - accountExists
+      title: JoinInfo
+      description: What a link is for, told to whoever holds it.
+    JoinLookup:
+      properties:
+        token:
+          type: string
+          maxLength: 200
+          minLength: 10
+          title: Token
+      additionalProperties: false
+      type: object
+      required:
+      - token
+      title: JoinLookup
+    Joined:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserOut'
+        projectId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Projectid
+      type: object
+      required:
+      - user
+      title: Joined
+      description: Signed in (the session cookie is set); `projectId` when the link
+        was an invite.
     LastRun:
       properties:
         status:
@@ -4376,6 +4732,24 @@ components:
       - review_ready
       - compiled
       title: NodeStatus
+    OneTimeLink:
+      properties:
+        token:
+          type: string
+          title: Token
+        expiresAt:
+          type: string
+          format: date-time
+          title: Expiresat
+      type: object
+      required:
+      - token
+      - expiresAt
+      title: OneTimeLink
+      description: 'A link to hand over by hand: `<origin>/join#<token>`. The token
+        is shown this once and
+
+        never stored; it stops working at `expiresAt`, once used, or when replaced.'
     OutlineDraft:
       properties:
         nodes:
@@ -7264,6 +7638,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/LlmKeyOut'
           - type: 'null'
+        isAdmin:
+          type: boolean
+          title: Isadmin
+          default: false
       type: object
       required:
       - id

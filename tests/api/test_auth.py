@@ -100,6 +100,7 @@ async def test_login_success_returns_user_and_sets_cookie(
         "llmKeyConfigurable": False,
         "llmKeyPolicy": "optional",
         "llmKey": None,
+        "isAdmin": False,
     }
 
     set_cookie = response.headers.get("set-cookie", "")
@@ -194,6 +195,7 @@ async def test_me_returns_current_user(authed_client: AsyncClient, seeded_user: 
         "llmKeyConfigurable": False,
         "llmKeyPolicy": "optional",
         "llmKey": None,
+        "isAdmin": False,
     }
 
 
@@ -453,6 +455,9 @@ async def test_legacy_run_without_started_by_renders_null(
 
 _PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/login"),
+    # Issue #348: one-time links, used before their holder has a session.
+    ("POST", "/api/v1/join"),
+    ("POST", "/api/v1/join/lookup"),
     ("GET", "/api/v1/health"),
     ("GET", "/api/v1/ready"),
 }
