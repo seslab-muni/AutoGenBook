@@ -1029,11 +1029,14 @@ pair `supported`, `partial` (the point is there, a detail is not) or `unsupporte
 `qwen3-reranker-4b` / `qwen3-embedding-4b`. Books, labels and scores are not in the repository (the sources include the
 owner's teaching material).
 
-Results of 25 December 2026, labelled by hand, every cited pair of two books written with prod's models:
+Results of 25 December 2026, labelled by hand (`supports` when the excerpt states the sentence's main point, the
+writer's own framing or explanation of it included), every cited pair of three runs of two books written with prod's
+models:
 
 | book | pairs | supports | related | unrelated | neighbour |
 |---|---:|---:|---:|---:|---:|
 | Czech, 60 pages, 5 sources (run of 20 December) | 124 | 79.0 % | 18.5 % | 2.4 % | 0 |
+| the same spec, current main | 82 | 78.0 % | 20.7 % | 1.2 % | 0 |
 | English, 30 pages, 25 sources (current main) | 124 | 79.8 % | 20.2 % | 0 | 0 |
 
 So about one citation in five names a source that is on the topic but does not say what the sentence says - the writer
@@ -1044,7 +1047,7 @@ rarer than with one; an excerpt about something else entirely is rare.
 |---|---|---|---|
 | reranker (best threshold) | 0.40 / 0.58 | | one request per pair |
 | judge qwen3.8-flash-next, effort low, `unsupported` | 0.94 / 0.58 | 0.85 / 0.44 | 13-16, 74-90k, ~30 s each |
-| judge qwen3.8-flash-next, effort none, `unsupported` | 0.90 / 0.69 | 0.94 / 0.60 | 13-16, 41-50k, ~7 s each |
+| judge qwen3.8-flash-next, effort none, `unsupported` | 0.90 / 0.69; current main 0.91 / 0.56 | 0.94 / 0.60 | 13-16, 38-50k, ~7 s each |
 | judge deepseek-v4.1-flash, effort none, `unsupported` | | 0.88 / 0.60 | 13, 38k |
 | any judge, `partial` or `unsupported` | 0.41-0.44 / 0.92-0.96 | 0.41-0.53 / 0.84-1.00 | |
 

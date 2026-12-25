@@ -278,8 +278,15 @@ class SupportVerdict(BaseModel):
     @field_validator("verdict", mode="before")
     @classmethod
     def _verdict(cls, value: Any) -> str:
-        text = str(value or "").strip().lower().replace("_", " ")
-        return "unsupported" if text in {"not supported", "no", "unrelated", "contradicted"} else text
+        """Models word the three verdicts freely; anything else stays as given and fails."""
+        text = str(value or "").strip().lower().replace("_", " ").replace("-", " ")
+        if "partial" in text or "partly" in text:
+            return "partial"
+        if text.startswith(("not ", "no", "un")) or "contradict" in text or "unrelated" in text:
+            return "unsupported"
+        if text.startswith("support") or text in {"yes", "true"}:
+            return "supported"
+        return text
 
     @field_validator("reason", "excerpt", mode="before")
     @classmethod
@@ -289,6 +296,21 @@ class SupportVerdict(BaseModel):
 
 class CitationSupport(BaseModel):
     verdicts: list[SupportVerdict] = Field(default_factory=list)
+
+    @field_validator("verdicts", mode="before")
+    @classmethod
+    def _valid_only(cls, value: Any) -> Any:
+        """A verdict that does not validate is dropped, not the whole answer:
+        its pair counts as not judged (`judge_support` gives it None)."""
+        if not isinstance(value, list):
+            return value
+        kept = []
+        for item in value:
+            try:
+                kept.append(SupportVerdict.model_validate(item))
+            except ValueError:
+                continue
+        return kept
 
 
 class SectionRevision(BaseModel):

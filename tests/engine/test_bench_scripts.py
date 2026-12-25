@@ -243,6 +243,8 @@ def test_bench_citation_support_sample_score_and_report(tmp_path) -> None:
     text = bench.report(items, {r["id"]: r["label"] for r in labels}, [scores_path])
     assert "| unrelated |" in text and "| 0.25 |" in text
 
-    table = bench.threshold_table({"a": "supports", "b": "related", "c": "unrelated"}, {"a": 1.0, "b": 0.0, "c": None}, [0.25])
-    # A pair the detector gave no score is not flagged: a miss.
-    assert table[0]["flagged"] == 1 and table[0]["precision"] == 1.0 and table[0]["recall"] == 0.5
+    labels = {"a": "supports", "b": "related", "c": "unrelated", "d": "neighbour"}
+    table = bench.threshold_table(labels, {"a": 1.0, "b": 0.0, "c": None}, [0.25, 0.0])
+    # A pair the detector gave no score (c) or that is missing from its file (d) is not flagged: a miss.
+    assert table[0]["flagged"] == 1 and table[0]["precision"] == 1.0 and table[0]["recall"] == round(1 / 3, 3)
+    assert table[1]["flagged"] == 0 and table[1]["precision"] is None  # nothing flagged: no precision

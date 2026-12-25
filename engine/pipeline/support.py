@@ -25,16 +25,22 @@ from engine.agents.base import Agent
 from engine.agents.models import CitationSupport, SupportVerdict
 from engine.assemble.citations import CitationIndex, find_citations, merge_adjacent
 from engine.retrieval.chunking import sentence_spans
-from engine.retrieval.context import excerpts_by_key, expand_excerpt
+from engine.retrieval.context import best_window, excerpts_by_key, expand_excerpt, sanitize
 from engine.retrieval.ids import parse_kb_key
 
 if TYPE_CHECKING:
     from engine.llm.client import LLMClient
     from engine.retrieval.kb import KnowledgeBase
 
-_PARAGRAPH_RE = re.compile(r"\n[ \t]*\n")
-# Blocks that are not prose: headings, figures, tables, display math, lists of code.
+_LINE_RE = re.compile(r"[^\n]*\n?")
+# Lines that are not prose: headings, figures, table rows, display math, code fences, HTML.
 _NOT_PROSE_RE = re.compile(r"^\s*(#{1,6}\s|!\[|\||\$\$|```|~~~|<)")
+# A list item opens a segment of its own; its text starts after the bullet.
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+# Emphasis and code marks, blanked only to find sentence ends: a sentence may open with `**`.
+_MARKS_RE = re.compile(r"[*_`]")
+# Lines of an excerpt that would read as the judge listing's own delimiters.
+_DELIMITER_RE = re.compile(r"^(<<<|>>>|\[E\d+\])", re.MULTILINE)
 EXCERPT_CHARS = 1500
 
 
@@ -59,32 +65,75 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+([.,;:!?…)])", r"\1", re.sub(r"\s+", " ", text).strip())
 
 
-def _paragraphs(body: str) -> list[tuple[int, int]]:
-    spans, pos = [], 0
-    for match in _PARAGRAPH_RE.finditer(body):
-        spans.append((pos, match.start()))
-        pos = match.end()
-    spans.append((pos, len(body)))
-    return [(a, b) for a, b in spans if body[a:b].strip()]
+def _segments(body: str) -> list[tuple[int, int, bool]]:
+    """`(start, end, prose)` blocks of `body`: a paragraph's run of prose lines,
+    a list item (from after its bullet), or one line that is not prose (a
+    display-math block from its `$$` to the closing one)."""
+    out: list[tuple[int, int, bool]] = []
+    current: list[int] | None = None  # [start, end] of the prose segment being built
+    in_math = False
+    for match in _LINE_RE.finditer(body):
+        start, line = match.start(), match.group().rstrip("\n")
+        if not match.group():
+            break
+        end = start + len(line)
+        stripped = line.strip()
+        if in_math:  # inside a display-math block: up to the line that closes it
+            out.append((start, end, False))
+            in_math = not stripped.endswith("$$")
+            continue
+        if _NOT_PROSE_RE.match(line):
+            current = None
+            out.append((start, end, False))
+            # `$$` alone, or `$$ a = b` without its closing `$$`, opens a block.
+            in_math = stripped.startswith("$$") and (stripped == "$$" or not stripped[2:].endswith("$$"))
+            continue
+        if not line.strip():
+            current = None
+            continue
+        item = _LIST_ITEM_RE.match(line)
+        if item or current is None:
+            out.append((start + (item.end() if item else 0), end, True))
+            current = [len(out) - 1]
+        else:
+            seg_start, _end, _prose = out[current[0]]
+            out[current[0]] = (seg_start, end, True)
+    return out
 
 
-def cited_sentences(body: str, index: CitationIndex) -> list[CitedSentence]:
-    """The sentences of `body` that carry a citation, in order (see the module doc)."""
+def _with_marks(text: str, start: int, end: int, low: int, high: int) -> tuple[int, int]:
+    """A sentence span widened over the emphasis marks around it (`**Bold.**`)."""
+    while start > low and text[start - 1] in "*_`":
+        start -= 1
+    while end < high and text[end] in "*_`":
+        end += 1
+    return start, end
+
+
+def _cited(body: str, index: CitationIndex) -> tuple[list[CitedSentence], list[CitedSentence]]:
+    """The cited sentences of prose, and the cited lines that are not prose
+    (a heading, a table row, a caption: their citations cannot be checked)."""
     matches = merge_adjacent(body, find_citations(body, index))
     if not matches:
-        return []
+        return [], []
     # Markers blanked (same length, offsets kept): a marker written after a full stop
     # then lies between two sentences instead of joining them.
     masked = list(body)
     for match in matches:
         masked[match.start : match.end] = " " * (match.end - match.start)
     blank = "".join(masked)
+    split = _MARKS_RE.sub(" ", blank)
     out: list[CitedSentence] = []
-    for p_start, p_end in _paragraphs(body):
+    skipped: list[CitedSentence] = []
+    for p_start, p_end, prose in _segments(body):
         inside = [m for m in matches if p_start <= m.start < p_end]
-        if not inside or _NOT_PROSE_RE.match(body[p_start:p_end]):
+        if not inside:
             continue
-        sentences = [(p_start + a, p_start + b) for a, b in sentence_spans(blank[p_start:p_end])]
+        if not prose:
+            keys = tuple(dict.fromkeys(index.canonical(k) for m in inside for k in m.keys))
+            skipped.append(CitedSentence(start=p_start, end=p_end, text=_plain(blank[p_start:p_end]), keys=keys))
+            continue
+        sentences = [_with_marks(blank, p_start + a, p_start + b, p_start, p_end) for a, b in sentence_spans(split[p_start:p_end])]
         if not sentences:
             continue
         keys: list[list[str]] = [[] for _ in sentences]
@@ -104,7 +153,12 @@ def cited_sentences(body: str, index: CitationIndex) -> list[CitedSentence]:
                     start=a, end=b, text=plain[i], keys=tuple(keys[i]),
                     previous=plain[i - 1] if i > 0 else "", following=plain[i + 1] if i + 1 < len(plain) else "",
                 ))
-    return out
+    return out, skipped
+
+
+def cited_sentences(body: str, index: CitationIndex) -> list[CitedSentence]:
+    """The sentences of `body`'s prose that carry a citation, in order (see the module doc)."""
+    return _cited(body, index)[0]
 
 
 @dataclass
@@ -141,7 +195,7 @@ class Excerpts:
             return None
         position = self._chunk_index().get(key)
         if position is not None:
-            return expand_excerpt(self.kb.chunks, position, sentence, EXCERPT_CHARS)
+            return sanitize(expand_excerpt(self.kb.chunks, position, sentence, EXCERPT_CHARS)) or None
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.kind not in ("page", "slide"):
             return None  # a whole source, or a key the knowledge base does not have
@@ -149,7 +203,7 @@ class Excerpts:
             c.text for c in self.kb.chunks
             if c.source_id == parsed.source_id and (c.page if parsed.kind == "page" else c.slide) == parsed.number
         ]
-        return "\n\n".join(texts)[: EXCERPT_CHARS * 2] or None
+        return sanitize(best_window("\n\n".join(texts), sentence, EXCERPT_CHARS * 2)) or None
 
 
 @dataclass(frozen=True)
@@ -163,10 +217,12 @@ class CitedPair:
 
 def cited_pairs(body: str, index: CitationIndex, excerpts: Excerpts) -> tuple[list[CitedPair], list[tuple[CitedSentence, str]]]:
     """Every (sentence, key) citation of `body`: those whose excerpt is known,
-    and those that cannot be checked (a whole source, a key with no text)."""
+    and those that cannot be checked (a whole source, a key with no text, a
+    citation outside prose)."""
     checkable: list[CitedPair] = []
-    unchecked: list[tuple[CitedSentence, str]] = []
-    for sentence in cited_sentences(body, index):
+    sentences, skipped = _cited(body, index)
+    unchecked: list[tuple[CitedSentence, str]] = [(line, key) for line in skipped for key in line.keys]
+    for sentence in sentences:
         for key in sentence.keys:
             text = excerpts.get(key, sentence.text)
             if text and text.strip():
@@ -188,7 +244,7 @@ def render_claims(pairs: list[CitedPair]) -> tuple[str, str, list[tuple[int, str
     for pair in pairs:
         if pair.excerpt not in labels:
             labels[pair.excerpt] = f"E{len(labels) + 1}"
-            excerpt_lines.append(f"[{labels[pair.excerpt]}]\n<<<\n{pair.excerpt}\n>>>")
+            excerpt_lines.append(f"[{labels[pair.excerpt]}]\n<<<\n{_DELIMITER_RE.sub(r' \1', pair.excerpt)}\n>>>")
         number = claim_of.setdefault((pair.sentence.start, pair.sentence.end), len(claim_of) + 1)
         claim_text[number] = pair.sentence
         label = labels[pair.excerpt]
@@ -222,5 +278,9 @@ async def judge_support(
     out = await CITATION_SUPPORT.run(
         llm, {"claims": claims, "excerpts": listing}, node_key=node_key, model=model, reasoning_effort=reasoning_effort,
     )
-    verdicts = {(v.claim, v.excerpt.strip().strip("[]").upper()): v for v in out.verdicts}
+    verdicts: dict[tuple[int, str], SupportVerdict] = {}
+    for verdict in out.verdicts:  # "E2", "[e2]", "Excerpt 2"; a repeated verdict: the first counts
+        number = re.search(r"\d+", verdict.excerpt)
+        if number is not None:
+            verdicts.setdefault((verdict.claim, f"E{int(number.group())}"), verdict)
     return [verdicts.get(position) for position in order]

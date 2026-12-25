@@ -11,8 +11,9 @@ scored against the labels.
 
 Labels (one per pair, in a JSONL file `{"id": ..., "label": ...}`):
 
-    supports    the excerpt states what the sentence claims (or the part the citation follows)
-    related     same topic, but the excerpt does not state the claim (or the sentence adds a detail it lacks)
+    supports    the excerpt states the sentence's main point (or the part the citation follows); the
+                writer's own framing, explanation or example of that point does not count against it
+    related     same topic, but the excerpt does not state the sentence's main point
     unrelated   the excerpt is about something else
     neighbour   the excerpt does not support this sentence but supports the sentence before or after it
 
@@ -75,7 +76,7 @@ from engine.pipeline.support import CitedPair, CitedSentence, Excerpts, cited_pa
 from engine.retrieval.context import best_window  # noqa: E402
 from engine.retrieval.dense import RemoteEmbeddings  # noqa: E402
 from engine.retrieval.kb import KnowledgeBase  # noqa: E402
-from engine.retrieval.rerank import RemoteReranker  # noqa: E402
+from engine.retrieval.rerank import RemoteReranker, RerankFailed, RerankUnavailable  # noqa: E402
 
 LABELS = ("supports", "related", "unrelated", "neighbour")
 # A citation the check should flag: its excerpt does not support the sentence it is attached to.
@@ -207,7 +208,11 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
 
                 async def one(section: str, group: list[dict[str, Any]]) -> None:
                     async with gate:
-                        verdicts = await judge_support(llm, [_pair(i) for i in group], model=model, reasoning_effort=effort, node_key=section)
+                        try:
+                            verdicts = await judge_support(llm, [_pair(i) for i in group], model=model, reasoning_effort=effort, node_key=section)
+                        except Exception as exc:  # noqa: BLE001 - one failed section is a row of misses, not a lost run
+                            print(f"[citation bench] section {section}: {type(exc).__name__}: {exc}", file=sys.stderr)
+                            verdicts = [None] * len(group)
                     for item, verdict in zip(group, verdicts):
                         rows.append({"id": item["id"], "score": JUDGE_SCORES[verdict.verdict] if verdict else None,
                                      "verdict": verdict.verdict if verdict else None, "reason": verdict.reason if verdict else ""})
@@ -220,7 +225,12 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
                 if "qwen" in reranker.model.lower():
                     reranker.query_format = f"<Instruct>: {RERANK_INSTRUCTION}\n<Query>: {{}}"
                 for item in items:
-                    [value] = await reranker.rerank(item["sentence"], [item["excerpt"]])
+                    try:
+                        [value] = await reranker.rerank(item["sentence"], [item["excerpt"]])
+                    except (RerankFailed, RerankUnavailable) as exc:
+                        print(f"[citation bench] {item['id']}: {exc}", file=sys.stderr)
+                        rows.append({"id": item["id"], "score": None})
+                        continue
                     rows.append({"id": item["id"], "score": float(value)})
             elif method == "embed":
                 embedder = RemoteEmbeddings(llm, model=model or env.get("AUTOGENBOOK_EMBED_MODEL") or "qwen3-embedding-4b",
@@ -243,16 +253,18 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
 
 # ------------------------------------------------------------------ report
 def threshold_table(labels: dict[str, str], scores: dict[str, float | None], thresholds: list[float]) -> list[dict[str, Any]]:
-    """Flag a pair when its score is below a threshold (a missing score is not flagged)."""
+    """Flag a pair when its score is below a threshold. A labelled pair without
+    a score (missing, or None) is never flagged: a positive one is a miss.
+    Precision is None when nothing is flagged."""
     out = []
-    positives = {i for i, label in labels.items() if label in NOT_SUPPORTING and i in scores}
+    positives = {i for i, label in labels.items() if label in NOT_SUPPORTING}
     for threshold in thresholds:
         flagged = {i for i, s in scores.items() if i in labels and s is not None and s < threshold}
         hit = len(flagged & positives)
-        precision = hit / len(flagged) if flagged else 1.0
+        precision = round(hit / len(flagged), 3) if flagged else None
         recall = hit / len(positives) if positives else 1.0
         by_label = Counter(labels[i] for i in flagged)
-        out.append({"threshold": threshold, "flagged": len(flagged), "precision": round(precision, 3), "recall": round(recall, 3),
+        out.append({"threshold": threshold, "flagged": len(flagged), "precision": precision, "recall": round(recall, 3),
                     "flagged_by_label": dict(by_label)})
     return out
 
@@ -281,7 +293,8 @@ def report(items: list[dict[str, Any]], labels: dict[str, str], score_files: lis
                   f"for {meta.get('pairs')} pairs in {meta.get('sections')} sections", "",
                   "| flag below | flagged | precision | recall | flagged by label |", "|---:|---:|---:|---:|---|"]
         for row in threshold_table({i: labels[i] for i in ids}, scores, thresholds):
-            lines.append(f"| {row['threshold']} | {row['flagged']} | {row['precision']:.2f} | {row['recall']:.2f} | {row['flagged_by_label']} |")
+            precision = "n/a" if row["precision"] is None else f"{row['precision']:.2f}"
+            lines.append(f"| {row['threshold']} | {row['flagged']} | {precision} | {row['recall']:.2f} | {row['flagged_by_label']} |")
         missing = sum(1 for i in ids if scores.get(i) is None)
         if missing:
             lines.append(f"\n{missing} labelled pair(s) without a score")

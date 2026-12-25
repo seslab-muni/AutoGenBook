@@ -415,25 +415,19 @@ def section_verification(call: Any) -> dict:
     return {"checks": checks, "new_issues": [], "retrieval_queries": []}
 
 
-_SUPPORT_EXCERPT_RE = re.compile(r"^\[(E\d+)\]\n<<<\n(.*?)\n>>>", re.DOTALL | re.MULTILINE)
 _SUPPORT_CLAIM_RE = re.compile(r"^(\d+)\. Claim: (.*)\n   Cites: (.*)$", re.MULTILINE)
 UNSUPPORTED_MARK = "UNSUPPORTED-CLAIM"  # a claim with this word is judged unsupported by every excerpt
-
-
-def _words(text: str) -> set[str]:
-    return {w.casefold() for w in re.findall(r"\w{4,}", text)}
 
 
 @register("CitationSupport")
 def citation_support(call: Any) -> dict:
     """Per claim and cited excerpt: unsupported when the claim carries
-    `UNSUPPORTED_MARK` or shares no word of four letters or more with the
-    excerpt, else supported."""
-    excerpts = {label: _words(text) for label, text in _SUPPORT_EXCERPT_RE.findall(call.prompt)}
+    `UNSUPPORTED_MARK`, else supported (the fake writer's filler cites keys
+    for prose that shares nothing with their excerpts)."""
     verdicts = []
     for number, claim, cites in _SUPPORT_CLAIM_RE.findall(call.prompt):
         for label in (c.strip() for c in cites.split(",")):
-            unsupported = UNSUPPORTED_MARK in claim or not (_words(claim) & excerpts.get(label, set()))
+            unsupported = UNSUPPORTED_MARK in claim
             verdicts.append({
                 "claim": int(number), "excerpt": label, "verdict": "unsupported" if unsupported else "supported",
                 "reason": "The excerpt is about something else." if unsupported else "",
