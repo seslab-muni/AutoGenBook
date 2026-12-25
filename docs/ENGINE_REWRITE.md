@@ -1128,11 +1128,18 @@ descriptor counts) and because drafts come before the check.
 Today's check (`judge_support`, flagging `unsupported`; the main model at effort none), 95 % Wilson
 intervals:
 
-| language | pairs | not supporting | flagged | precision | recall |
-|---|---:|---:|---:|---|---|
-| all | 180 | 64 | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) |
-| Czech | 90 | 35 | 13 | 1.00 (0.77-1.00) | 0.37 (0.23-0.54) |
-| English | 90 | 29 | 10 | 1.00 (0.72-1.00) | 0.34 (0.20-0.53) |
+| language | pairs | not supporting | flagged | precision | recall | recall, sections resampled |
+|---|---:|---:|---:|---|---|---|
+| all | 180 | 64 | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 0.19-0.52 |
+| Czech | 90 | 35 | 13 | 1.00 (0.77-1.00) | 0.37 (0.23-0.54) | 0.17-0.61 |
+| English | 90 | 29 | 10 | 1.00 (0.72-1.00) | 0.34 (0.20-0.53) | 0.12-0.57 |
+
+The pairs are not independent: 180 pairs cite 43 distinct excerpts, the Czech ones come 72 of 90 from
+one book (four runs of one spec, some sentences nearly repeated across runs) and the English 59 of 90
+from one, and the judge reads a section's pairs in one request. The Wilson intervals assume independent
+pairs; the last column resamples whole sections (2,000 rounds) and is the honest width. Precision has
+no resampled interval (every flag was right); its Wilson lower bound is the guide. A "no language gap"
+reading is confounded with book and topic.
 
 Per error type (all languages): `related` 19 of 44 flagged (0.30-0.58), `inference` 3 of 19
 (0.06-0.38), `unrelated` 1 of 1, `supports` 0 of 116 (a false alarm rate of 0.00-0.03). Of the 16 pairs
@@ -1141,20 +1148,21 @@ flagged 22 (0.46). So: when the check flags, it is right; it catches about a thi
 that do not state their sentence, about half leaving single-detail gaps aside, and rarely a sentence
 that draws its own conclusion. No difference between Czech and English is visible at this size (the
 intervals overlap almost entirely). A second run of the same check flagged 22 instead of 23 pairs
-(run-to-run variation of the gateway).
+(one `inference` pair flipped to `partial`: the gateway's run-to-run variation).
 
 Measured as alternatives, not adopted:
 
 | variant | flagged | precision | recall | requests, tokens |
 |---|---:|---|---|---|
-| today's check | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 34, 80k |
+| today's check | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 34, 80k (a re-run: 32, 80k, 22 flagged) |
 | the judge reads the whole cited page instead of the excerpt | 24 | 0.96 (0.80-0.99) | 0.36 (0.25-0.48) | 34, 172k |
 | a cheaper judge: the mini model `deepseek-v4.1-flash`, effort none | 29 | 0.97 (0.83-0.99) | 0.44 (0.32-0.56) | 33, 74k |
 | today's judge flagging `partial` too | 67 | 0.81 | 0.84 | 34, 80k |
 
-The whole page doubles the tokens and changes nothing. The mini model catches a few more at about
-the same precision and cost, but its interval overlaps today's: not clearly better on 180 pairs, so the
-check is unchanged. Flagging `partial` would catch most errors, but put a card on 37 % of all citations,
+The whole page doubles the tokens and changes nothing (each catches 6 errors the other misses). The
+mini model catches 5 errors today's check misses and misses none it catches, with one false alarm, at
+the same cost: a paired McNemar test on the 64 errors gives p = 0.06, not clearly better on 180 pairs,
+so the check is unchanged; it is the first thing to re-measure on a larger set. Flagging `partial` would catch most errors, but put a card on 37 % of all citations,
 13 of them on supported ones: a product decision (A3b/A2b), not a measurement.
 
 **Regression mode.** When the gateway changes a model, run (local only, never in CI; about 35 requests):
@@ -1165,10 +1173,13 @@ python scripts/bench_citation_support.py regress scripts/bench_data/citation_sup
     --labels scripts/bench_data/citation_support/labels.jsonl --expect scripts/bench_data/citation_support/expected.json --effort none
 ```
 
-It scores the set with the judge as the gateway serves it now and exits 1, with a `CITATION CHECK
-REGRESSION` banner, when a language's precision or recall falls below the 95 % interval recorded in
-`expected.json` (`--record` rewrites it; recorded with the run of 25 December: 22 flagged). The harness
-itself is tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
+It scores the set with the judge as the gateway serves it now and compares it pair by pair with the
+verdicts recorded in `expected.json` (the run of the table above; `--record` rewrites it). It exits 1,
+with a `CITATION CHECK REGRESSION` banner naming the pairs that flipped, when a pair is left without a
+verdict, when a supported pair is newly flagged, or when the correct flags of a language (or of all)
+drop by 3 or more net - the two recorded runs differ by one. Every number of this section is
+reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
+tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
 ## Appendix B. Contract notes from the implementation
 

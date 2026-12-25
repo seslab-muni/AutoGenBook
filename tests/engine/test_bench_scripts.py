@@ -297,12 +297,64 @@ def test_bench_citation_support_set_agreement_and_regression(tmp_path) -> None:
     assert bench.kappa(["a", "b", "a", "b"], ["a", "b", "b", "b"]) == 0.5
     assert bench.wilson(0, 0) is None and bench.wilson(9, 10) == (0.596, 0.982)
 
-    # Record the fake judge's numbers, then the same judge passes and a worse one fails, loudly.
+    # Record the fake judge's verdicts; the same judge passes.
     expect = tmp_path / "expected.json"
     args = ["regress", str(items_path), "--labels", str(first), "--expect", str(expect), "--fake-llm"]
     assert bench.main([*args, "--record"]) == 0
     assert bench.main(args) == 0
-    data = json.loads(expect.read_text(encoding="utf-8"))
-    data["metrics"]["all"]["recall_ci"] = [1.01, 1.0]  # nothing can reach it: a regression
-    expect.write_text(json.dumps(data), encoding="utf-8")
-    assert bench.main(args) == 1
+    assert set(json.loads(expect.read_text(encoding="utf-8"))["verdicts"]) == {i["id"] for i in items}
+
+    # The draft of each section (the version log), before the review loop touched it.
+    drafts = tmp_path / "drafts.jsonl"
+    work = make_work_dir(tmp_path / "d")
+    assert api_run(work, FakeLLM(), outline="generate").exit_code == 0
+    assert bench.main(["sample", str(work / "out"), "--kb", str(work / "kb"), "--text", "draft", "--out", str(drafts)]) == 0
+    draft_items = bench.read_jsonl(drafts)
+    assert draft_items and all(i["excerpt"] for i in draft_items)
+    assert len(bench.pick([*draft_items, *draft_items], 100, 1)) == len(draft_items)  # a pool passed twice counts once
+
+
+def test_bench_citation_support_regression_and_metrics_units() -> None:
+    """The paired regression check against recorded verdicts, the per-label metrics, McNemar and the
+    whole cited page of a source-level key (issue #371)."""
+    bench = _load("bench_citation_support")
+    items = [{"id": f"{lang}{n}", "lang": lang, "section": f"{lang}/{n // 3}"} for lang in ("cs", "en") for n in range(6)]
+    labels = {i["id"]: ("supports" if n % 2 else ("related" if n % 4 == 0 else "inference")) for n, i in enumerate(items)}
+    positives = sorted(i for i, label in labels.items() if label in bench.NOT_SUPPORTING)
+    before = {i: (0.0 if i in positives else 1.0) for i in labels}  # every error flagged
+    assert bench.regressions(items, labels, dict(before), before) == []
+    worse = dict(before)
+    lost = [positives[0], positives[1], positives[-1]]  # two Czech, one English: a net loss of 3 in all only
+    for i in lost:
+        worse[i] = 0.5
+    found = bench.regressions(items, labels, worse, before)
+    assert len(found) == 1 and found[0].startswith("all:") and all(i in found[0] for i in lost)
+    two = {**before, positives[0]: 0.5, positives[1]: 0.5}
+    assert bench.regressions(items, labels, two, before) == []  # within the run-to-run variation
+    alarm = dict(before)
+    alarm[next(i for i in labels if labels[i] == "supports")] = 0.0
+    assert any("supported" in line for line in bench.regressions(items, labels, alarm, before))
+    missing = dict(before)
+    missing[positives[0]] = None
+    assert any("without a verdict" in line for line in bench.regressions(items, labels, missing, before))
+
+    metrics = bench.judge_metrics(items, labels, worse)
+    assert metrics["all"]["not_supporting"] == 6 and metrics["all"]["true_flags"] == 3 and metrics["all"]["precision"] == 1.0
+    assert metrics["cs"]["true_flags"] == 1 and metrics["en"]["true_flags"] == 2
+    assert metrics["cs"]["by_label"]["supports"] == {"pairs": 3, "flagged": 0, "rate": 0.0, "ci": bench.wilson(0, 3)}
+    assert bench.mcnemar({"a", "b"}, {"b", "c", "d"}, {"a", "b", "c", "d"}) == (1, 2, 1.0)
+    boot = bench.section_bootstrap(items, labels, before, rounds=50)
+    assert boot["all"]["recall"] == (1.0, 1.0)
+
+    SRC = "13c7c9ca_38b8_4b7f_bb39_c6484f9635f5_analytical_efeae901"
+
+    class Chunk:
+        def __init__(self, cite_key, page, text):
+            self.cite_key, self.source_id, self.page, self.slide, self.text = cite_key, SRC, page, None, text
+
+    class Kb:
+        chunks = [Chunk(f"kb_{SRC}_page_2_1", 2, "first"), Chunk(f"kb_{SRC}_page_2_2", 2, "second"), Chunk(f"kb_{SRC}_page_3_1", 3, "other")]
+
+    assert bench.page_text(Kb(), f"kb_{SRC}_page_2_2") == "first\n\nsecond"
+    assert bench.page_text(Kb(), f"kb_{SRC}_page_2") == "first\n\nsecond"  # a source-level page marker
+    assert bench.page_text(Kb(), "kb_unknown") == "" and bench.page_text(None, f"kb_{SRC}_page_2_1") == ""

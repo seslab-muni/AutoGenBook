@@ -9,7 +9,8 @@ measured. Numbers and method: `docs/ENGINE_REWRITE.md`, A.9.
 | `set.jsonl` | the pairs (`scripts/bench_citation_support.py sample ... --text draft`, then `pick --per-lang 90`): `id`, `lang`, `tag` (the run), `section`, `key`, `source`, `loc`, `sentence` with `previous`/`following`, `excerpt` (the text the writer was shown under the key: what the check reads), `page` (the whole cited page, for the page-context variant) |
 | `labels.jsonl` | the reference labels: the two labellings below, disagreements decided by reading both texts (`resolved`: `agreed`, `first`, `second`) |
 | `labels_agent_a.jsonl`, `labels_agent_b.jsonl` | the two independent labellings |
-| `expected.json` | today's check on the set, recorded for `regress` |
+| `expected.json` | today's check on the set (per-pair verdicts and metrics), recorded for `regress` |
+| `scores/` | the score files behind every published number: today's check and its re-run, the whole-page variant, the mini model (`report ... --scores scores/*.jsonl`) |
 
 ## Where the pairs come from
 
@@ -20,10 +21,15 @@ ENIAC, Von Neumann architecture, Manchester Baby), "Plates in motion" (English: 
 Continental drift, Alfred Wegener, Seafloor spreading, Subduction, Mid-ocean ridge), "Karel IV. a
 jeho Praha" (Czech, four runs: Karel IV., Zlatá bula Karla IV., Univerzita Karlova, Karlův most,
 Karlštejn, Nové Město) and "Fotosyntéza a dýchání" (Czech: Fotosyntéza, Chloroplast, Chlorofyl,
-Calvinův cyklus, Buněčné dýchání). The articles were fetched as PDFs from the English and Czech
-Wikipedia on 25 December 2026; their text, and so the excerpts here, is licensed under
-CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) by the Wikipedia contributors of each
-article, and this set is shared under the same licence. The sentences were written by the model.
+Calvinův cyklus, Buněčné dýchání; five, a sixth was a redirect to the first). The articles were
+fetched on 25 December 2026 as PDFs from the Wikimedia REST API
+(`https://<en|cs>.wikipedia.org/api/rest_v1/page/pdf/<title>`, e.g.
+https://en.wikipedia.org/wiki/Analytical_Engine, https://cs.wikipedia.org/wiki/Karel_IV.), revisions
+current on that day. Their text, and so the excerpts and pages here, is by the Wikipedia contributors
+of each article under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); changes: the
+PDFs were extracted to text (spacing and doubled letters are extraction artefacts) and cut into
+passages by the engine. This set is shared under the same licence. The sentences were written by
+the model.
 
 The pairs are the writers' **drafts** (the version log), not the finished sections: the finished
 text is what the check let through and revised, so it over-represents the citations the check
@@ -55,9 +61,17 @@ measurement, before any pair was scored; labelling B by a fresh agent that saw o
 guideline above, never A nor the scores. Agreement: Cohen's kappa 0.72 over the five labels (Czech
 0.71, English 0.73) and 0.89 over supports / does not support (Czech 0.86, English 0.92); 154 of 180
 labels equal. 14 of the 26 disagreements were B reading `neighbour` as "an adjacent sentence citing
-the same excerpt is supported" (resolved to `related`, the definition above sharpened); the other 12
-were decided by reading both texts (10 for B, 2 for A). Both labellers are language models: a person
-may draw the `supports` line elsewhere, most likely on single missing details.
+the same excerpt is supported" (resolved to `related`; the definition above was sharpened after B
+labelled, so B worked from the earlier wording); the other 12 were decided by reading both texts: 9
+take B's label, 1 B's verdict as `related` instead of B's `neighbour`, 2 keep A's. Agent A resolved them
+after B had finished and before any score was read (the score files existed, nothing in them had been
+looked at until `labels.jsonl` was written). Both labellers are language models: a person may draw
+the `supports` line elsewhere, most likely on single missing details.
+
+The pairs cluster: 43 distinct excerpts, 72 of the 90 Czech pairs from one book (four runs of the
+same spec; some sentences nearly repeat across runs), 59 of the 90 English from one. Intervals that
+treat the pairs as independent are too narrow; `report` also prints intervals with whole sections
+resampled.
 
 A person can replace these labels: write the sheet, fill in its `label` column (one of the labels
 above) and use it in place of `labels.jsonl` (`report`, `agree` and `regress` read the CSV):

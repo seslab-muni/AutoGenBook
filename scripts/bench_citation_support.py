@@ -59,8 +59,10 @@ Commands:
         a judge, per language and per label, with 95 % Wilson intervals.
     regress items.jsonl --labels labels.jsonl --expect expected.json [--record] [--model M] [--effort E]
         Scores the set with the judge as the gateway serves it now and fails
-        (exit 1, loudly) when precision or recall of a language falls below
-        the 95 % interval recorded in `expected.json` (`--record` writes it).
+        (exit 1, loudly) against the per-pair verdicts recorded in
+        `expected.json` (`--record` writes them): a pair left without a
+        verdict, a new flag on a supported pair, or a net loss of 3 or more
+        correct flags in a language or in all; it names the pairs that flipped.
 
 Usage (from the repo root; LLM settings from the usual environment):
 
@@ -196,6 +198,7 @@ def pick(items: list[dict[str, Any]], per_lang: int, seed: int) -> list[dict[str
     """`per_lang` pairs per language, spread as evenly as the runs allow
     (round robin over each language's tags, each tag's pairs shuffled)."""
     rng = random.Random(seed)
+    items = list({i["id"]: i for i in items}.values())  # a pool passed twice counts once
     out: list[dict[str, Any]] = []
     for lang in sorted({i.get("lang", "") for i in items}):
         pools: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -520,24 +523,95 @@ def report(items: list[dict[str, Any]], labels: dict[str, str], score_files: lis
         if meta.get("method") == "judge":
             lines += ["", f"Flagging `unsupported` (below {JUDGE_FLAG}), per language and per label:", ""]
             lines += metrics_tables(judge_metrics(items, labels, scores))
+            boot = section_bootstrap(items, labels, scores)
+            lines += ["", "Intervals with whole sections resampled (pairs of a section are not independent):", "",
+                      "| language | precision | recall |", "|---|---|---|"]
+            for lang, row in boot.items():
+                cells = ["n/a" if v is None else f"{v[0]:.2f}-{v[1]:.2f}" for v in (row["precision"], row["recall"])]
+                lines.append(f"| {lang} | {cells[0]} | {cells[1]} |")
     return "\n".join(lines) + "\n"
 
 
 # ----------------------------------------------------------------- regress
-def regressions(now: dict[str, Any], expected: dict[str, Any]) -> list[str]:
-    """What moved: per language, a precision or recall now below the 95 %
-    interval recorded with the expected numbers (a better number never fails)."""
+MAX_LOST_FLAGS = 3  # two runs of the same judge differed by one flag (docs/ENGINE_REWRITE.md A.9)
+
+
+def flags(scores: dict[str, float | None]) -> set[str]:
+    return {i for i, s in scores.items() if s is not None and s < JUDGE_FLAG}
+
+
+def regressions(
+    items: list[dict[str, Any]], labels: dict[str, str], now: dict[str, float | None], before: dict[str, float | None],
+) -> list[str]:
+    """What moved between the recorded verdicts `before` and `now` on the same
+    pairs (a paired comparison: the only noise is the gateway's run-to-run
+    variation): pairs left unscored; any new flag on a `supports` pair; per
+    language and in all, a net loss of `MAX_LOST_FLAGS` or more correct flags.
+    Each finding names the pairs that flipped. A better judge never fails."""
     out = []
-    for lang, before in expected.get("metrics", {}).items():
-        after = now.get(lang)
-        if after is None:
-            out.append(f"{lang}: no labelled pairs now")
-            continue
-        for name in ("precision", "recall"):
-            ci = before.get(f"{name}_ci")
-            value = after.get(name)
-            if ci and (value is None or value < ci[0]):
-                out.append(f"{lang} {name}: {value} now, recorded {before.get(name)} ({ci[0]}-{ci[1]})")
+    unscored = sorted(i for i in labels if now.get(i) is None)
+    if unscored:
+        out.append(f"{len(unscored)} pair(s) without a verdict now (a failed request?): {', '.join(unscored[:10])}")
+    now_flags, before_flags = flags(now), flags(before)
+    false_alarms = sorted(i for i in now_flags - before_flags if labels.get(i) == "supports")
+    if false_alarms:
+        out.append(f"new flag(s) on supported pairs: {', '.join(false_alarms)}")
+    positives = {i for i, label in labels.items() if label in NOT_SUPPORTING}
+    for lang in ["all", *sorted({i.get("lang", "") for i in items})]:
+        ids = {i["id"] for i in items if lang == "all" or i.get("lang", "") == lang} & positives
+        lost, gained = sorted(ids & before_flags - now_flags), sorted(ids & now_flags - before_flags)
+        if len(lost) - len(gained) >= MAX_LOST_FLAGS:
+            out.append(f"{lang}: {len(ids & now_flags)} correct flags now, {len(ids & before_flags)} recorded; "
+                       f"lost {', '.join(lost)}" + (f"; gained {', '.join(gained)}" if gained else ""))
+    return out
+
+
+def mcnemar(a: set[str], b: set[str], ids: set[str]) -> tuple[int, int, float]:
+    """Paired comparison of two flaggers on the same pairs `ids`: (only a, only
+    b, exact two-sided p of the binomial test on the discordant pairs)."""
+    only_a, only_b = len((a - b) & ids), len((b - a) & ids)
+    n, k = only_a + only_b, min(only_a, only_b)
+    if n == 0:
+        return 0, 0, 1.0
+    from math import comb  # noqa: PLC0415
+
+    p = min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2**n)
+    return only_a, only_b, round(p, 3)
+
+
+def section_bootstrap(
+    items: list[dict[str, Any]], labels: dict[str, str], scores: dict[str, float | None], *, rounds: int = 2000, seed: int = 371,
+) -> dict[str, dict[str, tuple[float, float] | None]]:
+    """95 % percentile intervals of precision and recall per language when whole
+    sections are resampled: pairs of one section share excerpts and a judge
+    request, so they are not independent (the Wilson interval assumes they are)."""
+    rng = random.Random(seed)
+    flagged = flags(scores)
+    out: dict[str, dict[str, tuple[float, float] | None]] = {}
+    for lang in ["all", *sorted({i.get("lang", "") for i in items})]:
+        by_section: dict[str, list[str]] = defaultdict(list)
+        for item in items:
+            if item["id"] in labels and (lang == "all" or item.get("lang", "") == lang):
+                by_section[item["section"]].append(item["id"])
+        sections = sorted(by_section)
+        precisions, recalls = [], []
+        for _ in range(rounds):
+            ids = [i for s in (rng.choice(sections) for _ in sections) for i in by_section[s]]
+            pos = [i for i in ids if labels[i] in NOT_SUPPORTING]
+            flag = [i for i in ids if i in flagged]
+            hit = sum(1 for i in pos if i in flagged)
+            if flag:
+                precisions.append(hit / len(flag))
+            if pos:
+                recalls.append(hit / len(pos))
+
+        def interval(values: list[float]) -> tuple[float, float] | None:
+            if not values:
+                return None
+            values.sort()
+            return round(values[int(0.025 * len(values))], 3), round(values[int(0.975 * len(values)) - 1], 3)
+
+        out[lang] = {"precision": interval(precisions), "recall": interval(recalls)}
     return out
 
 
@@ -624,16 +698,20 @@ def main(argv: list[str] | None = None) -> int:
     labels = read_labels(Path(args.labels))
     if args.command == "regress":
         rows, cost = asyncio.run(score(items, "judge", model=args.model, effort=args.effort, fake=args.fake_llm, concurrency=args.concurrency))
-        metrics = judge_metrics(items, labels, {r["id"]: r.get("score") for r in rows})
+        now = {r["id"]: r.get("score") for r in rows}
+        metrics = judge_metrics(items, labels, now)
         print("\n".join(metrics_tables(metrics)))
         expect = Path(args.expect)
         if args.record:
-            expect.write_text(json.dumps({"judge": cost, "metrics": metrics}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            record = {"judge": cost, "metrics": metrics, "verdicts": {r["id"]: r.get("verdict") for r in rows}}
+            expect.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             print(f"[citation bench] recorded -> {expect}")
             return 0
-        moved = regressions(metrics, json.loads(expect.read_text(encoding="utf-8")))
+        recorded = json.loads(expect.read_text(encoding="utf-8"))
+        before = {i: JUDGE_SCORES.get(v) if v else None for i, v in recorded.get("verdicts", {}).items()}
+        moved = regressions(items, labels, now, before)
         if moved:
-            print("\n!!! CITATION CHECK REGRESSION: the judge on the labelled set fell below its recorded interval !!!", file=sys.stderr)
+            print("\n!!! CITATION CHECK REGRESSION: the judge on the labelled set lost against its recorded verdicts !!!", file=sys.stderr)
             for line in moved:
                 print(f"!!! {line}", file=sys.stderr)
             return 1
