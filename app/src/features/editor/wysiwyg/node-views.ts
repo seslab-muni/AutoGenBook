@@ -214,7 +214,8 @@ function fillChips(
     host.rendering,
   );
   const offset = host.offsetOf(pos);
-  const status = chipStatus(host.statuses, signature, offset)?.status ?? null;
+  // A cluster no source answers has nothing the check could have read: no status.
+  const status = resolved ? (chipStatus(host.statuses, signature, offset)?.status ?? null) : null;
   const chip = document.createElement('span');
   chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}${
     resolved && status ? ` ${CHIP_STATUS[status]}` : ''
@@ -232,11 +233,20 @@ function fillChips(
   // The atom is `role="img"`, so its children are not read: its name says what the chip shows -
   // the citation as rendered, the check's status - and what the keys do (issue #367, the raw key
   // is never read out). A click opens the evidence too, as the title says.
-  container.setAttribute('aria-label', citationName(label, status, resolved));
+  container.setAttribute('aria-label', citationName(spokenLabel(label, keys), status, resolved));
   container.title = resolved ? CITATION_HINT : HINT;
 }
 
 const CITATION_HINT = 'Open the passage and its check (double-click: edit in Source)';
+
+/** A cluster's label as read out: a key no source names (shown as itself) is "an unknown source". */
+export function spokenLabel(label: string, keys: readonly string[]): string {
+  let spoken = label;
+  for (const key of [...keys].sort((a, b) => b.length - a.length)) {
+    spoken = spoken.split(key).join('an unknown source');
+  }
+  return spoken;
+}
 
 /** The accessible name of a citation atom of the Write view. */
 export function citationName(

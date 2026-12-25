@@ -199,6 +199,42 @@ describe('the keyboard and the pointer', () => {
       /not found among the sources\. Press Enter to edit in Source\.$/,
     );
     expect(lost.getAttribute('title')).toBe('Edit in Source');
+    expect(lost.getAttribute('aria-label')).not.toContain('nowhere');
+    // A cluster with one key no source names: that key is never read out.
+    const mixed = open('See [@k1; @nowhere]\n', {
+      citations: [{ id: 'k1', sourceDoc: 'Doc.pdf', relevanceScore: 1 }],
+    });
+    const both = mixed.view.dom
+      .querySelector('[data-md-kind="citation"]')!
+      .getAttribute('aria-label')!;
+    expect(both).toContain('an unknown source');
+    expect(both).not.toContain('nowhere');
+  });
+
+  it('follows the check: a new status renames the chip; a chip no source answers has none', () => {
+    const h = open('See [@k1] and [@nowhere]\n', {
+      citations: [{ id: 'k1', sourceDoc: 'Doc.pdf', relevanceScore: 1 }],
+    });
+    const [known, lost] = [...h.view.dom.querySelectorAll('[data-md-kind="citation"]')];
+    h.controller.host.setStatuses(
+      new Map([
+        [
+          'See '.length,
+          { status: 'flagged' as const, keys: [{ key: 'k1', status: 'flagged' as const }] },
+        ],
+        [
+          'See [@k1] and '.length,
+          { status: 'checked' as const, keys: [{ key: 'nowhere', status: 'checked' as const }] },
+        ],
+      ]),
+    );
+    expect(known!.getAttribute('aria-label')).toContain(', Auto-check flagged. Press Space');
+    expect(known!.querySelector('[data-cite-status]')).toHaveAttribute(
+      'data-cite-status',
+      'flagged',
+    );
+    expect(lost!.getAttribute('aria-label')).not.toMatch(/Auto-check|auto-checked/);
+    expect(lost!.querySelector('[data-cite-status]')).toBeNull();
   });
 
   it('ignores files dropped on it: no insertion, and the browser does not open them', () => {
