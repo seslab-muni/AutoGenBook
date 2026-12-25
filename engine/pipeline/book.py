@@ -77,6 +77,7 @@ from engine.pipeline.resume import decide_resume
 from engine.pipeline.rounds import RoundLog, made_worse, round_record
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
+from engine.pipeline.support import Finding, SupportCheck, reconcile_support, replace_support_issues, with_support_issues
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -200,6 +201,8 @@ class BookRun:
         self.finished: list[str] = []
         self.patched: list[str] = []
         self.polish_stats: dict[str, int] = {"sections": 0, "applied": 0, "rejected": 0, "failed_chunks": 0}
+        # Does each cited excerpt state its sentence (issue #354)? None: the check is off.
+        self.support = SupportCheck() if self.cfg.citation_check else None
         self.scheduler = Scheduler(
             workers=self.cfg.concurrency,
             fail_fast=self._fails_fast,
@@ -286,6 +289,7 @@ class BookRun:
             "skipped_tasks": sorted(result.skipped),
             "optional_failed": sorted(result.soft_failed),
             "polish": self.polish_stats,
+            **({"citation_support": self.support.stats} if self.support is not None else {}),
             "passes_skipped": self._passes_skipped(),
             **self.extra_stats(),
         }
@@ -1364,6 +1368,10 @@ class BookRun:
         verification = await self.agents["verifier"].run(
             self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
         )
+        findings = await self._unsupported(key, body, context)
+        if findings is not None:
+            # The engine's own re-check decides the citation issues, and finds the ones the revision made.
+            verification = reconcile_support(previous, verification, findings, body, self.index)
         unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
         if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
             self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
@@ -1438,7 +1446,16 @@ class BookRun:
         return error
 
     async def _pass_review(self, key: str, text: LeafText) -> None:
-        review = await self._review_body(key, text.body, text.context)
+        # The citation check runs beside the reviewer; its findings join the review as issues.
+        support = asyncio.ensure_future(self._unsupported(key, text.body, text.context))
+        try:
+            review = await self._review_body(key, text.body, text.context)
+        except BaseException:
+            support.cancel()
+            raise
+        findings = await support
+        if findings:
+            review = with_support_issues(review, findings, text.body, self.index)
         atomic_write_json(self.paths.review(key), review.model_dump())
         text.review = review.model_dump()
         self.versions.record(key, "draft", review=text.review, context=text.context)
@@ -1587,6 +1604,7 @@ class BookRun:
         body = self._drop_invalid_citations(key, text.body)
         path = self.paths.section(key)
         atomic_write_text(path, body.rstrip() + "\n")
+        await self._flag_unsupported(key, body, text.context)
         self._anchor_reviews(key)
         self.graph.nodes[key]["content_file_path"] = str(path.resolve())
         self.graph.save(self.paths.graph)
@@ -1603,6 +1621,44 @@ class BookRun:
         self.finished.append(key)
         position, total = self._position(key)
         self.sink.emit("generate", f"{position}/{total} Generated section '{self.graph.title(key)}'", node_key=key)
+
+    async def _unsupported(self, key: str, body: str, context: str) -> list[Finding] | None:
+        """The citations of `body` whose excerpt does not state their sentence
+        (`engine.pipeline.support`); None when the check is off or failed (a
+        failed check never fails the pass it runs in: the section is written
+        unchecked and the run says so)."""
+        if self.support is None:
+            return None
+        try:
+            return await self.support.unsupported(body, context, self.index, self.retrieval.kb, node_key=key)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            self.raise_if_fail_fast(exc)
+            self.sink.emit("generate", f"Section {key}: the citation check failed; citations not checked ({_brief(exc)})", level="warning", node_key=key)
+            return None
+
+    async def _flag_unsupported(self, key: str, body: str, context: str) -> None:
+        """The finished text's citation issues, as its review lists them: one
+        per sentence whose cited excerpt does not state it, so no such
+        citation reaches the section unflagged (a length or polish pass after
+        the loop may have changed or added one). Replaces the check's earlier
+        issues in the review; leaves everything else."""
+        findings = await self._unsupported(key, body, context)
+        if findings is None:
+            return
+        revised, draft = read_json(self.paths.review(key, revised=True)), read_json(self.paths.review(key))
+        base = revised if isinstance(revised, dict) else draft if isinstance(draft, dict) else None
+        if base is None and not findings:
+            return
+        updated, still_open = replace_support_issues(base or {"ok_to_keep": True, "issues": []}, findings, body, self.index)
+        if updated != base:
+            atomic_write_json(self.paths.review(key, revised=True), updated)
+        if still_open:
+            self.sink.emit(
+                "generate", f"Section {key}: {still_open} cited sentence(s) whose excerpt does not state them; flagged for review",
+                level="warning", node_key=key,
+            )
 
     def _drop_invalid_citations(self, key: str, body: str) -> str:
         pages = self.index.locator_problems(body)
