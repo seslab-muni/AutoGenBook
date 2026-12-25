@@ -74,9 +74,12 @@ server {
     location = /api/v1/access-requests {
         limit_req zone=request_req burst=5 nodelay;
         limit_req_status 429;
-        error_page 429 = @login_limited;
+        error_page 429 = @request_limited;
         client_max_body_size 4k;
         access_log /var/log/nginx/access.log path_only;
+        # nginx's own error lines (a refused oversized body, a limited request) quote the whole
+        # request line, query string included: only critical ones are written for this route.
+        error_log /var/log/nginx/error.log crit;
 
         proxy_pass http://api:8000;
         proxy_http_version 1.1;
@@ -91,6 +94,16 @@ server {
         add_header Retry-After 1 always;
         add_header X-Rate-Limited 1 always;
         return 429 '{"type":"about:blank","title":"Too many requests","status":429,"detail":"Too many requests at once; try again in a moment.","instance":""}';
+    }
+
+    # The form's 429 (the same answer as sign-in's), logged like the form's route.
+    location @request_limited {
+        access_log /var/log/nginx/access.log path_only;
+        error_log /var/log/nginx/error.log crit;
+        default_type application/problem+json;
+        add_header Retry-After 60 always;
+        add_header X-Rate-Limited 1 always;
+        return 429 '{"type":"about:blank","title":"Too many attempts","status":429,"detail":"Too many attempts; wait a minute and try again.","instance":""}';
     }
 
     location @login_limited {

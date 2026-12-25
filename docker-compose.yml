@@ -178,6 +178,9 @@ services:
       INVITE_TTL_H: ${INVITE_TTL_H:-168}
       # Issue #355: the domains invites are limited to (`muni.cz` or `=muni.cz`); empty = any.
       ACCOUNT_EMAIL_DOMAINS: ${ACCOUNT_EMAIL_DOMAINS:-}
+      # Issue #355: the public "request access" form (on|off) and how many requests may wait.
+      ACCESS_REQUESTS: ${ACCESS_REQUESTS:-on}
+      ACCESS_REQUEST_MAX_PENDING: ${ACCESS_REQUEST_MAX_PENDING:-200}
       PASSWORD_LINK_TTL_H: ${PASSWORD_LINK_TTL_H:-24}
       AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-autogenbook_session}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-1}
