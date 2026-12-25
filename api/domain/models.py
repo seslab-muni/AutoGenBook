@@ -120,6 +120,8 @@ class User:
     llm_api_key_encrypted: str | None = None
     llm_api_key_last4: str | None = None
     llm_api_key_updated_at: datetime | None = None
+    # Issue #348: may use the accounts screen; granted only by the CLI.
+    is_admin: bool = False
 
 
 class ProjectRole(str, enum.Enum):
@@ -150,6 +152,42 @@ class ProjectMember:
     added_by: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class AccountTokenKind(str, enum.Enum):
+    password = "password"
+    invite = "invite"
+
+
+@dataclass
+class AccountToken:
+    """A one-time link (issue #348); the token itself is never kept, only its hash."""
+
+    id: uuid.UUID
+    kind: AccountTokenKind
+    email: str
+    user_id: uuid.UUID | None
+    project_id: uuid.UUID | None
+    role: ProjectRole | None
+    created_by: uuid.UUID | None
+    created_at: datetime
+    expires_at: datetime
+    used_at: datetime | None
+    revoked_at: datetime | None
+
+
+@dataclass
+class AccountSummary:
+    """An account as the accounts screen lists it: never the LLM key, only whether one is set."""
+
+    id: uuid.UUID
+    email: str
+    display_name: str
+    is_active: bool
+    is_admin: bool
+    has_llm_key: bool
+    owned_projects: int
+    created_at: datetime
 
 
 @dataclass

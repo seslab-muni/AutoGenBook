@@ -25,12 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.application.access import AccessService, Capability, ProjectAccess
 from api.core.db import get_session
+from api.core.errors import Forbidden
 from api.core.settings import Settings, get_settings
 from api.domain.models import User
 from api.infrastructure.db.access_repository import SqlAlchemyAccessRepository
 from api.presentation.deps import current_user
 
-RuleKind = Literal["public", "user", "project", "run", "comment", "suggestion", "file"]
+RuleKind = Literal["public", "user", "admin", "project", "run", "comment", "suggestion", "file"]
 FileNeed = Literal["read", "uploader"]
 
 
@@ -70,8 +71,16 @@ async def _signed_in(user: User = Depends(current_user)) -> User:
     return user
 
 
+async def _admin(user: User = Depends(current_user)) -> User:
+    """An administrator (issue #348: `users.is_admin`, granted only by the CLI)."""
+    if not user.is_admin:
+        raise Forbidden("only an administrator can do this", code="not_admin")
+    return user
+
+
 public = _mark(_public, AccessRule("public"))
 signed_in = _mark(_signed_in, AccessRule("user"))
+admin_only = _mark(_admin, AccessRule("admin"))
 
 
 @lru_cache
@@ -168,6 +177,9 @@ _PLACEHOLDER = re.compile(r"\{([^}]+)\}")
 
 
 def _expected_kinds(path: str) -> set[RuleKind]:
+    # The administrators' routes, and only they, need the admin rule.
+    if path == "/admin" or path.startswith("/admin/"):
+        return {"admin"}
     for placeholder, kind in _PATH_KINDS:
         if placeholder in path:
             return {kind}
@@ -199,7 +211,7 @@ def route_rule(route: APIRoute, *, public_mount: bool) -> AccessRule:
             f"{where} has the access rule {rule}, but its path needs a "
             f"{' or '.join(sorted(_expected_kinds(route.path)))} rule"
         )
-    primary = f"{rule.kind}_id"
+    primary = "user_id" if rule.kind == "admin" else f"{rule.kind}_id"
     unscoped = set(_PLACEHOLDER.findall(route.path)) - SCOPED_BY_SERVICE - {primary}
     if unscoped:
         raise RuntimeError(
@@ -226,6 +238,6 @@ def verify_access_rules(router: APIRouter, *, public_mount: bool) -> APIRouter:
             raise RuntimeError(f"{router.prefix or '/'}: only plain routes can be checked, got {route!r}")
         rule = route_rule(route, public_mount=public_mount)
         route.openapi_extra = {**(route.openapi_extra or {}), "x-access": str(rule)}
-        if rule.kind not in ("public", "user") and rule.need != Capability.read.value:
+        if rule.kind not in ("public", "user", "admin") and rule.need != Capability.read.value:
             route.responses = {**route.responses, 403: _FORBIDDEN_RESPONSE}
     return router

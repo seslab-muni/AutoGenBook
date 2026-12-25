@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     # decision is computed and logged ("access would deny") but nothing is refused and
     # project lists are not filtered: for a first deploy on a live database.
     project_access: Literal["enforce", "observe"] = Field(default="enforce", alias="PROJECT_ACCESS")
+    # Issue #348: how long a one-time password link (`/join#<token>`) stays usable.
+    password_link_ttl_h: float = Field(default=24.0, gt=0, alias="PASSWORD_LINK_TTL_H")
 
     worker_concurrency: int = Field(default=1, alias="WORKER_CONCURRENCY")
     worker_poll_interval_s: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_S")

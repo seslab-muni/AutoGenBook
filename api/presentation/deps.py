@@ -6,6 +6,7 @@ from fastapi import Depends, Request, Security
 from fastapi.security import APIKeyCookie
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.application.accounts import AccountService
 from api.application.auth import AuthService
 from api.application.comments import CommentService
 from api.application.files import FileService
@@ -20,6 +21,7 @@ from api.core.errors import Forbidden, Unauthorized
 from api.core.settings import Settings, get_settings
 from api.domain.models import User
 from api.domain.ports import FileStorage, ModelCatalog
+from api.infrastructure.db.account_token_repository import SqlAlchemyAccountTokenRepository
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
@@ -189,4 +191,16 @@ def get_membership_service(
         SqlAlchemyProjectRepository(session),
         SqlAlchemyUserRepository(session),
         MemberWork(run_service, revision_service),
+    )
+
+
+def get_account_service(
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> AccountService:
+    return AccountService(
+        SqlAlchemyUserRepository(session),
+        SqlAlchemyAccountTokenRepository(session),
+        SqlAlchemyProjectRepository(session),
+        settings,
     )
