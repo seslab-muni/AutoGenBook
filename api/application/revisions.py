@@ -93,6 +93,7 @@ from engine.revision import (
 )
 
 from api.application.comment_anchors import ACCEPTED_LEVELS, resolve_anchor_level
+from api.application.section_history import record_text
 from api.application.reanchor import reanchor_node_cards
 from api.application.revision_apply import (
     MalformedSuggestion,
@@ -117,6 +118,7 @@ from api.domain.models import (
     RunKind,
     RunStatus,
     User,
+    VersionKind,
 )
 from api.domain.outline import assign_positions, build_tree
 from api.domain.ports import (
@@ -1550,6 +1552,15 @@ class RevisionService:
                 fields.append("content_locked")
             await self._outline.update(
                 dataclasses.replace(node, **changes, updated_at=now), fields=tuple(fields), commit=False
+            )
+            await record_text(
+                self._outline,
+                node,
+                new_content,
+                kind=VersionKind.SUGGESTION,
+                author_id=user.id,
+                suggestion_id=suggestion_id,
+                now=now,
             )
 
             full = hunk_indexes is None or len(set(hunk_indexes)) == hunk_count

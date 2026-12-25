@@ -9,8 +9,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import Conflict, NotFound, PreconditionFailed
-from api.domain.models import OutlineNode, SourceScope
-from api.infrastructure.db.models import OutlineNodeRecord, ProjectRecord
+from api.domain.models import OutlineNode, ReviewRound, SectionVersion, SourceScope, VersionKind
+from api.infrastructure.db.models import (
+    NodeReviewRoundRecord,
+    OutlineNodeRecord,
+    ProjectRecord,
+    SectionVersionRecord,
+    UserRecord,
+)
 
 
 def _as_aware_utc(value):
@@ -460,3 +466,105 @@ class SqlAlchemyOutlineRepository:
             )
         )
         return total or 0
+
+    # ---- section history (issue #364) ---------------------------------------------------------
+
+    @staticmethod
+    def _version(record: SectionVersionRecord, author_name: str | None = None) -> SectionVersion:
+        return SectionVersion(
+            id=record.id,
+            project_id=record.project_id,
+            node_id=record.node_id,
+            kind=VersionKind(record.kind),
+            content_markdown=record.content_markdown,
+            author_id=record.author_id,
+            run_id=record.run_id,
+            suggestion_id=record.suggestion_id,
+            restored_from=record.restored_from,
+            created_at=_as_aware_utc(record.created_at),
+            updated_at=_as_aware_utc(record.updated_at),
+            author_name=author_name,
+        )
+
+    async def latest_version(self, node_id: uuid.UUID) -> SectionVersion | None:
+        record = (
+            await self._session.execute(
+                select(SectionVersionRecord)
+                .where(
+                    SectionVersionRecord.node_id == node_id,
+                    SectionVersionRecord.deleted_at.is_(None),
+                )
+                .order_by(SectionVersionRecord.created_at.desc(), SectionVersionRecord.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return self._version(record) if record is not None else None
+
+    async def add_version(self, version: SectionVersion) -> None:
+        self._session.add(
+            SectionVersionRecord(
+                id=version.id,
+                project_id=version.project_id,
+                node_id=version.node_id,
+                kind=version.kind.value,
+                content_markdown=version.content_markdown,
+                author_id=version.author_id,
+                run_id=version.run_id,
+                suggestion_id=version.suggestion_id,
+                restored_from=version.restored_from,
+                created_at=version.created_at,
+                updated_at=version.updated_at,
+            )
+        )
+        await self._session.flush()
+
+    async def fold_into_version(
+        self, version_id: uuid.UUID, content_markdown: str, updated_at: datetime
+    ) -> None:
+        await self._session.execute(
+            update(SectionVersionRecord)
+            .where(SectionVersionRecord.id == version_id)
+            .values(content_markdown=content_markdown, updated_at=updated_at)
+        )
+        await self._session.flush()
+
+    async def list_versions(self, node_id: uuid.UUID) -> list[SectionVersion]:
+        rows = (
+            await self._session.execute(
+                select(SectionVersionRecord, UserRecord.display_name)
+                .outerjoin(UserRecord, UserRecord.id == SectionVersionRecord.author_id)
+                .where(
+                    SectionVersionRecord.node_id == node_id,
+                    SectionVersionRecord.deleted_at.is_(None),
+                )
+                .order_by(SectionVersionRecord.created_at, SectionVersionRecord.id)
+            )
+        ).all()
+        return [self._version(record, name) for record, name in rows]
+
+    async def list_all_review_rounds(self, node_id: uuid.UUID) -> list[ReviewRound]:
+        rows = (
+            await self._session.execute(
+                select(NodeReviewRoundRecord)
+                .where(NodeReviewRoundRecord.node_id == node_id)
+                .order_by(NodeReviewRoundRecord.created_at, NodeReviewRoundRecord.round)
+            )
+        ).scalars().all()
+        return [
+            ReviewRound(
+                id=r.id,
+                project_id=r.project_id,
+                node_id=r.node_id,
+                run_id=r.run_id,
+                round=r.round,
+                before_markdown=r.before_markdown,
+                after_markdown=r.after_markdown,
+                summary=r.summary,
+                issues=[],
+                new_issues=[],
+                hunks=[],
+                kept=r.kept,
+                created_at=_as_aware_utc(r.created_at),
+            )
+            for r in rows
+        ]

@@ -22,6 +22,7 @@ from api.domain.models import (
     NodeComment,
     NodeCounts,
     ReviewRound,
+    SectionVersion,
     OutlineNode,
     Project,
     ProjectMember,
@@ -404,6 +405,22 @@ class OutlineRepository(Protocol):
     async def count(self, project_id: uuid.UUID) -> int: ...
 
     async def clear_content_locked(self, project_id: uuid.UUID) -> int: ...
+
+    # Section history (issue #364, `api.application.section_history`). Writes flush
+    # without committing: they belong to the transaction of the text they record.
+    async def latest_version(self, node_id: uuid.UUID) -> SectionVersion | None: ...
+
+    async def add_version(self, version: SectionVersion) -> None: ...
+
+    async def fold_into_version(
+        self, version_id: uuid.UUID, content_markdown: str, updated_at: datetime
+    ) -> None: ...
+
+    # Live versions of the node, oldest first, with `author_name`.
+    async def list_versions(self, node_id: uuid.UUID) -> list[SectionVersion]: ...
+
+    # Every revision round of the node, the replaced reviews' too (soft-deleted rows).
+    async def list_all_review_rounds(self, node_id: uuid.UUID) -> list[ReviewRound]: ...
 
 
 class CommentRepository(Protocol):

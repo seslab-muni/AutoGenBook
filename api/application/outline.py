@@ -9,11 +9,20 @@ from typing import Any, Sequence
 from starlette.concurrency import run_in_threadpool
 
 from api.application.reanchor import reanchor_node_cards
+from api.application.section_history import HistoryEntry, history_entries, history_entry, record_text
 from api.application.revision_apply import content_hash
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from engine.outline import DraftNode, distribute, fit, place_new_node
 from engine.util.textdiff import Hunk, diff_hunks
-from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, RunKind, SourceScope
+from api.domain.models import (
+    MathLevel,
+    NodeStatus,
+    OutlineNode,
+    Project,
+    RunKind,
+    SourceScope,
+    VersionKind,
+)
 from api.domain.outline import (
     OutlineTree,
     assign_positions,
@@ -343,6 +352,46 @@ class OutlineService:
             content = node.content_latex
         return content, await run_in_threadpool(diff_hunks, content, text)
 
+    async def history(self, project_id: uuid.UUID, node_id: uuid.UUID) -> list[HistoryEntry]:
+        """The section's earlier texts, newest first (`section_history`)."""
+        return await history_entries(self._outline_repository, await self.get(project_id, node_id))
+
+    async def history_entry(
+        self, project_id: uuid.UUID, node_id: uuid.UUID, entry_id: str
+    ) -> HistoryEntry:
+        entry = await history_entry(
+            self._outline_repository, await self.get(project_id, node_id), entry_id
+        )
+        if entry is None:
+            raise NotFound(f"version {entry_id} of outline node {node_id} does not exist")
+        return entry
+
+    async def restore(
+        self,
+        project_id: uuid.UUID,
+        node_id: uuid.UUID,
+        entry_id: str,
+        *,
+        expected_hash: str | None,
+        author_id: uuid.UUID | None,
+    ) -> OutlineNode:
+        """Make an earlier text the section's text again (issue #364): an
+        ordinary text write - the same hash precondition, run guards and content
+        lock rules as a save - recorded as a new `restore` version; nothing in
+        the history is removed."""
+        entry = await self.history_entry(project_id, node_id, entry_id)
+        changes: dict[str, Any] = {"content_markdown": entry.content_markdown}
+        if expected_hash is not None:
+            changes["expected_content_hash"] = expected_hash
+        return await self.update(
+            project_id,
+            node_id,
+            changes,
+            author_id=author_id,
+            version_kind=VersionKind.RESTORE,
+            restored_from=entry.id,
+        )
+
     async def create(
         self,
         project_id: uuid.UUID,
@@ -479,8 +528,18 @@ class OutlineService:
         return positioned[created.id]
 
     async def update(
-        self, project_id: uuid.UUID, node_id: uuid.UUID, changes: dict[str, Any]
+        self,
+        project_id: uuid.UUID,
+        node_id: uuid.UUID,
+        changes: dict[str, Any],
+        *,
+        author_id: uuid.UUID | None = None,
+        version_kind: VersionKind = VersionKind.EDIT,
+        restored_from: str | None = None,
     ) -> OutlineNode:
+        """A partial update. A change of `content_markdown` is recorded in the
+        section's history (`section_history.record_text`) as `version_kind`
+        by `author_id`, in the same transaction."""
         project = await self._get_project(project_id)
         changes = dict(changes)
         expected_hash = changes.pop("expected_content_hash", None)
@@ -556,20 +615,28 @@ class OutlineService:
         # debounced content autosave racing a `status`
         # toggle) would otherwise each silently revert the other's change
         # with their own stale copy of it (issue #56).
-        content_changed = (
-            "content_markdown" in changes
-            and (changes["content_markdown"] or "") != (node.content_markdown or "")
-            and self._comment_repository is not None
-        )
+        content_changed = "content_markdown" in changes and (
+            changes["content_markdown"] or ""
+        ) != (node.content_markdown or "")
         if content_changed:
-            # The cards beside the text follow it (issue #182): re-anchored in
-            # the same transaction as the content write.
+            # The cards beside the text follow it (issue #182) and the history
+            # records it (issue #364), in the same transaction as the write.
             await self._outline_repository.update(
                 updated, fields=tuple(changes.keys()), commit=False
             )
             try:
-                await reanchor_node_cards(
-                    self._comment_repository, node_id, changes["content_markdown"] or ""
+                if self._comment_repository is not None:
+                    await reanchor_node_cards(
+                        self._comment_repository, node_id, changes["content_markdown"] or ""
+                    )
+                await record_text(
+                    self._outline_repository,
+                    node,
+                    changes["content_markdown"] or "",
+                    kind=version_kind,
+                    author_id=author_id,
+                    restored_from=restored_from,
+                    now=updated.updated_at,
                 )
             except BaseException:
                 await self._outline_repository.rollback()

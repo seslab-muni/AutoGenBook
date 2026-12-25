@@ -18,6 +18,7 @@ import {
   BookMarked,
   ExternalLink,
   GitCompareArrows,
+  History,
   Info,
   Lock,
   MoreHorizontal,
@@ -29,10 +30,14 @@ import type { EditorView } from '@codemirror/view';
 
 import { auth } from '@/api/queries/auth';
 import { ApiError } from '@/api/client';
-import { outline as outlineQueries, useUpdateOutlineNodeMutation } from '@/api/queries/outline';
+import {
+  outline as outlineQueries,
+  useRestoreVersionMutation,
+  useUpdateOutlineNodeMutation,
+} from '@/api/queries/outline';
 import { proofreadKey } from '@/api/queries/revisions';
 import { runs as runQueries } from '@/api/queries/runs';
-import type { OutlineNode, OutlineNodeUpdate, Source } from '@/api/types';
+import type { OutlineNode, OutlineNodeUpdate, SectionVersion, Source } from '@/api/types';
 import type { CitableSource } from '@/features/editor/wysiwyg/citation-picker';
 import { referenceSummary, sourceSearchText } from '@/features/sources/lib/csl';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
@@ -124,6 +129,8 @@ const NO_CITATIONS: readonly RagCitation[] = [];
 
 // What the review changed (issue #321): a dialog loaded with its first opening.
 const RevisionChangesDialog = lazy(() => import('@/features/review/components/revision-changes'));
+// The section's history (issue #364): loaded with its first opening.
+const SectionHistoryDialog = lazy(() => import('./section-history-dialog'));
 
 interface ManuscriptSheetProps {
   projectId: string;
@@ -826,6 +833,29 @@ export function ManuscriptSheet({
     };
   }, [flushEdits, hold, flush]);
 
+  // ---- history (issue #364) -------------------------------------------------------------------
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const restoreMutation = useRestoreVersionMutation(projectId, node.id);
+  const restoreVersion = useCallback(
+    async (version: SectionVersion) => {
+      // Like an accept: what is typed is saved first, then held while the server writes the text.
+      const release = await holdSaving();
+      try {
+        const expectedContentHash =
+          baseHashRef.current ?? (await sha256Hex(baseRawRef.current)) ?? undefined;
+        const saved = await restoreMutation.mutateAsync({
+          versionId: version.id,
+          expectedContentHash,
+        });
+        applyServerContent(saved.contentMarkdown, saved.contentHash);
+      } finally {
+        release();
+      }
+    },
+    [holdSaving, restoreMutation, applyServerContent],
+  );
+
   const getDraft = useCallback(() => draftRef.current, []);
   // The server stores the text as it was written: with CR LF endings the editor's (LF) offsets would
   // point at the wrong place, so they are left out and the server finds the quote itself.
@@ -1294,6 +1324,18 @@ export function ManuscriptSheet({
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            {!useLatex ? (
+              <HeaderIconButton
+                label="History"
+                tooltip="History of this section"
+                onClick={() => {
+                  setHistoryLoaded(true);
+                  setHistoryOpen(true);
+                }}
+              >
+                <History />
+              </HeaderIconButton>
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="outline" size="icon-sm" aria-label="More actions">
@@ -1586,6 +1628,26 @@ export function ManuscriptSheet({
           />
         ) : null}
 
+        {historyLoaded ? (
+          <Suspense fallback={null}>
+            <SectionHistoryDialog
+              open={historyOpen}
+              onOpenChange={setHistoryOpen}
+              projectId={projectId}
+              nodeId={node.id}
+              restoreBlocked={
+                !can.edit
+                  ? notAllowed
+                  : runWrites
+                    ? 'Not while a run is writing this section.'
+                    : incoming !== null
+                      ? 'This section was changed elsewhere. Compare it with yours and choose first.'
+                      : null
+              }
+              onRestore={restoreVersion}
+            />
+          </Suspense>
+        ) : null}
         {changesLoaded && hasRounds ? (
           <Suspense fallback={null}>
             <CitationLabelContext.Provider value={labelCluster}>

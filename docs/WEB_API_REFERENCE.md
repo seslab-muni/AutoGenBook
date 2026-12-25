@@ -601,6 +601,25 @@ A text write that **changes** the text is also refused while a run is about to r
 
 Status codes: `200`; `404` if the project/node/new-parent doesn't exist; `409` if `contentLocked: true` targets a node with children, or if `parentId` moves the node under a content-locked node, and `content_conflict`/`node_generating`/`run_active` on a text write as above; `422` on the validation cases above.
 
+#### `GET /api/v1/projects/{projectId}/outline/{nodeId}/versions`
+
+The section's history, newest first (issue #364; `api/application/section_history.py`). `200` `{"items": [SectionVersion]}`, texts left out. Each entry: `id` (a uuid string for a recorded version; `<roundId>.before` / `<roundId>.after` for a text inside a run's review), `kind`, `authorId`/`authorName` (who wrote it - for a run's texts, who started the run; `null` when unknown), `runId`, `round` (for `review`), `restoredFrom` (the entry a restore took its text from), `createdAt`, `updatedAt` (moves while one editing session's autosaves are folded in), `words`, `contentHash` (sha256 of the text), `current` (the newest entry whose text is the section's text now). Kinds:
+
+- `run`: what a run's import wrote (after its review); `draft` and `review`: the run's text before its review and after each kept revision round, taken from the stored revision rounds (`node_review_rounds`, issue #310) rather than copied, listed just before the run's own entry;
+- `edit`: a person's saves - one entry per person and editing session: a save is folded into that person's latest `edit` when its last save was under 10 minutes ago and it started under an hour ago;
+- `suggestion`: an accepted suggestion (by whoever accepted it); `restore`: a restore;
+- `earlier`: the text a section had before its first recorded change (written once, when that text is first replaced, so nothing that was ever current is lost).
+
+Everything is kept for the life of the section; a soft-deleted section keeps its history (an outline undo brings it back). Only `contentMarkdown` is recorded: a LaTeX-only section (legacy runs) has none. Needs `read`, so reviewers and readers see it too. `404` unless a live node of the project.
+
+#### `GET /api/v1/projects/{projectId}/outline/{nodeId}/versions/{versionId}`
+
+One entry with its `contentMarkdown`. `404` for an unknown entry.
+
+#### `POST /api/v1/projects/{projectId}/outline/{nodeId}/versions/{versionId}/restore`
+
+Body `{"expectedContentHash": "<64 hex>"}` (optional, as on a save). Makes the entry's text the section's text again: an ordinary text write - the same `content_conflict`, `node_generating` and `run_active` refusals and content-lock rules as `PATCH` - recorded as a new `restore` entry (nothing in the history is removed). `200` with the `OutlineNode` (with `contentHash`). Needs `edit`.
+
 #### `POST /api/v1/projects/{projectId}/outline/{nodeId}/compare`
 
 What saving a text over the section would change (issue #364); writes nothing. Body `{"text": "..."}` (at most 2,000,000 characters). `200` `{"content", "contentHash", "hunks"}`: the stored text (`contentMarkdown`, or a LaTeX-only section's `contentLatex`), its sha256 hex, and the word-level edits that turn it into `text` (`engine.util.textdiff`, the suggestions' own diff: `content[start:end] == removed` in code points, replaced by `added`; `[]` when the texts are equal). Needs `read` (a reader or reviewer may compare too). The editor sends its unsaved draft after a `content_conflict` and offers *Keep mine* based on the `contentHash` it got here. `404` unless a live node of the project; `422` without `text`.

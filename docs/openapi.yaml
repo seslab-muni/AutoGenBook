@@ -2131,6 +2131,154 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:read
+  /api/v1/projects/{project_id}/outline/{node_id}/versions:
+    get:
+      tags:
+      - outline
+      summary: List Section Versions
+      description: 'The section''s earlier texts, newest first (issue #364): what
+        runs wrote
+
+        (with the draft and review rounds of each run), what people saved (one entry
+
+        per editing session), accepted suggestions and restores, with who and when.
+
+        Texts are left out; `GET .../versions/{versionId}` has one.'
+      operationId: outline-list_section_versions
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionVersions'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}:
+    get:
+      tags:
+      - outline
+      summary: Get Section Version
+      operationId: outline-get_section_version
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      - name: version_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Version Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionVersionDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}/restore:
+    post:
+      tags:
+      - outline
+      summary: Restore Section Version
+      description: 'Make an earlier text the section''s text again: a save like any
+        other (the
+
+        same `expectedContentHash` precondition, `node_generating`/`run_active`
+
+        refusals and content-lock rules), recorded as a new `restore` entry; nothing
+
+        in the history is removed.'
+      operationId: outline-restore_section_version
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      - name: version_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Version Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionRestoreRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutlineNode'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/comments:
     get:
       tags:
@@ -7729,6 +7877,201 @@ components:
         an
 
         editor''s unsaved draft, or an earlier version of the section.'
+    SectionRestoreRequest:
+      properties:
+        expectedContentHash:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+          title: Expectedcontenthash
+      additionalProperties: false
+      type: object
+      title: SectionRestoreRequest
+      description: '`expectedContentHash`: the `contentHash` of the text the author
+        sees now,
+
+        as on a save (409 `content_conflict` if the section changed since).'
+    SectionVersion:
+      properties:
+        id:
+          type: string
+          title: Id
+        kind:
+          type: string
+          enum:
+          - earlier
+          - run
+          - draft
+          - review
+          - edit
+          - suggestion
+          - restore
+          title: Kind
+        authorId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Authorid
+        authorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorname
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        round:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Round
+        restoredFrom:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Restoredfrom
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+        words:
+          type: integer
+          title: Words
+        contentHash:
+          type: string
+          title: Contenthash
+        current:
+          type: boolean
+          title: Current
+      type: object
+      required:
+      - id
+      - kind
+      - authorId
+      - authorName
+      - runId
+      - round
+      - restoredFrom
+      - createdAt
+      - updatedAt
+      - words
+      - contentHash
+      - current
+      title: SectionVersion
+      description: 'One earlier text of a section (issue #364). `kind`: `run` (what
+        a run
+
+        wrote, after its review), `draft` (the run''s text before its review), `review`
+
+        (the text after revision round `round`), `edit` (a person''s saves, one per
+
+        editing session), `suggestion` (an accepted suggestion), `restore` (a restore
+
+        of the entry `restoredFrom`), `earlier` (the text before history began).
+
+        `author` is who wrote it - for a run''s texts, who started the run. `current`
+
+        marks the newest entry whose text is the section''s text now.'
+    SectionVersionDetail:
+      properties:
+        id:
+          type: string
+          title: Id
+        kind:
+          type: string
+          enum:
+          - earlier
+          - run
+          - draft
+          - review
+          - edit
+          - suggestion
+          - restore
+          title: Kind
+        authorId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Authorid
+        authorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorname
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        round:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Round
+        restoredFrom:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Restoredfrom
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+        words:
+          type: integer
+          title: Words
+        contentHash:
+          type: string
+          title: Contenthash
+        current:
+          type: boolean
+          title: Current
+        contentMarkdown:
+          type: string
+          title: Contentmarkdown
+      type: object
+      required:
+      - id
+      - kind
+      - authorId
+      - authorName
+      - runId
+      - round
+      - restoredFrom
+      - createdAt
+      - updatedAt
+      - words
+      - contentHash
+      - current
+      - contentMarkdown
+      title: SectionVersionDetail
+    SectionVersions:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/SectionVersion'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: SectionVersions
+      description: A section's history, newest first.
     SetLlmKeyRequest:
       properties:
         apiKey:

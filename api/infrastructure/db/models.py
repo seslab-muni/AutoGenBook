@@ -809,6 +809,51 @@ class NodeReviewRoundRecord(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
 
 
+class SectionVersionRecord(Base):
+    """One text a section held (issue #364, `api.application.section_history`):
+    written by a run's import, a person's save (autosaves of one editing session
+    update one row), an accepted suggestion or a restore, or the text the section
+    had before its first recorded change (`earlier`)."""
+
+    __tablename__ = "section_versions"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "kind IN ('earlier', 'run', 'edit', 'suggestion', 'restore')",
+            name="ck_section_versions_kind",
+        ),
+        sa.Index(
+            "ix_section_versions_node_created",
+            "node_id",
+            "created_at",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("outline_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    content_markdown: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    suggestion_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    restored_from: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+
+
 class RevisionJobRecord(Base):
     """Liveness of one in-process revision job (issue #182): the suggestion row
     `comment_id` is `running` while an API process owns the job. `owner` is that

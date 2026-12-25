@@ -36,6 +36,7 @@ import type {
   ProjectCreate,
   ProjectUpdate,
   ReadyStatus,
+  SectionVersionDetail,
   RegenerateRequest,
   RevisionCreate,
   Run,
@@ -1197,6 +1198,39 @@ async function startRegenerate(
 }
 
 /** The single-node responses carry `contentHash`; lists and trees do not (as in the API). */
+/** Mirrors `section_history.record_text`, minus coalescing: the text replaced first, if unrecorded. */
+async function recordVersion(
+  before: OutlineNode,
+  text: string,
+  kind: 'edit' | 'restore',
+  restoredFrom: string | null,
+): Promise<void> {
+  const list = db.sectionVersions.get(before.id) ?? [];
+  const entry = async (k: SectionVersionDetail['kind'], content: string, from: string | null) => {
+    const at = db.now();
+    return {
+      id: db.nextId(),
+      kind: k,
+      authorId: null,
+      authorName: 'Mock User',
+      runId: null,
+      round: null,
+      restoredFrom: from,
+      createdAt: at,
+      updatedAt: at,
+      words: content.split(/\s+/).filter(Boolean).length,
+      contentHash: (await sha256Hex(content)) ?? '',
+      current: false,
+      contentMarkdown: content,
+    } satisfies SectionVersionDetail;
+  };
+  if (before.contentMarkdown && list.at(-1)?.contentMarkdown !== before.contentMarkdown) {
+    list.push(await entry('earlier', before.contentMarkdown, null));
+  }
+  list.push(await entry(kind, text, restoredFrom));
+  db.sectionVersions.set(before.id, list);
+}
+
 async function withContentHash<T extends OutlineNode>(node: T): Promise<T> {
   return { ...node, contentHash: await sha256Hex(node.contentMarkdown) };
 }
@@ -1338,6 +1372,67 @@ const outlineHandlers = [
     return HttpResponse.json(body);
   }),
 
+  // The section history (issue #364): GET list (newest first, no texts), GET one, POST restore.
+  http.get('*/api/v1/projects/:projectId/outline/:nodeId/versions', ({ params, request }) => {
+    const node = db.outlineNodes.get(params.nodeId as string);
+    if (!node || node.projectId !== params.projectId)
+      return notFound('Outline node', new URL(request.url).pathname);
+    const items = [...(db.sectionVersions.get(node.id) ?? [])]
+      .reverse()
+      .map(({ contentMarkdown, ...entry }) => ({
+        ...entry,
+        current: false,
+        words: contentMarkdown.split(/\s+/).filter(Boolean).length,
+      }));
+    const currentAt = items.findIndex(
+      (entry) =>
+        db.sectionVersions.get(node.id)?.find((v) => v.id === entry.id)?.contentMarkdown ===
+        node.contentMarkdown,
+    );
+    if (currentAt >= 0) items[currentAt]!.current = true;
+    return HttpResponse.json({ items });
+  }),
+
+  http.get(
+    '*/api/v1/projects/:projectId/outline/:nodeId/versions/:versionId',
+    ({ params, request }) => {
+      const entry = db.sectionVersions
+        .get(params.nodeId as string)
+        ?.find((v) => v.id === params.versionId);
+      if (!entry) return notFound('Version', new URL(request.url).pathname);
+      return HttpResponse.json(entry);
+    },
+  ),
+
+  http.post(
+    '*/api/v1/projects/:projectId/outline/:nodeId/versions/:versionId/restore',
+    async ({ params, request }) => {
+      const node = db.outlineNodes.get(params.nodeId as string);
+      const entry = db.sectionVersions
+        .get(params.nodeId as string)
+        ?.find((v) => v.id === params.versionId);
+      if (!node || !entry) return notFound('Version', new URL(request.url).pathname);
+      const body = (await request.json()) as { expectedContentHash?: string };
+      const stored = await sha256Hex(node.contentMarkdown);
+      if (body.expectedContentHash && body.expectedContentHash !== stored) {
+        return problemResponse(
+          409,
+          'Conflict',
+          new URL(request.url).pathname,
+          'The section changed since you loaded it.',
+          'content_conflict',
+          { currentContentHash: stored },
+        );
+      }
+      const updated = { ...node, contentMarkdown: entry.contentMarkdown, updatedAt: db.now() };
+      db.outlineNodes.set(node.id, updated);
+      await recordVersion(node, entry.contentMarkdown, 'restore', entry.id);
+      return HttpResponse.json(
+        await withContentHash(db.withCommentCounts(stripProjectId(updated))),
+      );
+    },
+  ),
+
   // The API diffs word by word (`engine.util.textdiff`); one hunk over the whole text is enough here.
   http.post('*/api/v1/projects/:projectId/outline/:nodeId/compare', async ({ params, request }) => {
     const node = db.outlineNodes.get(params.nodeId as string);
@@ -1475,6 +1570,9 @@ const outlineHandlers = [
       renumberOutline(node.projectId);
     }
     if (body.contentMarkdown != null) reanchorComments(node.id, updated.contentMarkdown);
+    if (body.contentMarkdown != null && body.contentMarkdown !== node.contentMarkdown) {
+      await recordVersion(node, body.contentMarkdown, 'edit', null);
+    }
     const saved = db.outlineNodes.get(node.id) ?? updated;
     const moved = body.parentId !== undefined || body.orderIndex != null;
     return HttpResponse.json(await withContentHash(db.withCommentCounts(stripProjectId(saved))), {

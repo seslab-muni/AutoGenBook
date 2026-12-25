@@ -524,6 +524,18 @@ exactly the version shown (based on its hash: a newer one arriving meanwhile is 
 *Take theirs* replaces the draft without saving; *Take theirs* is also on the notice. Keeping the
 draft is only offered next to what it would overwrite.
 
+*History (issue #364).* The toolbar's History button (Markdown sections) opens
+`SectionHistoryDialog` (its own lazily loaded chunk): the section's earlier texts from
+`GET .../versions` - what runs wrote with the draft and review rounds of each run, people's saves
+(one per editing session), accepted suggestions, restores - with who and when; the chosen one is
+compared with the saved text now (`POST .../compare` with its text: struck through what only the
+text now has, underlined what only that version has, i.e. what restoring would change) and
+*Restore* (editors and owners; not while a run writes the section or a "changed elsewhere" choice
+is pending) saves it like an accept does: the pending edits are saved first, autosave is held, the
+restore is posted with the baseline hash, and the returned text is adopted (or, when something was
+typed meanwhile, the notice offers the choice). The comparison dialog of a conflict names who wrote
+the other version and when, from the newest history entry.
+
 *While a run will replace the section* the editor is read-only, with a notice: a regenerate run
 writing it (`status: drafting`), or a full run queued or running while the section is not
 content-locked (the run's import replaces every unlocked leaf; the server refuses such a save with

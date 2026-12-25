@@ -56,8 +56,17 @@ from starlette.concurrency import run_in_threadpool
 from api.application.reanchor import reanchor_node_cards
 from api.application.review_import import ImportedReview, parse_review, sync_node_reviews
 from api.application.revision_apply import content_hash
+from api.application.section_history import record_text
 from api.application.review_rounds import ROUND_COUNT_KEYS, ParsedRound, parse_rounds, round_counts
-from api.domain.models import MathLevel, NodeStatus, OutlineNode, Project, SourceStatus, SourceType
+from api.domain.models import (
+    MathLevel,
+    NodeStatus,
+    OutlineNode,
+    Project,
+    SourceStatus,
+    SourceType,
+    VersionKind,
+)
 from api.domain.outline import assign_positions, word_budget_for
 from api.domain.ports import CommentRepository, OutlineRepository, SourceRepository
 from api.infrastructure.cli.book_command import OUT_DIRNAME
@@ -334,16 +343,37 @@ async def _write_node(
     *,
     content_changed: bool,
     issues: ImportedReview | None,
+    before: OutlineNode | None = None,
+    author_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> None:
-    """Write an imported node and, in the same transaction, re-anchor its
-    cards (when its text changed) and sync its review (issues and rounds). A failure of
-    the card work must not lose the import: it is logged and the node is
-    written on its own."""
+    """Write an imported node and, in the same transaction, record its new
+    text in the section's history (issue #364; `before` is the node as it was,
+    `author_id` who started the run), re-anchor its cards (when its text
+    changed) and sync its review (issues and rounds). A failure of the card
+    work must not lose the import: it is logged and the node is written with
+    its history alone."""
+
+    async def record() -> None:
+        if content_changed and before is not None:
+            await record_text(
+                outline_repository,
+                before,
+                updated.content_markdown or "",
+                kind=VersionKind.RUN,
+                author_id=author_id,
+                run_id=run_id,
+                now=updated.updated_at,
+            )
+
     if comment_repository is None or not (content_changed or issues is not None):
-        await outline_repository.update(updated)
+        await outline_repository.update(updated, commit=False)
+        await record()
+        await outline_repository.commit()
         return
     try:
         await outline_repository.update(updated, commit=False)
+        await record()
         if content_changed:
             await reanchor_node_cards(comment_repository, updated.id, updated.content_markdown)
         if issues is not None:
@@ -365,7 +395,9 @@ async def _write_node(
                     k: v for k, v in updated.review_summary.items() if k not in ROUND_COUNT_KEYS
                 },
             )
-        await outline_repository.update(updated)
+        await outline_repository.update(updated, commit=False)
+        await record()
+        await outline_repository.commit()
 
 
 async def _sync_source_chunk_counts(
@@ -398,7 +430,10 @@ async def import_graph(
     outline_mode: Literal["project", "generate"] = "project",
     comment_repository: CommentRepository | None = None,
     run_id: uuid.UUID | None = None,
+    author_id: uuid.UUID | None = None,
 ) -> None:
+    """`author_id` (who started the run) is recorded as the author of the
+    texts it wrote, in each section's history (issue #364)."""
     out_dir = work_dir / OUT_DIRNAME
     data = await _load_json(out_dir / "structure_graph.json")
     if data is None:
@@ -419,12 +454,12 @@ async def import_graph(
     if outline_mode == "generate":
         await _replace_outline_from_cli_graph(
             project, nodes_json, children_by_parent, out_dir, citations, outline_repository, now,
-            comment_repository, run_id,
+            comment_repository, run_id, author_id,
         )
     else:
         await _merge_cli_graph_into_outline(
             project, nodes_json, children_by_parent, out_dir, citations, outline_repository, now,
-            comment_repository, run_id,
+            comment_repository, run_id, author_id,
         )
 
     if kb_index is not None:
@@ -441,6 +476,7 @@ async def _merge_cli_graph_into_outline(
     now: datetime,
     comment_repository: CommentRepository | None = None,
     run_id: uuid.UUID | None = None,
+    author_id: uuid.UUID | None = None,
 ) -> None:
     """`outline="project"`: the CLI structured this run from the project's
     own outline (`GenerationService._prepare_work_dir` only writes
@@ -474,6 +510,9 @@ async def _merge_cli_graph_into_outline(
                         and changes["content_markdown"] != node.content_markdown
                     ),
                     issues=issues,
+                    before=node,
+                    author_id=author_id,
+                    run_id=run_id,
                 )
             node_id = node.id
         else:
@@ -484,6 +523,7 @@ async def _merge_cli_graph_into_outline(
             )
             created = await outline_repository.add(new_node)
             node_id = created.id
+            await _record_new_text(outline_repository, created, author_id, run_id)
             if comment_repository is not None and issues is not None:
                 await _write_new_node_reviews(
                     outline_repository, comment_repository, created, issues
@@ -507,6 +547,7 @@ async def _replace_outline_from_cli_graph(
     now: datetime,
     comment_repository: CommentRepository | None = None,
     run_id: uuid.UUID | None = None,
+    author_id: uuid.UUID | None = None,
 ) -> None:
     """`outline="generate"`: the CLI structured this run entirely on its
     own (no project outline was ever sent to it), so its keys have no
@@ -533,10 +574,33 @@ async def _replace_outline_from_cli_graph(
     for index, root_key in enumerate(children_by_parent.get("book", [])):
         await build(root_key, None, index)
 
-    await outline_repository.replace_all(project.id, flat_nodes)
+    saved, _version = await outline_repository.replace_all(project.id, flat_nodes)
+    for node in saved:
+        await _record_new_text(outline_repository, node, author_id, run_id)
     if comment_repository is not None:
         for node, issues in reviewed:
             await _write_new_node_reviews(outline_repository, comment_repository, node, issues)
+
+
+async def _record_new_text(
+    outline_repository: OutlineRepository,
+    node: OutlineNode,
+    author_id: uuid.UUID | None,
+    run_id: uuid.UUID | None,
+) -> None:
+    """The first version of a section this import created (issue #364)."""
+    if not (node.content_markdown or "").strip():
+        return
+    await record_text(
+        outline_repository,
+        dataclass_replace(node, content_markdown=""),
+        node.content_markdown,
+        kind=VersionKind.RUN,
+        author_id=author_id,
+        run_id=run_id,
+        now=node.updated_at,
+    )
+    await outline_repository.commit()
 
 
 async def _write_new_node_reviews(
@@ -565,6 +629,7 @@ async def import_single_node(
     *,
     comment_repository: CommentRepository | None = None,
     run_id: uuid.UUID | None = None,
+    author_id: uuid.UUID | None = None,
 ) -> bool:
     """Sync-back for a succeeded `regenerate_section` run (issue #11) - unlike
     `import_graph`, touches only the one node that was regenerated. A
@@ -607,5 +672,8 @@ async def import_single_node(
         dataclass_replace(node, **changes, updated_at=datetime.now(timezone.utc)),
         content_changed=changes.get("content_markdown") != node.content_markdown,
         issues=issues,
+        before=node,
+        author_id=author_id,
+        run_id=run_id,
     )
     return True
