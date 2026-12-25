@@ -74,6 +74,8 @@ describe('the passage and check behind each citation, in the editable Write view
     await waitFor(() => {
       expect(chips(k1)[0]).toHaveAttribute('data-cite-status', 'unchecked');
       expect(chips(k2)[0]).toHaveAttribute('data-cite-status', 'unchecked');
+      // Its own paragraph unchanged: the partly supported citation keeps its status.
+      expect(chips(k2)[1]).toHaveAttribute('data-cite-status', 'partial');
     }, LONG);
   }, 30000);
 });

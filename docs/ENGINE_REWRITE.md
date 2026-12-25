@@ -1149,7 +1149,8 @@ flagged 22 (0.46). So: when the check flags, it is right; it catches about a thi
 that do not state their sentence, about half leaving single-detail gaps aside, and rarely a sentence
 that draws its own conclusion. No difference between Czech and English is visible at this size (the
 intervals overlap almost entirely). Two more runs of the same check flagged 22 pairs each: the stored
-re-run differs from the published one by one pair (an `inference` pair flipped to `partial`), the
+re-run's flags differ from the published run's by one pair (an `inference` pair flipped to
+`partial`; six verdicts differ in all, mostly between `partial` and `supported`), the
 other (Czech 13, English 9; its per-pair verdicts were not kept) by at least one: the gateway's
 run-to-run variation.
 
@@ -1182,7 +1183,7 @@ reading of a chip:
 Of the 64 pairs that are not supported, 23 are flagged, 31 partly supported and 10 passed; the re-run
 gives 116 / 42 / 22 with 104 / 12 / 0 supported. A passed chip is right nine times in ten; a partly
 supported one is more often a sentence the excerpt does not state than one it does, which is what its
-name and half-filled icon say; "Not auto-checked" (a key the check cannot judge, an edit since the
+name and half-shaded icon say; "Not auto-checked" (a key the check cannot judge, an edit since the
 run) has no figure.
 
 **Regression mode.** When the gateway changes a model, run (local only, never in CI; about 35 requests):

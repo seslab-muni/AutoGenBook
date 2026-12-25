@@ -39,6 +39,12 @@ describe('the passage and check behind each citation, for a reader (issue #367)'
     expect(partlyChip).toHaveAttribute('data-cite-status', 'partial');
     const [, handAddedChip] = await chips(k1);
     expect(handAddedChip).toHaveAccessibleName(/, Not auto-checked$/);
+    // Told apart by icon, never colour alone; partly supported looks like passed but for its icon.
+    const icons = [checked!, partlyChip!, flaggedChip!, handAddedChip!].map((chip) =>
+      chip.querySelector('svg')?.getAttribute('class'),
+    );
+    expect(new Set(icons).size).toBe(4);
+    expect(partlyChip!.className).toBe(checked!.className);
     for (const chip of [checked!, flaggedChip!, partlyChip!, handAddedChip!]) {
       expect(chip.getAttribute('aria-label') ?? chip.textContent).not.toContain('kb_');
     }

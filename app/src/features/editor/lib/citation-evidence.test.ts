@@ -116,6 +116,9 @@ describe('citation statuses (issue #367)', () => {
     expect(cluster('partial', 'supported')).toBe('checked');
     expect(cluster('partial', 'unsupported')).toBe('flagged');
     expect(cluster('supported', 'supported')).toBe('checked');
+    // Every key must have been judged: one the check could not judge leaves the cluster unchecked.
+    expect(cluster('supported', null)).toBe('unchecked');
+    expect(cluster('partial', null)).toBe('unchecked');
     const alone = 'One [kb_a_page_3_1].';
     const one = citationStatuses(alone, [
       evidence('kb_a_page_3_1', [{ span: alone, at: alone.indexOf('['), verdict: 'partial' }]),

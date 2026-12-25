@@ -12,7 +12,8 @@ export type CitationEvidence = components['schemas']['CitationEvidence'];
 
 /**
  * A citation's status. `checked`: the system's citation check read the excerpt and found it states
- * the sentence (it misses about 6 in 10 unsupported citations - never a person's verification);
+ * the sentence (on the labelled set about 1 passed citation in 10 is not truly supported,
+ * docs/ENGINE_REWRITE.md A.9 - never a person's verification);
  * `partial`: the check found the excerpt states part of the sentence, not all of it - information
  * for the author, never a review card; `flagged`: the check found the excerpt does not state the
  * sentence; `unchecked`: never judged - added by hand or through the copilot, edited since the run,
