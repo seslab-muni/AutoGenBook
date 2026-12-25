@@ -260,9 +260,9 @@ paths:
           - type: string
             format: date-time
           - type: 'null'
-          description: Start of the period (inclusive).
+          description: Start of the period (inclusive); UTC unless a zone is given.
           title: Since
-        description: Start of the period (inclusive).
+        description: Start of the period (inclusive); UTC unless a zone is given.
       - name: until
         in: query
         required: false
@@ -271,9 +271,9 @@ paths:
           - type: string
             format: date-time
           - type: 'null'
-          description: End of the period (exclusive).
+          description: End of the period (exclusive); UTC unless a zone is given.
           title: Until
-        description: End of the period (exclusive).
+        description: End of the period (exclusive); UTC unless a zone is given.
       responses:
         '200':
           description: Successful Response
@@ -3878,9 +3878,9 @@ paths:
           - type: string
             format: date-time
           - type: 'null'
-          description: Start of the period (inclusive).
+          description: Start of the period (inclusive); UTC unless a zone is given.
           title: Since
-        description: Start of the period (inclusive).
+        description: Start of the period (inclusive); UTC unless a zone is given.
       - name: until
         in: query
         required: false
@@ -3889,9 +3889,9 @@ paths:
           - type: string
             format: date-time
           - type: 'null'
-          description: End of the period (exclusive).
+          description: End of the period (exclusive); UTC unless a zone is given.
           title: Until
-        description: End of the period (exclusive).
+        description: End of the period (exclusive); UTC unless a zone is given.
       responses:
         '200':
           description: Successful Response
@@ -3932,9 +3932,9 @@ paths:
           - type: string
             format: date-time
           - type: 'null'
-          description: Start of the period (inclusive).
+          description: Start of the period (inclusive); UTC unless a zone is given.
           title: Since
-        description: Start of the period (inclusive).
+        description: Start of the period (inclusive); UTC unless a zone is given.
       - name: until
         in: query
         required: false
@@ -3943,9 +3943,9 @@ paths:
           - type: string
             format: date-time
           - type: 'null'
-          description: End of the period (exclusive).
+          description: End of the period (exclusive); UTC unless a zone is given.
           title: Until
-        description: End of the period (exclusive).
+        description: End of the period (exclusive); UTC unless a zone is given.
       responses:
         '200':
           description: Successful Response
@@ -9010,6 +9010,11 @@ components:
         ownKeyTokens:
           type: integer
           title: Ownkeytokens
+        ownKeyCostUsd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Ownkeycostusd
         suggestions:
           type: integer
           title: Suggestions
@@ -9043,6 +9048,7 @@ components:
       - runCostUsd
       - ownKeyRuns
       - ownKeyTokens
+      - ownKeyCostUsd
       - suggestions
       - suggestionTokens
       - suggestionCostUsd

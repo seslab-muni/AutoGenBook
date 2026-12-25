@@ -24,6 +24,7 @@ class UsageRow(BaseSchema):
     run_cost_usd: float | None
     own_key_runs: int
     own_key_tokens: int
+    own_key_cost_usd: float | None
     suggestions: int
     suggestion_tokens: int
     suggestion_cost_usd: float | None
@@ -57,6 +58,7 @@ def _row(row: UsageRowDomain) -> UsageRow:
         run_cost_usd=row.run_cost_usd,
         own_key_runs=row.own_key_runs,
         own_key_tokens=row.own_key_tokens,
+        own_key_cost_usd=row.own_key_cost_usd,
         suggestions=row.suggestions,
         suggestion_tokens=row.suggestion_tokens,
         suggestion_cost_usd=row.suggestion_cost_usd,

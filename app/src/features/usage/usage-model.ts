@@ -7,6 +7,7 @@ export interface Totals {
   name: string;
   runs: number;
   ownKeyRuns: number;
+  ownKeyCostUsd: number | null;
   suggestions: number;
   tokens: number;
   costUsd: number | null;
@@ -19,6 +20,7 @@ function empty(key: string, name: string): Totals {
     name,
     runs: 0,
     ownKeyRuns: 0,
+    ownKeyCostUsd: null,
     suggestions: 0,
     tokens: 0,
     costUsd: null,
@@ -29,6 +31,8 @@ function empty(key: string, name: string): Totals {
 function add(total: Totals, row: UsageRow): void {
   total.runs += row.runs;
   total.ownKeyRuns += row.ownKeyRuns;
+  if (row.ownKeyCostUsd != null)
+    total.ownKeyCostUsd = (total.ownKeyCostUsd ?? 0) + row.ownKeyCostUsd;
   total.suggestions += row.suggestions;
   total.tokens += row.tokens;
   total.unpriced += row.unpriced;

@@ -3,7 +3,7 @@ consumed, from what is stored (`api.application.usage`)."""
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
 
@@ -18,10 +18,18 @@ from api.presentation.schemas.usage import UsageReport
 router = APIRouter(tags=["usage"])
 
 
+def _utc(value: datetime | None) -> datetime | None:
+    """A time without a zone is read as UTC (not as the database session's zone)."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=timezone.utc)
+
+
 def period(
-    since: datetime | None = Query(default=None, description="Start of the period (inclusive)."),
-    until: datetime | None = Query(default=None, description="End of the period (exclusive)."),
+    since: datetime | None = Query(default=None, description="Start of the period (inclusive); UTC unless a zone is given."),
+    until: datetime | None = Query(default=None, description="End of the period (exclusive); UTC unless a zone is given."),
 ) -> tuple[datetime | None, datetime | None]:
+    since, until = _utc(since), _utc(until)
     if since is not None and until is not None and until <= since:
         raise ValidationFailed("until must be after since")
     return since, until

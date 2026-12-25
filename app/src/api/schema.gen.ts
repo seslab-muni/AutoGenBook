@@ -4328,6 +4328,8 @@ export interface components {
             ownKeyRuns: number;
             /** Ownkeytokens */
             ownKeyTokens: number;
+            /** Ownkeycostusd */
+            ownKeyCostUsd: number | null;
             /** Suggestions */
             suggestions: number;
             /** Suggestiontokens */
@@ -4658,9 +4660,9 @@ export interface operations {
     "admin-usage": {
         parameters: {
             query?: {
-                /** @description Start of the period (inclusive). */
+                /** @description Start of the period (inclusive); UTC unless a zone is given. */
                 since?: string | null;
-                /** @description End of the period (exclusive). */
+                /** @description End of the period (exclusive); UTC unless a zone is given. */
                 until?: string | null;
             };
             header?: never;
@@ -7878,9 +7880,9 @@ export interface operations {
     "usage-my_usage": {
         parameters: {
             query?: {
-                /** @description Start of the period (inclusive). */
+                /** @description Start of the period (inclusive); UTC unless a zone is given. */
                 since?: string | null;
-                /** @description End of the period (exclusive). */
+                /** @description End of the period (exclusive); UTC unless a zone is given. */
                 until?: string | null;
             };
             header?: never;
@@ -7912,9 +7914,9 @@ export interface operations {
     "usage-project_usage": {
         parameters: {
             query?: {
-                /** @description Start of the period (inclusive). */
+                /** @description Start of the period (inclusive); UTC unless a zone is given. */
                 since?: string | null;
-                /** @description End of the period (exclusive). */
+                /** @description End of the period (exclusive); UTC unless a zone is given. */
                 until?: string | null;
             };
             header?: never;

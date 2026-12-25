@@ -22,15 +22,17 @@ async def _project(client: AsyncClient, title: str = "Spent") -> tuple[str, str]
     return project_id, node_id
 
 
-async def _run(session_factory, project_id: str, user: User, *, tokens: int, cost: float | None,
-               own_key: bool = False, finished: datetime = NOW) -> None:
+async def _run(session_factory, project_id: str, user: User | None, *, tokens: int | None, cost: float | None,
+               own_key: bool = False, finished: datetime | None = NOW, queued: datetime | None = None) -> None:
     run_id = uuid.uuid4()
+    queued = queued or (finished or NOW) - timedelta(minutes=30)
     async with session_factory() as session:
         session.add(RunRecord(
-            id=run_id, project_id=uuid.UUID(project_id), kind=RunKind.full, status=RunStatus.succeeded,
-            work_dir="/tmp/none", started_by=user.id, queued_at=finished - timedelta(minutes=30),
-            started_at=finished - timedelta(minutes=29), finished_at=finished, options={"outline": "project"},
-            total_tokens=tokens, total_cost_usd=cost,
+            id=run_id, project_id=uuid.UUID(project_id), kind=RunKind.full,
+            status=RunStatus.succeeded if finished else RunStatus.queued,
+            work_dir="/tmp/none", started_by=user.id if user else None, queued_at=queued,
+            started_at=finished - timedelta(minutes=29) if finished else None, finished_at=finished,
+            options={"outline": "project"}, total_tokens=tokens, total_cost_usd=cost,
         ))
         await session.flush()
         if own_key:
@@ -40,7 +42,7 @@ async def _run(session_factory, project_id: str, user: User, *, tokens: int, cos
         await session.commit()
 
 
-async def _suggestion(session_factory, project_id: str, node_id: str, user: User, *, tokens: int,
+async def _suggestion(session_factory, project_id: str, node_id: str, user: User, *, tokens: int | None,
                       cost: float | None) -> None:
     row_id = uuid.uuid4()
     async with session_factory() as session:
@@ -108,3 +110,36 @@ async def test_the_period_must_be_ordered(authed_client: AsyncClient) -> None:
         "/api/v1/usage", params={"since": NOW.isoformat(), "until": (NOW - timedelta(days=1)).isoformat()}
     )
     assert response.status_code == 422
+
+
+async def test_edges_of_what_is_counted(
+    authed_client: AsyncClient, seeded_user: User, session_factory, client_for
+) -> None:
+    project_id, node_id = await _project(authed_client)
+    reviewer, rita = await client_for("rita.usage@example.com", "Rita")
+    await share(session_factory, project_id, rita, "reviewer")
+    await _run(session_factory, project_id, seeded_user, tokens=100, cost=0.2, own_key=True)
+    await _run(session_factory, project_id, seeded_user, tokens=300, cost=0.3)
+    await _run(session_factory, project_id, seeded_user, tokens=None, cost=None)  # never reported: left out
+    await _run(session_factory, project_id, None, tokens=50, cost=None)  # started by nobody known
+    # Queued only (a requeued run's totals of an earlier attempt), dated by when it was queued.
+    await _run(session_factory, project_id, seeded_user, tokens=7, cost=None, finished=None,
+               queued=NOW - timedelta(days=3))
+    await _suggestion(session_factory, project_id, node_id, rita, tokens=None, cost=None)  # no usage: left out
+    await _suggestion(session_factory, project_id, node_id, rita, tokens=40, cost=None)
+
+    rows = (await authed_client.get(f"/api/v1/projects/{project_id}/usage")).json()["rows"]
+    by_person = {row["userName"]: row for row in rows}
+    me = by_person[seeded_user.display_name]
+    assert (me["runs"], me["runTokens"], me["unpriced"]) == (3, 407, 1)
+    assert (me["ownKeyRuns"], me["ownKeyTokens"], me["ownKeyCostUsd"], me["runCostUsd"]) == (1, 100, 0.2, 0.5)
+    assert by_person[None]["runs"] == 1 and by_person[None]["unpriced"] == 1
+    assert (by_person["Rita"]["suggestions"], by_person["Rita"]["unpriced"]) == (1, 1)
+
+    # `until` bounds the period; a time without a zone is UTC.
+    until = (NOW - timedelta(days=1)).replace(tzinfo=None).isoformat()
+    earlier = (await authed_client.get(f"/api/v1/projects/{project_id}/usage", params={"until": until})).json()
+    assert [(r["userName"], r["runs"], r["runTokens"]) for r in earlier["rows"]] == [(seeded_user.display_name, 1, 7)]
+
+    refused = await reviewer.get(f"/api/v1/projects/{project_id}/usage")
+    assert refused.status_code == 403 and refused.json()["code"] == "role_forbidden"

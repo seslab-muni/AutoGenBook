@@ -15,9 +15,11 @@ Only what is stored already is counted - no new tracking of people:
 Not recorded, so not counted: the source jobs' model calls (bibliographic
 records, figure descriptions, locators) and the book search's embeddings.
 
-A cost is `None` when no request of the row reported one (the gateway prices
-none); `unpriced` counts the runs and requests with tokens but no cost, so a sum
-never pretends to be complete.
+A cost is `None` when nothing in the row reported one (the e-INFRA gateway prices
+nothing); `unpriced` counts the runs and requests with tokens but no cost at all.
+A run some of whose requests were priced has a cost that leaves the unpriced ones
+out (the engine's ledger sums what was priced) and is not counted as unpriced.
+A run requeued after a lost worker keeps the totals of its last attempt only.
 """
 from __future__ import annotations
 
@@ -29,15 +31,18 @@ from typing import Any, Protocol
 
 @dataclass
 class UsageRecord:
-    """One run or one copilot request, as read from where it is stored."""
+    """`count` runs (on the starter's own key or not) or copilot requests of one
+    person in one project, summed where they are stored."""
 
     source: str  # "run" | "suggestion"
     user_id: uuid.UUID | None
     user_name: str | None
     project_id: uuid.UUID
     project_title: str
-    tokens: int | None
+    count: int
+    tokens: int
     cost_usd: float | None
+    unpriced: int = 0
     own_key: bool = False
 
 
@@ -54,6 +59,7 @@ class UsageRow:
     run_cost_usd: float | None = None
     own_key_runs: int = 0
     own_key_tokens: int = 0
+    own_key_cost_usd: float | None = None
     suggestions: int = 0
     suggestion_tokens: int = 0
     suggestion_cost_usd: float | None = None
@@ -106,19 +112,18 @@ def aggregate(records: list[UsageRecord]) -> list[UsageRow]:
                 project_title=r.project_title,
             ),
         )
-        tokens = r.tokens or 0
-        if r.tokens and r.cost_usd is None:
-            row.unpriced += 1
+        row.unpriced += r.unpriced
         if r.source == "run":
-            row.runs += 1
-            row.run_tokens += tokens
+            row.runs += r.count
+            row.run_tokens += r.tokens
             row.run_cost_usd = _add(row.run_cost_usd, r.cost_usd)
             if r.own_key:
-                row.own_key_runs += 1
-                row.own_key_tokens += tokens
+                row.own_key_runs += r.count
+                row.own_key_tokens += r.tokens
+                row.own_key_cost_usd = _add(row.own_key_cost_usd, r.cost_usd)
         else:
-            row.suggestions += 1
-            row.suggestion_tokens += tokens
+            row.suggestions += r.count
+            row.suggestion_tokens += r.tokens
             row.suggestion_cost_usd = _add(row.suggestion_cost_usd, r.cost_usd)
     return sorted(
         rows.values(),

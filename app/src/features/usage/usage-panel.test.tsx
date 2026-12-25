@@ -20,6 +20,7 @@ function row(overrides: Partial<UsageRow>): UsageRow {
     runCostUsd: null,
     ownKeyRuns: 0,
     ownKeyTokens: 0,
+    ownKeyCostUsd: null,
     suggestions: 0,
     suggestionTokens: 0,
     suggestionCostUsd: null,

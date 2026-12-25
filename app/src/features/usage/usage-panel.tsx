@@ -33,7 +33,11 @@ function Cells({ row, ownKeyLabel }: { row: Totals; ownKeyLabel: string }) {
                 {row.ownKeyRuns.toLocaleString()}
               </span>
             </TooltipTrigger>
-            <TooltipContent>{ownKeyLabel}</TooltipContent>
+            <TooltipContent>
+              {row.ownKeyCostUsd != null
+                ? `${ownKeyLabel}: ${money(row.ownKeyCostUsd)}`
+                : ownKeyLabel}
+            </TooltipContent>
           </Tooltip>
         ) : null}
       </td>
