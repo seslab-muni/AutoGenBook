@@ -165,7 +165,7 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
     now = datetime.now(timezone.utc)
     review_id, suggestion_id, run_id, artifact_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     figure = SourceFigure(
-        id=uuid.uuid4(), project_id=pid, source_id=uuid.UUID(source["id"]), figure_key="fig_walk_page_1_1",
+        id=uuid.uuid4(), project_id=pid, source_id=uuid.UUID(source["id"]), figure_key=f"fig_walk_{uuid.uuid4().hex[:8]}_page_1_1",
         locator="page", number=1, position=1, label="", caption_original="Original", caption=None, context="",
         description="", kind="", origin="vector", width=10, height=10, sha256="a" * 64, phash="0" * 16,
         confidence=0.5, mined_excluded=False, mined_exclude_reason=None, user_excluded=None, bbox=None,
@@ -524,5 +524,82 @@ async def test_observe_mode_denies_nothing_and_logs_what_it_would(
         messages = [record.getMessage() for record in caplog.records if record.name == "api.access"]
         assert any("not a member" in m and project["id"] in m for m in messages)
         assert any("capability settings" in m and "role reader" in m for m in messages)
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_another_projects_ids_under_a_members_project_find_nothing(
+    app, authed_client: AsyncClient, seeded_user: User, session_factory, file_storage, tmp_path, client_for
+) -> None:
+    """Every id after the project's in a path (node, source, figure, run, user) is
+    looked up within that project: an editor of A naming B's objects under A's
+    path reaches nothing of B."""
+    a = await _world(authed_client, seeded_user, session_factory, file_storage, tmp_path / "a")
+    b = await _world(authed_client, seeded_user, session_factory, file_storage, tmp_path / "b")
+    editor, user = await client_for("crossing@example.com")
+    await share(session_factory, a.ids["project_id"], user, "editor")
+    mixed = {**b.ids, "project_id": a.ids["project_id"], "user_id": str(seeded_user.id)}
+    checked = 0
+    for method, path, rule in _id_operations(app):
+        secondary = set(_PLACEHOLDER.findall(path)) - {"project_id", "user_id"}
+        if not rule.startswith("project:") or not secondary or path.endswith("/events/stream"):
+            continue
+        response = await _call(editor, method, _fill(path, mixed))
+        assert response.status_code in (404, 422), (method, path, response.status_code, response.text[:300])
+        checked += 1
+    assert checked > 15
+    # B is untouched.
+    node = await authed_client.get(f"/api/v1/projects/{b.ids['project_id']}/outline/{b.ids['node_id']}")
+    assert node.status_code == 200 and node.json()["contentMarkdown"] == BODY
+
+
+def test_the_app_refuses_an_id_no_service_scopes() -> None:
+    router = APIRouter()
+
+    @router.get("/projects/{project_id}/things/{thing_id}", dependencies=[Depends(project_rule(Capability.read))])
+    async def thing(project_id: uuid.UUID, thing_id: uuid.UUID) -> None:
+        return None
+
+    with pytest.raises(RuntimeError, match="thing_id"):
+        verify_access_rules(router, public_mount=False)
+
+
+async def test_a_removed_member_finds_nothing_any_more(
+    authed_client: AsyncClient, seeded_user: User, session_factory, file_storage, tmp_path, client_for
+) -> None:
+    from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
+
+    world = await _world(authed_client, seeded_user, session_factory, file_storage, tmp_path)
+    member, user = await client_for("gone@example.com")
+    await share(session_factory, world.ids["project_id"], user, "editor")
+    urls = (
+        f"/api/v1/projects/{world.ids['project_id']}",
+        f"/api/v1/runs/{world.ids['run_id']}",
+        f"/api/v1/comments/{world.ids['comment_id']}",
+        f"/api/v1/files/{world.ids['file_id']}/content",
+    )
+    for url in urls:
+        assert (await member.get(url)).status_code == 200, url
+    async with session_factory() as session:
+        await SqlAlchemyMemberRepository(session).remove(uuid.UUID(world.ids["project_id"]), user.id, removed_by=None)
+    for url in urls:
+        assert (await member.get(url)).status_code == 404, url
+    assert (await member.get("/api/v1/projects")).json()["total"] == 0
+
+
+async def test_observe_mode_still_refuses_what_would_outlast_it(
+    authed_client: AsyncClient, client_for, monkeypatch
+) -> None:
+    upload = await authed_client.post("/api/v1/files", files={"file": ("x.md", b"# X\n\nText.", "text/markdown")})
+    project = (await authed_client.post("/api/v1/projects", json=PROJECT)).json()
+    outsider, _ = await client_for("lurker@example.com")
+    own = (await outsider.post("/api/v1/projects", json=PROJECT)).json()["id"]
+    monkeypatch.setenv("PROJECT_ACCESS", "observe")
+    get_settings.cache_clear()
+    try:
+        attach = await outsider.post(f"/api/v1/projects/{own}/sources", json={"fileId": upload.json()["id"]})
+        assert attach.status_code == 404
+        assert (await outsider.post(f"/api/v1/projects/{project['id']}/duplicate")).status_code == 404
+        assert (await outsider.get(f"/api/v1/projects/{project['id']}")).status_code == 200
     finally:
         get_settings.cache_clear()

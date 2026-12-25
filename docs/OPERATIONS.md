@@ -89,7 +89,7 @@ LEFT JOIN users u ON u.id = COALESCE(
 WHERE p.owner_id IS NULL;
 ```
 
-(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed); prune with `members` / `unshare`. Preview of what it adds:
+(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed; soft-deleted comments and sources count too), and gives uploads from before 0044 that a project holds as a live source to that project's owner; prune with `members` / `unshare`. Preview of what it adds:
 
 ```sql
 SELECT p.id AS project, p.title, u.email AS becomes_editor

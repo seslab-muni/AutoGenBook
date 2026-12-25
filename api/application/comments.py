@@ -210,7 +210,7 @@ class CommentService:
     async def edit(self, comment_id: uuid.UUID, user: User, *, body_markdown: str) -> NodeComment:
         comment = await self._get_comment(comment_id)
         if comment.kind != CommentKind.COMMENT or comment.author_id != user.id:
-            raise Forbidden("only the author can edit a comment")
+            raise Forbidden("only the author can edit a comment", code="not_author")
         comment.body_markdown = body_markdown
         comment.edited_at = comment.updated_at = datetime.now(timezone.utc)
         updated = await self._comments.update(comment, fields=("body_markdown", "edited_at"))
@@ -221,10 +221,12 @@ class CommentService:
         cards) can be dismissed by whoever may dismiss reviewer issues. Deleting
         a root removes its whole thread."""
         comment = await self._get_comment(comment_id)
-        if comment.author_id is None:
+        if comment.kind == CommentKind.REVIEW or (
+            comment.kind == CommentKind.SUGGESTION and comment.author_id is None
+        ):
             access.require(Capability.dismiss_review)
         elif comment.author_id != access.user_id:
-            raise Forbidden("only the author can delete a comment")
+            raise Forbidden("only the author can delete a comment", code="not_author")
         if comment.parent_id is None:
             await self._comments.soft_delete_thread(comment.thread_id)
         else:

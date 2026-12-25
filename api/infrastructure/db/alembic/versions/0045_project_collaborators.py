@@ -9,7 +9,12 @@ members. So that nobody loses a project they worked on, every account that
 started a run in it, wrote a comment or suggestion in it, attached a source to
 it or queued a source job in it - and is not its owner - gets an `editor` row,
 unless it already has a membership row (live or removed: a removal made with the
-admin CLI since 0044 stands). The owner decided this default on 2026-12-25; the
+admin CLI since 0044 stands). Rows count whether or not they were later deleted
+(a deleted comment, a removed source): the person still worked there.
+
+Uploads from before 0044 (no `uploaded_by`) that a project holds as a live
+source become that project owner's uploads, so they can be attached again and
+deleted; the editor rows are computed first, so this changes none of them. The owner decided this default on 2026-12-25; the
 owner of each project prunes afterwards (`python -m api.scripts.projects members`).
 
 Runs in the same release that starts checking access, so it covers exactly the
@@ -53,6 +58,21 @@ def upgrade() -> None:
         )
     ).rowcount
     logger.info("project collaborators made editors: %s", added)
+    # Uploads from before 0044 record no uploader, so nobody could attach them again or
+    # delete them: they become the uploads of the owner of the (earliest) project that
+    # holds them as a live source. Unattached old uploads stay NULL (CLI only).
+    adopted = op.get_bind().execute(
+        sa.text(
+            "UPDATE files f SET uploaded_by = ("
+            "  SELECT p.owner_id FROM project_sources s JOIN projects p ON p.id = s.project_id"
+            "  WHERE s.file_id = f.id AND s.deleted_at IS NULL AND p.owner_id IS NOT NULL"
+            "  ORDER BY s.created_at, s.id LIMIT 1) "
+            "WHERE f.uploaded_by IS NULL AND f.kind = 'upload' AND EXISTS ("
+            "  SELECT 1 FROM project_sources s JOIN projects p ON p.id = s.project_id"
+            "  WHERE s.file_id = f.id AND s.deleted_at IS NULL AND p.owner_id IS NOT NULL)"
+        )
+    ).rowcount
+    logger.info("older uploads given to their project's owner: %s", adopted)
 
 
 def downgrade() -> None:

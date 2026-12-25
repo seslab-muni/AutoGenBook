@@ -1614,8 +1614,8 @@ class RevisionService:
         the owner of the task notices within a second; a replica that owns it
         stops it at once and records the usage so far."""
         row = await self.get_suggestion(suggestion_id)
-        if row.author_id is not None and row.author_id != user.id:
-            raise Forbidden("only the author can cancel a revision")
+        if row.author_id != user.id:
+            raise Forbidden("only the author can cancel a revision", code="not_author")
         if row.status == CommentStatus.CANCELLED:
             return row
         if row.status != CommentStatus.RUNNING:

@@ -89,6 +89,10 @@ ROLE_CAPABILITIES: dict[ProjectRole, frozenset[Capability]] = {
 }
 ALL_CAPABILITIES = frozenset(Capability)
 
+# What observe mode still refuses an outsider: what would outlive the switch back to
+# `enforce` (a copy of the project is the copier's for good).
+_LASTING = frozenset({Capability.duplicate})
+
 
 def capabilities_of(role: ProjectRole | None, *, observe: bool) -> frozenset[Capability]:
     """What `role` may do; everything in observe mode (nothing is refused there)."""
@@ -171,7 +175,7 @@ class AccessService:
         role = await self._repository.role(user.id, project_id) if project_id is not None else None
         if role is None:
             exists = project_id is not None and await self._repository.project_exists(project_id)
-            if not (self._observe and exists):
+            if not (self._observe and exists) or capability in _LASTING:
                 raise NotFound(not_found)
             logger.warning(
                 "access would deny: user %s is not a member of project %s (%s)",
@@ -227,11 +231,9 @@ class AccessService:
     async def require_own_upload(self, user: User, file_id: uuid.UUID, *, not_found: str) -> None:
         """A request body naming an upload (a new source, an outline import)
         may only name one of the user's own; any other id answers like one that
-        does not exist (`not_found`)."""
+        does not exist (`not_found`). Refused in observe mode too: an attached
+        file stays readable through the project after the switch to `enforce`."""
         exists, uploaded_by = await self._repository.file_uploader(file_id)
         if exists and uploaded_by == user.id:
-            return
-        if exists and self._observe:
-            logger.warning("access would deny: user %s attaching file %s", user.id, file_id)
             return
         raise NotFound(not_found)

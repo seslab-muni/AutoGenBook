@@ -38,8 +38,6 @@ from api.presentation.schemas.runs import run_to_schema
 router = APIRouter(tags=["revisions"])
 
 _SSE_POLL_INTERVAL_S = 0.5
-# Access is re-checked every this many polls (5 s at 0.5 s).
-_ACCESS_RECHECK_POLLS = 10
 _SSE_EVENT_BATCH_LIMIT = 200
 
 
@@ -178,17 +176,14 @@ async def _stream_suggestion_events(
     one terminal event once its status left `running`. Reads only the
     database, so it works on any replica and survives reconnects
     (`Last-Event-ID`). Ends early, with no terminal event, once
-    `still_allowed` (checked every `_ACCESS_RECHECK_POLLS` polls) says the
-    reader lost access to the project (issue #341)."""
-    polls = 0
+    `still_allowed` (checked every poll) says the reader lost access to the
+    project (issue #341)."""
     while True:
         if await is_disconnected():
             return
         async with session_factory() as session:
-            if still_allowed is not None and polls % _ACCESS_RECHECK_POLLS == 0:
-                if not await still_allowed(session):
-                    return
-            polls += 1
+            if still_allowed is not None and not await still_allowed(session):
+                return
             # The row first, then the events: a job writes its last events
             # before it leaves `running`, so a terminal row seen here means all
             # of its events are visible to the read below - the terminal event

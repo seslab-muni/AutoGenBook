@@ -18,6 +18,29 @@ import type {
 /** Project metadata only — `sourcesCount` is counted from the sources table on read. */
 export type ProjectRow = Omit<Project, 'sourcesCount'>;
 
+/** What the mock signed-in user may do in a project they own (the API's owner row of
+ * `ROLE_CAPABILITIES`): everything. */
+export const OWNER_ACCESS: Pick<Project, 'myRole' | 'can'> = {
+  myRole: 'owner',
+  can: {
+    comment: true,
+    resolveOwn: true,
+    resolve: true,
+    dismissReview: true,
+    suggest: true,
+    acceptSuggestions: true,
+    edit: true,
+    sources: true,
+    run: true,
+    cancelRuns: true,
+    settings: true,
+    duplicate: true,
+    share: true,
+    delete: true,
+    transfer: true,
+  },
+};
+
 interface RunEventListener {
   (event: RunEvent, name: 'log' | 'stage' | 'section' | 'done'): void;
 }
@@ -220,6 +243,8 @@ class MockDatabase {
       lastRun: this.lastRunOf(row.lastRunId ?? null),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      myRole: row.myRole,
+      can: row.can,
     };
   }
 

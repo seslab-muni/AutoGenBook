@@ -469,6 +469,17 @@ def test_migration_0045_makes_collaborators_editors(monkeypatch: pytest.MonkeyPa
                 "INSERT INTO project_members (id, project_id, user_id, role, deleted_at) "
                 "VALUES (:id, :p, :u, 'reader', now())"
             ), {"id": uuid.uuid4(), "p": book, "u": users["removed"]})
+            # Uploads from before 0044: one a project holds (adopted by its owner), one nobody holds.
+            held, loose = uuid.uuid4(), uuid.uuid4()
+            for fid_, key in ((held, "held"), (loose, "loose")):
+                conn.execute(sa.text(
+                    "INSERT INTO files (id, storage_key, filename, content_type, size_bytes, sha256, kind, "
+                    "kb_eligible, created_at) VALUES (:id, :k, 'b.md', 'text/markdown', 1, :sha, 'upload', true, now())"
+                ), {"id": fid_, "k": key, "sha": "1" * 64})
+            conn.execute(sa.text(
+                "INSERT INTO project_sources (id, project_id, file_id, source_type, status, created_at) "
+                "VALUES (:id, :p, :f, 'md', 'ready', now())"
+            ), {"id": uuid.uuid4(), "p": other, "f": held})
 
         command.upgrade(config, "0045_project_collaborators")
         expected = {
@@ -477,6 +488,9 @@ def test_migration_0045_makes_collaborators_editors(monkeypatch: pytest.MonkeyPa
             ("book", "removed", "reader", False), ("other", "elsewhere", "editor", True),
         }
         assert members() == expected
+        with engine.connect() as conn:
+            uploaders = dict(conn.execute(sa.text("SELECT storage_key, uploaded_by FROM files")).all())
+        assert (uploaders["held"], uploaders["loose"], uploaders["k"]) == (users["owner"], None, users["uploader"])
         command.downgrade(config, "0044_project_members")
         command.upgrade(config, "head")
         assert members() == expected

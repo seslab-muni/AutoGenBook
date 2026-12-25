@@ -1,5 +1,5 @@
 import { CodePointIndex, makeAnchor } from '@/features/editor/lib/anchors';
-import { db, type ProjectRow } from './db';
+import { OWNER_ACCESS, db, type ProjectRow } from './db';
 import { fakeKbSourceId } from './kb-source-id';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type {
@@ -218,6 +218,7 @@ function seedProject(seed: SeedProject): void {
     lastRunId: null,
     createdAt: seed.createdAt,
     updatedAt: seed.updatedAt,
+    ...OWNER_ACCESS,
   };
   db.projects.set(seed.id, projectRow);
 

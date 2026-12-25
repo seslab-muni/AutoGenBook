@@ -76,7 +76,10 @@ class OutlineImportService:
     async def proposal(self, project_id: uuid.UUID, run: Run) -> OutlineProposal:
         """`run`'s proposal (its `out/plan.json`, rewritten by the engine as it
         plans) diffed against the current outline, like an import."""
-        if run.project_id != project_id or run.kind != RunKind.plan:
+        if run.project_id != project_id:
+            # Another project's run answers like one that does not exist (issue #341).
+            raise NotFound(f"run {run.id} does not exist")
+        if run.kind != RunKind.plan:
             raise NotFound(f"run {run.id} is not an outline proposal of project {project_id}")
         path = Path(run.work_dir) / OUT_DIRNAME / "plan.json"
 

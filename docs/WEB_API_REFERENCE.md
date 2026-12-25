@@ -108,11 +108,13 @@ What each role may do (`api/application/access.py:ROLE_CAPABILITIES`, the one pl
 
 Files: a file can be read by whoever uploaded it (`files.uploadedBy`) and by everyone who can read a project holding it as a live source or a run's artifact; only its uploader may delete it (`403 not_uploader` for a member who can read it). A request body may name only the caller's own upload (`fileId` in `POST /projects`, `POST .../sources`, `POST .../outline/parse`): any other id answers like one that does not exist. `GET /files` lists the caller's own uploads.
 
-Streams (`GET /runs/{id}/events/stream`, `GET /suggestions/{id}/events/stream`) re-check access while open (every poll, and every 10th poll) and end without a terminal event once the reader lost it. Figure images are served `Cache-Control: private, max-age=3600`, so a removed member's browser may still show thumbnails it already loaded for up to an hour.
+Streams (`GET /runs/{id}/events/stream`, `GET /suggestions/{id}/events/stream`) re-check access on every poll while open and end without a terminal event once the reader lost it. Figure images are served `Cache-Control: private, max-age=3600`, so a removed member's browser may still show thumbnails it already loaded for up to an hour.
 
 **By construction**: every `/api/v1` route declares exactly one access rule (`api/presentation/access.py`); `create_app` refuses to start when a route has none, two, or one that does not fit the ids in its path, and publishes each rule as the operation's `x-access` in `docs/openapi.yaml` (`public`, `user`, `project:<capability>`, `run:<capability>`, `comment:<capability>`, `suggestion:<capability>`, `file:read|uploader`). `tests/api/test_access.py` walks every operation as an outsider and as each role.
 
-`PROJECT_ACCESS=observe` (default `enforce`) computes every decision and logs the denials (`access would deny ...`, logger `api.access`) but refuses nothing and lists every project (`myRole: null`, every `can` true, for a project the caller is not in) - for a first deploy on a live database.
+`PROJECT_ACCESS=observe` (default `enforce`) computes every decision and logs the denials (`access would deny ...`, logger `api.access`) but refuses nothing and lists every project (`myRole: null`, every `can` true, for a project the caller is not in) - for a first deploy on a live database. Two things are refused even then, because they would outlast the switch back to `enforce`: a body naming someone else's upload, and an outsider duplicating a project.
+
+Author-only actions (edit or delete one's own comment, cancel one's own revision) answer `403` with `code: not_author`. A duplicate's sources keep pointing at the original files, so a file can stay readable through a copy in a project its uploader does not see, and cannot be deleted while the copy holds it (`409`). An editor can re-attach only their own uploads.
 
 ## System endpoints
 

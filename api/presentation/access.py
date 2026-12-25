@@ -11,6 +11,7 @@ cannot forget its check. The rule of each operation is published as
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
@@ -158,6 +159,14 @@ _PATH_KINDS: tuple[tuple[str, RuleKind], ...] = (
 )
 
 
+# Ids in a path besides the one its rule reads: the route's service must look each up
+# *within* the rule's project (e.g. `OutlineService._get_node`), and
+# `tests/api/test_access.py` walks every route with another project's ids to prove it. A
+# placeholder not listed here stops the app from starting until it is scoped and added.
+SCOPED_BY_SERVICE = frozenset({"node_id", "source_id", "figure_id", "figure_key", "run_id", "user_id"})
+_PLACEHOLDER = re.compile(r"\{([^}]+)\}")
+
+
 def _expected_kinds(path: str) -> set[RuleKind]:
     for placeholder, kind in _PATH_KINDS:
         if placeholder in path:
@@ -189,6 +198,13 @@ def route_rule(route: APIRoute, *, public_mount: bool) -> AccessRule:
         raise RuntimeError(
             f"{where} has the access rule {rule}, but its path needs a "
             f"{' or '.join(sorted(_expected_kinds(route.path)))} rule"
+        )
+    primary = f"{rule.kind}_id"
+    unscoped = set(_PLACEHOLDER.findall(route.path)) - SCOPED_BY_SERVICE - {primary}
+    if unscoped:
+        raise RuntimeError(
+            f"{where}: path ids {sorted(unscoped)} are neither its rule's ({primary}) nor in "
+            "SCOPED_BY_SERVICE (api.presentation.access)"
         )
     if (rule.kind == "public") != public_mount:
         raise RuntimeError(f"{where}: a public rule belongs on the public mount, and only there")
