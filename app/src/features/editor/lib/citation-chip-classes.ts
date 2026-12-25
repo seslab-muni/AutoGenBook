@@ -5,7 +5,8 @@ import type { CitationStatus } from '@/features/editor/lib/citation-evidence';
 /** The citation chip's look, shared by the read-only view (`CitationChip`) and the Write view's DOM chips (`node-views.ts`). */
 export const CHIP_CLASS =
   'not-prose mx-0.5 inline-flex max-w-72 items-center gap-1 rounded-full border px-1.5 py-0.5 align-baseline text-[11px] font-medium whitespace-nowrap';
-export const CHIP_RESOLVED = 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20';
+// The hover tint stays light enough for the label's 4.5:1 contrast (at /20 it was 4.49:1).
+export const CHIP_RESOLVED = 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15';
 export const CHIP_UNRESOLVED =
   'cursor-default border-dashed border-muted-foreground/40 text-muted-foreground';
 
