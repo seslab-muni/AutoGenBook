@@ -14,7 +14,12 @@ describe('Studio editor pane (routed) — a container node in the Write view', (
   it('shows what it has, read-only, and offers no editor (text is written per leaf section)', async () => {
     renderRouterApp('/p/book-reinforcement-learning?node=rl-ch-1');
     expect(
-      await screen.findByRole('heading', { level: 1, name: /Markov Decision Processes/ }, LONG),
+      // The exact title: the section's own text may render a "Chapter 1: …" heading too.
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Markov Decision Processes and Dynamic Programming' },
+        LONG,
+      ),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Source' })).toBeEnabled());
     await new Promise((resolve) => setTimeout(resolve, 300));

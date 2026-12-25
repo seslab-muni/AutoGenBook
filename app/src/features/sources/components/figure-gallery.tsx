@@ -28,6 +28,7 @@ import { isRebuiltTable } from '@/features/editor/lib/figures';
 import { FigureCaptionField } from '@/features/sources/components/figure-caption-field';
 import { mining } from '@/features/sources/hooks/use-figure-jobs-settled';
 import { cn } from '@/lib/utils';
+import { useProjectAccess } from '@/features/projects/access';
 
 /** Why the miner set a figure aside (`SourceFigure.excludeReason`, other than the user's own). */
 const AUTO_REASONS: Record<string, string> = {
@@ -87,6 +88,9 @@ function ExcludeToggle({
   className?: string;
 }) {
   const mutation = useUpdateFigureMutation(projectId, figure.sourceId);
+  // A role that may not change sources sees whether a figure is excluded, not a toggle.
+  const { can } = useProjectAccess();
+  if (!can.sources) return null;
   return (
     <IconAction
       label={figure.excluded ? 'Include' : 'Exclude'}
@@ -265,6 +269,7 @@ export function FigureGallery({ projectId, source, onOpenChange }: FigureGallery
   const viewingIndex = visible.findIndex((figure) => figure.id === viewingId);
   const viewing = viewingIndex >= 0 ? visible[viewingIndex] : undefined;
   const ownWork = source?.ownWork ?? false;
+  const { can } = useProjectAccess();
 
   const close = (open: boolean) => {
     if (!open) {
@@ -376,25 +381,27 @@ export function FigureGallery({ projectId, source, onOpenChange }: FigureGallery
           <DialogTitle className="min-w-0 truncate text-base" title={source?.name}>
             {source?.name}
           </DialogTitle>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant={ownWork ? 'secondary' : 'ghost'}
-                size="icon-sm"
-                aria-label="Own work"
-                aria-pressed={ownWork}
-                disabled={updateSource.isPending || source === null}
-                className="ml-auto shrink-0"
-                onClick={() => updateSource.mutate({ ownWork: !ownWork })}
-              >
-                <UserPen />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {ownWork ? 'Own work: figures are not credited' : 'Own work'}
-            </TooltipContent>
-          </Tooltip>
+          {can.sources ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={ownWork ? 'secondary' : 'ghost'}
+                  size="icon-sm"
+                  aria-label="Own work"
+                  aria-pressed={ownWork}
+                  disabled={updateSource.isPending || source === null}
+                  className="ml-auto shrink-0"
+                  onClick={() => updateSource.mutate({ ownWork: !ownWork })}
+                >
+                  <UserPen />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {ownWork ? 'Own work: figures are not credited' : 'Own work'}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
         </DialogHeader>
         <div className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">
           {body}

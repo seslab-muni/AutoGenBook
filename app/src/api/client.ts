@@ -1,6 +1,6 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 
-import { authKeys } from '@/api/queries/keys';
+import { authKeys, projectKeys } from '@/api/queries/keys';
 import { queryClient } from '@/app/query-client';
 import { getAuthHeaders } from '@/auth/session';
 
@@ -103,6 +103,13 @@ const requestMiddleware: Middleware = {
  * context. A dynamic import resolves after the initial module graph has settled, so it always
  * sees the fully-initialized singleton.
  */
+/** A project's own detail (not its outline, comments, ... under it) or a project list. */
+function isProjectOrList(query: { queryKey: readonly unknown[] }): boolean {
+  const [root, kind] = query.queryKey;
+  if (root !== projectKeys.all[0]) return false;
+  return kind === 'list' || (kind === 'detail' && query.queryKey.length === 3);
+}
+
 const responseMiddleware: Middleware = {
   onResponse({ response, schemaPath }) {
     if (
@@ -120,6 +127,24 @@ const responseMiddleware: Middleware = {
       void import('@/app/router')
         .then(({ router }) => router.navigate({ to: '/login', search: { redirect: current } }))
         .then(() => queryClient.removeQueries({ queryKey: authKeys.all }));
+    }
+    if (response.status === 403 || response.status === 404) {
+      // Issue #341: a member's role may have changed since the project was loaded - made a
+      // reader (403 `role_forbidden`) or removed (404 "project … does not exist"). The failing
+      // call shows its own error; the projects' `myRole`/`can` and the lists are read again, so
+      // the controls follow what the server now allows (a removed member gets the not-found view).
+      void response
+        .clone()
+        .json()
+        .then((body: { code?: string; detail?: string }) => {
+          if (
+            body?.code === 'role_forbidden' ||
+            /^project \S+ does not exist$/.test(body?.detail ?? '')
+          ) {
+            void queryClient.invalidateQueries({ predicate: isProjectOrList });
+          }
+        })
+        .catch(() => undefined);
     }
     return response;
   },

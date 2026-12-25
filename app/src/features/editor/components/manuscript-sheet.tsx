@@ -100,6 +100,7 @@ import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { MarginPanel } from '@/features/editor/margin/margin-panel';
 import { observePaperRegion } from '@/features/commands/paper-center';
 import { useCopilot } from '@/features/editor/margin/use-copilot';
+import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 import { useSuggestionStreams } from '@/features/editor/margin/suggestion-progress';
 import { parseReviewSummary } from '@/features/editor/lib/card-payloads';
 import { useMarginStore } from '@/features/editor/margin/margin-store';
@@ -193,7 +194,11 @@ export function ManuscriptSheet({
 
   const useLatex = node.contentLatex.length > 0 && node.contentMarkdown.length === 0;
   const field = useLatex ? 'contentLatex' : 'contentMarkdown';
-  const readOnly = node.status === 'drafting';
+  // Read-only while a run writes it, and always for a role that may not edit (issue #341).
+  const { can, role } = useProjectAccess();
+  const notAllowed = notAllowedReason(role);
+  const generating = node.status === 'drafting';
+  const readOnly = generating || !can.edit;
 
   // Counted over LF text everywhere (CodeMirror normalises line endings, so anchors must too).
   const serverText = normalizeEol(node[field]);
@@ -837,7 +842,7 @@ export function ManuscriptSheet({
   // "Regenerate again" on a run page lands here: the window opens on Rewrite, once.
   const rewriteOpened = useRef(false);
   useEffect(() => {
-    if (!initialRewrite || rewriteOpened.current) return;
+    if (!initialRewrite || rewriteOpened.current || !can.suggest) return;
     rewriteOpened.current = true;
     copilot.openPrompt(null, 'header', {
       verb: 'rewrite',
@@ -845,7 +850,7 @@ export function ManuscriptSheet({
       explicit: true,
     });
     onInitialRewriteConsumed?.();
-  }, [initialRewrite, copilot, onInitialRewriteConsumed]);
+  }, [initialRewrite, copilot, onInitialRewriteConsumed, can.suggest]);
 
   // Why a whole-section Rewrite (a regenerate run) cannot start, found out before anything is sent.
   const { runningRun, queuedRuns } = useProjectRuns(projectId);
@@ -853,6 +858,8 @@ export function ManuscriptSheet({
     (run) => run.kind === 'regenerate_section' && run.targetNodeId === node.id,
   );
   const rewriteBlock = useMemo<RewriteBlock | null>(() => {
+    // A rewrite is a regenerate run: a reviewer revises, only who may run rewrites.
+    if (!can.run) return { reason: notAllowed, remedy: null };
     if (!nodeIsLeaf) {
       return {
         reason:
@@ -881,7 +888,16 @@ export function ManuscriptSheet({
     if (queuedHere) return { reason: 'This section already has a rewrite queued.', remedy: null };
     if (runningRun) return { reason: 'A run is currently running for this project.', remedy: null };
     return null;
-  }, [nodeIsLeaf, liveNode.contentLocked, node.cliKey, lastRunId, queuedHere, runningRun]);
+  }, [
+    can.run,
+    notAllowed,
+    nodeIsLeaf,
+    liveNode.contentLocked,
+    node.cliKey,
+    lastRunId,
+    queuedHere,
+    runningRun,
+  ]);
 
   const threadsRef = useRef(section.threads);
   useEffect(() => {
@@ -1003,7 +1019,9 @@ export function ManuscriptSheet({
     view !== 'write'
       ? 'Only in the Write view.'
       : readOnly
-        ? 'Not while a run is writing this section.'
+        ? generating
+          ? 'Not while a run is writing this section.'
+          : notAllowed
         : !writeEditable
           ? 'This section is not edited in the Write view.'
           : !editor
@@ -1079,7 +1097,11 @@ export function ManuscriptSheet({
       title: 'Prompt the copilot about this section',
       group: 'Editor',
       keywords: ['ai', 'rewrite', 'revise'],
-      disabledReason: nodeIsLeaf ? undefined : 'The copilot works on the text of a leaf section.',
+      disabledReason: !can.suggest
+        ? notAllowed
+        : nodeIsLeaf
+          ? undefined
+          : 'The copilot works on the text of a leaf section.',
       run: () =>
         copilot.openPrompt(null, 'header', { verb: anchorsEnabled ? 'revise' : 'rewrite' }),
     },
@@ -1088,8 +1110,9 @@ export function ManuscriptSheet({
       title: nodeIsLeaf ? 'Proofread this section' : 'Proofread every section of this chapter',
       group: 'Editor',
       keywords: ['spelling', 'grammar'],
-      disabledReason:
-        nodeIsLeaf && !anchorsEnabled
+      disabledReason: !can.suggest
+        ? notAllowed
+        : nodeIsLeaf && !anchorsEnabled
           ? 'Proofreading works on Markdown, not LaTeX.'
           : proofreading
             ? 'Proofreading is running.'
@@ -1101,13 +1124,18 @@ export function ManuscriptSheet({
       title: 'Chapter options',
       group: 'Editor',
       keywords: ['brief', 'instructions', 'sources', 'scope'],
+      disabledReason: can.edit ? undefined : notAllowed,
       run: () => setOptionsOpen(true),
     },
     {
       id: 'editor.save',
       title: BINDINGS['editor.save'].title,
       group: 'Editor',
-      disabledReason: readOnly ? 'This section is read-only.' : undefined,
+      disabledReason: readOnly
+        ? generating
+          ? 'This section is read-only.'
+          : notAllowed
+        : undefined,
       run: () => {
         flush();
         restoreEditorFocus();
@@ -1141,7 +1169,9 @@ export function ManuscriptSheet({
       <div className="flex h-full min-h-0 flex-col">
         <PaneToolbar className="@container">
           <div className="-mx-0.5 -my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-0.5 py-1">
-            <LockContentButton projectId={projectId} node={liveNode} flat={flatNodes} />
+            {can.edit ? (
+              <LockContentButton projectId={projectId} node={liveNode} flat={flatNodes} />
+            ) : null}
             <ToggleGroup
               aria-label="Editor view"
               value={view}
@@ -1152,57 +1182,67 @@ export function ManuscriptSheet({
               <ToggleGroupItem value="write">Write</ToggleGroupItem>
               <ToggleGroupItem value="source">Source</ToggleGroupItem>
             </ToggleGroup>
-            <ChapterOptionsPopover
-              projectId={projectId}
-              node={liveNode}
-              flat={flatNodes}
-              open={optionsOpen}
-              focus={optionsFocus}
-              onOpenChange={(open) => {
-                setOptionsOpen(open);
-                if (!open) setOptionsFocus('brief');
-              }}
-            />
-            <HeaderIconButton
-              label="Copilot"
-              tooltip={
-                !nodeIsLeaf
-                  ? 'The copilot works on the text of a section; select a leaf section'
-                  : !anchorsEnabled
-                    ? 'This section holds LaTeX: the copilot can only rewrite it from its brief'
-                    : 'Prompt the copilot about this section'
-              }
-              disabled={!nodeIsLeaf}
-              copilotTrigger
-              onClick={() =>
-                copilot.openPrompt(null, 'header', { verb: anchorsEnabled ? 'revise' : 'rewrite' })
-              }
-            >
-              <Sparkles />
-            </HeaderIconButton>
-            <HeaderIconButton
-              label="Proofread"
-              tooltip={
-                nodeIsLeaf
-                  ? anchorsEnabled
-                    ? 'Proofread this section'
-                    : 'This section holds LaTeX: proofreading works on Markdown'
-                  : 'Proofread every section of this chapter'
-              }
-              disabled={(nodeIsLeaf && !anchorsEnabled) || proofreading}
-              onClick={() => void copilot.proofreadNode()}
-            >
-              <SpellCheck2 />
-            </HeaderIconButton>
-            <FigurePicker
-              projectId={projectId}
-              preferredSourceIds={sectionSourceIds}
-              disabledReason={figureReason}
-              open={figuresOpen}
-              onOpenChange={setFiguresOpen}
-              onPlace={(figure) => editor?.insertFigure(figure.key, '')}
-              onReference={(figure) => editor?.insertFigureReference(figure.key)}
-            />
+            {can.edit ? (
+              <ChapterOptionsPopover
+                projectId={projectId}
+                node={liveNode}
+                flat={flatNodes}
+                open={optionsOpen}
+                focus={optionsFocus}
+                onOpenChange={(open) => {
+                  setOptionsOpen(open);
+                  if (!open) setOptionsFocus('brief');
+                }}
+              />
+            ) : null}
+            {can.suggest ? (
+              <>
+                <HeaderIconButton
+                  label="Copilot"
+                  tooltip={
+                    !nodeIsLeaf
+                      ? 'The copilot works on the text of a section; select a leaf section'
+                      : !anchorsEnabled
+                        ? 'This section holds LaTeX: the copilot can only rewrite it from its brief'
+                        : 'Prompt the copilot about this section'
+                  }
+                  disabled={!nodeIsLeaf}
+                  copilotTrigger
+                  onClick={() =>
+                    copilot.openPrompt(null, 'header', {
+                      verb: anchorsEnabled ? 'revise' : 'rewrite',
+                    })
+                  }
+                >
+                  <Sparkles />
+                </HeaderIconButton>
+                <HeaderIconButton
+                  label="Proofread"
+                  tooltip={
+                    nodeIsLeaf
+                      ? anchorsEnabled
+                        ? 'Proofread this section'
+                        : 'This section holds LaTeX: proofreading works on Markdown'
+                      : 'Proofread every section of this chapter'
+                  }
+                  disabled={(nodeIsLeaf && !anchorsEnabled) || proofreading}
+                  onClick={() => void copilot.proofreadNode()}
+                >
+                  <SpellCheck2 />
+                </HeaderIconButton>
+              </>
+            ) : null}
+            {can.edit ? (
+              <FigurePicker
+                projectId={projectId}
+                preferredSourceIds={sectionSourceIds}
+                disabledReason={figureReason}
+                open={figuresOpen}
+                onOpenChange={setFiguresOpen}
+                onPlace={(figure) => editor?.insertFigure(figure.key, '')}
+                onReference={(figure) => editor?.insertFigureReference(figure.key)}
+              />
+            ) : null}
             {!outlineOpen ? (
               <SectionJumpSelect
                 flat={flatNodes}
@@ -1260,11 +1300,11 @@ export function ManuscriptSheet({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-            <SaveStatusBadge status={status} collapsible />
+            {can.edit ? <SaveStatusBadge status={status} collapsible /> : null}
           </div>
         </PaneToolbar>
 
-        {readOnly ? (
+        {generating ? (
           <div className="flex items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs font-medium text-warning-foreground">
             <Lock className="size-3.5 shrink-0" />
             This section is being generated by a run — editing is disabled until it finishes.
@@ -1397,12 +1437,14 @@ export function ManuscriptSheet({
                 ownsSelection={editor !== null}
                 enabled={anchorsEnabled}
                 highlights={section.highlights}
-                onComment={startComment}
+                {...(can.comment ? { onComment: startComment } : {})}
                 onFocusThread={focusThreadCard}
                 onPrompt={
-                  anchorsEnabled ? (anchor) => copilot.openPrompt(anchor, 'selection') : undefined
+                  anchorsEnabled && can.suggest
+                    ? (anchor) => copilot.openPrompt(anchor, 'selection')
+                    : undefined
                 }
-                onChip={anchorsEnabled ? copilot.runChip : undefined}
+                onChip={anchorsEnabled && can.suggest ? copilot.runChip : undefined}
               />
               <CitationPopover
                 root={region}
@@ -1487,7 +1529,7 @@ export function ManuscriptSheet({
                 currentText={draft}
                 // The hash is of the imported Markdown: a LaTeX section's text is not comparable.
                 importedHash={useLatex ? null : (reviewSummary?.textHash ?? null)}
-                onFix={anchorsEnabled ? fixFromChanges : undefined}
+                onFix={anchorsEnabled && can.suggest ? fixFromChanges : undefined}
                 onCloseAutoFocus={(event) => {
                   const target = changesReturn.current;
                   changesReturn.current = null;

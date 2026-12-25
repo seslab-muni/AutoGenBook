@@ -12,7 +12,8 @@ interface SelectionToolbarProps {
   /** Size of the positioned parent, to keep the bar inside the pane. */
   containerWidth: number;
   containerHeight?: number;
-  onComment: () => void;
+  /** Absent for a role that may not comment. */
+  onComment?: (() => void) | undefined;
   /**
    * `Prompt…` and the quick chips: each renders only with its handler supplied (none for a section the
    * copilot cannot revise); with neither, only `Comment` renders.
@@ -58,18 +59,20 @@ export function SelectionToolbar({
       // A press on the bar must not blur the editor or collapse the selection.
       onMouseDown={(event) => event.preventDefault()}
     >
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="text-background hover:bg-background/15 hover:text-background"
-        aria-keyshortcuts={shortcutAria('selection.comment')}
-        title={`Comment (${commentKey}). With the caret inside a highlight, ${commentKey} jumps to its card instead.`}
-        onClick={onComment}
-      >
-        <MessageSquarePlus />
-        Comment
-      </Button>
+      {onComment ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="text-background hover:bg-background/15 hover:text-background"
+          aria-keyshortcuts={shortcutAria('selection.comment')}
+          title={`Comment (${commentKey}). With the caret inside a highlight, ${commentKey} jumps to its card instead.`}
+          onClick={onComment}
+        >
+          <MessageSquarePlus />
+          Comment
+        </Button>
+      ) : null}
       {onPrompt ? (
         <Button
           type="button"

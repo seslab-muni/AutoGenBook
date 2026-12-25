@@ -12,6 +12,7 @@ import { trimRange } from '@/features/editor/lib/dom-source-selection';
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
 import type { MarginGeometry } from './geometry';
 import { SelectionToolbar } from './selection-toolbar';
+import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 
 interface Box {
   top: number;
@@ -36,7 +37,8 @@ interface SelectionLayerProps {
   enabled: boolean;
   /** Located ranges of the cards currently shown, for "caret inside a highlight" (UTF-16 offsets). */
   highlights: readonly { id: string; kind: string; start: number; end: number; hidden: boolean }[];
-  onComment: (anchor: Anchor) => void;
+  /** Commenting on the selection; absent for a role that may not comment (issue #341). */
+  onComment?: ((anchor: Anchor) => void) | undefined;
   /** Focus the card of the highlight the caret is in. */
   onFocusThread: (id: string) => void;
   /** `Prompt…`: with the flag on and this supplied, the toolbar shows it. Gets the selected range. */
@@ -172,7 +174,7 @@ export function SelectionLayer({
 
   function startComment() {
     const anchor = selectedAnchor('comment on');
-    if (!anchor) return;
+    if (!anchor || !onComment) return;
     setDismissedKey(selectionKey);
     onComment(anchor);
   }
@@ -196,9 +198,10 @@ export function SelectionLayer({
   useEffect(() => {
     escapeRef.current = { visible, selectionKey };
   });
+  const { can, role } = useProjectAccess();
   // `useHotkeys` hands the listener the callbacks of the latest render.
   const comment = () => {
-    if (selection && selection.from !== selection.to) {
+    if (selection && selection.from !== selection.to && onComment) {
       startComment();
       return;
     }
@@ -246,7 +249,11 @@ export function SelectionLayer({
       title: BINDINGS['selection.comment'].title,
       group: 'Editor',
       keywords: ['note', 'review'],
-      disabledReason: enabled ? undefined : 'Comments are on Markdown text only.',
+      disabledReason: !enabled
+        ? 'Comments are on Markdown text only.'
+        : onComment
+          ? undefined
+          : notAllowedReason(role),
       run: comment,
     },
     {
@@ -254,7 +261,11 @@ export function SelectionLayer({
       title: BINDINGS['selection.prompt'].title,
       group: 'Editor',
       keywords: ['ai', 'copilot', 'revise'],
-      disabledReason: onPrompt ? undefined : 'The copilot cannot revise this text.',
+      disabledReason: onPrompt
+        ? undefined
+        : !can.suggest
+          ? notAllowedReason(role)
+          : 'The copilot cannot revise this text.',
       run: prompt,
     },
   ]);
@@ -271,13 +282,13 @@ export function SelectionLayer({
     return () => pane.removeEventListener('keydown', onKeyDown);
   }, [paneRef]);
 
-  if (!visible || !box) return null;
+  if (!visible || !box || (!onComment && !onPrompt)) return null;
   return (
     <SelectionToolbar
       rect={box}
       containerWidth={paneSize.width}
       containerHeight={paneSize.height}
-      onComment={startComment}
+      onComment={onComment ? startComment : undefined}
       onPrompt={onPrompt ? startPrompt : undefined}
       onChip={onChip ? sendChip : undefined}
     />

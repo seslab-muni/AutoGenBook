@@ -28,6 +28,7 @@ import {
   RUN_STATUS_LABELS,
 } from '@/features/runs/lib/run-format';
 import { useUiStore } from '@/stores/ui-store';
+import { useProjectAccess } from '@/features/projects/access';
 
 interface RunsPanelProps {
   projectId: string;
@@ -169,6 +170,7 @@ function RunRow({
   onNavigate: () => void;
   onCancel: () => void;
 }) {
+  const mayCancel = useProjectAccess().can.cancelRuns;
   const duration = formatDuration(run.startedAt, run.finishedAt);
   const statusLabel =
     run.status === 'queued' && run.queuePosition != null
@@ -208,7 +210,7 @@ function RunRow({
         {formatCost(run.totalCostUsd) ?? '—'}
       </td>
       <td className="py-1.5 pr-1 text-right">
-        {CANCELLABLE_STATUSES.has(run.status) ? (
+        {mayCancel && CANCELLABLE_STATUSES.has(run.status) ? (
           <Button
             type="button"
             variant="ghost"

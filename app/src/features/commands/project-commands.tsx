@@ -9,6 +9,7 @@ import { useUiStore, type ExportFormat } from '@/stores/ui-store';
 
 import { SEARCH_PREFIX, usePaletteStore } from './palette-store';
 import { useRegisterCommands, type Command } from './registry';
+import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 
 const EXPORT_FORMATS: readonly { id: ExportFormat; title: string }[] = [
   { id: 'markdown', title: 'Markdown' },
@@ -26,6 +27,9 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
   const { data: styles } = useQuery(citations.styles());
   const { mutate: updateProject } = useUpdateProjectMutation(project.id);
   const currentStyle = project.citationStyle;
+  // Issue #341: commands stay listed for every role, refused with the reason where it lacks the right.
+  const { can, role } = useProjectAccess();
+  const notAllowed = notAllowedReason(role);
 
   const commands = useMemo<readonly Command[]>(() => {
     const others = (projectList?.items ?? []).filter((item) => item.id !== project.id);
@@ -35,6 +39,7 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
         title: running ? 'Queue another run' : 'Start a run',
         group: 'Project',
         keywords: ['generate', 'run'],
+        disabledReason: can.run ? undefined : notAllowed,
         run: () => openModal('start-run'),
       },
       {
@@ -74,8 +79,11 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
         title: 'Citation style',
         group: 'Project',
         keywords: ['bibliography', 'references', 'csl'],
-        disabledReason:
-          styles && styles.length > 0 ? undefined : 'The citation styles are loading.',
+        disabledReason: !can.settings
+          ? notAllowed
+          : styles && styles.length > 0
+            ? undefined
+            : 'The citation styles are loading.',
         choose: {
           placeholder: 'Citation style',
           choices: () =>
@@ -98,6 +106,7 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
         id: 'project.settings',
         title: 'Project settings',
         group: 'Project',
+        disabledReason: can.settings ? undefined : notAllowed,
         run: () => openModal('settings'),
       },
       {
@@ -120,6 +129,9 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
       },
     ];
   }, [
+    can.run,
+    can.settings,
+    notAllowed,
     projectList,
     project.id,
     running,

@@ -24,6 +24,7 @@ import { MarginCard } from './margin-card';
 import { ReviewSummaryStrip } from './review-summary-strip';
 import type { ReviewSummary } from '@/features/editor/lib/card-payloads';
 import { extraBottom, layoutMargin, type LayoutItem } from './margin-layout';
+import { useProjectAccess } from '@/features/projects/access';
 import { DRAFT_ID, useMarginStore, type ComposerDraft } from './margin-store';
 import { isThreadClosed, type MarginFilter, type MarginThread } from './threads';
 
@@ -128,6 +129,7 @@ export function MarginPanel({
   anchorNote,
 }: MarginPanelProps) {
   const filter = useMarginStore((state) => state.filter);
+  const { can } = useProjectAccess();
   const showResolved = useMarginStore((state) => state.showResolved);
   const focusedId = useMarginStore((state) => state.focusedId);
   const focusRequest = useMarginStore((state) => state.focusRequest);
@@ -542,20 +544,22 @@ export function MarginPanel({
               {showResolved ? 'Hide' : 'Show'} resolved ({closedCount})
             </TooltipContent>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Comment on the whole section"
-                onClick={() => openComposer({ kind: 'comment', anchor: null })}
-              >
-                <MessageSquarePlus />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Comment on the whole section</TooltipContent>
-          </Tooltip>
+          {can.comment ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Comment on the whole section"
+                  onClick={() => openComposer({ kind: 'comment', anchor: null })}
+                >
+                  <MessageSquarePlus />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Comment on the whole section</TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
       </div>
       {anchorNote ? (

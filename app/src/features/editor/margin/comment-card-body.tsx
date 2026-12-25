@@ -10,6 +10,7 @@ import {
   useUpdateCommentMutation,
 } from '@/api/queries/comments';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { useProjectAccess } from '@/features/projects/access';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/features/editor/lib/use-now';
 import { formatRelativeTime } from '@/features/runs/lib/run-format';
@@ -163,6 +164,15 @@ export function CommentCardBody({
   const suggestions = thread.replies.filter((reply) => reply.kind === 'suggestion');
   const messages = review ? replies : [thread.root, ...replies];
   const rootPending = isPending(thread.root);
+  // Issue #341: what this role may do with the thread (the API decides the same way).
+  const { can } = useProjectAccess();
+  const mayReply = can.comment;
+  const mayResolve = review
+    ? can.dismissReview
+    : can.resolve ||
+      (can.resolveOwn && ctx.currentUserId !== null && thread.root.authorId === ctx.currentUserId);
+  const fixWithCopilot = can.suggest ? ctx.onFixWithCopilot : undefined;
+  const sendToCopilot = can.suggest ? ctx.onSendToCopilot : undefined;
 
   function failed(action: string) {
     return (error: unknown) => toast.error(`Could not ${action}: ${problemMessage(error)}`);
@@ -186,7 +196,9 @@ export function CommentCardBody({
             <Message
               key={message.id}
               comment={message}
-              own={ctx.currentUserId !== null && message.authorId === ctx.currentUserId}
+              own={
+                can.comment && ctx.currentUserId !== null && message.authorId === ctx.currentUserId
+              }
               ctx={ctx}
               onDelete={(target) => {
                 deleteTrigger.current = document.activeElement as HTMLElement | null;
@@ -200,7 +212,7 @@ export function CommentCardBody({
         <SuggestionBlock key={suggestion.id} suggestion={suggestion} thread={thread} ctx={ctx} />
       ))}
 
-      {replying ? (
+      {replying && mayReply ? (
         <CommentComposer
           label="Reply"
           placeholder="Reply…"
@@ -223,69 +235,68 @@ export function CommentCardBody({
             ctx.onCommentSent?.(reply);
           }}
         />
-      ) : (
+      ) : mayReply || mayResolve || fixWithCopilot || sendToCopilot ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            ref={replyButton}
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={rootPending}
-            onClick={() => setReplying(true)}
-          >
-            Reply
-          </Button>
-          {review && ctx.onFixWithCopilot && !resolved ? (
+          {mayReply ? (
+            <Button
+              ref={replyButton}
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={rootPending}
+              onClick={() => setReplying(true)}
+            >
+              Reply
+            </Button>
+          ) : null}
+          {review && fixWithCopilot && !resolved ? (
             <Button
               type="button"
               variant="outline"
               size="xs"
-              onClick={() => ctx.onFixWithCopilot?.(thread)}
+              onClick={() => fixWithCopilot(thread)}
             >
               <Sparkles />
               Fix with Copilot
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={rootPending || resolve.isPending}
-            onClick={() => {
-              resolve.mutate(
-                { commentId: thread.root.id, resolved: !resolved },
-                {
-                  onError: failed(
-                    resolved
-                      ? review
-                        ? 'restore the issue'
-                        : 'reopen the thread'
-                      : review
-                        ? 'dismiss the issue'
-                        : 'resolve the thread',
-                  ),
-                },
-              );
-              // Resolving hides the card unless resolved threads are shown: the focus goes with it.
-              if (!resolved && !useMarginStore.getState().showResolved) ctx.restoreEditorFocus();
-            }}
-          >
-            {resolved ? <RotateCcw /> : review ? <X /> : <CheckCheck />}
-            {resolved ? 'Reopen' : review ? 'Dismiss' : 'Resolve'}
-          </Button>
-          {!review && ctx.onSendToCopilot ? (
+          {mayResolve ? (
             <Button
               type="button"
               variant="outline"
               size="xs"
-              onClick={() => ctx.onSendToCopilot?.(thread)}
+              disabled={rootPending || resolve.isPending}
+              onClick={() => {
+                resolve.mutate(
+                  { commentId: thread.root.id, resolved: !resolved },
+                  {
+                    onError: failed(
+                      resolved
+                        ? review
+                          ? 'restore the issue'
+                          : 'reopen the thread'
+                        : review
+                          ? 'dismiss the issue'
+                          : 'resolve the thread',
+                    ),
+                  },
+                );
+                // Resolving hides the card unless resolved threads are shown: the focus goes with it.
+                if (!resolved && !useMarginStore.getState().showResolved) ctx.restoreEditorFocus();
+              }}
             >
+              {resolved ? <RotateCcw /> : review ? <X /> : <CheckCheck />}
+              {resolved ? 'Reopen' : review ? 'Dismiss' : 'Resolve'}
+            </Button>
+          ) : null}
+          {!review && sendToCopilot ? (
+            <Button type="button" variant="outline" size="xs" onClick={() => sendToCopilot(thread)}>
               <Sparkles />
               Send to Copilot
             </Button>
           ) : null}
         </div>
-      )}
+      ) : null}
 
       <ConfirmDialog
         open={deleting !== null}

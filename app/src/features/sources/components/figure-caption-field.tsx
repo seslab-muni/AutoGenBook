@@ -5,6 +5,7 @@ import type { SourceFigure } from '@/api/types';
 import { Textarea } from '@/components/ui/textarea';
 import { useDebouncedMutation } from '@/features/editor/hooks/use-debounced-mutation';
 import { cn } from '@/lib/utils';
+import { useProjectAccess } from '@/features/projects/access';
 
 interface FigureCaptionFieldProps {
   projectId: string;
@@ -41,7 +42,15 @@ export function FigureCaptionField({
   }
 
   useEffect(() => flush, [flush]);
+  const { can } = useProjectAccess();
 
+  if (!can.sources) {
+    return (
+      <p className={cn('px-2 py-1 text-xs leading-snug text-foreground', className)}>
+        {figure.caption || figure.originalCaption || figure.label}
+      </p>
+    );
+  }
   return (
     <Textarea
       value={value}

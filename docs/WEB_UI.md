@@ -1301,7 +1301,36 @@ Auth is a fifth: the session itself is an httpOnly cookie the browser
 manages, invisible to JS. `src/auth/session.ts`'s `Session` type is just the
 shape `GET /auth/me` returns, cached like any other query; `requireAuth`
 (`src/auth/require-auth.ts`) is a route `beforeLoad` that ensures that query
-resolves before rendering a protected route.
+resolves before rendering a protected route. A sign-in starts from an empty
+query cache and signing out empties it (`useLoginMutation`, `signOut`), so an
+account never sees what another account loaded on the same browser.
+
+**What the signed-in user may do in a project** (issue #341) is the project's
+`myRole` and `can` from the API (`api/application/access.py` decides them;
+the app never re-derives them from the role). `ProjectAccessProvider`
+(`features/projects/project-access-provider.tsx`) wraps the studio at
+`routes/p.$projectId.tsx`; components read `useProjectAccess()`
+(`features/projects/access.ts`). Outside a project, and in component tests that
+render part of the studio alone, the default is the owner's access. The rule:
+a surface control the role can never use is not shown; a palette command stays
+listed and is refused with `notAllowedReason(role)`. A non-owner sees their
+role as an icon by the project title (Pencil editor, MessageSquare reviewer,
+Eye reader).
+
+| Area | Reviewer | Reader |
+| --- | --- | --- |
+| Header | Run, Settings, language hidden; a running run shows as a status badge | Same |
+| Sources dialog | Browse, copy a citation; no upload, selection, record editing, detach, figure captions or exclusion | Same |
+| Export | Download what is built; LaTeX/PDF builds disabled (a build is a run) | Same |
+| Runs | No cancel, resume or "Regenerate again" | Same |
+| Outline | Navigate, filter, collapse; no menus, moves, renames, page edits, import, add, undo | Same |
+| Editor | Read-only Write and Source, no save badge, lock, chapter options or figure insert; Copilot (revise only - rewrite is refused with the reason) and Proofread | Copilot and Proofread hidden |
+| Margin | Comment and reply; resolve only own threads; Fix with Copilot / Send to Copilot; no Dismiss on reviewer issues; own suggestions withdrawn, others' not accepted | Read only |
+| Selection toolbar | Comment, Prompt… | Hidden |
+
+A `403 role_forbidden` from any request (the role changed meanwhile) refetches
+the projects, so the controls follow the role the server now holds; a removed
+member's next project load renders the not-found view.
 
 ## Run streaming
 

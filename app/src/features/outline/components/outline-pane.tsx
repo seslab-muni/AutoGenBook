@@ -34,6 +34,7 @@ import { outline, useUnlockAllOutlineMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
+import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 import { PaneStatusBar } from '@/components/layout/pane-status-bar';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
 import { Button } from '@/components/ui/button';
@@ -460,15 +461,20 @@ export function OutlinePane({
     ],
   );
 
+  // Issue #341: a reviewer or reader navigates and filters the outline but changes nothing.
+  const { can, role } = useProjectAccess();
+  const editable = can.edit;
+  const notAllowed = notAllowedReason(role);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       const key = event.nativeEvent;
-      if (matchesShortcut(key, 'outline.undo')) {
+      if (editable && matchesShortcut(key, 'outline.undo')) {
         event.preventDefault();
         editor.undo();
         return;
       }
-      if (matchesShortcut(key, 'outline.redo')) {
+      if (editable && matchesShortcut(key, 'outline.redo')) {
         event.preventDefault();
         editor.redo();
         return;
@@ -488,15 +494,17 @@ export function OutlinePane({
         focusRow(target.id);
       };
       let handled = true;
-      // The commands (their keys are in `BINDINGS`), then the tree's own navigation.
-      if (matchesShortcut(key, 'outline.moveUp')) structural(nodeId, 'up');
-      else if (matchesShortcut(key, 'outline.moveDown')) structural(nodeId, 'down');
-      else if (matchesShortcut(key, 'outline.indent')) structural(nodeId, 'indent');
-      else if (matchesShortcut(key, 'outline.outdent')) structural(nodeId, 'outdent');
-      else if (matchesShortcut(key, 'outline.brief')) onEditBrief(nodeId);
-      else if (matchesShortcut(key, 'outline.menu')) openRowMenu(row);
-      else if (matchesShortcut(key, 'outline.rename') && !textFiltering) setEditingId(nodeId);
-      else if (matchesShortcut(key, 'outline.delete')) removeNode(nodeId);
+      // The commands (their keys are in `BINDINGS`), then the tree's own navigation. A role that
+      // may not edit (issue #341) keeps only the navigation.
+      if (editable && matchesShortcut(key, 'outline.moveUp')) structural(nodeId, 'up');
+      else if (editable && matchesShortcut(key, 'outline.moveDown')) structural(nodeId, 'down');
+      else if (editable && matchesShortcut(key, 'outline.indent')) structural(nodeId, 'indent');
+      else if (editable && matchesShortcut(key, 'outline.outdent')) structural(nodeId, 'outdent');
+      else if (editable && matchesShortcut(key, 'outline.brief')) onEditBrief(nodeId);
+      else if (editable && matchesShortcut(key, 'outline.menu')) openRowMenu(row);
+      else if (editable && matchesShortcut(key, 'outline.rename') && !textFiltering)
+        setEditingId(nodeId);
+      else if (editable && matchesShortcut(key, 'outline.delete')) removeNode(nodeId);
       // Alt with an arrow is a move; with other modifiers too it is nothing, not a step.
       else if (event.altKey) handled = false;
       else if (event.key === 'ArrowUp') select(order[index - 1]);
@@ -528,6 +536,7 @@ export function OutlinePane({
       textFiltering,
       removeNode,
       onEditBrief,
+      editable,
     ],
   );
 
@@ -685,25 +694,27 @@ export function OutlinePane({
         id: 'outline.undo',
         title: 'Undo outline edit',
         group: 'Outline',
-        disabledReason: editor.canUndo ? undefined : 'Nothing to undo.',
+        disabledReason: !editable ? notAllowed : editor.canUndo ? undefined : 'Nothing to undo.',
         run: editor.undo,
       },
       {
         id: 'outline.redo',
         title: 'Redo outline edit',
         group: 'Outline',
-        disabledReason: editor.canRedo ? undefined : 'Nothing to redo.',
+        disabledReason: !editable ? notAllowed : editor.canRedo ? undefined : 'Nothing to redo.',
         run: editor.redo,
       },
       {
         id: 'outline.addChapter',
         title: 'Add chapter',
         group: 'Outline',
-        disabledReason: addChapterDisabledReason,
+        disabledReason: !editable ? notAllowed : addChapterDisabledReason,
         run: addChapter,
       },
     ],
     [
+      editable,
+      notAllowed,
       editor.canUndo,
       editor.canRedo,
       editor.undo,
@@ -719,7 +730,7 @@ export function OutlinePane({
       <PaneToolbar>
         <span className="text-xs font-semibold text-foreground">Outline</span>
         <div className="flex items-center gap-1">
-          {lockedCount > 0 ? (
+          {editable && lockedCount > 0 ? (
             <ToolbarIcon
               label="Unlock all"
               tooltip={`Unlock all — ${lockedCount} locked`}
@@ -728,22 +739,26 @@ export function OutlinePane({
               <LockOpen className="size-3.5" />
             </ToolbarIcon>
           ) : null}
-          <ToolbarIcon
-            label="Undo outline edit"
-            tooltip={`Undo (${shortcutLabel('outline.undo')})`}
-            onClick={editor.undo}
-            disabled={!editor.canUndo}
-          >
-            <Undo2 className="size-3.5" />
-          </ToolbarIcon>
-          <ToolbarIcon
-            label="Redo outline edit"
-            tooltip={`Redo (${shortcutLabel('outline.redo')})`}
-            onClick={editor.redo}
-            disabled={!editor.canRedo}
-          >
-            <Redo2 className="size-3.5" />
-          </ToolbarIcon>
+          {editable ? (
+            <>
+              <ToolbarIcon
+                label="Undo outline edit"
+                tooltip={`Undo (${shortcutLabel('outline.undo')})`}
+                onClick={editor.undo}
+                disabled={!editor.canUndo}
+              >
+                <Undo2 className="size-3.5" />
+              </ToolbarIcon>
+              <ToolbarIcon
+                label="Redo outline edit"
+                tooltip={`Redo (${shortcutLabel('outline.redo')})`}
+                onClick={editor.redo}
+                disabled={!editor.canRedo}
+              >
+                <Redo2 className="size-3.5" />
+              </ToolbarIcon>
+            </>
+          ) : null}
           {tree.length > 0 ? (
             <>
               <ToolbarIcon label="Expand all" onClick={() => expandAllAction(projectId)}>
@@ -757,26 +772,30 @@ export function OutlinePane({
               </ToolbarIcon>
             </>
           ) : null}
-          <ToolbarIcon
-            label="Import"
-            tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Import'}
-            onClick={() => {
-              patchDraft(projectId, { open: true });
-              // The draft is diffed against the outline as it is now: refresh what this tab shows.
-              void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
-            }}
-            disabled={structuralEditsDisabled}
-          >
-            <FileInput className="size-3.5" />
-          </ToolbarIcon>
-          <ToolbarIcon
-            label="Add chapter"
-            tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Add chapter'}
-            onClick={addChapter}
-            disabled={Boolean(addChapterDisabledReason)}
-          >
-            <Plus className="size-3.5" />
-          </ToolbarIcon>
+          {editable ? (
+            <>
+              <ToolbarIcon
+                label="Import"
+                tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Import'}
+                onClick={() => {
+                  patchDraft(projectId, { open: true });
+                  // The draft is diffed against the outline as it is now: refresh what this tab shows.
+                  void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+                }}
+                disabled={structuralEditsDisabled}
+              >
+                <FileInput className="size-3.5" />
+              </ToolbarIcon>
+              <ToolbarIcon
+                label="Add chapter"
+                tooltip={structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : 'Add chapter'}
+                onClick={addChapter}
+                disabled={Boolean(addChapterDisabledReason)}
+              >
+                <Plus className="size-3.5" />
+              </ToolbarIcon>
+            </>
+          ) : null}
         </div>
       </PaneToolbar>
 
@@ -848,7 +867,7 @@ export function OutlinePane({
         </div>
       ) : null}
 
-      {draft.rows || draft.proposal ? (
+      {editable && (draft.rows || draft.proposal) ? (
         <OutlineDraftTree
           projectId={projectId}
           flat={flat}
