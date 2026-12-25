@@ -1,7 +1,7 @@
 """library_entries (imported references that no source is yet)
 
-Revision ID: 0051_library_entries
-Revises: 0050_artifact_kind_docx
+Revision ID: 0052_library_entries
+Revises: 0051_notifications
 Create Date: 2026-12-28 18:00:00.000000
 
 Issue #375. Additive: a table of its own. An entry of an imported reference library (BibTeX,
@@ -19,8 +19,8 @@ from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0051_library_entries'
-down_revision: Union[str, None] = '0050_artifact_kind_docx'
+revision: str = '0052_library_entries'
+down_revision: Union[str, None] = '0051_notifications'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
