@@ -198,6 +198,71 @@ class AccessRequest:
     user_id: uuid.UUID | None = None
 
 
+class NotificationKind(str, enum.Enum):
+    """What a notification tells its recipient (issue #383). Every kind but
+    `access_request` is a `notifications` row; an access request is the
+    `access_requests` row itself, listed for administrators while it is `new`."""
+
+    run_succeeded = "run_succeeded"
+    run_failed = "run_failed"
+    member_added = "member_added"
+    role_changed = "role_changed"
+    member_removed = "member_removed"
+    comment_reply = "comment_reply"
+    section_comment = "section_comment"
+    suggestion_pending = "suggestion_pending"
+    invite_accepted = "invite_accepted"
+    access_request = "access_request"
+
+
+# The kinds stored in `notifications` (its CHECK constraint).
+STORED_NOTIFICATION_KINDS = tuple(k for k in NotificationKind if k != NotificationKind.access_request)
+
+
+@dataclass
+class NewNotification:
+    """A notification to write: for `user_id`, about what `actor_id` did (None: the system)."""
+
+    user_id: uuid.UUID
+    kind: NotificationKind
+    project_id: uuid.UUID | None = None
+    actor_id: uuid.UUID | None = None
+    node_id: uuid.UUID | None = None
+    comment_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+    payload: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Notification:
+    """A stored notification as its recipient's list reads it: the row, and what the read
+    joined in at that moment (the recipient's current role in the project, whether the
+    section, comment and run still exist). `api.application.notifications.visible` decides
+    from these whether the recipient may still see it."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    kind: NotificationKind
+    created_at: datetime
+    read_at: datetime | None
+    project_id: uuid.UUID | None
+    actor_id: uuid.UUID | None
+    node_id: uuid.UUID | None
+    comment_id: uuid.UUID | None
+    run_id: uuid.UUID | None
+    payload: dict[str, Any]
+    # Joined at read time.
+    role: ProjectRole | None = None
+    project_title: str | None = None
+    node_title: str | None = None
+    node_live: bool = False
+    comment_live: bool = False
+    comment_status: CommentStatus | None = None
+    comment_body: str | None = None
+    run_live: bool = False
+    actor_name: str | None = None
+
+
 @dataclass
 class AccountSummary:
     """An account as the accounts screen lists it: never the LLM key, only whether one is set."""

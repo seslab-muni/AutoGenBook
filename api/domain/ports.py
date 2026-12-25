@@ -19,7 +19,9 @@ from api.domain.models import (
     LastRun,
     CommentStatus,
     LlmModelInfo,
+    NewNotification,
     NodeComment,
+    Notification,
     NodeCounts,
     ReviewRound,
     SectionVersion,
@@ -143,6 +145,8 @@ class AccessRequestRepository(Protocol):
 
     async def list(self) -> list[AccessRequest]: ...
 
+    async def list_new(self) -> list[AccessRequest]: ...
+
     async def get_for_update(self, request_id: uuid.UUID) -> AccessRequest | None: ...
 
     async def decide(
@@ -196,6 +200,47 @@ class MemberRepository(Protocol):
     ) -> None: ...
 
     async def ownership(self) -> list[ProjectOwnership]: ...
+
+
+class NotificationRepository(Protocol):
+    """`notifications` rows (issue #383), and the reads that decide who gets one; see
+    `SqlAlchemyNotificationRepository`."""
+
+    async def add(self, notifications: Sequence[NewNotification], *, coalesce: bool, keep_per_user: int) -> None:
+        """Store and commit; `coalesce` folds one into its recipient's unread row of the same
+        kind, section and actor. Then each recipient keeps only its `keep_per_user` newest."""
+        ...
+
+    async def list_for(self, user_id: uuid.UUID, *, unread_only: bool, since: datetime) -> list[Notification]:
+        """The user's rows created after `since`, newest first, with their read-time context."""
+        ...
+
+    async def mark_read(self, user_id: uuid.UUID, ids: Sequence[uuid.UUID] | None, *, read: bool) -> int:
+        """Mark the user's rows `ids` (None: every unread one) read or unread; how many changed."""
+        ...
+
+    async def prune(self, before: datetime) -> int:
+        """Delete every row created before `before`; how many went."""
+        ...
+
+    async def owner_of(self, project_id: uuid.UUID) -> uuid.UUID | None:
+        """The live project's owner (None: no such project)."""
+        ...
+
+    async def roles(self, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, ProjectRole]:
+        """The current role of each of `user_ids` in the live project (absent: none)."""
+        ...
+
+    async def thread_people(self, thread_id: uuid.UUID) -> set[uuid.UUID]:
+        """Authors of the thread's live root and replies."""
+        ...
+
+    async def section_writers(self, node_id: uuid.UUID) -> set[uuid.UUID]:
+        """Everyone whose text is in the section's history (a run they started, a save, an
+        accepted suggestion, a restore)."""
+        ...
+
+    async def rollback(self) -> None: ...
 
 
 class AccessRepository(Protocol):

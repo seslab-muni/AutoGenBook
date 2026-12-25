@@ -13,6 +13,7 @@ from api.domain.models import MEMBER_ROLES, Project, ProjectMember, ProjectRole,
 from api.domain.ports import MemberRepository, ProjectRepository, UserRepository
 
 if TYPE_CHECKING:
+    from api.application.notifications import Notifier
     from api.application.revisions import RevisionService
     from api.application.runs import RunService
 
@@ -58,11 +59,13 @@ class MembershipService:
         projects: ProjectRepository,
         users: UserRepository,
         work: MemberWork | None = None,
+        notifier: Notifier | None = None,
     ) -> None:
         self._members = members
         self._projects = projects
         self._users = users
         self._work = work
+        self._notifier = notifier
 
     async def _project(self, project_id: uuid.UUID) -> Project:
         project = await self._projects.get(project_id)
@@ -99,6 +102,8 @@ class MembershipService:
         if await self._members.get(project_id, user.id) is not None:
             raise Conflict("that account is already a member", code="already_member")
         await self._members.add(project_id, user.id, role, added_by=by)
+        if self._notifier is not None:
+            await self._notifier.member_added(project_id, user.id, role, by=by)
         return await self._member(project_id, user.id)
 
     async def set_role(
@@ -111,12 +116,14 @@ class MembershipService:
     ) -> ProjectMember:
         role = member_role(role)
         await self._project(project_id)
-        await self._member(project_id, user_id)
+        previous = await self._member(project_id, user_id)
         if not await self._members.set_role(project_id, user_id, role):
             # Removed (or made owner) in the meantime: nothing of theirs to reduce here.
             raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
         if self._work is not None:
             await self._work.reduce(project_id, user_id, role, by=by)
+        if self._notifier is not None and previous.role != role:
+            await self._notifier.role_changed(project_id, user_id, role, by=by)
         return await self._member(project_id, user_id)
 
     async def remove(self, project_id: uuid.UUID, user_id: uuid.UUID, *, by: uuid.UUID | None) -> None:
@@ -137,6 +144,8 @@ class MembershipService:
             raise NotFound(f"user {user_id} is not a member of this project", code="member_not_found")
         if self._work is not None:
             await self._work.reduce(project_id, user_id, None, by=by)
+        if self._notifier is not None:
+            await self._notifier.member_removed(project, user_id, by=by)
 
     async def transfer(
         self,
@@ -160,4 +169,7 @@ class MembershipService:
         await self._members.transfer(
             project_id, new_owner.id, previous_owner_id=project.owner_id, by=by
         )
+        if self._notifier is not None:
+            await self._notifier.role_changed(project_id, new_owner.id, ProjectRole.owner, by=by)
+            await self._notifier.role_changed(project_id, project.owner_id, ProjectRole.editor, by=by)
         return await self._project(project_id)

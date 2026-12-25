@@ -14,6 +14,7 @@ from api.application.auth import AuthService
 from api.application.comments import CommentService
 from api.application.files import FileService
 from api.application.members import MemberWork, MembershipService
+from api.application.notifications import NotificationService, Notifier
 from api.application.outline import OutlineService
 from api.application.outline_import import OutlineImportService
 from api.application.revisions import RevisionRunner, RevisionService
@@ -29,6 +30,7 @@ from api.infrastructure.db.account_token_repository import SqlAlchemyAccountToke
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
+from api.infrastructure.db.notification_repository import SqlAlchemyNotificationRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.revision_repository import SqlAlchemyRevisionRepository
@@ -149,11 +151,32 @@ def get_outline_import_service(
     return OutlineImportService(outline_service, file_service, settings)
 
 
-def get_comment_service(session: AsyncSession = Depends(get_session)) -> CommentService:
+def get_notifier(
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> Notifier:
+    """Writes in-app notifications where something happens (issue #383)."""
+    return Notifier(SqlAlchemyNotificationRepository(session), settings)
+
+
+def get_notification_service(
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> NotificationService:
+    return NotificationService(
+        SqlAlchemyNotificationRepository(session), SqlAlchemyAccessRequestRepository(session), settings
+    )
+
+
+def get_comment_service(
+    session: AsyncSession = Depends(get_session),
+    notifier: Notifier = Depends(get_notifier),
+) -> CommentService:
     return CommentService(
         comment_repository=SqlAlchemyCommentRepository(session),
         outline_repository=SqlAlchemyOutlineRepository(session),
         project_repository=SqlAlchemyProjectRepository(session),
+        notifier=notifier,
     )
 
 
@@ -203,18 +226,21 @@ def get_membership_service(
     session: AsyncSession = Depends(get_session),
     run_service: RunService = Depends(get_run_service),
     revision_service: RevisionService = Depends(get_revision_service),
+    notifier: Notifier = Depends(get_notifier),
 ) -> MembershipService:
     return MembershipService(
         SqlAlchemyMemberRepository(session),
         SqlAlchemyProjectRepository(session),
         SqlAlchemyUserRepository(session),
         MemberWork(run_service, revision_service),
+        notifier,
     )
 
 
 def get_account_service(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    notifier: Notifier = Depends(get_notifier),
 ) -> AccountService:
     return AccountService(
         SqlAlchemyUserRepository(session),
@@ -222,6 +248,7 @@ def get_account_service(
         SqlAlchemyProjectRepository(session),
         SqlAlchemyMemberRepository(session),
         settings,
+        notifier,
     )
 
 

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.application.book_search import BookIndexer
+from api.application.notifications import Notifier, prune_notifications
 from api.application.runs import GenerationService, sweep_orphaned_work_dirs, sweep_stale_work_dirs
 from api.application.source_job_kinds import default_registry
 from api.application.source_jobs import SourceJobRegistry, SourceJobRunner
@@ -20,6 +21,7 @@ from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 from api.infrastructure.db.access_repository import SqlAlchemyAccessRepository
 from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
+from api.infrastructure.db.notification_repository import SqlAlchemyNotificationRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_artifact_repository import SqlAlchemyRunArtifactRepository
@@ -94,6 +96,7 @@ async def _claim_and_execute(
             figure_repository=SqlAlchemySourceFigureRepository(session),
             renew_lease=renew_lease,
             access_repository=SqlAlchemyAccessRepository(session),
+            notifier=Notifier(SqlAlchemyNotificationRepository(session), settings),
         )
         try:
             finished = await service.execute(run, shutdown_event=stop_event)
@@ -206,6 +209,16 @@ async def _run_housekeeping_sweeps(
                     logger.info("removed %s orphaned work dir(s)", orphaned)
             except Exception:  # noqa: BLE001
                 logger.exception("housekeeping: error while sweeping orphaned work dirs")
+
+            try:
+                async with session_factory() as session:
+                    expired = await prune_notifications(
+                        SqlAlchemyNotificationRepository(session), settings
+                    )
+                if expired:
+                    logger.info("deleted %s expired notification(s)", expired)
+            except Exception:  # noqa: BLE001
+                logger.exception("housekeeping: error while pruning notifications")
         finally:
             if is_postgres:
                 try:
