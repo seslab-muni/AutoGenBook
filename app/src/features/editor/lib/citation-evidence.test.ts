@@ -4,7 +4,7 @@ import { chipStatus, citationStatuses, type CitationEvidence } from './citation-
 
 const evidence = (
   id: string,
-  checks: CitationEvidence['checks'],
+  checks: NonNullable<CitationEvidence['checks']>,
   excerpt = 'text',
 ): CitationEvidence => ({
   id,

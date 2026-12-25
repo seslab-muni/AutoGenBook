@@ -44,7 +44,9 @@ export const CitationOffsetBase = createContext(0);
 // Fenced blocks and inline code spans, as the engine skips them (`citation-rendering.ts:CODE`).
 const CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g;
 
-function verdictStatus(verdict: CitationEvidence['checks'][number]['verdict']): CitationStatus {
+type Check = NonNullable<CitationEvidence['checks']>[number];
+
+function verdictStatus(verdict: Check['verdict']): CitationStatus {
   if (verdict === 'unsupported') return 'flagged';
   return verdict === 'supported' || verdict === 'partial' ? 'checked' : 'unchecked';
 }
@@ -74,7 +76,7 @@ export function citationStatuses(
   // Marker start -> key -> status, from every check whose sentence is still in the text.
   const judged = new Map<number, Map<string, CitationStatus>>();
   for (const entry of evidence) {
-    for (const check of entry.checks) {
+    for (const check of entry.checks ?? []) {
       const at = utf16(check.span, check.at);
       for (const start of occurrences(markdown, check.span)) {
         const keys = judged.get(start + at) ?? new Map<string, CitationStatus>();
