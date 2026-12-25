@@ -1,0 +1,35 @@
+{
+ "citations": [
+  {
+   "at": 51,
+   "end": 115,
+   "keys": [
+    {
+     "excerpt": "Table 1: Early electronic computers",
+     "key": "kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake point 1 about Programs on cards, part 1 (3-1)",
+   "span": "Fake point 1 about Programs on cards, part 1 (3-1) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3]",
+   "start": 53
+  },
+  {
+   "at": 51,
+   "end": 232,
+   "keys": [
+    {
+     "excerpt": "A second line of development came from the textile industry. In 1804 Joseph Marie Jacquard demonstrated a loom controlled by a chain of punched cards. Each card corresponded to one row of the fabric, and the pattern of holes determined which warp threads were lifted. Changing the cards changed the pattern without rebuilding the machine. The Jacquard loom showed that a sequence of instructions could be stored on an external medium and read by a machine, an idea that would become central to computing.",
+     "key": "kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake point 2 about Programs on cards, part 1 (3-1)",
+   "span": "Fake point 2 about Programs on cards, part 1 (3-1) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]",
+   "start": 169
+  }
+ ],
+ "version": 1
+}

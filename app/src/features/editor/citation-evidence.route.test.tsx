@@ -1,0 +1,68 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  EVIDENCE_NODE,
+  EVIDENCE_PROJECT,
+  seedEvidence,
+} from '@/features/editor/__fixtures__/citation-evidence';
+import { editorInternals } from '@/features/editor/wysiwyg/dom-test-utils';
+import { posOf, select, type } from '@/features/editor/wysiwyg/test-harness';
+import { useEditorStore } from '@/stores/editor-store';
+import { renderRouterApp } from '@/test/router-test-utils';
+
+// One test per file: it mounts the manuscript chunk.
+const LONG = { timeout: 10000 };
+
+beforeEach(() => useEditorStore.setState({ view: 'write' }));
+
+describe('the passage and check behind each citation, in the editable Write view (issue #367)', () => {
+  it('marks each chip by its check and opens its excerpt, source and page', async () => {
+    const { k1, k2 } = seedEvidence();
+    const user = userEvent.setup();
+    renderRouterApp(`/p/${EVIDENCE_PROJECT}?node=${EVIDENCE_NODE}`);
+
+    const chips = (key: string) => [
+      ...document.querySelectorAll<HTMLElement>(`.md-editor [data-cite-signature="${key}"]`),
+    ];
+    await waitFor(() => {
+      const [checked, handAdded] = chips(k1);
+      expect(checked).toHaveAttribute('data-cite-status', 'checked');
+      expect(handAdded).toHaveAttribute('data-cite-status', 'unchecked');
+      expect(chips(k2)[0]).toHaveAttribute('data-cite-status', 'flagged');
+    }, LONG);
+    const [checked, handAdded] = chips(k1);
+    const [flagged] = chips(k2);
+    // Spoken, never "verified"; and not by colour alone: each has its own icon.
+    expect(checked).toHaveTextContent('Auto-check passed');
+    expect(flagged).toHaveTextContent('Auto-check flagged');
+    expect(handAdded).toHaveTextContent('Not auto-checked');
+    expect(document.body).not.toHaveTextContent(/verified/i);
+    const icons = [checked, flagged, handAdded].map(
+      (chip) => chip!.querySelector('svg')?.innerHTML,
+    );
+    expect(new Set(icons).size).toBe(3);
+    expect(handAdded!.className).toContain('border-dashed');
+
+    await user.click(flagged!);
+    const dialog = await screen.findByRole('dialog', {}, LONG);
+    expect(within(dialog).getByText('Auto-check flagged')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Nothing about networks here.');
+    expect(dialog).toHaveTextContent('p. 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Show in the sources' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
+    expect(await screen.findByRole('list', { name: 'Bibliography' }, LONG)).toBeInTheDocument();
+
+    // Typing into the judged paragraph: none of its citations is checked any more.
+    const { view } = editorInternals();
+    act(() => {
+      select(view, posOf(view, 'loyal', 0));
+      type(view, 'very ');
+    });
+    await waitFor(() => {
+      expect(chips(k1)[0]).toHaveAttribute('data-cite-status', 'unchecked');
+      expect(chips(k2)[0]).toHaveAttribute('data-cite-status', 'unchecked');
+    }, LONG);
+  }, 30000);
+});

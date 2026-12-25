@@ -931,6 +931,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/outline/{node_id}/citation-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Citation Evidence
+         * @description What stands behind each citation the last run imported for the section
+         *     (issue #367): per key the excerpt the engine read for it and the citation
+         *     check's verdict per citation. Reading: every member may.
+         */
+        get: operations["outline-get_citation_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/comments": {
         parameters: {
             query?: never;
@@ -1858,6 +1880,64 @@ export interface components {
             kb_scope?: ("all" | "selected") | null;
             /** Kb Sources */
             kb_sources?: string[] | null;
+        };
+        /**
+         * CitationCheck
+         * @description One citation of a key as the run's citation check saw it (issue #367):
+         *     the block it stands in - the paragraph, the list item after its bullet, the
+         *     line - exactly as the imported text had it (`span`; the marker starts at
+         *     `at`, in code points), and the verdict - `supported`, `partial` (the point
+         *     is there, a detail is not: not flagged) or `unsupported`; null when the
+         *     check did not judge it. A `span` that is no longer a whole block of the
+         *     current text means the block was edited since: not checked. `excerpt`:
+         *     the text this citation read, when it differs from the key's (an over-long
+         *     chunk's window depends on the sentence); empty: the key's.
+         */
+        CitationCheck: {
+            /** Span */
+            span: string;
+            /** At */
+            at: number;
+            /** Verdict */
+            verdict?: ("supported" | "partial" | "unsupported") | null;
+            /**
+             * Excerpt
+             * @default
+             */
+            excerpt?: string;
+        };
+        /**
+         * CitationEvidence
+         * @description A `RagCitation` with what stands behind it (issue #367): the excerpt the
+         *     key names, as the engine read it for the check (empty: a key that names a
+         *     whole source, or imported before the run recorded it), and its checks.
+         */
+        CitationEvidence: {
+            /** Id */
+            id: string;
+            /**
+             * Sourcedoc
+             * @default
+             */
+            sourceDoc?: string;
+            /**
+             * Sectionsnippet
+             * @default
+             */
+            sectionSnippet?: string;
+            /** Pagenumber */
+            pageNumber?: number | null;
+            /** Relevancescore */
+            relevanceScore?: number | null;
+            /** Kbsourceid */
+            kbSourceId?: string | null;
+            /**
+             * Excerpt
+             * @default
+             */
+            excerpt?: string;
+            /** Checks */
+            checks?: components["schemas"]["CitationCheck"][];
         };
         /** CitationStyle */
         CitationStyle: {
@@ -3699,6 +3779,11 @@ export interface components {
          * @enum {string}
          */
         RunStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+        /** SectionCitationEvidence */
+        SectionCitationEvidence: {
+            /** Citations */
+            citations?: components["schemas"]["CitationEvidence"][];
+        };
         /**
          * SectionCompare
          * @description The section's stored text (`contentMarkdown`, or a LaTeX-only section's
@@ -6285,6 +6370,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-get_citation_evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionCitationEvidence"];
+                };
             };
             /** @description Validation Error */
             422: {

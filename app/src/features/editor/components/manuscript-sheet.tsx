@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import type { EditorView } from '@codemirror/view';
 
 import { auth } from '@/api/queries/auth';
+import { citations as citationQueries } from '@/api/queries/citations';
 import { ApiError, createRequestId } from '@/api/client';
 import {
   outline as outlineQueries,
@@ -65,7 +66,12 @@ import { SaveStatusBadge } from '@/features/editor/components/save-status-badge'
 import { WriteBody } from '@/features/editor/components/write-body';
 import { isWriteEditingEnabled } from '@/features/editor/lib/write-editing';
 import { SourcesDrawer, type SourcesDrawerView } from '@/features/editor/components/sources-drawer';
+import {
+  CitationEvidenceDialog,
+  type OpenCitation,
+} from '@/features/editor/components/citation-evidence-dialog';
 import { CitationPopover } from '@/features/editor/components/citation-popover';
+import { CitationStatusContext, citationStatuses } from '@/features/editor/lib/citation-evidence';
 import { useCitationRendering } from '@/features/editor/hooks/use-citation-rendering';
 import {
   CitationLabelContext,
@@ -382,10 +388,14 @@ export function ManuscriptSheet({
 
   const closeSources = useCallback(() => setSourcesOpen(false), []);
   // A citation chip opens the sources drawer on its Citations list (where the old right-pane tab went).
-  const handleCitationClick = useCallback(() => {
+  const showCitationSources = useCallback(() => {
     setDrawerView('citations');
     setSourcesOpen(true);
   }, []);
+  // Issue #367: a chip opens what stands behind it; its dialog leads on to the sources drawer.
+  const [openCitation, setOpenCitation] = useState<OpenCitation | null>(null);
+  const handleCitationClick = (signature: string, offset: number | null) =>
+    setOpenCitation({ signature, offset });
 
   function handleCopy() {
     navigator.clipboard
@@ -413,6 +423,23 @@ export function ManuscriptSheet({
   const signatures = useMemo(
     () => (useLatex ? [] : citationSignatures(countedDraft)),
     [useLatex, countedDraft],
+  );
+  // Issue #367: the excerpt and the check behind each citation the last run imported. Until they
+  // load, chips show no status rather than a wrong one.
+  const { data: evidence } = useQuery({
+    ...citationQueries.evidence(projectId, node.id),
+    enabled: citations.length > 0,
+  });
+  const evidenceByKey = useMemo(
+    () => new Map((evidence ?? []).map((entry) => [entry.id, entry])),
+    [evidence],
+  );
+  const statuses = useMemo(
+    () =>
+      useLatex || (citations.length > 0 && evidence === undefined)
+        ? null
+        : citationStatuses(draft, evidence ?? []),
+    [useLatex, citations.length, evidence, draft],
   );
   const { rendering, payload: citationPayload } = useCitationRendering(
     projectId,
@@ -1461,115 +1488,130 @@ export function ManuscriptSheet({
           </div>
         ) : null}
         <CitationRenderingContext.Provider value={rendering}>
-          <CitationLabelContext.Provider value={labelCluster}>
-            <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
-              <div
-                ref={setRegion}
-                className="custom-scrollbar min-h-0 flex-1 overflow-auto"
-                // Scrollable region: focusable so keyboard users can scroll the manuscript (the editable
-                // Write view has a focusable textbox of its own, which scrolls it).
-                tabIndex={view === 'write' && editor ? undefined : 0}
-                role="region"
-                aria-label="Manuscript"
-              >
-                {view === 'source' ? (
-                  <SectionEditor
-                    value={draft}
-                    onChange={handleChange}
-                    onFlush={flush}
-                    readOnly={readOnly}
-                    language={useLatex ? 'latex' : 'markdown'}
-                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                    onSelectionChange={setSelection}
-                    onCreateEditor={setCmView}
-                    onHighlightClick={handleHighlightClick}
-                    onHighlightsMapped={handleHighlightsMapped}
-                    initialSelection={sourceSelection}
-                    onInitialSelectionApplied={clearSourceSelection}
-                    className="h-full"
-                  />
-                ) : (
-                  <div className="p-2 md:p-4">
-                    <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
-                      <div className="mb-8 border-b pb-6 text-center">
-                        <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                          {projectTitle}
+          <CitationStatusContext.Provider value={statuses}>
+            <CitationLabelContext.Provider value={labelCluster}>
+              <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={setRegion}
+                  className="custom-scrollbar min-h-0 flex-1 overflow-auto"
+                  // Scrollable region: focusable so keyboard users can scroll the manuscript (the editable
+                  // Write view has a focusable textbox of its own, which scrolls it).
+                  tabIndex={view === 'write' && editor ? undefined : 0}
+                  role="region"
+                  aria-label="Manuscript"
+                >
+                  {view === 'source' ? (
+                    <SectionEditor
+                      value={draft}
+                      onChange={handleChange}
+                      onFlush={flush}
+                      readOnly={readOnly}
+                      language={useLatex ? 'latex' : 'markdown'}
+                      theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                      onSelectionChange={setSelection}
+                      onCreateEditor={setCmView}
+                      onHighlightClick={handleHighlightClick}
+                      onHighlightsMapped={handleHighlightsMapped}
+                      initialSelection={sourceSelection}
+                      onInitialSelectionApplied={clearSourceSelection}
+                      className="h-full"
+                    />
+                  ) : (
+                    <div className="p-2 md:p-4">
+                      <div className="mx-auto max-w-3xl rounded-xl border bg-card p-8 font-serif shadow-xs md:p-14">
+                        <div className="mb-8 border-b pb-6 text-center">
+                          <div className="mb-1 font-sans text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                            {projectTitle}
+                          </div>
+                          <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+                            {node.title}
+                          </h1>
+                          <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
+                            Section {node.sectionNumber}
+                          </div>
                         </div>
-                        <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                          {node.title}
-                        </h1>
-                        <div className="mt-2 font-sans text-xs font-medium text-muted-foreground">
-                          Section {node.sectionNumber}
+
+                        {draft.trim().length === 0 && !writeEditable ? (
+                          <p className="text-center text-sm text-muted-foreground italic">Empty</p>
+                        ) : (
+                          <WriteBody
+                            editable={writeEditable}
+                            markdown={draft}
+                            citations={citations}
+                            sourceNames={effectiveSources.sourceNames}
+                            anchorMarks={writeMarks}
+                            focusedAnchorId={focusedId}
+                            highlights={section.highlights}
+                            onCitationClick={handleCitationClick}
+                            onAnchorClick={handleHighlightClick}
+                            emptyNote={null}
+                            editorProps={{
+                              onChange: handleChange,
+                              onFlush: flush,
+                              onHighlightsMapped: handleHighlightsMapped,
+                              onSelectionChange: setSelection,
+                              onEditInSource: handleEditInSource,
+                              onRefused: handleRefused,
+                              onReady: setEditor,
+                              statuses,
+                              citableSources,
+                              citableSourcesLoading: effectiveSources.loading,
+                              initialSelection: initialWriteSelection,
+                              // The section's heading is `#` x (level + 1) in the assembled document.
+                              firstHeadingLevel: node.level + 2,
+                            }}
+                          />
+                        )}
+
+                        <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
+                          <span>
+                            Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}
+                          </span>
+                          <span>{node.title}</span>
+                          <span>§{node.sectionNumber}</span>
                         </div>
-                      </div>
-
-                      {draft.trim().length === 0 && !writeEditable ? (
-                        <p className="text-center text-sm text-muted-foreground italic">Empty</p>
-                      ) : (
-                        <WriteBody
-                          editable={writeEditable}
-                          markdown={draft}
-                          citations={citations}
-                          sourceNames={effectiveSources.sourceNames}
-                          anchorMarks={writeMarks}
-                          focusedAnchorId={focusedId}
-                          highlights={section.highlights}
-                          onCitationClick={handleCitationClick}
-                          onAnchorClick={handleHighlightClick}
-                          emptyNote={null}
-                          editorProps={{
-                            onChange: handleChange,
-                            onFlush: flush,
-                            onHighlightsMapped: handleHighlightsMapped,
-                            onSelectionChange: setSelection,
-                            onEditInSource: handleEditInSource,
-                            onRefused: handleRefused,
-                            onReady: setEditor,
-                            citableSources,
-                            citableSourcesLoading: effectiveSources.loading,
-                            initialSelection: initialWriteSelection,
-                            // The section's heading is `#` x (level + 1) in the assembled document.
-                            firstHeadingLevel: node.level + 2,
-                          }}
-                        />
-                      )}
-
-                      <div className="mt-16 flex items-center justify-between border-t pt-6 font-sans text-xs text-muted-foreground">
-                        <span>Page ~{Math.max(1, Math.round(wordCount(countedDraft) / 320))}</span>
-                        <span>{node.title}</span>
-                        <span>§{node.sectionNumber}</span>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
+                <SelectionLayer
+                  view={view}
+                  text={draft}
+                  region={region}
+                  cmView={cmView}
+                  geometry={geometry}
+                  paneRef={paneRef}
+                  ownsSelection={editor !== null}
+                  enabled={anchorsEnabled}
+                  highlights={section.highlights}
+                  {...(can.comment ? { onComment: startComment } : {})}
+                  onFocusThread={focusThreadCard}
+                  onPrompt={
+                    anchorsEnabled && can.suggest
+                      ? (anchor) => copilot.openPrompt(anchor, 'selection')
+                      : undefined
+                  }
+                  onChip={anchorsEnabled && can.suggest ? copilot.runChip : undefined}
+                />
+                <CitationPopover
+                  root={region}
+                  citationsById={citationsById}
+                  sourceNames={effectiveSources.sourceNames}
+                  rendering={rendering}
+                  evidenceByKey={evidenceByKey}
+                />
+                <CitationEvidenceDialog
+                  open={openCitation}
+                  onClose={() => setOpenCitation(null)}
+                  citationsById={citationsById}
+                  evidenceByKey={evidenceByKey}
+                  sourceNames={effectiveSources.sourceNames}
+                  rendering={rendering}
+                  onShowSources={showCitationSources}
+                />
               </div>
-              <SelectionLayer
-                view={view}
-                text={draft}
-                region={region}
-                cmView={cmView}
-                geometry={geometry}
-                paneRef={paneRef}
-                ownsSelection={editor !== null}
-                enabled={anchorsEnabled}
-                highlights={section.highlights}
-                {...(can.comment ? { onComment: startComment } : {})}
-                onFocusThread={focusThreadCard}
-                onPrompt={
-                  anchorsEnabled && can.suggest
-                    ? (anchor) => copilot.openPrompt(anchor, 'selection')
-                    : undefined
-                }
-                onChip={anchorsEnabled && can.suggest ? copilot.runChip : undefined}
-              />
-              <CitationPopover
-                root={region}
-                citationsById={citationsById}
-                sourceNames={effectiveSources.sourceNames}
-                rendering={rendering}
-              />
-            </div>
-          </CitationLabelContext.Provider>
+            </CitationLabelContext.Provider>
+          </CitationStatusContext.Provider>
         </CitationRenderingContext.Provider>
 
         {marginHost

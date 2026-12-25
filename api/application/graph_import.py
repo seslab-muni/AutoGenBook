@@ -114,11 +114,78 @@ async def _citation_index(kb_index: dict[str, Any] | None) -> CitationIndex | No
     return await run_in_threadpool(CitationIndex.from_kb_sources, kb_index)
 
 
-def _extract_citations(content: str, citations: CitationIndex) -> list[dict[str, Any]]:
+# Issue #367, from `section_citations/<key>.json`: an excerpt is what the engine read (a chunk with
+# its neighbours, or a page window - a few kB); a span is the block a citation stands in (a
+# paragraph). Too long or not plain text: left out, never cut (a cut span would still match an
+# edited text). The whole section's evidence is capped; beyond it citations keep their verdicts
+# without excerpts.
+MAX_EXCERPT = 8_000
+MAX_SPAN = 20_000
+MAX_CHECKS = 50
+MAX_EVIDENCE = 400_000
+VERDICTS = ("supported", "partial", "unsupported")
+
+
+def _plain_text(value: Any, limit: int) -> str | None:
+    """`value` when it is a string of at most `limit` characters Postgres can store, else None."""
+    if not isinstance(value, str) or len(value) > limit or "\x00" in value:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate
+        return None
+    return value
+
+
+def _evidence(record: Any) -> dict[str, dict[str, Any]]:
+    """Per key as written, from the engine's citation record (issue #367):
+    `excerpt`, the text its first citation read, and `checks`, one per
+    citation: the block it stands in (`span`, the marker at `at`), the check's
+    verdict (None: not judged) and, when it read another window of the same
+    source than the first citation (an over-long chunk), its own `excerpt`.
+    Malformed or oversized entries are skipped."""
+    out: dict[str, dict[str, Any]] = {}
+    budget = MAX_EVIDENCE
+    citations = record.get("citations") if isinstance(record, dict) else None
+    for citation in citations if isinstance(citations, list) else []:
+        if not isinstance(citation, dict):
+            continue
+        span, at = _plain_text(citation.get("span"), MAX_SPAN), citation.get("at")
+        if span is None or not isinstance(at, int) or isinstance(at, bool) or not 0 <= at < len(span):
+            continue
+        for key in citation.get("keys") or []:
+            if not isinstance(key, dict) or not isinstance(key.get("key"), str):
+                continue
+            entry = out.setdefault(key["key"], {"excerpt": "", "checks": []})
+            if len(entry["checks"]) >= MAX_CHECKS:
+                continue
+            excerpt = (_plain_text(key.get("excerpt"), MAX_EXCERPT) or "").strip()
+            verdict = key.get("verdict")
+            check: dict[str, Any] = {"span": span, "at": at, "verdict": verdict if verdict in VERDICTS else None}
+            budget -= len(span)
+            if excerpt and excerpt != entry["excerpt"]:
+                if budget < len(excerpt):
+                    continue  # its own text does not fit: no verdict rather than one beside another text
+                budget -= len(excerpt)
+                if entry["excerpt"]:
+                    check["excerpt"] = excerpt
+                else:
+                    entry["excerpt"] = excerpt
+            if budget < 0:
+                return out
+            entry["checks"].append(check)
+    return out
+
+
+def _extract_citations(content: str, citations: CitationIndex, record: Any = None) -> list[dict[str, Any]]:
     """`ragCitations`: one entry per distinct citation key the section text
     cites (as written, so the editor's chips find it by id), read with the
     engine's own resolver - chunk keys, RIDs and source-level markers alike.
-    Keys the KB does not know are left out."""
+    Keys the KB does not know are left out. With the run's citation record
+    (issue #367) each entry also stores `excerpt` and `checks`, served by
+    `GET .../outline/{nodeId}/citation-evidence` only (never in the outline:
+    they are a few kB per citation)."""
+    evidence = _evidence(record)
     found: dict[str, dict[str, Any]] = {}
     for match in find_citations(content, citations):
         for token in match.keys:
@@ -133,6 +200,7 @@ def _extract_citations(content: str, citations: CitationIndex) -> list[dict[str,
                 "pageNumber": locator[1] if locator is not None and locator[0] == "page" else None,
                 "relevanceScore": None,
                 "kbSourceId": ref.source_id or None,
+                **evidence.get(token, {}),
             }
     return list(found.values())
 
@@ -205,7 +273,12 @@ async def _leaf_content_changes(
         "status": NodeStatus.COMPILED,
     }
     if citations is not None:
-        changes["rag_citations"] = _extract_citations(content, citations)
+        try:
+            record = await _load_json(out_dir / "section_citations" / f"{cli_key}.json")
+        except Exception:  # noqa: BLE001 - the evidence is not worth the section
+            logger.exception("skipping the malformed citation record of section %s", cli_key)
+            record = None
+        changes["rag_citations"] = _extract_citations(content, citations, record)
     review = await _load_section_review(out_dir, cli_key)
     if review and "notes" in review:
         # `reviewer_score` is deliberately never set from this - see

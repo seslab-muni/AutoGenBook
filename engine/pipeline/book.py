@@ -77,7 +77,10 @@ from engine.pipeline.resume import decide_resume
 from engine.pipeline.rounds import RoundLog, made_worse, round_record
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
-from engine.pipeline.support import Checked, SupportCheck, reconcile_support, replace_support_issues, with_support_issues
+from engine.pipeline.support import (
+    Checked, SupportCheck, citation_records, reconcile_support, recorded_excerpts, replace_support_issues,
+    with_support_issues,
+)
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -191,6 +194,8 @@ class BookRun:
         self.meta = SectionMeta(self.paths.work / "sections.json")
         self.versions = VersionLog(self.paths.work)
         self.rounds = RoundLog(self.paths.revisions)
+        # Per finished section, the check's sentences left flagged and the claims left uncited.
+        self._left_open: dict[str, tuple[int, int]] = {}
         self.glossary: Glossary | None = None
         self.index = CitationIndex.from_kb_sources(read_json(self.paths.kb_sources))
         self.web_refs: dict[str, Reference] = {}
@@ -993,14 +998,14 @@ class BookRun:
             if raw:
                 source = Path(raw).expanduser()
                 keep.add((source if source.is_absolute() else self.cfg.out_dir / source).resolve())
-        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports, self.paths.revisions):
+        for folder in (self.paths.sections, self.paths.reviews, self.paths.polish_reports, self.paths.revisions, self.paths.citations):
             if not folder.is_dir():
                 continue
             for path in folder.iterdir():
                 if not path.is_file() or path.resolve() in keep:
                     continue
                 stem = path.name.split(".", 1)[0].removesuffix("_revised")
-                if stem in self.locked and folder in (self.paths.reviews, self.paths.revisions):
+                if stem in self.locked and folder in (self.paths.reviews, self.paths.revisions, self.paths.citations):
                     continue
                 try:
                     path.unlink()
@@ -1612,6 +1617,7 @@ class BookRun:
         body = self._drop_invalid_citations(key, text.body)
         # Before the section file: a section file on disk is a finished leaf to a resume.
         await self._flag_unsupported(key, body, text.context)
+        self._record_citations(key, body, text.context)
         path = self.paths.section(key)
         atomic_write_text(path, body.rstrip() + "\n")
         self._anchor_reviews(key)
@@ -1631,7 +1637,7 @@ class BookRun:
         position, total = self._position(key)
         self.sink.emit("generate", f"{position}/{total} Generated section '{self.graph.title(key)}'", node_key=key)
 
-    async def _unsupported(self, key: str, body: str, context: str) -> Checked | None:
+    async def _unsupported(self, key: str, body: str, context: str, known: dict[tuple[str, str], str] | None = None) -> Checked | None:
         """The citations of `body` whose excerpt does not state their sentence
         (`engine.pipeline.support`); None when the check is off or failed (a
         failed check never fails the pass it runs in: the section is written
@@ -1639,7 +1645,9 @@ class BookRun:
         if self.support is None:
             return None
         try:
-            return await self.support.unsupported(body, context, self.index, self.retrieval.kb, llm=self.ctx.llm, node_key=key)
+            return await self.support.unsupported(
+                body, context, self.index, self.retrieval.kb, llm=self.ctx.llm, node_key=key, known=known,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - see the docstring
@@ -1647,13 +1655,15 @@ class BookRun:
             self.sink.emit("generate", f"Section {key}: the citation check failed; citations not checked ({_brief(exc)})", level="warning", node_key=key)
             return None
 
-    async def _flag_unsupported(self, key: str, body: str, context: str) -> None:
+    async def _flag_unsupported(self, key: str, body: str, context: str, known: dict[tuple[str, str], str] | None = None) -> None:
         """The finished text's citation issues, as its review lists them: one
         per sentence whose cited excerpt does not state it, so no such
         citation reaches the section unflagged (a length or polish pass after
-        the loop may have changed or added one). Replaces the check's earlier
-        issues in the review; leaves everything else."""
-        checked = await self._unsupported(key, body, context)
+        the loop, or a consistency patch after the leaf, may have changed or
+        added one). Replaces the check's earlier issues in the review; leaves
+        everything else. The run's counts are per section, so a section
+        checked again replaces its own."""
+        checked = await self._unsupported(key, body, context, known)
         if checked is None:
             return
         findings = checked.findings
@@ -1665,8 +1675,9 @@ class BookRun:
         if updated != base:
             atomic_write_json(self.paths.review(key, revised=True), updated)
         assert self.support is not None  # findings come only from the check
-        self.support.stats["flagged"] += still_open
-        self.support.stats["uncited"] += uncited
+        self._left_open[key] = (still_open, uncited)
+        self.support.stats["flagged"] = sum(n for n, _u in self._left_open.values())
+        self.support.stats["uncited"] = sum(u for _n, u in self._left_open.values())
         if still_open:
             self.sink.emit(
                 "generate", f"Section {key}: {still_open} cited sentence(s) whose excerpt does not state them; flagged for review",
@@ -1677,6 +1688,19 @@ class BookRun:
                 "generate", f"Section {key}: {uncited} sentence(s) whose unsupported citation the revision removed; flagged for review",
                 level="warning", node_key=key,
             )
+
+    def _record_citations(self, key: str, body: str, context: str, known: dict[tuple[str, str], str] | None = None) -> None:
+        """`section_citations/<key>.json` (issue #367): the excerpt and the
+        check's verdict behind each citation of the finished text. Written
+        before the section file, like its review: a deliverable the web app
+        reads, so a failed write fails the section."""
+        records = citation_records(body, context, self.index, self.retrieval.kb, self.support, known)
+        path = self.paths.citation_record(key)
+        if not records:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(path, {"version": 1, "citations": records})
 
     def _drop_invalid_citations(self, key: str, body: str) -> str:
         pages = self.index.locator_problems(body)
@@ -1907,6 +1931,11 @@ class BookRun:
         if self.polish_on:  # the patch is new model text: polish it like the section's own
             await self._run_pass(key, "polish", text, lambda t: self._polish_into(key, t, "consistency"))
         revised = self._drop_invalid_citations(key, text.body)
+        # The patch is new model text: its citations are checked again, against the excerpts the
+        # section's record says the engine read (unchanged citations keep their verdict, no request).
+        known = recorded_excerpts(read_json(self.paths.citation_record(key)), self.index)
+        await self._flag_unsupported(key, revised, "", known)
+        self._record_citations(key, revised, "", known)
         atomic_write_text(path, revised.rstrip() + "\n")
         self._anchor_reviews(key)
         self.meta.set(key, {**meta, "summary": text.summary, "citations": cited_keys(revised, self.index)[:20]})

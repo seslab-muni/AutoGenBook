@@ -1,0 +1,35 @@
+{
+ "citations": [
+  {
+   "at": 577,
+   "end": 640,
+   "keys": [
+    {
+     "excerpt": "Babbage's ideas had little direct influence on the builders of the first electronic computers a century later, most of whom rediscovered the same principles independently. Mechanical computing nevertheless advanced in practice. Swedish printers Georg and Edvard Scheutz built a working difference engine in 1853, inspired by Babbage's work.\n\nAt the end of the century, Herman Hollerith used punched cards for a different purpose. For the 1890 United States census he built electric tabulating machines that read cards by passing pins through the holes and closing electrical circuits. The census was processed in a fraction of the time needed for the previous one. Hollerith's company later became part of the firm that was renamed International Business Machines (IBM) in 1924, and punched cards remained the standard medium for data processing until the 1970s.",
+     "key": "kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake generated content for Topic 2.2, part 1 (2-2-1), part 1: approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept.",
+   "span": "Fake generated content for Topic 2.2, part 1 (2-2-1), part 1: approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].",
+   "start": 577
+  },
+  {
+   "at": 575,
+   "end": 1280,
+   "keys": [
+    {
+     "excerpt": "Table 1: Early electronic computers",
+     "key": "kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake generated content for Topic 2.2, part 1 (2-2-1), part 2: about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects.",
+   "span": "Fake generated content for Topic 2.2, part 1 (2-2-1), part 2: about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].",
+   "start": 1218
+  }
+ ],
+ "version": 1
+}

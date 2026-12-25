@@ -20,6 +20,7 @@ from api.presentation.deps import get_outline_import_service, get_outline_servic
 from api.presentation.schemas.runs import Run, run_to_schema
 from api.presentation.schemas.common import Page
 from api.presentation.schemas.outline import (
+    CitationEvidence,
     OutlineDraft,
     OutlineDraftNode,
     OutlineNode,
@@ -30,6 +31,7 @@ from api.presentation.schemas.outline import (
     OutlineProposal,
     OutlineProposalRequest,
     OutlineTreeReplaceNode,
+    SectionCitationEvidence,
     SectionCompare,
     SectionCompareRequest,
     SectionRestoreRequest,
@@ -393,6 +395,20 @@ async def restore_section_version(
         author_id=access.user.id,
     )
     return with_hash(to_schema(node), node)
+
+
+@router.get("/{node_id}/citation-evidence", response_model=SectionCitationEvidence)
+async def get_citation_evidence(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
+) -> SectionCitationEvidence:
+    """What stands behind each citation the last run imported for the section
+    (issue #367): per key the excerpt the engine read for it and the citation
+    check's verdict per citation. Reading: every member may."""
+    rows = await service.citation_evidence(project_id, node_id)
+    return SectionCitationEvidence(citations=[CitationEvidence.model_validate(row) for row in rows])
 
 
 @router.patch("/{node_id}", response_model=OutlineNode)

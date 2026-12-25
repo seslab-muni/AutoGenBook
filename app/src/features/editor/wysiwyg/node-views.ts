@@ -4,8 +4,16 @@ import type { EditorView, NodeView } from 'prosemirror-view';
 import {
   CHIP_CLASS,
   CHIP_RESOLVED,
+  CHIP_STATUS,
   CHIP_UNRESOLVED,
+  ICON_NODES,
 } from '@/features/editor/lib/citation-chip-classes';
+import {
+  chipStatus,
+  STATUS_LABEL,
+  type CitationStatus,
+  type CitationStatuses,
+} from '@/features/editor/lib/citation-evidence';
 import {
   clusterSignature,
   NO_SOURCE_NAMES,
@@ -46,15 +54,22 @@ export interface BlockAtomRecord {
 
 export class AtomHost {
   private readonly blocks = new Map<HTMLElement, BlockAtomRecord>();
-  private readonly chips = new Map<HTMLElement, string[]>();
+  private readonly chips = new Map<
+    HTMLElement,
+    { keys: string[]; pos: () => number | undefined }
+  >();
   private version = 0;
   private nextId = 0;
   private readonly listeners = new Set<() => void>();
   citations = new Map<string, RagCitation>();
   sourceNames: SourceNames = NO_SOURCE_NAMES;
   rendering: CitationRendering = NO_RENDERING;
-  /** Called with a cluster's signature when its chip is clicked. */
-  onCitationClick: ((signature: string) => void) | undefined;
+  /** Called with a cluster's signature (and its marker's source offset) when its chip is clicked. */
+  onCitationClick: ((signature: string, offset: number | null) => void) | undefined;
+  /** The section's citation statuses (issue #367), by marker offset; null: none shown. */
+  statuses: CitationStatuses | null = null;
+  /** The source offset (UTF-16) of editor position `pos`: set by the controller. */
+  sourceStart: (pos: number) => number | null = () => null;
   /** Opens the Source view on the atom at editor position `pos`. */
   onEditInSource: ((pos: number) => void) | undefined;
   /** Figure key -> the figure's own caption: names a placement whose written caption is empty. */
@@ -105,7 +120,25 @@ export class AtomHost {
     this.citations = citations;
     this.sourceNames = sourceNames;
     this.rendering = rendering;
-    for (const [el, keys] of this.chips) fillChips(el, keys, this);
+    this.refillChips();
+  }
+
+  /** New statuses (the text or its evidence changed): chips are re-marked in place. */
+  setStatuses(statuses: CitationStatuses | null) {
+    if (statuses === this.statuses) return;
+    this.statuses = statuses;
+    this.refillChips();
+    this.bump(); // block atoms (React) re-render their chips too
+  }
+
+  refillChips() {
+    for (const [el, chip] of this.chips) fillChips(el, chip.keys, this, chip.pos);
+  }
+
+  /** The source offset of the chip at editor position `pos()`, if it is placed. */
+  offsetOf(pos: () => number | undefined): number | null {
+    const at = pos();
+    return at === undefined ? null : this.sourceStart(at);
   }
 
   /** The cluster's chip names a known source or passage (and opens it on a click). */
@@ -130,8 +163,8 @@ export class AtomHost {
     };
   }
 
-  registerChips(el: HTMLElement, keys: string[]) {
-    this.chips.set(el, keys);
+  registerChips(el: HTMLElement, keys: string[], pos: () => number | undefined) {
+    this.chips.set(el, { keys, pos });
   }
 
   unregisterChips(el: HTMLElement) {
@@ -140,7 +173,38 @@ export class AtomHost {
 }
 
 /** One chip for the atom's cluster, reading as the project's style renders it. */
-function fillChips(container: HTMLElement, keys: string[], host: AtomHost) {
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** The status icon as DOM: a lucide icon's nodes drawn into an `svg` (no React in the editor). */
+function statusIcon(status: CitationStatus): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  for (const [name, value] of Object.entries({
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    class: 'size-3 shrink-0',
+    'aria-hidden': 'true',
+  })) {
+    svg.setAttribute(name, value);
+  }
+  for (const [tag, attrs] of ICON_NODES[status]) {
+    const child = document.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attrs)) child.setAttribute(name, String(value));
+    svg.append(child);
+  }
+  return svg;
+}
+
+/** One chip for the atom's cluster, reading as the project's style renders it, with its status. */
+function fillChips(
+  container: HTMLElement,
+  keys: string[],
+  host: AtomHost,
+  pos: () => number | undefined = () => undefined,
+) {
   container.textContent = '';
   const signature = clusterSignature(keys);
   const { label, resolved } = describeCluster(
@@ -149,14 +213,27 @@ function fillChips(container: HTMLElement, keys: string[], host: AtomHost) {
     host.sourceNames,
     host.rendering,
   );
+  const offset = host.offsetOf(pos);
+  const status = chipStatus(host.statuses, signature, offset)?.status ?? null;
   const chip = document.createElement('span');
-  chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}`;
+  chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}${
+    resolved && status ? ` ${CHIP_STATUS[status]}` : ''
+  }`;
   chip.setAttribute('data-testid', `citation-chip-${signature}`);
   chip.setAttribute('data-cite-signature', signature);
+  if (status) chip.setAttribute('data-cite-status', status);
+  if (offset !== null) chip.setAttribute('data-cite-offset', String(offset));
+  if (status) chip.append(statusIcon(status));
   const text = document.createElement('span');
   text.className = 'truncate';
   text.textContent = label;
   chip.append(text);
+  if (status) {
+    const said = document.createElement('span');
+    said.className = 'sr-only';
+    said.textContent = `, ${STATUS_LABEL[status]}`;
+    chip.append(said);
+  }
   container.append(chip);
 }
 
@@ -226,7 +303,9 @@ class AtomInlineView implements NodeView {
     this.dom.addEventListener('click', (event) => {
       const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-cite-signature]');
       const signature = chip?.getAttribute('data-cite-signature');
-      if (signature && this.host.resolves(signature)) this.host.onCitationClick?.(signature);
+      if (signature && this.host.resolves(signature)) {
+        this.host.onCitationClick?.(signature, this.host.offsetOf(this.getPos));
+      }
     });
     this.render();
   }
@@ -273,8 +352,8 @@ class AtomInlineView implements NodeView {
       }
       case 'citation': {
         const keys = label.split(', ').filter(Boolean);
-        fillChips(dom, keys, this.host);
-        this.host.registerChips(dom, keys);
+        fillChips(dom, keys, this.host, this.getPos);
+        this.host.registerChips(dom, keys, this.getPos);
         break;
       }
       case 'image': {

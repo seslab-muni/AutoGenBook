@@ -1,7 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { StatusLine } from '@/features/editor/components/citation-evidence-dialog';
 import { ReferenceText } from '@/features/editor/components/reference-text';
+import {
+  CitationStatusContext,
+  chipStatus,
+  type CitationEvidence,
+} from '@/features/editor/lib/citation-evidence';
 import type { SourceNames } from '@/features/editor/lib/citation-keys';
 import {
   clusterReferences,
@@ -24,7 +30,11 @@ interface CitationPopoverProps {
   citationsById: ReadonlyMap<string, RagCitation>;
   sourceNames: SourceNames;
   rendering: CitationRendering;
+  /** What the last run read for each key (issue #367): the excerpt shown instead of the snippet. */
+  evidenceByKey?: ReadonlyMap<string, CitationEvidence>;
 }
+
+const NO_EVIDENCE: ReadonlyMap<string, CitationEvidence> = new Map();
 
 function chipOf(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>('[data-cite-signature]') : null;
@@ -42,8 +52,10 @@ export function CitationPopover({
   citationsById,
   sourceNames,
   rendering,
+  evidenceByKey = NO_EVIDENCE,
 }: CitationPopoverProps) {
   const id = useId();
+  const statuses = useContext(CitationStatusContext);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -140,6 +152,9 @@ export function CitationPopover({
   if (!live) return null;
   const signature = live.getAttribute('data-cite-signature') ?? '';
   const references = clusterReferences(signature, citationsById, sourceNames, rendering);
+  const offsetAttr = live.getAttribute('data-cite-offset');
+  const cluster = chipStatus(statuses, signature, offsetAttr === null ? null : Number(offsetAttr));
+  const readOf = new Map(cluster?.keys.map((k) => [k.key, k]) ?? []);
 
   return createPortal(
     <div
@@ -167,18 +182,27 @@ export function CitationPopover({
               <span className="font-sans text-xs">{reference.fallback}</span>
             )}
           </p>
-          {reference.passages
-            .filter((passage) => passage.locator || passage.snippet)
-            .map((passage) => (
-              <p key={passage.key} className="font-sans text-xs text-muted-foreground">
-                {passage.locator ? (
-                  <span className="mr-1.5 font-semibold">{passage.locator}</span>
-                ) : null}
-                {passage.snippet ? (
-                  <span className="line-clamp-3 italic">“{passage.snippet}”</span>
-                ) : null}
-              </p>
-            ))}
+          {reference.passages.map((passage) => {
+            const read = readOf.get(passage.key);
+            const excerpt =
+              read?.excerpt || evidenceByKey.get(passage.key)?.excerpt || passage.snippet;
+            const status = read?.status;
+            if (!status && !passage.locator && !excerpt) return null;
+            return (
+              <div
+                key={passage.key}
+                className="space-y-0.5 font-sans text-xs text-muted-foreground"
+              >
+                <p className="flex flex-wrap items-center gap-x-2">
+                  {status ? <StatusLine status={status} /> : null}
+                  {passage.locator ? (
+                    <span className="font-semibold">{passage.locator}</span>
+                  ) : null}
+                </p>
+                {excerpt ? <p className="line-clamp-3 italic">“{excerpt}”</p> : null}
+              </div>
+            );
+          })}
         </div>
       ))}
     </div>,

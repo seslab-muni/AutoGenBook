@@ -1,0 +1,50 @@
+{
+ "citations": [
+  {
+   "at": 568,
+   "end": 631,
+   "keys": [
+    {
+     "excerpt": "While working on the Difference Engine, Babbage conceived a far more general machine, the Analytical Engine, which he described from 1834 onwards. It was never built, but its design contained the main elements of a modern computer.\n\nThe engine had two main parts. The store held numbers on columns of wheels, and Babbage planned a capacity of about one thousand numbers of fifty digits each. The mill performed arithmetic operations on numbers brought from the store, in the way a processor works on values from memory. Instructions and data were to be supplied on punched cards borrowed from the Jacquard loom: operation cards specified what the mill should do, and variable cards specified which columns of the store to use.\n\nCrucially, the engine could make decisions. Depending on the result of a calculation, for example whether a number was negative, it could skip forward or backward in the se",
+     "key": "kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_5",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake generated content for Related Work (2), part 1: concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice.",
+   "span": "Fake generated content for Related Work (2), part 1: concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_5].",
+   "start": 568
+  },
+  {
+   "at": 566,
+   "end": 1262,
+   "keys": [
+    {
+     "excerpt": "The stored-program concept turned the computer from a configurable calculator into a universal machine in Turing’s sense. Because programs were data, they could be written, copied, loaded and translated by other programs. Assemblers, compilers and operating systems all depend on this property. The history of software, from the subroutine library of EDSAC to modern programming languages, begins with the decision to keep instructions in memory.",
+     "key": "kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake generated content for Related Work (2), part 2: it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations.",
+   "span": "Fake generated content for Related Work (2), part 2: it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations [kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1].",
+   "start": 1200
+  },
+  {
+   "at": 564,
+   "end": 1885,
+   "keys": [
+    {
+     "excerpt": "The EDVAC report (doi 10.1109/85.238389) describes a stored-program design.",
+     "key": "web_tavily_first_draft_of_a_report_on_the_edvac_64eb8a",
+     "reason": "",
+     "verdict": "supported"
+    }
+   ],
+   "sentence": "Fake generated content for Related Work (2), part 3: connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and.",
+   "span": "Fake generated content for Related Work (2), part 3: connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and [web_tavily_first_draft_of_a_report_on_the_edvac_64eb8a].",
+   "start": 1829
+  }
+ ],
+ "version": 1
+}

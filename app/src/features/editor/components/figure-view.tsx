@@ -14,6 +14,7 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CitationChip } from '@/features/editor/components/citation-chip';
+import { CitationStatusContext } from '@/features/editor/lib/citation-evidence';
 import {
   FigureEditContext,
   figureElementId,
@@ -202,12 +203,15 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
       <>
         {' '}
         {words.source}{' '}
-        <CitationChip
-          signature={creditKey(figure, source)}
-          citationsById={NO_CITATIONS}
-          sourceNames={new Map([[source.kbSourceId, source.name]])}
-          onClick={undefined}
-        />
+        {/* The figure's credit, not a citation of the text: no check applies to it (issue #367). */}
+        <CitationStatusContext.Provider value={null}>
+          <CitationChip
+            signature={creditKey(figure, source)}
+            citationsById={NO_CITATIONS}
+            sourceNames={new Map([[source.kbSourceId, source.name]])}
+            onClick={undefined}
+          />
+        </CitationStatusContext.Provider>
       </>
     ) : null;
   const picture = (

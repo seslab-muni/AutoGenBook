@@ -1,0 +1,41 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import {
+  EVIDENCE_NODE,
+  EVIDENCE_PROJECT,
+  seedEvidence,
+} from '@/features/editor/__fixtures__/citation-evidence';
+import { db } from '@/mocks/db';
+import { renderRouterApp } from '@/test/router-test-utils';
+
+// One test per file: it mounts the manuscript chunk.
+const LONG = { timeout: 10000 };
+
+describe('the passage and check behind each citation, for a reader (issue #367)', () => {
+  it('shows the statuses in the read-only view and opens the whole excerpt', async () => {
+    const { k1, k2 } = seedEvidence();
+    db.setRole(EVIDENCE_PROJECT, 'reader');
+    const user = userEvent.setup();
+    renderRouterApp(`/p/${EVIDENCE_PROJECT}?node=${EVIDENCE_NODE}`);
+
+    const chips = async (key: string) => screen.findAllByTestId(`citation-chip-${key}`, {}, LONG);
+    await waitFor(async () => {
+      const [checked, handAdded] = await chips(k1);
+      expect(checked).toHaveAttribute('data-cite-status', 'checked');
+      expect(handAdded).toHaveAttribute('data-cite-status', 'unchecked');
+      expect((await chips(k2))[0]).toHaveAttribute('data-cite-status', 'flagged');
+    }, LONG);
+    expect(document.querySelector('.md-editor')).toBeNull();
+    const [checked] = await chips(k1);
+    expect(checked!.tagName).toBe('BUTTON'); // a reader reaches it with the keyboard too
+
+    await user.click(checked!);
+    const dialog = await screen.findByRole('dialog', {}, LONG);
+    expect(within(dialog).getByText('Auto-check passed')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Generálové se musí shodnout');
+    expect(dialog).toHaveTextContent('Konec.'); // the whole excerpt, not a snippet
+    expect(dialog).toHaveTextContent('p. 3');
+  }, 30000);
+});
