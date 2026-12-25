@@ -83,6 +83,7 @@ get_header() {
 }
 page_lang() { docker run --rm --network "$name" --entrypoint curl "$image" -s --max-time 10 "$@" | grep -o '<html lang="[a-z]*"'; }
 check "the browser's first language picks the page" '<html lang="cs"' "$(page_lang -H 'Accept-Language: cs-CZ,cs;q=0.9,en;q=0.8' http://web:8080/)"
+check "a Slovak browser gets the Czech page" '<html lang="cs"' "$(page_lang -H 'Accept-Language: sk-SK,sk;q=0.9,en;q=0.8' http://web:8080/)"
 check "English otherwise" '<html lang="en"' "$(page_lang -H 'Accept-Language: de-DE,de;q=0.9,cs;q=0.5' http://web:8080/)"
 check "the switch wins over the browser" '<html lang="en"' "$(page_lang -H 'Accept-Language: cs' 'http://web:8080/?lang=en')"
 check "and is remembered" "landing_lang=en; Path=/; Max-Age=31536000; SameSite=Lax" "$(get_header '/?lang=en' set-cookie)"
