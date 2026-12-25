@@ -27,7 +27,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
-import { lockedNodes } from '@/features/outline/content-lock';
+import { CONTENT_UNLOCK_DURING_RUN_MESSAGE, lockedNodes } from '@/features/outline/content-lock';
+import { useFullRunActive } from '@/features/runs/hooks/use-project-runs';
 import { isLeaf } from '@/features/outline/model';
 import { scopedNodes } from '@/features/outline/source-scope';
 import { OUTPUT_FORMAT_LABELS } from '@/features/projects/lib/labels';
@@ -73,6 +74,8 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
   // Issue #113: only leaves can be locked, so the banner counts against leaves ("sections").
   const leafCount = flatNodes.filter((node) => isLeaf(node.id, flatNodes)).length;
   const lockedCount = lockedNodes(flatNodes).length;
+  // No lock is lifted while a full run is active (issue #364): its import reads them when it ends.
+  const fullRunActive = useFullRunActive(project.id);
 
   const [outputFormat, setOutputFormat] = useState<OutputFormat>(project.outputFormat);
   const [allowSubdivision, setAllowSubdivision] = useState(true);
@@ -194,7 +197,8 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={createMutation.isPending || keyRequiredMissing}
+                  disabled={createMutation.isPending || keyRequiredMissing || fullRunActive}
+                  title={fullRunActive ? CONTENT_UNLOCK_DURING_RUN_MESSAGE : undefined}
                   onClick={() => handleSubmit({ unlockAll: true })}
                 >
                   Unlock all and regenerate everything

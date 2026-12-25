@@ -211,9 +211,9 @@ class ReviewRoundNewIssue(BaseSchema):
     end: int | None = None
 
 
-class ReviewRoundHunk(BaseSchema):
-    """One word-level edit `before` -> `after`: `before[start:end] == removed`
-    (code points), replaced by `added`."""
+class TextHunk(BaseSchema):
+    """One word-level edit turning one text into another (`engine.util.textdiff`):
+    `old[start:end] == removed` (code points), replaced by `added`."""
 
     start: int
     end: int
@@ -227,7 +227,7 @@ class ReviewRoundOut(BaseSchema):
     summary: str
     before: str
     after: str
-    hunks: list[ReviewRoundHunk]
+    hunks: list[TextHunk]
     issues: list[ReviewRoundIssue]
     new_issues: list[ReviewRoundNewIssue]
     # False: the engine undid the round because it left the section worse (issue #319); the

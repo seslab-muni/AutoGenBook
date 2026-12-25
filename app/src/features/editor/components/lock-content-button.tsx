@@ -6,6 +6,7 @@ import { useUpdateOutlineNodeMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
 import { contentLockDisabledReason } from '@/features/outline/content-lock';
+import { useFullRunActive } from '@/features/runs/hooks/use-project-runs';
 
 interface LockContentButtonProps {
   projectId: string;
@@ -19,11 +20,12 @@ interface LockContentButtonProps {
  */
 export function LockContentButton({ projectId, node, flat }: LockContentButtonProps) {
   const updateMutation = useUpdateOutlineNodeMutation(projectId, node.id);
-  const disabledReason = contentLockDisabledReason(node, flat);
+  const disabledReason = contentLockDisabledReason(node, flat, useFullRunActive(projectId));
 
   let tooltip = 'Lock content: keep as-is on full runs';
-  if (node.contentLocked) tooltip = 'Content locked: kept as-is on full runs. Click to unlock.';
-  else if (disabledReason) tooltip = disabledReason;
+  if (disabledReason) tooltip = disabledReason;
+  else if (node.contentLocked)
+    tooltip = 'Content locked: kept as-is on full runs. Click to unlock.';
 
   return (
     <HeaderIconButton

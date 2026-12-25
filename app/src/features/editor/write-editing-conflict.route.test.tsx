@@ -53,8 +53,8 @@ describe('Studio editor pane (routed) — the section changes elsewhere while it
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(patches).toHaveLength(0);
 
-    // Load the other version: the editor shows it, and Ctrl+Z cannot bring the replaced text back.
-    await user.click(screen.getByRole('button', { name: 'Load the other version' }));
+    // Take theirs: the editor shows it, and Ctrl+Z cannot bring the replaced text back.
+    await user.click(screen.getByRole('button', { name: 'Take theirs' }));
     await waitFor(() => expect(editorInternals().core.text).toBe(other), LONG);
     expect(screen.getByRole('textbox', { name: 'Section text' })).toHaveTextContent(
       'OTHER USER WROTE THIS',

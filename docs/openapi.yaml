@@ -2081,6 +2081,56 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:edit
+  /api/v1/projects/{project_id}/outline/{node_id}/compare:
+    post:
+      tags:
+      - outline
+      summary: Compare Section Text
+      description: 'What saving `text` over the section''s stored text would change
+        (issue
+
+        #364): the stored text, its hash and the word-level edits from it to `text`.
+        Writes nothing - the editor shows it when its save was
+
+        refused with `content_conflict`.'
+      operationId: outline-compare_section_text
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionCompareRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionCompare'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/comments:
     get:
       tags:
@@ -6938,31 +6988,6 @@ components:
       - nodeId
       - firstIssue
       title: ReviewOverviewSection
-    ReviewRoundHunk:
-      properties:
-        start:
-          type: integer
-          title: Start
-        end:
-          type: integer
-          title: End
-        removed:
-          type: string
-          title: Removed
-        added:
-          type: string
-          title: Added
-      type: object
-      required:
-      - start
-      - end
-      - removed
-      - added
-      title: ReviewRoundHunk
-      description: 'One word-level edit `before` -> `after`: `before[start:end] ==
-        removed`
-
-        (code points), replaced by `added`.'
     ReviewRoundIssue:
       properties:
         number:
@@ -7096,7 +7121,7 @@ components:
           title: After
         hunks:
           items:
-            $ref: '#/components/schemas/ReviewRoundHunk'
+            $ref: '#/components/schemas/TextHunk'
           type: array
           title: Hunks
         issues:
@@ -7662,6 +7687,48 @@ components:
       - failed
       - cancelled
       title: RunStatus
+    SectionCompare:
+      properties:
+        content:
+          type: string
+          title: Content
+        contentHash:
+          type: string
+          title: Contenthash
+        hunks:
+          items:
+            $ref: '#/components/schemas/TextHunk'
+          type: array
+          title: Hunks
+      type: object
+      required:
+      - content
+      - contentHash
+      - hunks
+      title: SectionCompare
+      description: 'The section''s stored text (`contentMarkdown`, or a LaTeX-only
+        section''s
+
+        `contentLatex`) with its hash, and the word-level edits (`hunks`,
+
+        code-point offsets into `content`) that turn it into the text sent: what
+
+        saving that text over the stored one would change.'
+    SectionCompareRequest:
+      properties:
+        text:
+          type: string
+          maxLength: 2000000
+          title: Text
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      title: SectionCompareRequest
+      description: 'A text to compare with the section''s stored text (issue #364):
+        an
+
+        editor''s unsaved draft, or an earlier version of the section.'
     SetLlmKeyRequest:
       properties:
         apiKey:
@@ -8181,6 +8248,30 @@ components:
       - phd_researcher
       - industry_practitioner
       title: TargetAudience
+    TextHunk:
+      properties:
+        start:
+          type: integer
+          title: Start
+        end:
+          type: integer
+          title: End
+        removed:
+          type: string
+          title: Removed
+        added:
+          type: string
+          title: Added
+      type: object
+      required:
+      - start
+      - end
+      - removed
+      - added
+      title: TextHunk
+      description: 'One word-level edit turning one text into another (`engine.util.textdiff`):
+
+        `old[start:end] == removed` (code points), replaced by `added`.'
     UnresolvedCitation:
       properties:
         key:

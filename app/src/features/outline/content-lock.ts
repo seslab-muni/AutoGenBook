@@ -20,17 +20,21 @@ export const ADD_UNDER_LOCKED_MESSAGE =
   "Unlock this section's content before adding sections under it.";
 export const LOCK_CONTENT_LABEL = 'Lock content — keep as-is on the next run';
 export const UNLOCK_CONTENT_LABEL = 'Unlock content';
+export const CONTENT_UNLOCK_DURING_RUN_MESSAGE =
+  'A full run is active — the lock stays until it finishes.';
 
 /**
- * Why `node` cannot be locked right now, or `undefined` when it can (or already is — unlocking is
- * always allowed). Mirrors the API's rules (`OutlineService._normalize_content_lock`): 409 on a
- * node with children, 422 on blank content.
+ * Why `node`'s lock cannot be toggled right now, or `undefined` when it can. Mirrors the API's
+ * rules (`OutlineService._normalize_content_lock`): 409 on a node with children, 422 on blank
+ * content; and a lock is not lifted while a full run is active (409 `run_active`, issue #364: the
+ * run's import would replace what was edited under the lock).
  */
 export function contentLockDisabledReason(
   node: OutlineNode,
   flat: readonly OutlineNode[],
+  fullRunActive = false,
 ): string | undefined {
-  if (node.contentLocked) return undefined;
+  if (node.contentLocked) return fullRunActive ? CONTENT_UNLOCK_DURING_RUN_MESSAGE : undefined;
   if (!isLeaf(node.id, flat)) return CONTENT_LOCK_LEAF_ONLY_MESSAGE;
   if (node.contentMarkdown.trim().length === 0) return CONTENT_LOCK_NEEDS_CONTENT_MESSAGE;
   return undefined;

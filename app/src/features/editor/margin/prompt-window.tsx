@@ -3,6 +3,8 @@ import { Sparkles } from 'lucide-react';
 
 import { useDeleteCommentMutation } from '@/api/queries/comments';
 import { useUpdateOutlineNodeMutation } from '@/api/queries/outline';
+import { CONTENT_UNLOCK_DURING_RUN_MESSAGE } from '@/features/outline/content-lock';
+import { useFullRunActive } from '@/features/runs/hooks/use-project-runs';
 import { useRejectSuggestionMutation } from '@/api/queries/revisions';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
@@ -102,6 +104,7 @@ export function PromptDraftCard({
   const [confirming, setConfirming] = useState(false);
   const inFlight = useRef(false);
   const unlock = useUpdateOutlineNodeMutation(ctx.projectId, ctx.nodeId);
+  const fullRunActive = useFullRunActive(ctx.projectId);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const ref = useCallback((element: HTMLElement | null) => register(DRAFT_ID, element), [register]);
   const hintId = useId();
@@ -418,7 +421,8 @@ export function PromptDraftCard({
               variant="link"
               size="xs"
               className="h-auto p-0 text-xs text-foreground"
-              disabled={unlock.isPending}
+              disabled={unlock.isPending || fullRunActive}
+              title={fullRunActive ? CONTENT_UNLOCK_DURING_RUN_MESSAGE : undefined}
               onClick={() => unlock.mutate({ contentLocked: false })}
             >
               Unlock content

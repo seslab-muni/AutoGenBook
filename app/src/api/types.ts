@@ -116,6 +116,8 @@ export type Comment = components['schemas']['Comment'];
 export type CommentKind = components['schemas']['CommentKind'];
 export type ReviewOverview = components['schemas']['ReviewOverview'];
 export type ReviewRound = components['schemas']['ReviewRoundOut'];
+/** The section's stored text and the edits that turn it into a given text (`POST .../compare`). */
+export type SectionCompare = components['schemas']['SectionCompare'];
 /** Response anchor: every field may be missing or `null` (orphaned) — see `features/editor/lib/anchors.ts`. */
 export type CommentAnchor = components['schemas']['CommentAnchorOut'];
 export type CommentAnchorIn = components['schemas']['CommentAnchorIn'];

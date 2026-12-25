@@ -1338,6 +1338,21 @@ const outlineHandlers = [
     return HttpResponse.json(body);
   }),
 
+  // The API diffs word by word (`engine.util.textdiff`); one hunk over the whole text is enough here.
+  http.post('*/api/v1/projects/:projectId/outline/:nodeId/compare', async ({ params, request }) => {
+    const node = db.outlineNodes.get(params.nodeId as string);
+    if (!node || node.projectId !== params.projectId)
+      return notFound('Outline node', new URL(request.url).pathname);
+    const { text } = (await request.json()) as { text: string };
+    const content =
+      node.contentMarkdown || !node.contentLatex ? node.contentMarkdown : node.contentLatex;
+    const hunks =
+      content === text
+        ? []
+        : [{ start: 0, end: Array.from(content).length, removed: content, added: text }];
+    return HttpResponse.json({ content, contentHash: await sha256Hex(content), hunks });
+  }),
+
   http.patch('*/api/v1/projects/:projectId/outline/:nodeId', async ({ params, request }) => {
     if (mockRevisionConfig.patchDelayMs > 0) await delay(mockRevisionConfig.patchDelayMs);
     if (mockRevisionConfig.failPatch) {
@@ -1354,7 +1369,11 @@ const outlineHandlers = [
         new URL(request.url).pathname,
       );
     }
-    if (body.contentMarkdown != null && body.expectedContentHash != null) {
+    const writesText = body.contentMarkdown != null || body.contentLatex != null;
+    const storedText =
+      body.contentMarkdown != null ? node.contentMarkdown : (node.contentLatex ?? '');
+    const sentText = body.contentMarkdown ?? body.contentLatex ?? '';
+    if (writesText && body.expectedContentHash != null) {
       // Mirrors the API: checked whenever the text is part of the request, even if identical.
       if (!/^[0-9a-f]{64}$/.test(body.expectedContentHash)) {
         return problemResponse(
@@ -1363,7 +1382,7 @@ const outlineHandlers = [
           new URL(request.url).pathname,
         );
       }
-      const stored = await sha256Hex(node.contentMarkdown);
+      const stored = await sha256Hex(storedText);
       if (stored !== body.expectedContentHash) {
         return problemResponse(
           409,
@@ -1372,6 +1391,28 @@ const outlineHandlers = [
           'Reload the section and apply the edit again.',
           'content_conflict',
           { currentContentHash: stored },
+        );
+      }
+    }
+    // Mirrors `OutlineService._guard_text_write`: a run is about to replace a changed text.
+    if (writesText && sentText !== storedText) {
+      if (node.status === 'drafting') {
+        return problemResponse(
+          409,
+          'Conflict',
+          new URL(request.url).pathname,
+          'A run is generating this section.',
+          'node_generating',
+        );
+      }
+      const locks = node.contentLocked || body.contentLocked === true;
+      if (!locks && laneRunsFor(node.projectId).some((run) => run.kind === 'full')) {
+        return problemResponse(
+          409,
+          'Conflict',
+          new URL(request.url).pathname,
+          'A full run is queued or running for this project.',
+          'run_active',
         );
       }
     }

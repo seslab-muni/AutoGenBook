@@ -517,8 +517,20 @@ When the node's `contentMarkdown` changes on the server (an accepted suggestion,
 another editor) and the editor has no unsaved edits, `ManuscriptSheet` adopts it and
 re-resolves the anchors; with unsaved edits it keeps the draft, **holds autosave** (the
 save status stays unsaved, and the blur or `Ctrl+S` flush does nothing) and shows a notice
-that makes overwriting an explicit choice: *Keep mine* saves the draft over the other
-version, *Load the other version* replaces the draft without saving. Text applied from
+that makes overwriting an explicit choice (issue #364): *Compare* opens the comparison
+(`SectionConflictDialog`, from `POST .../compare` with the draft: struck through what only the
+other version has, underlined what only the draft has), where *Keep mine* saves the draft over
+exactly the version shown (based on its hash: a newer one arriving meanwhile is refused again) and
+*Take theirs* replaces the draft without saving; *Take theirs* is also on the notice. Keeping the
+draft is only offered next to what it would overwrite.
+
+*While a run will replace the section* the editor is read-only, with a notice: a regenerate run
+writing it (`status: drafting`), or a full run queued or running while the section is not
+content-locked (the run's import replaces every unlocked leaf; the server refuses such a save with
+`run_active`). Locking the section from the toolbar makes it editable again (not for a LaTeX-only
+section, which cannot be locked); no lock can be lifted until the run finishes (the toolbar's and the
+outline row's toggle and *Unlock all* are disabled with the reason, `useFullRunActive`). Edits the server
+refused stay in the editor; the leave guard still asks before they are discarded. Text applied from
 outside is kept out of CodeMirror's undo history (`transactionExtender` on the
 `ExternalChange` annotation), so `Ctrl+Z` cannot bring back what the other side replaced
 and autosave it, and the highlights are pushed again once the replace has landed. Cards
@@ -791,8 +803,8 @@ and failure without a reload.
 autosave; the accept is posted with `expectedContentHash` (and `hunkIndexes` if partial); on success the
 returned node replaces the section's cache entries and `ctx.applyServerContent(text, hash)` hands the
 editor the new text: adopted at once (kept out of the undo history, via the `ExternalChange` path) when
-nothing is unsaved; otherwise the draft stays exactly as typed, the "changed elsewhere" notice (Keep
-mine / Load the other version) is set **synchronously** and autosave stays held, and the hold's release
+nothing is unsaved; otherwise the draft stays exactly as typed, the "changed elsewhere" notice (Compare
+/ Take theirs) is set **synchronously** and autosave stays held, and the hold's release
 does **not** flush, so text typed while the POST was in flight can never be saved over the accepted
 text. The hold is released in a `finally`; on any failure the draft is untouched, and `stale` and
 `content_conflict` (the section is also fetched again) are explained inline on the card, not toasted:
@@ -818,12 +830,13 @@ stays *accepted* on the server (an undo is an ordinary content write), and this 
 last-write-wins, so **every autosave** sends it: the hash of the text **the draft was based on**
 (`baseHashRef`, kept beside the baseline text and moved only through `moveBaseline`: an adoption,
 this editor's own successful save with the hash the server returned, a reply that is this editor's
-own save coming back, Keep mine), never whatever the node cache holds when the save runs; a save made on top of text the user has not seen
+own save coming back, Keep mine with the hash of the version the comparison showed), never whatever the node cache holds when the save runs; a save made on top of text the user has not seen
 (an accept that landed meanwhile) is therefore refused as a conflict instead of passing with the newer
 text's hash. The hash is the server's `contentHash` (the list rows carry none), hashing the baseline
 text (`lib/content-hash.ts`) only where a response had none. A `409 content_conflict` is never retried over: the section is fetched again and
-the existing "changed elsewhere" notice takes over (*Keep mine* saves the draft over the other
-version, now based on its hash; *Load the other version* replaces the draft). Autosave holds are kept
+the existing "changed elsewhere" notice takes over (*Compare*, then *Keep mine* saves the draft over the
+version shown, now based on its hash; *Take theirs* replaces the draft). A LaTeX-only section's save
+sends the hash of the LaTeX it was based on. Autosave holds are kept
 per reason (`useDebouncedMutation.hold(held, reason)`), so an accept in flight and a pending
 notice cannot lift each other's hold. A node GET that began before a save is cancelled when the save
 starts (`onMutate`) and again when it succeeds (`onSuccess`), and as a second line of defence the

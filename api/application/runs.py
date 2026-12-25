@@ -258,6 +258,14 @@ class RunService:
         )
         if blocker is not None:
             raise _admission_conflict(blocker)
+        if unlock_all and any(run.kind == RunKind.full for run in lane):
+            # The active full run's import reads each lock when it finishes: lifting them now would
+            # let it replace what was edited under them (issue #364, `OutlineService.unlock_all`).
+            raise Conflict(
+                "a full run is active; a content lock cannot be lifted until it finishes or is "
+                "cancelled",
+                code="run_active",
+            )
 
         resolved_output_format = output_format or project.output_format.value
         # Both combinations "succeed" with no useful output instead of

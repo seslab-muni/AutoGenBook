@@ -34,18 +34,29 @@ interface SuggestionDiffProps {
   only?: readonly number[] | undefined;
 }
 
-function Block({
+/** What a screen reader hears before the removed and the added text of a change. */
+export interface DiffLabels {
+  removed: string;
+  added: string;
+}
+
+const SUGGESTION_LABELS: DiffLabels = { removed: 'Removed', added: 'Added' };
+
+/** One change with the text around it: removed text struck through, added text underlined. */
+export function DiffBlockView({
   block,
   position,
   total,
   checked,
   onToggle,
+  labels = SUGGESTION_LABELS,
 }: {
   block: DiffBlock;
   position: number;
   total: number;
-  checked: boolean | undefined;
-  onToggle: (() => void) | undefined;
+  checked?: boolean | undefined;
+  onToggle?: (() => void) | undefined;
+  labels?: DiffLabels | undefined;
 }) {
   const long = block.removedLength + block.addedLength > LONG_CHANGE;
   const [open, setOpen] = useState(!long);
@@ -86,7 +97,7 @@ function Block({
               key={i}
               className="rounded-sm bg-destructive/15 text-foreground decoration-destructive decoration-1"
             >
-              <span className="sr-only">Removed: </span>
+              <span className="sr-only">{labels.removed}: </span>
               {segment.text}
             </del>
           ) : (
@@ -94,7 +105,7 @@ function Block({
               key={i}
               className="rounded-sm bg-success/15 text-foreground decoration-success decoration-2 underline-offset-2"
             >
-              <span className="sr-only">Added: </span>
+              <span className="sr-only">{labels.added}: </span>
               {segment.text}
             </ins>
           ),
@@ -154,7 +165,7 @@ export function SuggestionDiff({
   return (
     <div className="mb-2 flex flex-col gap-1.5" aria-label="Proposed changes">
       {shown.map((block, i) => (
-        <Block
+        <DiffBlockView
           key={block.hunkIndex}
           block={block}
           position={i + 1}

@@ -54,6 +54,7 @@ import {
   contentLockDisabledReason,
   contentLockToggleLabel,
 } from '@/features/outline/content-lock';
+import { useFullRunActive } from '@/features/runs/hooks/use-project-runs';
 import { rolledUpIssueCounts, rolledUpStatus, type OutlineTree } from '@/features/outline/model';
 import { openRowMenu } from '@/features/outline/row-menu';
 import {
@@ -514,7 +515,11 @@ function OutlineRowComponent({
 
   // Content lock (issue #113) - against `flat`, not `entry.children`: an active filter prunes
   // children out of the visible tree, and a parent must never look lockable because of that.
-  const contentLockDisabledMessage = contentLockDisabledReason(node, flat);
+  const contentLockDisabledMessage = contentLockDisabledReason(
+    node,
+    flat,
+    useFullRunActive(projectId),
+  );
   const contentLockLabel = contentLockToggleLabel(node);
   // Adding (or proposing) sub-sections is always offered, disabled with the reason where the API
   // would refuse it: during a run, at the project's depth limit (`level` is 1-based, as the API

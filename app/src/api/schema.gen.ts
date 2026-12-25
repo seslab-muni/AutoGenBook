@@ -846,6 +846,28 @@ export interface paths {
         patch: operations["outline-update_outline_node"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/outline/{node_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Section Text
+         * @description What saving `text` over the section's stored text would change (issue
+         *     #364): the stored text, its hash and the word-level edits from it to `text`. Writes nothing - the editor shows it when its save was
+         *     refused with `content_conflict`.
+         */
+        post: operations["outline-compare_section_text"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/comments": {
         parameters: {
             query?: never;
@@ -3193,21 +3215,6 @@ export interface components {
             firstIssue: components["schemas"]["ReviewFirstIssue"];
         };
         /**
-         * ReviewRoundHunk
-         * @description One word-level edit `before` -> `after`: `before[start:end] == removed`
-         *     (code points), replaced by `added`.
-         */
-        ReviewRoundHunk: {
-            /** Start */
-            start: number;
-            /** End */
-            end: number;
-            /** Removed */
-            removed: string;
-            /** Added */
-            added: string;
-        };
-        /**
          * ReviewRoundIssue
          * @description A reviewer issue the round answered (issue #310).
          */
@@ -3283,7 +3290,7 @@ export interface components {
             /** After */
             after: string;
             /** Hunks */
-            hunks: components["schemas"]["ReviewRoundHunk"][];
+            hunks: components["schemas"]["TextHunk"][];
             /** Issues */
             issues: components["schemas"]["ReviewRoundIssue"][];
             /** Newissues */
@@ -3627,6 +3634,30 @@ export interface components {
          * @enum {string}
          */
         RunStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+        /**
+         * SectionCompare
+         * @description The section's stored text (`contentMarkdown`, or a LaTeX-only section's
+         *     `contentLatex`) with its hash, and the word-level edits (`hunks`,
+         *     code-point offsets into `content`) that turn it into the text sent: what
+         *     saving that text over the stored one would change.
+         */
+        SectionCompare: {
+            /** Content */
+            content: string;
+            /** Contenthash */
+            contentHash: string;
+            /** Hunks */
+            hunks: components["schemas"]["TextHunk"][];
+        };
+        /**
+         * SectionCompareRequest
+         * @description A text to compare with the section's stored text (issue #364): an
+         *     editor's unsaved draft, or an earlier version of the section.
+         */
+        SectionCompareRequest: {
+            /** Text */
+            text: string;
+        };
         /** SetLlmKeyRequest */
         SetLlmKeyRequest: {
             /** Apikey */
@@ -3917,6 +3948,21 @@ export interface components {
          * @enum {string}
          */
         TargetAudience: "undergraduate" | "graduate" | "phd_researcher" | "industry_practitioner";
+        /**
+         * TextHunk
+         * @description One word-level edit turning one text into another (`engine.util.textdiff`):
+         *     `old[start:end] == removed` (code points), replaced by `added`.
+         */
+        TextHunk: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Removed */
+            removed: string;
+            /** Added */
+            added: string;
+        };
         /** UnresolvedCitation */
         UnresolvedCitation: {
             /** Key */
@@ -5928,6 +5974,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-compare_section_text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectionCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionCompare"];
+                };
             };
             /** @description Validation Error */
             422: {

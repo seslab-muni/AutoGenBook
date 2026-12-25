@@ -482,8 +482,11 @@ describe('expectedContentHash (routed, MSW-backed)', () => {
     // The draft is kept.
     expect(editorText()).toMatch(/^MINE /);
 
-    // Keep mine: the next save is based on the other version's hash and now succeeds.
-    await user.click(screen.getByRole('button', { name: 'Keep mine' }));
+    // Keep mine (from the comparison): the next save is based on the other version's hash and now succeeds.
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    const keep = await screen.findByRole('button', { name: 'Keep mine' });
+    await waitFor(() => expect(keep).toBeEnabled());
+    await user.click(keep);
     await waitFor(
       () => expect(db.outlineNodes.get(NODE_ID)!.contentMarkdown).toMatch(/^MINE /),
       LONG,
@@ -491,14 +494,14 @@ describe('expectedContentHash (routed, MSW-backed)', () => {
     expect(screen.queryByText(/This section was changed elsewhere/)).not.toBeInTheDocument();
   }, 45000);
 
-  it('"Load the other version" replaces the draft and saves nothing', async () => {
+  it('"Take theirs" replaces the draft and saves nothing', async () => {
     const user = userEvent.setup();
     await openSource();
     const other = `${db.outlineNodes.get(NODE_ID)!.contentMarkdown}\n\nAdded by someone else.`;
     db.outlineNodes.set(NODE_ID, { ...db.outlineNodes.get(NODE_ID)!, contentMarkdown: other });
     act(() => editorView().dispatch({ changes: { from: 0, insert: 'MINE ' } }));
     await screen.findByText(/This section was changed elsewhere/, {}, { timeout: 12000 });
-    await user.click(screen.getByRole('button', { name: 'Load the other version' }));
+    await user.click(screen.getByRole('button', { name: 'Take theirs' }));
     await waitFor(() => expect(editorText()).toBe(other), LONG);
     expect(db.outlineNodes.get(NODE_ID)!.contentMarkdown).toBe(other);
   }, 45000);
@@ -637,5 +640,63 @@ describe('copilot in the Write view (routed, MSW-backed)', () => {
       LONG,
     );
     expect(db.outlineNodes.get(NODE_ID)!.contentMarkdown).toContain('As requested');
+  }, 45000);
+});
+
+describe('refused saves never end in a silent dead end (routed, MSW-backed, #364)', () => {
+  it('a LaTeX section keeps saving after it adopted a version saved elsewhere', async () => {
+    const node = db.outlineNodes.get(NODE_ID)!;
+    db.outlineNodes.set(NODE_ID, {
+      ...node,
+      contentMarkdown: '',
+      contentLatex: '\\section{A}\nFirst.',
+    });
+    const { queryClient } = renderRouterApp(NODE_URL);
+    await waitFor(() => expect(document.querySelector('.cm-content')).not.toBeNull(), LONG);
+    const theirs = '\\section{A}\nFirst, then theirs.';
+    db.outlineNodes.set(NODE_ID, { ...db.outlineNodes.get(NODE_ID)!, contentLatex: theirs });
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(editorText()).toBe(theirs), LONG);
+
+    const { bodies, stop } = recordWrites();
+    act(() => editorView().dispatch({ changes: { from: 0, insert: '% mine\n' } }));
+    await waitFor(
+      () => expect(db.outlineNodes.get(NODE_ID)!.contentLatex).toBe(`% mine\n${theirs}`),
+      LONG,
+    );
+    stop();
+    const body = bodies.get(
+      `PATCH /api/v1/projects/book-reinforcement-learning/outline/${NODE_ID}`,
+    ) as { expectedContentHash?: string } | undefined;
+    expect(body?.expectedContentHash).toBe(await sha256Hex(theirs));
+  }, 45000);
+
+  it('Keep mine on a version older than the newest one brings the notice back instead of failing quietly', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderRouterApp(NODE_URL);
+    await waitFor(() => expect(document.querySelector('.cm-content')).not.toBeNull(), LONG);
+    const base = db.outlineNodes.get(NODE_ID)!.contentMarkdown;
+    const v1 = `${base}\n\nFirst change elsewhere.`;
+    db.outlineNodes.set(NODE_ID, { ...db.outlineNodes.get(NODE_ID)!, contentMarkdown: v1 });
+    act(() => editorView().dispatch({ changes: { from: 0, insert: 'MINE ' } }));
+    await screen.findByText(/This section was changed elsewhere/, {}, { timeout: 12000 });
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    const keep = await screen.findByRole('button', { name: 'Keep mine' });
+    await waitFor(() => expect(keep).toBeEnabled());
+
+    // A newer version reaches the cache while the comparison of the older one is open.
+    const v2 = `${v1}\n\nSecond change elsewhere.`;
+    db.outlineNodes.set(NODE_ID, { ...db.outlineNodes.get(NODE_ID)!, contentMarkdown: v2 });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['projects'] });
+    });
+    await user.click(keep);
+
+    // Refused (it was based on the older version), and the author is asked again.
+    await screen.findByText(/This section was changed elsewhere/, {}, { timeout: 12000 });
+    expect(db.outlineNodes.get(NODE_ID)!.contentMarkdown).toBe(v2);
+    expect(editorText()).toMatch(/^MINE /);
   }, 45000);
 });
