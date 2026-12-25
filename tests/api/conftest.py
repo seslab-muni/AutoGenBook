@@ -67,6 +67,11 @@ from fake_llm import FakeLLM  # noqa: E402
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite://")
 
+# Issue #341: every project has an owner (`projects.owner_id NOT NULL`, FK to `users`). Tests
+# that build projects below the HTTP layer give them this account, which every fresh schema
+# holds (`_seed_owner`); it never signs in.
+TEST_OWNER_ID = uuid.UUID("00000000-0000-4000-8000-000000000341")
+
 TEST_USER_EMAIL = "test.user@example.com"
 TEST_USER_PASSWORD = "correct horse battery staple"  # noqa: S105 - test fixture only
 TEST_USER_NAME = "Test User"
@@ -76,6 +81,36 @@ TEST_USER_NAME = "Test User"
 TEST_USER_2_EMAIL = "test.user.two@example.com"
 TEST_USER_2_PASSWORD = "another correct horse battery staple"  # noqa: S105
 TEST_USER_2_NAME = "Test User Two"
+
+
+def _seed_owner(connection) -> None:  # noqa: ANN001 - a sync Connection under run_sync
+    from api.infrastructure.db.models import UserRecord
+
+    connection.execute(
+        UserRecord.__table__.insert().values(
+            id=TEST_OWNER_ID,
+            email="project.owner.fixture@example.invalid",
+            display_name="Fixture Owner",
+            password_hash="!",
+            is_active=True,
+        )
+    )
+
+
+def add_migration_account(engine) -> None:  # noqa: ANN001 - a sync Engine
+    """For migration tests that upgrade to head with projects inserted by raw SQL: an active
+    account, which migrations 0044/0046 give any project without an owner (0046 refuses to
+    run without one, issue #341)."""
+    import sqlalchemy as sa
+
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO users (id, email, display_name, password_hash) "
+                "VALUES (:id, 'migration.owner@example.invalid', 'Migration Owner', '!')"
+            ),
+            {"id": uuid.uuid4()},
+        )
 
 
 def _uses_sqlite(url: str) -> bool:
@@ -111,6 +146,7 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_seed_owner)
     try:
         yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
@@ -142,6 +178,7 @@ async def isolated_session_factory(tmp_path) -> AsyncIterator[async_sessionmaker
     event.listen(engine.sync_engine, "connect", _wal)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_seed_owner)
     try:
         yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
@@ -156,6 +193,7 @@ class _open_engine:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_seed_owner)
         return async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def __aexit__(self, *exc) -> None:

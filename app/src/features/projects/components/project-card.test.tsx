@@ -45,16 +45,6 @@ describe('ProjectCard actions', () => {
     expect(within(card).getByText(MOCK_USER.displayName)).toBeInTheDocument();
   });
 
-  it('shows "—" for a legacy project with no owner', async () => {
-    renderRouterApp('/');
-
-    const card = (
-      await screen.findByRole('heading', { name: /Deep Reinforcement Learning & Multi-Agent/i })
-    ).closest('[data-slot="card"]') as HTMLElement;
-    // Seeded as `owned: false` in `mocks/fixtures.ts`.
-    expect(within(card).getByText('—')).toBeInTheDocument();
-  });
-
   it('shows no cost for a project with no completed run', async () => {
     renderRouterApp('/');
 

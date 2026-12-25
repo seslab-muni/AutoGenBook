@@ -262,8 +262,8 @@ class MockDatabase {
     if (!row) return undefined;
     return {
       id: row.id,
-      ownerId: row.ownerId ?? null,
-      ownerName: row.ownerName ?? null,
+      ownerId: row.ownerId,
+      ownerName: row.ownerName,
       title: row.title,
       subtitle: row.subtitle,
       authors: row.authors,

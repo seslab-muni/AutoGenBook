@@ -8,6 +8,7 @@ from pathlib import Path
 
 from httpx import AsyncClient
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.application.book_spec import (
     SpecRenderer,
     StructureBuilder,
@@ -35,7 +36,7 @@ def _make_project(**overrides) -> Project:
     now = datetime.now(timezone.utc)
     defaults = dict(
         id=uuid.uuid4(),
-        owner_id=None,
+        owner_id=TEST_OWNER_ID,
         title="AI in Teaching",
         subtitle="A practical guide",
         authors=["Ada Lovelace"],

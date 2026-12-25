@@ -45,7 +45,7 @@ def _as_aware_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
-def _to_domain(record: ProjectRecord, owner_name: str | None = None) -> Project:
+def _to_domain(record: ProjectRecord, owner_name: str) -> Project:
     return Project(
         id=record.id,
         owner_id=record.owner_id,
@@ -81,7 +81,7 @@ class SqlAlchemyProjectRepository:
         row = (
             await self._session.execute(
                 select(ProjectRecord, UserRecord.display_name)
-                .outerjoin(UserRecord, UserRecord.id == ProjectRecord.owner_id)
+                .join(UserRecord, UserRecord.id == ProjectRecord.owner_id)
                 .where(ProjectRecord.id == project_id)
             )
         ).first()
@@ -158,7 +158,7 @@ class SqlAlchemyProjectRepository:
             )
             .outerjoin(sources_counts, sources_counts.c.project_id == ProjectRecord.id)
             .outerjoin(outline_counts, outline_counts.c.project_id == ProjectRecord.id)
-            .outerjoin(UserRecord, UserRecord.id == ProjectRecord.owner_id)
+            .join(UserRecord, UserRecord.id == ProjectRecord.owner_id)
             .outerjoin(RunRecord, RunRecord.id == ProjectRecord.last_run_id)
             .outerjoin(ProjectMemberRecord, membership)
             .where(visible)
@@ -244,12 +244,12 @@ class SqlAlchemyProjectRepository:
         owner_name = await self._owner_name(project.owner_id)
         return _to_domain(record, owner_name)
 
-    async def _owner_name(self, owner_id: uuid.UUID | None) -> str | None:
-        if owner_id is None:
-            return None
-        return await self._session.scalar(
-            select(UserRecord.display_name).where(UserRecord.id == owner_id)
-        )
+    async def _owner_name(self, owner_id: uuid.UUID) -> str:
+        return (
+            await self._session.execute(
+                select(UserRecord.display_name).where(UserRecord.id == owner_id)
+            )
+        ).scalar_one()
 
     async def update(
         self, project: Project, *, fields: Sequence[str] | None = None

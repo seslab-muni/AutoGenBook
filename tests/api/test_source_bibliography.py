@@ -20,6 +20,7 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select, update
 
+from tests.api.conftest import add_migration_account
 from api.application.bibliography import KIND, BibliographyJob, legacy_fields
 from api.application.runs import _stage_bib_record
 from api.application.source_jobs import SourceJobRegistry, SourceJobRunner
@@ -752,6 +753,7 @@ def test_migration_backfills_missing_and_queues_a_job_per_live_source(monkeypatc
     reset()
     try:
         command.upgrade(config, "0029_project_language")
+        add_migration_account(engine)
         project, gone_project = uuid.uuid4(), uuid.uuid4()
         files = {name: uuid.uuid4() for name in ("a.pdf", "b.MD", "c.png", "d.pdf", "e.pdf")}
         sources = {name: uuid.uuid4() for name in files}
@@ -849,6 +851,7 @@ def test_migration_0034_resolves_suggested_records_again(monkeypatch: pytest.Mon
     reset()
     try:
         command.upgrade(config, "0033_source_figures")
+        add_migration_account(engine)
         project, gone_project = uuid.uuid4(), uuid.uuid4()
         with engine.begin() as conn:
             for pid, deleted in ((project, None), (gone_project, "now()")):

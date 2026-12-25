@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.domain.models import OutputFormat, Project, Run, RunKind, RunOptions, RunStatus, TargetAudience
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_repository import SqlAlchemyRunRepository
@@ -25,7 +26,7 @@ def _make_project(**overrides) -> Project:
     now = datetime.now(timezone.utc)
     defaults = dict(
         id=uuid.uuid4(),
-        owner_id=None,
+        owner_id=TEST_OWNER_ID,
         title="AI in Teaching",
         subtitle="A practical guide",
         authors=["Ada Lovelace"],

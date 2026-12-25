@@ -119,7 +119,7 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
                   size (axe's `color-contrast`, issue #23). */}
             <span className="font-normal text-muted-foreground">
               {' '}
-              · Created by {project.ownerName ?? '—'}
+              · Created by {project.ownerName}
             </span>
           </p>
         </div>

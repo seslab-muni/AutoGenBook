@@ -103,7 +103,7 @@ class MemberRepository(Protocol):
         project_id: uuid.UUID,
         new_owner_id: uuid.UUID,
         *,
-        previous_owner_id: uuid.UUID | None,
+        previous_owner_id: uuid.UUID,
         by: uuid.UUID | None,
     ) -> None: ...
 

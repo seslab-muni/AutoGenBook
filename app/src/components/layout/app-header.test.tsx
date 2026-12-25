@@ -141,13 +141,6 @@ describe('AppHeader project owner', () => {
       await screen.findByText(new RegExp(`Created by ${MOCK_USER.displayName}`)),
     ).toBeInTheDocument();
   });
-
-  it('shows "Created by —" for a legacy project with no owner', async () => {
-    // Seeded as `owned: false` in `mocks/fixtures.ts`.
-    renderRouterApp('/p/book-reinforcement-learning');
-
-    expect(await screen.findByText(/Created by —/)).toBeInTheDocument();
-  });
 });
 
 describe('AppHeader user menu', () => {

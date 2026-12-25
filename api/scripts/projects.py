@@ -1,7 +1,7 @@
 """Project ownership and membership CLI (issue #341): the administrator's way to
 see and fix who owns and who may open a project, without raw SQL.
 
-    python -m api.scripts.projects list [--orphans | --inactive-owner]
+    python -m api.scripts.projects list [--inactive-owner]
     python -m api.scripts.projects members --project ID
     python -m api.scripts.projects set-owner --project ID --email E
     python -m api.scripts.projects share --project ID --email E --role editor|reviewer|reader
@@ -73,18 +73,16 @@ async def _user(session: AsyncSession, email: str) -> User:
     return user
 
 
-async def _list(*, orphans: bool, inactive_owner: bool) -> None:
+async def _list(*, inactive_owner: bool) -> None:
     async def action(session: AsyncSession) -> None:
         rows = await SqlAlchemyMemberRepository(session).ownership()
-        if orphans:
-            rows = [row for row in rows if row.owner_email is None]
         if inactive_owner:
-            rows = [row for row in rows if row.owner_email is not None and not row.owner_active]
+            rows = [row for row in rows if not row.owner_active]
         if not rows:
             print("no projects")
         for row in rows:
-            status = "-" if row.owner_email is None else ("active" if row.owner_active else "inactive")
-            print(f"{row.project_id}\t{row.owner_email or '-'}\t{status}\t{row.title}")
+            status = "active" if row.owner_active else "inactive"
+            print(f"{row.project_id}\t{row.owner_email}\t{status}\t{row.title}")
 
     await _run(action)
 
@@ -92,12 +90,10 @@ async def _list(*, orphans: bool, inactive_owner: bool) -> None:
 async def _members(project_id: uuid.UUID) -> None:
     async def action(session: AsyncSession) -> None:
         project, members = await _service(session).list(project_id)
-        owner = (
-            await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
-            if project.owner_id is not None
-            else None
-        )
-        print(f"owner\t{owner.email if owner else '-'}\t{owner.display_name if owner else '-'}")
+        owner = await SqlAlchemyUserRepository(session).get_by_id(project.owner_id)
+        if owner is None:  # impossible: projects.owner_id is NOT NULL with a RESTRICT FK
+            _fail(f"project {project_id} has no owner account")
+        print(f"owner\t{owner.email}\t{owner.display_name}")
         for member in members:
             state = "" if member.is_active else "\tinactive"
             print(f"{member.role.value}\t{member.email}\t{member.display_name}{state}")
@@ -139,9 +135,7 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     listing = subparsers.add_parser("list", help="list live projects with their owners")
-    only = listing.add_mutually_exclusive_group()
-    only.add_argument("--orphans", action="store_true", help="only projects without an owner")
-    only.add_argument(
+    listing.add_argument(
         "--inactive-owner", action="store_true", help="only projects whose owner is deactivated"
     )
 
@@ -169,7 +163,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "list":
-        asyncio.run(_list(orphans=args.orphans, inactive_owner=args.inactive_owner))
+        asyncio.run(_list(inactive_owner=args.inactive_owner))
     elif args.command == "members":
         asyncio.run(_members(args.project))
     elif args.command == "set-owner":

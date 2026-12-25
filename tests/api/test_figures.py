@@ -25,6 +25,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import add_migration_account
 from api.application.figure_job import FiguresJob, thumbnail_jpeg
 from api.application.figures import USER_EXCLUDED, merge_mined, stage_figures
 from api.application.graph_import import _sync_source_chunk_counts
@@ -691,6 +692,7 @@ def test_migration_0036_queues_figures_for_sources_that_never_had_them(monkeypat
     reset()
     try:
         command.upgrade(config, "0035_source_locator_count")
+        add_migration_account(engine)
         project, gone = uuid.uuid4(), uuid.uuid4()
         rows = {  # name: (file, deleted source, deleted project, has a figures job)
             "old.pdf": (False, False, False), "deck.pptx": (False, False, False), "pic.png": (False, False, False),
@@ -779,6 +781,7 @@ def test_migration_0039_adds_table_rows_and_queues_sources_with_table_pictures(m
     reset()
     try:
         command.upgrade(config, "0038_backfill_locator_counts")
+        add_migration_account(engine)
         project, gone = uuid.uuid4(), uuid.uuid4()
         # name: (figure kind, figure deleted, source deleted, project deleted)
         rows = {
@@ -866,6 +869,7 @@ def test_migration_0042_queues_sources_whose_table_pictures_were_not_rebuilt(mon
     reset()
     try:
         command.upgrade(config, "0041_review_rounds")
+        add_migration_account(engine)
         project, gone = uuid.uuid4(), uuid.uuid4()
         # name: (figure kind, table rows, figure deleted, source deleted, project deleted)
         rows = {

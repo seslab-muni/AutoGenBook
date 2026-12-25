@@ -15,6 +15,7 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select, update
 
+from tests.api.conftest import add_migration_account
 from api.application.locator_job import KIND, LocatorsJob
 from api.application.source_jobs import SourceJobRegistry, SourceJobRunner
 from api.core.settings import get_settings
@@ -169,6 +170,7 @@ def test_migration_0038_counts_unpaged_sources_and_queues_the_paged_ones(monkeyp
     reset()
     try:
         command.upgrade(config, "0036_backfill_figures_jobs")
+        add_migration_account(engine)
         project, gone = uuid.uuid4(), uuid.uuid4()
         # name: (count, source removed, project removed)
         rows = {

@@ -20,6 +20,7 @@ from pathlib import Path
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.application.runs import GenerationService, sweep_stale_work_dirs
 from api.core.settings import Settings, get_settings
 from api.domain.models import RunStatus
@@ -614,7 +615,7 @@ async def test_sweep_stale_work_dirs_keeps_the_dir_while_a_retry_is_queued(
         project = await project_repo.add(
             Project(
                 id=uuid.uuid4(),
-                owner_id=None,
+                owner_id=TEST_OWNER_ID,
                 title="P",
                 subtitle="",
                 authors=["A"],

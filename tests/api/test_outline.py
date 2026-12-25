@@ -7,6 +7,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.core.errors import NotFound
 from api.domain.models import MathLevel, NodeStatus, OutlineNode, Run, RunKind, RunOptions, RunStatus
 from api.infrastructure.db.models import OutlineNodeRecord
@@ -239,7 +240,7 @@ def _domain_project_for_outline_repo_test():
     now = datetime.now(timezone.utc)
     return Project(
         id=uuid.uuid4(),
-        owner_id=None,
+        owner_id=TEST_OWNER_ID,
         title="Repo Test",
         subtitle="Subtitle",
         authors=["Author"],

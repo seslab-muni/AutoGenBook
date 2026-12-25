@@ -9,7 +9,6 @@ import {
   ListTree,
   MoreVertical,
   Trash2,
-  UserRound,
   LogOut,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -255,17 +254,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
 
           <div className="flex min-w-0 items-center justify-between gap-2 border-t pt-2.5 text-[11px] text-muted-foreground">
             <span className="flex min-w-0 items-center gap-1.5" title="Created by">
-              {project.ownerName ? (
-                <span
-                  aria-hidden="true"
-                  className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground"
-                >
-                  {initialsOf(project.ownerName)}
-                </span>
-              ) : (
-                <UserRound className="size-3.5 shrink-0" />
-              )}
-              <span className="truncate">{project.ownerName ?? '—'}</span>
+              <span
+                aria-hidden="true"
+                className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground"
+              >
+                {initialsOf(project.ownerName)}
+              </span>
+              <span className="truncate">{project.ownerName}</span>
             </span>
             <LastRunStatus run={lastRun} hasRun={project.lastRunId !== null} />
           </div>

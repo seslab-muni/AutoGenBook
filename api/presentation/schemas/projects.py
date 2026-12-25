@@ -108,8 +108,8 @@ class ProjectPermissions(BaseSchema):
 
 class Project(BaseSchema):
     id: uuid.UUID
-    owner_id: uuid.UUID | None = None
-    owner_name: str | None = None
+    owner_id: uuid.UUID
+    owner_name: str
     title: str
     subtitle: str
     authors: list[str]
@@ -153,8 +153,8 @@ class LastRun(BaseSchema):
 
 class ProjectSummary(BaseSchema):
     id: uuid.UUID
-    owner_id: uuid.UUID | None = None
-    owner_name: str | None = None
+    owner_id: uuid.UUID
+    owner_name: str
     title: str
     subtitle: str
     authors: list[str]

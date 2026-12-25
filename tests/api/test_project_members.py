@@ -13,6 +13,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, update
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.application.members import MembershipService
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.core.settings import get_settings
@@ -166,19 +167,17 @@ async def test_cli_lists_fixes_and_shares(
     monkeypatch.setattr(projects_script, "get_sessionmaker", lambda: session_factory)
     project_id = uuid.UUID(await _project(authed_client))
     other = await _user(session_factory, "admin-fix@example.com")
-    orphan_id = uuid.UUID(await _project(authed_client))
-    async with session_factory() as session:
-        await session.execute(update(ProjectRecord).where(ProjectRecord.id == orphan_id).values(owner_id=None))
-        await session.commit()
+    second_id = uuid.UUID(await _project(authed_client))
 
-    await projects_script._list(orphans=True, inactive_owner=False)
+    await projects_script._list(inactive_owner=False)
     listing = capsys.readouterr().out
-    assert str(orphan_id) in listing and str(project_id) not in listing
+    assert str(project_id) in listing and str(second_id) in listing and seeded_user.email in listing
 
-    await projects_script._set_owner(orphan_id, other.email)
+    await projects_script._set_owner(second_id, other.email)
     assert "now owns" in capsys.readouterr().out
-    await projects_script._list(orphans=True, inactive_owner=False)
-    assert capsys.readouterr().out.strip() == "no projects"
+    await projects_script._members(second_id)
+    out = capsys.readouterr().out
+    assert f"owner\t{other.email}" in out and f"editor\t{seeded_user.email}" in out
 
     await projects_script._share(project_id, other.email, "reviewer")
     await projects_script._members(project_id)
@@ -187,7 +186,7 @@ async def test_cli_lists_fixes_and_shares(
 
     async with session_factory() as session:
         await SqlAlchemyUserRepository(session).set_active(seeded_user.id, False)
-    await projects_script._list(orphans=False, inactive_owner=True)
+    await projects_script._list(inactive_owner=True)
     assert str(project_id) in capsys.readouterr().out
 
     await projects_script._unshare(project_id, other.email)
@@ -494,6 +493,87 @@ def test_migration_0045_makes_collaborators_editors(monkeypatch: pytest.MonkeyPa
         command.downgrade(config, "0044_project_members")
         command.upgrade(config, "head")
         assert members() == expected
+    finally:
+        reset()
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+@pytest.mark.skipif(not _PG_URL.startswith("postgresql"), reason="the migrations run on Postgres only")
+def test_migration_0046_requires_an_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ownerless project left at 0045 is given an owner, then the column is NOT NULL and an
+    owner's account cannot be deleted; with no active account at all the upgrade stops with a
+    message naming the project; the downgrade restores the nullable column."""
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    url = _PG_URL.replace("+asyncpg", "+psycopg")
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.delenv("PROJECT_OWNER_FALLBACK_EMAIL", raising=False)
+    get_settings.cache_clear()
+    engine = sa.create_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(REPO_ROOT / "api" / "infrastructure" / "db" / "alembic"))
+
+    def reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
+
+    def add_project(conn, deleted: bool = False) -> uuid.UUID:  # noqa: ANN001
+        pid = uuid.uuid4()
+        conn.execute(sa.text(
+            "INSERT INTO projects (id, owner_id, title, subtitle, authors, topic, target_audience, "
+            "total_pages_budget, equation_frequency_level, do_consider_outline, "
+            "do_consider_previous_sections, output_format, max_outline_levels, llm_model, deleted_at) "
+            "VALUES (:id, NULL, 't', 's', '[]', 'x', 'graduate', 10, 1, true, true, 'markdown', 3, 'm', "
+            f"{'now()' if deleted else 'NULL'})"
+        ), {"id": pid})
+        return pid
+
+    def on_delete() -> str:
+        with engine.connect() as conn:
+            return conn.execute(sa.text(
+                "SELECT confdeltype FROM pg_constraint WHERE conname = 'fk_projects_owner_id_users'"
+            )).scalar_one()
+
+    reset()
+    try:
+        command.upgrade(config, "0045_project_collaborators")
+        with engine.begin() as conn:
+            orphan = add_project(conn)
+            deleted_orphan = add_project(conn, deleted=True)  # soft-deleted projects too
+        with pytest.raises(RuntimeError, match=str(orphan)):
+            command.upgrade(config, "0046_project_owner_required")
+        user = uuid.uuid4()
+        with engine.begin() as conn:
+            conn.execute(sa.text(
+                "INSERT INTO users (id, email, display_name, password_hash) VALUES (:id, 'o@example.com', 'O', 'x')"
+            ), {"id": user})
+        command.upgrade(config, "head")
+        assert on_delete() == "r"  # RESTRICT
+        with engine.connect() as conn:
+            for pid in (orphan, deleted_orphan):
+                assert conn.execute(sa.text("SELECT owner_id FROM projects WHERE id = :id"), {"id": pid}).scalar() == user
+            assert conn.execute(sa.text(
+                "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'projects' AND column_name = 'owner_id'"
+            )).scalar() == "NO"
+        with pytest.raises(sa.exc.IntegrityError), engine.begin() as conn:
+            conn.execute(sa.text("DELETE FROM users WHERE id = :id"), {"id": user})
+        command.downgrade(config, "0045_project_collaborators")
+        assert on_delete() == "n"  # SET NULL again
+        # The fallback e-mail (when it names an account) wins over the other rules.
+        fallback = uuid.uuid4()
+        with engine.begin() as conn:
+            conn.execute(sa.text(
+                "INSERT INTO users (id, email, display_name, password_hash) VALUES (:id, 'chosen@example.com', 'C', 'x')"
+            ), {"id": fallback})
+            again = add_project(conn)  # nullable again
+        monkeypatch.setenv("PROJECT_OWNER_FALLBACK_EMAIL", "Chosen@Example.com")
+        command.upgrade(config, "head")
+        with engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT owner_id FROM projects WHERE id = :id"), {"id": again}).scalar() == fallback
     finally:
         reset()
         engine.dispose()

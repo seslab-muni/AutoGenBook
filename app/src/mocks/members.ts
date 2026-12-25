@@ -37,20 +37,16 @@ function accountByEmail(email: string): Account | undefined {
 
 function list(projectId: string): Member[] {
   const project = db.projects.get(projectId);
-  const owner = project?.ownerId ? accountById(project.ownerId) : undefined;
-  const ownerRow: Member[] = project?.ownerId
-    ? [
-        {
-          userId: project.ownerId,
-          email: owner?.email ?? 'owner@example.org',
-          displayName: project.ownerName ?? owner?.displayName ?? 'Owner',
-          role: 'owner',
-          isActive: true,
-          addedAt: null,
-        },
-      ]
-    : [];
-  return [...ownerRow, ...(db.members.get(projectId) ?? [])];
+  if (!project) return [];
+  const ownerRow: Member = {
+    userId: project.ownerId,
+    email: accountById(project.ownerId)?.email ?? 'owner@example.org',
+    displayName: project.ownerName,
+    role: 'owner',
+    isActive: true,
+    addedAt: null,
+  };
+  return [ownerRow, ...(db.members.get(projectId) ?? [])];
 }
 
 /** As the API answers: 404 for a project the mock user cannot see, 403 `role_forbidden` for a
