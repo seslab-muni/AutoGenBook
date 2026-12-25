@@ -666,6 +666,10 @@ class RunRepository(Protocol):
     # at a time per person: each takes one request beside the key's budget).
     async def has_active_check_for_user(self, user_id: uuid.UUID) -> bool: ...
 
+    # ...and whether a `citation_check` on the shared deployment key (its starter has no usable key
+    # of their own; with `user_keys` False, any) is queued or running: one at a time deployment-wide.
+    async def has_active_shared_key_check(self, *, user_keys: bool) -> bool: ...
+
     # The shared deployment key's runs: how many runs other than `exclude_run_id` are `running`
     # without a key of their own (with `user_keys` False, every running run).
     async def count_running_on_shared_key(

@@ -1259,9 +1259,11 @@ export function ManuscriptSheet({
       keywords: ['sources', 'evidence', 'verify', 'support'],
       disabledReason:
         checkBlock ??
-        (activeRuns.some((run) => run.kind === 'citation_check')
-          ? 'A citation check is running.'
-          : undefined),
+        (useLatex
+          ? 'Citations are checked in Markdown, not LaTeX.'
+          : activeRuns.some((run) => run.kind === 'citation_check')
+            ? 'A citation check is running.'
+            : undefined),
       run: () => startCitationCheck(null),
     },
     {

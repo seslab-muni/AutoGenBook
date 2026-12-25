@@ -191,6 +191,20 @@ class SqlAlchemyRunRepository:
         )
         return bool(count)
 
+    async def has_active_shared_key_check(self, *, user_keys: bool) -> bool:
+        query = (
+            select(func.count())
+            .select_from(RunRecord)
+            .where(RunRecord.status.in_(_ACTIVE_STATUSES), RunRecord.kind == RunKind.citation_check)
+        )
+        if user_keys:
+            query = query.outerjoin(UserRecord, UserRecord.id == RunRecord.started_by).where(
+                (UserRecord.id.is_(None))
+                | (UserRecord.llm_api_key_encrypted.is_(None))
+                | (UserRecord.is_active.is_(False))
+            )
+        return bool(await self._session.scalar(query))
+
     async def count_running_on_shared_key(
         self, *, exclude_run_id: uuid.UUID, user_keys: bool
     ) -> int:

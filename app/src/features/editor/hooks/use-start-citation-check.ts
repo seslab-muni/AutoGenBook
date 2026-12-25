@@ -9,7 +9,7 @@ import { trackRun } from '@/features/runs/hooks/use-run-stream';
 
 /** Why a citation check was refused, by the API's problem `code`. */
 const REFUSALS: Record<string, string> = {
-  check_active: 'A citation check is already running for this book.',
+  check_active: 'A citation check is already running.',
   outline_changed: 'The outline changed since the last run. Start a full run first.',
   nothing_to_check: 'There is no text to check here.',
   llm_key_required: 'An LLM API key is required. Add yours in your account settings.',

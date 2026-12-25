@@ -208,6 +208,14 @@ class RunService:
         # A deactivated user counts as having no key (the worker applies the same rule).
         return user is None or not user.is_active or user.llm_api_key_encrypted is None
 
+    async def _has_own_llm_key(self, started_by: uuid.UUID | None) -> bool:
+        """Whether a run `started_by` starts uses their own LLM key (the worker's rule: a stored
+        key of an active user, with per-user keys enabled), not the deployment's."""
+        if started_by is None or self._users is None or LlmKeyCipher.from_settings(self._settings) is None:
+            return False
+        user = await self._users.get_by_id(started_by)
+        return user is not None and user.is_active and user.llm_api_key_encrypted is not None
+
     async def _get(self, run_id: uuid.UUID) -> Run:
         run = await self._runs.get(run_id)
         if run is None:
@@ -862,11 +870,19 @@ class RunService:
         )
         if blocker is not None:
             raise _admission_conflict(blocker)
-        if any(run.kind == RunKind.citation_check for run in lane) or (
-            started_by is not None and await self._runs.has_active_check_for_user(started_by)
+        if (
+            any(run.kind == RunKind.citation_check for run in lane)
+            or (started_by is not None and await self._runs.has_active_check_for_user(started_by))
+            or (
+                not await self._has_own_llm_key(started_by)
+                and await self._runs.has_active_shared_key_check(
+                    user_keys=LlmKeyCipher.from_settings(self._settings) is not None
+                )
+            )
         ):
-            # One at a time per project and per person: a check takes one request beside the
-            # key's budget (the gateway's fourth), so two at once would take a run's.
+            # One at a time per project, per person and on the shared key: a check takes one
+            # request beside the key's budget (the gateway's fourth), so two at once on one key
+            # would take a run's.
             raise Conflict(
                 "a citation check is already queued or running; wait for it to finish or "
                 "cancel it",
@@ -2019,10 +2035,11 @@ class GenerationService:
             raise RuntimeError("the outline changed since the last run; start a full run")
         flat = assign_positions(await self._outline.list(run.project_id))
         keys = set(run.options.check_keys or _check_targets(flat, None))
+        # A section cleared since the check was queued is not checked: it keeps its cards.
         checked = {
             node.cli_key: content_hash(node.content_markdown or "")
             for node in flat
-            if node.cli_key in keys
+            if node.cli_key in keys and (node.content_markdown or "").strip()
         }
 
         def write() -> None:

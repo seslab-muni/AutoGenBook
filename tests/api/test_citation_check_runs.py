@@ -217,3 +217,19 @@ async def test_one_check_at_a_time_per_person_and_an_export_never_inherits_it(
     assert done.status.value == "succeeded" and not done.options.check_citations
     kinds = {a["kind"] for a in (await authed_client.get(f"/api/v1/runs/{done.id}/artifacts")).json()["items"]}
     assert "tex" in kinds
+
+
+async def test_one_check_at_a_time_on_the_shared_key(
+    app, authed_client: AsyncClient, authed_client_2: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession], file_storage: InMemoryFileStorage, tmp_path: Path,
+) -> None:
+    """Two people without a key of their own both check on the deployment's key: one check at a time
+    there, or a book run on that key would lose a request to the second one."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project_a, *_rest = await _book(authed_client, session_factory, file_storage, settings)
+    project_b, *_rest = await _book(authed_client_2, session_factory, file_storage, settings)
+    first = await authed_client.post(f"/api/v1/projects/{project_a}/citation-checks", json={})
+    assert first.status_code == 202, first.text
+    second = await authed_client_2.post(f"/api/v1/projects/{project_b}/citation-checks", json={})
+    assert second.status_code == 409 and second.json()["code"] == "check_active"
