@@ -18,10 +18,13 @@ export type CitationEvidence = components['schemas']['CitationEvidence'];
  */
 export type CitationStatus = 'checked' | 'flagged' | 'unchecked';
 
-/** One citation cluster in the text: its status, and each of its keys' (in order). */
+/**
+ * One citation cluster in the text: its status, and each of its keys' (in order) with the excerpt
+ * that citation read (absent: not judged here - the key's own excerpt is all there is).
+ */
 export interface ClusterStatus {
   status: CitationStatus;
-  keys: { key: string; status: CitationStatus }[];
+  keys: { key: string; status: CitationStatus; excerpt?: string }[];
 }
 
 /** Per citation cluster of the text, by the (UTF-16) offset its marker starts at. */
@@ -51,11 +54,27 @@ function verdictStatus(verdict: Check['verdict']): CitationStatus {
   return verdict === 'supported' || verdict === 'partial' ? 'checked' : 'unchecked';
 }
 
-/** Where `needle` occurs in `text` (every start). */
-function occurrences(text: string, needle: string): number[] {
+// What may stand on a line before a block: nothing, or a list item's bullet (the engine's block
+// starts after it; a numbered item keeps its number).
+const BLOCK_PREFIX = /^[ \t]*(?:[-*+][ \t]+)?$/;
+
+/**
+ * Where `block` occurs in `text` as a whole block: from a line's start (after a bullet) to a line's
+ * end. A sentence edited before or after the judged one, inside the same paragraph, is no match.
+ */
+function blocks(text: string, block: string): number[] {
   const out: number[] = [];
-  if (!needle) return out;
-  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) out.push(at);
+  if (!block) return out;
+  for (let at = text.indexOf(block); at !== -1; at = text.indexOf(block, at + 1)) {
+    const end = at + block.length;
+    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+    if (
+      BLOCK_PREFIX.test(text.slice(lineStart, at)) &&
+      (end === text.length || text[end] === '\n')
+    ) {
+      out.push(at);
+    }
+  }
   return out;
 }
 
@@ -66,21 +85,26 @@ function utf16(text: string, at: number): number {
 
 /**
  * The status of every citation cluster of `markdown`, by where its marker starts. A check applies
- * only where the text still holds the sentence it judged, marker included, exactly (its `span`,
- * with the marker at `at`): a citation added or edited since the run is unchecked.
+ * only where the text still holds the block it judged - its paragraph or list item, markers
+ * included - exactly and whole (its `span`, with the marker at `at`): a citation added, or a block
+ * edited, since the run is unchecked.
  */
 export function citationStatuses(
   markdown: string,
   evidence: readonly CitationEvidence[],
 ): CitationStatuses {
   // Marker start -> key -> status, from every check whose sentence is still in the text.
-  const judged = new Map<number, Map<string, CitationStatus>>();
+  const judged = new Map<number, Map<string, { status: CitationStatus; excerpt: string }>>();
   for (const entry of evidence) {
     for (const check of entry.checks ?? []) {
       const at = utf16(check.span, check.at);
-      for (const start of occurrences(markdown, check.span)) {
-        const keys = judged.get(start + at) ?? new Map<string, CitationStatus>();
-        keys.set(entry.id, verdictStatus(check.verdict));
+      const read = {
+        status: verdictStatus(check.verdict),
+        excerpt: check.excerpt || entry.excerpt || '',
+      };
+      for (const start of blocks(markdown, check.span)) {
+        const keys = judged.get(start + at) ?? new Map<string, typeof read>();
+        keys.set(entry.id, read);
         judged.set(start + at, keys);
       }
     }
@@ -89,7 +113,12 @@ export function citationStatuses(
   const out = new Map<number, ClusterStatus>();
   for (const match of mergeAdjacent(prose, findCitations(prose))) {
     const known = judged.get(match.index);
-    const keys = match.keys.map((key) => ({ key, status: known?.get(key) ?? 'unchecked' }));
+    const keys = match.keys.map((key) => {
+      const read = known?.get(key);
+      return read
+        ? { key, status: read.status, excerpt: read.excerpt }
+        : { key, status: 'unchecked' as const };
+    });
     const status: CitationStatus = keys.some((k) => k.status === 'flagged')
       ? 'flagged'
       : keys.length > 0 && keys.every((k) => k.status === 'checked')

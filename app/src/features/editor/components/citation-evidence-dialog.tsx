@@ -95,7 +95,7 @@ export function CitationEvidenceDialog({
   const statuses = useContext(CitationStatusContext);
   const signature = open?.signature ?? '';
   const cluster = open ? chipStatus(statuses, signature, open.offset) : null;
-  const statusOf = new Map(cluster?.keys.map((k) => [k.key, k.status]) ?? []);
+  const readOf = new Map(cluster?.keys.map((k) => [k.key, k]) ?? []);
   const references = open
     ? clusterReferences(signature, citationsById, sourceNames, rendering)
     : [];
@@ -104,24 +104,22 @@ export function CitationEvidenceDialog({
   return (
     <Dialog open={open !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-hidden sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 pr-6">
-            <span className="truncate">{label}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Show in the sources"
-              title="Show in the sources"
-              className="ml-auto shrink-0"
-              onClick={() => {
-                onClose();
-                onShowSources();
-              }}
-            >
-              <BookMarked />
-            </Button>
-          </DialogTitle>
+        <DialogHeader className="flex-row items-center gap-2 pr-6">
+          <DialogTitle className="min-w-0 truncate">{label}</DialogTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Show in the sources"
+            title="Show in the sources"
+            className="ml-auto shrink-0"
+            onClick={() => {
+              onClose();
+              onShowSources();
+            }}
+          >
+            <BookMarked />
+          </Button>
           <DialogDescription className="sr-only">
             The cited passage, its source and page, and the automatic check of this citation.
           </DialogDescription>
@@ -150,7 +148,10 @@ export function CitationEvidenceDialog({
                 ) : null}
               </p>
               {reference.passages.map((passage) => {
-                const excerpt = evidenceByKey.get(passage.key)?.excerpt || passage.snippet || '';
+                const read = readOf.get(passage.key);
+                // The excerpt this citation read, else what the run read for its key, else the snippet.
+                const excerpt =
+                  read?.excerpt || evidenceByKey.get(passage.key)?.excerpt || passage.snippet || '';
                 return (
                   <div
                     key={passage.key}
@@ -158,7 +159,7 @@ export function CitationEvidenceDialog({
                     className="flex flex-col gap-1.5 border-l-2 pl-3"
                   >
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <StatusLine status={statusOf.get(passage.key) ?? 'unchecked'} />
+                      {read ? <StatusLine status={read.status} /> : null}
                       {passage.locator ? (
                         <span className="font-sans text-xs font-semibold">{passage.locator}</span>
                       ) : null}

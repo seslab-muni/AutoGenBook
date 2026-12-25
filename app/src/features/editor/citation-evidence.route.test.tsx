@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -7,6 +7,8 @@ import {
   EVIDENCE_PROJECT,
   seedEvidence,
 } from '@/features/editor/__fixtures__/citation-evidence';
+import { editorInternals } from '@/features/editor/wysiwyg/dom-test-utils';
+import { posOf, select, type } from '@/features/editor/wysiwyg/test-harness';
 import { useEditorStore } from '@/stores/editor-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
@@ -51,5 +53,16 @@ describe('the passage and check behind each citation, in the editable Write view
     await user.click(within(dialog).getByRole('button', { name: 'Show in the sources' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
     expect(await screen.findByRole('list', { name: 'Bibliography' }, LONG)).toBeInTheDocument();
+
+    // Typing into the judged paragraph: none of its citations is checked any more.
+    const { view } = editorInternals();
+    act(() => {
+      select(view, posOf(view, 'loyal', 0));
+      type(view, 'very ');
+    });
+    await waitFor(() => {
+      expect(chips(k1)[0]).toHaveAttribute('data-cite-status', 'unchecked');
+      expect(chips(k2)[0]).toHaveAttribute('data-cite-status', 'unchecked');
+    }, LONG);
   }, 30000);
 });

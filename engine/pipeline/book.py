@@ -1637,7 +1637,7 @@ class BookRun:
         position, total = self._position(key)
         self.sink.emit("generate", f"{position}/{total} Generated section '{self.graph.title(key)}'", node_key=key)
 
-    async def _unsupported(self, key: str, body: str, context: str, known: dict[str, str] | None = None) -> Checked | None:
+    async def _unsupported(self, key: str, body: str, context: str, known: dict[tuple[str, str], str] | None = None) -> Checked | None:
         """The citations of `body` whose excerpt does not state their sentence
         (`engine.pipeline.support`); None when the check is off or failed (a
         failed check never fails the pass it runs in: the section is written
@@ -1655,7 +1655,7 @@ class BookRun:
             self.sink.emit("generate", f"Section {key}: the citation check failed; citations not checked ({_brief(exc)})", level="warning", node_key=key)
             return None
 
-    async def _flag_unsupported(self, key: str, body: str, context: str, known: dict[str, str] | None = None) -> None:
+    async def _flag_unsupported(self, key: str, body: str, context: str, known: dict[tuple[str, str], str] | None = None) -> None:
         """The finished text's citation issues, as its review lists them: one
         per sentence whose cited excerpt does not state it, so no such
         citation reaches the section unflagged (a length or polish pass after
@@ -1689,7 +1689,7 @@ class BookRun:
                 level="warning", node_key=key,
             )
 
-    def _record_citations(self, key: str, body: str, context: str, known: dict[str, str] | None = None) -> None:
+    def _record_citations(self, key: str, body: str, context: str, known: dict[tuple[str, str], str] | None = None) -> None:
         """`section_citations/<key>.json` (issue #367): the excerpt and the
         check's verdict behind each citation of the finished text. Written
         before the section file, like its review: a deliverable the web app

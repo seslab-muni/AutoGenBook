@@ -338,6 +338,15 @@ class OutlineService:
         positioned = {n.id: n for n in assign_positions(flat)}
         return positioned[node.id]
 
+    async def citation_evidence(self, project_id: uuid.UUID, node_id: uuid.UUID) -> list[dict]:
+        """The node's stored citation rows with what stands behind them (issue
+        #367): one row read, not the positioned outline `get` builds."""
+        await self._get_project(project_id)
+        node = await self._outline_repository.get(node_id)
+        if node is None or node.project_id != project_id:
+            raise NotFound(f"outline node {node_id} does not exist")
+        return [row for row in node.rag_citations if isinstance(row, dict)]
+
     async def compare(
         self, project_id: uuid.UUID, node_id: uuid.UUID, text: str
     ) -> tuple[str, list[Hunk]]:

@@ -46,15 +46,19 @@ class RagCitation(BaseSchema):
 
 class CitationCheck(BaseSchema):
     """One citation of a key as the run's citation check saw it (issue #367):
-    the sentence with the marker in it, exactly as the imported text had it
-    (`span`; the marker starts at `at`), and the verdict - `supported`,
-    `partial` (the point is there, a detail is not: not flagged) or
-    `unsupported`; null when the check did not judge it. A `span` the current
-    text no longer contains means the citation was edited since: not checked."""
+    the block it stands in - the paragraph, the list item after its bullet, the
+    line - exactly as the imported text had it (`span`; the marker starts at
+    `at`, in code points), and the verdict - `supported`, `partial` (the point
+    is there, a detail is not: not flagged) or `unsupported`; null when the
+    check did not judge it. A `span` that is no longer a whole block of the
+    current text means the block was edited since: not checked. `excerpt`:
+    the text this citation read, when it differs from the key's (an over-long
+    chunk's window depends on the sentence); empty: the key's."""
 
     span: str
     at: int
     verdict: Literal["supported", "partial", "unsupported"] | None = None
+    excerpt: str = ""
 
 
 class CitationEvidence(RagCitation):
@@ -77,6 +81,7 @@ class CitationEvidence(RagCitation):
             c for c in checks
             if isinstance(c, dict) and isinstance(c.get("span"), str) and isinstance(c.get("at"), int)
             and not isinstance(c.get("at"), bool) and c.get("verdict") in ("supported", "partial", "unsupported", None)
+            and isinstance(c.get("excerpt", ""), str)
         ]
         return row
 

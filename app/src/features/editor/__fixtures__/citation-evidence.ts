@@ -23,21 +23,23 @@ export function seedEvidence(): { k1: string; k2: string } {
     { ...base, id: k1, sourceDoc: 'lamport.pdf', pageNumber: 3, kbSourceId: lamport },
     { ...base, id: k2, sourceDoc: 'PBFT_TOCS.pdf', pageNumber: 2, kbSourceId: castro },
   ];
+  // The engine records the block (paragraph) each citation stands in; the hand-added one is new.
+  const paragraph = `${s1} ${s2}`;
   db.outlineNodes.set(EVIDENCE_NODE, {
     ...node,
-    contentMarkdown: `${s1} ${s2} Added by hand [${k1}].\n`,
+    contentMarkdown: `${paragraph}\n\nAdded by hand [${k1}].\n`,
     ragCitations,
   });
   db.citationEvidence.set(EVIDENCE_NODE, [
     {
       ...ragCitations[0]!,
       excerpt: LONG_EXCERPT,
-      checks: [{ span: s1, at: s1.indexOf('['), verdict: 'supported' }],
+      checks: [{ span: paragraph, at: paragraph.indexOf(`[${k1}]`), verdict: 'supported' }],
     },
     {
       ...ragCitations[1]!,
       excerpt: 'Nothing about networks here.',
-      checks: [{ span: s2, at: s2.indexOf('['), verdict: 'unsupported' }],
+      checks: [{ span: paragraph, at: paragraph.indexOf(`[${k2}]`), verdict: 'unsupported' }],
     },
   ]);
   return { k1, k2 };

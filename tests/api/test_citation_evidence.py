@@ -46,6 +46,24 @@ def _record() -> dict:
     ]}
 
 
+def test_spans_too_long_or_not_text_are_left_out_and_windows_kept_per_citation() -> None:
+    from api.application.graph_import import MAX_SPAN, _evidence
+
+    good = "A paragraph [k]."
+    record = {"citations": [
+        {"span": good, "at": 12, "keys": [{"key": "k", "excerpt": "window one", "verdict": "supported"}]},
+        {"span": good + " Again [k].", "at": 23, "keys": [{"key": "k", "excerpt": "window two", "verdict": "partial"}]},
+        {"span": "x" * (MAX_SPAN + 1), "at": 3, "keys": [{"key": "k", "verdict": "supported"}]},
+        {"span": "Bad\x00 [k].", "at": 5, "keys": [{"key": "k", "verdict": "supported"}]},
+    ]}
+    entry = _evidence(record)["k"]
+    assert entry["excerpt"] == "window one"
+    assert entry["checks"] == [
+        {"span": good, "at": 12, "verdict": "supported"},
+        {"span": good + " Again [k].", "at": 23, "verdict": "partial", "excerpt": "window two"},
+    ]
+
+
 def test_the_record_lands_on_the_keys_it_names() -> None:
     index = CitationIndex.from_kb_sources(KB)
     by_id = {row["id"]: row for row in _extract_citations(BODY, index, _record())}
@@ -85,7 +103,7 @@ async def test_the_evidence_is_served_per_section_and_not_in_the_outline(
     served = (await authed_client.get(f"{base}/{node_id}/citation-evidence")).json()["citations"]
     by_id = {row["id"]: row for row in served}
     assert by_id[K1]["excerpt"] == EXCERPT.strip() and by_id[K1]["sourceDoc"] == "Karel_IV.pdf"
-    assert by_id[K1]["checks"][0] == {"span": f"Univerzita vznikla roku 1348 [{K1}].", "at": 29, "verdict": "supported"}
+    assert by_id[K1]["checks"][0] == {"span": f"Univerzita vznikla roku 1348 [{K1}].", "at": 29, "verdict": "supported", "excerpt": ""}
     assert by_id[K2]["checks"][0]["verdict"] == "unsupported" and by_id[K2]["pageNumber"] == 4
     # The outline and the node keep their light shape: no excerpts, no checks.
     listed = (await authed_client.get(base)).json()["items"]

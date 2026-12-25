@@ -154,7 +154,7 @@ export function CitationPopover({
   const references = clusterReferences(signature, citationsById, sourceNames, rendering);
   const offsetAttr = live.getAttribute('data-cite-offset');
   const cluster = chipStatus(statuses, signature, offsetAttr === null ? null : Number(offsetAttr));
-  const statusOf = new Map(cluster?.keys.map((k) => [k.key, k.status]) ?? []);
+  const readOf = new Map(cluster?.keys.map((k) => [k.key, k]) ?? []);
 
   return createPortal(
     <div
@@ -183,8 +183,10 @@ export function CitationPopover({
             )}
           </p>
           {reference.passages.map((passage) => {
-            const excerpt = evidenceByKey.get(passage.key)?.excerpt || passage.snippet;
-            const status = statusOf.get(passage.key);
+            const read = readOf.get(passage.key);
+            const excerpt =
+              read?.excerpt || evidenceByKey.get(passage.key)?.excerpt || passage.snippet;
+            const status = read?.status;
             if (!status && !passage.locator && !excerpt) return null;
             return (
               <div

@@ -86,6 +86,8 @@ class CitedSentence:
     following: str = ""
     # The citation markers attached to it: (start, end, their keys as written), in order.
     markers: tuple[tuple[int, int, tuple[str, ...]], ...] = ()
+    # The block it stands in (a paragraph, a list item from after its bullet, a line that is not prose).
+    segment: tuple[int, int] = (0, 0)
 
 
 def _plain(text: str) -> str:
@@ -178,7 +180,7 @@ def _cited(body: str, index: CitationIndex) -> tuple[list[CitedSentence], list[C
             keys = tuple(dict.fromkeys(index.canonical(k) for m in inside for k in m.keys))
             skipped.append(CitedSentence(
                 start=p_start, end=p_end, text=_plain(blank[p_start:p_end]), keys=keys,
-                markers=tuple((m.start, m.end, tuple(m.keys)) for m in inside),
+                markers=tuple((m.start, m.end, tuple(m.keys)) for m in inside), segment=(p_start, p_end),
             ))
             continue
         sentences = [_with_marks(blank, p_start + a, p_start + b, p_start, p_end) for a, b in sentence_spans(split[p_start:p_end])]
@@ -202,7 +204,7 @@ def _cited(body: str, index: CitationIndex) -> tuple[list[CitedSentence], list[C
                 out.append(CitedSentence(
                     start=a, end=b, text=plain[i], keys=tuple(keys[i]),
                     previous=plain[i - 1] if i > 0 else "", following=plain[i + 1] if i + 1 < len(plain) else "",
-                    markers=tuple(markers[i]),
+                    markers=tuple(markers[i]), segment=(p_start, p_end),
                 ))
     return out, skipped
 
@@ -219,14 +221,16 @@ class Excerpts:
 
     context: str = ""
     kb: "KnowledgeBase | None" = None
-    # Excerpts known from elsewhere, by canonical key: what a section's citation record says it read
-    # (a section re-checked after its leaf finished has no context any more). The context wins.
-    known: dict[str, str] = field(default_factory=dict)
+    # Excerpts known from elsewhere: what a section's citation record says it read (a section
+    # re-checked after its leaf finished has no context any more), by (canonical key, sentence) -
+    # an over-long chunk's window depends on the sentence - and, where the key read the same text
+    # for every sentence, by (key, ""). The context wins.
+    known: dict[tuple[str, str], str] = field(default_factory=dict)
     _shown: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _chunks: dict[str, int] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._shown = {**self.known, **excerpts_by_key(self.context)}
+        self._shown = excerpts_by_key(self.context)
 
     def _chunk_index(self) -> dict[str, int]:
         if self._chunks is None:
@@ -236,13 +240,16 @@ class Excerpts:
     def origin(self, key: str) -> str:
         """`shown` (the writer's excerpt), `kb` (the chunk or page from the
         knowledge base) or `none` (cannot be checked)."""
-        if key in self._shown:
+        if key in self._shown or (key, "") in self.known:
             return "shown"
         return "kb" if self._from_kb(key, "") is not None else "none"
 
     def get(self, key: str, sentence: str = "") -> str | None:
         """The excerpt `key` names; `sentence` picks the window of an over-long chunk."""
-        return self._shown.get(key) or self._from_kb(key, sentence)
+        return (
+            self._shown.get(key) or self.known.get((key, sentence)) or self.known.get((key, ""))
+            or self._from_kb(key, sentence)
+        )
 
     def _from_kb(self, key: str, sentence: str) -> str | None:
         if self.kb is None:
@@ -398,7 +405,7 @@ class SupportCheck:
 
     async def unsupported(
         self, body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", *, llm: "LLMClient", node_key: str | None = None,
-        known: dict[str, str] | None = None,
+        known: dict[tuple[str, str], str] | None = None,
     ) -> Checked:
         """The sentences of `body` with a citation whose excerpt does not state
         them, in order. A pair the judge gives no verdict on is not flagged
@@ -434,26 +441,28 @@ class SupportCheck:
 # ------------------------------------------------------- the citation record
 def citation_records(
     body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", check: SupportCheck | None,
-    known: dict[str, str] | None = None,
+    known: dict[tuple[str, str], str] | None = None,
 ) -> list[dict[str, Any]]:
     """What stands behind each citation of the finished `body` (issue #367):
-    per marker (a cluster of keys) its place, the sentence it belongs to with
-    the marker in it (`span`; the marker starts at `at` in it), and per key the
-    excerpt it names - as the check reads it: the writer's excerpt under that
-    key, else the knowledge-base chunk or page, never a new search - and the
-    check's verdict (`supported` / `partial` / `unsupported`; null: not
+    per marker (a cluster of keys) its place, the sentence it belongs to
+    (`sentence`, without markers), the whole block it stands in (`span`: the
+    paragraph, the list item after its bullet or the line - the judge reads the
+    sentence with its neighbours; the marker starts at `at` in it), and per key
+    the excerpt it names - as the check reads it: the writer's excerpt under
+    that key, else the knowledge-base chunk or page, never a new search - and
+    the check's verdict (`supported` / `partial` / `unsupported`; null: not
     judged - a whole source, a key with no text, a line that is not prose, the
     check off or failed). `reason` is the judge's, for a verdict that is not
-    `supported`. The engine writes it, the API serves it: a later edit of the
-    sentence (its `span` no longer in the text) makes the citation unchecked.
-    `known`: see `Excerpts`."""
+    `supported`. The engine writes it, the API serves it: any later edit of the
+    block (its `span` no longer a whole block of the text) makes its citations
+    unchecked. `known`: see `Excerpts`."""
     excerpts = Excerpts(context, kb, known or {})
     sentences, lines = _cited(body, index)
     out: list[dict[str, Any]] = []
     for sentence in sorted([*sentences, *lines], key=lambda s: s.start):
         prose = sentence in sentences
         for start, end, written in sentence.markers:
-            a, b = min(sentence.start, start), max(sentence.end, end)
+            a, b = sentence.segment
             keys = []
             for token in written:
                 key = index.canonical(token)
@@ -463,22 +472,35 @@ def citation_records(
                     "key": token, "excerpt": text, "verdict": verdict.verdict if verdict is not None else None,
                     "reason": verdict.reason.strip() if verdict is not None and verdict.verdict != "supported" else "",
                 })
-            out.append({"start": start, "end": end, "span": body[a:b], "at": start - a, "keys": keys})
+            out.append({
+                "start": start, "end": end, "sentence": sentence.text, "span": body[a:b], "at": start - a, "keys": keys,
+            })
     return out
 
 
-def recorded_excerpts(record: Any, index: CitationIndex) -> dict[str, str]:
-    """The excerpts a section's citation record says the engine read, by
-    canonical key: what a re-check of the section after its leaf finished (a
-    consistency patch) reads again, so unchanged citations keep their verdict
-    without a new request."""
-    out: dict[str, str] = {}
+def recorded_excerpts(record: Any, index: CitationIndex) -> dict[tuple[str, str], str]:
+    """The excerpts a section's citation record says the engine read, for
+    `Excerpts.known`: by (canonical key, sentence), and by (key, "") where
+    the key read the same text for every sentence. A re-check of the section
+    after its leaf finished (a consistency patch) reads them again, so an
+    unchanged citation keeps its verdict without a new request."""
+    out: dict[tuple[str, str], str] = {}
+    texts: dict[str, set[str]] = {}
     citations = record.get("citations") if isinstance(record, dict) else None
     for citation in citations if isinstance(citations, list) else []:
-        for key in (citation.get("keys") or []) if isinstance(citation, dict) else []:
+        if not isinstance(citation, dict):
+            continue
+        sentence = citation.get("sentence") if isinstance(citation.get("sentence"), str) else ""
+        for key in citation.get("keys") or []:
             if isinstance(key, dict) and isinstance(key.get("key"), str) and isinstance(key.get("excerpt"), str) and key["excerpt"]:
-                out.setdefault(index.canonical(key["key"]), key["excerpt"])
+                canonical = index.canonical(key["key"])
+                out.setdefault((canonical, sentence), key["excerpt"])
+                texts.setdefault(canonical, set()).add(key["excerpt"])
+    for canonical, seen in texts.items():
+        if len(seen) == 1:
+            out[(canonical, "")] = next(iter(seen))
     return out
+
 
 
 def _where(key: str, index: CitationIndex) -> str:

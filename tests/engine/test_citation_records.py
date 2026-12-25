@@ -9,7 +9,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from engine.pipeline.support import SupportCheck, citation_records
+from engine.pipeline.support import Excerpts, SupportCheck, citation_records, recorded_excerpts
 from fake_llm import FakeLLM
 from helpers import api_run, make_work_dir
 from responders import UNSUPPORTED_MARK
@@ -35,8 +35,10 @@ def test_each_marker_carries_its_sentence_excerpt_and_verdict() -> None:
     records = citation_records(body, CONTEXT, _index(), None, _checked(body))
     assert [[k["key"] for k in r["keys"]] for r in records] == [[K1], [K2], [K1], ["kb_babbage_ab12cd34"]]
     first, second, heading, whole = records
-    # The sentence with its marker, and where the marker starts in it: the app finds both in the text.
-    assert first["span"] == f"The mill did the arithmetic [{K1}]." and first["span"][first["at"]:].startswith(f"[{K1}]")
+    # The whole paragraph the judge read the sentence in, and where the marker starts in it: the app
+    # applies the verdict only while that paragraph stands unchanged.
+    assert first["span"] == BODY and first["span"][first["at"]:].startswith(f"[{K1}]")
+    assert first["sentence"] == "The mill did the arithmetic." and second["span"] == BODY
     assert body[first["start"] : first["end"]] == f"[{K1}]"
     assert first["keys"][0] == {"key": K1, "excerpt": "The mill did the arithmetic.", "verdict": "supported", "reason": ""}
     assert second["keys"][0]["verdict"] == "unsupported" and second["keys"][0]["reason"]
@@ -49,7 +51,8 @@ def test_each_marker_carries_its_sentence_excerpt_and_verdict() -> None:
 def test_a_marker_after_the_full_stop_belongs_to_the_sentence_before() -> None:
     body = f"The mill did the arithmetic. [{K1}] Nothing else."
     [record] = citation_records(body, CONTEXT, _index(), None, None)
-    assert record["span"] == f"The mill did the arithmetic. [{K1}]" and record["at"] == len("The mill did the arithmetic. ")
+    assert record["span"] == body and record["at"] == len("The mill did the arithmetic. ")
+    assert record["sentence"] == "The mill did the arithmetic."
     assert record["keys"][0]["verdict"] is None  # no check: the excerpt still, unchecked
 
 
@@ -102,3 +105,20 @@ def test_a_consistency_patch_is_checked_again_and_recorded_as_shipped(tmp_path: 
         assert any(i["type"] == "unsupported_citation" and UNSUPPORTED_MARK in i["quote"] for i in review["issues"])
     meta = json.loads((run.out_dir / "run_meta.json").read_text(encoding="utf-8"))
     assert meta["stats"]["citation_support"]["flagged"] == len({k for k in patched if k})
+
+
+def test_a_re_check_reads_the_window_each_sentence_was_judged_with() -> None:
+    """An over-long chunk's window depends on the sentence: a re-check after the leaf finished reads
+    each sentence's own window from the record, not the first one recorded for the key."""
+    index = _index()
+    record = {"citations": [
+        {"sentence": "First.", "keys": [{"key": K1, "excerpt": "window one"}]},
+        {"sentence": "Second.", "keys": [{"key": K1, "excerpt": "window two"}]},
+        {"sentence": "Third.", "keys": [{"key": K2, "excerpt": "the same"}]},
+        {"sentence": "Fourth.", "keys": [{"key": K2, "excerpt": "the same"}]},
+    ]}
+    known = recorded_excerpts(record, index)
+    excerpts = Excerpts("", None, known)
+    assert excerpts.get(K1, "Second.") == "window two" and excerpts.get(K1, "First.") == "window one"
+    assert excerpts.get(K1, "A new sentence.") is None  # windowed: no text for a sentence it never read
+    assert excerpts.get(K2, "A new sentence.") == "the same"  # one text for every sentence: the key's

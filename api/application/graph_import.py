@@ -114,41 +114,65 @@ async def _citation_index(kb_index: dict[str, Any] | None) -> CitationIndex | No
     return await run_in_threadpool(CitationIndex.from_kb_sources, kb_index)
 
 
-# Issue #367, per key of `section_citations/<key>.json`: the excerpt is what the engine read
-# (a chunk with its neighbours, or a page window - a few kB), the checks one per citation of it.
+# Issue #367, from `section_citations/<key>.json`: an excerpt is what the engine read (a chunk with
+# its neighbours, or a page window - a few kB); a span is the block a citation stands in (a
+# paragraph). Too long or not plain text: left out, never cut (a cut span would still match an
+# edited text). The whole section's evidence is capped; beyond it citations keep their verdicts
+# without excerpts.
 MAX_EXCERPT = 8_000
-MAX_SPAN = 4_000
+MAX_SPAN = 20_000
 MAX_CHECKS = 50
+MAX_EVIDENCE = 400_000
 VERDICTS = ("supported", "partial", "unsupported")
 
 
-def _clean(value: Any, limit: int) -> str:
-    text = (value if isinstance(value, str) else "").replace("\x00", "")[:limit]
-    return text.encode("utf-8", "replace").decode("utf-8")
+def _plain_text(value: Any, limit: int) -> str | None:
+    """`value` when it is a string of at most `limit` characters Postgres can store, else None."""
+    if not isinstance(value, str) or len(value) > limit or "\x00" in value:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate
+        return None
+    return value
 
 
 def _evidence(record: Any) -> dict[str, dict[str, Any]]:
     """Per key as written, from the engine's citation record (issue #367):
-    the excerpt it names (its first citation's) and, per citation of it, the
-    sentence with the marker in it (`span`, the marker at `at`) and the
-    check's verdict (None: not judged). Malformed entries are skipped."""
+    `excerpt`, the text its first citation read, and `checks`, one per
+    citation: the block it stands in (`span`, the marker at `at`), the check's
+    verdict (None: not judged) and, when it read another window of the same
+    source than the first citation (an over-long chunk), its own `excerpt`.
+    Malformed or oversized entries are skipped."""
     out: dict[str, dict[str, Any]] = {}
+    budget = MAX_EVIDENCE
     citations = record.get("citations") if isinstance(record, dict) else None
     for citation in citations if isinstance(citations, list) else []:
         if not isinstance(citation, dict):
             continue
-        span, at = _clean(citation.get("span"), MAX_SPAN), citation.get("at")
-        if not span or not isinstance(at, int) or isinstance(at, bool) or not 0 <= at < len(span):
+        span, at = _plain_text(citation.get("span"), MAX_SPAN), citation.get("at")
+        if span is None or not isinstance(at, int) or isinstance(at, bool) or not 0 <= at < len(span):
             continue
         for key in citation.get("keys") or []:
             if not isinstance(key, dict) or not isinstance(key.get("key"), str):
                 continue
             entry = out.setdefault(key["key"], {"excerpt": "", "checks": []})
-            if not entry["excerpt"]:
-                entry["excerpt"] = _clean(key.get("excerpt"), MAX_EXCERPT).strip()
-            if len(entry["checks"]) < MAX_CHECKS:
-                verdict = key.get("verdict")
-                entry["checks"].append({"span": span, "at": at, "verdict": verdict if verdict in VERDICTS else None})
+            if len(entry["checks"]) >= MAX_CHECKS:
+                continue
+            excerpt = (_plain_text(key.get("excerpt"), MAX_EXCERPT) or "").strip()
+            verdict = key.get("verdict")
+            check: dict[str, Any] = {"span": span, "at": at, "verdict": verdict if verdict in VERDICTS else None}
+            budget -= len(span)
+            if excerpt and budget >= len(excerpt):
+                if not entry["excerpt"]:
+                    entry["excerpt"] = excerpt
+                    budget -= len(excerpt)
+                elif excerpt != entry["excerpt"]:
+                    check["excerpt"] = excerpt
+                    budget -= len(excerpt)
+            if budget < 0:
+                return out
+            entry["checks"].append(check)
     return out
 
 

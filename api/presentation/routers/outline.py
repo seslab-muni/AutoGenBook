@@ -407,10 +407,8 @@ async def get_citation_evidence(
     """What stands behind each citation the last run imported for the section
     (issue #367): per key the excerpt the engine read for it and the citation
     check's verdict per citation. Reading: every member may."""
-    node = await service.get(project_id, node_id)
-    return SectionCitationEvidence(
-        citations=[CitationEvidence.model_validate(row) for row in node.rag_citations if isinstance(row, dict)]
-    )
+    rows = await service.citation_evidence(project_id, node_id)
+    return SectionCitationEvidence(citations=[CitationEvidence.model_validate(row) for row in rows])
 
 
 @router.patch("/{node_id}", response_model=OutlineNode)
