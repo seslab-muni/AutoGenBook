@@ -7,6 +7,9 @@ from typing import Any, BinaryIO, Protocol
 from datetime import datetime
 
 from api.domain.models import (
+    AccountSummary,
+    AccountToken,
+    AccountTokenKind,
     ArtifactKind,
     File,
     FileKind,
@@ -68,6 +71,45 @@ class UserRepository(Protocol):
     async def clear_llm_api_key(self, user_id: uuid.UUID) -> User: ...
 
     async def list(self) -> list[User]: ...
+
+    async def add_new(self, user: User) -> User: ...
+
+    async def set_admin(self, user_id: uuid.UUID, is_admin: bool) -> User: ...
+
+    async def summaries(self) -> list[AccountSummary]: ...
+
+
+class AccountTokenRepository(Protocol):
+    """One-time links (issue #348); see `SqlAlchemyAccountTokenRepository`."""
+
+    async def add(
+        self,
+        *,
+        kind: AccountTokenKind,
+        token_hash: str,
+        email: str,
+        expires_at: datetime,
+        created_by: uuid.UUID | None,
+        user_id: uuid.UUID | None = None,
+        project_id: uuid.UUID | None = None,
+        role: ProjectRole | None = None,
+    ) -> AccountToken: ...
+
+    async def by_hash(self, token_hash: str) -> AccountToken | None: ...
+
+    async def revoke_pending(
+        self,
+        *,
+        kind: AccountTokenKind,
+        user_id: uuid.UUID | None = None,
+        project_id: uuid.UUID | None = None,
+        email: str | None = None,
+        commit: bool = True,
+    ) -> int: ...
+
+    async def mark_used(self, token_id: uuid.UUID, *, commit: bool = True) -> bool: ...
+
+    async def commit(self) -> None: ...
 
 
 class MemberRepository(Protocol):

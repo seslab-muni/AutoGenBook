@@ -44,6 +44,8 @@ class UserOut(BaseSchema):
     llm_key_configurable: bool = False
     llm_key_policy: Literal["optional", "required"] = "optional"
     llm_key: LlmKeyOut | None = None
+    # Issue #348: may open the accounts screen (`/api/v1/admin/...`).
+    is_admin: bool = False
 
 
 def user_to_schema(
@@ -68,4 +70,5 @@ def user_to_schema(
         llm_key_configurable=llm_key_configurable,
         llm_key_policy=llm_key_policy,
         llm_key=llm_key,
+        is_admin=user.is_admin,
     )

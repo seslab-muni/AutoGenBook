@@ -160,9 +160,14 @@ function rateLimited(response: Response): boolean {
 
 /** The longer of the server's `Retry-After` and `backoff`, spread by a quarter either way
  * (`jitter`, 0-1) so a burst refused together does not come back together. */
-function pauseMs(response: Response, backoff: number, jitter: number): number {
+/** The server's `Retry-After` in milliseconds (0 when absent or unreadable). */
+function retryAfterMs(response: Response): number {
   const seconds = Number(response.headers.get('Retry-After'));
-  const asked = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, 30_000) : 0;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : 0;
+}
+
+function pauseMs(response: Response, backoff: number, jitter: number): number {
+  const asked = Math.min(retryAfterMs(response), 30_000);
   return Math.max(asked, backoff) * (0.75 + jitter / 2);
 }
 
@@ -202,6 +207,8 @@ export async function fetchWithRateLimitRetry(
     const request = retryable && delay !== undefined ? input.clone() : input;
     const response = await globalThis.fetch(request);
     if (!rateLimited(response) || !retryable || delay === undefined) return response;
+    // A pause longer than every retry together (the sign-in zone's minute): say so at once.
+    if (retryAfterMs(response) > RATE_LIMIT_RETRY_DELAYS_MS.at(-1)!) return response;
     await sleep(pauseMs(response, delay, random()), input.signal);
   }
 }

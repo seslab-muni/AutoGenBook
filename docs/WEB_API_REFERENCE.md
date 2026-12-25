@@ -116,6 +116,40 @@ Streams (`GET /runs/{id}/events/stream`, `GET /suggestions/{id}/events/stream`) 
 
 Author-only actions (edit or delete one's own comment, cancel one's own revision) answer `403` with `code: not_author`. A duplicate's sources keep pointing at the original files, so a file can stay readable through a copy in a project its uploader does not see, and cannot be deleted while the copy holds it (`409`). An editor can re-attach only their own uploads.
 
+## Accounts (administrators)
+
+Issue #348. Accounts still have no self-service signup and no mail. An **administrator** (`users.is_admin`, granted only with `python -m api.scripts.users set-admin --email …`; `GET /auth/me` reports `isAdmin`) manages them from the app. Every `/api/v1/admin/...` route has the access rule `admin` and answers `403 not_admin` to anyone else.
+
+`Account`: `id`, `email`, `displayName`, `isActive`, `isAdmin`, `hasLlmKey` (whether a personal LLM key is stored - never the key or any part of it), `ownedProjects` (live projects), `createdAt`. A **one-time link** is `{token, expiresAt}`: the app shows `<origin>/join#<token>` once, for the administrator to hand over; only the token's SHA-256 is stored, and it stops working once used, when replaced, when its account is deactivated, or at `expiresAt` (`PASSWORD_LINK_TTL_H`, default 24).
+
+#### `GET /api/v1/admin/users`
+
+`{items: Account[]}`, by name.
+
+#### `POST /api/v1/admin/users`
+
+Body `{email, displayName}`. `201` with `{account, link}`: an active account with no usable password, and the link that sets one. `409 account_exists`.
+
+#### `PATCH /api/v1/admin/users/{userId}`
+
+Body `{isActive}`. Deactivating ends the account's sessions at once and for good (reactivating does not bring back a cookie issued before; the CLI's `deactivate` does the same) and its unused password links; the projects it owns stay its own. `422 cannot_deactivate_self`, `404 user_not_found`.
+
+#### `POST /api/v1/admin/users/{userId}/password-link`
+
+A new one-time link that sets a new password; it replaces the account's earlier unused links, and using it signs the account out everywhere else. `422 inactive_user`.
+
+## Join (one-time links)
+
+Public (no session; the CSRF header is still required), and behind nginx's login rate limit per visitor (5 a minute, burst 5, answered with the marked `429` and `Retry-After: 60`, which the app reports instead of retrying). The page `<origin>/join#<token>` keeps the token in the URL fragment - never in a server log or a `Referer` - and posts it in the body. Every unusable link (unknown, used, expired, replaced, its account deactivated) answers the same `404 link_invalid`.
+
+#### `POST /api/v1/join/lookup`
+
+Body `{token}`. `{kind: "password", email, accountExists: true}` - what the link is for.
+
+#### `POST /api/v1/join`
+
+Body `{token, password}` for a password link: sets the password (at least 10 characters, else `422 password_too_short`; without one `422 password_required`), signs the account out everywhere else, and signs the caller in (session cookie, as `POST /auth/login`); `200 {user}`.
+
 ## System endpoints
 
 #### `GET /api/v1/health`

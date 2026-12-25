@@ -38,6 +38,11 @@ class UserRecord(Base):
     display_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
     password_hash: Mapped[str] = mapped_column(sa.Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True, server_default=sa.true())
+    # Issue #348: sees the accounts screen, may call `/api/v1/admin/...`. Set only by the CLI
+    # (`python -m api.scripts.users set-admin`), never through the API.
+    is_admin: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     # Bumped on every password change; `AuthService.verify_token` rejects any
     # token whose `iat` predates this, so rotating a password is also "log
     # everyone out of that account" - the only revocation story #96 needs.
@@ -175,6 +180,57 @@ class ProjectRecord(Base):
 
 
 MEMBER_ROLES_SQL = "role IN ('editor', 'reviewer', 'reader')"
+ACCOUNT_TOKEN_PENDING_SQL = "used_at IS NULL AND revoked_at IS NULL"
+
+
+class AccountTokenRecord(Base):
+    """A one-time link handed over by hand (issue #348): `password` sets an account's
+    password, `invite` lets an e-mail join a project with a role. Only the SHA-256 of the token
+    is stored; used, expired and revoked rows stay."""
+
+    __tablename__ = "account_tokens"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "(kind = 'password' AND user_id IS NOT NULL AND project_id IS NULL AND role IS NULL)"
+            " OR (kind = 'invite' AND project_id IS NOT NULL"
+            " AND role IN ('editor', 'reviewer', 'reader'))",
+            name="ck_account_tokens_kind",
+        ),
+        sa.Index("uq_account_tokens_token_hash", "token_hash", unique=True),
+        sa.Index(
+            "ix_account_tokens_project_pending",
+            "project_id",
+            postgresql_where=sa.text(ACCOUNT_TOKEN_PENDING_SQL),
+            sqlite_where=sa.text(ACCOUNT_TOKEN_PENDING_SQL),
+        ),
+        sa.Index(
+            "ix_account_tokens_user_pending",
+            "user_id",
+            postgresql_where=sa.text(ACCOUNT_TOKEN_PENDING_SQL),
+            sqlite_where=sa.text(ACCOUNT_TOKEN_PENDING_SQL),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    token_hash: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    email: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
+    role: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
 
 
 class ProjectMemberRecord(Base):

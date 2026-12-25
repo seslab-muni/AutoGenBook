@@ -127,6 +127,29 @@ describe('rate-limited requests (issue #255)', () => {
     expect(bodies).toEqual([{ title: 'T' }, { title: 'T' }, { title: 'T' }]);
   });
 
+  it('answers at once when the server asks for a longer pause than every retry (the sign-in zone)', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/v1/auth/login', () => {
+        calls += 1;
+        return new Response('{"title":"Too many attempts"}', {
+          status: 429,
+          headers: { 'X-Rate-Limited': '1', 'Retry-After': '60' },
+        });
+      }),
+    );
+    const response = await fetchWithRateLimitRetry(
+      new Request('http://localhost/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+      noJitter,
+    );
+    expect(response.status).toBe(429);
+    expect(calls).toBe(1);
+  });
+
   it("gives up after the last pause; the API's own 429 and an upload go straight back", async () => {
     vi.useFakeTimers();
     let calls = 0;

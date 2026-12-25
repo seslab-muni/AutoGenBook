@@ -21,7 +21,8 @@ from api.application.auth import AuthService
 from api.core.db import get_sessionmaker
 from api.core.secrets import LlmKeyCipher
 from api.core.settings import get_settings
-from api.domain.models import User
+from api.domain.models import AccountTokenKind, User
+from api.infrastructure.db.account_token_repository import SqlAlchemyAccountTokenRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 
 # Never read from argv (issue #96): a CLI argument ends up verbatim in shell
@@ -110,6 +111,11 @@ async def _set_active(email: str, is_active: bool) -> None:
             print(f"no user with email {email!r}", file=sys.stderr)
             raise SystemExit(1)
         await repo.set_active(user.id, is_active)
+        if not is_active:
+            # As the accounts screen does (issue #348): its unused password links stop working.
+            await SqlAlchemyAccountTokenRepository(session).revoke_pending(
+                kind=AccountTokenKind.password, user_id=user.id
+            )
         print(f"{email} is now {'active' if is_active else 'inactive'}")
 
 
@@ -133,6 +139,19 @@ async def _set_llm_key(email: str) -> None:
         print(f"LLM API key set for {email} (ends in {key[-4:]})")
 
 
+async def _set_admin(email: str, is_admin: bool) -> None:
+    """Issue #348: administrators see the accounts screen. Only this CLI grants it."""
+    session_factory = get_sessionmaker()
+    async with session_factory() as session:
+        repo = SqlAlchemyUserRepository(session)
+        user = await repo.get_by_email(email)
+        if user is None:
+            print(f"no user with email {email!r}", file=sys.stderr)
+            raise SystemExit(1)
+        await repo.set_admin(user.id, is_admin)
+        print(f"{email} is {'now' if is_admin else 'no longer'} an administrator")
+
+
 async def _clear_llm_key(email: str) -> None:
     session_factory = get_sessionmaker()
     async with session_factory() as session:
@@ -153,7 +172,7 @@ async def _list_users() -> None:
             print("no users")
             return
         for user in users:
-            status = "active" if user.is_active else "inactive"
+            status = ("active" if user.is_active else "inactive") + (",admin" if user.is_admin else "")
             # Only whether a personal LLM key is set (and its last four characters) -
             # never the ciphertext.
             llm_key = f"llm-key:...{user.llm_api_key_last4}" if user.llm_api_key_encrypted else "llm-key:none"
@@ -188,6 +207,14 @@ def _build_parser() -> argparse.ArgumentParser:
     clear_llm_key = subparsers.add_parser("clear-llm-key", help="remove a user's own LLM API key")
     clear_llm_key.add_argument("--email", required=True)
 
+    set_admin = subparsers.add_parser(
+        "set-admin", help="make a user an administrator (the accounts screen)"
+    )
+    set_admin.add_argument("--email", required=True)
+
+    unset_admin = subparsers.add_parser("unset-admin", help="take a user's administrator rights")
+    unset_admin.add_argument("--email", required=True)
+
     subparsers.add_parser("list", help="list all users")
 
     return parser
@@ -207,6 +234,10 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(_set_llm_key(args.email))
     elif args.command == "clear-llm-key":
         asyncio.run(_clear_llm_key(args.email))
+    elif args.command == "set-admin":
+        asyncio.run(_set_admin(args.email, True))
+    elif args.command == "unset-admin":
+        asyncio.run(_set_admin(args.email, False))
     elif args.command == "list":
         asyncio.run(_list_users())
     return 0

@@ -55,6 +55,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/join/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Link
+         * @description What a link is for. Every unusable link answers `404 link_invalid`.
+         */
+        post: operations["join-lookup_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Link
+         * @description Use a link and sign in. A password link takes `{token, password}` (`422
+         *     password_too_short`).
+         */
+        post: operations["join-use_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -102,6 +143,74 @@ export interface paths {
         post?: never;
         /** Clear Llm Key */
         delete: operations["auth-clear_llm_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Accounts
+         * @description Every account: whether it is active or an administrator, whether it stored an LLM key
+         *     (never the key), how many live projects it owns.
+         */
+        get: operations["admin-list_accounts"];
+        put?: never;
+        /**
+         * Create Account
+         * @description A new account with no usable password, and the one-time link that sets one (`409
+         *     account_exists`).
+         */
+        post: operations["admin-create_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Account
+         * @description Deactivate (its sessions end at once, its unused password links stop working) or
+         *     reactivate an account. `422 cannot_deactivate_self`, `404 user_not_found`.
+         */
+        patch: operations["admin-update_account"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/password-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Password Link
+         * @description A one-time link that sets a new password (and signs the account out elsewhere once
+         *     used); replaces the account's earlier unused links. `422 inactive_user`.
+         */
+        post: operations["admin-password_link"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1178,6 +1287,51 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * Account
+         * @description An account as the accounts screen lists it (issue #348): never the LLM key.
+         */
+        Account: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Displayname */
+            displayName: string;
+            /** Isactive */
+            isActive: boolean;
+            /** Isadmin */
+            isAdmin: boolean;
+            /** Hasllmkey */
+            hasLlmKey: boolean;
+            /** Ownedprojects */
+            ownedProjects: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /** AccountCreate */
+        AccountCreate: {
+            /** Email */
+            email: string;
+            /** Displayname */
+            displayName: string;
+        };
+        /** AccountList */
+        AccountList: {
+            /** Items */
+            items: components["schemas"]["Account"][];
+        };
+        /** AccountUpdate */
+        AccountUpdate: {
+            /** Isactive */
+            isActive: boolean;
+        };
+        /**
          * ArtifactKind
          * @enum {string}
          */
@@ -1532,6 +1686,11 @@ export interface components {
             /** Bodymarkdown */
             bodyMarkdown: string;
         };
+        /** CreatedAccount */
+        CreatedAccount: {
+            account: components["schemas"]["Account"];
+            link: components["schemas"]["OneTimeLink"];
+        };
         /**
          * CslDate
          * @description `{"date-parts": [[2024, 5, 17]]}` (year, month, day; a second part is a
@@ -1721,6 +1880,47 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Join */
+        Join: {
+            /** Token */
+            token: string;
+            /** Password */
+            password?: string | null;
+            /** Displayname */
+            displayName?: string | null;
+        };
+        /**
+         * JoinInfo
+         * @description What a link is for, told to whoever holds it.
+         */
+        JoinInfo: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "password" | "invite";
+            /** Email */
+            email: string;
+            /** Accountexists */
+            accountExists: boolean;
+            /** Projecttitle */
+            projectTitle?: string | null;
+            role?: components["schemas"]["ProjectRole"] | null;
+        };
+        /** JoinLookup */
+        JoinLookup: {
+            /** Token */
+            token: string;
+        };
+        /**
+         * Joined
+         * @description Signed in (the session cookie is set); `projectId` when the link was an invite.
+         */
+        Joined: {
+            user: components["schemas"]["UserOut"];
+            /** Projectid */
+            projectId?: string | null;
+        };
         /**
          * LastRun
          * @description The project's last run as the projects hub shows it: status, when, and what it cost.
@@ -1832,6 +2032,20 @@ export interface components {
          * @enum {string}
          */
         NodeStatus: "not_started" | "drafting" | "review_ready" | "compiled";
+        /**
+         * OneTimeLink
+         * @description A link to hand over by hand: `<origin>/join#<token>`. The token is shown this once and
+         *     never stored; it stops working at `expiresAt`, once used, or when replaced.
+         */
+        OneTimeLink: {
+            /** Token */
+            token: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+        };
         /** OutlineDraft */
         OutlineDraft: {
             /** Nodes */
@@ -3425,6 +3639,11 @@ export interface components {
              */
             llmKeyPolicy?: "optional" | "required";
             llmKey?: components["schemas"]["LlmKeyOut"] | null;
+            /**
+             * Isadmin
+             * @default false
+             */
+            isAdmin?: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -3525,6 +3744,72 @@ export interface operations {
             };
         };
     };
+    "join-lookup_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinLookup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "join-use_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Join"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Joined"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     "auth-logout": {
         parameters: {
             query?: never;
@@ -3611,6 +3896,153 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    "admin-list_accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountList"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "admin-create_account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedAccount"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "admin-update_account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "admin-password_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneTimeLink"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
