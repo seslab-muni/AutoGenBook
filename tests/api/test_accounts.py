@@ -152,3 +152,36 @@ async def test_the_cli_grants_and_takes_administrator_rights(
         assert not (await SqlAlchemyUserRepository(session).get_by_id(seeded_user.id)).is_admin
     with pytest.raises(SystemExit):
         await users_script._set_admin("nobody@example.com", True)
+
+
+async def test_every_unusable_link_answers_the_same(
+    app, authed_client: AsyncClient, session_factory, seeded_user: User, seeded_user_2: User
+) -> None:
+    """Unknown, expired, replaced and used tokens cannot be told apart from the answer."""
+    await _make_admin(session_factory, seeded_user)
+    link = lambda: authed_client.post(f"/api/v1/admin/users/{seeded_user_2.id}/password-link")  # noqa: E731
+    replaced = (await link()).json()["token"]
+    used = (await link()).json()["token"]
+    async with _anonymous(app) as visitor:
+        assert (await visitor.post("/api/v1/join", json={"token": used, "password": "a long password!"})).status_code == 200
+    expired = (await link()).json()["token"]
+    async with session_factory() as session:
+        await session.execute(
+            update(AccountTokenRecord)
+            .where(AccountTokenRecord.used_at.is_(None))
+            .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+        )
+        await session.commit()
+
+    answers = set()
+    async with _anonymous(app) as visitor:
+        for token in ("never-issued-" + "x" * 30, replaced, used, expired):
+            for path, body in (
+                ("/api/v1/join/lookup", {"token": token}),
+                ("/api/v1/join", {"token": token, "password": "another long one"}),
+            ):
+                response = await visitor.post(path, json=body)
+                problem = {k: v for k, v in response.json().items() if k != "instance"}
+                answers.add((path, response.status_code, tuple(sorted(problem.items()))))
+    assert len(answers) == 2  # one answer per route
+    assert {a[1] for a in answers} == {404}
