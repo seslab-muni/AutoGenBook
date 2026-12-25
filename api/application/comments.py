@@ -150,7 +150,10 @@ class CommentService:
             return []
         roots, _ = await self._comments.list_reviews_for_node(node_id)
         cards = [row for row in roots if row.deleted_at is None]
-        return [replace(r, issues=link_cards(r.issues, cards, kept=r.kept)) for r in rounds]
+        return [
+            replace(r, issues=link_cards(r.issues, cards, kept=r.kept, after=r.after_markdown))
+            for r in rounds
+        ]
 
     async def create(
         self,

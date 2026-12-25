@@ -3235,7 +3235,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "fixed" | "open" | "unchecked";
+            outcome: "fixed" | "open" | "unchecked" | "citation_removed";
             /**
              * Note
              * @default

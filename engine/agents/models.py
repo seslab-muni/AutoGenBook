@@ -21,6 +21,9 @@ _SEVERITY_ALIASES = {
 SERIOUS = frozenset({"major", "critical"})
 # Issue types about evidence: a major one still open after a revision gets another round.
 GROUNDING_TYPES = frozenset({"grounding", "citation", "unsupported_citation"})
+# A sentence whose unsupported citation a revision removed, leaving it without a source (issue #363).
+# Not a grounding type: it is the author's to judge and earns no revision round of its own.
+UNSUPPORTED_CLAIM = "unsupported_claim"
 
 
 def normalize_severity(value: Any) -> str:
@@ -209,18 +212,36 @@ class SectionReview(BaseModel):
         return data
 
 
+def _hide_engine_fields(schema: dict[str, Any]) -> None:
+    schema.get("properties", {}).pop("citation_removed", None)
+
+
 class IssueCheck(BaseModel):
     """The verifier's verdict on one issue of the previous review."""
+
+    # The class docstring is part of the schema the verifier is sent: keep engine notes here.
+    # `citation_removed` is the engine's, never the model's (not in that schema, dropped when a
+    # model sends it; set with `model_copy`): the citation check's issue is gone because the
+    # revision removed the citation and kept the sentence (`engine.pipeline.support.
+    # reconcile_support`). Such a check is `fixed` - the unsupported citation is no longer in the
+    # text - and `quote` is the sentence, which the review carries on as an `unsupported_claim`.
+    model_config = ConfigDict(json_schema_extra=_hide_engine_fields)
 
     id: int = Field(description="The number of the previous issue")
     fixed: bool = Field(description="True when the revised text no longer has the problem")
     quote: str = Field("", description="Unfixed: the passage where the problem still is, copied verbatim (one sentence or less); else empty")
     note: str = Field("", description="Unfixed: what is still missing, in one sentence")
+    citation_removed: bool = False
 
     @field_validator("quote", "note", mode="before")
     @classmethod
     def _text(cls, value: Any) -> str:
         return value if isinstance(value, str) else ""
+
+    @field_validator("citation_removed", mode="before")
+    @classmethod
+    def _engine_owned(cls, value: Any) -> bool:
+        return False
 
 
 STILL_OPEN = "Still open after the revision:"

@@ -7002,6 +7002,7 @@ components:
           - fixed
           - open
           - unchecked
+          - citation_removed
           title: Outcome
         note:
           type: string

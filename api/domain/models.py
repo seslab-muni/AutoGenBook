@@ -587,7 +587,7 @@ class NodeComment:
 class ReviewRound:
     """One revision round of a section (issue #310, `node_review_rounds`):
     the text before and after it, the issues it answered with their outcome
-    (`fixed` | `open` | `unchecked`), the serious ones it introduced, and the
+    (`fixed` | `open` | `unchecked` | `citation_removed`), the serious ones it introduced, and the
     word-level hunks `before` -> `after` (code-point offsets into `before`).
     `kept` false: the engine undid the round, the text stayed `before` (issue
     #319); the outcomes then describe the discarded `after`."""

@@ -9,6 +9,7 @@ import {
   Sparkles,
   TriangleAlert,
   Undo2,
+  Unlink,
 } from 'lucide-react';
 
 import { useResolveCommentMutation } from '@/api/queries/comments';
@@ -37,7 +38,15 @@ const OUTCOME_LABEL: Record<Issue['outcome'], string> = {
   fixed: 'Fixed',
   open: 'Still open',
   unchecked: 'Still open',
+  // Issue #363: the round removed the unsupported citation and kept its sentence, uncited.
+  citation_removed: 'Citation removed',
 };
+
+function OutcomeIcon({ outcome }: { outcome: Issue['outcome'] }) {
+  if (outcome === 'fixed') return <CircleCheck aria-hidden="true" />;
+  if (outcome === 'citation_removed') return <Unlink aria-hidden="true" />;
+  return <CircleAlert aria-hidden="true" />;
+}
 
 /** Whether the text now differs from what the run imported with this review (`null`: unknown). */
 function useEditedSince(text: string, importedHash: string | null): boolean | null {
@@ -83,7 +92,7 @@ function OutcomeBadge({ outcome }: { outcome: Issue['outcome'] }) {
         fixed ? 'border-success/50 bg-success/15' : 'border-warning/60 bg-warning/20',
       )}
     >
-      {fixed ? <CircleCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+      <OutcomeIcon outcome={outcome} />
       {OUTCOME_LABEL[outcome]}
     </Badge>
   );
