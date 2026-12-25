@@ -1070,10 +1070,13 @@ A round that removes the citation and keeps the sentence (the usual answer, belo
 quote match - with no citation at all; then the issue counts as answered (`IssueCheck.citation_removed`, the round's
 outcome `citation_removed`, not counted as fixed) and the sentence becomes a major `unsupported_claim` issue ("Unsupported
 claim") for the author, counted on the outline and in the overview like any other open issue. It is not a grounding
-type, so it earns no revision round of its own; a later round that cites a supporting excerpt for it fixes it, one that
-leaves it uncited keeps it open. The final check keeps it while the sentence stands uncited (and when a later pass
-changed the sentence past finding it: then it is a whole-section issue), and drops it when the sentence is cited again
-(the check judges that citation). A sentence the revision removed or rewrote past recognition is the verifier's, as
+type, so in the default loop it earns no revision round of its own (with Extended reviews, like any open major issue,
+it may); a later round that cites a supporting excerpt for it fixes it, one that leaves it uncited keeps it open. The
+issue's sentence is found by its quote without markers first and then clipped to one sentence of the revised text, so a
+cited neighbour never makes it look cited; one claim per sentence, and only a serious issue the verifier raised on the
+sentence stands in for it. The final check keeps it while the sentence stands uncited, when its new citation cannot be
+judged, and when a later pass changed or removed the sentence (then it is a whole-section issue), and drops it when the
+sentence is cited again and the check judged that citation. A sentence the revision removed or rewrote past recognition is the verifier's, as
 before; so is a citation issue the reviewer raised (`grounding`, `citation`). `stats.citation_support.uncited` counts
 the claims left so in finished sections.
 Each (sentence, key, excerpt) is judged once per run, so later checks ask only about what changed (a pair the judge

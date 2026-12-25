@@ -1661,7 +1661,7 @@ class BookRun:
         base = revised if isinstance(revised, dict) else draft if isinstance(draft, dict) else None
         if base is None and not findings:
             return
-        updated, still_open, uncited = replace_support_issues(base or {"ok_to_keep": True, "issues": []}, findings, body, self.index)
+        updated, still_open, uncited = replace_support_issues(base or {"ok_to_keep": True, "issues": []}, checked, body, self.index)
         if updated != base:
             atomic_write_json(self.paths.review(key, revised=True), updated)
         assert self.support is not None  # findings come only from the check

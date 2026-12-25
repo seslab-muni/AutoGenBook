@@ -217,16 +217,14 @@ def _hide_engine_fields(schema: dict[str, Any]) -> None:
 
 
 class IssueCheck(BaseModel):
-    """The verifier's verdict on one issue of the previous review.
+    """The verifier's verdict on one issue of the previous review."""
 
-    `citation_removed` is the engine's, never the model's (not in the schema
-    sent to the provider, dropped when a model sends it; set with
-    `model_copy`): the citation check's issue is gone because the revision
-    removed the citation and kept the sentence (`engine.pipeline.support.
-    reconcile_support`). Such a check is `fixed` - the unsupported citation is
-    no longer in the text - and `quote` is the sentence, which the review
-    then carries as an `unsupported_claim` issue."""
-
+    # The class docstring is part of the schema the verifier is sent: keep engine notes here.
+    # `citation_removed` is the engine's, never the model's (not in that schema, dropped when a
+    # model sends it; set with `model_copy`): the citation check's issue is gone because the
+    # revision removed the citation and kept the sentence (`engine.pipeline.support.
+    # reconcile_support`). Such a check is `fixed` - the unsupported citation is no longer in the
+    # text - and `quote` is the sentence, which the review carries on as an `unsupported_claim`.
     model_config = ConfigDict(json_schema_extra=_hide_engine_fields)
 
     id: int = Field(description="The number of the previous issue")

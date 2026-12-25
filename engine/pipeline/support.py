@@ -30,8 +30,9 @@ left unflagged (`replace_support_issues`).
 A revision that answers it by removing the citation and keeping the sentence
 has not given the claim a source (issue #363): the sentence becomes a major
 `unsupported_claim` issue for the author (`claim_issue`), and the round's
-record says `citation_removed`, not `fixed`. It earns no revision round of its
-own: finding support elsewhere or rewriting the claim is not this check's.
+record says `citation_removed`, not `fixed`. In the default loop it earns no
+revision round of its own: finding support elsewhere or rewriting the claim is
+not this check's.
 """
 
 from __future__ import annotations
@@ -136,19 +137,35 @@ def _with_marks(text: str, start: int, end: int, low: int, high: int) -> tuple[i
     return start, end
 
 
+def _masked(body: str, matches: list[Any]) -> tuple[str, str]:
+    """`body` with its markers blanked (same length, offsets kept: a marker
+    written after a full stop then lies between two sentences instead of
+    joining them), and that text with emphasis marks blanked too, to find
+    sentence ends."""
+    masked = list(body)
+    for match in matches:
+        masked[match.start : match.end] = " " * (match.end - match.start)
+    blank = "".join(masked)
+    return blank, _MARKS_RE.sub(" ", blank)
+
+
+def _sentence_spans(body: str, index: CitationIndex) -> list[tuple[int, int]]:
+    """Every sentence of `body`'s prose, cited or not, as `_cited` splits them."""
+    blank, split = _masked(body, merge_adjacent(body, find_citations(body, index)))
+    return [
+        _with_marks(blank, p_start + a, p_start + b, p_start, p_end)
+        for p_start, p_end, prose in _segments(body) if prose
+        for a, b in sentence_spans(split[p_start:p_end])
+    ]
+
+
 def _cited(body: str, index: CitationIndex) -> tuple[list[CitedSentence], list[CitedSentence]]:
     """The cited sentences of prose, and the cited lines that are not prose
     (a heading, a table row, a caption: their citations cannot be checked)."""
     matches = merge_adjacent(body, find_citations(body, index))
     if not matches:
         return [], []
-    # Markers blanked (same length, offsets kept): a marker written after a full stop
-    # then lies between two sentences instead of joining them.
-    masked = list(body)
-    for match in matches:
-        masked[match.start : match.end] = " " * (match.end - match.start)
-    blank = "".join(masked)
-    split = _MARKS_RE.sub(" ", blank)
+    blank, split = _masked(body, matches)
     out: list[CitedSentence] = []
     skipped: list[CitedSentence] = []
     for p_start, p_end, prose in _segments(body):
@@ -435,15 +452,28 @@ def _without_markers(text: str, index: CitationIndex) -> str:
     return _plain("".join(parts))
 
 
-def _sentence_span(body: str, issue: ReviewIssue, index: CitationIndex) -> tuple[int, int] | None:
-    """Where `body` has the sentence of a citation issue: its quote as written,
-    else the quote without its markers (a revision that removed or replaced them)."""
-    span = _span(body, issue.quote)
+def _sentence_span(
+    body: str, issue: ReviewIssue, index: CitationIndex, sentences: list[tuple[int, int]],
+) -> tuple[int, int] | None:
+    """The sentence of `body` (one of `sentences`) that is the sentence of a
+    citation issue: found by its quote without markers (a revision that
+    removed or replaced them, the usual case), else as written; then widened
+    or clipped to the one sentence it overlaps most. A quote matched with its
+    markers would otherwise reach over to a cited neighbour's marker (the
+    marker text is long and alike), and the sentence would pass as cited. A
+    span outside prose is returned as found."""
+    bare = _without_markers(issue.quote, index)
+    span = _span(body, bare) if bare and bare != _plain(issue.quote) else None
     if span is None:
-        bare = _without_markers(issue.quote, index)
-        if bare and bare != _plain(issue.quote):
-            span = _span(body, bare)
-    return span
+        span = _span(body, issue.quote)
+    if span is None:
+        return None
+    best, overlap = None, 0
+    for sentence in sentences:
+        shared = min(span[1], sentence[1]) - max(span[0], sentence[0])
+        if shared > overlap:
+            best, overlap = sentence, shared
+    return best or span
 
 
 def _meets(a: tuple[int, int] | None, b: tuple[int, int] | None) -> bool:
@@ -526,16 +556,18 @@ def reconcile_support(
     judge. A finding no open issue covers is a new serious issue the revision
     made. The unsupported sentences lead the next round's retrieval queries."""
     findings = checked.findings
+    prose = _sentence_spans(body, index)
     sentences, lines = _cited(body, index)
     cited = [*sentences, *lines]
-    taken = _taken(verification.new_issues, body)
+    # Only a serious issue on the sentence stands in for the claim: `to_review` keeps no other new one.
+    taken = _taken([i for i in verification.new_issues if i.severity in SERIOUS], body)
     checks = {c.id: c for c in verification.checks}
     covered: set[int] = set()
     claims: list[ReviewIssue] = []
     for number, issue in enumerate(previous.issues, start=1):
         if issue.type not in (UNSUPPORTED_CITATION, UNSUPPORTED_CLAIM):
             continue
-        span = _sentence_span(body, issue, index)
+        span = _sentence_span(body, issue, index, prose)
         hit = next((i for i, f in enumerate(findings) if _overlaps(span, f.sentence)), None)
         if hit is None and span is None:
             hit = _reworded(issue, findings, index)
@@ -557,8 +589,9 @@ def reconcile_support(
             checks[number] = IssueCheck(id=number, fixed=False, quote=quote, note=STILL_UNCITED)
             continue
         checks[number] = IssueCheck(id=number, fixed=True, quote=quote, note=CLAIM_NOTE).model_copy(update={"citation_removed": True})
-        if not any(_meets(span, t) for t in taken):  # unless the verifier raised one on the sentence
+        if not any(_meets(span, t) for t in taken):  # unless the verifier, or another claim, has the sentence
             claims.append(claim_issue(issue, quote, index))
+            taken.append(span)
     still_open = [i for n, i in enumerate(previous.issues, start=1) if not checks.get(n, IssueCheck(id=n, fixed=False)).fixed]
     new_findings = [f for i, f in enumerate(findings) if i not in covered]
     new = _new_issues(new_findings, body, index, [*still_open, *verification.new_issues, *claims])
@@ -570,15 +603,19 @@ def reconcile_support(
 
 
 def replace_support_issues(
-    review: dict[str, Any], findings: list[Finding], body: str, index: CitationIndex,
+    review: dict[str, Any], checked: Checked, body: str, index: CitationIndex,
 ) -> tuple[dict[str, Any], int, int]:
-    """A review file (`section_reviews/*.json`) on the final `body`: the
-    check's `unsupported_citation` issues replaced by those of `findings`, and
-    an `unsupported_claim` issue dropped when its sentence is cited again (the
-    check then judges that citation) - kept while the sentence stands uncited,
-    and when it cannot be found (a later pass changed it: whole-section, never
+    """A review file (`section_reviews/*.json`) on the final `body`, checked
+    by `checked`: the check's `unsupported_citation` issues replaced by those
+    of its findings, and an `unsupported_claim` issue dropped when its
+    sentence is cited again and the check judged that citation (a finding of
+    its own if unsupported). Kept while the sentence stands uncited, when its
+    new citation could not be judged, and when the sentence cannot be found (a
+    later pass changed or removed it: then a whole-section issue, never
     dropped unseen). Returns the review, its open citation issues and its open
     claim issues."""
+    findings = checked.findings
+    prose = _sentence_spans(body, index)
     sentences, lines = _cited(body, index)
     cited = [*sentences, *lines]
 
@@ -589,8 +626,9 @@ def replace_support_issues(
             return True
         if issue.get("type") != UNSUPPORTED_CLAIM:
             return False
-        span = _span(body, str(issue.get("quote") or ""))
-        return any(_overlaps(span, s) for s in cited)
+        span = _sentence_span(body, ReviewIssue.model_validate(issue), index, prose)
+        judged = not any(_overlaps(span, s) for s in checked.unchecked)
+        return judged and any(_overlaps(span, s) for s in cited)
 
     issues = review.get("issues") or []
     kept = [i for i in issues if not check_owned(i)]

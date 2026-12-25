@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from engine.agents.models import UNSUPPORTED_CLAIM, normalize_severity
+from engine.util.anchors import resolve_quote
 from engine.util.textdiff import diff_hunks
 
 from api.domain.models import NodeComment
@@ -153,10 +154,22 @@ def round_counts(rounds: list[ParsedRound], open_issue_count: int) -> dict[str, 
     return {"revisionRounds": len(rounds), "raisedIssues": raised, "fixedIssues": fixed}
 
 
-def _claim_quote(issue: dict[str, Any], after: str) -> str | None:
+def _claim_card(issue: dict[str, Any], after: str, claims: list[NodeComment]) -> NodeComment | None:
+    """The `unsupported_claim` card on the sentence a removed citation left
+    uncited: its quote where the round's text `after` has it (`openStart`/
+    `openEnd`), else that quote resolved in `after` tolerantly (a later pass
+    may have changed the sentence's typography) and overlapping it."""
     start, end = issue.get("openStart"), issue.get("openEnd")
-    if isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(after):
-        return after[start:end]
+    if not (isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(after)):
+        return None
+    sentence = after[start:end]
+    for card in claims:
+        if card.payload.get("quote") == sentence:
+            return card
+    for card in claims:
+        found = resolve_quote(after, str(card.payload.get("quote") or ""))
+        if found["start"] is not None and found["start"] < end and start < found["end"]:
+            return card
     return None
 
 
@@ -168,20 +181,19 @@ def link_cards(
     there is none - and always for a fixed one of a kept round (an undone
     round fixed nothing in the text, so each of its issues may have a card).
     A `citation_removed` issue links to the `unsupported_claim` card whose
-    quote is the sentence it left uncited (where `after`, the round's text,
-    has it), when a later round or pass did not change that sentence."""
+    quote is the sentence it left uncited in `after`, the round's text (also
+    when a later pass changed its typography; not when it rewrote it)."""
     by_issue: dict[tuple[str, str], NodeComment] = {}
-    claims: dict[str, NodeComment] = {}
+    claims: list[NodeComment] = []
     for card in cards:
         key = (str(card.payload.get("type") or ""), card.body_markdown.strip())
         by_issue.setdefault(key, card)
         if key[0] == UNSUPPORTED_CLAIM and card.payload.get("quote"):
-            claims.setdefault(str(card.payload["quote"]), card)
+            claims.append(card)
     out = []
     for issue in issues:
         if issue["outcome"] == "citation_removed":
-            quote = _claim_quote(issue, after)
-            card = claims.get(quote) if quote is not None else None
+            card = _claim_card(issue, after, claims)
         elif issue["outcome"] == "fixed" and kept:
             card = None
         else:

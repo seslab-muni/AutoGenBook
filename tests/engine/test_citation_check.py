@@ -191,24 +191,57 @@ def test_a_citation_removed_with_the_sentence_kept_is_never_dropped_silently() -
 
 
 def test_the_engine_alone_marks_a_removed_citation() -> None:
-    """`citation_removed` is not part of the verifier's schema, and a model cannot set it."""
-    assert "citation_removed" not in IssueCheck.model_json_schema()["properties"]
+    """`citation_removed` is not part of the verifier's schema, nor talked about in it, and a model cannot set it."""
+    schema = json.dumps(SectionVerification.model_json_schema())
+    assert "citation_removed" not in schema and "unsupported_claim" not in schema
     assert not IssueCheck.model_validate({"id": 1, "fixed": True, "citation_removed": True}).citation_removed
+
+
+def test_a_reworded_uncited_sentence_beside_a_cited_one_is_still_a_claim() -> None:
+    """The quote matched with its markers would reach over to the neighbour's marker (review of #366)."""
+    previous = with_support_issues(SectionReview(), [_finding(BODY, 1, K2)], BODY, _index())
+    llm_says = SectionVerification(checks=[IssueCheck(id=1, fixed=True)])
+    revised = f"The mill did the arithmetic [{K1}]. The store kept {UNSUPPORTED_MARK} numbers. Nothing else [{K1}]."
+    out = reconcile_support(previous, llm_says, Checked([], []), revised, _index())
+    [check] = out.checks
+    assert check.citation_removed and check.quote == f"The store kept {UNSUPPORTED_MARK} numbers."
+    assert [i.quote for i in out.new_issues] == [check.quote]
+
+
+def test_one_claim_per_sentence_and_only_a_serious_issue_stands_in_for_it() -> None:
+    body = f"The mill did {UNSUPPORTED_MARK} sums [{K1}]. The store held {UNSUPPORTED_MARK} numbers [{K2}]. Nothing else."
+    previous = with_support_issues(SectionReview(), [_finding(body, 0, K1), _finding(body, 1, K2)], body, _index())
+    merged = f"The mill did {UNSUPPORTED_MARK} sums and the store held {UNSUPPORTED_MARK} numbers. Nothing else."
+    llm_says = SectionVerification(checks=[IssueCheck(id=1, fixed=True), IssueCheck(id=2, fixed=True)])
+    out = reconcile_support(previous, llm_says, Checked([], []), merged, _index())
+    claims = [i for i in out.new_issues if i.type == UNSUPPORTED_CLAIM]
+    assert all(c.citation_removed for c in out.checks) and len(claims) == 1
+
+    removed = f"The mill did {UNSUPPORTED_MARK} sums [{K1}]. The store held {UNSUPPORTED_MARK} numbers. Nothing else."
+    single = with_support_issues(SectionReview(), [_finding(BODY, 1, K2)], BODY, _index())
+    minor = ReviewIssue(type="grounding", severity="minor", description="No source.", quote=f"The store held {UNSUPPORTED_MARK} numbers.")
+    out = reconcile_support(single, SectionVerification(checks=[IssueCheck(id=1, fixed=True)], new_issues=[minor]), Checked([], []), removed, _index())
+    review = out.to_review(single, removed)
+    assert [i.type for i in review.issues] == [UNSUPPORTED_CLAIM]  # the minor one would not have been kept
 
 
 def test_the_final_text_keeps_a_claim_while_its_sentence_stands_uncited() -> None:
     removed = f"The mill did the arithmetic [{K1}]. The store held {UNSUPPORTED_MARK} numbers. Nothing else."
     claim = {"type": UNSUPPORTED_CLAIM, "severity": "major", "description": "no source", "quote": f"The store held {UNSUPPORTED_MARK} numbers."}
     review = {"ok_to_keep": False, "issues": [claim], "revision_rounds": 1}
-    assert replace_support_issues(review, [], removed, _index()) == (review, 0, 1)
+    assert replace_support_issues(review, Checked([], []), removed, _index()) == (review, 0, 1)
     # A later pass changed the sentence past finding it: kept (whole-section), never dropped unseen.
-    assert replace_support_issues(review, [], "Something else entirely.", _index())[2] == 1
+    assert replace_support_issues(review, Checked([], []), "Something else entirely.", _index())[2] == 1
     # Cited again: the check judges that citation instead.
     recited = f"The mill did the arithmetic [{K1}]. The store held {UNSUPPORTED_MARK} numbers [{K2}]. Nothing else."
-    updated, flagged, uncited = replace_support_issues(review, [_finding(recited, 1, K2)], recited, _index())
+    updated, flagged, uncited = replace_support_issues(review, Checked([_finding(recited, 1, K2)], []), recited, _index())
     assert [i["type"] for i in updated["issues"]] == [UNSUPPORTED_CITATION] and (flagged, uncited) == (1, 0)
-    cleared, flagged, uncited = replace_support_issues(review, [], recited, _index())
+    cleared, flagged, uncited = replace_support_issues(review, Checked([], []), recited, _index())
     assert cleared["issues"] == [] and cleared["ok_to_keep"] is True and (flagged, uncited) == (0, 0)
+    # Cited again with a key the check cannot judge (a whole source): nothing would replace it, so it stays.
+    whole = f"The mill did the arithmetic [{K1}]. The store held {UNSUPPORTED_MARK} numbers [kb_babbage_ab12cd34]. Nothing else."
+    unjudged = Checked([], [cited_sentences(whole, _index())[1]])
+    assert replace_support_issues(review, unjudged, whole, _index())[2] == 1
 
 
 def test_the_final_text_replaces_the_checks_earlier_issues() -> None:
@@ -217,15 +250,15 @@ def test_the_final_text_replaces_the_checks_earlier_issues() -> None:
         {"type": "coverage", "severity": "minor", "description": "x"},
         {"type": UNSUPPORTED_CITATION, "severity": "major", "description": "old", "quote": "gone"},
     ], "revision_rounds": 1}
-    updated, open_, _claims = replace_support_issues(old, [finding], BODY, _index())
+    updated, open_, _claims = replace_support_issues(old, Checked([finding], []), BODY, _index())
     assert [i["type"] for i in updated["issues"]] == ["coverage", UNSUPPORTED_CITATION] and open_ == 1
     assert updated["issues"][1]["quote"].startswith("The store held") and updated["ok_to_keep"] is False
-    cleared, open_, _claims = replace_support_issues(old, [], BODY, _index())
+    cleared, open_, _claims = replace_support_issues(old, Checked([], []), BODY, _index())
     assert [i["type"] for i in cleared["issues"]] == ["coverage"] and open_ == 0
     assert cleared["ok_to_keep"] is True  # a revised review with nothing serious left
     draft = {k: v for k, v in old.items() if k != "revision_rounds"}
-    assert replace_support_issues(draft, [], BODY, _index())[0]["ok_to_keep"] is False  # the reviewer's verdict stays
-    assert replace_support_issues({"ok_to_keep": True, "issues": []}, [], BODY, _index()) == ({"ok_to_keep": True, "issues": []}, 0, 0)
+    assert replace_support_issues(draft, Checked([], []), BODY, _index())[0]["ok_to_keep"] is False  # the reviewer's verdict stays
+    assert replace_support_issues({"ok_to_keep": True, "issues": []}, Checked([], []), BODY, _index()) == ({"ok_to_keep": True, "issues": []}, 0, 0)
 
 
 # ------------------------------------------------------------- end to end
