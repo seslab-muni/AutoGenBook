@@ -100,6 +100,7 @@ class ProjectPermissions(BaseSchema):
     share: bool
     delete: bool
     transfer: bool
+    usage: bool
 
     @classmethod
     def of(cls, capabilities: frozenset[Capability]) -> "ProjectPermissions":

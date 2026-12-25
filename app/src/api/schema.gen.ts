@@ -175,6 +175,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage
+         * @description What every account's runs and copilot requests consumed, per account and
+         *     project (issue #364).
+         */
+        get: operations["admin-usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -1531,6 +1552,46 @@ export interface paths {
          * @description Revoke a pending invite: its link stops working. `404 invite_not_found`.
          */
         delete: operations["members-revoke_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Usage
+         * @description What the signed-in user's runs and copilot requests consumed, per project.
+         */
+        get: operations["usage-my_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Usage
+         * @description What the project's runs and copilot requests consumed, per person (the owner only).
+         */
+        get: operations["usage-project_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3172,6 +3233,8 @@ export interface components {
             delete: boolean;
             /** Transfer */
             transfer: boolean;
+            /** Usage */
+            usage: boolean;
         };
         /**
          * ProjectRole
@@ -4221,6 +4284,65 @@ export interface components {
             /** Nodeids */
             nodeIds: string[];
         };
+        /**
+         * UsageReport
+         * @description `since`/`until` echo the period asked for (`null`: open). `rows`: one per
+         *     person and project, largest spend first. What the totals cover is in the rows'
+         *     own fields: runs and copilot requests; nothing else is recorded.
+         */
+        UsageReport: {
+            /** Since */
+            since: string | null;
+            /** Until */
+            until: string | null;
+            /** Rows */
+            rows: components["schemas"]["UsageRow"][];
+        };
+        /**
+         * UsageRow
+         * @description One person's usage in one project over the period (issue #364). `runs*`:
+         *     runs they started (`ownKey*`: those that ran on their own key, the rest on
+         *     the deployment's); `suggestions*`: copilot requests they made. Costs are
+         *     `null` when nothing in the row reported one; `unpriced` counts the runs and
+         *     requests with tokens but no cost.
+         */
+        UsageRow: {
+            /** Userid */
+            userId: string | null;
+            /** Username */
+            userName: string | null;
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
+            /** Projecttitle */
+            projectTitle: string;
+            /** Runs */
+            runs: number;
+            /** Runtokens */
+            runTokens: number;
+            /** Runcostusd */
+            runCostUsd: number | null;
+            /** Ownkeyruns */
+            ownKeyRuns: number;
+            /** Ownkeytokens */
+            ownKeyTokens: number;
+            /** Ownkeycostusd */
+            ownKeyCostUsd: number | null;
+            /** Suggestions */
+            suggestions: number;
+            /** Suggestiontokens */
+            suggestionTokens: number;
+            /** Suggestioncostusd */
+            suggestionCostUsd: number | null;
+            /** Tokens */
+            tokens: number;
+            /** Costusd */
+            costUsd: number | null;
+            /** Unpriced */
+            unpriced: number;
+        };
         /** UserOut */
         UserOut: {
             /**
@@ -4532,6 +4654,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    "admin-usage": {
+        parameters: {
+            query?: {
+                /** @description Start of the period (inclusive); UTC unless a zone is given. */
+                since?: string | null;
+                /** @description End of the period (exclusive); UTC unless a zone is given. */
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            /** @description The signed-in user is not an administrator (`code: not_admin`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -7695,6 +7858,83 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "usage-my_usage": {
+        parameters: {
+            query?: {
+                /** @description Start of the period (inclusive); UTC unless a zone is given. */
+                since?: string | null;
+                /** @description End of the period (exclusive); UTC unless a zone is given. */
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "usage-project_usage": {
+        parameters: {
+            query?: {
+                /** @description Start of the period (inclusive); UTC unless a zone is given. */
+                since?: string | null;
+                /** @description End of the period (exclusive); UTC unless a zone is given. */
+                until?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReport"];
+                };
             };
             /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
             403: {

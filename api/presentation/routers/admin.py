@@ -4,6 +4,7 @@ only the CLI grants (`python -m api.scripts.users set-admin`)."""
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from typing import Literal
 
@@ -13,7 +14,10 @@ from api.application.access_requests import AccessRequestService
 from api.application.accounts import AccountService, IssuedLink
 from api.domain.models import AccessRequest, AccessRequestStatus, User
 from api.presentation.access import admin_only
-from api.presentation.deps import get_access_request_service, get_account_service
+from api.application.usage import UsageService
+from api.presentation.deps import get_access_request_service, get_account_service, get_usage_service
+from api.presentation.routers.usage import period
+from api.presentation.schemas.usage import UsageReport
 from api.presentation.schemas.access_requests import (
     AccessRequestApproval,
     AccessRequestList,
@@ -41,6 +45,17 @@ async def _account(service: AccountService, user_id: uuid.UUID) -> Account:
         if summary.id == user_id:
             return Account.model_validate(summary)
     raise AssertionError("an account just written is listed")
+
+
+@router.get("/usage", response_model=UsageReport)
+async def usage(
+    window: tuple[datetime | None, datetime | None] = Depends(period),
+    service: UsageService = Depends(get_usage_service),
+) -> UsageReport:
+    """What every account's runs and copilot requests consumed, per account and
+    project (issue #364)."""
+    since, until = window
+    return UsageReport.of(await service.report(since=since, until=until))
 
 
 @router.get("/users", response_model=AccountList)

@@ -205,6 +205,27 @@ export const accountHandlers = [
     db.accessRequests = db.accessRequests.filter((r) => r.id !== found.id);
     return new HttpResponse(null, { status: 204 });
   }),
+  // Usage (issue #364): the mock user's own rows, a project's, everyone's for administrators.
+  http.get('*/api/v1/usage', () =>
+    HttpResponse.json({
+      since: null,
+      until: null,
+      rows: db.usageRows.filter((row) => row.userId === MOCK_USER.id),
+    }),
+  ),
+  http.get('*/api/v1/projects/:projectId/usage', ({ params }) =>
+    HttpResponse.json({
+      since: null,
+      until: null,
+      rows: db.usageRows.filter((row) => row.projectId === params.projectId),
+    }),
+  ),
+  http.get('*/api/v1/admin/usage', ({ request }) => {
+    return (
+      notAdmin(new URL(request.url).pathname) ??
+      HttpResponse.json({ since: null, until: null, rows: db.usageRows })
+    );
+  }),
   http.get('*/api/v1/admin/users', ({ request }) => {
     return notAdmin(new URL(request.url).pathname) ?? HttpResponse.json({ items: allAccounts() });
   }),

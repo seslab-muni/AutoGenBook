@@ -239,6 +239,57 @@ paths:
       security:
       - cookieAuth: []
       x-access: user
+  /api/v1/admin/usage:
+    get:
+      tags:
+      - admin
+      summary: Usage
+      description: 'What every account''s runs and copilot requests consumed, per
+        account and
+
+        project (issue #364).'
+      operationId: admin-usage
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          description: Start of the period (inclusive); UTC unless a zone is given.
+          title: Since
+        description: Start of the period (inclusive); UTC unless a zone is given.
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          description: End of the period (exclusive); UTC unless a zone is given.
+          title: Until
+        description: End of the period (exclusive); UTC unless a zone is given.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageReport'
+        '403':
+          description: 'The signed-in user is not an administrator (`code: not_admin`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: admin
   /api/v1/admin/users:
     get:
       tags:
@@ -3808,6 +3859,110 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:share
+  /api/v1/usage:
+    get:
+      tags:
+      - usage
+      summary: My Usage
+      description: What the signed-in user's runs and copilot requests consumed, per
+        project.
+      operationId: usage-my_usage
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          description: Start of the period (inclusive); UTC unless a zone is given.
+          title: Since
+        description: Start of the period (inclusive); UTC unless a zone is given.
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          description: End of the period (exclusive); UTC unless a zone is given.
+          title: Until
+        description: End of the period (exclusive); UTC unless a zone is given.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageReport'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: user
+  /api/v1/projects/{project_id}/usage:
+    get:
+      tags:
+      - usage
+      summary: Project Usage
+      description: What the project's runs and copilot requests consumed, per person
+        (the owner only).
+      operationId: usage-project_usage
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          description: Start of the period (inclusive); UTC unless a zone is given.
+          title: Since
+        description: Start of the period (inclusive); UTC unless a zone is given.
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          description: End of the period (exclusive); UTC unless a zone is given.
+          title: Until
+        description: End of the period (exclusive); UTC unless a zone is given.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageReport'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:usage
   /api/v1/system/models:
     get:
       tags:
@@ -6895,6 +7050,9 @@ components:
         transfer:
           type: boolean
           title: Transfer
+        usage:
+          type: boolean
+          title: Usage
       type: object
       required:
       - comment
@@ -6912,6 +7070,7 @@ components:
       - share
       - delete
       - transfer
+      - usage
       title: ProjectPermissions
       description: 'What the signed-in user may do in the project (issue #341), from
         their
@@ -8783,6 +8942,130 @@ components:
       - key
       - nodeIds
       title: UnresolvedCitation
+    UsageReport:
+      properties:
+        since:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Since
+        until:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Until
+        rows:
+          items:
+            $ref: '#/components/schemas/UsageRow'
+          type: array
+          title: Rows
+      type: object
+      required:
+      - since
+      - until
+      - rows
+      title: UsageReport
+      description: '`since`/`until` echo the period asked for (`null`: open). `rows`:
+        one per
+
+        person and project, largest spend first. What the totals cover is in the rows''
+
+        own fields: runs and copilot requests; nothing else is recorded.'
+    UsageRow:
+      properties:
+        userId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Userid
+        userName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Username
+        projectId:
+          type: string
+          format: uuid
+          title: Projectid
+        projectTitle:
+          type: string
+          title: Projecttitle
+        runs:
+          type: integer
+          title: Runs
+        runTokens:
+          type: integer
+          title: Runtokens
+        runCostUsd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Runcostusd
+        ownKeyRuns:
+          type: integer
+          title: Ownkeyruns
+        ownKeyTokens:
+          type: integer
+          title: Ownkeytokens
+        ownKeyCostUsd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Ownkeycostusd
+        suggestions:
+          type: integer
+          title: Suggestions
+        suggestionTokens:
+          type: integer
+          title: Suggestiontokens
+        suggestionCostUsd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Suggestioncostusd
+        tokens:
+          type: integer
+          title: Tokens
+        costUsd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Costusd
+        unpriced:
+          type: integer
+          title: Unpriced
+      type: object
+      required:
+      - userId
+      - userName
+      - projectId
+      - projectTitle
+      - runs
+      - runTokens
+      - runCostUsd
+      - ownKeyRuns
+      - ownKeyTokens
+      - ownKeyCostUsd
+      - suggestions
+      - suggestionTokens
+      - suggestionCostUsd
+      - tokens
+      - costUsd
+      - unpriced
+      title: UsageRow
+      description: 'One person''s usage in one project over the period (issue #364).
+        `runs*`:
+
+        runs they started (`ownKey*`: those that ran on their own key, the rest on
+
+        the deployment''s); `suggestions*`: copilot requests they made. Costs are
+
+        `null` when nothing in the row reported one; `unpriced` counts the runs and
+
+        requests with tokens but no cost.'
     UserOut:
       properties:
         id:

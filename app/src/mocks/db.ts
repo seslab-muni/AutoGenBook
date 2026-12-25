@@ -20,6 +20,7 @@ import type {
   SuggestionProgress,
   ReviewRound,
   SectionVersionDetail,
+  UsageRow,
 } from '@/api/types';
 import type { CitationEvidence } from '@/features/editor/lib/citation-evidence';
 
@@ -46,6 +47,7 @@ export const OWNER_ACCESS: Pick<Project, 'myRole' | 'can'> = {
     share: true,
     delete: true,
     transfer: true,
+    usage: true,
   },
 };
 
@@ -57,7 +59,7 @@ type Capability = keyof Project['can'];
 const ROLE_CAPABILITIES: Record<Role, readonly Capability[]> = {
   owner: Object.keys(OWNER_ACCESS.can) as Capability[],
   editor: (Object.keys(OWNER_ACCESS.can) as Capability[]).filter(
-    (cap) => !['share', 'delete', 'transfer'].includes(cap),
+    (cap) => !['share', 'delete', 'transfer', 'usage'].includes(cap),
   ),
   reviewer: ['comment', 'resolveOwn', 'suggest'],
   reader: [],
@@ -141,6 +143,8 @@ class MockDatabase {
   comments = new Map<string, Comment>();
   /** A section's revision rounds (issue #310, `node_review_rounds`), by node id. */
   reviewRounds = new Map<string, ReviewRound[]>();
+  /** What runs and copilot requests consumed (issue #364): the rows `GET /usage` & co. filter. */
+  usageRows: UsageRow[] = [];
   /** A section's history (issue #364, `section_versions`), oldest first, by node id. */
   sectionVersions = new Map<string, SectionVersionDetail[]>();
   /** Issue #367: a section's citation evidence (`GET .../citation-evidence`), by node id. */
@@ -181,6 +185,7 @@ class MockDatabase {
     this.proposalReads.clear();
     this.comments.clear();
     this.reviewRounds.clear();
+    this.usageRows = [];
     this.sectionVersions.clear();
     this.citationEvidence.clear();
     this.runs.clear();

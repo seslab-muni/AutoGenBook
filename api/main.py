@@ -32,6 +32,7 @@ from api.presentation.routers import (
     search,
     sources,
     system,
+    usage,
 )
 
 configure_request_logging()
@@ -124,6 +125,7 @@ def create_app() -> FastAPI:
         runs.router,
         search.router,
         members.router,
+        usage.router,
         system.guarded_router,
     ):
         guarded_router.include_router(verify_access_rules(router, public_mount=False))

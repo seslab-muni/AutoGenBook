@@ -25,6 +25,7 @@ import type { Account } from '@/api/types';
 import { requireAuth } from '@/auth/require-auth';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { AccessRequestsSection } from '@/features/accounts/components/access-requests-section';
+import { UsagePanel } from '@/features/usage/usage-panel';
 import { OneTimeLink } from '@/components/one-time-link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -225,6 +226,8 @@ function AccountsPage() {
             });
           }}
         />
+
+        <UsagePanel scope={{ kind: 'all' }} groupBy="choose" />
 
         <Input
           type="search"

@@ -546,6 +546,13 @@ exactly the version shown (based on its hash: a newer one arriving meanwhile is 
 *Take theirs* replaces the draft without saving; *Take theirs* is also on the notice. Keeping the
 draft is only offered next to what it would overwrite.
 
+*Usage (issue #364).* `features/usage/usage-panel.tsx`: a table of what runs and copilot requests
+consumed over 30 days, 90 days or all time - per project in the Account dialog (one's own), per
+person in Project settings (owner only, `can.usage`), per account or per project on the Accounts
+screen (administrators). Its columns are what is counted (Runs, with a key icon for those on the
+starter's own key; Copilot; Tokens; Cost, with a mark for runs and requests that reported no price)
+and a Total row; source jobs and search embeddings are not recorded and so have no column.
+
 *History (issue #364).* The toolbar's History button (Markdown sections) opens
 `SectionHistoryDialog` (its own lazily loaded chunk): the section's earlier texts from
 `GET .../versions` - what runs wrote with the draft and review rounds of each run, people's saves

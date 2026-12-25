@@ -64,6 +64,8 @@ class Capability(str, enum.Enum):
     delete = "delete"
     transfer = "transfer"
     """Hand the project to a member."""
+    usage = "usage"
+    """See what the project's runs and copilot requests consumed, per person (issue #364)."""
 
 
 _READER = frozenset({Capability.read})
@@ -79,7 +81,7 @@ _EDITOR = _REVIEWER | {
     Capability.settings,
     Capability.duplicate,
 }
-_OWNER = _EDITOR | {Capability.share, Capability.delete, Capability.transfer}
+_OWNER = _EDITOR | {Capability.share, Capability.delete, Capability.transfer, Capability.usage}
 
 ROLE_CAPABILITIES: dict[ProjectRole, frozenset[Capability]] = {
     ProjectRole.owner: _OWNER,

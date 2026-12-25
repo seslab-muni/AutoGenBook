@@ -136,7 +136,7 @@ def test_the_capability_matrix() -> None:
         c.resolve, c.dismiss_review, c.accept_suggestions, c.edit, c.sources, c.run,
         c.cancel_runs, c.settings, c.duplicate,
     }
-    owner = editor | {c.share, c.delete, c.transfer}
+    owner = editor | {c.share, c.delete, c.transfer, c.usage}
     assert ROLE_CAPABILITIES == {
         ProjectRole.owner: owner, ProjectRole.editor: editor,
         ProjectRole.reviewer: reviewer, ProjectRole.reader: reader,
