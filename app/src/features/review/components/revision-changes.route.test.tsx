@@ -130,6 +130,40 @@ describe('what the review changed (issues #310, #321)', () => {
     expect(panel.querySelector('[data-undone]')).toBeNull();
   });
 
+  it('tells a removed citation apart from a fix, with its open card (#363)', async () => {
+    const card = await seedRevised();
+    const [round] = db.reviewRounds.get(NODE)!;
+    db.reviewRounds.set(NODE, [
+      {
+        ...round!,
+        issues: [
+          {
+            ...round!.issues[0]!,
+            type: 'unsupported_citation',
+            outcome: 'citation_removed',
+            note: 'The citation was removed and nothing cited instead.',
+            commentId: card.id,
+            commentStatus: 'open',
+          },
+        ],
+      },
+    ]);
+    const { user } = await openSection();
+    const { dialog } = await openFromStrip(user);
+    const panel = await within(dialog).findByRole(
+      'complementary',
+      { name: 'What the revision addressed' },
+      LONG,
+    );
+    const [removed] = within(panel).getAllByRole('listitem');
+    expect(removed!.querySelector('[data-outcome="citation_removed"]')).toHaveTextContent(
+      'Citation removed',
+    );
+    expect(removed).not.toHaveTextContent('Fixed');
+    expect(removed).toHaveTextContent('The citation was removed and nothing cited instead.');
+    expect(within(removed!).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+  });
+
   it('marks a single undone round without a round switch', async () => {
     await seedRevised();
     const [round] = db.reviewRounds.get(NODE)!;

@@ -211,7 +211,9 @@ there (so a screen reader lands at the change; the number leads back); the scrol
 `prefers-reduced-motion`. Whole-section issues have no place in the text and offer no jump. Beside
 the text: the round's numbers (raised -> fixed, open; words added and removed), then each issue the
 round answered, **Fixed** or **Still open** as the verifier found it (an issue it gave no verdict on
-stays open), with the verifier's note; a still-open issue keeps its review card's **Fix with
+stays open), or **Citation removed** (a broken-link icon, issue #363: the round dropped a citation the
+citation check found unsupported and kept the sentence, which is now an open "Unsupported claim" card,
+counted as open), with the verifier's note; a still-open issue keeps its review card's **Fix with
 Copilot** (the dialog closes onto the issue's card in the margin, where the suggestion comes in over
 the text) and **Dismiss**. Problems the revision introduced follow. A round the engine undid because
 it left the section worse (`kept: false`, issue #319) says so (an undo icon on its round switch and an

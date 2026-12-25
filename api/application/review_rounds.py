@@ -2,8 +2,9 @@
 
 The engine writes `out/section_revisions/<key>.json` (`engine.pipeline.rounds`):
 per round the text before and after it, the reviewer issues it answered with
-the verifier's outcome (`fixed`, `open`, `unchecked`) and the serious problems
-it introduced. `graph_import` hands it here together with the section's review
+the verifier's outcome (`fixed`, `open`, `unchecked`, or `citation_removed`:
+the round removed a citation the check found unsupported and kept the
+sentence, issue #363) and the serious problems it introduced. `graph_import` hands it here together with the section's review
 (`api.application.review_import.ImportedReview`), and the rows land in
 `node_review_rounds`, with the word-level hunks `before` -> `after`
 (`engine.util.textdiff`, the suggestions' own diff) computed once at import.
@@ -22,7 +23,8 @@ review's rounds are kept live.
 Each issue that is still open is linked, when served, to the section's live
 review card for it (same type and description: the card's quote and required
 fix may have been rewritten by the verifier), so the app can offer that card's
-actions.
+actions; a `citation_removed` one to the `unsupported_claim` card on the
+sentence it left uncited.
 
 The section's `reviewSummary` gains `revisionRounds`, `raisedIssues` (the
 issues the first review raised plus the serious ones the rounds introduced;
@@ -34,7 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from engine.agents.models import normalize_severity
+from engine.agents.models import UNSUPPORTED_CLAIM, normalize_severity
 from engine.util.textdiff import diff_hunks
 
 from api.domain.models import NodeComment
@@ -43,7 +45,7 @@ from api.domain.models import NodeComment
 MAX_TEXT = 1_000_000
 MAX_FIELD = 20_000
 MAX_ISSUES = 200
-OUTCOMES = ("fixed", "open", "unchecked")
+OUTCOMES = ("fixed", "open", "unchecked", "citation_removed")
 # The `reviewSummary` keys `round_counts` adds.
 ROUND_COUNT_KEYS = ("revisionRounds", "raisedIssues", "fixedIssues")
 
@@ -151,18 +153,39 @@ def round_counts(rounds: list[ParsedRound], open_issue_count: int) -> dict[str, 
     return {"revisionRounds": len(rounds), "raisedIssues": raised, "fixedIssues": fixed}
 
 
-def link_cards(issues: list[dict[str, Any]], cards: list[NodeComment], *, kept: bool = True) -> list[dict[str, Any]]:
+def _claim_quote(issue: dict[str, Any], after: str) -> str | None:
+    start, end = issue.get("openStart"), issue.get("openEnd")
+    if isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(after):
+        return after[start:end]
+    return None
+
+
+def link_cards(
+    issues: list[dict[str, Any]], cards: list[NodeComment], *, kept: bool = True, after: str = ""
+) -> list[dict[str, Any]]:
     """Each issue the round did not fix with `commentId`/`commentStatus` of
     the section's review card for it (same type and description), null when
     there is none - and always for a fixed one of a kept round (an undone
-    round fixed nothing in the text, so each of its issues may have a card)."""
+    round fixed nothing in the text, so each of its issues may have a card).
+    A `citation_removed` issue links to the `unsupported_claim` card whose
+    quote is the sentence it left uncited (where `after`, the round's text,
+    has it), when a later round or pass did not change that sentence."""
     by_issue: dict[tuple[str, str], NodeComment] = {}
+    claims: dict[str, NodeComment] = {}
     for card in cards:
         key = (str(card.payload.get("type") or ""), card.body_markdown.strip())
         by_issue.setdefault(key, card)
+        if key[0] == UNSUPPORTED_CLAIM and card.payload.get("quote"):
+            claims.setdefault(str(card.payload["quote"]), card)
     out = []
     for issue in issues:
-        card = None if issue["outcome"] == "fixed" and kept else by_issue.get((issue["type"], issue["description"]))
+        if issue["outcome"] == "citation_removed":
+            quote = _claim_quote(issue, after)
+            card = claims.get(quote) if quote is not None else None
+        elif issue["outcome"] == "fixed" and kept:
+            card = None
+        else:
+            card = by_issue.get((issue["type"], issue["description"]))
         out.append(
             {
                 **issue,

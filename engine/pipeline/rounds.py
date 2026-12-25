@@ -8,7 +8,7 @@
                  "summary": <the reviser's summary>,
                  "issues": [{"number", "type", "severity", "description", "required_fix", "quote",
                              "start", "end",            # the quote in `before` (null: whole section / not found)
-                             "outcome",                  # "fixed" | "open" | "unchecked"
+                             "outcome",                  # "fixed" | "open" | "unchecked" | "citation_removed"
                              "note", "open_quote",       # the verifier's: what is missing, where it still is
                              "open_start", "open_end"}], # `open_quote` in `after` (null: not found / none)
                  "new_issues": [{"type", "severity", "description", "required_fix", "quote",
@@ -19,7 +19,11 @@
 One entry per round of the review loop (`BookPipeline._pass_revise`): the
 issues are the review the round answered, numbered as the verifier saw them;
 each one's outcome is the verifier's verdict (`IssueCheck`), "unchecked" when
-it gave none (the loop keeps such an issue open). Offsets are code points.
+it gave none (the loop keeps such an issue open). "citation_removed" (issue
+#363): a citation the check found unsupported that the round removed, keeping
+the sentence with nothing cited instead - its `open_quote` is that sentence,
+which the round's review carries on as an `unsupported_claim` issue (not
+repeated under `new_issues`). Offsets are code points.
 
 `after` is the revised text as the verifier saw it, with the citations of keys
 the reviser invented already removed (`dropped_citations`, issue #319). A round
@@ -38,7 +42,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from engine.agents.models import SERIOUS, ReviewIssue, SectionReview, SectionVerification
+from engine.agents.models import SERIOUS, UNSUPPORTED_CLAIM, ReviewIssue, SectionReview, SectionVerification
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_json, read_json
 
@@ -89,18 +93,30 @@ def round_record(
     loop undid it."""
     checks = {check.id: check for check in verification.checks}
     issues = []
+    removed: set[str] = set()  # the sentences whose unsupported citation the round removed
     for index, issue in enumerate(previous.issues, start=1):
         check = checks.get(index)
-        outcome = "unchecked" if check is None else "fixed" if check.fixed else "open"
-        open_quote = check.quote if check is not None and not check.fixed else ""
+        if check is None:
+            outcome = "unchecked"
+        elif check.citation_removed:
+            outcome = "citation_removed"
+            removed.add(check.quote)
+        else:
+            outcome = "fixed" if check.fixed else "open"
+        pending = check is not None and (not check.fixed or check.citation_removed)
+        open_quote = check.quote if pending else ""
         open_start, open_end = _span(after, open_quote)
         issues.append({
             "number": index, **_issue(issue, before), "outcome": outcome,
-            "note": check.note if check is not None and not check.fixed else "",
+            "note": check.note if pending else "",
             "open_quote": open_quote, "open_start": open_start, "open_end": open_end,
         })
-    # As `SectionVerification.to_review` keeps them: only the serious ones count.
-    serious = [issue for issue in verification.new_issues if issue.severity in SERIOUS]
+    # As `SectionVerification.to_review` keeps them: only the serious ones count. A removed
+    # citation's claim is that issue's outcome, not a new problem of its own.
+    serious = [
+        issue for issue in verification.new_issues
+        if issue.severity in SERIOUS and not (issue.type == UNSUPPORTED_CLAIM and issue.quote in removed)
+    ]
     return {
         "round": number, "before": before, "after": after, "summary": summary,
         "issues": issues, "new_issues": [_issue(issue, after) for issue in serious],

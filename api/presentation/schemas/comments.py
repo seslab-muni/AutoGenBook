@@ -185,13 +185,17 @@ class ReviewRoundIssue(BaseSchema):
     # The quote in the round's `before` (code points; null: whole section or not found).
     start: int | None = None
     end: int | None = None
-    # The verifier's verdict on the revised text; `unchecked`: none given (kept open).
-    outcome: Literal["fixed", "open", "unchecked"]
-    # Unfixed: what is still missing, and where it still is in `after`.
+    # The verifier's verdict on the revised text; `unchecked`: none given (kept open);
+    # `citation_removed` (issue #363): the round removed a citation the citation check
+    # found unsupported and kept the sentence uncited - not fixed: the sentence is an
+    # open `unsupported_claim` card.
+    outcome: Literal["fixed", "open", "unchecked", "citation_removed"]
+    # Unfixed (or citation removed): what is still missing, and where it still is in `after`.
     note: str = ""
     open_start: int | None = None
     open_end: int | None = None
-    # The section's live review card for this issue (same type and description), if any.
+    # The section's live review card for this issue (same type and description; for a
+    # removed citation, the `unsupported_claim` card on its sentence), if any.
     comment_id: uuid.UUID | None = None
     comment_status: CommentStatus | None = None
 

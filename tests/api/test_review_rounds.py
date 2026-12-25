@@ -202,3 +202,48 @@ async def test_an_undone_round_is_served_with_kept_false_and_its_fixed_issue_kee
     assert served["issues"][0]["commentId"] == card["id"]
     summary = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}")).json()["reviewSummary"]
     assert (summary["revisionRounds"], summary["raisedIssues"], summary["fixedIssues"]) == (2, 1, 0)
+
+
+async def test_a_removed_citation_is_not_fixed_and_links_to_the_claim_it_left(
+    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """Issue #363: a round that removed a citation the check found unsupported and kept the
+    sentence did not fix it. The sentence is an open `unsupported_claim` card, counted like any
+    other open issue, and the round's issue links to it."""
+    project_id = (await authed_client.post(
+        "/api/v1/projects", json={"title": "T", "subtitle": "S", "authors": ["A"], "topic": "x"}
+    )).json()["id"]
+    node_id = (await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Ch"})).json()["id"]
+    work = tmp_path / "run"
+    sentence = "The generators of S must pairwise commute, otherwise the group contains minus identity."
+    claim = _issue(type="unsupported_claim", description="The cited excerpt did not state this sentence.", quote=sentence)
+    _write(work, _review(claim), revised=True)
+    removed = _round(1, BEFORE, BODY, "citation_removed")
+    removed["issues"][0].update(
+        type="unsupported_citation", note="The citation was removed.", open_quote=sentence,
+        open_start=BODY.index(sentence), open_end=BODY.index(sentence) + len(sentence),
+    )
+    _write_rounds(work, removed)
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).get(uuid.UUID(project_id))
+        outline = SqlAlchemyOutlineRepository(session)
+        node = await outline.get(uuid.UUID(node_id))
+        assert project and node
+        await outline.update(dataclasses.replace(node, cli_key="1"), fields=("cli_key",))
+        await import_graph(
+            project, work, outline, SqlAlchemySourceRepository(session),
+            comment_repository=SqlAlchemyCommentRepository(session), run_id=uuid.uuid4(),
+        )
+
+    base = f"/api/v1/projects/{project_id}/outline/{node_id}"
+    (served,) = (await authed_client.get(f"{base}/review-rounds")).json()["rounds"]
+    (issue,) = served["issues"]
+    card = (await authed_client.get(f"{base}/comments?kind=review")).json()["items"][0]
+    assert issue["outcome"] == "citation_removed" and issue["note"] == "The citation was removed."
+    assert BODY[issue["openStart"] : issue["openEnd"]] == sentence
+    assert issue["commentId"] == card["id"] and issue["commentStatus"] == "open"
+    node = (await authed_client.get(base)).json()
+    assert (node["reviewSummary"]["raisedIssues"], node["reviewSummary"]["fixedIssues"]) == (1, 0)
+    outline_nodes = (await authed_client.get(f"/api/v1/projects/{project_id}/outline")).json()
+    row = next(n for n in (outline_nodes["items"] if isinstance(outline_nodes, dict) else outline_nodes) if n["id"] == node_id)
+    assert row["openMajorIssueCount"] == 1
