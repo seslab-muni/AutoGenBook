@@ -868,6 +868,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/outline/{node_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Section Versions
+         * @description The section's earlier texts, newest first (issue #364): what runs wrote
+         *     (with the draft and review rounds of each run), what people saved (one entry
+         *     per editing session), accepted suggestions and restores, with who and when.
+         *     Texts are left out; `GET .../versions/{versionId}` has one.
+         */
+        get: operations["outline-list_section_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Section Version */
+        get: operations["outline-get_section_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Section Version
+         * @description Make an earlier text the section's text again: a save like any other (the
+         *     same `expectedContentHash` precondition, `node_generating`/`run_active`
+         *     refusals and content-lock rules), recorded as a new `restore` entry; nothing
+         *     in the history is removed.
+         */
+        post: operations["outline-restore_section_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/comments": {
         parameters: {
             query?: never;
@@ -2657,6 +2720,8 @@ export interface components {
             contentMarkdown?: string | null;
             /** Expectedcontenthash */
             expectedContentHash?: string | null;
+            /** Editsession */
+            editSession?: string | null;
             /** Contentlatex */
             contentLatex?: string | null;
             /** Reviewerscore */
@@ -3657,6 +3722,107 @@ export interface components {
         SectionCompareRequest: {
             /** Text */
             text: string;
+        };
+        /**
+         * SectionRestoreRequest
+         * @description `expectedContentHash`: the `contentHash` of the text the author sees now,
+         *     as on a save (409 `content_conflict` if the section changed since). Required:
+         *     a restore never replaces a text its author has not seen.
+         */
+        SectionRestoreRequest: {
+            /** Expectedcontenthash */
+            expectedContentHash: string;
+        };
+        /**
+         * SectionVersion
+         * @description One earlier text of a section (issue #364). `kind`: `run` (what a run
+         *     wrote, after its review), `draft` (the run's text before its review), `review`
+         *     (the text after revision round `round`), `edit` (a person's saves, one per
+         *     editing session), `suggestion` (an accepted suggestion), `restore` (a restore
+         *     of the entry `restoredFrom`), `earlier` (the text before history began).
+         *     `author` is who wrote it - for a run's texts, who started the run. `current`
+         *     marks the newest entry whose text is the section's text now.
+         */
+        SectionVersion: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "earlier" | "run" | "draft" | "review" | "edit" | "suggestion" | "restore";
+            /** Authorid */
+            authorId: string | null;
+            /** Authorname */
+            authorName: string | null;
+            /** Runid */
+            runId: string | null;
+            /** Round */
+            round: number | null;
+            /** Restoredfrom */
+            restoredFrom: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Words */
+            words: number;
+            /** Contenthash */
+            contentHash: string;
+            /** Current */
+            current: boolean;
+        };
+        /** SectionVersionDetail */
+        SectionVersionDetail: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "earlier" | "run" | "draft" | "review" | "edit" | "suggestion" | "restore";
+            /** Authorid */
+            authorId: string | null;
+            /** Authorname */
+            authorName: string | null;
+            /** Runid */
+            runId: string | null;
+            /** Round */
+            round: number | null;
+            /** Restoredfrom */
+            restoredFrom: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Words */
+            words: number;
+            /** Contenthash */
+            contentHash: string;
+            /** Current */
+            current: boolean;
+            /** Contentmarkdown */
+            contentMarkdown: string;
+        };
+        /**
+         * SectionVersions
+         * @description A section's history, newest first.
+         */
+        SectionVersions: {
+            /** Items */
+            items: components["schemas"]["SectionVersion"][];
         };
         /** SetLlmKeyRequest */
         SetLlmKeyRequest: {
@@ -6010,6 +6176,115 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SectionCompare"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-list_section_versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionVersions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-get_section_version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionVersionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "outline-restore_section_version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectionRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineNode"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

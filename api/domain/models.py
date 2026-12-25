@@ -607,6 +607,37 @@ class ReviewRound:
     kept: bool = True
 
 
+class VersionKind(str, enum.Enum):
+    """What wrote a section's text (issue #364)."""
+
+    EARLIER = "earlier"  # the text before the first recorded change
+    RUN = "run"
+    EDIT = "edit"
+    SUGGESTION = "suggestion"
+    RESTORE = "restore"
+
+
+@dataclass
+class SectionVersion:
+    """One text a section held (`section_versions`): who wrote it and how.
+    `updated_at` moves when later autosaves of the same editing session are
+    folded into it; `author_name` is filled when listed."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    node_id: uuid.UUID
+    kind: VersionKind
+    content_markdown: str
+    author_id: uuid.UUID | None
+    run_id: uuid.UUID | None
+    suggestion_id: uuid.UUID | None
+    restored_from: str | None
+    created_at: datetime
+    updated_at: datetime
+    author_name: str | None = None
+    edit_session: str | None = None
+
+
 @dataclass
 class RevisionEvent:
     """One progress event of a revision job (stages `retrieve`, `revise`,

@@ -164,6 +164,9 @@ class OutlineNodeUpdate(BaseSchema):
     # Optimistic precondition for a `contentMarkdown` write: the `contentHash`
     # of the text this edit was based on; 409 `content_conflict` on mismatch.
     expected_content_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # Issue #364: the editor instance making a `contentMarkdown` write. One person's
+    # saves from one instance fold into one history version per editing session.
+    edit_session: str | None = Field(default=None, min_length=1, max_length=64)
     content_latex: str | None = None
     reviewer_score: float | None = None
     reviewer_notes: str | None = None
@@ -243,6 +246,49 @@ class SectionCompare(BaseSchema):
     content: str
     content_hash: str
     hunks: list[TextHunk]
+
+
+class SectionVersion(BaseSchema):
+    """One earlier text of a section (issue #364). `kind`: `run` (what a run
+    wrote, after its review), `draft` (the run's text before its review), `review`
+    (the text after revision round `round`), `edit` (a person's saves, one per
+    editing session), `suggestion` (an accepted suggestion), `restore` (a restore
+    of the entry `restoredFrom`), `earlier` (the text before history began).
+    `author` is who wrote it - for a run's texts, who started the run. `current`
+    marks the newest entry whose text is the section's text now."""
+
+    id: str
+    kind: Literal["earlier", "run", "draft", "review", "edit", "suggestion", "restore"]
+    author_id: uuid.UUID | None
+    author_name: str | None
+    run_id: uuid.UUID | None
+    round: int | None
+    restored_from: str | None
+    created_at: datetime
+    updated_at: datetime
+    words: int
+    content_hash: str
+    current: bool
+
+
+class SectionVersions(BaseSchema):
+    """A section's history, newest first."""
+
+    items: list[SectionVersion]
+
+
+class SectionVersionDetail(SectionVersion):
+    content_markdown: str
+
+
+class SectionRestoreRequest(BaseSchema):
+    """`expectedContentHash`: the `contentHash` of the text the author sees now,
+    as on a save (409 `content_conflict` if the section changed since). Required:
+    a restore never replaces a text its author has not seen."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class OutlineDraftNode(BaseSchema):

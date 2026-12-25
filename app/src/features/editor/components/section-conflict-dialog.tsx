@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { buildDiffBlocks } from '@/features/editor/lib/diff-view';
 import { DiffBlockView } from '@/features/editor/margin/suggestion-diff';
 import { problemMessage } from '@/features/editor/margin/errors';
+import { formatRelativeTime } from '@/features/runs/lib/run-format';
 
 /** The other version as the comparison showed it: what a choice made in it is based on. */
 export interface SeenVersion {
@@ -58,12 +59,23 @@ export function SectionConflictDialog({
     [data],
   );
   const seen = data ? { raw: data.content, hash: data.contentHash } : null;
+  // Who wrote the other version and when: the newest entry of the section's history (issue #364).
+  const versions = useQuery({ ...outlineQueries.versions(projectId, nodeId), enabled: open });
+  const latest = versions.data?.[0];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Changed elsewhere</DialogTitle>
+          {latest && data && latest.contentHash === data.contentHash ? (
+            <p className="text-xs text-muted-foreground">
+              {latest.authorName ? `${latest.authorName} · ` : ''}
+              <time dateTime={latest.updatedAt} title={new Date(latest.updatedAt).toLocaleString()}>
+                {formatRelativeTime(latest.updatedAt) ?? ''}
+              </time>
+            </p>
+          ) : null}
           <DialogDescription className="flex flex-wrap items-center gap-2">
             <del className="rounded-sm bg-destructive/15 px-1 text-foreground decoration-destructive">
               Theirs

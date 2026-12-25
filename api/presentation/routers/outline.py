@@ -32,7 +32,12 @@ from api.presentation.schemas.outline import (
     OutlineTreeReplaceNode,
     SectionCompare,
     SectionCompareRequest,
+    SectionRestoreRequest,
+    SectionVersion,
+    SectionVersionDetail,
+    SectionVersions,
 )
+from api.application.section_history import HistoryEntry
 from api.presentation.schemas.comments import TextHunk
 from engine.outline import MergedNode
 
@@ -323,6 +328,73 @@ async def compare_section_text(
     )
 
 
+def _version_schema(entry: HistoryEntry) -> dict:
+    return dict(
+        id=entry.id,
+        kind=entry.kind,
+        author_id=entry.author_id,
+        author_name=entry.author_name,
+        run_id=entry.run_id,
+        round=entry.round,
+        restored_from=entry.restored_from,
+        created_at=entry.created_at,
+        updated_at=entry.updated_at,
+        words=len(entry.content_markdown.split()),
+        content_hash=entry.content_hash,
+        current=entry.current,
+    )
+
+
+@router.get("/{node_id}/versions", response_model=SectionVersions)
+async def list_section_versions(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
+) -> SectionVersions:
+    """The section's earlier texts, newest first (issue #364): what runs wrote
+    (with the draft and review rounds of each run), what people saved (one entry
+    per editing session), accepted suggestions and restores, with who and when.
+    Texts are left out; `GET .../versions/{versionId}` has one."""
+    entries = await service.history(project_id, node_id)
+    return SectionVersions(items=[SectionVersion(**_version_schema(e)) for e in entries])
+
+
+@router.get("/{node_id}/versions/{version_id}", response_model=SectionVersionDetail)
+async def get_section_version(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    version_id: str,
+    service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
+) -> SectionVersionDetail:
+    entry = await service.history_entry(project_id, node_id, version_id)
+    return SectionVersionDetail(**_version_schema(entry), content_markdown=entry.content_markdown)
+
+
+@router.post("/{node_id}/versions/{version_id}/restore", response_model=OutlineNode)
+async def restore_section_version(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    version_id: str,
+    body: SectionRestoreRequest,
+    service: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(project_rule(Capability.edit)),
+) -> OutlineNode:
+    """Make an earlier text the section's text again: a save like any other (the
+    same `expectedContentHash` precondition, `node_generating`/`run_active`
+    refusals and content-lock rules), recorded as a new `restore` entry; nothing
+    in the history is removed."""
+    node = await service.restore(
+        project_id,
+        node_id,
+        version_id,
+        expected_hash=body.expected_content_hash,
+        author_id=access.user.id,
+    )
+    return with_hash(to_schema(node), node)
+
+
 @router.patch("/{node_id}", response_model=OutlineNode)
 async def update_outline_node(
     project_id: uuid.UUID,
@@ -333,7 +405,7 @@ async def update_outline_node(
     access: ProjectAccess = Depends(project_rule(Capability.edit)),
 ) -> OutlineNode:
     changes = body.model_dump(exclude_unset=True)
-    node = await service.update(project_id, node_id, changes)
+    node = await service.update(project_id, node_id, changes, author_id=access.user.id)
     response.headers["ETag"] = await _current_etag(service, project_id)
     return with_hash(to_schema(node), node)
 

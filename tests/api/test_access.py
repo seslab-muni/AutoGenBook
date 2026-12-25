@@ -220,6 +220,8 @@ async def _world(owner_client: AsyncClient, owner: User, session_factory, file_s
         "user_id": str(owner.id),
         "invite_id": invite["id"],
     }
+    versions = (await owner_client.get(f"/api/v1/projects/{project_id}/outline/{node['id']}/versions")).json()
+    world.ids["version_id"] = versions["items"][0]["id"]
     return world
 
 

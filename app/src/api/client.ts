@@ -55,7 +55,8 @@ function isProblem(value: unknown): value is Problem {
   );
 }
 
-function createRequestId(): string {
+/** A random id (a UUID where the browser offers one: not over plain HTTP on another host). */
+export function createRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }

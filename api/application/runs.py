@@ -2368,6 +2368,7 @@ class GenerationService:
                 outline_mode=run.options.outline,
                 comment_repository=self._comments,
                 run_id=run.id,
+                author_id=run.started_by,
             )
             project.last_run_id = run.id
             project.updated_at = datetime.now(timezone.utc)
@@ -2416,6 +2417,7 @@ class GenerationService:
                 self._outline,
                 comment_repository=self._comments,
                 run_id=run.id,
+                author_id=run.started_by,
             )
             if not changed:
                 # A "succeeded" run that produced no content change (e.g.

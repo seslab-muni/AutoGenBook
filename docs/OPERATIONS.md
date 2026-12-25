@@ -177,6 +177,14 @@ A worker that dies without SIGTERM (OOM kill, node loss) is handled like the las
 - Preserve `.kb_cache` inside `--out-dir` to avoid rebuilding KBs. (`rag_kb.py:KnowledgeBase.build_from_directory`)
 - In the Docker stack, also preserve the separate `kb_extract_cache` volume (`/app/kb_cache`) — the content-hash-keyed cache of extracted document text, shared across every project/run rather than scoped to one `--out-dir`. (`docker-compose.yml`, `rag_kb.py:KnowledgeBase.build_from_directory`)
 
+## Section history (issue #364)
+
+Every change of a section's text is kept in Postgres (`section_versions`): a run's text, an accepted
+suggestion, a restore, and people's saves coalesced to one row per person and editing session
+(10 minutes idle, at most an hour). Nothing is pruned: a row is the size of the section's text, so a
+350-page book (about 150 sections of ~13 KB) grows by ~2 MB per full run plus its editing sessions.
+It is part of the Postgres backup; there is no other store and no setting.
+
 ## Outbound hosts of the bibliographic resolver
 
 `engine/bibliography/http.py` is the resolver's only way out, and it only talks HTTPS to a fixed allow-list:

@@ -8,6 +8,8 @@ import type {
   OutlineNodeUpdate,
   Page,
   SectionCompare,
+  SectionVersion,
+  SectionVersionDetail,
 } from '@/api/types';
 import { sha256Hex } from '@/lib/content-hash';
 import { assignPositions, descendantIds, nextOrderIndex } from '@/features/outline/model';
@@ -111,14 +113,42 @@ export const outline = {
         ),
     }),
 
+  /** The section's history, newest first (issue #364); refetched with the section. */
+  versions: (projectId: string, nodeId: string) =>
+    queryOptions<SectionVersion[]>({
+      queryKey: [...projectKeys.outlineNode(projectId, nodeId), 'versions'] as const,
+      queryFn: async () =>
+        (
+          await unwrap(
+            apiClient.GET('/api/v1/projects/{project_id}/outline/{node_id}/versions', {
+              params: { path: { project_id: projectId, node_id: nodeId } },
+            }),
+          )
+        ).items,
+    }),
+
+  /** One history entry with its text; an entry's text never changes once it is not current. */
+  version: (projectId: string, nodeId: string, versionId: string) =>
+    queryOptions<SectionVersionDetail>({
+      queryKey: ['section-version', projectId, nodeId, versionId] as const,
+      queryFn: () =>
+        unwrap(
+          apiClient.GET('/api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}', {
+            params: { path: { project_id: projectId, node_id: nodeId, version_id: versionId } },
+          }),
+        ),
+    }),
+
   /**
    * What saving `text` over the section's stored text would change (issue #364). Fetched once per
    * opening of the comparison (`gcTime: 0`): the stored text moves on, an old answer is never reused.
    * Keyed outside the project's keys, so invalidating the section never swaps the comparison shown.
    */
-  compare: (projectId: string, nodeId: string, text: string) =>
+  compare: (projectId: string, nodeId: string, text: string, base = '') =>
     queryOptions<SectionCompare>({
-      queryKey: ['section-compare', projectId, nodeId, text] as const,
+      // `base` names the stored text the caller expects to compare against (its hash), so a
+      // comparison made before the section changed is not served for it afterwards.
+      queryKey: ['section-compare', projectId, nodeId, base, text] as const,
       queryFn: () =>
         unwrap(
           apiClient.POST('/api/v1/projects/{project_id}/outline/{node_id}/compare', {
@@ -263,9 +293,10 @@ export function useUpdateOutlineNodeMutation(
         if (!current) return items;
 
         const contentMarkdown = body.contentMarkdown ?? current.contentMarkdown;
-        // A request-only guard, not a node field.
-        const { expectedContentHash: _guard, ...fields } = body;
+        // Request-only fields (a guard, the editor instance), not node fields.
+        const { expectedContentHash: _guard, editSession: _session, ...fields } = body;
         void _guard;
+        void _session;
         const merged: OutlineNode = {
           ...current,
           ...fields,
@@ -328,7 +359,7 @@ export function useUpdateOutlineNodeMutation(
       // response carrying the other one's older fields must not overwrite them.
       const touched = new Set<keyof OutlineNode>(
         (Object.keys(body) as (keyof OutlineNodeUpdate)[]).filter(
-          (key) => key !== 'expectedContentHash',
+          (key) => key !== 'expectedContentHash' && key !== 'editSession',
         ) as (keyof OutlineNode)[],
       );
       for (const key of Object.keys(body) as (keyof OutlineNodeUpdate)[]) {
@@ -444,6 +475,55 @@ export function useDeleteOutlineNodeMutation(projectId: string) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+    },
+  });
+}
+
+/**
+ * `POST .../versions/{versionId}/restore` (issue #364): the section's text becomes that entry's
+ * again, as a save guarded by `expectedContentHash`. The returned node replaces the section's cache
+ * entries; the history is refetched.
+ */
+export function useRestoreVersionMutation(projectId: string, nodeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { handlesErrors: true },
+    mutationFn: ({
+      versionId,
+      expectedContentHash,
+    }: {
+      versionId: string;
+      expectedContentHash: string;
+    }) =>
+      unwrap(
+        apiClient.POST(
+          '/api/v1/projects/{project_id}/outline/{node_id}/versions/{version_id}/restore',
+          {
+            params: { path: { project_id: projectId, node_id: nodeId, version_id: versionId } },
+            body: { expectedContentHash },
+          },
+        ),
+      ),
+    onMutate: () =>
+      queryClient.cancelQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) }),
+    onSuccess: async (node) => {
+      await queryClient.cancelQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) });
+      queryClient.setQueryData<OutlineNode>(projectKeys.outlineNode(projectId, nodeId), node);
+      const listRow = { ...node, contentHash: null };
+      queryClient.setQueriesData<Page<OutlineNode>>(
+        { queryKey: projectKeys.outlineList(projectId, 'flat') },
+        (page) =>
+          page
+            ? { ...page, items: page.items.map((item) => (item.id === nodeId ? listRow : item)) }
+            : page,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: [...projectKeys.outlineNode(projectId, nodeId), 'versions'],
+      });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.nodeComments(projectId, nodeId) });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) });
     },
   });
 }
