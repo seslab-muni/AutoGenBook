@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { CommandField } from '@/features/commands/command-field';
+import { ROLE_ICONS, useProjectAccess } from '@/features/projects/access';
 import { useUiStore } from '@/stores/ui-store';
 
 interface AppHeaderProps {
@@ -49,6 +50,8 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
   // `requireAuth`'s `beforeLoad` has already populated this cache, so this reads it without
   // another round trip rather than re-deriving it from route context.
   const { data: currentUser } = useQuery(auth.me());
+  const { role, can } = useProjectAccess();
+  const roleBadge = role && role !== 'owner' ? ROLE_ICONS[role] : null;
 
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-background px-3 sm:px-5">
@@ -64,7 +67,19 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
         <div className="min-w-0">
           <div className="flex items-center gap-1">
             <h1 className="truncate text-sm font-bold text-foreground">{project.title}</h1>
-            <LanguageMenu projectId={project.id} language={project.language ?? null} />
+            {roleBadge ? (
+              <span
+                role="img"
+                aria-label={`Your role: ${roleBadge.label}`}
+                title={`Your role: ${roleBadge.label}`}
+                className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground"
+              >
+                <roleBadge.icon className="size-3.5" aria-hidden="true" />
+              </span>
+            ) : null}
+            {can.settings ? (
+              <LanguageMenu projectId={project.id} language={project.language ?? null} />
+            ) : null}
             {projectList && projectList.items.length > 1 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -121,7 +136,14 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           <History />
         </Button>
 
-        {runningRun ? (
+        {!can.run ? (
+          runningRun ? (
+            <Badge variant="secondary" className="gap-1.5">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </Badge>
+          ) : null
+        ) : runningRun ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm" variant="secondary">
@@ -155,10 +177,12 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           <span className="hidden md:inline">Export</span>
         </Button>
 
-        <Button variant="outline" size="sm" onClick={() => openModal('settings')}>
-          <Settings />
-          <span className="hidden lg:inline">Settings</span>
-        </Button>
+        {can.settings ? (
+          <Button variant="outline" size="sm" onClick={() => openModal('settings')}>
+            <Settings />
+            <span className="hidden lg:inline">Settings</span>
+          </Button>
+        ) : null}
 
         <Button variant="secondary" size="sm" onClick={() => openModal('new-project')}>
           <Plus />

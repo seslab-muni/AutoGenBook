@@ -11,7 +11,7 @@ import {
   useLogoutMutation,
   useSetLlmKeyMutation,
 } from './auth';
-import { authKeys } from './keys';
+import { authKeys, projectKeys } from './keys';
 
 describe('auth queries', () => {
   it('auth.me() resolves the seeded mock user (the default "signed in" mock state)', async () => {
@@ -34,6 +34,19 @@ describe('auth queries', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toEqual(MOCK_USER);
+    expect(queryClient.getQueryData(authKeys.me())).toEqual(MOCK_USER);
+  });
+
+  it('a sign-in starts from an empty cache: nothing another account loaded stays (issue #341)', async () => {
+    const { result, queryClient } = renderWithQueryClient(() => useLoginMutation());
+    queryClient.setQueryData(projectKeys.list({ limit: 100 }), { items: [{ id: 'theirs' }] });
+    queryClient.setQueryData(projectKeys.detail('theirs'), { id: 'theirs' });
+
+    result.current.mutate({ email: MOCK_USER.email, password: MOCK_USER_PASSWORD });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(queryClient.getQueryData(projectKeys.list({ limit: 100 }))).toBeUndefined();
+    expect(queryClient.getQueryData(projectKeys.detail('theirs'))).toBeUndefined();
     expect(queryClient.getQueryData(authKeys.me())).toEqual(MOCK_USER);
   });
 

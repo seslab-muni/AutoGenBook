@@ -12,6 +12,7 @@ import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
 import { referenceSummary, referenceText } from '@/features/sources/lib/csl';
 import { formatBytes, formatDate } from '@/features/sources/lib/source-format';
 import { recordLabel } from '@/features/sources/lib/source-status';
+import { useProjectAccess } from '@/features/projects/access';
 
 /** Keeps the narrow "Used in" column to one line; the cell's `title` lists every node. */
 const MAX_USED_IN_CHIPS = 3;
@@ -42,6 +43,7 @@ export function SourceRow({
   const summary = referenceSummary(source);
   const figures = source.figuresCount ?? 0;
   const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}`;
+  const { can } = useProjectAccess();
 
   return (
     <tr
@@ -49,11 +51,13 @@ export function SourceRow({
       className="hover:bg-muted/30 data-selected:bg-accent/40"
     >
       <td className="py-1.5 pr-1 pl-3">
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(checked) => onSelectedChange(checked === true)}
-          aria-label={`Select ${source.name}`}
-        />
+        {can.sources ? (
+          <Checkbox
+            checked={selected}
+            onCheckedChange={(checked) => onSelectedChange(checked === true)}
+            aria-label={`Select ${source.name}`}
+          />
+        ) : null}
       </td>
       <td className="overflow-hidden py-1.5 pr-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -80,8 +84,9 @@ export function SourceRow({
           <TooltipTrigger asChild>
             <button
               type="button"
+              disabled={!can.sources}
               onClick={onEditRecord}
-              className="flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-[11px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-[11px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:hover:text-muted-foreground"
             >
               <RecordStatusIcon source={source} className="size-3.5" />
               {summary ? <span className="truncate">{summary}</span> : null}

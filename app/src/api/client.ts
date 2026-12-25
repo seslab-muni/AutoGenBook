@@ -1,6 +1,6 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 
-import { authKeys } from '@/api/queries/keys';
+import { authKeys, projectKeys } from '@/api/queries/keys';
 import { queryClient } from '@/app/query-client';
 import { getAuthHeaders } from '@/auth/session';
 
@@ -120,6 +120,20 @@ const responseMiddleware: Middleware = {
       void import('@/app/router')
         .then(({ router }) => router.navigate({ to: '/login', search: { redirect: current } }))
         .then(() => queryClient.removeQueries({ queryKey: authKeys.all }));
+    }
+    if (response.status === 403) {
+      // Issue #341: a member's role may have changed since the project was loaded (made a
+      // reader, removed). The failing call shows its own error; the project's `myRole`/`can`
+      // (and the lists) are read again, so the controls follow the role the server now holds.
+      void response
+        .clone()
+        .json()
+        .then((body: { code?: string }) => {
+          if (body?.code === 'role_forbidden') {
+            void queryClient.invalidateQueries({ queryKey: projectKeys.all });
+          }
+        })
+        .catch(() => undefined);
     }
     return response;
   },

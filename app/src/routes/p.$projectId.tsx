@@ -7,6 +7,7 @@ import { ApiError } from '@/api/client';
 import { requireAuth } from '@/auth/require-auth';
 import { AppHeader } from '@/components/layout/app-header';
 import { NotFoundView } from '@/components/layout/not-found-view';
+import { ProjectAccessProvider } from '@/features/projects/project-access-provider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectSettingsDialog } from '@/features/projects/components/project-settings-dialog';
 import { ExportDialog } from '@/features/exports/components/export-dialog';
@@ -85,22 +86,25 @@ function ProjectLayout() {
   useSourceJobsWatch(projectId, current.sourcesCount ?? 0);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <AppHeader
-        project={current}
-        {...(runningRun ? { runningRun } : {})}
-        queuedCount={queuedRuns.length}
-      />
-      <Outlet />
-      <ProjectSettingsDialog project={current} />
-      <SourcesDialog projectId={projectId} />
-      <StartRunDialog project={current} />
-      <AccountDialog />
-      <ExportDialog project={current} />
-      <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
-      <RunsPanel projectId={projectId} />
-      <ProjectCommands project={current} running={runningRun !== undefined} />
-    </div>
+    // What the signed-in user may do here (issue #341): every control below reads it.
+    <ProjectAccessProvider project={current}>
+      <div className="flex h-screen flex-col overflow-hidden">
+        <AppHeader
+          project={current}
+          {...(runningRun ? { runningRun } : {})}
+          queuedCount={queuedRuns.length}
+        />
+        <Outlet />
+        <ProjectSettingsDialog project={current} />
+        <SourcesDialog projectId={projectId} />
+        <StartRunDialog project={current} />
+        <AccountDialog />
+        <ExportDialog project={current} />
+        <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
+        <RunsPanel projectId={projectId} />
+        <ProjectCommands project={current} running={runningRun !== undefined} />
+      </div>
+    </ProjectAccessProvider>
   );
 }
 

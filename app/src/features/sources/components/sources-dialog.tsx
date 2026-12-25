@@ -48,6 +48,7 @@ import {
 } from '@/features/sources/lib/source-status';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
+import { useProjectAccess } from '@/features/projects/access';
 
 type SortKey = 'name' | 'date' | 'size';
 type SortDirection = 'asc' | 'desc';
@@ -215,6 +216,8 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const flatOutline = useMemo(() => outlineData?.items ?? [], [outlineData]);
   const usedInBySource = useMemo(() => nodesBySource(flatOutline), [flatOutline]);
   const chapters = useMemo(() => childrenOf(null, flatOutline), [flatOutline]);
+  // Issue #341: a reviewer or reader browses the sources, changes none.
+  const { can } = useProjectAccess();
   const addMutation = useAddSourceMutation(projectId);
   const removeMutation = useRemoveSourceMutation(projectId);
 
@@ -368,11 +371,15 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
         <thead className="sticky top-0 z-10 bg-background text-[11px] text-muted-foreground">
           <tr className="[&>th]:border-b">
             <th scope="col" className="py-2 pr-1 pl-3">
-              <Checkbox
-                checked={headerChecked}
-                onCheckedChange={toggleAllVisible}
-                aria-label={allVisibleSelected ? 'Deselect all sources' : 'Select all sources'}
-              />
+              {can.sources ? (
+                <Checkbox
+                  checked={headerChecked}
+                  onCheckedChange={toggleAllVisible}
+                  aria-label={allVisibleSelected ? 'Deselect all sources' : 'Select all sources'}
+                />
+              ) : (
+                <span className="sr-only">Selection</span>
+              )}
             </th>
             <SortHeader label="Source" column="name" sort={sort} onSort={toggleSort} />
             <th scope="col" className="py-2 pr-3 font-semibold">
@@ -428,11 +435,13 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
               </DialogDescription>
             </DialogHeader>
 
-            <UploadDropzone
-              compact
-              onUploaded={handleUploaded}
-              {...(createXhr ? { createXhr } : {})}
-            />
+            {can.sources ? (
+              <UploadDropzone
+                compact
+                onUploaded={handleUploaded}
+                {...(createXhr ? { createXhr } : {})}
+              />
+            ) : null}
 
             <RailGroup title="Type">
               <RailFilter
@@ -506,7 +515,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
                 />
               </div>
 
-              {selectedVisible.length > 0 ? (
+              {can.sources && selectedVisible.length > 0 ? (
                 <div className="ml-auto flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
                     {selectedVisible.length} selected

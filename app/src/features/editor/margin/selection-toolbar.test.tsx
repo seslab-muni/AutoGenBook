@@ -21,6 +21,12 @@ describe('SelectionToolbar', () => {
     );
   });
 
+  it('offers no Comment to a role that may not comment (issue #341)', () => {
+    render(<SelectionToolbar rect={RECT} containerWidth={800} onPrompt={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Prompt/ })).toBeInTheDocument();
+  });
+
   it('shows Prompt… and the quick chips only behind the copilot flag', async () => {
     const onChip = vi.fn();
     const onPrompt = vi.fn();

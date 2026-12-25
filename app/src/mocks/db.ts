@@ -41,6 +41,29 @@ export const OWNER_ACCESS: Pick<Project, 'myRole' | 'can'> = {
   },
 };
 
+type Role = NonNullable<Project['myRole']>;
+type Capability = keyof Project['can'];
+
+/** The API's `ROLE_CAPABILITIES` (`api/application/access.py`) for the mock API's projects: the
+ * app itself never derives `can` from a role, only these mocks stand in for the server. */
+const ROLE_CAPABILITIES: Record<Role, readonly Capability[]> = {
+  owner: Object.keys(OWNER_ACCESS.can) as Capability[],
+  editor: (Object.keys(OWNER_ACCESS.can) as Capability[]).filter(
+    (cap) => !['share', 'delete', 'transfer'].includes(cap),
+  ),
+  reviewer: ['comment', 'resolveOwn', 'suggest'],
+  reader: [],
+};
+
+/** `myRole`/`can` of a project the mock user holds `role` in. */
+export function accessFor(role: Role): Pick<Project, 'myRole' | 'can'> {
+  const allowed = new Set(ROLE_CAPABILITIES[role]);
+  const can = Object.fromEntries(
+    (Object.keys(OWNER_ACCESS.can) as Capability[]).map((cap) => [cap, allowed.has(cap)]),
+  ) as Project['can'];
+  return { myRole: role, can };
+}
+
 interface RunEventListener {
   (event: RunEvent, name: 'log' | 'stage' | 'section' | 'done'): void;
 }
@@ -216,6 +239,12 @@ class MockDatabase {
         .map((node) => ({ ...node, children: build(node.id) }));
     }
     return build(null);
+  }
+
+  /** Gives the mock user `role` in a seeded project (role tests, issue #341). */
+  setRole(id: string, role: NonNullable<Project['myRole']>): void {
+    const row = this.projects.get(id);
+    if (row) this.projects.set(id, { ...row, ...accessFor(role) });
   }
 
   getProject(id: string): Project | undefined {

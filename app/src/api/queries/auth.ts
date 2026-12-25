@@ -27,6 +27,9 @@ export function useLoginMutation() {
   return useMutation({
     mutationFn: (body: LoginRequest) => unwrap(apiClient.POST('/api/v1/auth/login', { body })),
     onSuccess: (user) => {
+      // Issue #341: nothing another account loaded on this browser (its projects, their
+      // contents) may be shown to this one: a sign-in starts from an empty cache.
+      queryClient.clear();
       queryClient.setQueryData(authKeys.me(), user);
     },
   });

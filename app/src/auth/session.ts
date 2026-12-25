@@ -1,5 +1,4 @@
 import { apiClient, unwrap } from '@/api/client';
-import { authKeys } from '@/api/queries/keys';
 import { queryClient } from '@/app/query-client';
 
 /**
@@ -24,9 +23,9 @@ export function getAuthHeaders(): Record<string, string> {
 
 /**
  * Logs the current session out: calls `POST /auth/logout` (best-effort — the cookie is cleared
- * either way once this navigates to `/login`), drops the cached `auth.me()` (and anything else
- * scoped under `authKeys.all`) so no stale "signed in" state lingers, then navigates to
- * `/login`. Not a hook (called from a plain click handler in `AppHeader`'s user menu), so it
+ * either way once this navigates to `/login`), navigates to `/login`, then empties the whole
+ * query cache - the account's projects and everything in them included (issue #341), so the next
+ * account on this browser never sees them. Not a hook (called from a plain click handler in `AppHeader`'s user menu), so it
  * drives the API call directly rather than through `useLogoutMutation`.
  *
  * `router` is imported dynamically (see `@/api/client`'s `responseMiddleware` for why): a static
@@ -46,6 +45,6 @@ export function signOut(): void {
     .finally(() => {
       void import('@/app/router')
         .then(({ router }) => router.navigate({ to: '/login' }))
-        .then(() => queryClient.removeQueries({ queryKey: authKeys.all }));
+        .then(() => queryClient.clear());
     });
 }

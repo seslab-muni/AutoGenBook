@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { sourceMarker } from '@/features/editor/lib/citation-keys';
+import { useProjectAccess } from '@/features/projects/access';
 
 interface SourceActionsMenuProps {
   source: Source;
@@ -27,6 +28,7 @@ export function SourceActionsMenu({ source, onEditRecord, onDetach }: SourceActi
       .catch(() => toast.error('Could not copy to clipboard'));
   }
 
+  const { can } = useProjectAccess();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -40,18 +42,22 @@ export function SourceActionsMenu({ source, onEditRecord, onDetach }: SourceActi
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-        <DropdownMenuItem onSelect={onEditRecord}>
-          <BookOpen />
-          Bibliographic record
-        </DropdownMenuItem>
+        {can.sources ? (
+          <DropdownMenuItem onSelect={onEditRecord}>
+            <BookOpen />
+            Bibliographic record
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={handleCopyCitation}>
           <Copy />
           Copy citation
         </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={onDetach}>
-          <Trash2 />
-          Detach
-        </DropdownMenuItem>
+        {can.sources ? (
+          <DropdownMenuItem variant="destructive" onSelect={onDetach}>
+            <Trash2 />
+            Detach
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

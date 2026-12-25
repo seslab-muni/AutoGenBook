@@ -26,6 +26,7 @@ import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useRunStream } from '@/features/runs/hooks/use-run-stream';
 import { isLeaf } from '@/features/outline/model';
 import { useDocumentTitle } from '@/lib/use-document-title';
+import { useProjectAccess } from '@/features/projects/access';
 
 export const Route = createFileRoute('/p/$projectId/runs/$runId')({
   component: RunPage,
@@ -110,6 +111,7 @@ function RunPage() {
     !run?.options.legacyTex && generatedSectionCount <= leafSectionCount;
 
   const cancelMutation = useCancelRunMutation();
+  const { can } = useProjectAccess();
   const retryMutation = useRetryRunMutation(projectId);
   const { activeRuns } = useProjectRuns(projectId);
   // Matches the admission table (issue #134): `retry` creates a `full` run, so it's blocked
@@ -205,7 +207,7 @@ function RunPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {regenerateAgainNodeId ? (
+          {can.run && regenerateAgainNodeId ? (
             <Button
               type="button"
               variant="outline"
@@ -230,7 +232,7 @@ function RunPage() {
               Regenerate again
             </Button>
           ) : null}
-          {run.retryable ? (
+          {can.run && run.retryable ? (
             <Button
               type="button"
               variant="outline"
@@ -247,7 +249,7 @@ function RunPage() {
               Resume
             </Button>
           ) : null}
-          {isRunning ? (
+          {can.cancelRuns && isRunning ? (
             <Button
               type="button"
               variant="destructive"

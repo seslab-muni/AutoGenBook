@@ -32,6 +32,7 @@ import {
 } from './copilot-errors';
 import { DefaultQuote } from './default-parts';
 import { DRAFT_ID, useMarginStore } from './margin-store';
+import { useProjectAccess } from '@/features/projects/access';
 import { CommentMarkdown } from './comment-markdown';
 import { SuggestionDiff } from './suggestion-diff';
 import { useSelectedHunks } from './hunk-selection';
@@ -330,7 +331,13 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   const blocked = ctx.editBlockedReason;
   const idle = !working && !actions.busy && !sending;
   // Deleting a suggestion is the author's (or anyone's, for one nobody authored).
-  const canDismiss = suggestion.authorId === null || own;
+  // Issue #341: the API's rules - deleting an authorless card needs `dismissReview`, one's own
+  // card needs `comment`; accepting (and rejecting someone else's) needs `acceptSuggestions`.
+  const { can } = useProjectAccess();
+  const canDismiss = suggestion.authorId === null ? can.dismissReview : own && can.comment;
+  const mayAccept = can.acceptSuggestions;
+  const mayReject = mayAccept || (own && can.suggest);
+  const mayRetry = can.suggest;
 
   async function run(
     task: () => Promise<{ ok: true } | { ok: false; failure: CopilotFailure }>,
@@ -580,7 +587,7 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
           ) : null}
           {failureNote}
           <div className="flex flex-wrap items-center gap-1.5">
-            {nothingChanged ? null : (
+            {nothingChanged || !mayAccept ? null : (
               <Button
                 type="button"
                 size="xs"
@@ -600,25 +607,27 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
                 {partial ? `Accept ${selected.size} of ${total}` : 'Accept'}
               </Button>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={!idle}
-              onClick={() =>
-                void run(
-                  () =>
-                    // Nothing to correct: the card goes away as a dismissed one does elsewhere.
-                    nothingChanged && proofread && canDismiss
-                      ? actions.dismissSuggestion(suggestion)
-                      : actions.rejectSuggestion(suggestion),
-                  true,
-                )
-              }
-            >
-              {nothingChanged && proofread ? 'Dismiss' : 'Reject'}
-            </Button>
-            {nothingChanged && proofread ? null : tryAgain}
+            {mayReject ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={!idle}
+                onClick={() =>
+                  void run(
+                    () =>
+                      // Nothing to correct: the card goes away as a dismissed one does elsewhere.
+                      nothingChanged && proofread && canDismiss
+                        ? actions.dismissSuggestion(suggestion)
+                        : actions.rejectSuggestion(suggestion),
+                    true,
+                  )
+                }
+              >
+                {nothingChanged && proofread ? 'Dismiss' : mayAccept ? 'Reject' : 'Withdraw'}
+              </Button>
+            ) : null}
+            {nothingChanged && proofread ? null : mayRetry ? tryAgain : null}
           </div>
           {partial && linked ? (
             <p className="text-[11px] text-muted-foreground">
@@ -642,7 +651,7 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
           </p>
           {failureNote}
           <div className="flex items-center gap-1.5">
-            {tryAgain}
+            {mayRetry ? tryAgain : null}
             {canDismiss ? (
               <Button
                 type="button"

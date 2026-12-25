@@ -36,6 +36,7 @@ import { useRunStream } from '@/features/runs/hooks/use-run-stream';
 import { RUN_KIND_LABELS } from '@/features/runs/lib/run-format';
 import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
 import { useUiStore } from '@/stores/ui-store';
+import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 
 /** First N KB of the Markdown artifact shown inline before the "download for the rest" hint. */
 const MARKDOWN_PREVIEW_BYTES = 8 * 1024;
@@ -152,6 +153,9 @@ export function ExportDialog({ project }: ExportDialogProps) {
   const exportArtifacts = latestExport ? (exportArtifactsPage?.items ?? []) : [];
 
   const exportMutation = useExportRunMutation(effectiveBaseRunId ?? '', project.id);
+  // Issue #341: everyone downloads what is built; building is a run (`run`).
+  const { can, role } = useProjectAccess();
+  const buildReason = can.run ? undefined : notAllowedReason(role);
 
   // Live status of an in-flight build, and its own artifacts once it succeeds (the newly-built
   // tex/pdf shows up there, not in the base run's own artifact list — see `useExportRunMutation`'s
@@ -265,18 +269,22 @@ export function ExportDialog({ project }: ExportDialogProps) {
       <EmptyState
         icon={FileText}
         title="No succeeded run yet"
-        description="Start a full run first — exports build from a run's finished output."
+        {...(can.run
+          ? { description: "Start a full run first — exports build from a run's finished output." }
+          : {})}
         action={
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              closeModal();
-              openModal('start-run');
-            }}
-          >
-            Start a run
-          </Button>
+          !can.run ? undefined : (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                closeModal();
+                openModal('start-run');
+              }}
+            >
+              Start a run
+            </Button>
+          )
         }
       />
     );
@@ -301,22 +309,24 @@ export function ExportDialog({ project }: ExportDialogProps) {
                 ))}
               </SelectContent>
             </Select>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label="Rebuild with the current text"
-                  aria-busy={building}
-                  disabled={!baseRun.resumable || building}
-                  onClick={() => handleBuild('pdf')}
-                >
-                  {building ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Rebuild with the current text</TooltipContent>
-            </Tooltip>
+            {can.run ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Rebuild with the current text"
+                    aria-busy={building}
+                    disabled={!baseRun.resumable || building}
+                    onClick={() => handleBuild('pdf')}
+                  >
+                    {building ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Rebuild with the current text</TooltipContent>
+              </Tooltip>
+            ) : null}
           </div>
           <RunCostSummary run={baseRun} className="rounded-lg border bg-muted/30 p-2" />
           {!baseRun.resumable ? (
@@ -333,17 +343,19 @@ export function ExportDialog({ project }: ExportDialogProps) {
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               <span>{conflict}</span>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                closeModal();
-                openModal('start-run');
-              }}
-            >
-              Start a full run
-            </Button>
+            {can.run ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  closeModal();
+                  openModal('start-run');
+                }}
+              >
+                Start a full run
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
@@ -358,14 +370,16 @@ export function ExportDialog({ project }: ExportDialogProps) {
             format="latex"
             artifact={builtArtifact('latex')}
             buildState={buildStateFor('latex')}
-            disabled={!baseRun.resumable || building}
+            disabled={!baseRun.resumable || building || !can.run}
+            reason={buildReason}
             onBuild={() => handleBuild('latex')}
           />
           <BuildableFormatCard
             format="pdf"
             artifact={builtArtifact('pdf')}
             buildState={buildStateFor('pdf')}
-            disabled={!baseRun.resumable || building}
+            disabled={!baseRun.resumable || building || !can.run}
+            reason={buildReason}
             onBuild={() => handleBuild('pdf')}
           />
         </div>
@@ -513,6 +527,8 @@ interface BuildableFormatCardProps {
   artifact: RunArtifact | undefined;
   buildState: { runId: string; run: Run | undefined } | null;
   disabled: boolean;
+  /** Why the build cannot start for this role (its button's title). */
+  reason?: string | undefined;
   onBuild: () => void;
 }
 
@@ -521,6 +537,7 @@ function BuildableFormatCard({
   artifact,
   buildState,
   disabled,
+  reason,
   onBuild,
 }: BuildableFormatCardProps) {
   const title = format === 'latex' ? 'LaTeX' : 'PDF';
@@ -557,7 +574,14 @@ function BuildableFormatCard({
     return (
       <FormatCardShell title={title} testId={testId}>
         <p className="text-[11px] text-destructive">{buildState.run.error ?? 'Build failed.'}</p>
-        <Button type="button" variant="outline" size="sm" onClick={onBuild} disabled={disabled}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onBuild}
+          disabled={disabled}
+          title={reason}
+        >
           Retry
         </Button>
       </FormatCardShell>
@@ -566,7 +590,14 @@ function BuildableFormatCard({
 
   return (
     <FormatCardShell title={title} testId={testId}>
-      <Button type="button" variant="outline" size="sm" onClick={onBuild} disabled={disabled}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onBuild}
+        disabled={disabled}
+        title={reason}
+      >
         {BUILD_LABEL[format]}
       </Button>
     </FormatCardShell>

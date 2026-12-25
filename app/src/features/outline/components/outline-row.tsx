@@ -65,6 +65,7 @@ import {
   stepAtLeast,
 } from '@/features/outline/row-fit';
 import { inheritedSourceScope, resolveSourceScope } from '@/features/outline/source-scope';
+import { useProjectAccess } from '@/features/projects/access';
 import { cn } from '@/lib/utils';
 import { findFolded } from '@/lib/text-match';
 import type { OutlineDensity } from '@/stores/ui-store';
@@ -506,7 +507,10 @@ function OutlineRowComponent({
   const drop = dropTarget?.nodeId === node.id ? dropTarget.position : null;
   const isDragging = draggingId === node.id;
   const dimmed = isDragging || inDraggedSubtree;
-  const movable = !structuralEditsDisabled && !filtered && !isPending;
+  // Issue #341: a reviewer or reader sees the outline as it is - no menus, moves or edits.
+  const { can } = useProjectAccess();
+  const editable = can.edit;
+  const movable = editable && !structuralEditsDisabled && !filtered && !isPending;
 
   // Content lock (issue #113) - against `flat`, not `entry.children`: an active filter prunes
   // children out of the visible tree, and a parent must never look lockable because of that.
@@ -561,83 +565,85 @@ function OutlineRowComponent({
   const dotStep = stepAtLeast(fit.dotBelow);
   // The actions show while the row is hovered (or its "More" menu is open): in place of the
   // status on a dense row, beside it on a normal one. None on a row being typed or being dragged.
-  const showActions = !isEditing && !isPending && !dimmed;
+  const showActions = editable && !isEditing && !isPending && !dimmed;
 
-  const menu: RowMenuEntry[] = [
-    {
-      kind: 'item',
-      key: 'outline.addChild',
-      label: 'Add sub-section',
-      disabled: Boolean(addChildDisabledMessage),
-      reason: addChildDisabledMessage,
-      onSelect: () => actions.onAddChild(node.id),
-    },
-    {
-      kind: 'item',
-      key: 'outline.propose',
-      label: 'Propose sections',
-      disabled: Boolean(addChildDisabledMessage),
-      reason: addChildDisabledMessage,
-      onSelect: () => actions.onPropose(node.id),
-    },
-    {
-      kind: 'item',
-      key: 'outline.rename',
-      label: 'Rename',
-      disabled: Boolean(highlightQuery),
-      reason: highlightQuery ? FILTERED_OUTLINE_MESSAGE : undefined,
-      onSelect: () => actions.onStartEdit(node.id),
-    },
-    {
-      kind: 'item',
-      key: 'outline.brief',
-      label: 'Edit brief',
-      onSelect: () => {
-        briefRequestedRef.current = true;
-        actions.onEditBrief(node.id);
-      },
-      // No menu closes after it: nothing to keep the focus from.
-      run: () => actions.onEditBrief(node.id),
-    },
-    {
-      kind: 'item',
-      key: 'outline.lock',
-      label: contentLockLabel,
-      disabled: Boolean(contentLockDisabledMessage),
-      reason: contentLockDisabledMessage,
-      onSelect: toggleContentLock,
-    },
-    { kind: 'separator', key: 'moves' },
-    ...(
-      [
-        ['up', 'Move up', 'outline.moveUp'],
-        ['down', 'Move down', 'outline.moveDown'],
-        ['outdent', 'Outdent', 'outline.outdent'],
-        ['indent', 'Indent', 'outline.indent'],
-      ] as const
-    ).map(([command, label, id]): RowMenuEntry => ({
-      kind: 'item',
-      key: id,
-      label,
-      disabled: !movable,
-      reason: structuralEditsDisabled
-        ? STRUCTURE_LOCKED_MESSAGE
-        : filtered
-          ? FILTERED_OUTLINE_MESSAGE
-          : undefined,
-      onSelect: () => actions.onStructural(node.id, command),
-    })),
-    { kind: 'separator', key: 'delete' },
-    {
-      kind: 'item',
-      key: 'outline.delete',
-      label: 'Delete',
-      destructive: true,
-      disabled: structuralEditsDisabled,
-      reason: structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined,
-      onSelect: () => actions.onDelete(node.id),
-    },
-  ];
+  const menu: RowMenuEntry[] = !editable
+    ? []
+    : [
+        {
+          kind: 'item',
+          key: 'outline.addChild',
+          label: 'Add sub-section',
+          disabled: Boolean(addChildDisabledMessage),
+          reason: addChildDisabledMessage,
+          onSelect: () => actions.onAddChild(node.id),
+        },
+        {
+          kind: 'item',
+          key: 'outline.propose',
+          label: 'Propose sections',
+          disabled: Boolean(addChildDisabledMessage),
+          reason: addChildDisabledMessage,
+          onSelect: () => actions.onPropose(node.id),
+        },
+        {
+          kind: 'item',
+          key: 'outline.rename',
+          label: 'Rename',
+          disabled: Boolean(highlightQuery),
+          reason: highlightQuery ? FILTERED_OUTLINE_MESSAGE : undefined,
+          onSelect: () => actions.onStartEdit(node.id),
+        },
+        {
+          kind: 'item',
+          key: 'outline.brief',
+          label: 'Edit brief',
+          onSelect: () => {
+            briefRequestedRef.current = true;
+            actions.onEditBrief(node.id);
+          },
+          // No menu closes after it: nothing to keep the focus from.
+          run: () => actions.onEditBrief(node.id),
+        },
+        {
+          kind: 'item',
+          key: 'outline.lock',
+          label: contentLockLabel,
+          disabled: Boolean(contentLockDisabledMessage),
+          reason: contentLockDisabledMessage,
+          onSelect: toggleContentLock,
+        },
+        { kind: 'separator', key: 'moves' },
+        ...(
+          [
+            ['up', 'Move up', 'outline.moveUp'],
+            ['down', 'Move down', 'outline.moveDown'],
+            ['outdent', 'Outdent', 'outline.outdent'],
+            ['indent', 'Indent', 'outline.indent'],
+          ] as const
+        ).map(([command, label, id]): RowMenuEntry => ({
+          kind: 'item',
+          key: id,
+          label,
+          disabled: !movable,
+          reason: structuralEditsDisabled
+            ? STRUCTURE_LOCKED_MESSAGE
+            : filtered
+              ? FILTERED_OUTLINE_MESSAGE
+              : undefined,
+          onSelect: () => actions.onStructural(node.id, command),
+        })),
+        { kind: 'separator', key: 'delete' },
+        {
+          kind: 'item',
+          key: 'outline.delete',
+          label: 'Delete',
+          destructive: true,
+          disabled: structuralEditsDisabled,
+          reason: structuralEditsDisabled ? STRUCTURE_LOCKED_MESSAGE : undefined,
+          onSelect: () => actions.onDelete(node.id),
+        },
+      ];
 
   // The selected row's actions are also commands (the palette lists them): the same list as its
   // menus, so a command is offered, refused and named the same way in all three.
@@ -777,8 +783,18 @@ function OutlineRowComponent({
     </>
   );
 
-  const pages = isEditing ? null : (
+  const pages = isEditing ? null : editable ? (
     <PagesInput node={node} tabbable={isTabStop} actions={actions} className={yieldsPages} />
+  ) : (
+    <span
+      title="Pages"
+      className={cn(
+        'h-6 w-11 shrink-0 px-0.5 text-right font-mono text-[11px] leading-6 text-foreground/70 tabular-nums',
+        yieldsPages,
+      )}
+    >
+      {formatPages(node.targetPages)}
+    </span>
   );
 
   // While a run drafts it, the spinner stands in for the status (there is room for one of them).
@@ -881,7 +897,7 @@ function OutlineRowComponent({
           // on to the line the menu is attached to.
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
-          openRowMenu(event.currentTarget);
+          if (editable) openRowMenu(event.currentTarget);
         }}
         onClick={(event) => {
           // React bubbles a click in a portalled menu up to here: a menu item does its own thing
@@ -890,7 +906,7 @@ function OutlineRowComponent({
         }}
       >
         <ContextMenu>
-          <ContextMenuTrigger asChild>
+          <ContextMenuTrigger asChild disabled={!editable}>
             {/* Its own size container: what yields when the line is narrow (status to a dot, then
                 the page budget) follows the width left after the indent, so deep rows yield first. */}
             <div
@@ -907,7 +923,7 @@ function OutlineRowComponent({
               )}
               style={{ '--row-depth': depth } as CSSProperties}
               onDoubleClick={() => {
-                if (!highlightQuery) actions.onStartEdit(node.id);
+                if (editable && !highlightQuery) actions.onStartEdit(node.id);
               }}
               onDragOver={(event) => {
                 if (actions.onDragOver(node.id, dropPosition(event, hasChildren && !collapsed))) {

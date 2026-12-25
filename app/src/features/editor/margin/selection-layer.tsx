@@ -36,7 +36,8 @@ interface SelectionLayerProps {
   enabled: boolean;
   /** Located ranges of the cards currently shown, for "caret inside a highlight" (UTF-16 offsets). */
   highlights: readonly { id: string; kind: string; start: number; end: number; hidden: boolean }[];
-  onComment: (anchor: Anchor) => void;
+  /** Commenting on the selection; absent for a role that may not comment (issue #341). */
+  onComment?: ((anchor: Anchor) => void) | undefined;
   /** Focus the card of the highlight the caret is in. */
   onFocusThread: (id: string) => void;
   /** `Prompt…`: with the flag on and this supplied, the toolbar shows it. Gets the selected range. */
@@ -172,7 +173,7 @@ export function SelectionLayer({
 
   function startComment() {
     const anchor = selectedAnchor('comment on');
-    if (!anchor) return;
+    if (!anchor || !onComment) return;
     setDismissedKey(selectionKey);
     onComment(anchor);
   }
@@ -198,7 +199,7 @@ export function SelectionLayer({
   });
   // `useHotkeys` hands the listener the callbacks of the latest render.
   const comment = () => {
-    if (selection && selection.from !== selection.to) {
+    if (selection && selection.from !== selection.to && onComment) {
       startComment();
       return;
     }
@@ -246,7 +247,11 @@ export function SelectionLayer({
       title: BINDINGS['selection.comment'].title,
       group: 'Editor',
       keywords: ['note', 'review'],
-      disabledReason: enabled ? undefined : 'Comments are on Markdown text only.',
+      disabledReason: !enabled
+        ? 'Comments are on Markdown text only.'
+        : onComment
+          ? undefined
+          : 'Not allowed for your role in this project.',
       run: comment,
     },
     {
@@ -271,13 +276,13 @@ export function SelectionLayer({
     return () => pane.removeEventListener('keydown', onKeyDown);
   }, [paneRef]);
 
-  if (!visible || !box) return null;
+  if (!visible || !box || (!onComment && !onPrompt)) return null;
   return (
     <SelectionToolbar
       rect={box}
       containerWidth={paneSize.width}
       containerHeight={paneSize.height}
-      onComment={startComment}
+      onComment={onComment ? startComment : undefined}
       onPrompt={onPrompt ? startPrompt : undefined}
       onChip={onChip ? sendChip : undefined}
     />
