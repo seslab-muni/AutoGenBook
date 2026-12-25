@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from collections import Counter
 import sys
 from pathlib import Path
 
@@ -248,3 +249,60 @@ def test_bench_citation_support_sample_score_and_report(tmp_path) -> None:
     # A pair the detector gave no score (c) or that is missing from its file (d) is not flagged: a miss.
     assert table[0]["flagged"] == 1 and table[0]["precision"] == 1.0 and table[0]["recall"] == round(1 / 3, 3)
     assert table[1]["flagged"] == 0 and table[1]["precision"] is None  # nothing flagged: no precision
+
+
+def test_bench_citation_support_set_agreement_and_regression(tmp_path) -> None:
+    """Issue #371: runs tagged and pooled, a sample per language, a CSV sheet a person can fill in,
+    the agreement of two labellings, per-language metrics with intervals, and the regression mode
+    that fails loudly when the judge's numbers fall below their recorded interval."""
+    sys.path.insert(0, str(REPO_ROOT / "tests" / "engine"))
+    from fake_llm import FakeLLM
+    from helpers import api_run, make_work_dir
+
+    bench = _load("bench_citation_support")
+    pools = []
+    for tag, lang in (("a", "en"), ("b", "cs")):
+        work = make_work_dir(tmp_path / tag)
+        assert api_run(work, FakeLLM(), outline="generate").exit_code == 0
+        path = tmp_path / f"{tag}.jsonl"
+        assert bench.main(["sample", str(work / "out"), "--kb", str(work / "kb"), "--tag", tag, "--lang", lang, "--out", str(path)]) == 0
+        pools.append(str(path))
+    rows = bench.read_jsonl(Path(pools[0]))
+    assert all(r["id"].startswith("a-") and r["section"].startswith("a/") and r["lang"] == "en" for r in rows)
+    assert any(r["page"] for r in rows)  # the whole cited page, for the page-context judge
+    items_path = tmp_path / "set.jsonl"
+    assert bench.main(["pick", *pools, "--per-lang", "4", "--out", str(items_path)]) == 0
+    items = bench.read_jsonl(items_path)
+    assert Counter(i["lang"] for i in items) == {"en": 4, "cs": 4}
+
+    # A person's sheet: a CSV with an empty label column, read back as labels.
+    sheet = tmp_path / "sheet.csv"
+    assert bench.main(["sheet", str(items_path), "--csv", str(sheet)]) == 0
+    import csv
+    with sheet.open(encoding="utf-8", newline="") as handle:
+        filled = list(csv.DictReader(handle))
+    assert filled and all(row["label"] == "" for row in filled)
+    for n, row in enumerate(filled):
+        row["label"] = "supports" if n % 3 else "inference"
+    with sheet.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(filled[0]))
+        writer.writeheader()
+        writer.writerows(filled)
+    human = bench.read_labels(sheet)
+    first = tmp_path / "first.jsonl"
+    bench.write_jsonl(first, [{"id": i, "label": label} for i, label in human.items()])
+    text = bench.agreement(items, bench.read_labels(first), human)
+    assert "| all | 8 | 8 | 1.0 |" in text
+
+    assert bench.kappa(["a", "b", "a", "b"], ["a", "b", "b", "b"]) == 0.5
+    assert bench.wilson(0, 0) is None and bench.wilson(9, 10) == (0.596, 0.982)
+
+    # Record the fake judge's numbers, then the same judge passes and a worse one fails, loudly.
+    expect = tmp_path / "expected.json"
+    args = ["regress", str(items_path), "--labels", str(first), "--expect", str(expect), "--fake-llm"]
+    assert bench.main([*args, "--record"]) == 0
+    assert bench.main(args) == 0
+    data = json.loads(expect.read_text(encoding="utf-8"))
+    data["metrics"]["all"]["recall_ci"] = [1.01, 1.0]  # nothing can reach it: a regression
+    expect.write_text(json.dumps(data), encoding="utf-8")
+    assert bench.main(args) == 1
