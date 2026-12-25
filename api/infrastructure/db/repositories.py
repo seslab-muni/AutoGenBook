@@ -4,13 +4,14 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
-from api.domain.models import LastRun, Project
+from api.domain.models import LastRun, Project, ProjectRole
 from api.infrastructure.db.models import (
     OutlineNodeRecord,
+    ProjectMemberRecord,
     ProjectRecord,
     RunRecord,
     SourceRecord,
@@ -90,8 +91,8 @@ class SqlAlchemyProjectRepository:
         return _to_domain(record, owner_name)
 
     async def list_with_counts(
-        self, limit: int, offset: int
-    ) -> tuple[list[tuple[Project, int, int, LastRun | None]], int]:
+        self, limit: int, offset: int, *, viewer: uuid.UUID, everything: bool = False
+    ) -> tuple[list[tuple[Project, int, int, LastRun | None, ProjectRole | None]], int]:
         """Like `list`, but paired with each project's `sources_count`/
         `outline_node_count` - computed via one grouped-count subquery per
         relation, outer-joined onto the page of projects, rather than
@@ -100,11 +101,29 @@ class SqlAlchemyProjectRepository:
         and its last run's status, times and cost. Total statement count
         here stays flat (3, regardless of page size) as the number of
         projects grows - the owner-name and last-run outer joins add
-        columns, not queries (issues #96, #327)."""
+        columns, not queries (issues #96, #327).
+
+        Only the projects `viewer` owns or is a member of, each with
+        `viewer`'s role (issue #341); `everything` (`PROJECT_ACCESS=observe`)
+        lists every live project, with None for the ones `viewer` is not in."""
+        membership = and_(
+            ProjectMemberRecord.project_id == ProjectRecord.id,
+            ProjectMemberRecord.user_id == viewer,
+            ProjectMemberRecord.deleted_at.is_(None),
+        )
+        visible = (
+            ProjectRecord.deleted_at.is_(None)
+            if everything
+            else and_(
+                ProjectRecord.deleted_at.is_(None),
+                or_(ProjectRecord.owner_id == viewer, ProjectMemberRecord.id.is_not(None)),
+            )
+        )
         total = await self._session.scalar(
             select(func.count())
             .select_from(ProjectRecord)
-            .where(ProjectRecord.deleted_at.is_(None))
+            .outerjoin(ProjectMemberRecord, membership)
+            .where(visible)
         )
         sources_counts = (
             select(
@@ -135,13 +154,15 @@ class SqlAlchemyProjectRepository:
                 RunRecord.started_at,
                 RunRecord.finished_at,
                 RunRecord.total_cost_usd,
+                ProjectMemberRecord.role,
             )
             .outerjoin(sources_counts, sources_counts.c.project_id == ProjectRecord.id)
             .outerjoin(outline_counts, outline_counts.c.project_id == ProjectRecord.id)
             .outerjoin(UserRecord, UserRecord.id == ProjectRecord.owner_id)
             .outerjoin(RunRecord, RunRecord.id == ProjectRecord.last_run_id)
-            .where(ProjectRecord.deleted_at.is_(None))
-            .order_by(ProjectRecord.updated_at.desc())
+            .outerjoin(ProjectMemberRecord, membership)
+            .where(visible)
+            .order_by(ProjectRecord.updated_at.desc(), ProjectRecord.id)
             .limit(limit)
             .offset(offset)
         )
@@ -159,6 +180,9 @@ class SqlAlchemyProjectRepository:
                     finished_at=_as_aware_utc(finished_at) if finished_at is not None else None,
                     total_cost_usd=float(cost) if cost is not None else None,
                 ),
+                ProjectRole.owner
+                if record.owner_id == viewer
+                else (ProjectRole(member_role) if member_role is not None else None),
             )
             for (
                 record,
@@ -170,6 +194,7 @@ class SqlAlchemyProjectRepository:
                 started_at,
                 finished_at,
                 cost,
+                member_role,
             ) in result.all()
         ]
         return rows, total or 0

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import share
 from api.infrastructure.db.models import NodeCommentRecord
 
 PROJECT = {"title": "Intro", "subtitle": "S", "authors": ["Ada"], "topic": "widgets"}
@@ -194,9 +195,10 @@ async def test_requires_login(client: AsyncClient) -> None:
 
 
 async def test_second_user_can_comment_but_not_edit_or_delete_others(
-    authed_client: AsyncClient, authed_client_2: AsyncClient
+    authed_client: AsyncClient, authed_client_2: AsyncClient, session_factory, seeded_user_2,
 ) -> None:
     project_id, node_id = await _setup(authed_client)
+    await share(session_factory, project_id, seeded_user_2, "editor")  # issue #341: a member
     mine = await _post(authed_client, project_id, node_id, bodyMarkdown="mine")
     theirs = await _post(authed_client_2, project_id, node_id, bodyMarkdown="theirs")
     assert mine["authorId"] != theirs["authorId"]
@@ -527,9 +529,10 @@ async def test_authorless_rows(
 
 
 async def test_root_delete_takes_other_users_reply(
-    authed_client: AsyncClient, authed_client_2: AsyncClient
+    authed_client: AsyncClient, authed_client_2: AsyncClient, session_factory, seeded_user_2,
 ) -> None:
     project_id, node_id = await _setup(authed_client)
+    await share(session_factory, project_id, seeded_user_2, "editor")  # issue #341: a member
     root = await _post(authed_client, project_id, node_id, bodyMarkdown="root")
     reply = await _post(authed_client_2, project_id, node_id, bodyMarkdown="r", parentId=root["id"])
     assert (await authed_client.delete(f"/api/v1/comments/{root['id']}")).status_code == 204

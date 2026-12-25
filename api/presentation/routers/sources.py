@@ -20,7 +20,9 @@ from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.queue.source_jobs import SqlAlchemySourceJobQueue
-from api.presentation.deps import current_user
+from api.application.access import AccessService, Capability, ProjectAccess
+from api.presentation.access import get_access_service, project_rule
+
 from api.presentation.schemas.common import Page, PageParams
 from api.presentation.schemas.sources import (
     BibliographyConfirm,
@@ -84,6 +86,7 @@ async def list_sources(
     project_id: uuid.UUID,
     params: PageParams = Depends(),
     service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Page[Source]:
     rows, total = await service.list(project_id, limit=params.limit, offset=params.offset)
     return Page[Source](
@@ -98,9 +101,14 @@ async def list_sources(
 async def add_source(
     project_id: uuid.UUID,
     body: SourceCreate,
-    user: User = Depends(current_user),
     service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
+    access_service: AccessService = Depends(get_access_service),
 ) -> Source:
+    """Attach one of the caller's own uploads (issue #341)."""
+    await access_service.require_own_upload(
+        access.user, body.file_id, not_found=f"file {body.file_id} does not exist"
+    )
     source, file = await service.add(
         project_id,
         file_id=body.file_id,
@@ -110,7 +118,7 @@ async def add_source(
         doi=body.doi,
         url=body.url,
         description=body.description,
-        requested_by=user.id,
+        requested_by=access.user.id,
     )
     return source_to_schema(source, file)
 
@@ -120,6 +128,7 @@ async def get_source(
     project_id: uuid.UUID,
     source_id: uuid.UUID,
     service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Source:
     source, file = await service.get(project_id, source_id)
     return source_to_schema(source, file)
@@ -132,6 +141,7 @@ async def update_source(
     body: SourceUpdate,
     service: SourceService = Depends(get_source_service),
     settings: Settings = Depends(get_settings),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
 ) -> Source:
     changes = body.model_dump(exclude_unset=True, exclude={"bib_record", "bib_lookup_token"})
     if "bib_record" in body.model_fields_set:
@@ -156,6 +166,7 @@ async def remove_source(
     project_id: uuid.UUID,
     source_id: uuid.UUID,
     service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
 ) -> None:
     await service.remove(project_id, source_id)
 
@@ -176,12 +187,12 @@ async def enqueue_source_job(
     source_id: uuid.UUID,
     body: SourceJobCreate,
     response: Response,
-    user: User = Depends(current_user),
     service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
 ) -> SourceJob:
     """Queue the source's `kind` job again (e.g. after it failed): 202. If one
     is already queued or running, that job is returned instead: 200."""
-    job, created = await service.enqueue_job(project_id, source_id, body.kind, requested_by=user.id)
+    job, created = await service.enqueue_job(project_id, source_id, body.kind, requested_by=access.user.id)
     if not created:
         response.status_code = status.HTTP_200_OK
     return source_job_to_schema(job)
@@ -193,6 +204,7 @@ async def confirm_source_bibliography(
     source_id: uuid.UUID,
     body: BibliographyConfirm,
     service: SourceService = Depends(get_source_service),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
 ) -> Source:
     """Accept the `suggested` record the user saw (`bibResolvedAt` as read)
     as is: `bibStatus` becomes `manual`. 409 `bib_not_suggested` for any
@@ -209,8 +221,8 @@ async def lookup_source_bibliography(
     service: SourceService = Depends(get_source_service),
     resolver: Resolver = Depends(get_bib_resolver),
     limiter: LookupLimiter = Depends(get_lookup_limiter),
-    user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
+    access: ProjectAccess = Depends(project_rule(Capability.sources)),
 ) -> BibliographyLookupResult:
     """The record for one DOI, ISBN, arXiv id or BibTeX entry, with the
     source's `kbSourceId` as its `id`. Nothing is stored: `PATCH` the record
@@ -218,7 +230,7 @@ async def lookup_source_bibliography(
     when the service knows none, 503 when lookups are off or the service
     did not answer (a BibTeX entry needs no lookup)."""
     if body.bibtex is None:
-        limiter.acquire(user.id)
+        limiter.acquire(access.user.id)
     result = await service.lookup_bibliography(
         project_id, source_id, resolver, doi=body.doi, isbn=body.isbn, arxiv=body.arxiv, bibtex=body.bibtex
     )

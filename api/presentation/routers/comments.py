@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from api.application.comments import CommentService
 from api.domain.models import CommentKind, CommentStatus, NodeComment, User
-from api.presentation.deps import current_user, get_comment_service
+from api.application.access import Capability, ProjectAccess
+from api.presentation.access import comment_rule, project_rule
+from api.presentation.deps import get_comment_service
 from api.presentation.schemas.comments import (
     Comment,
     CommentCreate,
@@ -56,6 +58,7 @@ async def list_project_comments(
     limit: int = Query(default=_DEFAULT_LIST_LIMIT, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Page[Comment]:
     """Whole threads; `kind`/`status` select thread roots and `limit`/`offset`/
     `total` count roots (each root's replies come along)."""
@@ -69,7 +72,9 @@ async def list_project_comments(
 
 @router.get("/projects/{project_id}/review", response_model=ReviewOverview)
 async def get_review_overview(
-    project_id: uuid.UUID, service: CommentService = Depends(get_comment_service)
+    project_id: uuid.UUID,
+    service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> ReviewOverview:
     """The book-wide review overview: each section's first open review
     issue and the project's open issues by type. Counts per section are on
@@ -101,6 +106,7 @@ async def get_review_rounds(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> ReviewRounds:
     """What each revision round of the section did: the text before and after
     it, word-level hunks, each reviewer issue's outcome (linked to its review
@@ -129,7 +135,9 @@ async def get_review_rounds(
 
 @router.get("/comments/{comment_id}", response_model=Comment)
 async def get_comment(
-    comment_id: uuid.UUID, service: CommentService = Depends(get_comment_service)
+    comment_id: uuid.UUID,
+    service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(comment_rule(Capability.read)),
 ) -> Comment:
     """One card, full payload (a suggestion's `originalMarkdown` /
     `replacementMarkdown` included - the project-wide list leaves them out)."""
@@ -143,6 +151,7 @@ async def list_node_comments(
     kind: CommentKind | None = None,
     status: CommentStatus | None = None,
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> Page[Comment]:
     """Whole threads of the node, not paged (`total` counts thread roots)."""
     rows = await service.list_for_node(project_id, node_id, kind=kind, status=status)
@@ -164,13 +173,13 @@ async def create_node_comment(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     body: CommentCreate,
-    user: User = Depends(current_user),
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(project_rule(Capability.comment)),
 ) -> Comment:
     comment = await service.create(
         project_id,
         node_id,
-        user,
+        access.user,
         body_markdown=body.body_markdown,
         anchor=body.anchor.model_dump() if body.anchor is not None else None,
         parent_id=body.parent_id,
@@ -182,19 +191,19 @@ async def create_node_comment(
 async def update_comment(
     comment_id: uuid.UUID,
     body: CommentUpdate,
-    user: User = Depends(current_user),
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(comment_rule(Capability.comment)),
 ) -> Comment:
-    return to_schema(await service.edit(comment_id, user, body_markdown=body.body_markdown))
+    return to_schema(await service.edit(comment_id, access.user, body_markdown=body.body_markdown))
 
 
 @router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_comment(
     comment_id: uuid.UUID,
-    user: User = Depends(current_user),
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(comment_rule(Capability.comment)),
 ) -> Response:
-    await service.delete(comment_id, user)
+    await service.delete(comment_id, access)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -203,8 +212,9 @@ async def resolve_comment(
     comment_id: uuid.UUID,
     body: CommentResolve | None = None,
     service: CommentService = Depends(get_comment_service),
+    access: ProjectAccess = Depends(comment_rule(Capability.resolve_own)),
 ) -> Comment:
     """Resolve a thread (`{}` or `{"resolved": true}`) or reopen it
     (`{"resolved": false}`). Only a thread's root can be resolved."""
     resolved = body.resolved if body is not None else True
-    return to_schema(await service.set_resolved(comment_id, resolved=resolved))
+    return to_schema(await service.set_resolved(comment_id, access, resolved=resolved))

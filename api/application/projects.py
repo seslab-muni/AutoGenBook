@@ -93,8 +93,14 @@ class ProjectService:
             raise NotFound(f"project {project_id} does not exist")
         return project
 
-    async def list(self, *, limit: int, offset: int) -> tuple[list[ProjectSummary], int]:
-        rows, total = await self._repository.list_with_counts(limit=limit, offset=offset)
+    async def list(
+        self, *, viewer: uuid.UUID, limit: int, offset: int, everything: bool = False
+    ) -> tuple[list[ProjectSummary], int]:
+        """The projects `viewer` owns or is a member of (all live ones when
+        `everything`), newest change first."""
+        rows, total = await self._repository.list_with_counts(
+            limit=limit, offset=offset, viewer=viewer, everything=everything
+        )
         summaries = [
             ProjectSummary(
                 id=project.id,
@@ -112,8 +118,9 @@ class ProjectService:
                 last_run=last_run,
                 created_at=project.created_at,
                 updated_at=project.updated_at,
+                my_role=role,
             )
-            for project, sources_count, outline_node_count, last_run in rows
+            for project, sources_count, outline_node_count, last_run, role in rows
         ]
         return summaries, total
 

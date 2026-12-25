@@ -11,6 +11,7 @@ from api.core.errors import install_error_handlers
 from api.core.cache_headers import NoStoreMiddleware
 from api.core.request_logging import RequestIdMiddleware, configure_request_logging
 from api.core.settings import default_credentials_warning, get_settings
+from api.presentation.access import verify_access_rules
 from api.presentation.deps import current_user, get_revision_runner, require_csrf_header
 from api.presentation.routers.sources import get_lookup_resolver
 from engine.assemble.latex import pandoc_available
@@ -96,25 +97,30 @@ def create_app() -> FastAPI:
     public_router = APIRouter(
         prefix="/api/v1", dependencies=[Depends(require_csrf_header)]
     )
-    public_router.include_router(auth.public_router)
-    public_router.include_router(system.router)
+    # Issue #341: every route declares exactly one access rule matching its path, or the
+    # app does not start (`verify_access_rules`, which also publishes it as `x-access`).
+    for router in (auth.public_router, system.router):
+        public_router.include_router(verify_access_rules(router, public_mount=True))
 
     guarded_router = APIRouter(
         prefix="/api/v1",
         dependencies=[Depends(current_user), Depends(require_csrf_header)],
     )
-    guarded_router.include_router(auth.router)
-    guarded_router.include_router(files.router)
-    guarded_router.include_router(projects.router)
-    guarded_router.include_router(sources.router)
-    guarded_router.include_router(citations.router)
-    guarded_router.include_router(figures.router)
-    guarded_router.include_router(outline.router)
-    guarded_router.include_router(comments.router)
-    guarded_router.include_router(revisions.router)
-    guarded_router.include_router(runs.router)
-    guarded_router.include_router(search.router)
-    guarded_router.include_router(system.guarded_router)
+    for router in (
+        auth.router,
+        files.router,
+        projects.router,
+        sources.router,
+        citations.router,
+        figures.router,
+        outline.router,
+        comments.router,
+        revisions.router,
+        runs.router,
+        search.router,
+        system.guarded_router,
+    ):
+        guarded_router.include_router(verify_access_rules(router, public_mount=False))
 
     app.include_router(public_router)
     app.include_router(guarded_router)

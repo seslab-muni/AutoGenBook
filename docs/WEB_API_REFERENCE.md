@@ -14,7 +14,7 @@ Every endpoint below is implemented in `api/` today and has request/response cov
 - Every API response carries `Cache-Control: no-store` unless the route set its own policy (`api/core/cache_headers.py:NoStoreMiddleware`), alongside the `X-Request-Id` echo: API responses are never to be answered from a browser cache.
 - Every versioned route is mounted under `/api/v1` (`api/main.py:create_app`, `APIRouter(prefix="/api/v1")`). Unversioned `/api/health` and `/api/ready` aliases also exist (`include_in_schema=False`, kept only for the Compose healthcheck) but are not part of the documented contract.
 - FastAPI's auto-generated `/docs` (Swagger UI), `/redoc`, and `/openapi.json` are enabled in-process but served at unprefixed paths, so they are **not reachable** through the nginx-proxied public URL — only routes under `/api/...` are forwarded. To browse the spec, use `openapi.yaml` in this directory (e.g. load it into a local Swagger UI/Redoc instance), or hit the `api` container directly during local development.
-- Every `/api/v1` route requires a valid session cookie except `POST /auth/login`, `GET /health`, and `GET /ready` (see **Authentication** below) — enforced as a router-level dependency (`api/main.py`'s `guarded_router`) and checked structurally by a route-walk test (`tests/api/test_auth.py`) so a newly added route is guarded by default. There is still no CORS middleware; the frontend and API are always same-origin (nginx/Vite proxy), so none is needed. `ProjectRecord.owner_id` / `RunRecord.started_by` are set from the authenticated user on create (`ownerId`/`ownerName`, `startedById`/`startedByName` in responses) — `null` on a project/run predating this or whose user account was later removed.
+- Every `/api/v1` route requires a valid session cookie except `POST /auth/login`, `GET /health`, and `GET /ready` (see **Authentication** below), and checks the caller's role in the project it touches (see **Authorization**) — the session is enforced as a router-level dependency (`api/main.py`'s `guarded_router`) and checked structurally by a route-walk test (`tests/api/test_auth.py`) so a newly added route is guarded by default. There is still no CORS middleware; the frontend and API are always same-origin (nginx/Vite proxy), so none is needed. `ProjectRecord.owner_id` / `RunRecord.started_by` are set from the authenticated user on create (`ownerId`/`ownerName`, `startedById`/`startedByName` in responses) — `null` on a project/run predating this or whose user account was later removed.
 - The `api` container is reachable only from other containers on the Compose `frontend`/`backend` networks (`docker-compose.yml`); it has no published host port. `web` (nginx) is the only container exposed to the host, on `${WEB_PORT:-8080}`.
 - Error responses use RFC 9457 problem details, `Content-Type: application/problem+json`, body `{type, title, status, detail?, instance}` (`api/core/errors.py`). `NotFound`→404, `Conflict`→409, `ValidationFailed`/request validation→422, `PayloadTooLarge`→413, `StorageError`→503, anything unexpected→500.
 - List endpoints return `{items, total, limit, offset}` (`api/presentation/schemas/common.py:Page`); `limit` defaults to 50 and is capped at 200 unless a route documents a different default/cap below.
@@ -22,7 +22,7 @@ Every endpoint below is implemented in `api/` today and has request/response cov
 
 ## Authentication
 
-Email + password login issuing a JWT in an httpOnly, `SameSite=Lax` session cookie (`AUTH_COOKIE_NAME`, default `autogenbook_session`; `AUTH_TOKEN_TTL_H`, default 24). No self-service signup or password reset — accounts are managed with `python -m api.scripts.users` (`create`/`set-password`/`activate`/`deactivate`/`list`). Every active user can see and do everything; there are no roles. `set-password` bumps `password_changed_at`, which invalidates every token issued before that moment on its next request (the only revocation story this needs, with 4 trusted users). Non-GET/HEAD/OPTIONS requests additionally require header `X-Requested-With: XMLHttpRequest` or get a `403`; a custom header can't be sent cross-origin without a CORS preflight, and this API has no CORS middleware, so a foreign `<form>` POST relying on the ambient cookie can never carry it.
+Email + password login issuing a JWT in an httpOnly, `SameSite=Lax` session cookie (`AUTH_COOKIE_NAME`, default `autogenbook_session`; `AUTH_TOKEN_TTL_H`, default 24). No self-service signup or password reset — accounts are managed with `python -m api.scripts.users` (`create`/`set-password`/`activate`/`deactivate`/`list`). What a signed-in user may see and do depends on their role in each project (see **Authorization** below). `set-password` bumps `password_changed_at`, which invalidates every token issued before that moment on its next request (the only revocation story this needs, with 4 trusted users). Non-GET/HEAD/OPTIONS requests additionally require header `X-Requested-With: XMLHttpRequest` or get a `403`; a custom header can't be sent cross-origin without a CORS preflight, and this API has no CORS middleware, so a foreign `<form>` POST relying on the ambient cookie can never carry it.
 
 #### `POST /api/v1/auth/login`
 
@@ -80,6 +80,39 @@ Source: `api/presentation/routers/auth.py:set_llm_key`, `api/application/auth.py
 Clears the caller's stored key (works even when the feature is disabled, so leftovers can be removed). Status codes: `204`; `401`.
 
 Source: `api/presentation/routers/auth.py:clear_llm_key`
+
+## Authorization
+
+Issue #341. Every project has one **owner** (`projects.owner_id`; `ownerId`/`ownerName` in responses) and any number of members, each an **editor**, **reviewer** or **reader** (`project_members`; managed today with `python -m api.scripts.projects`). A user who is neither sees nothing of the project: it is not listed, and every route addressed by its id - or by the id of anything in it (`/runs/{runId}`, `/comments/{commentId}`, `/suggestions/{suggestionId}`, `/files/{fileId}`) - answers `404` with the same body as an id that does not exist. A member whose role lacks what a route needs gets `403` with `code: role_forbidden`.
+
+What each role may do (`api/application/access.py:ROLE_CAPABILITIES`, the one place this is decided):
+
+| Capability | Owner | Editor | Reviewer | Reader | Routes |
+| --- | --- | --- | --- | --- | --- |
+| `read` | ✓ | ✓ | ✓ | ✓ | every `GET` of the project, its run events/artifacts and file contents; `POST .../search` |
+| `comment` | ✓ | ✓ | ✓ | | create/reply; edit and delete one's own |
+| `resolveOwn` | ✓ | ✓ | ✓ | | resolve/reopen a thread one started |
+| `resolve` | ✓ | ✓ | | | resolve/reopen any comment thread |
+| `dismissReview` | ✓ | ✓ | | | resolve/reopen/delete reviewer (and copilot) cards |
+| `suggest` | ✓ | ✓ | ✓ | | copilot `revise`, proofread (on one's own key); withdraw (reject) or cancel one's own suggestion |
+| `acceptSuggestions` | ✓ | ✓ | | | accept or reject anyone's suggestion |
+| `edit` | ✓ | ✓ | | | outline and text writes, outline import, fit-budget, unlock-all |
+| `sources` | ✓ | ✓ | | | sources, their jobs, bibliography, figures |
+| `run` | ✓ | ✓ | | | runs, regenerate, copilot `rewrite`, outline proposals, retry, export builds |
+| `cancelRuns` | ✓ | ✓ | | | cancel any run of the project |
+| `settings` | ✓ | ✓ | | | `PATCH /projects/{id}` |
+| `duplicate` | ✓ | ✓ | | | `POST .../duplicate` (the copy is the caller's; members are not copied) |
+| `share`, `transfer`, `delete` | ✓ | | | | membership, ownership, `DELETE /projects/{id}` |
+
+`Project` and `ProjectSummary` carry the caller's `myRole` and `can` (one boolean per capability above but `read`); clients show controls by `can` and never re-derive it from the role.
+
+Files: a file can be read by whoever uploaded it (`files.uploadedBy`) and by everyone who can read a project holding it as a live source or a run's artifact; only its uploader may delete it (`403 not_uploader` for a member who can read it). A request body may name only the caller's own upload (`fileId` in `POST /projects`, `POST .../sources`, `POST .../outline/parse`): any other id answers like one that does not exist. `GET /files` lists the caller's own uploads.
+
+Streams (`GET /runs/{id}/events/stream`, `GET /suggestions/{id}/events/stream`) re-check access while open (every poll, and every 10th poll) and end without a terminal event once the reader lost it. Figure images are served `Cache-Control: private, max-age=3600`, so a removed member's browser may still show thumbnails it already loaded for up to an hour.
+
+**By construction**: every `/api/v1` route declares exactly one access rule (`api/presentation/access.py`); `create_app` refuses to start when a route has none, two, or one that does not fit the ids in its path, and publishes each rule as the operation's `x-access` in `docs/openapi.yaml` (`public`, `user`, `project:<capability>`, `run:<capability>`, `comment:<capability>`, `suggestion:<capability>`, `file:read|uploader`). `tests/api/test_access.py` walks every operation as an outsider and as each role.
+
+`PROJECT_ACCESS=observe` (default `enforce`) computes every decision and logs the denials (`access would deny ...`, logger `api.access`) but refuses nothing and lists every project (`myRole: null`, every `can` true, for a project the caller is not in) - for a first deploy on a live database.
 
 ## System endpoints
 
@@ -149,7 +182,7 @@ Source: `api/application/files.py:FileService.upload`, `api/presentation/routers
 
 #### `GET /api/v1/files`
 
-Query: `limit` (default 50, max 200), `offset` (default 0). Returns a `Page<File>`.
+Query: `limit` (default 50, max 200), `offset` (default 0). Returns a `Page<File>` of the caller's own uploads (issue #341; run artifacts are listed per run).
 
 Status codes: `200`.
 
@@ -171,7 +204,7 @@ Source: `api/presentation/routers/files.py:get_file_content`
 
 #### `DELETE /api/v1/files/{fileId}`
 
-Status codes: `204`; `404` if the id doesn't exist; `409` if the file is still referenced (`FileRepository.is_referenced` — attached as a project source, a run artifact, etc.).
+Uploader only (issue #341). Status codes: `204`; `404` if the id doesn't exist or the caller cannot read it; `403 not_uploader` for someone who can read it but did not upload it; `409` if the file is still referenced (`FileRepository.is_referenced` — attached as a project source, a run artifact, etc.).
 
 Source: `api/application/files.py:FileService.delete`
 
@@ -478,7 +511,7 @@ Every `OutlineNode` also carries `reviewSummary` (read-only, nullable): the sect
 
 ## Comments
 
-Margin cards of an outline node (issue #182): human comments and replies, reviewer issues (`kind=review`, see **Reviewer issues**) and AI suggestions (`kind=suggestion`, see **Revisions and suggestions**), all in table `node_comments` (soft delete via `deletedAt`, never exposed). Behind the session guard like every route; like the rest of the API any signed-in user can read and comment on any project. Rows of a soft-deleted node or project are never listed and their `/comments/{id}` routes 404. Replacing the outline (`PUT /outline`, or a run that generates one) soft-deletes the old nodes, so their comments are stranded along with their content.
+Margin cards of an outline node (issue #182): human comments and replies, reviewer issues (`kind=review`, see **Reviewer issues**) and AI suggestions (`kind=suggestion`, see **Revisions and suggestions**), all in table `node_comments` (soft delete via `deletedAt`, never exposed). Readable by every member of the project; writing needs `comment` (see **Authorization**). Rows of a soft-deleted node or project are never listed and their `/comments/{id}` routes 404. Replacing the outline (`PUT /outline`, or a run that generates one) soft-deletes the old nodes, so their comments are stranded along with their content.
 
 `Comment`: `id`, `projectId`, `nodeId`, `kind` (`comment|suggestion|review`), `authorId` (nullable: copilot/reviewer), `authorName` (nullable, the author's current display name), `anchor` (nullable = the whole section), `status`, `threadId` (the root row's id; a root's own id), `parentId` (nullable; always the thread root's id), `bodyMarkdown`, `payload` (object; review/suggestion fields, `{}` for comments), `createdAt`, `updatedAt` (moves on any change), `editedAt` (nullable; set only by a body edit).
 
@@ -514,11 +547,11 @@ Body: `bodyMarkdown`. Author only (`403` otherwise, also for suggestion/review r
 
 #### `DELETE /api/v1/comments/{commentId}`
 
-Soft delete, `204`. Author only (`403`); rows with no author (reviewer cards) can be dismissed by any signed-in user. Deleting a `running` suggestion also stops its job (the owning process notices within a second). Deleting a thread root soft-deletes the whole thread (including other users' replies); deleting a reply only that reply.
+Soft delete, `204`. Author only (`403`); rows with no author (reviewer cards) can be dismissed by a member with `dismissReview` (`403 role_forbidden` otherwise). Deleting a `running` suggestion also stops its job (the owning process notices within a second). Deleting a thread root soft-deletes the whole thread (including other users' replies); deleting a reply only that reply.
 
 #### `POST /api/v1/comments/{commentId}/resolve`
 
-Body (optional): `{"resolved": true|false}`, default `true`. `true` sets the thread root's status to `resolved`; `false` reopens it (`open`, or `orphaned` if its anchor is unresolved). Any signed-in user may resolve - this is how a reviewer card is dismissed (a review row has no author; a dismissed issue is not re-created by a later import). `409` for a reply and for a suggestion row.
+Body (optional): `{"resolved": true|false}`, default `true`. `true` sets the thread root's status to `resolved`; `false` reopens it (`open`, or `orphaned` if its anchor is unresolved). A comment thread needs `resolve`, or `resolveOwn` when the caller started it; a reviewer card needs `dismissReview` - resolving it is how it is dismissed (a review row has no author; a dismissed issue is not re-created by a later import). `403 role_forbidden` otherwise. `409` for a reply and for a suggestion row.
 
 Outline badges: `openCommentCount` counts root `comment` rows that are `open` or `orphaned`; `pendingSuggestionCount` counts `suggestion` rows (root or not) that are `running` or `pending`.
 

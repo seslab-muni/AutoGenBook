@@ -36,14 +36,21 @@ class SqlAlchemyFileRepository:
         return {file.id: file for file in rows.all()}
 
     async def list(
-        self, limit: int, offset: int, *, kind: FileKind | None = None
+        self, limit: int, offset: int, *, uploaded_by: uuid.UUID, kind: FileKind | None = None
     ) -> tuple[Sequence[File], int]:
         # `kind` lets the upload picker (`GET /files?kind=upload`) exclude
         # run artifacts from the same listing without a separate endpoint
         # (issue #61) - `None` (the default) keeps the previous unfiltered
         # behavior.
-        count_query = select(func.count()).select_from(File)
-        list_query = select(File).order_by(File.created_at.desc()).limit(limit).offset(offset)
+        # Issue #341: only `uploaded_by`'s own uploads.
+        count_query = select(func.count()).select_from(File).where(File.uploaded_by == uploaded_by)
+        list_query = (
+            select(File)
+            .where(File.uploaded_by == uploaded_by)
+            .order_by(File.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
         if kind is not None:
             count_query = count_query.where(File.kind == kind)
             list_query = list_query.where(File.kind == kind)

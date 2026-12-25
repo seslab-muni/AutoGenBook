@@ -15,7 +15,9 @@ from api.core.db import get_sessionmaker
 from api.domain.models import CommentStatus, NodeComment, User
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
 from api.infrastructure.db.revision_repository import SqlAlchemyRevisionRepository
-from api.presentation.deps import current_user, get_outline_service, get_revision_service
+from api.application.access import Capability, ProjectAccess
+from api.presentation.access import StillAllowed, project_rule, still_reads, suggestion_rule
+from api.presentation.deps import get_outline_service, get_revision_service
 from api.presentation.routers.comments import to_schema as comment_to_schema
 from api.presentation.routers.outline import to_schema as node_to_schema
 from api.presentation.routers.outline import with_hash
@@ -36,6 +38,8 @@ from api.presentation.schemas.runs import run_to_schema
 router = APIRouter(tags=["revisions"])
 
 _SSE_POLL_INTERVAL_S = 0.5
+# Access is re-checked every this many polls (5 s at 0.5 s).
+_ACCESS_RECHECK_POLLS = 10
 _SSE_EVENT_BATCH_LIMIT = 200
 
 
@@ -48,19 +52,22 @@ async def create_revision(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
     body: RevisionCreate,
-    user: User = Depends(current_user),
     service: RevisionService = Depends(get_revision_service),
+    access: ProjectAccess = Depends(project_rule(Capability.suggest)),
 ) -> SuggestionStarted | RunStarted:
     """Start a copilot revision of a section (or a selected range of it).
 
     `verb: "revise"` -> 202 `{kind: "suggestion", suggestion}` with the new
     `running` suggestion card; follow it with `GET /suggestions/{id}/events/stream`
     (or the node's comment list). `verb: "rewrite"` -> 202 `{kind: "run", runId,
-    run}`: it is a regenerate run, with the regenerate endpoint's 409s."""
+    run}`: it is a regenerate run, with the regenerate endpoint's 409s, and needs
+    the `run` capability (issue #341)."""
+    if body.verb == "rewrite":
+        access.require(Capability.run)
     started = await service.start(
         project_id,
         node_id,
-        user,
+        access.user,
         verb=body.verb,
         scope=body.scope,
         anchor=body.anchor.model_dump() if body.anchor is not None else None,
@@ -95,15 +102,15 @@ async def create_revision(
 async def proofread_node(
     project_id: uuid.UUID,
     node_id: uuid.UUID,
-    user: User = Depends(current_user),
     service: RevisionService = Depends(get_revision_service),
+    access: ProjectAccess = Depends(project_rule(Capability.suggest)),
 ) -> ProofreadStarted:
     """Proofread a section, or every section under a chapter: one `running`
     `proofread` suggestion per section that has text, is not being generated
     and has no revision running (409 `section_empty` when there is none - for a
     single section the specific reason - and 429 `too_many_proofreads` beyond
     `PROOFREAD_MAX_SECTIONS`). Follow each with `GET /suggestions/{id}/events/stream`."""
-    created = await service.proofread_chapter(project_id, node_id, user)
+    created = await service.proofread_chapter(project_id, node_id, access.user)
     return ProofreadStarted(suggestions=[comment_to_schema(c) for c in created])
 
 
@@ -111,9 +118,9 @@ async def proofread_node(
 async def accept_suggestion(
     suggestion_id: uuid.UUID,
     body: SuggestionAccept | None = None,
-    user: User = Depends(current_user),
     service: RevisionService = Depends(get_revision_service),
     outline: OutlineService = Depends(get_outline_service),
+    access: ProjectAccess = Depends(suggestion_rule(Capability.accept_suggestions)),
 ) -> SuggestionAccepted:
     """Apply a `pending` suggestion to the section (409 `stale` when the text
     changed so that it no longer applies cleanly, 409 `not_pending`,
@@ -121,7 +128,7 @@ async def accept_suggestion(
     and re-anchors the section's other cards, all in one transaction."""
     accepted = await service.accept(
         suggestion_id,
-        user,
+        access.user,
         hunk_indexes=body.hunk_indexes if body is not None else None,
         expected_content_hash=body.expected_content_hash if body is not None else None,
     )
@@ -134,21 +141,21 @@ async def accept_suggestion(
 @router.post("/suggestions/{suggestion_id}/reject", response_model=Comment)
 async def reject_suggestion(
     suggestion_id: uuid.UUID,
-    user: User = Depends(current_user),
     service: RevisionService = Depends(get_revision_service),
+    access: ProjectAccess = Depends(suggestion_rule(Capability.suggest)),
 ) -> Comment:
-    return comment_to_schema(await service.reject(suggestion_id, user))
+    return comment_to_schema(await service.reject(suggestion_id, access))
 
 
 @router.post("/suggestions/{suggestion_id}/cancel", response_model=Comment)
 async def cancel_suggestion(
     suggestion_id: uuid.UUID,
-    user: User = Depends(current_user),
     service: RevisionService = Depends(get_revision_service),
+    access: ProjectAccess = Depends(suggestion_rule(Capability.suggest)),
 ) -> Comment:
     """Cancel a `running` revision (author only). Idempotent for an already
     `cancelled` one."""
-    return comment_to_schema(await service.cancel(suggestion_id, user))
+    return comment_to_schema(await service.cancel(suggestion_id, access.user))
 
 
 def _terminal_name(row: NodeComment | None) -> str:
@@ -165,15 +172,23 @@ async def _stream_suggestion_events(
     is_disconnected: Callable[[], Awaitable[bool]],
     session_factory: async_sessionmaker[AsyncSession],
     poll_interval_s: float,
+    still_allowed: StillAllowed | None = None,
 ) -> AsyncIterator[dict]:
     """Tail the suggestion's progress events from the database, then end with
     one terminal event once its status left `running`. Reads only the
     database, so it works on any replica and survives reconnects
-    (`Last-Event-ID`)."""
+    (`Last-Event-ID`). Ends early, with no terminal event, once
+    `still_allowed` (checked every `_ACCESS_RECHECK_POLLS` polls) says the
+    reader lost access to the project (issue #341)."""
+    polls = 0
     while True:
         if await is_disconnected():
             return
         async with session_factory() as session:
+            if still_allowed is not None and polls % _ACCESS_RECHECK_POLLS == 0:
+                if not await still_allowed(session):
+                    return
+            polls += 1
             # The row first, then the events: a job writes its last events
             # before it leaves `running`, so a terminal row seen here means all
             # of its events are visible to the read below - the terminal event
@@ -228,6 +243,7 @@ async def stream_suggestion_events(
     request: Request,
     service: RevisionService = Depends(get_revision_service),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_sessionmaker),
+    access: ProjectAccess = Depends(suggestion_rule(Capability.read)),
 ) -> EventSourceResponse:
     """Server-sent events of a revision: `progress` events (the engine's
     `retrieve` / `revise` / `diff` stages), then one terminal `done`
@@ -241,6 +257,11 @@ async def stream_suggestion_events(
     after_seq = int(last_event_id) if last_event_id and last_event_id.isdigit() else 0
     return EventSourceResponse(
         _stream_suggestion_events(
-            suggestion_id, after_seq, request.is_disconnected, session_factory, _SSE_POLL_INTERVAL_S
+            suggestion_id,
+            after_seq,
+            request.is_disconnected,
+            session_factory,
+            _SSE_POLL_INTERVAL_S,
+            still_allowed=still_reads(access),
         )
     )

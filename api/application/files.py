@@ -142,9 +142,9 @@ class FileService:
         return file
 
     async def list(
-        self, limit: int, offset: int, *, kind: FileKind | None = None
+        self, limit: int, offset: int, *, uploaded_by: uuid.UUID, kind: FileKind | None = None
     ) -> tuple[list[File], int]:
-        items, total = await self._repository.list(limit, offset, kind=kind)
+        items, total = await self._repository.list(limit, offset, kind=kind, uploaded_by=uploaded_by)
         return list(items), total
 
     async def delete(self, file_id: uuid.UUID) -> None:

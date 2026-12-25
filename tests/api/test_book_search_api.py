@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text, update
 
 import api.application.book_search as book_search
+from tests.api.conftest import share
 from api.application.book_search import BookIndexer, IndexCache, get_index_cache, locate, utf16_offset
 from api.core.settings import Settings, get_settings
 from api.infrastructure.db.models import (
@@ -383,7 +384,8 @@ async def test_a_run_on_the_same_key_slows_embedding_down(
 async def test_search_needs_a_live_project(authed_client: AsyncClient) -> None:
     missing = await authed_client.post(f"/api/v1/projects/{uuid.uuid4()}/search", json={"query": "anything"})
     assert missing.status_code == 404
-    too_long = await authed_client.post(f"/api/v1/projects/{uuid.uuid4()}/search", json={"query": "x" * 501})
+    project_id, _nodes = await _book(authed_client)
+    too_long = await authed_client.post(f"/api/v1/projects/{project_id}/search", json={"query": "x" * 501})
     assert too_long.status_code == 422
 
 
@@ -452,7 +454,7 @@ async def test_a_failing_project_does_not_stop_the_others(
 
 async def test_the_index_embeds_with_the_owners_key_and_the_query_with_the_searchers(
     app, authed_client: AsyncClient, authed_client_2: AsyncClient, session_factory, fake_llm,
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, seeded_user_2,
 ) -> None:
     enabled = get_settings().model_copy(update={"llm_key_encryption_key": Fernet.generate_key().decode()})
     app.dependency_overrides[get_settings] = lambda: enabled
@@ -470,6 +472,7 @@ async def test_the_index_embeds_with_the_owners_key_and_the_query_with_the_searc
         stored = await client.put("/api/v1/auth/me/llm-key", json={"apiKey": key})
         assert stored.status_code == 200, stored.text
     project_id, _nodes = await _book(authed_client)
+    await share(session_factory, project_id, seeded_user_2, "editor")  # issue #341: a member
     clock = Clock()
     await _later(_indexer(session_factory, fake_llm, enabled, clock), clock)
     assert keys and all(auth == "Bearer sk-owner-key-0001" for _text, auth in keys)

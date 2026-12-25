@@ -114,7 +114,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Files */
+        /**
+         * List Files
+         * @description The signed-in user's own uploads (issue #341); `kind=artifact` is
+         *     therefore always empty: run artifacts are listed per run.
+         */
         get: operations["files-list_files"];
         put?: never;
         /** Upload File */
@@ -167,7 +171,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Projects */
+        /**
+         * List Projects
+         * @description The projects the signed-in user owns or is a member of, each with their
+         *     role and what it allows (issue #341).
+         */
         get: operations["projects-list_projects"];
         put?: never;
         /** Create Project */
@@ -241,7 +249,10 @@ export interface paths {
         /** List Sources */
         get: operations["sources-list_sources"];
         put?: never;
-        /** Add Source */
+        /**
+         * Add Source
+         * @description Attach one of the caller's own uploads (issue #341).
+         */
         post: operations["sources-add_source"];
         delete?: never;
         options?: never;
@@ -490,8 +501,9 @@ export interface paths {
         put?: never;
         /**
          * Parse Outline
-         * @description Preview pasted text or an uploaded file as an outline draft diffed
-         *     against the current outline (issue #185). Writes nothing.
+         * @description Preview pasted text or an uploaded file (one of the caller's own
+         *     uploads) as an outline draft diffed against the current outline (issue
+         *     #185). Writes nothing.
          */
         post: operations["outline-parse_outline"];
         delete?: never;
@@ -755,7 +767,8 @@ export interface paths {
          *     `verb: "revise"` -> 202 `{kind: "suggestion", suggestion}` with the new
          *     `running` suggestion card; follow it with `GET /suggestions/{id}/events/stream`
          *     (or the node's comment list). `verb: "rewrite"` -> 202 `{kind: "run", runId,
-         *     run}`: it is a regenerate run, with the regenerate endpoint's 409s.
+         *     run}`: it is a regenerate run, with the regenerate endpoint's 409s, and needs
+         *     the `run` capability (issue #341).
          */
         post: operations["revisions-create_revision"];
         delete?: never;
@@ -2226,6 +2239,8 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+            myRole: components["schemas"]["ProjectRole"] | null;
+            can: components["schemas"]["ProjectPermissions"];
         };
         /** ProjectCitations */
         ProjectCitations: {
@@ -2301,6 +2316,51 @@ export interface components {
             /** Outline */
             outline?: components["schemas"]["OutlineTreeReplaceNode"][] | null;
         };
+        /**
+         * ProjectPermissions
+         * @description What the signed-in user may do in the project (issue #341), from their
+         *     role (`api.application.access.ROLE_CAPABILITIES`); reading is implied.
+         *     The app shows controls by these, never by re-deriving them from the role.
+         */
+        ProjectPermissions: {
+            /** Comment */
+            comment: boolean;
+            /** Resolveown */
+            resolveOwn: boolean;
+            /** Resolve */
+            resolve: boolean;
+            /** Dismissreview */
+            dismissReview: boolean;
+            /** Suggest */
+            suggest: boolean;
+            /** Acceptsuggestions */
+            acceptSuggestions: boolean;
+            /** Edit */
+            edit: boolean;
+            /** Sources */
+            sources: boolean;
+            /** Run */
+            run: boolean;
+            /** Cancelruns */
+            cancelRuns: boolean;
+            /** Settings */
+            settings: boolean;
+            /** Duplicate */
+            duplicate: boolean;
+            /** Share */
+            share: boolean;
+            /** Delete */
+            delete: boolean;
+            /** Transfer */
+            transfer: boolean;
+        };
+        /**
+         * ProjectRole
+         * @description What a user is in a project (issue #341). Exactly one `owner`, held in
+         *     `projects.owner_id`; the other three are `project_members` rows.
+         * @enum {string}
+         */
+        ProjectRole: "owner" | "editor" | "reviewer" | "reader";
         /** ProjectSummary */
         ProjectSummary: {
             /**
@@ -2340,6 +2400,8 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+            myRole: components["schemas"]["ProjectRole"] | null;
+            can: components["schemas"]["ProjectPermissions"];
         };
         /** ProjectUpdate */
         ProjectUpdate: {
@@ -3534,6 +3596,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3690,6 +3759,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3725,6 +3801,13 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3755,6 +3838,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Project"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3860,6 +3950,13 @@ export interface operations {
                     "application/json": components["schemas"]["Source"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3922,6 +4019,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3957,6 +4061,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Source"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4003,6 +4114,13 @@ export interface operations {
                     "application/json": components["schemas"]["SourceJob"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4039,6 +4157,13 @@ export interface operations {
                     "application/json": components["schemas"]["Source"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4074,6 +4199,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BibliographyLookupResult"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4213,6 +4345,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SourceFigure"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4356,6 +4495,13 @@ export interface operations {
                     "application/json": components["schemas"]["Page_OutlineNode_"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4390,6 +4536,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OutlineNode"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4426,6 +4579,13 @@ export interface operations {
                     "application/json": components["schemas"]["OutlineDraft"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4460,6 +4620,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Run"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4524,6 +4691,13 @@ export interface operations {
                     "application/json": components["schemas"]["Page_OutlineNode_"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4554,6 +4728,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Page_OutlineNode_"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4617,6 +4798,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4652,6 +4840,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OutlineNode"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4812,6 +5007,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4846,6 +5048,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Comment"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4918,6 +5127,13 @@ export interface operations {
                     "application/json": components["schemas"]["Comment"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4952,6 +5168,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Comment"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4989,6 +5212,13 @@ export interface operations {
                     "application/json": components["schemas"]["SuggestionStarted"] | components["schemas"]["RunStarted"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5020,6 +5250,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProofreadStarted"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -5056,6 +5293,13 @@ export interface operations {
                     "application/json": components["schemas"]["SuggestionAccepted"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5087,6 +5331,13 @@ export interface operations {
                     "application/json": components["schemas"]["Comment"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5117,6 +5368,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Comment"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -5220,6 +5478,13 @@ export interface operations {
                     "application/json": components["schemas"]["Run"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5255,6 +5520,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Run"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -5318,6 +5590,13 @@ export interface operations {
                     "application/json": components["schemas"]["Run"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5353,6 +5632,13 @@ export interface operations {
                     "application/json": components["schemas"]["Run"];
                 };
             };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5383,6 +5669,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Run"];
                 };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -18,7 +18,9 @@ from api.application.revisions import RevisionRunner
 from api.core.db import get_session
 from api.core.settings import Settings, get_settings
 from api.domain.models import User
-from api.presentation.deps import current_user, get_revision_runner
+from api.application.access import Capability, ProjectAccess
+from api.presentation.access import project_rule
+from api.presentation.deps import get_revision_runner
 from api.presentation.schemas.search import (
     BookSearchIndex,
     BookSearchRequest,
@@ -48,15 +50,15 @@ def get_book_search_service(
 async def search_book(
     project_id: uuid.UUID,
     body: BookSearchRequest,
-    user: User = Depends(current_user),
     service: BookSearchService = Depends(get_book_search_service),
+    access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> BookSearchResponse:
     """Passages of the book that say what `query` asks for: by its words
     (every inflected form) and by meaning (embeddings), ranked. Answers from
     what is indexed while the index is building, and from the word index alone
     when the query cannot be embedded (`index.state`). A query under three
     characters gets no results."""
-    outcome = await service.search(project_id, user, body.query, limit=body.limit)
+    outcome = await service.search(project_id, access.user, body.query, limit=body.limit)
     return BookSearchResponse(
         results=[
             BookSearchResult(

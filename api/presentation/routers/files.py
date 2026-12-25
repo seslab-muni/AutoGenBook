@@ -10,7 +10,8 @@ from starlette import status
 
 from api.application.files import FileService
 from api.domain.models import FileKind, User
-from api.presentation.deps import current_user, get_file_service
+from api.presentation.access import file_rule, signed_in
+from api.presentation.deps import get_file_service
 from api.presentation.schemas.common import Page
 from api.presentation.schemas.files import File as FileSchema
 
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/files", tags=["files"])
 async def upload_file(
     request: Request,
     file: UploadFile = FastAPIFile(...),
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in),
     service: FileService = Depends(get_file_service),
 ):
     content_length = request.headers.get("content-length")
@@ -36,8 +37,11 @@ async def list_files(
     offset: int = Query(default=0, ge=0),
     kind: FileKind | None = Query(default=None),
     service: FileService = Depends(get_file_service),
+    user: User = Depends(signed_in),
 ):
-    items, total = await service.list(limit=limit, offset=offset, kind=kind)
+    """The signed-in user's own uploads (issue #341); `kind=artifact` is
+    therefore always empty: run artifacts are listed per run."""
+    items, total = await service.list(limit=limit, offset=offset, kind=kind, uploaded_by=user.id)
     return Page[FileSchema](items=items, total=total, limit=limit, offset=offset)
 
 
@@ -45,6 +49,7 @@ async def list_files(
 async def get_file(
     file_id: uuid.UUID,
     service: FileService = Depends(get_file_service),
+    _file: None = Depends(file_rule("read")),
 ):
     return await service.get(file_id)
 
@@ -53,6 +58,7 @@ async def get_file(
 async def get_file_content(
     file_id: uuid.UUID,
     service: FileService = Depends(get_file_service),
+    _file: None = Depends(file_rule("read")),
 ):
     file, chunks = await service.open_content(file_id)
     filename = quote(file.filename)
@@ -74,5 +80,6 @@ async def get_file_content(
 async def delete_file(
     file_id: uuid.UUID,
     service: FileService = Depends(get_file_service),
+    _file: None = Depends(file_rule("uploader")),
 ) -> None:
     await service.delete(file_id)

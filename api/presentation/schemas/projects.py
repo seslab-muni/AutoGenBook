@@ -7,7 +7,8 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from api.domain.models import OutputFormat, RunStatus, TargetAudience
+from api.application.access import Capability
+from api.domain.models import OutputFormat, ProjectRole, RunStatus, TargetAudience
 from api.presentation.schemas.citations import CitationStyleId
 from api.presentation.schemas.common import BaseSchema, NonBlankStr
 from api.presentation.schemas.outline import OutlineTreeReplace
@@ -79,6 +80,32 @@ class ProjectUpdate(BaseSchema):
     extended_reviews: bool | None = None
 
 
+class ProjectPermissions(BaseSchema):
+    """What the signed-in user may do in the project (issue #341), from their
+    role (`api.application.access.ROLE_CAPABILITIES`); reading is implied.
+    The app shows controls by these, never by re-deriving them from the role."""
+
+    comment: bool
+    resolve_own: bool
+    resolve: bool
+    dismiss_review: bool
+    suggest: bool
+    accept_suggestions: bool
+    edit: bool
+    sources: bool
+    run: bool
+    cancel_runs: bool
+    settings: bool
+    duplicate: bool
+    share: bool
+    delete: bool
+    transfer: bool
+
+    @classmethod
+    def of(cls, capabilities: frozenset[Capability]) -> "ProjectPermissions":
+        return cls(**{name: Capability(name) in capabilities for name in cls.model_fields})
+
+
 class Project(BaseSchema):
     id: uuid.UUID
     owner_id: uuid.UUID | None = None
@@ -108,6 +135,10 @@ class Project(BaseSchema):
     last_run_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
+    # Issue #341: the signed-in user's role (null only under `PROJECT_ACCESS=observe`
+    # for a project they are not in) and what it allows.
+    my_role: ProjectRole | None
+    can: ProjectPermissions
 
 
 class LastRun(BaseSchema):
@@ -136,3 +167,5 @@ class ProjectSummary(BaseSchema):
     last_run: LastRun | None = None
     created_at: datetime
     updated_at: datetime
+    my_role: ProjectRole | None
+    can: ProjectPermissions
