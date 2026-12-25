@@ -26,6 +26,7 @@ import {
   projectToFormValues,
 } from '@/features/projects/lib/project-form';
 import type { ProjectFormValues } from '@/features/projects/lib/project-form';
+import { UsagePanel } from '@/features/usage/usage-panel';
 import { useUiStore } from '@/stores/ui-store';
 
 interface ProjectSettingsDialogProps {
@@ -111,6 +112,12 @@ export function ProjectSettingsDialog({ project }: ProjectSettingsDialogProps) {
               onChange={handleFormChange}
             />
           </form>
+          {project.can.usage ? (
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">Usage</h3>
+              <UsagePanel scope={{ kind: 'project', projectId: project.id }} groupBy="person" />
+            </div>
+          ) : null}
           <DialogFooter className="sm:justify-between">
             <div className="flex gap-2">
               <Button

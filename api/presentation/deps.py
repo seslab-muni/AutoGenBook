@@ -6,6 +6,8 @@ from fastapi import Depends, Request, Security
 from fastapi.security import APIKeyCookie
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.application.usage import UsageService
+from api.infrastructure.db.usage_repository import SqlAlchemyUsageRepository
 from api.application.access_requests import AccessRequestService
 from api.application.accounts import AccountService
 from api.application.auth import AuthService
@@ -234,3 +236,7 @@ def get_access_request_service(
         accounts,
         settings,
     )
+
+
+def get_usage_service(session: AsyncSession = Depends(get_session)) -> UsageService:
+    return UsageService(SqlAlchemyUsageRepository(session))

@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { UsagePanel } from '@/features/usage/usage-panel';
 import { useUiStore } from '@/stores/ui-store';
 
 /** "Key set, ends in ••••1234, updated 5 Oct 2026" — only ever the last four characters. */
@@ -95,7 +96,7 @@ export function AccountDialog() {
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeModal()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="custom-scrollbar max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Account</DialogTitle>
           <DialogDescription>
@@ -180,6 +181,10 @@ export function AccountDialog() {
             </Button>
           </DialogFooter>
         </form>
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold text-foreground">Usage</h3>
+          <UsagePanel scope={{ kind: 'mine' }} groupBy="project" />
+        </div>
       </DialogContent>
 
       <ConfirmDialog

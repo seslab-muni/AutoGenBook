@@ -29,6 +29,7 @@ const EVERYTHING: ProjectCan = {
   share: true,
   delete: true,
   transfer: true,
+  usage: true,
 };
 
 /**

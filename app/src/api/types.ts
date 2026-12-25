@@ -121,6 +121,8 @@ export type SectionCompare = components['schemas']['SectionCompare'];
 /** One earlier text of a section (`GET .../versions`, issue #364). */
 export type SectionVersion = components['schemas']['SectionVersion'];
 export type SectionVersionDetail = components['schemas']['SectionVersionDetail'];
+/** One person's usage in one project (`GET /usage`, issue #364). */
+export type UsageRow = components['schemas']['UsageRow'];
 /** Response anchor: every field may be missing or `null` (orphaned) — see `features/editor/lib/anchors.ts`. */
 export type CommentAnchor = components['schemas']['CommentAnchorOut'];
 export type CommentAnchorIn = components['schemas']['CommentAnchorIn'];

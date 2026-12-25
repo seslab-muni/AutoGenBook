@@ -103,6 +103,7 @@ What each role may do (`api/application/access.py:ROLE_CAPABILITIES`, the one pl
 | `settings` | ✓ | ✓ | | | `PATCH /projects/{id}` |
 | `duplicate` | ✓ | ✓ | | | `POST .../duplicate` (the copy is the caller's; members are not copied) |
 | `share`, `transfer`, `delete` | ✓ | | | | membership, ownership, `DELETE /projects/{id}` |
+| `usage` | ✓ | | | | `GET /projects/{id}/usage` (what the project consumed, per person) |
 
 `Project` and `ProjectSummary` carry the caller's `myRole` and `can` (one boolean per capability above but `read`); clients show controls by `can` and never re-derive it from the role.
 
@@ -121,6 +122,10 @@ Author-only actions (edit or delete one's own comment, cancel one's own revision
 Issue #348. Accounts still have no self-service signup and no mail. An **administrator** (`users.is_admin`, granted only with `python -m api.scripts.users set-admin --email …`; `GET /auth/me` reports `isAdmin`) manages them from the app. Every `/api/v1/admin/...` route has the access rule `admin` and answers `403 not_admin` to anyone else.
 
 `Account`: `id`, `email`, `displayName`, `isActive`, `isAdmin`, `hasLlmKey` (whether a personal LLM key is stored - never the key or any part of it), `ownedProjects` (live projects), `createdAt`. A **one-time link** is `{token, expiresAt}`: the app shows `<origin>/app/join#<token>` once, for the administrator to hand over; only the token's SHA-256 is stored, and it stops working once used, when replaced, when its account is deactivated, or at `expiresAt` (`PASSWORD_LINK_TTL_H`, default 24).
+
+#### Usage: `GET /api/v1/usage`, `GET /api/v1/projects/{projectId}/usage`, `GET /api/v1/admin/usage`
+
+What models consumed, from what is stored already (issue #364; `api/application/usage.py`): one's own (any signed-in user), a project's (`usage`: its owner) and everyone's (administrators, `403 not_admin` otherwise). Query `since` (inclusive) and `until` (exclusive), ISO times, both optional (`422` unless `until` is after `since`). `200` `{"since", "until", "rows"}`, one row per person and project, largest spend first: `runs`, `runTokens`, `runCostUsd` - the runs they started (every kind; the engine's ledger of each run's requests, the citation check inside it included), dated by when they finished, else started, else were queued; `ownKeyRuns`, `ownKeyTokens` - of those, the ones that ran on their own key (the run's `llmKeySource: "user"` event), the rest on the deployment's key; `suggestions`, `suggestionTokens`, `suggestionCostUsd` - their copilot requests (revisions, rewrites, proofreads: the usage stored on the suggestion), dated by when asked (which key one used is not recorded); `tokens`, `costUsd` (sums; a cost is `null` when nothing in the row reported one); `unpriced` - runs and requests with tokens but no cost. Soft-deleted projects are included. **Not recorded, so not counted:** the source jobs' model calls (bibliographic records, figure descriptions, locators) and the book search's embeddings.
 
 #### `GET /api/v1/admin/users`
 
