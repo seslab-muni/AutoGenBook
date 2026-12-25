@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from sqlalchemy import Boolean, CHAR, BigInteger, DateTime, Enum as SqlEnum, Text, Uuid
+from sqlalchemy import Boolean, CHAR, BigInteger, DateTime, Enum as SqlEnum, ForeignKey, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.core.db import Base
@@ -120,6 +120,47 @@ class User:
     llm_api_key_updated_at: datetime | None = None
 
 
+class ProjectRole(str, enum.Enum):
+    """What a user is in a project (issue #341). Exactly one `owner`, held in
+    `projects.owner_id`; the other three are `project_members` rows."""
+
+    owner = "owner"
+    editor = "editor"
+    reviewer = "reviewer"
+    reader = "reader"
+
+
+# The roles a `project_members` row may hold (its CHECK constraint): never the owner.
+MEMBER_ROLES = (ProjectRole.editor, ProjectRole.reviewer, ProjectRole.reader)
+
+
+@dataclass
+class ProjectMember:
+    """A user's live membership of a project they do not own, with the account
+    fields a member list shows (joined at read time)."""
+
+    project_id: uuid.UUID
+    user_id: uuid.UUID
+    role: ProjectRole
+    email: str
+    display_name: str
+    is_active: bool
+    added_by: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass
+class ProjectOwnership:
+    """A live project and its owner account, as the admin CLI lists them;
+    `owner_email` is None when the project has no owner."""
+
+    project_id: uuid.UUID
+    title: str
+    owner_email: str | None
+    owner_active: bool | None
+
+
 class SourceType(str, enum.Enum):
     pdf = "pdf"
     doc = "doc"
@@ -198,6 +239,9 @@ class SourceJob:
     started_at: datetime | None
     finished_at: datetime | None
     updated_at: datetime
+    # Issue #341: who queued it (an upload, a re-queue); NULL for jobs queued by a
+    # migration or before this was recorded.
+    requested_by: uuid.UUID | None = None
 
 
 @dataclass
@@ -549,6 +593,11 @@ class File(Base):
         DateTime(timezone=True),
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
+    )
+    # Issue #341: who uploaded it; NULL for run artifacts and for uploads from
+    # before this was recorded.
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
 

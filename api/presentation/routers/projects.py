@@ -76,7 +76,7 @@ async def _to_schema(
 
 
 async def _add_sources(
-    project_id: uuid.UUID, sources: list, source_service: SourceService
+    project_id: uuid.UUID, sources: list, source_service: SourceService, user: User
 ) -> None:
     for source_input in sources:
         await source_service.add(
@@ -88,6 +88,7 @@ async def _add_sources(
             doi=source_input.doi,
             url=source_input.url,
             description=source_input.description,
+            requested_by=user.id,
         )
 
 
@@ -123,7 +124,7 @@ async def create_project(
         # the just-created project (and any sources already inserted) so the
         # client never sees a half-populated / orphaned one on a 422 (issue #49).
         if body.sources:
-            await _add_sources(project.id, body.sources, source_service)
+            await _add_sources(project.id, body.sources, source_service, user)
         wizard_outline = body.outline
         if wizard_outline is not None:
             tree = [entry.model_dump(exclude_unset=True) for entry in wizard_outline]
@@ -189,6 +190,7 @@ async def duplicate_project(
             url=source.url,
             description=source.description,
             own_work=source.own_work,
+            requested_by=user.id,
         )
         source_id_map[source.id] = copy.id
     await outline_service.duplicate_from(project_id, project.id, source_id_map=source_id_map)

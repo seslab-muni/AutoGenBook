@@ -98,6 +98,7 @@ async def list_sources(
 async def add_source(
     project_id: uuid.UUID,
     body: SourceCreate,
+    user: User = Depends(current_user),
     service: SourceService = Depends(get_source_service),
 ) -> Source:
     source, file = await service.add(
@@ -109,6 +110,7 @@ async def add_source(
         doi=body.doi,
         url=body.url,
         description=body.description,
+        requested_by=user.id,
     )
     return source_to_schema(source, file)
 
@@ -174,11 +176,12 @@ async def enqueue_source_job(
     source_id: uuid.UUID,
     body: SourceJobCreate,
     response: Response,
+    user: User = Depends(current_user),
     service: SourceService = Depends(get_source_service),
 ) -> SourceJob:
     """Queue the source's `kind` job again (e.g. after it failed): 202. If one
     is already queued or running, that job is returned instead: 200."""
-    job, created = await service.enqueue_job(project_id, source_id, body.kind)
+    job, created = await service.enqueue_job(project_id, source_id, body.kind, requested_by=user.id)
     if not created:
         response.status_code = status.HTTP_200_OK
     return source_job_to_schema(job)

@@ -95,7 +95,10 @@ class SourceService:
         url: str | None = None,
         description: str | None = None,
         own_work: bool = False,
+        requested_by: uuid.UUID | None = None,
     ) -> tuple[Source, File]:
+        """Attach the upload `file_id`; its upload-time jobs run on
+        `requested_by`'s key (issue #341)."""
         await self._require_project(project_id)
         file = await self._require_file(file_id)
         if not file.kb_eligible:
@@ -126,13 +129,20 @@ class SourceService:
         # The source and its upload-time jobs commit together.
         source = await self._sources.add(source, commit=False)
         for handler in self._registry.applicable(source, file):
-            job, _created = await self._enqueue(source, handler.kind, commit=False)
+            job, _created = await self._enqueue(
+                source, handler.kind, commit=False, requested_by=requested_by
+            )
             source.jobs.append(job)
         await self._jobs.commit()
         return source, file
 
     async def enqueue_job(
-        self, project_id: uuid.UUID, source_id: uuid.UUID, kind: str
+        self,
+        project_id: uuid.UUID,
+        source_id: uuid.UUID,
+        kind: str,
+        *,
+        requested_by: uuid.UUID | None = None,
     ) -> tuple[SourceJob, bool]:
         """Queue `kind` for the source again, or return its active job; the
         flag says whether a new job was queued."""
@@ -142,10 +152,10 @@ class SourceService:
             raise ValidationFailed(f"unknown source job kind '{kind}'")
         if not handler.applies_to(source, file):
             raise ValidationFailed(f"source job kind '{kind}' does not apply to '{file.filename}'")
-        return await self._enqueue(source, kind, commit=True)
+        return await self._enqueue(source, kind, commit=True, requested_by=requested_by)
 
     async def _enqueue(
-        self, source: Source, kind: str, *, commit: bool
+        self, source: Source, kind: str, *, commit: bool, requested_by: uuid.UUID | None
     ) -> tuple[SourceJob, bool]:
         return await self._jobs.enqueue(
             project_id=source.project_id,
@@ -153,6 +163,7 @@ class SourceService:
             kind=kind,
             max_attempts=self._max_job_attempts,
             commit=commit,
+            requested_by=requested_by,
         )
 
     async def _pair_with_files(self, sources: list[Source]) -> list[tuple[Source, File]]:

@@ -76,7 +76,13 @@ class FileService:
         self._storage = storage
         self._max_bytes = settings.max_upload_mb * 1024 * 1024
 
-    async def upload(self, upload: UploadFile, content_length: int | None = None) -> File:
+    async def upload(
+        self,
+        upload: UploadFile,
+        content_length: int | None = None,
+        *,
+        uploaded_by: uuid.UUID | None = None,
+    ) -> File:
         # `content_length` is the request's `Content-Length` header (the whole
         # multipart body, not just this field, so it over-counts by the
         # boundary/other-fields overhead) - a cheap upper-bound check that
@@ -111,6 +117,7 @@ class FileService:
             kind=FileKind.upload,
             kb_eligible=_is_kb_eligible(filename),
             created_at=datetime.now(timezone.utc),
+            uploaded_by=uploaded_by,
         )
         try:
             await self._repository.add(file)

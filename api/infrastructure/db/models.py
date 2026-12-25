@@ -175,6 +175,60 @@ class ProjectRecord(Base):
     )
 
 
+MEMBER_ROLES_SQL = "role IN ('editor', 'reviewer', 'reader')"
+
+
+class ProjectMemberRecord(Base):
+    """A user's role in a project they do not own (issue #341). The owner is
+    `projects.owner_id`, never a row here (the CHECK keeps `owner` out). Leaving
+    or being removed soft-deletes the row (`deleted_at`, `removed_by`); a later
+    share inserts a new one, so at most one live row per (project, user)."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (
+        sa.CheckConstraint(MEMBER_ROLES_SQL, name="ck_project_members_role"),
+        sa.Index(
+            "uq_project_members_active",
+            "project_id",
+            "user_id",
+            unique=True,
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+        # The hub's "projects shared with me".
+        sa.Index(
+            "ix_project_members_user_active",
+            "user_id",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    added_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    removed_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
 class SourceRecord(Base):
     __tablename__ = "project_sources"
     __table_args__ = (
@@ -352,6 +406,10 @@ class SourceJobRecord(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    # Issue #341: who queued it; NULL for migration-queued and older jobs.
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
 
