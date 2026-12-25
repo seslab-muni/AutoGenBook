@@ -2279,6 +2279,49 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:edit
+  /api/v1/projects/{project_id}/outline/{node_id}/citation-evidence:
+    get:
+      tags:
+      - outline
+      summary: Get Citation Evidence
+      description: 'What stands behind each citation the last run imported for the
+        section
+
+        (issue #367): per key the excerpt the engine read for it and the citation
+
+        check''s verdict per citation. Reading: every member may.'
+      operationId: outline-get_citation_evidence
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionCitationEvidence'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/comments:
     get:
       tags:
@@ -4380,6 +4423,97 @@ components:
       - n_pages
       - needsSubdivision
       title: BookStructureNode
+    CitationCheck:
+      properties:
+        span:
+          type: string
+          title: Span
+        at:
+          type: integer
+          title: At
+        verdict:
+          anyOf:
+          - type: string
+            enum:
+            - supported
+            - partial
+            - unsupported
+          - type: 'null'
+          title: Verdict
+        excerpt:
+          type: string
+          title: Excerpt
+          default: ''
+      type: object
+      required:
+      - span
+      - at
+      title: CitationCheck
+      description: 'One citation of a key as the run''s citation check saw it (issue
+        #367):
+
+        the block it stands in - the paragraph, the list item after its bullet, the
+
+        line - exactly as the imported text had it (`span`; the marker starts at
+
+        `at`, in code points), and the verdict - `supported`, `partial` (the point
+
+        is there, a detail is not: not flagged) or `unsupported`; null when the
+
+        check did not judge it. A `span` that is no longer a whole block of the
+
+        current text means the block was edited since: not checked. `excerpt`:
+
+        the text this citation read, when it differs from the key''s (an over-long
+
+        chunk''s window depends on the sentence); empty: the key''s.'
+    CitationEvidence:
+      properties:
+        id:
+          type: string
+          title: Id
+        sourceDoc:
+          type: string
+          title: Sourcedoc
+          default: ''
+        sectionSnippet:
+          type: string
+          title: Sectionsnippet
+          default: ''
+        pageNumber:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pagenumber
+        relevanceScore:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Relevancescore
+        kbSourceId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kbsourceid
+        excerpt:
+          type: string
+          title: Excerpt
+          default: ''
+        checks:
+          items:
+            $ref: '#/components/schemas/CitationCheck'
+          type: array
+          title: Checks
+      type: object
+      required:
+      - id
+      title: CitationEvidence
+      description: 'A `RagCitation` with what stands behind it (issue #367): the excerpt
+        the
+
+        key names, as the engine read it for the check (empty: a key that names a
+
+        whole source, or imported before the run recorded it), and its checks.'
     CitationStyle:
       properties:
         id:
@@ -7842,6 +7976,15 @@ components:
       - failed
       - cancelled
       title: RunStatus
+    SectionCitationEvidence:
+      properties:
+        citations:
+          items:
+            $ref: '#/components/schemas/CitationEvidence'
+          type: array
+          title: Citations
+      type: object
+      title: SectionCitationEvidence
     SectionCompare:
       properties:
         content:
