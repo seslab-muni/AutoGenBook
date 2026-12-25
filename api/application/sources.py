@@ -5,6 +5,7 @@ from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from typing import Any
 
+from api.application.bibliography import KIND as BIBLIOGRAPHY_KIND
 from api.application.bibliography import legacy_fields, lookup, verified_lookup_source
 from api.application.source_jobs import SourceJobRegistry
 from api.core.errors import Conflict, NotFound, ValidationFailed
@@ -96,9 +97,14 @@ class SourceService:
         description: str | None = None,
         own_work: bool = False,
         requested_by: uuid.UUID | None = None,
+        bib_record: dict[str, Any] | None = None,
     ) -> tuple[Source, File]:
         """Attach the upload `file_id`; its upload-time jobs run on
-        `requested_by`'s key (issue #341)."""
+        `requested_by`'s key (issue #341). `bib_record` (an imported library
+        entry's, issue #375) becomes the source's record as the user's own
+        (`manual`, source `import`), and no `bibliography` job resolves it.
+        Commits whatever the session holds with it (the caller's change that
+        belongs to the same step)."""
         await self._require_project(project_id)
         file = await self._require_file(file_id)
         if not file.kb_eligible:
@@ -126,9 +132,14 @@ class SourceService:
             deleted_at=None,
             own_work=own_work,
         )
+        if bib_record is not None:
+            for field_name, value in self._bib_changes(bib_record, source, file, origin="import").items():
+                setattr(source, field_name, value)
         # The source and its upload-time jobs commit together.
         source = await self._sources.add(source, commit=False)
         for handler in self._registry.applicable(source, file):
+            if bib_record is not None and handler.kind == BIBLIOGRAPHY_KIND:
+                continue
             job, _created = await self._enqueue(
                 source, handler.kind, commit=False, requested_by=requested_by
             )
@@ -225,8 +236,9 @@ class SourceService:
         *,
         lookup_token: str | None = None,
         lookup_secret: str | None = None,
+        bib_origin: str = "user",
     ) -> tuple[Source, File]:
-        """Apply a PATCH. `bib_record` (a CSL-JSON item, or None to clear it)
+        """Apply a PATCH (`bib_origin`: `import` for a record from a reference library). `bib_record` (a CSL-JSON item, or None to clear it)
         sets the record as the user's own (`manual`, source `user`, its `id`
         the source's `kbSourceId`) and mirrors it into the legacy fields,
         which win over legacy values sent in the same request. A record saved
@@ -236,7 +248,9 @@ class SourceService:
         changes = dict(changes)
         if "bib_record" in changes:
             changes.update(
-                self._bib_changes(changes.pop("bib_record"), source, file, lookup_token, lookup_secret)
+                self._bib_changes(
+                    changes.pop("bib_record"), source, file, lookup_token, lookup_secret, origin=bib_origin
+                )
             )
         for field_name, value in changes.items():
             setattr(source, field_name, value)
@@ -252,6 +266,8 @@ class SourceService:
         file: File,
         lookup_token: str | None = None,
         lookup_secret: str | None = None,
+        *,
+        origin: str = "user",
     ) -> dict[str, Any]:
         if record is None:
             return {"bib_record": None, "bib_status": BibStatus.missing, "bib_source": None, "bib_resolved_at": None}
@@ -267,7 +283,7 @@ class SourceService:
         return {
             "bib_record": item,
             "bib_status": BibStatus.verified if looked_up else BibStatus.manual,
-            "bib_source": looked_up or "user",
+            "bib_source": looked_up or origin,
             "bib_resolved_at": datetime.now(timezone.utc),
             **legacy_fields(item),
         }

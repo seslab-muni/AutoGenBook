@@ -1277,3 +1277,34 @@ class NotificationRecord(Base):
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
     read_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+
+
+class LibraryEntryRecord(Base):
+    """An imported reference-library entry no source is yet (issue #375, `LibraryEntry`).
+    Soft-deleted when removed or when a file is attached (`source_id` then names the source)."""
+
+    __tablename__ = "library_entries"
+    __table_args__ = (
+        sa.Index(
+            "ix_library_entries_project_live",
+            "project_id",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    record: Mapped[dict] = mapped_column(_jsonb(), nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("project_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)

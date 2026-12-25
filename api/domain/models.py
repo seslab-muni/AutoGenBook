@@ -423,6 +423,22 @@ USER_EXCLUDED = "user"
 
 
 @dataclass
+class LibraryEntry:
+    """An entry of a reference library a person imported that no source of the project is yet
+    (issue #375): its CSL-JSON record, listed as "no file yet". It is not citable - citations
+    are checked against a source's text - until a file is attached, which makes it a source
+    with this record (`source_id`, and the entry is gone from the list)."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    record: dict[str, Any]
+    created_by: uuid.UUID | None
+    created_at: datetime
+    source_id: uuid.UUID | None = None
+    deleted_at: datetime | None = None
+
+
+@dataclass
 class SourceFigure:
     """A picture, chart or diagram mined from a source (issue #187) by the
     `figures` source job (`api.application.figure_job`), which runs

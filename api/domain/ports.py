@@ -17,6 +17,7 @@ from api.domain.models import (
     FileKind,
     CommentKind,
     LastRun,
+    LibraryEntry,
     CommentStatus,
     LlmModelInfo,
     NewNotification,
@@ -247,6 +248,25 @@ class NotificationRepository(Protocol):
         ...
 
     async def rollback(self) -> None: ...
+
+
+class LibraryRepository(Protocol):
+    """Imported reference-library entries no source is yet (issue #375); see
+    `SqlAlchemyLibraryRepository`."""
+
+    async def list(self, project_id: uuid.UUID) -> list[LibraryEntry]: ...
+
+    async def get(self, project_id: uuid.UUID, entry_id: uuid.UUID) -> LibraryEntry | None: ...
+
+    async def add_many(
+        self, project_id: uuid.UUID, records: Sequence[dict[str, Any]], *, created_by: uuid.UUID | None, commit: bool = True
+    ) -> None: ...
+
+    async def remove(self, entry_id: uuid.UUID, *, source_id: uuid.UUID | None = None, commit: bool = True) -> bool: ...
+
+    async def link(self, entry_id: uuid.UUID, source_id: uuid.UUID) -> None: ...
+
+    async def commit(self) -> None: ...
 
 
 class AccessRepository(Protocol):

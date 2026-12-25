@@ -12,8 +12,8 @@ records, and each record matched to the sources a project already has.
 **Matching**, one source per entry at most and one entry per source:
 
 1. an identifier both name (DOI, ISBN) - `sure`;
-2. the title (at least `TITLE_SURE` alike, folded and without punctuation) with the same year -
-   `sure`; the title alike but a year missing on one side or different, or the title only
+2. the title (at least `TITLE_SURE` alike, folded and without punctuation) with the same year, or
+   no year on either side - `sure`; the title alike but a year missing on one side or different, or the title only
    `TITLE_DOUBT` alike - not sure (the author confirms);
 3. a source without a record: the entry's title against the file's name - never sure.
 
@@ -184,7 +184,8 @@ def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[Source
                 continue
             score = _alike(title, source.record or {})
             if score >= TITLE_SURE:
-                candidates.append(LibraryMatch(index, source.id, "title", bool(year and year == source_year), score))
+                # The same year, or neither has one: sure. One without a year, or another year: not.
+                candidates.append(LibraryMatch(index, source.id, "title", year == source_year, score))
             elif score >= TITLE_DOUBT:
                 candidates.append(LibraryMatch(index, source.id, "title", False, score))
         for source, stem in bare:

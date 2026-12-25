@@ -10,11 +10,13 @@ from starlette import status
 from api.application.bibliography import LookupLimiter, LookupResolver, lookup_token
 from api.application.source_job_kinds import default_registry
 from api.application.source_jobs import SourceJobRegistry
+from api.application.library import LibraryService
 from api.application.sources import SourceService
 from api.core.db import get_session
 from api.core.settings import Settings, get_settings
 from api.domain.models import User
 from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
+from api.infrastructure.db.library_repository import SqlAlchemyLibraryRepository
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
@@ -81,6 +83,14 @@ def get_source_service(
     )
 
 
+def get_library_service(
+    session: AsyncSession = Depends(get_session),
+    sources: SourceService = Depends(get_source_service),
+) -> LibraryService:
+    """Imported reference libraries (issue #375; `api.presentation.routers.library`)."""
+    return LibraryService(SqlAlchemyLibraryRepository(session), sources)
+
+
 @router.get("", response_model=Page[Source])
 async def list_sources(
     project_id: uuid.UUID,
@@ -102,24 +112,30 @@ async def add_source(
     project_id: uuid.UUID,
     body: SourceCreate,
     service: SourceService = Depends(get_source_service),
+    library: LibraryService = Depends(get_library_service),
     access: ProjectAccess = Depends(project_rule(Capability.sources)),
     access_service: AccessService = Depends(get_access_service),
 ) -> Source:
-    """Attach one of the caller's own uploads (issue #341)."""
+    """Attach one of the caller's own uploads (issue #341). With `libraryEntryId` (issue #375)
+    the file is that "no file yet" entry's: the source gets its record (`manual`, `bibSource`
+    `import`) and the entry leaves the list. `404 library_entry_not_found`."""
     await access_service.require_own_upload(
         access.user, body.file_id, not_found=f"file {body.file_id} does not exist"
     )
-    source, file = await service.add(
-        project_id,
-        file_id=body.file_id,
+    fields = dict(
         source_type=body.type,
         authors=body.authors,
         year=body.year,
         doi=body.doi,
         url=body.url,
         description=body.description,
-        requested_by=access.user.id,
     )
+    if body.library_entry_id is not None:
+        source, file = await library.attach(
+            project_id, body.library_entry_id, file_id=body.file_id, requested_by=access.user.id, **fields
+        )
+    else:
+        source, file = await service.add(project_id, file_id=body.file_id, requested_by=access.user.id, **fields)
     return source_to_schema(source, file)
 
 
