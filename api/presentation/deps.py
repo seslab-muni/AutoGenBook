@@ -72,6 +72,20 @@ async def current_user(
     return await auth_service.verify_token(token)
 
 
+async def optional_user(
+    token: str | None = Security(_cookie_scheme),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> User | None:
+    """The signed-in user on a public route (issue #348: accepting an invite as an existing
+    account), or None without a valid session."""
+    if not token:
+        return None
+    try:
+        return await auth_service.verify_token(token)
+    except Unauthorized:
+        return None
+
+
 async def require_csrf_header(request: Request) -> None:
     """Every non-GET/HEAD/OPTIONS `/api/v1` request must carry
     `X-Requested-With: XMLHttpRequest` (issue #96). A custom header can't be
@@ -202,5 +216,6 @@ def get_account_service(
         SqlAlchemyUserRepository(session),
         SqlAlchemyAccountTokenRepository(session),
         SqlAlchemyProjectRepository(session),
+        SqlAlchemyMemberRepository(session),
         settings,
     )

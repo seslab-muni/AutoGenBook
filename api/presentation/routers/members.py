@@ -8,15 +8,26 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.application.access import Capability, ProjectAccess
+from api.application.accounts import AccountService
 from api.application.members import MembershipService
 from api.core.db import get_session
 from api.core.errors import NotFound
-from api.domain.models import Project, ProjectMember, ProjectRole
+from api.domain.models import AccountToken, Project, ProjectMember, ProjectRole
 from api.domain.ports import UserRepository
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from api.presentation.access import project_rule
-from api.presentation.deps import get_membership_service
-from api.presentation.schemas.members import Member, MemberCreate, MemberList, MemberUpdate, OwnerTransfer
+from api.presentation.deps import get_account_service, get_membership_service
+from api.presentation.schemas.members import (
+    Invite,
+    InviteCreate,
+    InviteLink,
+    InviteList,
+    Member,
+    MemberCreate,
+    MemberList,
+    MemberUpdate,
+    OwnerTransfer,
+)
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["members"])
 
@@ -36,7 +47,9 @@ def _member(member: ProjectMember) -> Member:
     )
 
 
-async def _list(project: Project, members: list[ProjectMember], users: UserRepository) -> MemberList:
+async def _list(
+    project: Project, members: list[ProjectMember], users: UserRepository, *, invites_enabled: bool
+) -> MemberList:
     owner = await users.get_by_id(project.owner_id)
     items = [_member(member) for member in members]
     if owner is not None:
@@ -50,7 +63,7 @@ async def _list(project: Project, members: list[ProjectMember], users: UserRepos
                 is_active=owner.is_active,
             ),
         )
-    return MemberList(items=items)
+    return MemberList(items=items, invites_enabled=invites_enabled)
 
 
 @router.get("/members", response_model=MemberList)
@@ -58,11 +71,12 @@ async def list_members(
     project_id: uuid.UUID,
     service: MembershipService = Depends(get_membership_service),
     users: UserRepository = Depends(_users),
+    accounts: AccountService = Depends(get_account_service),
     access: ProjectAccess = Depends(project_rule(Capability.read)),
 ) -> MemberList:
     """The owner and the members; every member may see them."""
     project, members = await service.list(project_id)
-    return await _list(project, members, users)
+    return await _list(project, members, users, invites_enabled=accounts.invites_enabled)
 
 
 @router.post("/members", response_model=Member, status_code=status.HTTP_201_CREATED)
@@ -113,6 +127,7 @@ async def transfer_project(
     body: OwnerTransfer,
     service: MembershipService = Depends(get_membership_service),
     users: UserRepository = Depends(_users),
+    accounts: AccountService = Depends(get_account_service),
     access: ProjectAccess = Depends(project_rule(Capability.transfer)),
 ) -> MemberList:
     """Hand the project to one of its members; the previous owner becomes an
@@ -122,4 +137,53 @@ async def transfer_project(
         raise NotFound(f"user {body.user_id} is not a member of this project", code="member_not_found")
     await service.transfer(project_id, new_owner, by=access.user_id, require_member=True)
     project, members = await service.list(project_id)
-    return await _list(project, members, users)
+    return await _list(project, members, users, invites_enabled=accounts.invites_enabled)
+
+
+def _invite(token: AccountToken) -> Invite:
+    if token.role is None:  # impossible: the CHECK constraint requires an invite's role
+        raise RuntimeError(f"invite {token.id} has no role")
+    return Invite(
+        id=token.id,
+        email=token.email,
+        role=token.role,
+        created_at=token.created_at,
+        expires_at=token.expires_at,
+        invited_by=token.created_by,
+    )
+
+
+@router.post("/invites", response_model=InviteLink, status_code=status.HTTP_201_CREATED)
+async def create_invite(
+    project_id: uuid.UUID,
+    body: InviteCreate,
+    accounts: AccountService = Depends(get_account_service),
+    access: ProjectAccess = Depends(project_rule(Capability.share)),
+) -> InviteLink:
+    """A one-time link that lets `email` join with `role` (issue #348). The same answer whether
+    or not the e-mail has an account; it replaces that e-mail's pending invite. `403
+    invites_disabled`, `422 already_owner` (the owner's own address)."""
+    invite, link = await accounts.invite(project_id, email=body.email, role=body.role, by=access.user_id)
+    return InviteLink(invite=_invite(invite), token=link.token)
+
+
+@router.get("/invites", response_model=InviteList)
+async def list_invites(
+    project_id: uuid.UUID,
+    accounts: AccountService = Depends(get_account_service),
+    access: ProjectAccess = Depends(project_rule(Capability.share)),
+) -> InviteList:
+    """The project's invites that can still be used, newest first (the owner's view)."""
+    return InviteList(items=[_invite(t) for t in await accounts.invites(project_id)])
+
+
+@router.delete("/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_invite(
+    project_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    accounts: AccountService = Depends(get_account_service),
+    access: ProjectAccess = Depends(project_rule(Capability.share)),
+) -> Response:
+    """Revoke a pending invite: its link stops working. `404 invite_not_found`."""
+    await accounts.revoke_invite(project_id, invite_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -16,10 +16,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from api.application.auth import AuthService
-from api.core.errors import Conflict, NotFound, ValidationFailed
+from api.application.members import member_role
+from api.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from api.core.settings import Settings
 from api.domain.models import AccountSummary, AccountToken, AccountTokenKind, ProjectRole, User
-from api.domain.ports import AccountTokenRepository, ProjectRepository, UserRepository
+from api.domain.ports import (
+    AccountTokenRepository,
+    MemberRepository,
+    ProjectRepository,
+    UserRepository,
+)
 
 # The shortest password a link accepts (the CLI, used by administrators, sets its own).
 MIN_PASSWORD_LENGTH = 10
@@ -64,12 +70,22 @@ class AccountService:
         users: UserRepository,
         tokens: AccountTokenRepository,
         projects: ProjectRepository,
+        members: MemberRepository,
         settings: Settings,
     ) -> None:
         self._users = users
         self._tokens = tokens
         self._projects = projects
+        self._members = members
         self._settings = settings
+
+    @property
+    def invites_enabled(self) -> bool:
+        return self._settings.account_invites == "on"
+
+    def _require_invites(self) -> None:
+        if not self.invites_enabled:
+            raise Forbidden("this deployment does not use invite links", code="invites_disabled")
 
     # ------------------------------------------------------------- administrators
     async def list(self) -> list[AccountSummary]:
@@ -134,6 +150,46 @@ class AccountService:
         )
         return IssuedLink(token=token, expires_at=expires)
 
+    # ------------------------------------------------------------- project owners
+    async def invite(
+        self, project_id: uuid.UUID, *, email: str, role: str | ProjectRole, by: uuid.UUID
+    ) -> tuple[AccountToken, IssuedLink]:
+        """A link that lets `email` join the project with `role`. The same answer whether or
+        not that e-mail has an account; a new invite replaces the e-mail's pending one."""
+        self._require_invites()
+        role = member_role(role)
+        address = email.strip().lower()
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise NotFound(f"project {project_id} does not exist")
+        owner = await self._users.get_by_id(project.owner_id)
+        if owner is not None and owner.email == address:
+            raise ValidationFailed("that is the owner's own address", code="already_owner")
+        await self._tokens.revoke_pending(
+            kind=AccountTokenKind.invite, project_id=project_id, email=address, commit=False
+        )
+        token, digest = new_token()
+        expires = datetime.now(timezone.utc) + timedelta(hours=self._settings.invite_ttl_h)
+        invite = await self._tokens.add(
+            kind=AccountTokenKind.invite,
+            token_hash=digest,
+            email=address,
+            project_id=project_id,
+            role=role,
+            created_by=by,
+            expires_at=expires,
+        )
+        return invite, IssuedLink(token=token, expires_at=expires)
+
+    async def invites(self, project_id: uuid.UUID) -> list[AccountToken]:
+        self._require_invites()
+        return await self._tokens.pending_invites(project_id)
+
+    async def revoke_invite(self, project_id: uuid.UUID, invite_id: uuid.UUID) -> None:
+        self._require_invites()
+        if not await self._tokens.revoke(invite_id, project_id=project_id):
+            raise NotFound(f"invite {invite_id} does not exist", code="invite_not_found")
+
     # ------------------------------------------------------------- the link's holder
     async def _usable(self, token: str) -> AccountToken:
         link = await self._tokens.by_hash(token_hash(token))
@@ -154,12 +210,15 @@ class AccountService:
                 raise link_invalid()
             return LinkInfo(kind=link.kind, email=user.email, account_exists=True)
         project = await self._projects.get(link.project_id) if link.project_id else None
-        if project is None:
+        if project is None or not self.invites_enabled:
+            raise link_invalid()
+        invited = await self._users.get_by_email(link.email)
+        if invited is not None and not invited.is_active:
             raise link_invalid()
         return LinkInfo(
             kind=link.kind,
             email=link.email,
-            account_exists=await self._users.get_by_email(link.email) is not None,
+            account_exists=invited is not None,
             project_title=project.title,
             role=link.role,
         )
@@ -177,6 +236,65 @@ class AccountService:
         if not await self._tokens.mark_used(link.id, commit=False):
             raise link_invalid()
         return await self._users.update_password(user.id, AuthService.hash_password(password))
+
+
+    async def accept_invite(
+        self,
+        token: str,
+        *,
+        signed_in: User | None,
+        display_name: str | None,
+        password: str | None,
+    ) -> tuple[User, uuid.UUID]:
+        """Join the project an invite is for, with its role. An e-mail without an account gets
+        one here (`display_name`, `password`); an existing account must be the signed-in one.
+        Someone already in the project keeps their place. Returns the user and the project."""
+        link = await self._usable(token)
+        if link.kind != AccountTokenKind.invite or link.project_id is None or link.role is None:
+            raise link_invalid()
+        project = await self._projects.get(link.project_id)
+        if project is None or not self.invites_enabled:
+            raise link_invalid()
+        user = await self._users.get_by_email(link.email)
+        if user is not None and not user.is_active:
+            raise link_invalid()
+        if user is not None:
+            if signed_in is None or signed_in.id != user.id:
+                raise Conflict(
+                    "sign in with the invited account first", code="sign_in_required"
+                )
+            if not await self._tokens.mark_used(link.id, commit=False):
+                raise link_invalid()
+        else:
+            if not display_name or not display_name.strip() or password is None:
+                raise ValidationFailed(
+                    "a name and a password are needed", code="name_and_password_required"
+                )
+            _check_password(password)
+            password_hash = AuthService.hash_password(password)  # before the row lock below
+            if not await self._tokens.mark_used(link.id, commit=False):
+                raise link_invalid()
+            now = datetime.now(timezone.utc)
+            user = await self._users.add_new(
+                commit=False,
+                user=User(
+                    id=uuid.uuid4(),
+                    email=link.email,
+                    display_name=display_name.strip(),
+                    password_hash=password_hash,
+                    is_active=True,
+                    password_changed_at=now,
+                    created_at=now,
+                    updated_at=now,
+                ),
+            )
+        # One commit spends the link, creates the account and adds the membership: two
+        # simultaneous uses cannot both succeed, and a failure leaves the link usable.
+        if user.id != project.owner_id and await self._members.get(project.id, user.id) is None:
+            await self._members.add(project.id, user.id, link.role, added_by=link.created_by)
+        else:
+            await self._tokens.commit()
+        return user, project.id
 
 
 def _check_password(password: str) -> None:

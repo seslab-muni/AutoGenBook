@@ -4,10 +4,10 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from api.domain.models import ProjectRole
-from api.presentation.schemas.common import BaseSchema
+from api.presentation.schemas.common import BaseSchema, email_address
 
 MemberRoleIn = Literal["editor", "reviewer", "reader"]
 
@@ -26,9 +26,46 @@ class Member(BaseSchema):
 
 
 class MemberList(BaseSchema):
-    """The owner first (absent only for a project without one), then the members, oldest first."""
+    """The owner first, then the members, oldest first."""
 
     items: list[Member]
+    # Issue #348: whether this deployment hands out invite links (`ACCOUNT_INVITES`); without
+    # them the owner adds existing accounts directly.
+    invites_enabled: bool = False
+
+
+class InviteCreate(BaseSchema):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    role: MemberRoleIn
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return email_address(value)
+
+
+class Invite(BaseSchema):
+    """A pending invite: whom for, which role, until when."""
+
+    id: uuid.UUID
+    email: str
+    role: ProjectRole
+    created_at: datetime
+    expires_at: datetime
+    invited_by: uuid.UUID | None = None
+
+
+class InviteList(BaseSchema):
+    items: list[Invite]
+
+
+class InviteLink(BaseSchema):
+    """The link to hand over, `<origin>/join#<token>`: the token is shown this once."""
+
+    invite: Invite
+    token: str
 
 
 class MemberCreate(BaseSchema):
@@ -36,6 +73,11 @@ class MemberCreate(BaseSchema):
 
     email: str = Field(min_length=3, max_length=320)
     role: MemberRoleIn
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return email_address(value)
 
 
 class MemberUpdate(BaseSchema):

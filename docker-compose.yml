@@ -173,6 +173,10 @@ services:
       # HTTP, so it has no cookie to issue or verify.
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET in .env (openssl rand -hex 32) before starting the stack}
       AUTH_TOKEN_TTL_H: ${AUTH_TOKEN_TTL_H:-24}
+      # Issue #348: one-time links. Invites on|off, and how long an invite / a password link lasts.
+      ACCOUNT_INVITES: ${ACCOUNT_INVITES:-on}
+      INVITE_TTL_H: ${INVITE_TTL_H:-168}
+      PASSWORD_LINK_TTL_H: ${PASSWORD_LINK_TTL_H:-24}
       AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-autogenbook_session}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-1}
       # Issue #134: how many `queued` runs one project may hold at once (`RunService`'s

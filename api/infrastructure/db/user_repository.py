@@ -53,15 +53,16 @@ class SqlAlchemyUserRepository:
         record = await self._session.get(UserRecord, user_id)
         return _to_domain(record) if record is not None else None
 
-    async def add_new(self, user: User) -> User:
-        """`add`, answering `409 account_exists` when the e-mail was taken meanwhile."""
+    async def add_new(self, user: User, *, commit: bool = True) -> User:
+        """`add`, answering `409 account_exists` when the e-mail was taken meanwhile. With
+        `commit=False` the row is only flushed, for the caller's own commit."""
         try:
-            return await self.add(user)
+            return await self.add(user, commit=commit)
         except IntegrityError:
             await self._session.rollback()
             raise Conflict("an account with this e-mail exists", code="account_exists") from None
 
-    async def add(self, user: User) -> User:
+    async def add(self, user: User, *, commit: bool = True) -> User:
         record = UserRecord(
             id=user.id,
             email=user.email.strip().lower(),
@@ -73,8 +74,11 @@ class SqlAlchemyUserRepository:
             updated_at=user.updated_at,
         )
         self._session.add(record)
-        await self._session.commit()
-        await self._session.refresh(record)
+        if commit:
+            await self._session.commit()
+            await self._session.refresh(record)
+        else:
+            await self._session.flush()
         return _to_domain(record)
 
     async def update_password(self, user_id: uuid.UUID, password_hash: str) -> User:

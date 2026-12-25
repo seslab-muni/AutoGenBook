@@ -113,5 +113,34 @@ class SqlAlchemyAccountTokenRepository:
             await self._session.commit()
         return result.rowcount == 1
 
+    async def pending_invites(self, project_id: uuid.UUID) -> list[AccountToken]:
+        """The project's invites that can still be used, newest first."""
+        rows = await self._session.scalars(
+            select(AccountTokenRecord)
+            .where(
+                AccountTokenRecord.kind == AccountTokenKind.invite.value,
+                AccountTokenRecord.project_id == project_id,
+                _PENDING,
+                AccountTokenRecord.expires_at > datetime.now(timezone.utc),
+            )
+            .order_by(AccountTokenRecord.created_at.desc())
+        )
+        return [_to_domain(record) for record in rows.all()]
+
+    async def revoke(self, token_id: uuid.UUID, *, project_id: uuid.UUID) -> bool:
+        """Revoke one of the project's pending invites; False when there is none."""
+        result = await self._session.execute(
+            update(AccountTokenRecord)
+            .where(
+                AccountTokenRecord.id == token_id,
+                AccountTokenRecord.project_id == project_id,
+                AccountTokenRecord.kind == AccountTokenKind.invite.value,
+                _PENDING,
+            )
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        await self._session.commit()
+        return result.rowcount == 1
+
     async def commit(self) -> None:
         await self._session.commit()
