@@ -148,7 +148,7 @@ class SourceJobContext:
                     if user is not None and user.is_active:
                         return user
             project = await SqlAlchemyProjectRepository(session).get(self.project_id)
-            if project is None or project.owner_id is None:
+            if project is None:
                 return None
             owner = await users.get_by_id(project.owner_id)
         return owner if owner is not None and owner.is_active else None

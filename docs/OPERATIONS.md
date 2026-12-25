@@ -70,7 +70,7 @@ The password is read from `AUTOGENBOOK_USER_PASSWORD` or an interactive `getpass
 **Project owners and members (issue #341).** Every project has one owner (`projects.owner_id`) and any number of members, each an `editor`, `reviewer` or `reader` (`project_members`, soft-deleted on removal). Owners manage members in the app (`/api/v1/projects/{id}/members`, `docs/WEB_API_REFERENCE.md`, **Members**); `python -m api.scripts.projects` is the administrator's way to see and fix them without SQL:
 
 ```bash
-docker compose run --rm api python -m api.scripts.projects list --orphans          # or --inactive-owner, or neither: every live project
+docker compose run --rm api python -m api.scripts.projects list                    # every live project with its owner; --inactive-owner: only deactivated owners
 docker compose run --rm api python -m api.scripts.projects members --project <id>
 docker compose run --rm api python -m api.scripts.projects set-owner --project <id> --email new.owner@example.com   # the previous owner becomes an editor
 docker compose run --rm api python -m api.scripts.projects share --project <id> --email someone@example.com --role reviewer
@@ -89,7 +89,7 @@ LEFT JOIN users u ON u.id = COALESCE(
 WHERE p.owner_id IS NULL;
 ```
 
-(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed; soft-deleted comments and sources count too), and gives uploads from before 0044 that a project holds as a live source to that project's owner; prune with `members` / `unshare`. Preview of what it adds:
+(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0046_project_owner_required` then makes `projects.owner_id` NOT NULL (the foreign key becomes RESTRICT: an owner's account cannot be deleted, only deactivated). It first runs 0044's assignment again; if a project still has no owner - only possible with no active account at all - the upgrade stops with `RuntimeError: N project(s) have no owner and there is no active account to give them to (<ids>)` and the api pod crash-loops until an account exists or `PROJECT_OWNER_FALLBACK_EMAIL` names one. Before deploying it, `SELECT count(*) FROM projects WHERE owner_id IS NULL;` should be 0. Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed; soft-deleted comments and sources count too), and gives uploads from before 0044 that a project holds as a live source to that project's owner; prune with `members` / `unshare`. Preview of what it adds:
 
 ```sql
 SELECT p.id AS project, p.title, u.email AS becomes_editor

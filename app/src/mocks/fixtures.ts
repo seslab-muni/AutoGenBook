@@ -115,13 +115,9 @@ interface SeedOutlineNode {
 
 interface SeedProject {
   id: string;
-  /**
-   * Whether `MOCK_USER` owns this project — `true` (default when omitted) attributes it to
-   * them, matching every other seeded assumption of authenticated access; `false` simulates a
-   * legacy project predating accounts (`ownerId`/`ownerName` both `null`), so the "—" fallback
-   * in `ProjectCard`/`AppHeader` has seeded coverage too.
-   */
-  owned?: boolean;
+  /** Its seeded run predates recording who started a run (`startedById`/`startedByName` null), so
+   * the "—" in the run history has seeded coverage. */
+  legacyRun?: boolean;
   title: string;
   subtitle: string;
   authors: string[];
@@ -197,11 +193,11 @@ function flattenOutline(
 }
 
 function seedProject(seed: SeedProject): void {
-  const owned = seed.owned ?? true;
+  // Every project has an owner (issue #341); the mock user owns the seeded ones.
   const projectRow: ProjectRow = {
     id: seed.id,
-    ownerId: owned ? MOCK_USER.id : null,
-    ownerName: owned ? MOCK_USER.displayName : null,
+    ownerId: MOCK_USER.id,
+    ownerName: MOCK_USER.displayName,
     title: seed.title,
     subtitle: seed.subtitle,
     authors: seed.authors,
@@ -315,8 +311,8 @@ function seedProject(seed: SeedProject): void {
       queuedAt: seed.createdAt,
       startedAt: seed.createdAt,
       finishedAt,
-      startedById: owned ? MOCK_USER.id : null,
-      startedByName: owned ? MOCK_USER.displayName : null,
+      startedById: seed.legacyRun ? null : MOCK_USER.id,
+      startedByName: seed.legacyRun ? null : MOCK_USER.displayName,
     };
     db.runs.set(runId, run);
     projectRow.lastRunId = runId;
@@ -748,8 +744,8 @@ const CONSENSUS_QUANTUM: SeedProject = {
 
 const REINFORCEMENT_LEARNING: SeedProject = {
   id: 'book-reinforcement-learning',
+  legacyRun: true,
   // A legacy project predating accounts — exercises the "—" owner fallback.
-  owned: false,
   title: 'Deep Reinforcement Learning & Multi-Agent Planning',
   subtitle: 'From Policy Gradients to Game-Theoretic Multi-Agent Systems',
   authors: ['Dr. Arthur Hayes', 'Prof. Sarah Chen'],

@@ -28,7 +28,7 @@ class ProjectService:
     async def create(
         self,
         *,
-        owner_id: uuid.UUID | None,
+        owner_id: uuid.UUID,
         title: str,
         subtitle: str,
         authors: list[str],
@@ -52,7 +52,7 @@ class ProjectService:
         # (most books here are Czech from English sources, so the topic's own
         # language is the weaker hint), else the one the title and topic are in.
         if language is None:
-            language = (await self._repository.latest_language(owner_id) if owner_id else None) or (
+            language = (await self._repository.latest_language(owner_id)) or (
                 detect_language(f"{title}\n{topic}")
             )
         if not authors and owner_name:
@@ -181,7 +181,7 @@ class ProjectService:
             )
         await self._repository.delete(project_id)
 
-    async def duplicate(self, project_id: uuid.UUID, *, owner_id: uuid.UUID | None) -> Project:
+    async def duplicate(self, project_id: uuid.UUID, *, owner_id: uuid.UUID) -> Project:
         source = await self.get(project_id)
         now = datetime.now(timezone.utc)
         # Sources are copied by the router right after this returns

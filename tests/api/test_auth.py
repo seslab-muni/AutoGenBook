@@ -13,10 +13,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import jwt
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.api.conftest import share
+from tests.api.conftest import TEST_OWNER_ID, share
 from api.application.runs import GenerationService
 from api.core.settings import Settings, get_settings
 from api.domain.models import OutputFormat, RunKind, RunStatus, TargetAudience, User
@@ -330,43 +331,32 @@ async def test_duplicate_assigns_the_duplicating_user_as_owner(
     assert body["ownerId"] != str(seeded_user.id)
 
 
-async def test_legacy_project_without_owner_renders_null_owner_name(
-    authed_client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], seeded_user: User
+async def test_a_project_cannot_be_without_an_owner(
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
+    """Issue #341 (migration 0046): `projects.owner_id` is NOT NULL, and an owner's account
+    cannot be deleted out from under the project."""
+    from sqlalchemy import delete
+    from sqlalchemy.exc import IntegrityError
+
+    from api.infrastructure.db.models import UserRecord
+
+    fields = dict(
+        title="Legacy Project", subtitle="", authors=["Nobody"], topic="legacy",
+        target_audience=TargetAudience.GRADUATE, total_pages_budget=100, equation_frequency_level=1,
+        do_consider_outline=True, do_consider_previous_sections=True, output_format=OutputFormat.MARKDOWN,
+        max_outline_levels=3, additional_requirements=None, llm_model="openai/gpt-5-mini",
+    )
     async with session_factory() as session:
-        record = ProjectRecord(
-            id=uuid.uuid4(),
-            owner_id=None,
-            title="Legacy Project",
-            subtitle="",
-            authors=["Nobody"],
-            topic="legacy",
-            target_audience=TargetAudience.GRADUATE,
-            total_pages_budget=100,
-            equation_frequency_level=1,
-            do_consider_outline=True,
-            do_consider_previous_sections=True,
-            output_format=OutputFormat.MARKDOWN,
-            max_outline_levels=3,
-            additional_requirements=None,
-            llm_model="openai/gpt-5-mini",
-        )
-        session.add(record)
+        session.add(ProjectRecord(id=uuid.uuid4(), owner_id=None, **fields))
+        with pytest.raises(IntegrityError):
+            await session.commit()
+    async with session_factory() as session:
+        session.add(ProjectRecord(id=uuid.uuid4(), owner_id=TEST_OWNER_ID, **fields))
         await session.commit()
-        project_id = record.id
-    # Issue #341: an owner-less project is nobody's to see until someone is made a member
-    # (migration 0044 gives every such project an owner on upgrade).
-    assert (await authed_client.get(f"/api/v1/projects/{project_id}")).status_code == 404
-    await share(session_factory, project_id, seeded_user, "reader")
-
-    get_response = await authed_client.get(f"/api/v1/projects/{project_id}")
-    assert get_response.status_code == 200
-    assert get_response.json()["ownerId"] is None
-    assert get_response.json()["ownerName"] is None
-
-    list_response = await authed_client.get("/api/v1/projects")
-    summary = next(p for p in list_response.json()["items"] if p["id"] == str(project_id))
-    assert summary["ownerName"] is None
+        with pytest.raises(IntegrityError):  # SQLite refuses at the statement, Postgres at commit
+            await session.execute(delete(UserRecord).where(UserRecord.id == TEST_OWNER_ID))
+            await session.commit()
 
 
 async def test_run_create_records_started_by(

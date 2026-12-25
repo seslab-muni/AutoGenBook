@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.application.runs import _DRAIN_MAX_CONSECUTIVE_FAILURES, GenerationService
 from api.core.errors import StorageError
 from api.core.settings import Settings
@@ -61,7 +62,7 @@ def _make_project(**overrides) -> Project:
     now = datetime.now(timezone.utc)
     defaults = dict(
         id=uuid.uuid4(),
-        owner_id=None,
+        owner_id=TEST_OWNER_ID,
         title="AI in Teaching",
         subtitle="A practical guide",
         authors=["Ada Lovelace"],

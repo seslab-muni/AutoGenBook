@@ -2312,10 +2312,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Ownerid */
-            ownerId?: string | null;
+            /**
+             * Ownerid
+             * Format: uuid
+             */
+            ownerId: string;
             /** Ownername */
-            ownerName?: string | null;
+            ownerName: string;
             /** Title */
             title: string;
             /** Subtitle */
@@ -2495,10 +2498,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Ownerid */
-            ownerId?: string | null;
+            /**
+             * Ownerid
+             * Format: uuid
+             */
+            ownerId: string;
             /** Ownername */
-            ownerName?: string | null;
+            ownerName: string;
             /** Title */
             title: string;
             /** Subtitle */

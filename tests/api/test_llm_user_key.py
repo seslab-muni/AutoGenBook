@@ -15,6 +15,7 @@ from cryptography.fernet import Fernet
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.api.conftest import TEST_OWNER_ID
 from api.application.runs import (
     LLM_KEY_REQUIRED_MESSAGE,
     LLM_KEY_UNDECRYPTABLE_MESSAGE,
@@ -281,7 +282,7 @@ def _project() -> Project:
     now = datetime.now(timezone.utc)
     return Project(
         id=uuid.uuid4(),
-        owner_id=None,
+        owner_id=TEST_OWNER_ID,
         title="AI in Teaching",
         subtitle="A practical guide",
         authors=["Ada Lovelace"],

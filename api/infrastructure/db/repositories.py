@@ -244,9 +244,7 @@ class SqlAlchemyProjectRepository:
         owner_name = await self._owner_name(project.owner_id)
         return _to_domain(record, owner_name)
 
-    async def _owner_name(self, owner_id: uuid.UUID | None) -> str | None:
-        if owner_id is None:
-            return None
+    async def _owner_name(self, owner_id: uuid.UUID) -> str | None:
         return await self._session.scalar(
             select(UserRecord.display_name).where(UserRecord.id == owner_id)
         )

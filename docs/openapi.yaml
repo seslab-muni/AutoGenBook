@@ -5291,15 +5291,11 @@ components:
           format: uuid
           title: Id
         ownerId:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
+          type: string
+          format: uuid
           title: Ownerid
         ownerName:
-          anyOf:
-          - type: string
-          - type: 'null'
+          type: string
           title: Ownername
         title:
           type: string
@@ -5396,6 +5392,8 @@ components:
       type: object
       required:
       - id
+      - ownerId
+      - ownerName
       - title
       - subtitle
       - authors
@@ -5642,15 +5640,11 @@ components:
           format: uuid
           title: Id
         ownerId:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
+          type: string
+          format: uuid
           title: Ownerid
         ownerName:
-          anyOf:
-          - type: string
-          - type: 'null'
+          type: string
           title: Ownername
         title:
           type: string
@@ -5704,6 +5698,8 @@ components:
       type: object
       required:
       - id
+      - ownerId
+      - ownerName
       - title
       - subtitle
       - authors

@@ -28,7 +28,7 @@ class OutputFormat(str, enum.Enum):
 @dataclass
 class Project:
     id: uuid.UUID
-    owner_id: uuid.UUID | None
+    owner_id: uuid.UUID
     title: str
     subtitle: str
     authors: list[str]
@@ -52,8 +52,7 @@ class Project:
     # Derived, never persisted on this row: `owner_id`'s matching
     # `users.display_name` at read time, joined in by the repository
     # (`SqlAlchemyProjectRepository`) rather than looked up per-row by a
-    # service - `None` for a legacy project (`owner_id IS NULL`) or one
-    # whose owner account no longer exists.
+    # service.
     owner_name: str | None = None
     # Issue #185: the outline's structural version (its ETag), read-only here -
     # only `SqlAlchemyOutlineRepository` ever writes it.
@@ -98,7 +97,7 @@ class ProjectSummary:
     last_run_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
-    owner_id: uuid.UUID | None = None
+    owner_id: uuid.UUID
     owner_name: str | None = None
     # `last_run_id`'s run; None when there is none (or the row is gone).
     last_run: LastRun | None = None
@@ -155,13 +154,12 @@ class ProjectMember:
 
 @dataclass
 class ProjectOwnership:
-    """A live project and its owner account, as the admin CLI lists them;
-    `owner_email` is None when the project has no owner."""
+    """A live project and its owner account, as the admin CLI lists them."""
 
     project_id: uuid.UUID
     title: str
-    owner_email: str | None
-    owner_active: bool | None
+    owner_email: str
+    owner_active: bool
 
 
 class SourceType(str, enum.Enum):

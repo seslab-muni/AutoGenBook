@@ -80,11 +80,10 @@ class ProjectRecord(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
-    # Nullable both for a legacy project predating this column and for one
-    # whose owner account was later removed (`ON DELETE SET NULL`) - "Created
-    # by -" in the UI, never a hard failure.
-    owner_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    # Issue #341: exactly one owner, always (migration 0046). Accounts are never
+    # deleted, only deactivated, so the FK refuses a delete (RESTRICT).
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     title: Mapped[str] = mapped_column(sa.Text, nullable=False)
     subtitle: Mapped[str] = mapped_column(sa.Text, nullable=False)

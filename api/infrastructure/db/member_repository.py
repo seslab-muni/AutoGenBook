@@ -174,11 +174,10 @@ class SqlAlchemyMemberRepository:
             raise _conflict(exc) from exc
 
     async def ownership(self) -> list[ProjectOwnership]:
-        """Every live project with its owner account (None when it has none),
-        for the admin CLI."""
+        """Every live project with its owner account, for the admin CLI."""
         rows = await self._session.execute(
             select(ProjectRecord.id, ProjectRecord.title, UserRecord.email, UserRecord.is_active)
-            .outerjoin(UserRecord, UserRecord.id == ProjectRecord.owner_id)
+            .join(UserRecord, UserRecord.id == ProjectRecord.owner_id)
             .where(ProjectRecord.deleted_at.is_(None))
             .order_by(ProjectRecord.created_at, ProjectRecord.id)
         )

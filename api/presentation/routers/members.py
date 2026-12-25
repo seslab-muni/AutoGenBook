@@ -37,7 +37,7 @@ def _member(member: ProjectMember) -> Member:
 
 
 async def _list(project: Project, members: list[ProjectMember], users: UserRepository) -> MemberList:
-    owner = await users.get_by_id(project.owner_id) if project.owner_id is not None else None
+    owner = await users.get_by_id(project.owner_id)
     items = [_member(member) for member in members]
     if owner is not None:
         items.insert(

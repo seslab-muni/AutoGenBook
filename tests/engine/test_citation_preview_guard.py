@@ -40,7 +40,7 @@ RECORD = {
 def _project() -> Project:
     now = datetime.now(timezone.utc)
     return Project(
-        id=uuid.uuid4(), owner_id=None, title="How Computers Came to Be", subtitle="", authors=[], topic="computing",
+        id=uuid.uuid4(), owner_id=uuid.uuid4(), title="How Computers Came to Be", subtitle="", authors=[], topic="computing",
         target_audience=TargetAudience.GRADUATE, total_pages_budget=4, equation_frequency_level=2,
         do_consider_outline=True, do_consider_previous_sections=True, output_format=OutputFormat.MARKDOWN,
         max_outline_levels=3, additional_requirements=None, llm_model="fake-model", last_run_id=None,
