@@ -1214,9 +1214,29 @@ judged, against the key's chunk or page in the saved knowledge base, never a new
 each section's `section_citations/<key>.json` and replaces the check's issues in its review
 (`replace_support_issues`: an `unsupported_claim` goes once its sentence cites an excerpt that is
 judged again), anchored to the text; nothing is generated (`run_kind: "check"`, `stats.checked`).
-The web app runs it as a `citation_check` run with concurrency 1. Measured on a whole book with
-nothing changed since its run: no request at all (the test pins it); the real-run figures are in
-the PR of issue #386.
+The web app runs it as a `citation_check` run with concurrency 1.
+
+Measured on a real English book (4 sections, about 6 pages, prod's models, 25 Dec):
+
+| what was checked | requests | pairs judged | seconds | tokens |
+| --- | --- | --- | --- | --- |
+| the whole book, nothing changed since the run | 0 | 0 | 2 | 0 |
+| the whole book after 9 citations added by hand | 2 | 8 | 8 | 7.3k |
+| the whole book with no record to reuse (a run before #369) | 4 | 27 | 21 | 14.7k |
+
+At most one request was in flight. Of the 9 hand citations (page keys, as the editor's picker writes
+them, labelled beforehand from the cited page):
+- the 4 true ones passed;
+- the 2 false ones were flagged, each with a review card;
+- the half-true one came back `partial`;
+- the whole-source one was not judged;
+- one fact taken from page 2 but cited as page 1 passed. A page key is judged against the chunks that
+  start on that page, and a chunk running past the page break carries the next page's first lines.
+
+Re-judged without its record, the same book got a different verdict on 5 of 27 pairs (2 flags lost, 2
+new). The check then reads knowledge-base windows, not the excerpts the writer was shown. This is why
+the recorded excerpts and verdicts are reused. A 60-page book with every citation new would take
+about 40 requests and 3-4 minutes, one at a time.
 
 A copilot suggestion that adds a citation is left unchecked when it is accepted, until the author
 asks: the check spends the acceptor's key, an accepted suggestion is often edited further at once

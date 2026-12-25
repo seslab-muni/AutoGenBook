@@ -149,8 +149,9 @@ def _fake_plan(args: argparse.Namespace, out_dir: Path) -> int:
     return 0
 
 
-_MARKER_RE = re.compile(r"\[(kb\d+(?:[;,] *kb\d+)*)\]")
+_MARKER_RE = re.compile(r"\[(kb_\d+(?:[;,] *kb_\d+)*)\]")
 CHECK_FLAG = "UNSUPPORTED"  # a paragraph with this word: the check judges its citations unsupported
+CHECK_PARTIAL = "PARTLY"  # ... with this one: partly supported
 
 
 def _fake_check(args: argparse.Namespace, out_dir: Path) -> int:
@@ -171,14 +172,14 @@ def _fake_check(args: argparse.Namespace, out_dir: Path) -> int:
         citations, issues, offset = [], [], 0
         for block in body.split("\n\n"):
             for match in _MARKER_RE.finditer(block):
-                verdict = "unsupported" if CHECK_FLAG in block else "supported"
+                verdict = "unsupported" if CHECK_FLAG in block else "partial" if CHECK_PARTIAL in block else "supported"
                 keys = [k.strip() for k in re.split(r"[;,]", match.group(1))]
                 sentence = re.sub(r" ?" + _MARKER_RE.pattern, "", block).strip()
                 citations.append({
                     "start": offset + match.start(), "end": offset + match.end(), "sentence": sentence,
                     "span": block, "at": match.start(),
                     "keys": [{"key": k, "excerpt": excerpts.get(k, ""), "verdict": verdict if excerpts.get(k) else None,
-                              "reason": "The excerpt is about something else." if verdict == "unsupported" else ""} for k in keys],
+                              "reason": "" if verdict == "supported" else "The excerpt is about something else."} for k in keys],
                 })
                 if verdict == "unsupported":
                     issues.append({"type": "unsupported_citation", "severity": "major",
@@ -289,7 +290,8 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file():
                 continue
             rid = f"kb{index}"
-            cite_key = f"kb{index}"
+            # `kb_<n>`: a key the editor reads as a citation (it needs the `kb_` prefix).
+            cite_key = f"kb_{index}"
             entry = {
                 "source_path": str(path),
                 "loc": "chunk 1",

@@ -52,7 +52,7 @@ async def _drive_generation(run_id: str, session_factory, storage, settings):
         )
         return await service.execute(run)
 
-FLAGGED = "Widgets are UNSUPPORTED blue [kb1]."
+FLAGGED = "Widgets are UNSUPPORTED blue [kb_1]."
 
 
 async def _book(authed_client: AsyncClient, session_factory, file_storage, settings) -> tuple[str, dict, dict, dict]:
@@ -88,7 +88,7 @@ async def test_a_section_check_writes_back_its_evidence_and_cards_but_never_the_
     app.dependency_overrides[get_settings] = lambda: settings
     project_id, node_a, node_b, _base = await _book(authed_client, session_factory, file_storage, settings)
     before = await _node(authed_client, project_id, node_a["id"])
-    assert "[kb1]" in before["contentMarkdown"]
+    assert "[kb_1]" in before["contentMarkdown"]
     edited = before["contentMarkdown"].rstrip() + f"\n\n{FLAGGED}\n"
     patched = await authed_client.patch(
         f"/api/v1/projects/{project_id}/outline/{node_a['id']}", json={"contentMarkdown": edited}
@@ -111,15 +111,15 @@ async def test_a_section_check_writes_back_its_evidence_and_cards_but_never_the_
     assert after["contentMarkdown"] == edited and after["updatedAt"] == patched.json()["updatedAt"]
     assert await _node(authed_client, project_id, node_b["id"]) == untouched_b
     evidence = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_a['id']}/citation-evidence")).json()
-    [kb1] = [c for c in evidence["citations"] if c["id"] == "kb1"]
-    assert sorted(c["verdict"] for c in kb1["checks"]) == ["supported", "unsupported"]
-    assert all(c["span"] in edited for c in kb1["checks"])
+    [kb_1] = [c for c in evidence["citations"] if c["id"] == "kb_1"]
+    assert sorted(c["verdict"] for c in kb_1["checks"]) == ["supported", "unsupported"]
+    assert all(c["span"] in edited for c in kb_1["checks"])
     [card] = await _cards(authed_client, project_id, node_a["id"])
     assert card["payload"]["type"] == "unsupported_citation" and card["status"] == "open"
     assert edited[card["anchor"]["start"]:card["anchor"]["end"]] in FLAGGED
 
     # The author fixes the sentence and asks again: the card goes, the evidence follows the text.
-    fixed = edited.replace(FLAGGED, "Widgets are blue [kb1].")
+    fixed = edited.replace(FLAGGED, "Widgets are blue [kb_1].")
     assert (await authed_client.patch(
         f"/api/v1/projects/{project_id}/outline/{node_a['id']}", json={"contentMarkdown": fixed}
     )).status_code == 200
@@ -129,8 +129,8 @@ async def test_a_section_check_writes_back_its_evidence_and_cards_but_never_the_
     assert finished.status.value == "succeeded", finished.error
     assert await _cards(authed_client, project_id, node_a["id"]) == []
     evidence = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_a['id']}/citation-evidence")).json()
-    [kb1] = [c for c in evidence["citations"] if c["id"] == "kb1"]
-    assert {c["verdict"] for c in kb1["checks"]} == {"supported"}
+    [kb_1] = [c for c in evidence["citations"] if c["id"] == "kb_1"]
+    assert {c["verdict"] for c in kb_1["checks"]} == {"supported"}
 
 
 async def test_a_section_edited_while_it_was_checked_is_left_as_it_is(
