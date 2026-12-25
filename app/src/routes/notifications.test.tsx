@@ -72,13 +72,14 @@ describe('notifications (issue #383)', () => {
     ).toBeInTheDocument();
 
     await user.click(bell);
-    const panel = await screen.findByRole('region', { name: 'Notifications' });
+    const panel = await screen.findByRole('dialog', { name: 'Notifications' });
     const rows = within(panel).getAllByRole('listitem');
     expect(rows).toHaveLength(4);
     expect(rows[0]).toHaveTextContent('Access request, unread: Jana Nováková-Šťastná');
     // A request leaves when decided, not when read: no control to mark it.
     expect(within(rows[0]!).queryByRole('button', { name: /Mark/ })).not.toBeInTheDocument();
-    expect(rows[1]).toHaveTextContent(`Reply, unread: Jiří Dvořák · ${node.title}`);
+    expect(rows[1]).toHaveTextContent(`Reply, unread: ${node.title}`);
+    expect(rows[1]).toHaveTextContent('Jiří Dvořák · Konsenzus v kvantových sítích');
     expect(rows[1]).toHaveTextContent('(3 times)');
     expect(rows[1]).toHaveTextContent('Tady chybí citace na Lamporta.');
     // Removed: the title it had, and no way into the project.
@@ -117,15 +118,15 @@ describe('notifications (issue #383)', () => {
     const user = userEvent.setup();
     const { router } = renderRouterApp('/');
     await user.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
-    const panel = await screen.findByRole('region', { name: 'Notifications' });
-    const name = `Comment, unread: Recenzent Čížek · ${node.title} Konsenzus · `;
+    const panel = await screen.findByRole('dialog', { name: 'Notifications' });
+    const name = `Comment, unread: ${node.title} Recenzent Čížek · Konsenzus · `;
     await user.click(
       within(panel).getByRole('button', { name: (value) => value.startsWith(name) }),
     );
     await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${FIGURES_PROJECT_ID}`));
     expect(router.state.location.search).toEqual({ node: node.id });
     await waitFor(() => expect(db.notifications[0]!.read).toBe(true));
-    expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument();
   });
 
   it('is quiet with nothing to say', async () => {

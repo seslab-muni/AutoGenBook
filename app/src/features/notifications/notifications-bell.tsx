@@ -43,7 +43,12 @@ export function NotificationsBell() {
         </TooltipTrigger>
         <TooltipContent>Notifications</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="w-[26rem] max-w-[calc(100vw-1rem)] p-0">
+      {/* The popover is a dialog named by its heading (the toaster's region is "Notifications" too). */}
+      <PopoverContent
+        align="end"
+        aria-labelledby="notifications-title"
+        className="w-[26rem] max-w-[calc(100vw-1rem)] p-0"
+      >
         {open ? <NotificationsPanel onLeave={() => setOpen(false)} /> : null}
       </PopoverContent>
     </Popover>
@@ -56,7 +61,7 @@ function NotificationsPanel({ onLeave }: { onLeave: () => void }) {
   const items = data?.items ?? [];
   const markable = items.some((item) => !item.read && item.kind !== 'access_request');
   return (
-    <section aria-labelledby="notifications-title" className="flex max-h-[70vh] flex-col">
+    <div className="flex max-h-[70vh] flex-col">
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
         <h2 id="notifications-title" className="text-sm font-semibold">
           Notifications
@@ -88,7 +93,7 @@ function NotificationsPanel({ onLeave }: { onLeave: () => void }) {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -97,7 +102,6 @@ function headline(item: Notification): string {
     case 'comment_reply':
     case 'section_comment':
     case 'suggestion_pending':
-      return [item.actorName, item.nodeTitle].filter(Boolean).join(' · ');
     case 'run_succeeded':
     case 'run_failed':
       return item.nodeTitle ?? item.projectTitle ?? '';
@@ -119,12 +123,10 @@ function NotificationRow({ item, onLeave }: { item: Notification; onLeave: () =>
   const showProject =
     item.projectTitle && item.kind !== 'member_removed' && headline(item) !== item.projectTitle;
   const markable = item.kind !== 'access_request';
-  const meta = [
-    item.kind === 'member_added' || item.kind === 'role_changed' || item.kind === 'invite_accepted'
-      ? item.actorName
-      : null,
-    showProject ? item.projectTitle : null,
-  ].filter(Boolean);
+  const count = item.count ?? 1;
+  // Who did it, then where (when the headline is not the project already).
+  const actor = item.kind === 'access_request' ? null : (item.actorName ?? null);
+  const project = showProject ? item.projectTitle : null;
 
   const body = (
     <>
@@ -147,10 +149,10 @@ function NotificationRow({ item, onLeave }: { item: Notification; onLeave: () =>
         ) : item.role === 'owner' ? (
           <span className="shrink-0 text-xs text-muted-foreground">Owner</span>
         ) : null}{' '}
-        {item.count > 1 ? (
+        {count > 1 ? (
           <span className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] leading-4 text-muted-foreground">
-            <span aria-hidden="true">{item.count}</span>
-            <span className="sr-only">({item.count} times)</span>
+            <span aria-hidden="true">{count}</span>
+            <span className="sr-only">({count} times)</span>
           </span>
         ) : null}
       </span>{' '}
@@ -160,9 +162,17 @@ function NotificationRow({ item, onLeave }: { item: Notification; onLeave: () =>
         </>
       ) : null}
       <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-        {meta.length > 0 ? (
+        {actor ? (
           <>
-            <span className="min-w-0 truncate">{meta.join(' · ')}</span>{' '}
+            <span className="max-w-[55%] shrink-0 truncate font-medium">{actor}</span>{' '}
+          </>
+        ) : null}
+        {project ? (
+          <>
+            <span className="min-w-0 truncate">
+              {actor ? '· ' : ''}
+              {project}
+            </span>{' '}
           </>
         ) : null}
         <time
@@ -170,7 +180,7 @@ function NotificationRow({ item, onLeave }: { item: Notification; onLeave: () =>
           dateTime={item.createdAt}
           title={new Date(item.createdAt).toLocaleString()}
         >
-          {meta.length > 0 ? '· ' : ''}
+          {actor || project ? '· ' : ''}
           {formatRelativeTime(item.createdAt, now) ?? ''}
         </time>
       </span>

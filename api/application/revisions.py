@@ -724,18 +724,25 @@ class RevisionRunner:
                 payload=payload,
                 body_markdown=(result.summary or "")[:20_000],
             )
-            if ok:
-                # Issue #383: the section's writers who may accept it learn that it waits.
-                suggestion = await comments.get(job.comment_id)
-                if suggestion is not None:
-                    await _notifier(session, self._settings).suggestion_pending(suggestion)
         if ok:
             await self._drop_job(job.comment_id)
+            await self._notify_pending(job.comment_id)
         else:
             # Cancelled / deleted meanwhile: the result is discarded; a deleted
             # card must still end in a terminal state.
             logger.info("revision %s finished but was no longer running; result discarded", job.comment_id)
             await self._finish(job.comment_id, "cancelled", usage=_json_safe(result.usage))
+
+    async def _notify_pending(self, comment_id: uuid.UUID) -> None:
+        """Issue #383: the section's writers who may accept the suggestion learn that it waits.
+        Best effort, in a session of its own: the suggestion is stored already."""
+        try:
+            async with self._session_factory() as session:
+                suggestion = await _comments(session).get(comment_id)
+                if suggestion is not None:
+                    await _notifier(session, self._settings).suggestion_pending(suggestion)
+        except Exception:  # noqa: BLE001
+            logger.exception("could not notify about revision %s", comment_id)
 
     async def _drop_job(self, comment_id: uuid.UUID) -> None:
         """The job row only matters while the suggestion runs."""

@@ -47,6 +47,15 @@ test('owner invites an existing account as reader, then removes them', async ({
   await expect(shared.getByRole('heading', { name: project.title })).toBeVisible();
 
   await page.reload();
+  // Issue #383: the owner learns that the invite was accepted.
+  await page.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
+  const notifications = page.getByRole('dialog', { name: 'Notifications' });
+  await expect(
+    notifications.getByRole('button', {
+      name: new RegExp(`^Invite accepted, unread: ${project.title} Reader `),
+    }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Members' }).click();
   await expect(people.getByRole('listitem')).toHaveCount(2);
   await expect(people.getByRole('img', { name: 'Invited, not joined yet' })).toHaveCount(0);
@@ -56,5 +65,14 @@ test('owner invites an existing account as reader, then removes them', async ({
 
   await member.goto(`/app/p/${project.id}`);
   await expect(member.getByText("This project doesn't exist or was removed.")).toBeVisible();
+  // Issue #383: they learn that they were removed, and nothing else about the project.
+  await member.goto('/app/');
+  await member.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
+  const theirs = member
+    .getByRole('dialog', { name: 'Notifications' })
+    .getByRole('listitem')
+    .filter({ hasText: project.title });
+  await expect(theirs).toHaveCount(1);
+  await expect(theirs).toContainText('Removed from the project');
   await other.close();
 });
