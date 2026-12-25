@@ -42,3 +42,13 @@ class Page(BaseSchema, Generic[T]):
     total: int
     limit: int
     offset: int
+
+
+def email_address(value: str) -> str:
+    """A trimmed, lower-cased e-mail address with a local part and a dotted domain (issue #348:
+    accounts are created from it, by an administrator or from an invite)."""
+    address = value.strip().lower()
+    local, at, domain = address.partition("@")
+    if not at or not local or "." not in domain.strip(".") or "@" in domain or any(c.isspace() for c in address):
+        raise ValueError("not an e-mail address")
+    return address

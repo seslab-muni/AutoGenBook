@@ -127,9 +127,18 @@ async def test_a_deployment_without_invites(
         async with _anonymous(app) as visitor:
             stale = await visitor.post("/api/v1/join/lookup", json={"token": token})
             assert (stale.status_code, stale.json()["code"]) == (404, "link_invalid")
+        for method, path in (("GET", f"/api/v1/projects/{project_id}/invites"), ("DELETE", f"/api/v1/projects/{project_id}/invites/{uuid.uuid4()}")):
+            off = await authed_client.request(method, path)
+            assert (off.status_code, off.json()["code"]) == (403, "invites_disabled")
+        async with _anonymous(app) as visitor:
+            used = await visitor.post("/api/v1/join", json={"token": token, "displayName": "L", "password": "a long password"})
+            assert (used.status_code, used.json()["code"]) == (404, "link_invalid")
     finally:
+        monkeypatch.delenv("ACCOUNT_INVITES")
         get_settings.cache_clear()
-    assert uuid.UUID(project_id)
+    # Back on: the link was never spent.
+    async with _anonymous(app) as visitor:
+        assert (await visitor.post("/api/v1/join/lookup", json={"token": token})).status_code == 200
 
 
 async def test_a_revoked_invite_answers_like_an_unknown_token(app, authed_client: AsyncClient) -> None:
@@ -145,3 +154,60 @@ async def test_a_revoked_invite_answers_like_an_unknown_token(app, authed_client
             unknown = await visitor.post(path, json={"token": "never-issued-" + "y" * 30, **extra})
             assert shape(revoked) == shape(unknown)
             assert shape(revoked)[0] == 404
+
+
+async def test_an_owner_reaches_only_their_own_projects_invites(
+    authed_client: AsyncClient, authed_client_2: AsyncClient
+) -> None:
+    mine = await _project(authed_client)
+    theirs = await _project(authed_client_2)
+    their_invite = (await _invite(authed_client_2, theirs, "theirs@example.org"))["invite"]
+    wrong = await authed_client.delete(f"/api/v1/projects/{mine}/invites/{their_invite['id']}")
+    assert (wrong.status_code, wrong.json()["code"]) == (404, "invite_not_found")
+    assert [i["id"] for i in (await authed_client_2.get(f"/api/v1/projects/{theirs}/invites")).json()["items"]] == [their_invite["id"]]
+    assert (await authed_client.get(f"/api/v1/projects/{theirs}/invites")).status_code == 404
+
+
+async def test_an_invite_to_a_deactivated_account_is_a_dead_link(
+    app, authed_client: AsyncClient, authed_client_2: AsyncClient, seeded_user_2: User, session_factory
+) -> None:
+    from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
+
+    project_id = await _project(authed_client)
+    token = (await _invite(authed_client, project_id, seeded_user_2.email))["token"]
+    async with session_factory() as session:
+        await SqlAlchemyUserRepository(session).set_active(seeded_user_2.id, False)
+    async with _anonymous(app) as visitor:
+        for path in ("/api/v1/join/lookup", "/api/v1/join"):
+            dead = await visitor.post(path, json={"token": token})
+            assert (dead.status_code, dead.json()["code"]) == (404, "link_invalid")
+
+
+async def test_an_invite_needs_an_e_mail_address(authed_client: AsyncClient) -> None:
+    project_id = await _project(authed_client)
+    for email in ("foo", "   x", "a@b", "two words@example.org"):
+        bad = await authed_client.post(f"/api/v1/projects/{project_id}/invites", json={"email": email, "role": "reader"})
+        assert bad.status_code == 422, email
+
+
+async def test_a_failed_acceptance_leaves_the_link_usable(
+    app, authed_client: AsyncClient, session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from api.infrastructure.db.member_repository import SqlAlchemyMemberRepository
+
+    project_id = await _project(authed_client)
+    token = (await _invite(authed_client, project_id, "flaky@example.org"))["token"]
+
+    async def boom(*args, **kwargs):  # noqa: ANN002, ANN003
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(SqlAlchemyMemberRepository, "add", boom)
+    async with _anonymous(app) as visitor:
+        with pytest.raises(RuntimeError):
+            await visitor.post("/api/v1/join", json={"token": token, "displayName": "F", "password": "a long password"})
+    monkeypatch.undo()
+    async with _anonymous(app) as visitor:
+        assert (await visitor.post("/api/v1/join/lookup", json={"token": token})).json()["accountExists"] is False
+        joined = await visitor.post("/api/v1/join", json={"token": token, "displayName": "F", "password": "a long password"})
+        assert joined.status_code == 200
+

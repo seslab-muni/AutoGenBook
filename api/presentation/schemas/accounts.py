@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from api.domain.models import ProjectRole
 from api.presentation.schemas.auth import UserOut
-from api.presentation.schemas.common import BaseSchema
+from api.presentation.schemas.common import BaseSchema, email_address
 
 
 class Account(BaseSchema):
@@ -37,10 +37,7 @@ class AccountCreate(BaseSchema):
     @field_validator("email")
     @classmethod
     def _email(cls, value: str) -> str:
-        local, at, domain = value.strip().partition("@")
-        if not at or not local or "." not in domain or " " in value.strip():
-            raise ValueError("not an e-mail address")
-        return value.strip().lower()
+        return email_address(value)
 
     @field_validator("display_name")
     @classmethod

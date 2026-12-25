@@ -212,10 +212,13 @@ class AccountService:
         project = await self._projects.get(link.project_id) if link.project_id else None
         if project is None or not self.invites_enabled:
             raise link_invalid()
+        invited = await self._users.get_by_email(link.email)
+        if invited is not None and not invited.is_active:
+            raise link_invalid()
         return LinkInfo(
             kind=link.kind,
             email=link.email,
-            account_exists=await self._users.get_by_email(link.email) is not None,
+            account_exists=invited is not None,
             project_title=project.title,
             role=link.role,
         )
@@ -253,6 +256,8 @@ class AccountService:
         if project is None or not self.invites_enabled:
             raise link_invalid()
         user = await self._users.get_by_email(link.email)
+        if user is not None and not user.is_active:
+            raise link_invalid()
         if user is not None:
             if signed_in is None or signed_in.id != user.id:
                 raise Conflict(
@@ -266,6 +271,7 @@ class AccountService:
                     "a name and a password are needed", code="name_and_password_required"
                 )
             _check_password(password)
+            password_hash = AuthService.hash_password(password)  # before the row lock below
             if not await self._tokens.mark_used(link.id, commit=False):
                 raise link_invalid()
             now = datetime.now(timezone.utc)
@@ -275,7 +281,7 @@ class AccountService:
                     id=uuid.uuid4(),
                     email=link.email,
                     display_name=display_name.strip(),
-                    password_hash=AuthService.hash_password(password),
+                    password_hash=password_hash,
                     is_active=True,
                     password_changed_at=now,
                     created_at=now,

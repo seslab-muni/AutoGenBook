@@ -4,10 +4,10 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from api.domain.models import ProjectRole
-from api.presentation.schemas.common import BaseSchema
+from api.presentation.schemas.common import BaseSchema, email_address
 
 MemberRoleIn = Literal["editor", "reviewer", "reader"]
 
@@ -40,6 +40,11 @@ class InviteCreate(BaseSchema):
     email: str = Field(min_length=3, max_length=320)
     role: MemberRoleIn
 
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return email_address(value)
+
 
 class Invite(BaseSchema):
     """A pending invite: whom for, which role, until when."""
@@ -68,6 +73,11 @@ class MemberCreate(BaseSchema):
 
     email: str = Field(min_length=3, max_length=320)
     role: MemberRoleIn
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return email_address(value)
 
 
 class MemberUpdate(BaseSchema):

@@ -564,7 +564,13 @@ async def test_another_projects_ids_under_a_members_project_find_nothing(
         if not rule.startswith("project:") or not secondary or path.endswith("/events/stream"):
             continue
         response = await _call(editor, method, _fill(path, mixed))
-        refused = response.status_code == 403 and response.json().get("code") == "role_forbidden"
+        # The invite routes need `share`, which this editor lacks: refused before any lookup.
+        # Their scoping is walked by the owner in test_invites.py.
+        refused = (
+            "/invites" in path
+            and response.status_code == 403
+            and response.json().get("code") == "role_forbidden"
+        )
         assert response.status_code in (404, 422) or refused, (method, path, response.status_code, response.text[:300])
         checked += 1
     assert checked > 15
