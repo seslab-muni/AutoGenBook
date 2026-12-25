@@ -527,7 +527,9 @@ draft is only offered next to what it would overwrite.
 *While a run will replace the section* the editor is read-only, with a notice: a regenerate run
 writing it (`status: drafting`), or a full run queued or running while the section is not
 content-locked (the run's import replaces every unlocked leaf; the server refuses such a save with
-`run_active`). Locking the section from the toolbar makes it editable again. Edits the server
+`run_active`). Locking the section from the toolbar makes it editable again (not for a LaTeX-only
+section, which cannot be locked); no lock can be lifted until the run finishes (the toolbar's and the
+outline row's toggle and *Unlock all* are disabled with the reason, `useFullRunActive`). Edits the server
 refused stay in the editor; the leave guard still asks before they are discarded. Text applied from
 outside is kept out of CodeMirror's undo history (`transactionExtender` on the
 `ExternalChange` annotation), so `Ctrl+Z` cannot bring back what the other side replaced

@@ -66,7 +66,7 @@ import {
 } from '@/features/outline/components/outline-row';
 import { matchesShortcut, shortcutLabel } from '@/features/commands/bindings';
 import { useRegisterCommands, type Command } from '@/features/commands/registry';
-import { lockedNodes } from '@/features/outline/content-lock';
+import { CONTENT_UNLOCK_DURING_RUN_MESSAGE, lockedNodes } from '@/features/outline/content-lock';
 import { AUTO_EXPAND_MS, autoScrollStep } from '@/features/outline/drop-zone';
 import { openRowMenu } from '@/features/outline/row-menu';
 import { setOutlineBusy } from '@/features/outline/outline-activity';
@@ -274,6 +274,8 @@ export function OutlinePane({
   // The backend rejects every structural outline write (create/delete/move) with 409 while the
   // project has any queued/running run (`OutlineService._reject_if_run_active`, issue #74).
   const structuralEditsDisabled = activeRuns.length > 0;
+  // No lock is lifted while a full run is active (issue #364).
+  const fullRunActive = activeRuns.some((run) => run.kind === 'full');
   const editor = useOutlineEditor(projectId, equationFrequencyLevel, structuralEditsDisabled);
 
   // A title being typed keeps the background poll off (`outline-activity.ts`).
@@ -733,7 +735,12 @@ export function OutlinePane({
           {editable && lockedCount > 0 ? (
             <ToolbarIcon
               label="Unlock all"
-              tooltip={`Unlock all — ${lockedCount} locked`}
+              tooltip={
+                fullRunActive
+                  ? CONTENT_UNLOCK_DURING_RUN_MESSAGE
+                  : `Unlock all — ${lockedCount} locked`
+              }
+              disabled={fullRunActive}
               onClick={() => setUnlockAllOpen(true)}
             >
               <LockOpen className="size-3.5" />

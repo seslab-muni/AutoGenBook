@@ -27,6 +27,17 @@ export interface UseProjectRunsResult {
 }
 
 /**
+ * Whether a full run is queued or running: its import replaces every section that is not
+ * content-locked, so text edits there and lifting a lock are refused meanwhile (issue #364).
+ * Reads the same `runs.list` query as {@link useProjectRuns} (which keeps it polled) without
+ * opening a run stream, so a component per outline row can use it.
+ */
+export function useFullRunActive(projectId: string): boolean {
+  const { data } = useQuery(runs.list(projectId, { limit: 20, status: ACTIVE_STATUSES }));
+  return (data?.items ?? []).some((run) => run.kind === 'full');
+}
+
+/**
  * Derives the project's active (queued/running) runs from `runs.list`
  * (filtered server-side via `?status=`, issue #134), polling every
  * `POLL_MS` as a safety net while any are active (in case the SSE/poll-
