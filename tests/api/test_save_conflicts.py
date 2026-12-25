@@ -150,3 +150,16 @@ async def test_a_regenerate_run_targeting_the_section_refuses_text_writes_whatev
         )
     response = await authed_client.patch(_node_url(project_id, node_id), json={"contentMarkdown": BODY + " x"})
     assert response.status_code == 409 and response.json()["code"] == "node_generating"
+
+
+async def test_a_second_full_run_cannot_lift_the_locks_of_an_active_one(authed_client: AsyncClient) -> None:
+    project_id, node_id = await _setup(authed_client)
+    url = _node_url(project_id, node_id)
+    assert (await authed_client.patch(url, json={"contentLocked": True})).status_code == 200
+    first = await authed_client.post(f"/api/v1/projects/{project_id}/runs", json={"outline": "project"})
+    assert first.status_code in (201, 202), first.text
+    second = await authed_client.post(
+        f"/api/v1/projects/{project_id}/runs", json={"outline": "project", "unlockAll": True}
+    )
+    assert second.status_code == 409 and second.json()["code"] == "run_active"
+    assert (await authed_client.get(url)).json()["contentLocked"] is True
