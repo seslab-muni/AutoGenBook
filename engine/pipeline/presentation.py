@@ -290,7 +290,8 @@ class PresentationRun(BookRun):
             self.sink.emit("generate", f"Slide '{title}': {dropped} line(s) over the {MAX_TEXT_LINES}-line limit dropped", level="warning", node_key=key)
         if not body.strip():
             raise EngineError(f"the slide writer returned an empty slide for {key}")
-        await self._finish_leaf(key, LeafText(body, summary=draft.summary))
+        # The excerpts the slide writer was shown: the citation check judges against them.
+        await self._finish_leaf(key, LeafText(body, summary=draft.summary, context=retrieved.text or "(none)"))
 
     # ------------------------------------------------------------ narration
     def _frame_text(self, key: str) -> str | None:

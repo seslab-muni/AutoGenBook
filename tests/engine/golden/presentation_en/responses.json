@@ -9,20 +9,30 @@
   "node": null,
   "schema": "SubdivisionPlan"
  },
+ "1a2c9604601d2c17482d": {
+  "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
+  "node": null,
+  "schema": "CitationSupport"
+ },
+ "1b984f69cbb2fbe94a8c": {
+  "content": "{\"body_markdown\": \"- Fake point 1 about Stored programs (4) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3]\\n- Fake point 2 about Stored programs (4) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]\\n- Fake point 3 about Stored programs (4)\\n- **Key idea:** fake summary line for 4\", \"summary\": \"Slide 4 presents Stored programs.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\"]}",
+  "node": "4",
+  "schema": "SlideDraft"
+ },
  "1d3748f95edc9be69e29": {
   "content": "{\"title\": \"From Calculating Machines to Stored Programs\", \"summary\": \"A fake talk in a few slides.\", \"audience\": \"students\", \"duration_minutes\": 10, \"style_guidance\": \"Plain and visual.\", \"slides\": [{\"title\": \"Motivation\", \"summary\": \"The fake slide about motivation.\", \"n_slides\": 1}, {\"title\": \"Mechanical engines\", \"summary\": \"The fake slide about mechanical engines.\", \"n_slides\": 1}, {\"title\": \"Programs on cards\", \"summary\": \"The fake slide about programs on cards.\", \"n_slides\": 2}, {\"title\": \"Stored programs\", \"summary\": \"The fake slide about stored programs.\", \"n_slides\": 1}, {\"title\": \"Take-aways\", \"summary\": \"The fake slide about take-aways.\", \"n_slides\": 1}]}",
   "node": null,
   "schema": "PresentationOutline"
  },
- "240a7f5101d4baf36591": {
-  "content": "{\"body_markdown\": \"- Fake point 1 about Mechanical engines (2) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]\\n- Fake point 2 about Mechanical engines (2) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7]\\n- Fake point 3 about Mechanical engines (2)\\n- **Key idea:** fake summary line for 2\", \"summary\": \"Slide 2 presents Mechanical engines.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\"]}",
-  "node": "2",
-  "schema": "SlideDraft"
+ "1fd70b56179bfe7c1cf2": {
+  "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
+  "node": null,
+  "schema": "CitationSupport"
  },
- "2e550011959cbf8fa2c7": {
-  "content": "{\"body_markdown\": \"- Fake point 1 about Take-aways (5) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]\\n- Fake point 2 about Take-aways (5) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6]\\n- Fake point 3 about Take-aways (5)\\n- **Key idea:** fake summary line for 5\", \"summary\": \"Slide 5 presents Take-aways.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6\"]}",
-  "node": "5",
-  "schema": "SlideDraft"
+ "29f1f6a1a8cac6102b9f": {
+  "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
+  "node": null,
+  "schema": "CitationSupport"
  },
  "3a0e058cebc73002bd1f": {
   "content": "{\"narration\": \"Fake narration for slide 1, From Calculating Machines to Stored Programs. It explains the points in plain spoken words for the audience.\"}",
@@ -34,10 +44,15 @@
   "node": null,
   "schema": "SlideNarration"
  },
- "4bf2dae3bc29795c49a6": {
-  "content": "{\"body_markdown\": \"- Fake point 1 about Stored programs (4) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3]\\n- Fake point 2 about Stored programs (4) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]\\n- Fake point 3 about Stored programs (4)\\n- **Key idea:** fake summary line for 4\", \"summary\": \"Slide 4 presents Stored programs.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\"]}",
-  "node": "4",
+ "53e12067036bece02c26": {
+  "content": "{\"body_markdown\": \"- Fake point 1 about Programs on cards, part 1 (3-1) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3]\\n- Fake point 2 about Programs on cards, part 1 (3-1) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]\\n- Fake point 3 about Programs on cards, part 1 (3-1)\\n- **Key idea:** fake summary line for 3-1\", \"summary\": \"Slide 3-1 presents Programs on cards, part 1.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\"]}",
+  "node": "3-1",
   "schema": "SlideDraft"
+ },
+ "599c154bd461e90bb079": {
+  "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
+  "node": null,
+  "schema": "CitationSupport"
  },
  "5c98b1c5cea752df62ba": {
   "content": "{\"narration\": \"Fake narration for slide 2, Motivation. It explains the points in plain spoken words for the audience.\"}",
@@ -49,14 +64,19 @@
   "node": null,
   "schema": "SlideNarration"
  },
+ "71466eb45296bd2f854f": {
+  "content": "{\"body_markdown\": \"- Fake point 1 about Mechanical engines (2) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]\\n- Fake point 2 about Mechanical engines (2) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7]\\n- Fake point 3 about Mechanical engines (2)\\n- **Key idea:** fake summary line for 2\", \"summary\": \"Slide 2 presents Mechanical engines.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\"]}",
+  "node": "2",
+  "schema": "SlideDraft"
+ },
  "8125aae597bf1bac3efa": {
   "content": "{\"narration\": \"Fake narration for slide 6, Stored programs. It explains the points in plain spoken words for the audience.\"}",
   "node": null,
   "schema": "SlideNarration"
  },
- "853932a982c6231f4f17": {
-  "content": "{\"body_markdown\": \"- Fake point 1 about Motivation (1) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]\\n- Fake point 2 about Motivation (1) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6]\\n- Fake point 3 about Motivation (1)\\n- **Key idea:** fake summary line for 1\", \"summary\": \"Slide 1 presents Motivation.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6\"]}",
-  "node": "1",
+ "823753cc9c9d05d9412d": {
+  "content": "{\"body_markdown\": \"- Fake point 1 about Programs on cards, part 2 (3-2) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]\\n- Fake point 2 about Programs on cards, part 2 (3-2) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1]\\n- Fake point 3 about Programs on cards, part 2 (3-2)\\n- **Key idea:** fake summary line for 3-2\", \"summary\": \"Slide 3-2 presents Programs on cards, part 2.\", \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1\"]}",
+  "node": "3-2",
   "schema": "SlideDraft"
  },
  "894a69e5acb34097460a": {
@@ -64,14 +84,24 @@
   "node": null,
   "schema": "SlideNarration"
  },
- "b653a02b7ebc12a04d9a": {
-  "content": "{\"body_markdown\": \"- Fake point 1 about Programs on cards, part 1 (3-1) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3]\\n- Fake point 2 about Programs on cards, part 1 (3-1) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]\\n- Fake point 3 about Programs on cards, part 1 (3-1)\\n- **Key idea:** fake summary line for 3-1\", \"summary\": \"Slide 3-1 presents Programs on cards, part 1.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\"]}",
-  "node": "3-1",
+ "8b799cfe50e640c9806b": {
+  "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
+  "node": null,
+  "schema": "CitationSupport"
+ },
+ "9e369e36db18b5f43f78": {
+  "content": "{\"body_markdown\": \"- Fake point 1 about Take-aways (5) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]\\n- Fake point 2 about Take-aways (5) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6]\\n- Fake point 3 about Take-aways (5)\\n- **Key idea:** fake summary line for 5\", \"summary\": \"Slide 5 presents Take-aways.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6\"]}",
+  "node": "5",
   "schema": "SlideDraft"
  },
- "c538397b4e85f6415b4b": {
-  "content": "{\"body_markdown\": \"- Fake point 1 about Programs on cards, part 2 (3-2) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3]\\n- Fake point 2 about Programs on cards, part 2 (3-2) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1]\\n- Fake point 3 about Programs on cards, part 2 (3-2)\\n- **Key idea:** fake summary line for 3-2\", \"summary\": \"Slide 3-2 presents Programs on cards, part 2.\", \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_3\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_3_1\"]}",
-  "node": "3-2",
+ "aab8c07cfee18adbd9d4": {
+  "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
+  "node": null,
+  "schema": "CitationSupport"
+ },
+ "bc8182f5dc3ab2fa420a": {
+  "content": "{\"body_markdown\": \"- Fake point 1 about Motivation (1) [kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4]\\n- Fake point 2 about Motivation (1) [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6]\\n- Fake point 3 about Motivation (1)\\n- **Key idea:** fake summary line for 1\", \"summary\": \"Slide 1 presents Motivation.\", \"citations_used\": [\"kb_electronic_computing_stored_program_pdf_9dd3310c_page_1_4\", \"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_6\"]}",
+  "node": "1",
   "schema": "SlideDraft"
  }
 }

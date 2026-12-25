@@ -1056,6 +1056,38 @@ The reranker scores relevance, and the excerpt was retrieved because it is relev
 before the judge). Effort `low` made the judge slower and no better. `partial` is mostly the writer's own framing of
 a supported point, so flagging it would put a card on every fourth citation.
 
+**The engine check** (`engine/pipeline/support.py:SupportCheck`, on by default, `AUTOGENBOOK_CITATION_CHECK=0` turns it
+off) uses the judge with the main model at the global effort and flags `unsupported` only: a false alarm costs the
+author a card and the section a revision round, and `unsupported` was right 9 times in 10. A flagged sentence is a major
+`unsupported_citation` review issue (a grounding type, so it earns the gated second round). The review pass judges the
+draft beside the reviewer and adds the unsupported sentences as the round's first retrieval queries; the reviser is told
+to cite an excerpt that states the sentence, drop the citation or remove/soften the claim, never to keep claim and key
+and change a number; after each round the engine re-checks (its verdict replaces the verifier's on these issues, and an
+unsupported citation the round wrote is a new serious issue, so a round that only makes them is undone); the finished
+text (after length and polish) is checked once more and its open ones replace the check's issues in the review file.
+Each (sentence, key, excerpt) is judged once per run, so later checks ask only about what changed (a pair the judge
+gave no verdict on is asked about again); `run_meta.json` `stats.citation_support` counts this process only, a resume
+starts afresh. The writer is told
+up front that a key supports only what its excerpt states (`common/citations`).
+
+Real runs on 25 December 2026 with prod's models, before (main at `d3bb5d7`) and after (this check), every cited pair
+labelled by hand (the after sets by the same person, who knew which run had the check):
+
+| book | not supporting before | after | flagged and left open after | check requests, tokens | run minutes before / after |
+|---|---:|---:|---:|---:|---:|
+| English, 30 pages, 25 sources | 25 / 124 (20.2 %) | 4 / 129 (3.1 %) | 1 | 33, 69k | 14.8 / 13.8 |
+| Czech, 60 pages, 5 sources | 18 / 82 (22.0 %) | 9 / 120 (7.5 %) | 0 | 35, 73k | 29.6 / 18.0 |
+| English, 5 pages, one source (#354's case) | 3 / 37 (8.1 %) | 7 / 37 (18.9 %) | 0 | 10, 16k | 2.9 / 7.3 |
+
+During the two larger runs the check found 41 and 26 unsupported pairs; the revisions fixed 28 and 23 of them (in a
+sample of the English fixes the reviser removed the citation and kept the sentence, uncited; it found no other excerpt
+and changed no number), and made 6 new ones each, which the next round or the final check answered. The run adds
+about one request per section and revision round (~2k tokens each) and 5-7 revision rounds per book (the loop's own
+requests); wall time stayed within the run-to-run variation of the gateway. On the one-source book the writer cited
+the source only for sentences about the Analytical Engine, but the check let through the summary and inference
+sentences that remained (it judged them `partial` or `supported`): what it does not catch is a sentence that draws its
+own conclusion from an excerpt that states the premises.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

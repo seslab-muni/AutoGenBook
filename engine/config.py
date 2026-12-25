@@ -430,6 +430,10 @@ class RunConfig:
     # targeted was level with the whole rewrite on quality, 50-60 % of its
     # revisions fell back to a whole rewrite anyway, and the loop cost more.
     revision_mode: str = "full"
+    # Citation check (issue #354, env AUTOGENBOOK_CITATION_CHECK): one request per
+    # section asks whether each cited excerpt states the sentence citing it; one
+    # that does not is a review issue the revision answers and the final text flags.
+    citation_check: bool = True
     citation_style: str = ""  # CSL style id, "footnote" (paper), "" = default for the document type
     paper_venue: str = "arXiv"
     llm: LLMSettings = field(default_factory=LLMSettings)
@@ -597,6 +601,7 @@ class RunConfig:
             extended_reviews=bool(getattr(args, "extended_reviews", False)) or _env_bool(env, "AUTOGENBOOK_EXTENDED_REVIEWS", False),
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
+            citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
             citation_style=args.citation_style,
             paper_venue=args.paper_venue,
             llm=llm,

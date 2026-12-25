@@ -20,7 +20,7 @@ _SEVERITY_ALIASES = {
 # Severities a revision must act on.
 SERIOUS = frozenset({"major", "critical"})
 # Issue types about evidence: a major one still open after a revision gets another round.
-GROUNDING_TYPES = frozenset({"grounding", "citation"})
+GROUNDING_TYPES = frozenset({"grounding", "citation", "unsupported_citation"})
 
 
 def normalize_severity(value: Any) -> str:
