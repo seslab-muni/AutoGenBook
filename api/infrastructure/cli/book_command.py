@@ -281,6 +281,8 @@ def build_command(
         argv += ["--export-tex", "--no-pdf"]
     elif options.output_format == "pdf":
         argv += ["--export-tex"]
+    elif options.output_format == "docx":
+        argv += ["--export-docx", "--no-tex", "--no-pdf"]
     else:
         raise ValueError(f"Unknown RunOptions.output_format: {options.output_format!r}")
 

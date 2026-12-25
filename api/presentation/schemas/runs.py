@@ -39,7 +39,7 @@ class RunOptionsIn(BaseSchema):
     model_config = ConfigDict(extra="forbid")
 
     outline: Literal["project", "generate"] = "project"
-    output_format: Literal["markdown", "latex", "pdf"] | None = None
+    output_format: Literal["markdown", "latex", "pdf", "docx"] | None = None
     allow_subdivision: bool = True
     enable_web_rag: bool = False
     audit_book: bool = False
@@ -70,12 +70,12 @@ class ExportRequestIn(BaseSchema):
 
     model_config = ConfigDict(extra="forbid")
 
-    format: Literal["latex", "pdf"]
+    format: Literal["latex", "pdf", "docx"]
 
 
 class RunOptionsOut(BaseSchema):
     outline: Literal["project", "generate"]
-    output_format: Literal["markdown", "latex", "pdf"]
+    output_format: Literal["markdown", "latex", "pdf", "docx"]
     allow_subdivision: bool
     enable_web_rag: bool
     audit_book: bool

@@ -446,6 +446,8 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   own is printed) as its own paragraph after the block holding the caret (in place of an empty
   paragraph), its link button inserts `[fig:key]` at the caret. A figure already placed in the book
   shows its number, and its tile inserts a reference instead (a figure is printed once).
+- *Word (issue #364).* A Word card next to LaTeX and PDF builds a `.docx` export run (`format: docx`) from the
+  same document as the PDF and then offers its download; readers and reviewers download one that exists.
 - *Export.* The export dialog's Markdown download is the run's `markdown_bundle` (`<name>.zip`, the
   Markdown with its `figures/` folder) when the run made one, else the `.md`. Next to the base run, a rebuild button (tooltip "Rebuild with the current text")
   starts an export run that builds the Markdown, LaTeX and PDF from the text and citation style as they are now

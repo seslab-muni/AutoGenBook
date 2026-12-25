@@ -94,6 +94,8 @@ def _classify(relative_path: PurePosixPath) -> ArtifactKind:
             return ArtifactKind.tex
         if suffix == ".pdf":
             return ArtifactKind.pdf
+        if suffix == ".docx":
+            return ArtifactKind.docx
         if suffix == ".zip":
             return ArtifactKind.markdown_bundle
     return ArtifactKind.other

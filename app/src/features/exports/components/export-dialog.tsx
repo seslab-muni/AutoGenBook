@@ -41,14 +41,20 @@ import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 /** First N KB of the Markdown artifact shown inline before the "download for the rest" hint. */
 const MARKDOWN_PREVIEW_BYTES = 8 * 1024;
 
-const BUILD_ARTIFACT_KIND: Record<'latex' | 'pdf', 'tex' | 'pdf'> = {
+type BuildFormat = 'latex' | 'pdf' | 'docx';
+
+const BUILD_ARTIFACT_KIND: Record<BuildFormat, 'tex' | 'pdf' | 'docx'> = {
   latex: 'tex',
   pdf: 'pdf',
+  docx: 'docx',
 };
 
-const BUILD_LABEL: Record<'latex' | 'pdf', string> = {
+const FORMAT_TITLE: Record<BuildFormat, string> = { latex: 'LaTeX', pdf: 'PDF', docx: 'Word' };
+
+const BUILD_LABEL: Record<BuildFormat, string> = {
   latex: 'Build LaTeX',
   pdf: 'Build PDF',
+  docx: 'Build Word',
 };
 
 interface ExportDialogProps {
@@ -56,7 +62,7 @@ interface ExportDialogProps {
 }
 
 interface PendingBuild {
-  format: 'latex' | 'pdf';
+  format: BuildFormat;
   runId: string;
 }
 
@@ -191,7 +197,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
     void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(pendingRunId) });
   }, [pendingRunId, pendingRunFinished, queryClient]);
 
-  function handleBuild(format: 'latex' | 'pdf') {
+  function handleBuild(format: BuildFormat) {
     if (!effectiveBaseRunId) return;
     setConflict(null);
     exportMutation.mutate(
@@ -239,11 +245,11 @@ export function ExportDialog({ project }: ExportDialogProps) {
     );
   }
 
-  function builtArtifact(format: 'latex' | 'pdf'): RunArtifact | undefined {
+  function builtArtifact(format: BuildFormat): RunArtifact | undefined {
     return artifactOf(BUILD_ARTIFACT_KIND[format]);
   }
 
-  function buildStateFor(format: 'latex' | 'pdf'): { runId: string; run: Run | undefined } | null {
+  function buildStateFor(format: BuildFormat): { runId: string; run: Run | undefined } | null {
     if (pendingBuild?.format !== format) return null;
     if (pendingRun !== undefined && pendingRun.baseRunId !== effectiveBaseRunId) return null;
     return { runId: pendingBuild.runId, run: pendingRun };
@@ -381,6 +387,14 @@ export function ExportDialog({ project }: ExportDialogProps) {
             disabled={!baseRun.resumable || building || !can.run}
             reason={buildReason}
             onBuild={() => handleBuild('pdf')}
+          />
+          <BuildableFormatCard
+            format="docx"
+            artifact={builtArtifact('docx')}
+            buildState={buildStateFor('docx')}
+            disabled={!baseRun.resumable || building || !can.run}
+            reason={buildReason}
+            onBuild={() => handleBuild('docx')}
           />
         </div>
 
@@ -523,7 +537,7 @@ function BibCard({ artifact }: { artifact: RunArtifact | undefined }) {
 const RUNNING_STATUSES = new Set<Run['status']>(['queued', 'running']);
 
 interface BuildableFormatCardProps {
-  format: 'latex' | 'pdf';
+  format: BuildFormat;
   artifact: RunArtifact | undefined;
   buildState: { runId: string; run: Run | undefined } | null;
   disabled: boolean;
@@ -540,7 +554,7 @@ function BuildableFormatCard({
   reason,
   onBuild,
 }: BuildableFormatCardProps) {
-  const title = format === 'latex' ? 'LaTeX' : 'PDF';
+  const title = FORMAT_TITLE[format];
   const testId = `export-card-${BUILD_ARTIFACT_KIND[format]}`;
 
   if (

@@ -43,7 +43,7 @@ async function openExportDialog() {
   return user;
 }
 
-function cardFor(kind: 'markdown' | 'bib' | 'tex' | 'pdf'): HTMLElement {
+function cardFor(kind: 'markdown' | 'bib' | 'tex' | 'pdf' | 'docx'): HTMLElement {
   return screen.getByTestId(`export-card-${kind}`);
 }
 
@@ -143,6 +143,22 @@ describe('ExportDialog', () => {
       () => {
         const pdfCard = cardFor('pdf');
         expect(within(pdfCard).getByRole('link', { name: /download/i })).toBeInTheDocument();
+      },
+      { timeout: 60000 },
+    );
+  }, 65000);
+
+  it('builds a Word document and offers its download (issue #364)', async () => {
+    const user = await openExportDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Build Word' }));
+    await waitFor(
+      () => {
+        const docxCard = cardFor('docx');
+        expect(within(docxCard).getByRole('link', { name: /download/i })).toHaveAttribute(
+          'download',
+          'book.docx',
+        );
       },
       { timeout: 60000 },
     );

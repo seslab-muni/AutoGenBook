@@ -17,6 +17,7 @@ from engine.assemble.audit import AuditReport, Finding, audit_sections
 from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, cited_keys, resolve_numeric
 from engine.assemble.citeproc import CiteprocError, render_document
 from engine.assemble.figures import FIGURES_DIR, FigureRenderer
+from engine.assemble.docx import DocxError, markdown_to_docx
 from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pandoc_available, pandoc_env
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
 from engine.assemble.records import SourceItems
@@ -129,6 +130,31 @@ def _duration(seconds: float) -> str:
     if minutes:
         return f"{minutes}m {sec}s"
     return f"{sec}s"
+
+
+async def _write_docx(
+    ctx: RunContext, tex_doc: AssembledDocument, *, stem: str, title: str, author: str, language: str,
+    style: AssemblyStyle,
+) -> Path | None:
+    """The Word export (issue #364): the document the PDF is built from, through pandoc.
+    A failure is a warning: the Markdown (and the PDF) still come out."""
+    cfg = ctx.config
+    out = cfg.out_dir / f"{stem}.docx"
+    out.unlink(missing_ok=True)  # never serve a .docx from an earlier assembly
+    if tex_doc.legacy_tex:
+        ctx.sink.emit("docx", "Word export skipped: the document holds LaTeX sections", level="warning")
+        return None
+    t0 = time.perf_counter()
+    try:
+        await asyncio.to_thread(
+            markdown_to_docx, tex_doc.body_markdown, out, title=title, author=author, language=language,
+            resource_dir=cfg.out_dir, toc=style.toc, reference_doc=cfg.docx_reference,
+        )
+    except DocxError as exc:
+        ctx.sink.emit("docx", f"Word export failed: {exc}", level="warning")
+        return None
+    ctx.sink.emit("docx", f"Word document written: {out.name} in {_duration(time.perf_counter() - t0)}")
+    return out
 
 
 async def assemble_outputs(
@@ -264,7 +290,7 @@ async def assemble_outputs(
         if cfg.audit_mode == "strict" and report.errors:
             outcome.audit_blocked = True
 
-    if not (cfg.tex_output or cfg.pdf_output):
+    if not (cfg.tex_output or cfg.pdf_output or cfg.docx_output):
         return outcome
     tex_doc = doc
     if (
@@ -276,6 +302,12 @@ async def assemble_outputs(
             front_matter=style.front_matter if style.tex_front_matter is None else style.tex_front_matter,
             resolve=style.tex_resolve or style.md_resolve, bibliography=style.tex_bibliography,
         )
+    if cfg.docx_output:
+        docx = await _write_docx(ctx, tex_doc, stem=stem, title=doc.title, author=author, language=language, style=style)
+        if docx is not None:
+            outcome.outputs.append(docx)
+    if not (cfg.tex_output or cfg.pdf_output):
+        return outcome
     t0 = time.perf_counter()
     tex_dir = cfg.out_dir if cfg.tex_output else Path(tempfile.mkdtemp(prefix="engine_tex_"))
     tex_path = tex_dir / f"{stem}.tex"

@@ -4207,6 +4207,7 @@ components:
       - markdown
       - tex
       - pdf
+      - docx
       - structure_graph
       - book_structure
       - section
@@ -5357,6 +5358,7 @@ components:
           enum:
           - latex
           - pdf
+          - docx
           title: Format
       additionalProperties: false
       type: object
@@ -7957,6 +7959,7 @@ components:
             - markdown
             - latex
             - pdf
+            - docx
           - type: 'null'
           title: Outputformat
         allowSubdivision:
@@ -8044,6 +8047,7 @@ components:
           - markdown
           - latex
           - pdf
+          - docx
           title: Outputformat
         allowSubdivision:
           type: boolean

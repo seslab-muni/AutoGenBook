@@ -191,6 +191,7 @@ Arguments and defaults:
 | `--enable-web-rag`, `--web-rag-k` | Optional | `false` / `5` | Enable web retrieval (MCP/Tavily) and set result count; warns and falls back to KB if tools are unavailable. (`autogenbook/pipelines/book_pipeline.py:run_book`) |
 | `--resume` | Optional | false | Skip already-generated sections (`sections/*.md` by default; legacy LaTeX uses `.tex`). (`book_builder.py:generate_contents`) |
 | `--export-tex` | Optional | false | Book mode: export TeX/PDF from Markdown output (pandoc). (`main.py:parse_args`, `autogenbook/pipelines/book_pipeline.py:run_book`) |
+| `--export-docx` | Optional | false | New engine (`run_engine.py`), book/paper mode: also export Word (`.docx`) from the document the PDF is built from (pandoc; issue #364). (`engine/cli.py`, `engine/assemble/docx.py`) |
 | `--legacy-tex` | Optional | false | Book mode: use legacy LLM LaTeX generation instead of Markdown-first. (`main.py:parse_args`, `autogenbook/pipelines/book_pipeline.py:run_book`) |
 | `--audit-book`, `--audit-book-mode` | Optional | `false` / `warn` | Enable book audit and set severity. (`autogenbook/pipelines/book_pipeline.py:run_book`) |
 | `--no-tex`, `--no-pdf`, `--no-md` | Optional | false | Disable LaTeX/PDF/Markdown outputs. (`book_builder.py:AppConfig`) |

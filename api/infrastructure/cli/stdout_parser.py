@@ -22,6 +22,7 @@ PREFIX_TABLE: dict[str, tuple[str, str]] = {
     "[MD]": ("markdown", "info"),
     "[LATEX]": ("latex", "info"),
     "[PDF]": ("pdf", "info"),
+    "[DOCX]": ("docx", "info"),
     "[RESUME]": ("resume", "info"),
     "[WARN]": ("warning", "warning"),
     "[INFO]": ("info", "info"),

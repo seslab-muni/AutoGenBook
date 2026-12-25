@@ -401,6 +401,11 @@ class RunConfig:
     tex_output: bool = False
     tex_requested: bool = False  # LaTeX asked for explicitly: its failure fails the run
     pdf_output: bool = False
+    # Word export (issue #364): the same document as the PDF, written by pandoc.
+    docx_output: bool = False
+    # A Word reference document whose styles (fonts, headings, captions) the .docx takes
+    # (`AUTOGENBOOK_DOCX_REFERENCE`); pandoc's default styles without one.
+    docx_reference: Path | None = None
     audit_enabled: bool = False
     audit_mode: str = "warn"
     fail_fast_schema: bool = False
@@ -528,6 +533,12 @@ class RunConfig:
         else:
             tex_output = bool(args.presentation_tex)
             pdf_output = bool(args.presentation_tex) and not args.no_pdf
+        docx_output = bool(getattr(args, "export_docx", False)) and mode in ("book", "paper")
+        docx_reference = None
+        if _env_str(env, "AUTOGENBOOK_DOCX_REFERENCE"):
+            docx_reference = Path(_env_str(env, "AUTOGENBOOK_DOCX_REFERENCE")).expanduser()
+            if not docx_reference.is_file():
+                raise ConfigError(f"AUTOGENBOOK_DOCX_REFERENCE names no file: {docx_reference}")
         # Book --export-tex and presentation --presentation-tex are explicit; a
         # paper's .tex is a default by-product unless --export-tex asks for it.
         tex_requested = tex_output and (mode != "paper" or bool(args.export_tex))
@@ -588,6 +599,8 @@ class RunConfig:
             tex_output=tex_output,
             tex_requested=tex_requested,
             pdf_output=pdf_output,
+            docx_output=docx_output,
+            docx_reference=docx_reference,
             audit_enabled=audit_enabled,
             audit_mode=audit_mode,
             fail_fast_schema=bool(args.fail_fast_schema),
