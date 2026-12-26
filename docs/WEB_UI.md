@@ -379,17 +379,25 @@ edited since, from before the check, a key it cannot judge) is unchecked - so a 
 outlives an edit. Statuses are keyed by where the marker starts (the read-only view's
 `data-src-start`, the Write view's `posToSrc` of the atom, a block atom's offset added) and handed
 down through `CitationStatusContext` and `AtomHost.setStatuses`. A chip shows its status by icon and
-border, not by colour alone: a scan icon (**Auto-check passed**: the system's check judged the excerpt
-to state the sentence - on the labelled set 91 % of such pairs truly are supported, nothing says a
-person verified it), a circle with one half shaded (**Auto-check found partial support**, issue #387: the
+border, never by colour alone, and its colour ranks the statuses as the review cards rank issues
+(`citation-chip-classes.ts:CHIP_STATUS`, `STATUS_TONE`): a scan icon (**Auto-check passed**: the
+system's check judged the excerpt to state the sentence - on the labelled set 91 % of such pairs
+truly are supported, nothing says a person verified it), a circle with one half shaded (**Auto-check
+found partial support**, issue #387: the
 judge's `partial`, the excerpt states part of the sentence - 30 % of such pairs are truly supported;
-information for the author, never a review card, an issue count or a revision round), a warning sign
-and a warning tint (**Auto-check flagged**: the excerpt does not state the sentence, whether or not
+an amber tint, border and label, the minor-issue colours, as the owner decided: at reading size the
+neutral chip was hard to tell from a passed one; information for the author, never a review card, an
+issue count or a revision round), a warning sign and a red tint, border and bold label, the
+major-issue colours (**Auto-check flagged**: the excerpt does not state the sentence, whether or not
 its review card was dismissed; none of such pairs is supported), a dashed circle and a dashed border
 (**Not auto-checked**); the figures are `docs/ENGINE_REWRITE.md` A.9's. A cluster is flagged when one
 of its keys is, passed when one key states the sentence and the others were judged, partly supported
 when every key was judged and each states only part, else not auto-checked. The label is
-the chip's accessible text and the popover's status line. Until the evidence loads chips show no
+the chip's accessible text and the evidence dialog's status line, which is amber or red as its chip
+is, as are the review overview's Citations icons. Every chip keeps its label at 4.5:1 or more in
+both themes, hovered too: the a11y check in `app/e2e/citation-check.spec.ts` scans the Write view's
+chips; the read-only chips share their classes. In dark the amber border is softened and the red one
+lit, so flagged stays the louder of the two. Until the evidence loads chips show no
 status rather than a wrong one. A click on a chip (Space on a selected citation atom) opens
 `CitationEvidenceDialog`: per cited work its entry, and per key its status, locator and the whole
 excerpt (scrolling, `whitespace-pre-wrap`), a file-with-a-cross icon when the source is no longer in

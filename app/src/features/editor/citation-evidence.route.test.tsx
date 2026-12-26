@@ -51,9 +51,13 @@ describe('the passage and check behind each citation, in the editable Write view
     expect(document.body).not.toHaveTextContent(/verified/i);
     const icons = all.map((chip) => chip.querySelector('svg')?.innerHTML);
     expect(new Set(icons).size).toBe(4);
-    // A partly supported citation is information, not a warning: it looks like a passed one but
-    // for its icon.
-    expect(partly!.className).toBe(checked!.className);
+    // The colours rank the statuses (the owner's decision): passed neutral, partly supported amber,
+    // flagged red and bolder; the icon still tells each apart without colour.
+    expect(checked!.className).not.toMatch(/warning|destructive/);
+    expect(partly!.className).toContain('bg-warning/15');
+    expect(partly!.className).not.toContain('destructive');
+    expect(flagged!.className).toContain('bg-destructive/12');
+    expect(flagged!.className).toContain('font-semibold');
     expect(handAdded!.className).toContain('border-dashed');
 
     await user.click(flagged!);
