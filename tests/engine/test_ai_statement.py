@@ -48,11 +48,14 @@ def test_only_what_the_facts_support() -> None:
     assert human[1] == "Žádnou část textu nenavrhl systém umělé inteligence."
     # A book from before the record: never a denial; the system's use is said, the sections are unknown.
     old = statement_markdown(AiUse(sections=12, unknown=12, runs=2, models=["m"]), language="cs")
-    assert old[1].startswith("Text vznikl s pomocí systému AutoGenBook")
+    assert old[1].startswith("V tomto projektu byl použit systém AutoGenBook")
     assert old[2] == "U 12 oddílů záznam neuvádí, jak text vznikl (vznikl dříve, než se záznam začal vést)."
     assert not any("Žádnou" in part for part in old)
     unrun = statement_markdown(AiUse(sections=2, unknown=2), language="en")
     assert not any("No part" in part for part in unrun)
+    # A run long ago, but people rewrote every printed section: no claim that AI made this text.
+    rewritten = statement_markdown(AiUse(sections=1, by_people=1, runs=1), language="cs")
+    assert rewritten[1] == "Žádnou část textu nenavrhl systém umělé inteligence."
     # One section, several models, web searches, the assistant's own sections.
     one = statement_markdown(AiUse(sections=1, drafted=1, runs=1, models=["a", "b"], web=True), language="cs")
     assert "(hlavní jazykové modely: a a b)" in one[1] and "a z výsledků vyhledávání na webu" in one[1]

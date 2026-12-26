@@ -26,9 +26,10 @@ and restored too.
 **How long.** `SECTION_HISTORY_KEEP` (`0`, the default: everything, for the
 life of the section - a soft-deleted section keeps its history, an outline undo
 brings it back). With `N > 0` each section keeps its `N` newest versions, and
-always two more anchors: the version holding its current text and the newest
+always three more anchors: the version holding its current text, the newest
 version a run wrote (so what the machine wrote can be restored after any number
-of edits). Older versions are **deleted for good** - the one place where
+of edits) and the text it had before the record began (`earlier`: the record of
+its origin, issue #384). Older versions are **deleted for good** - the one place where
 removing data is the point - right after a new version is written, in the same
 transaction (`prune_history`), or for every section at once by
 `python -m api.scripts.history prune` after `N` was lowered. A run's draft and

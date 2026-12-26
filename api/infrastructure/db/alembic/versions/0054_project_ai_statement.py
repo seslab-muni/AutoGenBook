@@ -33,6 +33,7 @@ def upgrade() -> None:
         "section_versions",
         ["project_id"],
         postgresql_where=sa.text("deleted_at IS NULL"),
+        sqlite_where=sa.text("deleted_at IS NULL"),
     )
 
 

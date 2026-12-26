@@ -2041,6 +2041,7 @@ class GenerationService:
                         await self._write_ai_use(run, flat_nodes, facts)
                     except Exception:  # noqa: BLE001 - the export goes on without the statement
                         logger.exception("run %s: the facts of the AI-use statement could not be built", run.id)
+                        await self._runs.rollback()  # a failed read leaves the shared session usable
                         await self._emit_setup_warning(
                             run, "The statement of AI use is left out: its facts could not be read."
                         )

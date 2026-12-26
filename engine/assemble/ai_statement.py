@@ -71,7 +71,14 @@ class AiUse:
 
     @property
     def ai_used(self) -> bool:
-        return self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0 or self.runs > 0
+        """AI wrote text that is in the book."""
+        return self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0
+
+    @property
+    def ai_maybe(self) -> bool:
+        """AI generated text in the project, but the record cannot say whether any of it is in the
+        book (its sections predate the record)."""
+        return not self.ai_used and self.runs > 0 and self.unknown > 0
 
 
 def _plain(text: str) -> str:
@@ -102,6 +109,11 @@ def _english(use: AiUse) -> list[str]:
         origin = "sources the authors selected and uploaded" + (" and from web searches" if use.web else "")
         parts.append(
             f"This text was prepared with AutoGenBook, a system that uses generative AI{model} to draft text from {origin}."
+        )
+    elif use.ai_maybe:
+        parts.append(
+            "AutoGenBook, a system that uses generative AI to draft text from sources the authors selected and uploaded, "
+            "was used in this project."
         )
     elif not use.unknown:
         parts.append("No part of this text was drafted by an AI system.")
@@ -149,6 +161,11 @@ def _czech(use: AiUse) -> list[str]:
         parts.append(
             f"Text vznikl s pomocí systému AutoGenBook, který s využitím generativní umělé inteligence{model} "
             f"navrhuje text {origin}."
+        )
+    elif use.ai_maybe:
+        parts.append(
+            "V tomto projektu byl použit systém AutoGenBook, který s využitím generativní umělé inteligence navrhuje "
+            "text ze zdrojů, jež vybrali a nahráli autoři."
         )
     elif not use.unknown:
         parts.append("Žádnou část textu nenavrhl systém umělé inteligence.")

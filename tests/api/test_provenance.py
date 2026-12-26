@@ -182,9 +182,10 @@ async def test_the_record_says_only_what_the_history_supports(
         await session.execute(update(OutlineNodeRecord).where(OutlineNodeRecord.id == parent).values(content_markdown="úvod rodiče"))
         await session.execute(update(OutlineNodeRecord).where(OutlineNodeRecord.id == child).values(content_markdown=""))
         await session.commit()
-    # Edited, then restored to the system's draft: not a change, nobody named.
+    # Edited and a suggestion accepted, then restored to the system's draft: not a change, nobody named.
     await _versions(session_factory, pid, restored, ("run", "návrh", seeded_user.id, run_id, 30),
-                    ("edit", "úprava", bob.id, None, 20), ("restore", "návrh", bob.id, None, 10))
+                    ("edit", "úprava", bob.id, None, 20), ("suggestion", "návrh asistenta", bob.id, None, 15),
+                    ("restore", "návrh", bob.id, None, 10))
     # Edited, then a later run replaced it: Bob's text is gone.
     await _versions(session_factory, pid, overwritten, ("edit", "Bobův", bob.id, None, 30), ("run", "nový", seeded_user.id, run_id, 10))
     # Only accepted copilot suggestions wrote it: the assistant, not people.
@@ -193,7 +194,9 @@ async def test_the_record_says_only_what_the_history_supports(
     body = (await authed_client.get(f"/api/v1/projects/{project_id}/provenance")).json()
     by_title = {s["title"]: s for s in body["sections"]}
     assert set(by_title) == {"Obnoveno", "Přepsáno", "Asistent", "Revize"}
-    assert (by_title["Obnoveno"]["changedAfterDraft"], by_title["Obnoveno"]["editors"]) == (False, [])
+    assert (by_title["Obnoveno"]["changedAfterDraft"], by_title["Obnoveno"]["editors"], by_title["Obnoveno"]["suggestions"]) == (
+        False, [], [],
+    )
     assert (by_title["Přepsáno"]["origin"], by_title["Přepsáno"]["editors"]) == ("system", [])
     assert by_title["Asistent"]["origin"] == "assistant"
     assert (by_title["Revize"]["origin"], by_title["Revize"]["drafts"][0]["runId"]) == ("system", None)

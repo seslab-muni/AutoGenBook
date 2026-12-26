@@ -217,7 +217,7 @@ async def build_record(
                         model=suggestions[v.suggestion_id].model if v.suggestion_id in suggestions else None,
                         at=v.created_at,
                     )
-                    for v in since_draft
+                    for v in (since_draft if (changed or not drafts) else [])
                     if v.kind == VersionKind.SUGGESTION
                 ],
                 commenters=_unique(commenters_by_node.get(node.id, [])),
