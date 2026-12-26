@@ -37,6 +37,8 @@ def test_the_verdict_of_a_role() -> None:
     mc = _load()
     finding = mc.Finding
     assert mc.verdict([finding("a", 1, 1, 0, "same")]) == "unchanged"
+    # Output moving within its noise is what an unchanged model does.
+    assert mc.verdict([finding("a", 1, 2, 1, "within noise"), finding("b", 3, 3, 1, "same")]) == "unchanged"
     assert mc.verdict([finding("a", 1, 1, 0, "same"), finding("gateway: quantization", "fp8", "bf16", None, "changed")]) == (
         "changed, within noise"
     )
@@ -241,7 +243,7 @@ def test_a_writer_the_judge_finds_worse_regresses(monkeypatch) -> None:
     monkeypatch.setattr(mc, "judge_pairs", lambda *_a, **_k: {"verdicts": {"1": "before", "2": "before", "3": "tie"}, "failures": []})
     assert mc.compare(baseline, now, {}, lambda: None)["writer"]["verdict"] == "regressed"  # 2 > the floor of 1
     monkeypatch.setattr(mc, "judge_pairs", lambda *_a, **_k: {"verdicts": {"1": "before", "2": "tie", "3": "tie"}, "failures": []})
-    assert mc.compare(baseline, now, {}, lambda: None)["writer"]["verdict"] == "changed, within noise"
+    assert mc.compare(baseline, now, {}, lambda: None)["writer"]["verdict"] == "unchanged"  # 1: within the noise
 
 
 @pytest.mark.bench

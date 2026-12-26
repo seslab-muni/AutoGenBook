@@ -43,9 +43,11 @@ python scripts/check_models.py --fake-llm   # the harness itself, no key, no net
 
 It writes a dated report (`model-check-<UTC>.md` and `.json`, default `~/.cache/autogenbook/model-check/`)
 with one verdict per role: writer, reviewer, judge, embeddings, vision.
-- **unchanged**: the gateway reports what it reported before, and every measure is where it was.
-- **changed, within noise**: something differs, but no measure got worse by more than the two
-  recording runs differed from each other.
+- **unchanged**: the gateway reports what it reported before, and every measure is within its
+  run-to-run noise (a model's output is never identical twice: the first real check on an unchanged
+  gateway flipped 3 citation flags and moved the judge on one of three leaves - all `unchanged`).
+- **changed, within noise**: the gateway reports something else, or a measure moved beyond its
+  noise without getting worse.
 - **regressed**: a deterministic check failed (a probe, the judge or the vision call failing
   counts), or a measure got worse beyond that noise.
 
@@ -54,10 +56,11 @@ A verdict carries a short qualifier: "the model changed (quantization)", "servin
 its model changed deserves a look even though nothing measured got worse. The noise band of a
 measure is how far the two recording runs differed, never less than one unit (one leaf, one flag,
 one fact, one question), so two runs that happened to agree do not make every later one-unit move
-a regression.
+a regression. The citation check's flips over 180 pairs are measured once, so their band is widened
+to about the 95 % upper bound of a count seen once (m + 2√m).
 
-A check is estimated at 15-20 minutes and 250-300k tokens at one request in flight (to be replaced by the
-first real check's measured cost). One request is in flight per key: embeddings or reranking with a
+Measured on 2026-12-26 with prod's models: a check took 7.3 minutes and 197k tokens (248 requests,
+most of them embedding batches); `record` 15.1 minutes and 405k tokens. One request is in flight per key: embeddings or reranking with a
 key of their own (`AUTOGENBOOK_EMBED_API_KEY`) run beside the chat requests, on that other key. The
 check stops at the first 429 (exit 3, no verdict, nothing recorded) instead of waiting out a
 throttled gateway the deployment shares; `record` refuses (exit 4) when a probe failed or
@@ -100,7 +103,10 @@ is for.
 - **judge** (`AUTOGENBOOK_JUDGE_MODEL`, else `kimi-k3.1-pro`: another model family than the writer):
   it judges the recorded pair (the two recording runs' sections) again. This is compared
   with its recorded verdicts and with how far two judgements of that pair differed at recording.
-- **embeddings**: the probe vectors, and dense recall@6 on the two bench knowledge bases (`input/bench/{cs,en}_book`).
+- **embeddings**: the probe vectors (two runs of `qwen3-embedding-4b` agree to a cosine of about
+  0.99983, not exactly: the band allows that, another embedding model is far below it), and dense
+  recall@6 on the two bench knowledge bases (`input/bench/{cs,en}_book`). Recall is 1.0 on all four
+  question sets today, so it can only show a drop.
 - **vision**: the vision model describes a fixed chart (`chart.png`), and the check counts the title,
   labels and values it names.
 
