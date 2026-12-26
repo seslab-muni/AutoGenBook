@@ -35,6 +35,8 @@ from api.infrastructure.db.run_repository import (
 )
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from api.infrastructure.queue.postgres import SqlAlchemyRunQueue
+from api.infrastructure.db.models import RunRecord
+from sqlalchemy import update as sa_update
 from api.infrastructure.storage.memory import InMemoryFileStorage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1119,7 +1121,7 @@ async def test_an_export_of_a_project_with_the_statement_on_gets_its_facts(
 
 async def _claim_prepare_and_release(
     run_id: str, session_factory: async_sessionmaker[AsyncSession], storage, settings: Settings,
-    *, cancel_first: bool = False,
+    *, cancel_first: bool = False, lease_lost: bool = False,
 ) -> Run:
     """A worker claims the regenerate run, gets through its preparation (the target section
     deleted, the graph's prompt-modifier trailer written, the backups taken) and hands it back to
@@ -1147,6 +1149,11 @@ async def _claim_prepare_and_release(
             # worker stops: its hand-back ends the run cancelled instead of requeuing it.
             async with session_factory() as api_session:
                 await SqlAlchemyRunRepository(api_session).request_cancel(run.id)
+                if lease_lost:  # ... unless the stale sweep gave the run to another worker meanwhile
+                    await api_session.execute(
+                        sa_update(RunRecord).where(RunRecord.id == run.id).values(locked_by="worker-2")
+                    )
+                    await api_session.commit()
             return await service._release_for_shutdown(run)
         assert await queue.release(run.id, "test-worker")
         return run
@@ -1194,6 +1201,8 @@ async def test_a_regenerate_run_released_mid_preparation_and_cancelled_while_que
     assert not list((out_dir / "regen_history").glob("*"))
     node_after = await _get_node(authed_client, project_id, node["id"])
     assert node_after["status"] == "compiled"
+    events = (await authed_client.get(f"/api/v1/runs/{run_id}/events?limit=100")).json()["items"]
+    assert [e["stage"] for e in events].count("done") == 1
     # The section is editable again and a new regenerate is admitted.
     again = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
     assert again.status_code == 202, again.text
@@ -1230,4 +1239,85 @@ async def test_a_regenerate_run_cancelled_while_running_and_then_handed_back_end
     assert (out_dir / "structure_graph.json").read_text(encoding="utf-8") == graph_before
     assert (await _get_node(authed_client, project_id, node["id"]))["status"] == "compiled"
     events = (await authed_client.get(f"/api/v1/runs/{regen.json()['id']}/events?limit=100")).json()["items"]
-    assert events[-1]["stage"] == "done"
+    assert [e["stage"] for e in events].count("done") == 1 and events[-1]["stage"] == "done"
+
+
+async def test_a_cancel_waits_for_the_lane_before_a_released_regenerate_is_rolled_back(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """The rollback touches the base work dir the project's exports and other regenerates share,
+    so it happens only while the run holds the project's lane. With another run of the project
+    running, the API records the cancel and leaves the files alone; the claim that next takes the
+    lane ends the run and rolls it back."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node = await _create_node(authed_client, project_id, "Chapter A")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    cli_key = (await _get_node(authed_client, project_id, node["id"]))["cliKey"]
+    out_dir = Path(settings.runs_dir) / base_run["id"] / "out"
+    section_before = (out_dir / "sections" / f"{cli_key}.md").read_text(encoding="utf-8")
+    regen = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={"promptModifier": "add examples"}
+    )
+    run_id = regen.json()["id"]
+    await _claim_prepare_and_release(run_id, session_factory, file_storage, settings)
+    async with session_factory() as session:  # another run of the project holds the lane
+        repo = SqlAlchemyRunRepository(session)
+        base = await repo.get(uuid.UUID(base_run["id"]))
+        assert base is not None
+        other = await repo.add(dataclass_replace(
+            base, id=uuid.uuid4(), kind=RunKind.export, status=RunStatus.running, locked_by="worker-9",
+            started_at=datetime.now(timezone.utc), heartbeat_at=datetime.now(timezone.utc), finished_at=None,
+        ))
+
+    cancelled = await authed_client.post(f"/api/v1/runs/{run_id}/cancel")
+    assert cancelled.status_code == 202, cancelled.text
+    assert cancelled.json()["status"] == "queued"  # ended by the next claim of the lane
+    async with session_factory() as session:
+        flagged = await SqlAlchemyRunRepository(session).get(uuid.UUID(run_id))
+    assert flagged is not None and flagged.cancel_requested
+    assert not (out_dir / "sections" / f"{cli_key}.md").exists()  # not touched while the lane is taken
+
+    async with session_factory() as session:
+        repo = SqlAlchemyRunRepository(session)
+        held = await repo.get(other.id)
+        assert held is not None
+        await repo.finalize(dataclass_replace(held, status=RunStatus.succeeded, finished_at=datetime.now(timezone.utc)))
+    ended = await _drive_generation(run_id, session_factory, file_storage, settings)
+    assert ended.status == RunStatus.cancelled
+    assert (out_dir / "sections" / f"{cli_key}.md").read_text(encoding="utf-8") == section_before
+    assert (await _get_node(authed_client, project_id, node["id"]))["status"] == "compiled"
+    events = (await authed_client.get(f"/api/v1/runs/{run_id}/events?limit=100")).json()["items"]
+    assert [e["stage"] for e in events].count("done") == 1
+
+
+async def test_a_worker_that_lost_the_run_does_not_end_it_at_shutdown(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """A cancelled run the stale sweep gave another worker is that worker's to end: the old one,
+    shutting down, neither ends it nor rolls back the work dir the new owner uses."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node = await _create_node(authed_client, project_id, "Chapter A")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    cli_key = (await _get_node(authed_client, project_id, node["id"]))["cliKey"]
+    out_dir = Path(settings.runs_dir) / base_run["id"] / "out"
+    regen = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
+    left = await _claim_prepare_and_release(
+        regen.json()["id"], session_factory, file_storage, settings, cancel_first=True, lease_lost=True
+    )
+    assert left.status == RunStatus.running and left.locked_by == "worker-2"
+    assert not (out_dir / "sections" / f"{cli_key}.md").exists()  # the new owner's to roll back
+    assert (out_dir / "regen_history" / "owner").read_text(encoding="utf-8").strip() == regen.json()["id"]
