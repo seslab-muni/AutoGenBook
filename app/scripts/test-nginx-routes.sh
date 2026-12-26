@@ -61,6 +61,22 @@ check() { # check <description> <expected> <actual>
 
 check "the app's pages are revalidated" "200  no-cache" "$(get /app/)"
 check "an app route gets the app's page" "200  no-cache" "$(get /app/p/123/runs/456)"
+
+# get_header is defined below; forward-declare its use is fine in bash (functions hoist at call).
+# The app's pages carry the same security headers as the landing page: a policy scoped to the
+# SPA's own script/style/fonts/images/API, no framing, no third party.
+app_header() {
+    docker run --rm --network "$name" --entrypoint curl "$image" -s -o /dev/null --max-time 10 \
+        -w "%header{$1}" "http://web:8080/app/"
+}
+check "the app has a content-security-policy" \
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" \
+    "$(app_header content-security-policy)"
+check "the app cannot be framed" "DENY" "$(app_header x-frame-options)"
+check "the app does not sniff content types" "nosniff" "$(app_header x-content-type-options)"
+check "the app sends no referrer" "no-referrer" "$(app_header referrer-policy)"
+check "the app isolates its browsing context" "same-origin" "$(app_header cross-origin-opener-policy)"
+check "the app restricts powerful features" "camera=(), microphone=(), geolocation=()" "$(app_header permissions-policy)"
 check "/app gets its slash, query kept" "301 /app/?a=1 no-store" "$(get '/app?a=1')"
 check "/ is the landing page, revalidated, never kept by a shared cache" "200  no-cache, private" "$(get /)"
 check "/login keeps its query string" "301 /app/login?redirect=%2Fp%2F1 no-store" "$(get '/login?redirect=%2Fp%2F1')"
@@ -101,6 +117,7 @@ check "a missing one is a 404" "404  " "$(get /landing/gone.css)"
 
 asset=$(docker run --rm --entrypoint sh "$image" -c 'ls /usr/share/nginx/html/app/assets | grep -m1 "\.js$"')
 check "a hashed asset is cached for good" "200  public, max-age=31536000, immutable" "$(get "/app/assets/$asset")"
+check "a hashed asset does not sniff its content type" "nosniff" "$(get_header "/app/assets/$asset" x-content-type-options)"
 check "a missing asset is a 404, not the app's page" "404  " "$(get /app/assets/gone-0000.js)"
 check "the API is still proxied at /api" "200  " "$(get /api/v1/health)"
 
