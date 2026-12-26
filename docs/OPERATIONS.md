@@ -48,8 +48,8 @@ with one verdict per role: writer, reviewer, judge, embeddings, vision.
   detect, not proof of the same weights: a small swap that keeps every measure within its band
   passes (a model's output is never identical twice: the first real check on an unchanged
   gateway flipped 3 citation flags and moved the judge on one of three leaves - all `unchanged`).
-- **changed, within noise**: the gateway reports something else, or a measure moved beyond its
-  noise without getting worse.
+- **changed, within noise**: the gateway reports something else, a measure moved beyond its noise
+  without getting worse, or two or more measures drifted the worse way, each within its noise.
 - **regressed**: a deterministic check failed (a probe, the judge or the vision call failing
   counts), or a measure got worse beyond that noise.
 
@@ -62,11 +62,12 @@ a regression. The citation check's flips over 180 pairs are measured once, so th
 to about the 95 % upper bound of a count seen once (m + 2√m).
 
 Measured on 2026-12-26 with prod's models: a check took 7.3 minutes and 197k tokens (248 requests,
-most of them embedding batches); `record` 15.1 minutes and 405k tokens. One request is in flight per key: embeddings or reranking with a
-key of their own (`AUTOGENBOOK_EMBED_API_KEY`) run beside the chat requests, on that other key. The
+most of them embedding batches); `record` 15.1 minutes and 405k tokens. One request is in flight per
+key: embeddings or reranking with a key of their own (`AUTOGENBOOK_EMBED_API_KEY`) run beside the chat requests, on that other key. The
 check stops at the first 429 (exit 3, no verdict, nothing recorded) instead of waiting out a
-throttled gateway the deployment shares; `record` refuses (exit 4) when a probe failed or
-`/model/info` was readable in only one of its two runs.
+throttled gateway the deployment shares; `record` refuses (exit 4) when a probe failed,
+`/model/info` was readable in only one of its two runs, or a measurement failed (an unscored
+citation pair, a failed or wrong-language tiny book, a failed judgement or description).
 Local only, never in CI.
 
 **What the gateway shows** (per configured name: `GET /models`, `GET /model/info` when the key may read
