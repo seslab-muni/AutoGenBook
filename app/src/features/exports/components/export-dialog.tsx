@@ -96,11 +96,15 @@ export function ExportDialog({ project }: ExportDialogProps) {
     enabled: open,
   });
   const succeededRuns = useMemo(
-    // An outline proposal (`plan` run, issue #185) writes no book: nothing to export from it. An
-    // export run's files are shown on its base run (issue #236).
+    // An outline proposal (`plan` run, issue #185) and a citation check (issue #386) write no book:
+    // nothing to export from them. An export run's files are shown on its base run (issue #236).
     () =>
       (runsPage?.items ?? []).filter(
-        (run) => run.status === 'succeeded' && run.kind !== 'plan' && run.kind !== 'export',
+        (run) =>
+          run.status === 'succeeded' &&
+          run.kind !== 'plan' &&
+          run.kind !== 'export' &&
+          run.kind !== 'citation_check',
       ),
     [runsPage],
   );

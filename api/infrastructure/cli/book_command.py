@@ -166,6 +166,8 @@ IMPORTED_SPEC_FILENAME = "imported_spec.sha256"
 # Issue #236: the outline's structural version (`projects.outline_version`) right after a
 # succeeded full run's import; an export writes the editor's text only while it is unchanged.
 IMPORTED_OUTLINE_VERSION_FILENAME = "imported_outline_version"
+# Issue #386: per section a citation check checks, the hash of the text it was given (in `out/`).
+CHECKED_TEXTS_FILENAME = "citation_check_texts.json"
 OUT_DIRNAME = "out"
 KB_DIRNAME = "kb"
 
@@ -288,6 +290,11 @@ def build_command(
     else:
         raise ValueError(f"Unknown RunOptions.output_format: {options.output_format!r}")
 
+    if options.check_citations:
+        # Issue #386: the citation check of the sections as they now stand, nothing generated.
+        argv.append("--check-citations")
+        if options.check_keys:
+            argv += ["--check-keys", ",".join(options.check_keys)]
     if options.plan_only:
         # Issue #185: an outline proposal, not a book.
         argv.append("--plan-only")
@@ -354,5 +361,9 @@ def build_command(
         env["AUTOGENBOOK_BOOK_AUTHOR"] = author.strip()
     if concurrency is not None:
         env["AUTOGENBOOK_CONCURRENCY"] = str(concurrency)
+    if options.check_citations:
+        # One request at a time: beside a run on the same key (3 of the gateway's 4 parallel
+        # requests per key) a whole-book check never takes more than the last one.
+        env["AUTOGENBOOK_CONCURRENCY"] = "1"
 
     return argv, env, str(settings.repo_root)

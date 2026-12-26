@@ -1203,6 +1203,48 @@ for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
+### A.10 Checking the citations an author adds (issue #386, A4)
+
+`--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final
+citation check of a run on the sections as they stand in `out/sections/` (`BookRun.run_check`):
+per section the excerpts its citation record names (`recorded_excerpts`) and the verdicts it holds
+(`SupportCheck.remember`: the same sentence, key and excerpt keep their verdict, no request), so only
+what changed since - a citation added by hand or through the copilot, an edited sentence - is
+judged, against the key's chunk or page in the saved knowledge base, never a new search (a key's
+single recorded text stands in for a sentence the record lacks only for a chunk key; a new page or
+source citation gets its own page window). A section without text is skipped. The check being
+off, or a judge request failing, fails the run: in this mode the check is the whole job. It writes
+each section's `section_citations/<key>.json` and replaces the check's issues in its review
+(`replace_support_issues`: an `unsupported_claim` goes once its sentence cites an excerpt that is
+judged again), anchored to the text; nothing is generated (`run_kind: "check"`, `stats.checked`).
+The web app runs it as a `citation_check` run with concurrency 1.
+
+Measured on a real English book (4 sections, about 6 pages, prod's models, 25 Dec):
+
+| what was checked | requests | pairs judged | seconds | tokens |
+| --- | --- | --- | --- | --- |
+| the whole book, nothing changed since the run | 0 | 0 | 2 | 0 |
+| the whole book after 9 citations added by hand | 2 | 8 | 8 | 7.3k |
+| the whole book with no record to reuse (a run before #369) | 4 | 27 | 21 | 14.7k |
+
+At most one request was in flight. Of the 9 hand citations (page keys, as the editor's picker writes
+them, labelled beforehand from the cited page):
+- the 4 true ones passed;
+- the 2 false ones were flagged, each with a review card;
+- the half-true one came back `partial`;
+- the whole-source one was not judged;
+- one fact taken from page 2 but cited as page 1 passed. A page key is judged against the chunks that
+  start on that page, and a chunk running past the page break carries the next page's first lines.
+
+Re-judged without its record, the same book got a different verdict on 5 of 27 pairs (2 flags lost, 2
+new). The check then reads knowledge-base windows, not the excerpts the writer was shown. This is why
+the recorded excerpts and verdicts are reused. A 60-page book with every citation new would take
+about 40 requests and 3-4 minutes, one at a time.
+
+A copilot suggestion that adds a citation is left unchecked when it is accepted, until the author
+asks: the check spends the acceptor's key, an accepted suggestion is often edited further at once
+(which would make a check at accept time stale), and "Not auto-checked" says exactly what is known.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

@@ -172,6 +172,31 @@ function buildTimeline(run: Run): TimelineEntry[] {
     ];
   }
 
+  if (run.kind === 'citation_check') {
+    const keys = checkedNodes(run);
+    return [
+      {
+        delayMs: 300,
+        status: 'running',
+        event: { name: 'stage', stage: 'check', message: 'Checking citations.' },
+      },
+      ...keys.map((nodeId, i) => ({
+        delayMs: 300,
+        event: {
+          name: 'log' as const,
+          stage: 'check',
+          message: `${i + 1}/${keys.length} Checked the citations of section '${db.outlineNodes.get(nodeId)?.title ?? nodeId}'`,
+        },
+        onComplete: () => recordEvidence(nodeId),
+      })),
+      {
+        delayMs: 0,
+        status: 'succeeded',
+        event: { name: 'done', stage: 'check', message: 'Citation check finished.' },
+      },
+    ];
+  }
+
   if (run.kind === 'export') {
     // Shorter than the other timelines below (still two visibly distinct steps for anyone
     // driving this by hand against the mocks in `pnpm dev`) - `export-dialog.test.tsx`'s own
@@ -291,4 +316,62 @@ function appendExportArtifact(run: Run): void {
     kbEligible: false,
     createdAt: db.now(),
   });
+}
+
+/** The sections a `citation_check` run checks: its node (a chapter: its leaves) or every leaf. */
+function checkedNodes(run: Run): string[] {
+  const flat = db.outlineFlatForProject(run.projectId);
+  const parents = new Set(flat.map((node) => node.parentId).filter(Boolean));
+  const under = (id: string): boolean => {
+    for (
+      let node = db.outlineNodes.get(id);
+      node;
+      node = node.parentId ? db.outlineNodes.get(node.parentId) : undefined
+    ) {
+      if (node.id === run.targetNodeId) return true;
+    }
+    return false;
+  };
+  return flat
+    .filter((node) => !parents.has(node.id) && (node.contentMarkdown ?? '').trim())
+    .filter((node) => run.targetNodeId === null || under(node.id))
+    .map((node) => node.id);
+}
+
+/**
+ * What the fake check records for a section (as `import_citation_check` does): per cited key its
+ * excerpt and, per paragraph it is cited in, a verdict - `unsupported` in a paragraph holding
+ * "UNSUPPORTED", `partial` in one holding "PARTLY", else `supported`.
+ */
+function recordEvidence(nodeId: string): void {
+  const node = db.outlineNodes.get(nodeId);
+  if (!node) return;
+  const text = (node.contentMarkdown ?? '').trim();
+  const byKey = new Map(
+    (node.ragCitations ?? []).map((c) => [
+      c.id,
+      {
+        ...c,
+        excerpt: c.sectionSnippet ?? '',
+        checks: [] as {
+          span: string;
+          at: number;
+          verdict: 'supported' | 'partial' | 'unsupported';
+        }[],
+      },
+    ]),
+  );
+  for (const span of text.split(/\n\n+/)) {
+    const verdict = span.includes('UNSUPPORTED')
+      ? 'unsupported'
+      : span.includes('PARTLY')
+        ? 'partial'
+        : 'supported';
+    for (const match of span.matchAll(/\[([^\]]+)\]/g)) {
+      for (const key of match[1]!.split(/;\s*/)) {
+        byKey.get(key.replace(/^@/, ''))?.checks.push({ span, at: match.index, verdict });
+      }
+    }
+  }
+  db.citationEvidence.set(nodeId, [...byKey.values()]);
 }

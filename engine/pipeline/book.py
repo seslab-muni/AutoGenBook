@@ -53,6 +53,8 @@ from engine.figures.markers import (
 from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, Offer, describe_offers, figure_ceiling, figure_limit, figures_for_pages
 from engine.graph.doc_graph import DocGraph
+from engine.retrieval.ids import parse_kb_key
+from engine.retrieval.kb import KnowledgeBase
 from engine.graph.keys import ROOT, child_key
 from engine.assemble.styles import get_style
 from engine.llm.retry import status_of
@@ -227,6 +229,8 @@ class BookRun:
         self.spec = self.parse_spec(self.input_text)
         if cfg.plan is not None:
             return await self.run_plan()
+        if cfg.check is not None:
+            return await self.run_check()
         decision = decide_resume(cfg, self.input_sha, self.sink)
         has_kb = cfg.kb_dir is not None
         need_dense = has_kb and cfg.retrieval.dense != "none"
@@ -325,6 +329,61 @@ class BookRun:
         return outcome
 
     # ============================================================= plan only
+    async def run_check(self) -> PipelineOutcome:
+        """`--check-citations` (issue #386, A4): the final citation check of a
+        run, on the sections as they now stand in `out/sections/` (the web app
+        writes an author's current text there), against the excerpts each
+        section's record names - so a citation the run already judged keeps its
+        verdict without a request, and a new one (added by hand or through the
+        copilot) is judged against its key's chunk or page in the knowledge
+        base, never a new search. Writes each section's citation record and the
+        check's review issues; generates nothing. One section at a time: with
+        the run's concurrency 1 (the web app's setting) it never takes more than
+        one of the key's requests."""
+        cfg = self.cfg
+        assert cfg.check is not None
+        if not self.paths.graph.exists():
+            raise EngineError("nothing to check: no saved structure in the output directory")
+        self.graph = DocGraph.load(self.paths.graph)
+        if self.support is None:
+            # The check is the whole job: a run that did nothing must not read as one that passed.
+            raise EngineError("the citation check is off (AUTOGENBOOK_CITATION_CHECK=0): nothing to check with")
+        # A judge request that fails fails the check (a run writes the section unchecked instead).
+        self._strict_check = True
+        if cfg.kb_dir is not None:
+            kb = KnowledgeBase.load_cached(cfg.kb_dir, cfg.out_dir / ".kb_cache")
+            if kb is None:
+                kb = await self.retrieval.build_kb()
+            self.retrieval.kb = kb
+        leaves = [k for k in self.graph.leaves() if self.paths.section(k).exists()]
+        wanted = set(cfg.check.keys)
+        keys = [k for k in leaves if not wanted or k in wanted]
+        unknown = sorted(wanted - set(leaves))
+        if unknown:
+            self.sink.emit("check", f"No section text for {', '.join(unknown)}: not checked", level="warning")
+        checked: list[str] = []
+        for number, key in enumerate(keys, start=1):
+            body = read_section(self.paths.section(key))
+            if not body:
+                continue  # a section its author cleared: nothing to check, its cards stay
+            record = read_json(self.paths.citation_record(key))
+            # A key's one recorded text stands in for a sentence the record does not have only for
+            # a chunk key (the same chunk either way); a new page or source citation is judged
+            # against its own page window, never another sentence's excerpt.
+            known = {
+                (k, sentence): text for (k, sentence), text in recorded_excerpts(record, self.index).items()
+                if sentence or not _source_level(k)
+            }
+            self.support.remember(record, self.index)
+            await self._flag_unsupported(key, body, "", known)
+            self._record_citations(key, body, "", known)
+            self._anchor_reviews(key)
+            checked.append(key)
+            self.sink.emit("check", f"{number}/{len(keys)} Checked the citations of section '{self.graph.title(key)}'", node_key=key)
+        outcome = PipelineOutcome(run_kind="check")
+        outcome.stats = {"checked": checked, "citation_support": self.support.stats}
+        return outcome
+
     async def run_plan(self) -> PipelineOutcome:
         """`--plan-only` (issue #185): build the knowledge base, propose the
         outline (or one node's sections) and stop - no sections are written.
@@ -1652,6 +1711,8 @@ class BookRun:
             raise
         except Exception as exc:  # noqa: BLE001 - see the docstring
             self.raise_if_fail_fast(exc)
+            if getattr(self, "_strict_check", False):
+                raise
             self.sink.emit("generate", f"Section {key}: the citation check failed; citations not checked ({_brief(exc)})", level="warning", node_key=key)
             return None
 
@@ -2057,3 +2118,10 @@ def _merge_context(base: str, extra: str, limit: int) -> str:
 
 async def run_book(ctx: RunContext) -> PipelineOutcome:
     return await BookRun(ctx).run()
+
+
+def _source_level(key: str) -> bool:
+    """A key naming a whole source or one of its pages (`kb_<source>`, `kb_<source>_page_3`), not a
+    chunk of it."""
+    parsed = parse_kb_key(key)
+    return parsed is not None and parsed.source_level

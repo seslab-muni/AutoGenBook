@@ -38,6 +38,7 @@ export const RUN_KIND_LABELS: Record<RunKind, string> = {
   regenerate_section: 'Regenerate section',
   export: 'Export',
   plan: 'Outline proposal',
+  citation_check: 'Citation check',
 };
 
 /**

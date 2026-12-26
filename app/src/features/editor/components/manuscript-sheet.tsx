@@ -71,6 +71,8 @@ import {
   type OpenCitation,
 } from '@/features/editor/components/citation-evidence-dialog';
 import { CitationPopover } from '@/features/editor/components/citation-popover';
+import { CitationCheckButton } from '@/features/editor/components/citation-check-button';
+import { useStartCitationCheck } from '@/features/editor/hooks/use-start-citation-check';
 import { CitationStatusContext, citationStatuses } from '@/features/editor/lib/citation-evidence';
 import { useCitationRendering } from '@/features/editor/hooks/use-citation-rendering';
 import {
@@ -959,6 +961,16 @@ export function ManuscriptSheet({
   const queuedHere = queuedRuns.some(
     (run) => run.kind === 'regenerate_section' && run.targetNodeId === node.id,
   );
+  // Issue #386: why the citation check cannot start (the API refuses the rest: no text, a changed
+  // outline, a check already running).
+  const { start: startCitationCheck } = useStartCitationCheck(projectId);
+  const checkBlock = !can.run
+    ? notAllowed
+    : !lastRunId
+      ? 'No finished run to check against yet.'
+      : activeRuns.some((run) => run.kind === 'full')
+        ? 'A full run is rewriting the book.'
+        : null;
   const rewriteBlock = useMemo<RewriteBlock | null>(() => {
     // A rewrite is a regenerate run: a reviewer revises, only who may run rewrites.
     if (!can.run) return { reason: notAllowed, remedy: null };
@@ -1223,6 +1235,38 @@ export function ManuscriptSheet({
       run: () => void copilot.proofreadNode(),
     },
     {
+      id: 'editor.checkCitations',
+      title: nodeIsLeaf
+        ? 'Check the citations of this section'
+        : 'Check the citations of every section of this chapter',
+      group: 'Editor',
+      keywords: ['sources', 'evidence', 'verify', 'support'],
+      disabledReason:
+        checkBlock ??
+        (useLatex
+          ? 'Citations are checked in Markdown, not LaTeX.'
+          : nodeIsLeaf && !(liveNode.contentMarkdown ?? '').trim()
+            ? 'This section has no text.'
+            : activeRuns.some((run) => run.kind === 'citation_check')
+              ? 'A citation check is running.'
+              : undefined),
+      run: () => startCitationCheck(node.id),
+    },
+    {
+      id: 'project.checkCitations',
+      title: 'Check the citations of the whole book',
+      group: 'Project',
+      keywords: ['sources', 'evidence', 'verify', 'support'],
+      disabledReason:
+        checkBlock ??
+        (useLatex
+          ? 'Citations are checked in Markdown, not LaTeX.'
+          : activeRuns.some((run) => run.kind === 'citation_check')
+            ? 'A citation check is running.'
+            : undefined),
+      run: () => startCitationCheck(null),
+    },
+    {
       id: 'editor.chapterOptions',
       title: 'Chapter options',
       group: 'Editor',
@@ -1334,6 +1378,14 @@ export function ManuscriptSheet({
                   <SpellCheck2 />
                 </HeaderIconButton>
               </>
+            ) : null}
+            {can.run && !useLatex ? (
+              <CitationCheckButton
+                projectId={projectId}
+                nodeId={node.id}
+                activeRuns={activeRuns}
+                disabledReason={checkBlock}
+              />
             ) : null}
             {can.edit ? (
               <FigurePicker

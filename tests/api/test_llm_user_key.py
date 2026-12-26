@@ -847,3 +847,27 @@ async def test_export_run_failing_at_key_resolution_uploads_no_artifacts(
     assert finished.status == RunStatus.failed
     assert finished.error == LLM_KEY_REQUIRED_MESSAGE
     assert total == 0 and rows == []
+
+
+async def test_a_running_citation_check_takes_nothing_from_a_runs_budget(
+    session_factory, tmp_path: Path, seeded_user: User, captured_build_calls, monkeypatch
+) -> None:
+    """Issue #386: a citation check takes one request beside the key's budget (the gateway's
+    fourth), so a book run that starts while the same person's check runs still gets all of it -
+    on their own key and on the shared one."""
+    monkeypatch.delenv("AUTOGENBOOK_CONCURRENCY", raising=False)
+    settings = _enabled_settings(llm_user_key_concurrency=3)
+    await _store_key(session_factory, seeded_user, settings)
+    async with session_factory() as session:
+        runs = SqlAlchemyRunRepository(session)
+        await runs.add(_run((await _second_project(session)).id, tmp_path / "check", seeded_user.id,
+                            kind=RunKind.citation_check))
+        run = await runs.add(_run((await _second_project(session)).id, tmp_path / "run", seeded_user.id))
+        await _service(session, settings).execute(run)
+        assert await runs.has_active_check_for_user(seeded_user.id)
+        shared = await runs.add(_run((await _second_project(session)).id, tmp_path / "shared", None))
+        await _service(session, _settings(autogenbook_concurrency=3)).execute(shared)
+
+    (_kwargs, env), (_kwargs2, env2) = captured_build_calls
+    assert env["AUTOGENBOOK_CONCURRENCY"] == "3"
+    assert env2["AUTOGENBOOK_CONCURRENCY"] == "3"

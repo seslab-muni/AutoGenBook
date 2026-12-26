@@ -168,6 +168,7 @@ export type RunArtifact = components['schemas']['RunArtifact'];
 /** `GET /runs/{id}/artifacts/summary` — each `ArtifactKind` this run has produced at least one artifact for, with its total count (issue #129 review, fix 6). */
 export type RunArtifactSummary = components['schemas']['RunArtifactSummary'];
 export type RegenerateRequest = components['schemas']['RegenerateRequestIn'];
+export type CitationCheckRequest = components['schemas']['CitationCheckRequestIn'];
 export type ExportFormat = components['schemas']['ExportRequestIn']['format'];
 export type ExportRequest = components['schemas']['ExportRequestIn'];
 

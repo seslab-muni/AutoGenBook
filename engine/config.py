@@ -378,6 +378,16 @@ class PresentationSettings:
 
 
 @dataclass(frozen=True)
+class CheckSettings:
+    """`--check-citations` (issue #386, A4): check the citations of the existing
+    sections, as a run's final check does, and write their records and review
+    issues; generate nothing. `keys`: only these sections (empty: every leaf
+    with text)."""
+
+    keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PlanSettings:
     """`--plan-only` (issue #185): propose an outline instead of writing a
     book. Without `node_key` the whole outline (chapters, then each chapter's
@@ -447,6 +457,7 @@ class RunConfig:
     polish: PolishSettings = field(default_factory=PolishSettings)
     bib: BibSettings = field(default_factory=BibSettings)
     plan: PlanSettings | None = None
+    check: CheckSettings | None = None
     args: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -582,6 +593,12 @@ class RunConfig:
             if plan.node_key and not args.use_json:
                 raise ConfigError("--plan-node needs the current structure: pass -j and --use-json")
 
+        check: CheckSettings | None = None
+        if getattr(args, "check_citations", False):
+            if mode != "book":
+                raise ConfigError("--check-citations is a book-mode option")
+            check = CheckSettings(keys=tuple(k.strip() for k in (args.check_keys or "").split(",") if k.strip()))
+
         language = (args.language or "").strip().lower() or None
         author = _env_str(env, "AUTOGENBOOK_BOOK_AUTHOR") or None
 
@@ -624,6 +641,7 @@ class RunConfig:
             polish=polish_settings_from_env(env, enabled=not getattr(args, "no_polish", False)),
             bib=bib_settings_from_env(env, lookup=not getattr(args, "no_bib_lookup", False)),
             plan=plan,
+            check=check,
             args=serial,
         )
 
@@ -632,7 +650,7 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name == "plan":
+            if f.name in {"plan", "check"}:
                 out[f.name] = None if value is None else {k.name: _json_safe(getattr(value, k.name)) for k in fields(value)}
             elif f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
                 out[f.name] = {

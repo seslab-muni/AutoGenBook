@@ -381,7 +381,13 @@ status rather than a wrong one. A click on a chip (Space on a selected citation 
 excerpt (scrolling, `whitespace-pre-wrap`), a file-with-a-cross icon when the source is no longer in
 the project (the excerpt is still what the run read), and an icon button to the sources drawer's
 bibliography (what the click opened before). Readers and reviewers see the same: it is reading. The
-Source view shows markers as text, without chips or statuses. Typing `[@` in the Write view, pressing Ctrl+Shift+B (⇧⌘B; Ctrl+Alt+K still works where AltGr does not take it) or the editor menu's
+Source view shows markers as text, without chips or statuses. Whoever may start runs can ask for
+the check of the citations as they now stand (issue #386, `CitationCheckButton` in the section
+header, a scan icon; the palette's "Check the citations of this section" / "... of every section of
+this chapter" / "... of the whole book"): a `citation_check` run on their key, one request at a
+time. While it runs the button spins, its tooltip shows `n/m` sections, and a click cancels it; when
+it ends the chips and the review cards refresh. A copilot suggestion that adds a citation is left
+unchecked until someone asks. Typing `[@` in the Write view, pressing Ctrl+Shift+B (⇧⌘B; Ctrl+Alt+K still works where AltGr does not take it) or the editor menu's
 "Insert citation" opens `CitationPicker` (`wysiwyg/citation-picker.tsx`) at the caret: the
 section's sources searched by author, title, year or file name, arrows and Enter (or a click) to
 cite one, a small field for a page (a slide for a deck; placeholder in the book language's term,

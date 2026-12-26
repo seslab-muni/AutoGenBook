@@ -17,7 +17,8 @@
 // invite flow (issue #348, both pages lazily loaded) took it to 1249.5 kB: 1264 kB. The save-conflict
 // comparison and the section history (issue #364, the history dialog lazily loaded) took it to
 // 1264.4 kB in CI: 1280 kB. The notification bell (issue #383) and the reference-library import
-// with its "no file yet" list (issue #375) took it to 1281.9 kB: 1296 kB. Both are overridable
+// with its "no file yet" list (issue #375) took it to 1281.9 kB: 1296 kB; the citation check on
+// demand (issue #390: the header button, its palette commands) adds about 1.5 kB. Both are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
