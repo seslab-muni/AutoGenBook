@@ -79,16 +79,16 @@ async def fetch_doi(http: BibHttp, doi: str) -> dict[str, Any] | None:
         try:
             native = await http.get(build_url("doi.org", doi), accept=DATACITE_ACCEPT)
             record = _json(native.text) if native.ok else None
-        except LookupFailed:  # the CSL is the record; the names' kinds only refine it
-            record = None
-        if isinstance(record, dict):
-            data = with_datacite_name_types(data, record)
+            if isinstance(record, dict):
+                data = with_datacite_name_types(data, record)
+        except (LookupFailed, TypeError, AttributeError):  # the CSL is the record; the kinds only refine it
+            pass
     return data
 
 
 def _comma_literals(item: dict[str, Any]) -> bool:
     return any(
-        isinstance(name, dict) and "," in str(name.get("literal") or "")
+        isinstance(name, dict) and re.fullmatch(r"[^,]+, [^,]+", str(name.get("literal") or "").strip())
         for var in NAME_VARIABLES for name in (item.get(var) if isinstance(item.get(var), list) else [])
     )
 

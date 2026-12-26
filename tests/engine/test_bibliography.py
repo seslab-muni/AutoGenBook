@@ -273,6 +273,15 @@ def test_a_providers_organisation_with_a_comma_stays_one_name() -> None:
         {"family": "Novák", "given": "J."},
         {"family": "王", "given": "小明"},  # no letter case: the shape cannot tell, so it reads as before
     ]
+    from engine.bibliography.csl import reads_like_person
+
+    people = ["van 't Hoff, Jacobus", "zu Guttenberg, Karl", "al-Farabi, Abu", "bin Salman, Mohammed",
+              "García y Pérez, Juan", "Smith, John jr.", "Aalst, Wil van der", "d'Alembert, Jean", "O'Neil, Cathy"]
+    organisations = ["Universidad de Chile, Facultad de Medicina", "Instituto de Salud, Carlos III",
+                     "Česká Republika, Ministerstvo Vnitra", "Univerzita Karlova, Přírodovědecká fakulta",
+                     "PROGEO, s. r. o."]
+    assert [p for p in people if not reads_like_person(p)] == []
+    assert [o for o in organisations if reads_like_person(o)] == []
 
 
 async def test_a_datacite_records_own_name_types_decide(tmp_path: Path) -> None:
@@ -311,6 +320,26 @@ async def test_a_datacite_records_own_name_types_decide(tmp_path: Path) -> None:
     async with BibHttp(settings(tmp_path / "c"), transport=httpx.MockTransport(handler), pace=False) as http:
         item = await providers.fetch_doi(http, "10.5281/zenodo.1")
     assert normalize_item(item, split_literal_names=True)["author"] == [{"literal": "Rada pro výzkum, vývoj a inovace"}]
+    native = {"creators": 3}  # an odd shape loses the kinds, never the record
+    async with BibHttp(settings(tmp_path / "d"), transport=httpx.MockTransport(handler), pace=False) as http:
+        assert (await providers.fetch_doi(http, "10.5281/zenodo.1"))["title"] == "T"
+    # A name with two commas is never split: no need to ask.
+    seen.clear()
+    csl = {"type": "report", "title": "T", "author": [{"literal": "Ústav, Oddělení, Praha"}]}
+    async with BibHttp(settings(tmp_path / "e"), transport=httpx.MockTransport(handler), pace=False) as http:
+        await providers.fetch_doi(http, "10.5281/zenodo.1")
+    assert providers.DATACITE_ACCEPT not in seen
+
+
+def test_datacite_contributors_type_editors_too() -> None:
+    from engine.bibliography.providers import with_datacite_name_types
+
+    item = {"title": "T", "editor": [{"literal": "Masaryk Labs, Brno"}], "author": [{"literal": "Novák, Jan"}]}
+    record = {"creators": [{"name": "Novák, Jan", "nameType": "Personal"}],
+              "contributors": [{"name": "Masaryk Labs, Brno", "nameType": "Organizational"}]}
+    typed = normalize_item(with_datacite_name_types(item, record), split_literal_names=True)
+    assert typed["editor"] == [{"literal": "Masaryk Labs, Brno"}]
+    assert typed["author"] == [{"family": "Novák", "given": "Jan"}]
 
 
 def test_fallback_and_webpage_records() -> None:

@@ -254,22 +254,47 @@ def reads_like_organisation(text: str) -> bool:
     return bool(_ORG_HINT.search(text or ""))
 
 
+# Lowercase words of people's names beside `_PARTICLES` (which also decide a family name's
+# particle, so they are kept apart): Dutch 't, German zu, Spanish y, Arabic al/bin, ...
+_NAME_LINKS = {"'t", "zu", "zur", "zum", "y", "e", "i", "al", "el", "bin", "ibn", "bint", "des", "dei", "degli", "op", "af", "av"}
+# Institution words of the languages the studio's sources come in; only the split of a provider's
+# "X, Y" literal reads them (`_ORG_HINT` also decides `parse_name`, and stays as it is).
+_INSTITUTION_STEM = re.compile(
+    r"(?i)\b(?:univerzit|universi|instit|ústav|akadem|academ|fakult|facult|katedr|minist|úřad|"
+    r"agentur|společnost|sdružení|nadace|centrum|národní|státní|česk[áéý] republik)"
+)
+
+
+def _name_word(word: str) -> bool:
+    if word.lower() in _NAME_LINKS or _SUFFIX.match(word):
+        return True
+    if re.fullmatch(r"(?i)(?:d|l|al|el)['’-]\w.*", word):  # d'Alembert, al-Farabi
+        word = re.split(r"['’-]", word, maxsplit=1)[1]
+    first = next((ch for ch in word if ch.isalpha()), None)
+    # A letter without case (CJK, Arabic, ...) cannot tell: it counts as a name word.
+    return first is not None and not first.islower()
+
+
 def reads_like_person(text: str) -> bool:
     """`Family, Given` whose every word is a name word: one that starts with a
-    capital letter ("Novák", "J.", "Jean-Luc", "O'Neil"), a particle ("van der
-    Aalst, Wil") or a word of a script without letter case, where the shape
-    cannot tell. An ordinary lowercase word ("Rada pro výzkum, vývoj a inovace",
-    "Ústav ..., v. v. i.") makes it an organisation's name (issue #426)."""
-    words = [w for w in re.split(r"[\s,]+", text) if w]
-    if not words:
+    capital letter ("Novák", "J.", "Jean-Luc", "O'Neil", "al-Farabi"), a
+    particle in the family name ("van der Aalst, Wil") or at the end of the
+    given one ("Aalst, Wil van der"), a linking word or suffix ("van 't Hoff",
+    "García y Pérez", "jr."), or a word of a script without letter case, where
+    the shape cannot tell. An ordinary lowercase word ("Rada pro výzkum, vývoj
+    a inovace", "Ústav ..., v. v. i."), a particle inside the given name
+    ("Universidad de Chile, Facultad de Medicina") or an institution word makes
+    it an organisation's name (issue #426)."""
+    if "," not in text or _INSTITUTION_STEM.search(text):
         return False
-    for word in words:
-        if word.lower() in _PARTICLES or re.fullmatch(r"(?i)(?:d|l)['’]\w.*", word) and word[2:3].isupper():
-            continue
-        first = next((ch for ch in word if ch.isalpha()), None)
-        if first is None or first.islower():
-            return False
-    return True
+    family, given = (part.split() for part in text.split(",", 1))
+    if not family or not given:
+        return False
+    while given and given[-1].lower() in _PARTICLES:
+        given = given[:-1]
+    if not given or any(w.lower() in _PARTICLES for w in given):
+        return False
+    return all(w.lower() in _PARTICLES or _name_word(w) for w in family) and all(_name_word(w) for w in given)
 
 
 _SUFFIX = re.compile(r"(?i)^(?:jr\.?|sr\.?|ii|iii|iv)$")
