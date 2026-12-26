@@ -28,7 +28,7 @@ describe('ProjectsHub by role (issue #341)', () => {
     );
     expect(screen.getByText(/2 projects/i)).toBeInTheDocument();
     // The card is gone with its menu: the focus goes to the header's search.
-    expect(screen.getByRole('button', { name: 'Search', exact: true })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus();
   });
 
   it('uses no sections when all projects are of one kind', async () => {

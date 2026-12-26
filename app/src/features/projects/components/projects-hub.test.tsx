@@ -24,7 +24,7 @@ describe('ProjectsHub', () => {
     expect(screen.getByText(/3 projects/i)).toBeInTheDocument();
     // Issue #427: no filter of its own under the header's search field.
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Search', exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
   });
 
   it('finds a project from the header by an author, lists it there and opens it', async () => {
@@ -32,7 +32,7 @@ describe('ProjectsHub', () => {
     renderRouterApp('/');
 
     await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
-    await user.click(screen.getByRole('button', { name: 'Search', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
     const palette = await screen.findByRole('dialog', { name: 'Search' }, { timeout: 10000 });
     // An author of the quantum book only, in lower case: not in any title.
     await user.keyboard('rostova');
