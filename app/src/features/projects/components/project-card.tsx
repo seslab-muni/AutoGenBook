@@ -100,9 +100,9 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const deleteMutation = useDeleteProjectMutation(project.id);
   // Issue #341: what the signed-in user may do with this project, and their role in it.
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
-  // The card goes away with the project: the focus moves to the hub's search.
+  // The card goes away with the project: the focus moves to the header's search.
   const leaveMutation = useLeaveProjectMutation(project.id, () =>
-    document.querySelector<HTMLInputElement>('input[aria-label="Search projects"]')?.focus(),
+    document.querySelector<HTMLElement>('[data-command-field]')?.focus(),
   );
   const { data: me } = useQuery(auth.me());
   const shared = project.myRole !== null && project.myRole !== 'owner';

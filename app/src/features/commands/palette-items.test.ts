@@ -75,6 +75,43 @@ describe('palette ranking', () => {
     expect(rankProjects(projects, '', 'p1').map((row) => row.item.id)).toEqual(['p2']);
   });
 
+  it('finds a project by its subtitle, topic, authors and owner too, the title matches first (#427)', () => {
+    const projects = [
+      {
+        id: 'a',
+        title: 'Služby a jejich řízení',
+        subtitle: 'Skripta pro PA194',
+        topic: 'Service science',
+        authors: ['Jana Nováková'],
+        ownerName: 'Petr Černý',
+      },
+      {
+        id: 'b',
+        title: 'Service Science, druhé vydání',
+        subtitle: '',
+        topic: 'Služby',
+        authors: [],
+        ownerName: 'Jana Nováková',
+      },
+      { id: 'c', title: 'Kvantová kryptografie', ownerName: 'Ondřej Dvořák' },
+    ];
+    const ids = (query: string) => rankProjects(projects, query, null).map((row) => row.item.id);
+    // The title's match first, then the topic's.
+    expect(ids('service')).toEqual(['b', 'a']);
+    expect(ids('sluzby')).toEqual(['a', 'b']);
+    // Author or owner, case and accents aside; the subtitle.
+    expect(ids('NOVAKOVA')).toEqual(['a', 'b']);
+    expect(ids('cerny')).toEqual(['a']);
+    expect(ids('pa194')).toEqual(['a']);
+    // Words over several fields: one in the title, one in the owner's name.
+    expect(ids('kvant dvorak')).toEqual(['c']);
+    expect(ids('kvant novakova')).toEqual([]);
+    // What the row marks: the title's match, and the owner's.
+    const [row] = rankProjects(projects, 'kvant dvorak', null);
+    expect(row?.ranges).toEqual([[0, 5]]);
+    expect(row?.ownerRanges).toEqual([[7, 13]]);
+  });
+
   it('finds a shortcut by name, place or key, spelled out on a Mac too', () => {
     const labels = (id: ShortcutId) => shortcutLabels(id, 'mac');
     const spelled = (id: ShortcutId) => shortcutAria(id, 'mac');

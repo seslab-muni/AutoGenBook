@@ -22,7 +22,7 @@ through `lib/app-path.ts` (`appUrl`); the 401 handler names the current screen w
 | Route | Component | What it does |
 | --- | --- | --- |
 | `/login` | `routes/login.tsx` | Email/password sign-in; redirects to `/` (or `?redirect=`) on success. |
-| `/` | `routes/index.tsx` → `features/projects` | Projects hub: search/filter, create/duplicate/delete a project. |
+| `/` | `routes/index.tsx` → `features/projects` | Projects hub: list (found by the header's search), create/duplicate/delete a project. |
 | `/p/$projectId` | `routes/p.$projectId.index.tsx` | The studio: outline pane (left), editor pane (center), the margin workspace (right: comments, review issues and the copilot's suggestions). Dialogs for sources, export, settings, and starting a run are mounted here, each gated by `useUiStore`'s `activeModal`. |
 | `/p/$projectId/runs/$runId` | `routes/p.$projectId.runs.$runId.tsx` → `features/runs` | Run detail: live status, event log, artifacts, cost summary. Header actions include Cancel (while active), Regenerate again (for a `regenerate_section` run), and Resume (issue #124 — only when `run.retryable`; the only place this action appears). |
 
@@ -1308,13 +1308,22 @@ manuscript from `features/commands/paper-center.ts`), kept within that room; els
 
 What it opens is the palette's box without a prefix, which is also what `Ctrl+P` opens: one box for
 everything. Empty: the ways in (Search in the book, Commands, Keyboard shortcuts, with their keys)
-and the sections visited lately; typed: the sections (and projects) by title, the commands by name
+and the sections visited lately; typed: the sections by title, the projects (below), the commands by name
 (fuzzy), and from three characters the hits in the book's text (words and phrases), in that order,
 each kind capped (five, projects three) with a "Show all" row that lists the rest of the sections or
 projects in place, or switches to the commands (`>`) or the search (`%`). The go-to group stays first
 so `Ctrl+P` users find what they found before; sections, commands and text together take about 3 ms
 a query on a book of 140 sections of 13 kB (`book-search.test.ts`). The prefixes and the other keys
 work as before.
+
+Projects (`rankProjects` in `palette-items.ts`, issue #427) are found by the title, fuzzily, and
+those come first; then, in the hub's order, the projects with every word of the query in the title,
+subtitle, topic, an author or the owner's name, as plain substrings; case and accents aside
+throughout ("novakova" finds "Nováková"). A project row has the owner's name as its second line
+(the matched words marked in both lines), so two projects of a similar title can be told apart;
+"Show all" lists every match. The hub has no filter of its own: the header's search is the one
+search on every screen, and on the hub it lists the matching projects in its dropdown rather than
+narrowing the cards (as everywhere else; the palette has no mode that filters a page in place).
 
 ### Search in the book
 
@@ -1348,7 +1357,7 @@ opens them like any passage. No other label, and nothing says whether the server
 has no key (the exact hits are there either way). Enter on a passage looks for its text in the
 section as the editor has it (`locatePassage`), selects it and keeps its start in view while the
 section lays out (`controller.select`). The same accent-
-insensitive matcher (`lib/text-match.ts`) now filters the outline, the projects hub and the citation
+insensitive matcher (`lib/text-match.ts`) now filters the outline, the palette's projects and the citation
 picker ("uvod" finds "Úvod").
 
 ### Which combinations reach the page
@@ -1455,7 +1464,7 @@ Eye reader).
 
 **Hub and members.** The projects hub lists one's own projects, then "Shared
 with me" (sections only when there are both; a shared card shows the role
-icon). A card's menu offers Duplicate with `can.duplicate`, Delete with
+icon), and their count; it is searched from the header (above), not filtered in place. A card's menu offers Duplicate with `can.duplicate`, Delete with
 `can.delete`, and Leave (with a confirm) to a non-owner. The header's Users
 button (and the palette's "Members") opens `MembersDialog`
 (`features/projects/components/members-dialog.tsx`, `api/queries/members.ts`):
