@@ -434,6 +434,9 @@ class RunConfig:
     # Review loop (issue #249): a second revision round for any open major
     # issue, not only for a critical or major grounding/citation one.
     extended_reviews: bool = False
+    # Issue #384: a JSON file of facts (`engine.assemble.ai_statement.AiUse`) from which a book
+    # closes with a statement of how AI was used; None: no statement.
+    ai_use: Path | None = None
     # The reviewer's own reasoning effort (its review and its verification of
     # a revision; env AUTOGENBOOK_REVIEWER_REASONING_EFFORT); None: the global
     # AUTOGENBOOK_LLM_REASONING_EFFORT, which the writer and reviser keep.
@@ -630,6 +633,7 @@ class RunConfig:
             author=author,
             max_consistency_patches=max(0, _env_int(env, "AUTOGENBOOK_CONSISTENCY_MAX_PATCHES", 3)),
             extended_reviews=bool(getattr(args, "extended_reviews", False)) or _env_bool(env, "AUTOGENBOOK_EXTENDED_REVIEWS", False),
+            ai_use=Path(args.ai_use) if getattr(args, "ai_use", None) else None,
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),

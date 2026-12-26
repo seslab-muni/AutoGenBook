@@ -108,6 +108,7 @@ from engine.runner import PipelineOutcome
 from engine.spec.book_txt import BookSpec, parse_book_txt
 from engine.spec.language import detect_language, english_variant, language_name, normalize_language
 from engine.spec.models import graph_from_structure, normalize_structure
+from engine.assemble.ai_statement import AiUse, statement_markdown
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_text, read_json, sha256_file
 
@@ -571,11 +572,26 @@ class BookRun:
         # Citations are rendered in the chosen CSL style; without pandoc,
         # numbered per source (the page stays in the text, `[2, p. 3]`).
         style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language),
-                              citation_style=get_style(self.cfg.citation_style, self.language))
+                              citation_style=get_style(self.cfg.citation_style, self.language),
+                              end_matter=self._ai_statement())
         return await assemble_outputs(
             self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
             style=style, records=await self.cited_records(),
         )
+
+    def _ai_statement(self) -> list[str]:
+        """The statement of AI use closing the book (`--ai-use`), or nothing. An unreadable facts
+        file is reported and leaves the statement out rather than failing the export."""
+        if self.cfg.ai_use is None:
+            return []
+        try:
+            data = read_json(self.cfg.ai_use)
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict):
+            self.sink.emit("markdown", f"AI-use facts unreadable ({self.cfg.ai_use.name}); no statement added", level="warning")
+            return []
+        return statement_markdown(AiUse.from_json(data), language=self.language)
 
     async def cited_records(self) -> dict[str, dict[str, Any]]:
         """Record entries for the cited KB sources the API did not stage (bare CLI runs)."""

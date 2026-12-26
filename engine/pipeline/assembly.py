@@ -48,6 +48,8 @@ class AssemblyStyle:
     tex_bibliography: Bibliography | None = bibliography_lines
     front_matter: list[str] = field(default_factory=list)
     tex_front_matter: list[str] | None = None  # None: same as front_matter
+    # After the reference list in every output (Markdown, LaTeX/PDF, Word): the statement of AI use.
+    end_matter: list[str] = field(default_factory=list)
     latex_vars: dict[str, str] = field(default_factory=dict)
     abstract: str | None = None
     toc: bool = True
@@ -211,7 +213,8 @@ async def assemble_outputs(
         """The document with figures in `mode`; a fresh figure renderer per attempt (it records what it printed)."""
         nonlocal citeproc
         kwargs: dict[str, Any] = dict(
-            index=index, language=language, author=author, front_matter=style.front_matter, numbering=numbering(),
+            index=index, language=language, author=author, front_matter=style.front_matter,
+            end_matter=style.end_matter, numbering=numbering(),
             resolve=style.md_resolve, bibliography=style.md_bibliography,
         )
         kwargs.update(overrides)
