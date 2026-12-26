@@ -105,4 +105,19 @@ describe('SectionEditor', () => {
     // Only the two dispatches above — a reconfigure would add its own `dispatch` call.
     expect(dispatch).toHaveBeenCalledTimes(2);
   });
+
+  it.each([false, true])(
+    'keeps its scrollable content reachable from the keyboard (read-only: %s)',
+    (readOnly) => {
+      // Issue #385 (axe `scrollable-region-focusable` on `.cm-scroller`): the content is
+      // contenteditable even read-only, and says so with a tabindex the checker counts.
+      render(
+        <SectionEditor value="draft" onChange={vi.fn()} onFlush={vi.fn()} readOnly={readOnly} />,
+      );
+      const content = screen.getByRole('textbox', { name: 'Section Markdown source' });
+      expect(content).toHaveAttribute('tabindex', '0');
+      expect(content).toHaveAttribute('contenteditable', 'true');
+      expect(content.closest('.cm-scroller')).not.toBeNull();
+    },
+  );
 });

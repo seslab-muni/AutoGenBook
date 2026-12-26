@@ -85,12 +85,14 @@ test.describe('accessibility', () => {
 
     // Issue #385: the outline with open review issues, and its issue filter.
     await page.goto(`/app/p/${projectId}`);
-    await expect(page.getByRole('button', { name: /1 major.*1 minor/ })).toBeVisible();
+    const issueFilter = page.locator('[data-issue-filter]');
+    // Named by what it shows, so speech input can say it (label-content-name-mismatch).
+    await expect(issueFilter).toHaveAccessibleName(
+      'Show only sections with open review issues: 1 major, 1 minor',
+    );
     await expectNoSeriousViolations(page, 'studio with open review issues');
-    await page.getByRole('button', { name: /1 major.*1 minor/ }).click();
-    await expect(
-      page.getByRole('button', { name: /1 major.*1 minor/, pressed: true }),
-    ).toBeVisible();
+    await issueFilter.click();
+    await expect(issueFilter).toHaveAttribute('aria-pressed', 'true');
     await expectNoSeriousViolations(page, 'studio filtered to sections with issues');
 
     // ...and the Source view of a section longer than its pane (its scroller must be reachable).

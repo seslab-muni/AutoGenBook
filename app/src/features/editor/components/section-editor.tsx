@@ -107,6 +107,11 @@ export function SectionEditor({
       ),
       EditorView.contentAttributes.of({
         'aria-label': language === 'latex' ? 'Section LaTeX source' : 'Section Markdown source',
+        // The content is contenteditable (also when read-only: `readOnly` only blocks commands), so
+        // it is in the tab order already; saying so lets checkers see the scroller around it is
+        // reachable from the keyboard (axe `scrollable-region-focusable` counts only native
+        // controls and `tabindex`, issue #385). CodeMirror has no attribute facet for the scroller.
+        tabindex: '0',
       }),
       anchorHighlightField,
       // The listener reaches the latest callbacks through refs when an edit happens, never while rendering.
