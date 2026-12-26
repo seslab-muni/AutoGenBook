@@ -39,6 +39,8 @@ from engine.util.fs import atomic_write_text, sha256_file
 SUPPORTED_EXTS = {".pdf", ".docx", ".pptx", ".md", ".txt"}
 EXTRACTOR_VERSION = "engine-v1"
 
+OCR_FAILED = "OCR failed"  # the prefix of the warning that keeps a reading out of the cache
+
 _SOFT_HYPHEN = "\ufffe"  # pdfium marks line-break hyphenation with U+FFFE / \x02
 
 
@@ -48,10 +50,18 @@ class ExtractOptions:
     ocr_lang: str = "eng"
     cache_dir: Path | None = None
     force: bool = False
+    # Added to a document's warnings when one of its pages is OCR'd (e.g. that the book's
+    # language has no model here), so a KB without scans says nothing.
+    ocr_note: str | None = None
 
-    def params_tag(self, ext: str) -> str:
+    def params_tag(self, ext: str, ocr_read: str | None = None) -> str:
+        """The cache key's parameters. A PDF read from its text layer alone does not depend on the
+        OCR language (`lang=eng` keeps the keys such entries had before #384); one with OCR'd
+        pages (`ocr_read`: the Tesseract version) is keyed by the language and that version."""
         if ext == ".pdf":
-            return f"{EXTRACTOR_VERSION}:{ext}:ocr={int(self.ocr)}:lang={self.ocr_lang}"
+            if ocr_read is not None:
+                return f"{EXTRACTOR_VERSION}:{ext}:ocr=1:lang={self.ocr_lang}:tesseract={ocr_read}"
+            return f"{EXTRACTOR_VERSION}:{ext}:ocr={int(self.ocr)}:lang=eng"
         return f"{EXTRACTOR_VERSION}:{ext}"
 
 
@@ -66,13 +76,25 @@ class Extractor:
     pdfium_lock: threading.Lock = field(default=PDFIUM_LOCK)
     cache_hits: int = 0
     cache_misses: int = 0
+    _tesseract: str | None = field(default=None, repr=False)
 
     # ----------------------------------------------------------------- cache
-    def cache_path(self, file_sha256: str, ext: str) -> Path | None:
+    def cache_path(self, file_sha256: str, ext: str, ocr_read: str | None = None) -> Path | None:
         if self.options.cache_dir is None:
             return None
-        key = hashlib.sha256(f"{file_sha256}:{self.options.params_tag(ext)}".encode("utf-8")).hexdigest()[:40]
+        key = hashlib.sha256(f"{file_sha256}:{self.options.params_tag(ext, ocr_read)}".encode("utf-8")).hexdigest()[:40]
         return self.options.cache_dir / f"extract_{key}.json"
+
+    def tesseract_version(self) -> str:
+        """Part of the key of an OCR'd reading: a new Tesseract reads again."""
+        if self._tesseract is None:
+            try:
+                import pytesseract
+
+                self._tesseract = str(pytesseract.get_tesseract_version())
+            except Exception:  # noqa: BLE001 - no Tesseract: OCR fails per page, and nothing is cached
+                self._tesseract = "none"
+        return self._tesseract
 
     def _load_cache(self, path: Path | None) -> list[Block] | None:
         if path is None or self.options.force or not path.exists():
@@ -99,8 +121,14 @@ class Extractor:
         ext = path.suffix.lower()
         rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
         doc = ExtractedDoc(path=str(path), rel_path=rel, blocks=[])
-        cache_path = self.cache_path(sha256_file(path), ext)
+        digest = sha256_file(path)
+        cache_path = self.cache_path(digest, ext)
         cached = self._load_cache(cache_path)
+        ocr_path = None
+        if cached is None and ext == ".pdf" and self.options.ocr:
+            # Not readable from its text layer alone last time (or never read): an OCR'd reading.
+            ocr_path = self.cache_path(digest, ext, self.tesseract_version())
+            cached = self._load_cache(ocr_path)
         if cached is not None:
             self.cache_hits += 1
             doc.blocks = cached
@@ -109,10 +137,12 @@ class Extractor:
         cacheable = True
         if ext == ".pdf":
             doc.blocks, ocr_pages = self._pdf(path, doc.warnings)
-            # A PDF whose OCR failed on a page is not cached: a transient failure must not be
-            # baked into a cross-run cache. One read in full is (the key holds the OCR language):
-            # a 200-page scan takes minutes to read, and every run would read it again.
-            cacheable = not (ocr_pages and any(w.startswith("OCR failed") for w in doc.warnings))
+            if ocr_pages:
+                # An OCR'd reading is cached under its language and Tesseract version (a 200-page
+                # scan takes minutes to read, and every run would read it again) - unless OCR
+                # failed on a page: a transient failure must not be baked into a cross-run cache.
+                cache_path = ocr_path or self.cache_path(digest, ext, self.tesseract_version())
+                cacheable = not any(w.startswith(OCR_FAILED) for w in doc.warnings)
         elif ext == ".docx":
             doc.blocks = docx_blocks(path)
         elif ext == ".pptx":
@@ -181,6 +211,8 @@ class Extractor:
                 ocr_images = {i: pdf[i].render(scale=2.0).to_pil() for i in ocr_pages}
             finally:
                 pdf.close()
+        if ocr_images and self.options.ocr_note:
+            warnings.append(self.options.ocr_note)
         for index, image in ocr_images.items():
             text = _ocr(image, self.options.ocr_lang, warnings)
             if text:
@@ -480,7 +512,7 @@ def _ocr(image: Any, lang: str, warnings: list[str]) -> str:
 
         return (pytesseract.image_to_string(image, lang=lang) or "").strip()
     except Exception as exc:  # noqa: BLE001
-        warnings.append(f"OCR failed: {exc}")
+        warnings.append(f"{OCR_FAILED}: {exc}")
         return ""
 
 

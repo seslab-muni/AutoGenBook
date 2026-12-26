@@ -58,10 +58,9 @@ class RetrievalService:
             return None
         t0 = time.perf_counter()
         self.sink.emit("kb", f"Building/loading the knowledge base from: {s.kb_dir}")
+        # A missing model is reported per scanned file (`ocr_note`), never for a KB without scans.
         ocr_lang, problem = ocr_languages(s.ocr_lang, language) if s.ocr else (s.ocr_lang, None)
-        if problem:
-            self.sink.emit("kb", problem, level="warning")
-        options = ExtractOptions(ocr=s.ocr, ocr_lang=ocr_lang, cache_dir=s.extract_cache_dir, force=s.rebuild_kb)
+        options = ExtractOptions(ocr=s.ocr, ocr_lang=ocr_lang, cache_dir=s.extract_cache_dir, force=s.rebuild_kb, ocr_note=problem)
         kb = await asyncio.to_thread(
             KnowledgeBase.build,
             s.kb_dir,

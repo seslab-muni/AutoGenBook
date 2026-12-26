@@ -764,13 +764,26 @@ class BookRun:
         return graph.attrs.get("engine") == "engine" and graph.attrs.get("subdivision_complete") is False
 
     # ============================================================ KB tasks
+    def _kb_language(self) -> str:
+        """The language scanned sources are read in. The KB may build before the structure task
+        settles the book's language: then the structure JSON's (when the run builds from it), or
+        the spec's, or the one detected from the input - what the structure task will pick."""
+        structure_language = None
+        if self.graph is None and not self._structure_from_txt():
+            raw = read_json(self.cfg.json_path)
+            if isinstance(raw, dict):
+                try:
+                    structure_language = normalize_structure(raw).language
+                except Exception:  # noqa: BLE001 - the structure task reports a bad structure
+                    structure_language = None
+        return self.resolve_language(structure_language, self.input_text)
+
     async def task_kb_build(self) -> None:
         # Web references cited by the sections this resumed run keeps live only
         # in kb_sources.json (loaded into self.index at start), which the KB
         # build rewrites: carry them over. A full run starts from scratch.
         previous = self.index.web_references() if self.resumed else []
-        # The KB may build before the outline settles the language: the spec's or the detected one.
-        kb = await self.retrieval.build_kb(self.resolve_language(None, self.input_text))
+        kb = await self.retrieval.build_kb(self._kb_language())
         if kb is not None:
             self.index = CitationIndex.from_kb_sources(kb.kb_sources_json())
             for ref in previous:

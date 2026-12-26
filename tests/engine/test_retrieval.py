@@ -205,35 +205,78 @@ def test_ocr_enabled_pdf_is_cached_unless_ocr_failed(tmp_path: Path, monkeypatch
     cache = tmp_path / "cache"
     first = Extractor(ExtractOptions(ocr=True, cache_dir=cache))
     text = [b.text for b in first.extract(pdf, BENCH_KB).blocks]
-    second = Extractor(ExtractOptions(ocr=True, cache_dir=cache))
+    # A PDF read from its text layer does not depend on the OCR language: a Czech book's KB, or
+    # one with OCR off before, reuses the reading.
+    second = Extractor(ExtractOptions(ocr=True, ocr_lang="ces+eng", cache_dir=cache))
     assert [b.text for b in second.extract(pdf, BENCH_KB).blocks] == text
     assert (second.cache_hits, second.cache_misses) == (1, 0)
 
-    scanned_cache = tmp_path / "scanned"
-    monkeypatch.setattr(Extractor, "_pdf", lambda self, path, warnings: ([Block(kind="paragraph", text="OCR text")], 1))
-    hits = []
-    for _ in range(2):
-        extractor = Extractor(ExtractOptions(ocr=True, ocr_lang="ces+eng", cache_dir=scanned_cache))
-        extractor.extract(pdf, BENCH_KB)
-        hits.append(extractor.cache_hits)
-    assert hits == [0, 1]
-    # Another OCR language is another reading.
-    other = Extractor(ExtractOptions(ocr=True, ocr_lang="eng", cache_dir=scanned_cache))
-    other.extract(pdf, BENCH_KB)
-    assert other.cache_misses == 1
 
-    failed_cache = tmp_path / "failed"
+def _scan(path: Path) -> Path:
+    from PIL import Image, ImageDraw
 
-    def failing(self, path, warnings):  # noqa: ANN001, ANN202
-        warnings.append("OCR failed: tesseract is not installed")
-        return [Block(kind="paragraph", text="")], 1
+    img = Image.new("RGB", (800, 1100), "white")
+    ImageDraw.Draw(img).text((80, 80), "Skenovaná stránka", fill="black")
+    img.save(path, resolution=100)
+    return path
 
-    monkeypatch.setattr(Extractor, "_pdf", failing)
-    for _ in range(2):
-        extractor = Extractor(ExtractOptions(ocr=True, cache_dir=failed_cache))
-        extractor.extract(pdf, BENCH_KB)
-        assert (extractor.cache_hits, extractor.cache_misses) == (0, 1)
-    assert not list(failed_cache.glob("extract_*.json"))
+
+def test_an_ocrd_reading_is_cached_by_language_and_tesseract_unless_ocr_failed(tmp_path: Path, monkeypatch) -> None:
+    """The real path: an image-only PDF, `_ocr` -> its warning -> the cache decision."""
+    import pytesseract
+
+    scan = _scan(tmp_path / "scan.pdf")
+    cache = tmp_path / "cache"
+    langs: list[str] = []
+    fail = {"now": True}
+
+    def image_to_string(image, lang):  # noqa: ANN001, ANN202
+        langs.append(lang)
+        if fail["now"]:
+            raise RuntimeError("tesseract crashed")
+        return "Skenovaná stránka"
+
+    monkeypatch.setattr(pytesseract, "image_to_string", image_to_string)
+    monkeypatch.setattr(pytesseract, "get_tesseract_version", lambda: "5.5.0")
+    note = "OCR: no model"
+
+    def read(lang: str = "ces+eng") -> tuple[Extractor, list[str], list[str]]:
+        extractor = Extractor(ExtractOptions(ocr=True, ocr_lang=lang, cache_dir=cache, ocr_note=note))
+        doc = extractor.extract(scan, tmp_path)
+        return extractor, [b.text for b in doc.blocks], doc.warnings
+
+    extractor, _, warnings = read()
+    assert any(w.startswith("OCR failed") for w in warnings) and note in warnings
+    assert not list(cache.glob("extract_*.json"))  # a failed OCR is not kept
+    fail["now"] = False
+    extractor, text, _ = read()
+    assert extractor.cache_misses == 1 and "Skenovaná stránka" in " ".join(text)
+    extractor, again, warnings = read()
+    assert (extractor.cache_hits, again, warnings) == (1, text, [])
+    assert langs == ["ces+eng"] * 2
+    assert read("eng")[0].cache_misses == 1  # another language is another reading
+    monkeypatch.setattr(pytesseract, "get_tesseract_version", lambda: "6.0.0")
+    assert read()[0].cache_misses == 1  # so is another Tesseract
+
+
+async def test_build_kb_reads_scans_in_the_books_language(tmp_path: Path, monkeypatch) -> None:
+    import engine.retrieval.extract as extract
+    import engine.retrieval.service as service_module
+
+    monkeypatch.setattr(extract, "installed_ocr_languages", lambda: {"eng", "ces"})
+    seen: list[ExtractOptions] = []
+    real_build = KnowledgeBase.build
+
+    def build(*args, extract_options, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(extract_options)
+        return real_build(*args, extract_options=ExtractOptions(), **kwargs)
+
+    monkeypatch.setattr(service_module.KnowledgeBase, "build", staticmethod(build))
+    service, _, _ = _service(tmp_path, FakeLLM(), ocr=True)
+    await service.build_kb("cs")
+    await service.build_kb("de")
+    assert [(o.ocr_lang, o.ocr_note) for o in seen[:1]] == [("ces+eng", None)]
+    assert seen[1].ocr_lang == "eng" and "deu" in (seen[1].ocr_note or "")
 
 
 def test_ocr_follows_the_books_language() -> None:
@@ -665,3 +708,23 @@ def test_a_compound_with_a_one_letter_part_keeps_its_letter() -> None:
     assert lemma_tokens("vitamin-C, Gen-Z", "en") == ["vitaminc", "genz"]
     # Czech: the surface form next to the lemma, as for any word.
     assert word_forms("T-shaped profesionálové", "cs")[0] == ("tshape", "tshaped")
+
+
+def test_a_run_from_a_czech_structure_builds_its_kb_in_czech(tmp_path: Path, fake_llm, monkeypatch) -> None:
+    """The KB builds before the structure task: it still reads scans in the language the
+    structure JSON gives the book, not the one detected from an English spec (#384)."""
+    from helpers import make_work_dir, project_structure, run_cli, write_project
+
+    asked: list[str | None] = []
+
+    async def build_kb(self, language=None):  # noqa: ANN001, ANN202
+        asked.append(language)
+        return None
+
+    monkeypatch.setattr(RetrievalService, "build_kb", build_kb)
+    work = make_work_dir(tmp_path)
+    write_project(work, {**project_structure(), "language": "cs"})
+    run = run_cli(["--mode", "book", "-i", str(work / "book_input.txt"), "-o", str(work / "out"), "--kb-dir", str(work / "kb"),
+                   "--use-json", "--no-pdf"], fake=fake_llm)
+    assert run.exit_code == 0, run.text
+    assert asked == ["cs"]
