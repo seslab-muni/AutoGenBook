@@ -69,6 +69,8 @@ class Project:
     # `--extended-reviews`); off, only critical and major grounding/citation
     # issues earn one.
     extended_reviews: bool = False
+    # Issue #384: exports close with a statement of how AI was used (`ai_use.json`, `--ai-use`).
+    ai_statement: bool = False
 
 
 @dataclass
@@ -841,6 +843,8 @@ class RunOptions:
     citation_style: str | None = None
     # Issue #249: copied from the project at run creation (`--extended-reviews`).
     extended_reviews: bool = False
+    # Issue #384: exports close with a statement of how AI was used (`ai_use.json`, `--ai-use`).
+    ai_statement: bool = False
     # Issue #185, `plan` runs only: propose one node's sections (its cli key
     # when the run was queued) instead of a whole outline; the author's draft
     # or syllabus to build on; the author's instruction for the proposal.

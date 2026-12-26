@@ -81,6 +81,7 @@ async def _to_schema(
         language=project.language,  # type: ignore[arg-type]
         citation_style=project.citation_style,
         extended_reviews=project.extended_reviews,
+        ai_statement=project.ai_statement,
         sources_count=sources_count,
         last_run_id=project.last_run_id,
         created_at=project.created_at,

@@ -23,6 +23,7 @@ from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureReposi
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.notification_repository import SqlAlchemyNotificationRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
+from api.infrastructure.db.provenance_repository import SqlAlchemyProvenanceRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_artifact_repository import SqlAlchemyRunArtifactRepository
 from api.infrastructure.db.run_repository import (
@@ -97,6 +98,7 @@ async def _claim_and_execute(
             renew_lease=renew_lease,
             access_repository=SqlAlchemyAccessRepository(session),
             notifier=Notifier(SqlAlchemyNotificationRepository(session), settings),
+            provenance=SqlAlchemyProvenanceRepository(session),
         )
         try:
             finished = await service.execute(run, shutdown_event=stop_event)
