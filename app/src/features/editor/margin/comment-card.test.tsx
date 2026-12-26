@@ -179,6 +179,25 @@ describe('comment card', () => {
     expect(useMarginStore.getState().drafts).toEqual({});
   });
 
+  it('names the copilot as the author of the reason an accepted "nothing to change" left', () => {
+    renderCard({
+      replies: [
+        {
+          bodyMarkdown: 'Already proper math.',
+          authorId: null,
+          authorName: null,
+          payload: { suggestionId: 'suggestion-1' },
+        },
+        { bodyMarkdown: 'from nobody', authorId: null, authorName: null },
+      ],
+    });
+    const reason = screen.getByText('Already proper math.').closest('li')!;
+    expect(within(reason).getByText('Copilot')).toBeInTheDocument();
+    expect(
+      within(screen.getByText('from nobody').closest('li')!).getByText('Someone'),
+    ).toBeInTheDocument();
+  });
+
   it('resolves and reopens', async () => {
     const user = userEvent.setup();
     const { root } = renderCard();

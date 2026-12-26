@@ -1308,7 +1308,9 @@ export interface paths {
          * @description Apply a `pending` suggestion to the section (409 `stale` when the text
          *     changed so that it no longer applies cleanly, 409 `not_pending`,
          *     `node_generating`, `run_active`). Settles the thread / issues it addressed
-         *     and re-anchors the section's other cards, all in one transaction.
+         *     and re-anchors the section's other cards, all in one transaction. A suggestion with no
+         *     changes is accepted without touching the section; the issues and threads it settles are
+         *     dismissed with the copilot's explanation as an authorless reply (issue #434).
          */
         post: operations["revisions-accept_suggestion"];
         delete?: never;

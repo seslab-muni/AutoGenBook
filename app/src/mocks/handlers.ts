@@ -3068,6 +3068,54 @@ const revisionHandlers = [
         'The suggestion is not pending.',
         'not_pending',
       );
+    if (hunks.length === 0) {
+      // Nothing to change (issue #434): the text stays; what it settles is dismissed, with the
+      // copilot's explanation as an authorless reply in each settled thread.
+      const now = db.now();
+      const accepted = setSuggestion(row.id, (current) => ({
+        ...current,
+        status: 'accepted',
+        updatedAt: now,
+        payload: {
+          ...current.payload,
+          acceptedAt: now,
+          acceptedBy: MOCK_USER.id,
+          appliedHunks: null,
+        },
+      }));
+      const settle = new Set<string>([
+        ...(payload.threadId ? [payload.threadId] : []),
+        ...(payload.params?.fixIssueIds ?? []),
+        ...(payload.params?.addressCommentIds ?? []),
+      ]);
+      for (const root of [...db.comments.values()]) {
+        if (!settle.has(root.id) || root.parentId !== null || root.status === 'resolved') continue;
+        if (root.kind === 'suggestion') continue;
+        db.comments.set(root.id, { ...root, status: 'resolved', updatedAt: now });
+        if (row.bodyMarkdown && root.id !== row.threadId) {
+          const replyId = crypto.randomUUID();
+          db.comments.set(replyId, {
+            ...root,
+            id: replyId,
+            kind: 'comment',
+            parentId: root.id,
+            threadId: root.id,
+            authorId: null,
+            authorName: null,
+            anchor: null,
+            status: 'open',
+            bodyMarkdown: row.bodyMarkdown,
+            payload: { suggestionId: row.id, acceptedBy: MOCK_USER.id },
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+      return HttpResponse.json({
+        suggestion: accepted,
+        node: await withContentHash(db.withCommentCounts(stripProjectId(node))),
+      });
+    }
     if (node.status === 'drafting')
       return problemResponse(
         409,

@@ -295,19 +295,58 @@ describe('suggestion card: ready to review', () => {
     expect(card).not.toHaveTextContent('Policy Iteration');
   });
 
-  it('says nothing was changed, and offers no Accept, when the model handed the text back', async () => {
+  it('offers Accept, Reject and Try again when the model handed the text back, with no helper copy', async () => {
+    const user = userEvent.setup();
     const { row } = await pendingSuggestion({ params: {} });
-    renderSuggestion({
+    const unchanged = {
       ...row,
+      bodyMarkdown: 'The notation is already proper LaTeX math, so nothing needed changing.',
       payload: {
         ...row.payload,
         hunks: [],
         replacementMarkdown: (row.payload as { originalMarkdown: string }).originalMarkdown,
       },
-    } as Comment);
-    expect(screen.getByText(/found nothing to change/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+    } as Comment;
+    db.comments.set(unchanged.id, unchanged);
+    const { ctx, calls } = renderSuggestion(unchanged);
+    const card = screen.getByRole('region', { name: /^Suggestion/ });
+    expect(within(card).queryByText(/found nothing to change/)).not.toBeInTheDocument();
+    expect(within(card).getByText(/already proper LaTeX math/)).toBeInTheDocument();
+    const actions = within(card)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((text) => ['Accept', 'Reject', 'Try again'].includes(text ?? ''));
+    expect(actions).toEqual(['Accept', 'Reject', 'Try again']);
+
+    await user.click(within(card).getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(db.comments.get(unchanged.id)?.status).toBe('accepted'));
+    // Nothing was written: no save first, no text adopted.
+    expect(calls).toEqual([]);
+    expect(ctx.applyServerContent).not.toHaveBeenCalled();
+  });
+
+  it('accepting "nothing to change" from a review card dismisses the card and keeps the reason in its thread', async () => {
+    const user = userEvent.setup();
+    const issue = makeComment({
+      kind: 'review',
+      authorId: null,
+      authorName: null,
+      bodyMarkdown: 'Raw LaTeX.',
+    });
+    db.comments.set(issue.id, issue);
+    const { row } = await pendingSuggestion({ params: { fixIssueIds: [issue.id] } });
+    const unchanged = {
+      ...row,
+      bodyMarkdown: 'Already proper math.',
+      payload: { ...row.payload, hunks: [] },
+    } as Comment;
+    db.comments.set(unchanged.id, unchanged);
+    renderSuggestion(unchanged);
+    await user.click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(db.comments.get(issue.id)?.status).toBe('resolved'));
+    const reason = [...db.comments.values()].find((c) => c.parentId === issue.id);
+    expect(reason?.bodyMarkdown).toBe('Already proper math.');
+    expect(reason?.authorId).toBeNull();
   });
 
   it('says an orphaned range suggestion can no longer be accepted: Accept is off and Try again leads', async () => {
