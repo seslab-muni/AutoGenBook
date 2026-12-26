@@ -153,7 +153,7 @@ class SqlAlchemySourceRepository:
             return {}
         query = select(SourceRecord.id, SourceRecord.bib_status).where(
             SourceRecord.project_id == project_id, SourceRecord.id.in_(ids), SourceRecord.deleted_at.is_(None)
-        )
+        ).order_by(SourceRecord.id)  # one order for every locker
         if self._session.bind.dialect.name == "postgresql":
             query = query.with_for_update()
         return {row[0]: BibStatus(row[1]) for row in await self._session.execute(query)}

@@ -142,7 +142,9 @@ class LibraryService:
             if not 0 <= decision.index < len(library.entries):
                 raise ValidationFailed(f"no entry {decision.index} in this file", code="library_entry_out_of_range")
         # Locked until the commit: another import of this project waits (no entry listed twice),
-        # and a lookup job cannot store a record in between.
+        # and a lookup job cannot store a record in between. The listed entries are read after
+        # the lock, which under READ COMMITTED (the engine's isolation) sees what the previous
+        # import committed.
         await self._entries.lock_project(project_id)
         statuses = await self._sources.lock_statuses(project_id, targets)
         for decision in decisions:
