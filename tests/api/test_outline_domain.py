@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from api.domain.models import MathLevel, NodeStatus, OutlineNode
-from api.domain.outline import assign_positions, build_tree, depth_of, flatten, subtree_ids
+from api.domain.outline import assign_positions, build_tree, depth_of, flatten, outline_order, subtree_ids
 
 _NOW = datetime.now(timezone.utc)
 
@@ -168,3 +168,21 @@ def test_subtree_ids_multi_level() -> None:
 
     assert subtree_ids(root, flat) == {root, child, grandchild}
     assert depth_of(grandchild, flat) == 3
+
+
+def test_outline_order_reads_like_the_book() -> None:
+    """Issue #410: pre-order (each node, then its subtree), siblings by `order_index` whatever
+    order the rows come in (the repository sorts by `order_index` alone: 1.1, 2.1, 1.2, 2.2);
+    an orphaned subtree last, numbered as `assign_positions` numbers it."""
+    ch1, ch2, s11, s12, s21, s111 = (uuid.uuid4() for _ in range(6))
+    orphan, orphan_child, gone = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    flat = [
+        _node(s21, ch2, 0, "2.1"), _node(s11, ch1, 0, "1.1"), _node(ch2, None, 1, "2"),
+        _node(s12, ch1, 1, "1.2"), _node(ch1, None, 0, "1"), _node(s111, s11, 0, "1.1.1"),
+        _node(orphan, gone, 0, "orphan"), _node(orphan_child, orphan, 0, "orphan child"),
+    ]
+    ordered = outline_order(flat)
+    assert [n.title for n in ordered] == ["1", "1.1", "1.1.1", "1.2", "2", "2.1", "orphan", "orphan child"]
+    numbers = {n.id: n.section_number for n in assign_positions(flat)}
+    assert [n.section_number for n in ordered] == [numbers[n.id] for n in ordered]
+    assert len(ordered) == len(flat) and len({n.id for n in ordered}) == len(flat)

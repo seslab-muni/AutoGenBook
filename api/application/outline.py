@@ -27,6 +27,7 @@ from api.domain.outline import (
     OutlineTree,
     assign_positions,
     build_tree,
+    outline_order,
     depth_of,
     subtree_ids,
     word_budget_for,
@@ -324,7 +325,7 @@ class OutlineService:
         flat = await self._with_counts(
             project_id, await self._outline_repository.list(project_id)
         )
-        positioned = assign_positions(flat)
+        positioned = outline_order(flat)  # the book's order (1.1, 1.2, 2.1), so a page or a search reads in it
         if format == "tree":
             return build_tree(flat), len(positioned)
         return positioned, len(positioned)
@@ -869,7 +870,7 @@ class OutlineService:
                     commit=False,
                 )
         await self._outline_repository.commit()
-        return assign_positions(
+        return outline_order(
             await self._with_counts(project_id, await self._outline_repository.list(project_id))
         )
 

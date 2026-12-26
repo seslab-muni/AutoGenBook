@@ -79,11 +79,11 @@ _ALWAYS_TOLD = frozenset({RunKind.full, RunKind.regenerate_section})
 
 def notifies_starter(run: Run) -> bool:
     """Whether a finished run tells whoever started it (the module's "Who learns what")."""
+    if run.status not in (RunStatus.succeeded, RunStatus.failed):
+        return False  # a cancelled run is someone's decision
     if run.status == RunStatus.failed or run.kind in _ALWAYS_TOLD:
         return True
-    if run.status != RunStatus.succeeded or run.finished_at is None:
-        return False
-    return (run.finished_at - run.queued_at).total_seconds() >= WATCHED_RUN_S
+    return run.finished_at is not None and (run.finished_at - run.queued_at).total_seconds() >= WATCHED_RUN_S
 
 
 def excerpt(text: str | None) -> str | None:
@@ -304,9 +304,7 @@ class Notifier:
             return None
 
     async def run_finished(self, run: Run) -> None:
-        if run.started_by is None or run.status not in (RunStatus.succeeded, RunStatus.failed):
-            return
-        if not notifies_starter(run):
+        if run.started_by is None or not notifies_starter(run):
             return
         roles = await self._in_project(run.project_id, [run.started_by])
         if not roles or run.started_by not in roles:

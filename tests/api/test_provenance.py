@@ -270,5 +270,9 @@ async def test_sections_are_listed_in_outline_order_at_any_depth(authed_client: 
     assert numbers[:4] == ["1.1", "1.2", "2.1", "2.2"] and numbers[8:11] == ["5.1.1", "5.1.2", "5.2"]
     assert [s["title"] for s in body["sections"]][9] == "Pododdíl 5.1.2"
     assert (body["facts"]["sections"], body["facts"]["byPeople"]) == (len(leaves), len(leaves))
+    # The flat outline (the palette's book search, paging with limit/offset) reads in the same order.
+    flat = (await authed_client.get(url, params={"format": "flat"})).json()["items"]
+    flat_numbers = [n["sectionNumber"] for n in flat]
+    assert flat_numbers == sorted(flat_numbers, key=lambda n: tuple(int(p) for p in n.split(".")))
     deep = (await authed_client.get(f"{url}/{leaves['5.1.2']}/provenance")).json()
     assert (deep["number"], deep["title"]) == ("5.1.2", "Pododdíl 5.1.2")

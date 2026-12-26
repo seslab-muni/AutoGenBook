@@ -301,6 +301,7 @@ def test_which_finished_runs_tell_their_starter(kind: RunKind) -> None:
     assert notifies_starter(_run(project, user, RunStatus.succeeded, kind, seconds=WATCHED_RUN_S - 1)) is always
     assert notifies_starter(_run(project, user, RunStatus.succeeded, kind, seconds=WATCHED_RUN_S)) is True
     assert notifies_starter(_run(project, user, RunStatus.failed, kind, seconds=3)) is True
+    assert notifies_starter(_run(project, user, RunStatus.cancelled, kind, seconds=600)) is False
 
 
 async def test_a_quick_export_or_check_tells_nobody_but_a_slow_or_failed_one_does(
