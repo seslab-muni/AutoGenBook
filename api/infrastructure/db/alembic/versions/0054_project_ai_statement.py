@@ -1,7 +1,7 @@
 """projects.ai_statement: exports close with a statement of how AI was used
 
-Revision ID: 0053_project_ai_statement
-Revises: 0052_library_entries
+Revision ID: 0054_project_ai_statement
+Revises: 0053_run_kind_citation_check
 Create Date: 2026-12-29 12:00:00.000000
 
 Issue #384: on, an export of the project's current text closes with a statement (Czech or
@@ -15,8 +15,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0053_project_ai_statement"
-down_revision: Union[str, None] = "0052_library_entries"
+revision: str = "0054_project_ai_statement"
+down_revision: Union[str, None] = "0053_run_kind_citation_check"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
