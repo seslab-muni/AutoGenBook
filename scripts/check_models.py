@@ -33,7 +33,7 @@ A field that differed between the two recording runs is unstable and not compare
   Czech bench knowledge base), written and reviewed by the engine; deterministic checks on it
   (every section written, no schema failure, structured-output repairs, citations resolve, the
   language, the length within budget) and the reviewer's open serious issues.
-- *judge*: the blind judge (`bench_review.py`) compares the new sections with the recorded ones
+- *judge* (`AUTOGENBOOK_JUDGE_MODEL`, else `kimi-k3.1-pro`): the blind judge (`bench_review.py`) compares the new sections with the recorded ones
   (writer evidence) and re-judges the recorded pair of the two recording runs (its own
   consistency with its recorded verdicts).
 - *embeddings*: dense retrieval recall@6 on the two bench knowledge bases
@@ -44,9 +44,11 @@ A field that differed between the two recording runs is unstable and not compare
 **(c) A verdict per role**: `unchanged` (the gateway reports the same thing and every measure is
 where it was), `changed, within noise` (the gateway reports something else, or a measure moved but
 no more than the two recording runs differed, or for the better), or `regressed` (a deterministic
-check failed, or a measure moved for the worse by more than the recorded run-to-run noise). The
-noise is measured, never assumed: `record` runs the suite twice and stores how far the two runs
-differed. Exit 1 when any role regressed.
+check failed, or a measure moved for the worse by more than the recorded run-to-run noise), with a
+qualifier saying whether the model or the serving changed. The noise is measured, never assumed:
+`record` runs the suite twice and stores how far the two runs differed (a band is never less than
+one unit: one leaf, flag, fact or question). Exit 1 when any role regressed, 2 without a baseline,
+3 after a 429, 4 when `record` refuses an incomplete measurement.
 
 The gateway is shared with the deployment: one request in flight, and the check stops at the first
 429 (exit 3, no verdict) instead of waiting it out.

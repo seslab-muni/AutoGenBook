@@ -46,11 +46,22 @@ with one verdict per role: writer, reviewer, judge, embeddings, vision.
 - **unchanged**: the gateway reports what it reported before, and every measure is where it was.
 - **changed, within noise**: something differs, but no measure got worse by more than the two
   recording runs differed from each other.
-- **regressed**: a deterministic check failed, or a measure got worse beyond that noise.
+- **regressed**: a deterministic check failed (a probe, the judge or the vision call failing
+  counts), or a measure got worse beyond that noise.
+
+A verdict carries a short qualifier: "the model changed (quantization)", "serving changed
+(deployment_id)", or "beyond noise but not worse". A role that is `changed, within noise` because
+its model changed deserves a look even though nothing measured got worse. The noise band of a
+measure is how far the two recording runs differed, never less than one unit (one leaf, one flag,
+one fact, one question), so two runs that happened to agree do not make every later one-unit move
+a regression.
 
 A check is estimated at 15-20 minutes and 250-300k tokens at one request in flight (to be replaced by the
-first real check's measured cost). It stops at the
-first 429 (exit 3, no verdict) instead of waiting out a throttled gateway the deployment shares.
+first real check's measured cost). One request is in flight per key: embeddings or reranking with a
+key of their own (`AUTOGENBOOK_EMBED_API_KEY`) run beside the chat requests, on that other key. The
+check stops at the first 429 (exit 3, no verdict, nothing recorded) instead of waiting out a
+throttled gateway the deployment shares; `record` refuses (exit 4) when a probe failed or
+`/model/info` was readable in only one of its two runs.
 Local only, never in CI.
 
 **What the gateway shows** (per configured name: `GET /models`, `GET /model/info` when the key may read
@@ -72,9 +83,10 @@ is for.
 
 **The suite** (recorded baseline: `scripts/bench_data/model_check/baseline.json`):
 - **reviewer**: the citation check on its labelled regression set (`scripts/bench_data/citation_support`,
-  180 Czech and English pairs, about 34 requests). It reports flags flipped against the baseline,
-  compared with the flips between the two recording runs (about 1 of 23 flags), and applies the
-  rules of `bench_citation_support.py regress`. Also the serious issues the last review of the tiny
+  180 Czech and English pairs, about 34 requests), at the global reasoning effort as the engine's
+  citation check runs (prod: none). It reports flags flipped against the baseline, compared with
+  the flips between the two recording runs (the citation stream measured 1 of 23 flags flipping
+  between two runs of the same model), and applies the rules of `bench_citation_support.py regress`. Also the serious issues the last review of the tiny
   book left open.
 - **writer**: a tiny fixed Czech book (three leaves over the Czech bench knowledge base), written and
   reviewed by the engine. Failing any of these is a regression:
@@ -85,7 +97,8 @@ is for.
 
   Compared with noise: the share of sections within the page budget, the structured-output repairs,
   and the blind judge on the new sections against the recorded ones.
-- **judge**: it judges the recorded pair (the two recording runs' sections) again. This is compared
+- **judge** (`AUTOGENBOOK_JUDGE_MODEL`, else `kimi-k3.1-pro`: another model family than the writer):
+  it judges the recorded pair (the two recording runs' sections) again. This is compared
   with its recorded verdicts and with how far two judgements of that pair differed at recording.
 - **embeddings**: the probe vectors, and dense recall@6 on the two bench knowledge bases (`input/bench/{cs,en}_book`).
 - **vision**: the vision model describes a fixed chart (`chart.png`), and the check counts the title,
