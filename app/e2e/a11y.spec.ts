@@ -94,6 +94,40 @@ test.describe('accessibility', () => {
     await issueFilter.click();
     await expect(issueFilter).toHaveAttribute('aria-pressed', 'true');
     await expectNoSeriousViolations(page, 'studio filtered to sections with issues');
+    // The section's review cards in the margin, and the dialogs around a project with a run that
+    // the studio test (an empty project) cannot show.
+    await page.getByRole('treeitem', { name: 'Known issues' }).click();
+    await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
+    await expectNoSeriousViolations(page, 'section with review cards in the margin');
+    const runDialogs: Array<{ label: string; open: () => Promise<void> }> = [
+      {
+        label: 'Review overview',
+        open: () => page.getByRole('button', { name: 'Review overview' }).click(),
+      },
+      {
+        label: 'Run history',
+        open: () => page.getByRole('button', { name: 'Run history' }).click(),
+      },
+      { label: 'Members', open: () => page.getByRole('button', { name: 'Members' }).click() },
+      {
+        label: 'Section history',
+        open: () => page.getByRole('button', { name: 'History', exact: true }).click(),
+      },
+      {
+        label: 'Account settings',
+        open: async () => {
+          await page.getByRole('button', { name: 'Account menu' }).click();
+          await page.getByRole('menuitem', { name: 'Account settings' }).click();
+        },
+      },
+    ];
+    for (const dialog of runDialogs) {
+      await dialog.open();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expectNoSeriousViolations(page, dialog.label, { inDialog: true });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
+    }
 
     // ...and the Source view of a section longer than its pane (its scroller must be reachable).
     const outline = await (

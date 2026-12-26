@@ -133,9 +133,9 @@ function JoinPage() {
   }
 
   return (
-    <div className="flex h-screen items-center justify-center p-8">
+    <main className="flex h-screen items-center justify-center p-8">
       <Card className="w-full max-w-sm">{body}</Card>
-    </div>
+    </main>
   );
 }
 
