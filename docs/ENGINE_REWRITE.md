@@ -939,6 +939,73 @@ than about a third of the paragraphs (4:19 against 4:3 below), hence `FULL_REWRI
 50-60 % of its revisions were whole rewrites anyway and the loop took more tokens (493k-644k against 454k), so the
 whole rewrite is the default and targeted revision an opt-in (`AUTOGENBOOK_REVISION_MODE=targeted`).
 
+**Re-measured on 26 December 2026 (issue #398, D7).** The approved plan makes targeted revision the default
+only if, on both bench books, it is at least as good as the whole rewrite on fixed issues and citation support,
+and not worse on the judge.
+- **Method.** Each book was run once in the default mode. Its drafts were then replayed with
+  `AUTOGENBOOK_REVISION_MODE=targeted` (`replay`, then `--resume`). All drafts are byte-identical between the
+  modes.
+- **Models.** Prod model `qwen3.8-flash-next`; judge `kimi-k3`, effort low.
+- **Source of the figures.** `bench_review.py outcomes` and `judge`.
+
+| book | mode | issue verdicts: fixed | round 1 / round 2 fixed | serious issues open at the end | citations left flagged / sentences left uncited | loop tokens per round | targeted rounds rewritten whole | median hunks / words touched per kept round |
+|---|---|---|---|---|---|---|---|---|
+| Czech (38 leaves) | whole rewrite | 145 of 175 (0.83) | 136/158, 9/17 | 22 | 0 / 7 | 30.8k | - | 11 / 27 % |
+| | targeted | 147 of 187 (0.79) | 142/167, 5/20 | 33 | 3 / 6 | 34.8k | 23 of 45 | 9 / 30 % |
+| English (12 leaves) | whole rewrite | 48 of 59 (0.81) | 43/50, 5/9 | 6 | 2 / 2 | 25.5k | - | 8 / 17 % |
+| | targeted | 37 of 42 (0.88) | 34/39, 3/3 | 10 | 0 / 0 | 29.4k | 1 of 9 | 11 / 17 % |
+
+How to read the columns:
+- **Verdicts** are the verifier's, per round: an issue left open in round 1 is judged again in round 2.
+- **Serious issues open at the end** are the major and critical issues each leaf's last review still lists. At
+  the end of the Czech book: grounding 3 vs 6, length 6 vs 6, unsupported claims 7 vs 6.
+- **Loop tokens** cover the reviewer, reviser, verifier and citation check, without consistency patches.
+  Totals were 1.29M vs 1.57M (Czech) and 357k vs 265k (English, where targeted ran fewer rounds). Total run time
+  is not comparable, because a replay skips drafting.
+- **Fallbacks** are the rounds the engine rewrote whole after all (`operations.fallback` in the version log).
+- **The reviewer runs again in a replay.** The English replay's first reviews found similar totals (57 vs 58)
+  but fewer major issues (14 vs 18), so 3 leaves needed no revision there that did in the base run. Part of that book's gap is the
+  reviewer's variance, not the revision mode.
+
+The judge, targeted (B) against the whole rewrite (A), over the sections, with a two-sided sign test. The p
+values are uncorrected across 6 criteria and 4 comparisons, so a single p near .05 is a hint, not a result.
+
+| book | texts | overall B:A:tie | grounding | redundancy | structure |
+|---|---|---|---|---|---|
+| Czech | loop output (`last`) | 16:19:3 (p 0.74) | 12:17 | 5:18 (p 0.01) | 11:13 |
+| | after length and polish (`final`) | 13:22:3 (p 0.18) | 12:17 | 7:15 | 10:16 |
+| English | loop output | 2:8:2 (p 0.11) | 2:7 | 3:3 | 0:3 |
+| | after length and polish | 5:4:3 (p 1.0) | 3:5 | 4:3 | 1:4 |
+
+Judge details:
+- **Czech, by kind of round.** Where targeted applied paragraph operations in every round, redundancy is 1:8:6.
+  Where it only fell back to a whole rewrite, overall is 7:7 and redundancy 4:7. So the redundancy loss is
+  concentrated where paragraph operations applied, though the counts are small.
+- **English, on the 7 leaves both modes revised.** Overall is 2:5 on the loop output and 4:2:1 after polish.
+  The 3 leaves only the base run revised all go to the whole rewrite at `last`, so the caveat above applies to
+  the judge too.
+
+Result: **the whole rewrite stays the default.** Targeted revision is not shown to be at least as good:
+- In the Czech book it left 3 citations flagged against none. Its share of fixed verdicts was smaller (0.79 vs
+  0.83, within noise: equal in round 1, 5 of 20 against 9 of 17 in second rounds). It ended with more serious
+  issues open (33 vs 22).
+- The judge leaned to the whole rewrite overall in both books, except the English polished texts. Only
+  Czech redundancy reached p < .05, uncorrected.
+- English favoured targeted on fixed verdicts and flags, on fewer issues. Even there it ended with more serious
+  issues open: 10 vs 6, or 6 vs 4 without the book-level consistency findings.
+  - Its 4 open coherence issues are new issues from rounds where operations applied.
+  - 3 of its 4 duplicated-coverage flags are on leaves the replay did not revise.
+- Per round it took more loop tokens in both books (+13 %, +15 %).
+- It did not make "what the review changed" smaller to read: median hunks and the share of words touched per
+  kept round are about the same.
+
+To become the default, targeted revision would have to:
+- fall back to a whole rewrite far less often. About half of its Czech rounds did, and those paid for both
+  requests.
+- stop leaving repeated or ill-joined material where it inserts or replaces paragraphs. This is the Czech
+  redundancy result and the English coherence issues.
+- fix what a first round left open as often as a rewrite does (5 of 20 against 9 of 17).
+
 ### A.7 Book-search benchmark: paraphrased questions against a book's own text (issue #292)
 
 `scripts/bench_book_search.py` measures search in a book (section 4.5) on question sets written by hand from the
@@ -1203,7 +1270,7 @@ for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
-### A.10 Checking the citations an author adds (issue #386, A4)
+### A.10 Checking the citations an author adds (issue #390, A4)
 
 `--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final
 citation check of a run on the sections as they stand in `out/sections/` (`BookRun.run_check`):
