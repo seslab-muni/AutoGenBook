@@ -34,6 +34,47 @@ describe('ModelSelect', () => {
     expect(screen.getByRole('combobox')).toHaveTextContent('some-custom/not-in-catalog');
   });
 
+  it('marks a stored model the endpoint no longer offers, without replacing it', async () => {
+    renderWithProviders(<ModelSelect value="qwen3.8-27b" onChange={() => {}} id="model" />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true'),
+    );
+    const trigger = screen.getByRole('combobox');
+    expect(trigger).toHaveTextContent('qwen3.8-27b');
+    expect(trigger).toHaveAccessibleDescription('Not offered by the LLM endpoint');
+  });
+
+  it('does not mark an offered model, nor any model when the list could not be fetched', async () => {
+    let answered = 0;
+    server.use(
+      http.get('*/api/v1/system/models', () => {
+        answered += 1;
+        return HttpResponse.json(
+          answered === 1
+            ? ({
+                items: [{ id: 'openai/gpt-5', name: 'GPT-5' }],
+                warning: null,
+              } satisfies ModelList)
+            : ({ items: [], warning: 'endpoint unreachable' } satisfies ModelList),
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    const { unmount } = renderWithProviders(
+      <ModelSelect value="openai/gpt-5" onChange={() => {}} id="model" />,
+    );
+    // The list has arrived once its option is listed.
+    await user.click(screen.getByRole('combobox'));
+    expect(await screen.findByRole('option', { name: 'GPT-5' })).toBeInTheDocument();
+    expect(document.getElementById('model')).not.toHaveAttribute('aria-invalid');
+    unmount();
+
+    renderWithProviders(<ModelSelect value="qwen3.8-27b" onChange={() => {}} id="model" />);
+    await waitFor(() => expect(answered).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('combobox')).not.toHaveAttribute('aria-invalid');
+  });
+
   it('shows the placeholder, not an empty list, when the discovery list is empty', async () => {
     server.use(
       http.get('*/api/v1/system/models', () =>

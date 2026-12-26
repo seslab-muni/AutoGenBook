@@ -11,6 +11,7 @@ import { fakeRevise } from '@/mocks/fakeRevise';
 import { db } from '@/mocks/db';
 import { server } from '@/mocks/server';
 import { sha256Hex } from '@/lib/content-hash';
+import { useUiStore } from '@/stores/ui-store';
 
 import type { MarginCardContext } from './card-registry';
 import { MarginCard } from './margin-card';
@@ -602,6 +603,27 @@ describe('suggestion card: finished', () => {
     await user.click(within(card).getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(db.comments.has(row.id)).toBe(false));
     expect(ctx.restoreEditorFocus).toHaveBeenCalled();
+  });
+
+  it('names a model the endpoint no longer offers, never says try again, and opens the project settings', async () => {
+    const user = userEvent.setup();
+    useUiStore.setState({ activeModal: null });
+    const message =
+      'The model "qwen3.8-27b" is not available on the LLM endpoint. Choose another model in the project settings.';
+    const row = makeSuggestion(
+      { status: 'failed' },
+      { error: { code: 'llm_model_unavailable', message } },
+    );
+    db.comments.set(row.id, row);
+    renderSuggestion(row);
+    const card = screen.getByRole('region', { name: /^Suggestion/ });
+    expect(within(card).getByText(message)).toBeInTheDocument();
+    const buttons = within(card)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(buttons.slice(-3)).toEqual(['Choose a model', 'Try again', 'Dismiss']);
+    await user.click(within(card).getByRole('button', { name: 'Choose a model' }));
+    expect(useUiStore.getState().activeModal).toBe('settings');
   });
 
   it('shows a cancelled suggestion with Try again and Dismiss, naming who stopped it', () => {

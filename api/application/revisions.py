@@ -75,11 +75,13 @@ from engine.errors import (
     ReviseAuthError,
     ReviseConfigError,
     ReviseError,
+    ReviseModelUnavailable,
     ReviseProviderError,
     ReviseRateLimited,
     ReviseTimeout,
     ReviseUnusableOutput,
 )
+from engine.llm.provider_errors import describe as describe_provider_error
 from engine.util.anchors import make_anchor
 from engine.config import PolishSettings, polish_settings_from_env
 from engine.proofread import ProofreadRequest
@@ -163,11 +165,31 @@ def _iso(value: datetime) -> str:
     return value.isoformat()
 
 
+def model_unavailable_message(model: str) -> str:
+    shown = model if len(model) <= 120 else model[:117] + "..."
+    return f'The model "{shown}" is not available on the LLM endpoint. Choose another model in the project settings.'
+
+
+# Codes of a failure the provider answered: their reason goes to the server log.
+_PROVIDER_CODES = frozenset({"llm_model_unavailable", "llm_auth", "llm_rate_limited", "llm_timeout", "llm_error"})
+
+
+def log_provider_failure(comment_id: uuid.UUID, code: str, exc: BaseException) -> None:
+    """One warning line with the provider's error type/code and its scrubbed,
+    length-limited message (issue #431): the user sees a fixed message, the
+    log keeps the reason. The provider's own exception is the typed error's cause."""
+    cause = exc.__cause__ or exc
+    logger.warning("revision %s failed (%s): %s", comment_id, code, describe_provider_error(cause))
+
+
 def map_error(exc: BaseException) -> tuple[str, str, dict[str, Any]]:
     """`(code, message, usage)` for a failed job. Provider failures get fixed
     messages (their text can carry key fragments or URLs); the engine's own
     messages about the model's output are shown with URLs removed."""
     usage = dict(getattr(exc, "usage", None) or {})
+    if isinstance(exc, ReviseModelUnavailable):
+        # The model's name is ours (the project's or the deployment's setting), not the provider's text.
+        return "llm_model_unavailable", model_unavailable_message(exc.model), usage
     if isinstance(exc, AnchorOrphaned):
         code = "anchor_orphaned"
     elif isinstance(exc, ReviseConfigError):
@@ -539,6 +561,8 @@ class RevisionRunner:
             code, message, usage = map_error(exc)
             if code == "internal":
                 logger.error("revision %s failed", comment_id, exc_info=exc)
+            elif code in _PROVIDER_CODES:
+                log_provider_failure(comment_id, code, exc)
             return ("failed", {"error": (code, message), "usage": usage or dict(sink.last_usage)})
         return ("pending", {"result": work.result()})
 

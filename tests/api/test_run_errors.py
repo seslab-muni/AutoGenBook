@@ -113,3 +113,32 @@ def test_the_engines_sections_without_text_message_keeps_the_endpoints_reason() 
     failure = describe_cli_failure(raw, exit_code=1, llm_model="m")
     assert "Limit resets at: 2026-10-07 16:02:48 UTC" in failure.message and "5-1-1" not in failure.message
     assert failure.detail == raw
+
+
+def test_a_model_the_gateway_retired_is_named_as_not_offered() -> None:
+    """Issue #431: LiteLLM's 400 for a retired model, as the OpenAI client (2.x on) words it -
+    only the body's message after the status."""
+    raw = (
+        "1 task(s) failed: Error code: 400 - /chat/completions: Invalid model name passed in "
+        "model=qwen3.8-27b. Call /v1/models to view available models for your key."
+    )
+    failure = describe_cli_failure(raw, exit_code=1, llm_model="qwen3.8-27b")
+    assert failure.message == (
+        'Generation with model "qwen3.8-27b" failed: the LLM endpoint does not offer this model '
+        "(HTTP 400: /chat/completions: Invalid model name passed in model=qwen3.8-27b. Call /v1/models "
+        "to view available models for your key.). Pick a different model in the project settings or "
+        "the run dialog and retry."
+    )
+    assert failure.detail == raw
+
+
+def test_the_endpoints_message_shown_in_a_run_error_carries_no_key() -> None:
+    raw = "Error code: 401 - Authentication Error, Received API Key = sk-Zq81abcdEFGH1234ijkl, see https://u:p@gw.example/v1"
+    message = describe_cli_failure(raw, exit_code=1, llm_model="m").message
+    assert "sk-Zq81" not in message and "u:p@" not in message and "gw.example" not in message
+    assert "Authentication Error, Received API Key = <redacted>" in message
+
+
+def test_a_key_that_may_not_use_the_model_is_not_reported_as_a_bad_key() -> None:
+    raw = "Error code: 401 - key not allowed to access model. This key can only access models=['a']. Tried to access gone"
+    assert "does not offer this model" in describe_cli_failure(raw, exit_code=1, llm_model="gone").message

@@ -63,6 +63,14 @@ describe('describeSuggestionFailure', () => {
     expect(describeSuggestionFailure(code, '')).toMatch(pattern);
   });
 
+  it("shows the server's message for a model the endpoint does not offer: it names the model", () => {
+    const named =
+      'The model "qwen3.8-27b" is not available on the LLM endpoint. Choose another model in the project settings.';
+    expect(describeSuggestionFailure('llm_model_unavailable', named)).toBe(named);
+    expect(describeSuggestionFailure('llm_model_unavailable', '')).toMatch(/not available/);
+    expect(describeSuggestionFailure('llm_model_unavailable', '')).not.toMatch(/try again/i);
+  });
+
   it("appends the engine's explanation to a revision_failed, and falls back to the server text", () => {
     expect(describeSuggestionFailure('revision_failed', 'It echoed the context.')).toMatch(
       /could not be applied\. It echoed the context\./,

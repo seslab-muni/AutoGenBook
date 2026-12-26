@@ -38,6 +38,7 @@ from api.application.book_spec import (
 )
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.application.run_errors import describe_cli_failure
+from engine.llm.provider_errors import scrub as scrub_provider_text
 from api.application.revision_apply import content_hash
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.application.access import ROLE_CAPABILITIES, Capability
@@ -2519,14 +2520,19 @@ class GenerationService:
                 # failed: ..." naming the model this run actually used; the
                 # CLI's original text moves to `error_detail`. Anything else
                 # keeps the CLI's own wording.
+                llm_model = (
+                    run.options.llm_model or project.llm_model or default_llm_model(self._settings)
+                )
                 failure = describe_cli_failure(
-                    (run_meta or {}).get("error"),
-                    exit_code=exit_code,
-                    llm_model=run.options.llm_model
-                    or project.llm_model
-                    or default_llm_model(self._settings),
+                    (run_meta or {}).get("error"), exit_code=exit_code, llm_model=llm_model
                 )
                 error, error_detail = failure.message, failure.detail
+                if failure.detail is not None:
+                    # The endpoint's reason, scrubbed, in the worker's log (issue #431).
+                    logger.warning(
+                        "run %s (%s, model %s): LLM endpoint failure: %s",
+                        run.id, run.kind.value, llm_model, scrub_provider_text(failure.detail),
+                    )
 
         run.status = status
         run.exit_code = exit_code
