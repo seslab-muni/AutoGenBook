@@ -1362,6 +1362,13 @@ class BuildAndPushTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(sorted(output.split()), ["a", "b"])
 
+    def test_run_streamed_survives_output_that_is_not_utf8(self):
+        with redirect_stdout_quiet():
+            code, output = deploy.run_streamed([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ok\\n\\xff bad\\n')"])
+        self.assertEqual(code, 0)
+        self.assertEqual(output.splitlines()[0], "ok")
+        self.assertIn("bad", output)
+
     def test_core_builds_both_targets_then_pushes_both_under_one_tag(self):
         commands: list[list[str]] = []
         with patch.object(deploy, "run", side_effect=commands.append), patch.object(

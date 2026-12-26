@@ -1253,10 +1253,13 @@ def build_and_push(image_key: str, tag: str, registry: str) -> None:
 
 
 def run_streamed(cmd: list[str]) -> tuple[int, str]:
-    """Runs `cmd`, showing its output as it comes, and returns its exit code and that output."""
+    """Runs `cmd`, showing its output (stdout and stderr, as one stream: docker prints no progress
+    bars into a pipe) as it comes, and returns its exit code and that output."""
     print(f"$ {shlex.join(cmd)}")
     lines = []
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+    with subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1
+    ) as proc:
         assert proc.stdout is not None
         for line in proc.stdout:
             print(line, end="", flush=True)
