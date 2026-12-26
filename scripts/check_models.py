@@ -100,6 +100,7 @@ DEFAULT_OUT = Path.home() / ".cache" / "autogenbook" / "model-check"
 ROLES = ("writer", "reviewer", "judge", "embeddings", "vision")
 VERDICTS = ("unchanged", "changed, within noise", "regressed")
 JUDGE_SEED = 20261226
+DEFAULT_JUDGE = "kimi-k3.1-pro"
 PROBE_PROMPT = "Odpověz jedním slovem: kolik je dvě a dvě? / Answer in one word: what is two plus two?"
 PROBE_SENTENCES = (
     "Generativní umělá inteligence vytváří nový text, obrázky nebo kód podle zadání.",
@@ -118,6 +119,10 @@ CHART_FACTS = {
     "900": r"\b900\b",
     "600": r"\b600\b",
 }
+# What a change of a field means (docs/OPERATIONS.md): other weights or tokenizer, or other serving.
+MODEL_FIELDS = frozenset({"upstream_model", "model_source", "quantization", "response_model", "probe_prompt_tokens", "dimensions"})
+PROBE_FIELDS = frozenset({"response_model", "system_fingerprint", "probe_prompt_tokens", "dimensions"})
+INFO_FIELDS = frozenset({"deployment_id", "upstream_model", "model_source", "quantization", "extra_body", "upstream_host"})
 # Identity fields: compared when stable between the two recording runs.
 IDENTITY_FIELDS = (
     "listed", "mode", "max_input_tokens", "max_output_tokens", "deployment_id", "upstream_model", "model_source",
@@ -144,7 +149,8 @@ def role_models(env: dict[str, str]) -> dict[str, dict[str, Any]]:
     llm = llm_settings_from_env(env)
     embed = embedding_endpoint(env, llm)
     effort = (env.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or "").strip() or llm.reasoning_effort
-    judge = (env.get("AUTOGENBOOK_JUDGE_MODEL") or "").strip() or llm.mini_model
+    # An independent judge (another model family than the writer): bench_review.py's default.
+    judge = (env.get("AUTOGENBOOK_JUDGE_MODEL") or "").strip() or DEFAULT_JUDGE
     roles: dict[str, dict[str, Any]] = {
         "writer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": llm.reasoning_effort},
         "reviewer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": effort},
@@ -191,6 +197,7 @@ async def identity(
             for name, kind in names.items():
                 entry = models.get(name) or {}
                 record: dict[str, Any] = {
+                    "model_info_readable": info is not None,
                     "listed": name in models if listed is not None else None,
                     "mode": entry.get("mode"), "max_input_tokens": entry.get("max_input_tokens"),
                     "max_output_tokens": entry.get("max_output_tokens"),
@@ -238,7 +245,12 @@ async def _probe(
         return {"probe_error": f"{type(exc).__name__}"}, []
     if response.status_code != 200:
         return {"probe_error": f"HTTP {response.status_code}"}, []
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError:
+        return {"probe_error": "not JSON"}, []
+    if not isinstance(data, dict):
+        return {"probe_error": "not a JSON object"}, []
     usage = data.get("usage") or {}
     out: dict[str, Any] = {
         "response_model": data.get("model"), "system_fingerprint": data.get("system_fingerprint"),
@@ -368,22 +380,30 @@ def judge_pairs(
         ledger = UsageLedger(None)
         llm = LLMClient(llm_settings_from_env(env), ledger=ledger, sink=MemorySink(), concurrency=1, transport=transport)
         verdicts: dict[str, str] = {}
+        failures: list[str] = []
         try:
             for key in sorted(k for k in now if k in before):
                 flip = random.Random(f"{JUDGE_SEED}:{key}").random() < 0.5
-                judged = await review.judge_leaf(llm, model, None, leaf(key, now[key]), leaf(key, before[key]), "final", "final", flip)
+                try:
+                    judged = await review.judge_leaf(llm, model, None, leaf(key, now[key]), leaf(key, before[key]), "final", "final", flip)
+                except Exception as exc:  # noqa: BLE001 - one failed judgement is reported, not fatal
+                    verdicts[key] = "failed"
+                    failures.append(f"{key}: {type(exc).__name__}")
+                    continue
                 verdicts[key] = {"A": "now", "B": "before", "tie": "tie"}[judged.verdict["overall"]]
         finally:
             await llm.aclose()
-        return {"verdicts": verdicts, "tokens": ledger.totals()["total_tokens"]}
+        return {"verdicts": verdicts, "failures": failures, "tokens": ledger.totals()["total_tokens"]}
 
     return asyncio.run(run())
 
 
-def retrieval(transport: Any, work: Path) -> dict[str, float]:
-    """Dense recall@k per bench question set (`bench_retrieval.py`, the configured embedding model)."""
+def retrieval(transport: Any, work: Path) -> tuple[dict[str, float], dict[str, int]]:
+    """Dense recall@k per bench question set (`bench_retrieval.py`, the configured embedding model),
+    and each set's size."""
     bench = _load("bench_retrieval")
     recall: dict[str, float] = {}
+    sizes: dict[str, int] = {}
     for kb in RETRIEVAL_BENCHES:
         retriever = bench.EngineRetriever("dense", "dense", None, transport)
         work_dir = work / f"retrieval-{kb.name}"
@@ -391,10 +411,11 @@ def retrieval(transport: Any, work: Path) -> dict[str, float]:
         try:
             for result in bench.evaluate(retriever, kb, RETRIEVAL_K, work_dir):
                 recall[f"{kb.name}/{result.set_name}"] = round(result.recall, 4)
+                sizes[f"{kb.name}/{result.set_name}"] = result.n
         finally:
             with contextlib.suppress(Exception):
                 retriever.close()
-    return recall
+    return recall, sizes
 
 
 def vision(env: dict[str, str], transport: Any) -> dict[str, Any] | None:
@@ -416,6 +437,8 @@ def vision(env: dict[str, str], transport: Any) -> dict[str, Any] | None:
         llm = LLMClient(settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1, transport=transport)
         try:
             described = await FigureDescriber(llm)._ask(record, DATA)
+        except Exception as exc:  # noqa: BLE001 - reported as a failed check, after the rest is measured
+            return {"error": type(exc).__name__, "description": "", "kind": ""}
         finally:
             await llm.aclose()
         return {"kind": str(described.kind), "description": described.description}
@@ -439,14 +462,23 @@ def run_suite(env: dict[str, str], transport_factory: Any, work: Path, roles: di
     keys = _endpoints(env)
     served, vectors = asyncio.run(identity(roles, keys, transport_factory()))
     result: dict[str, Any] = {"identity": served, "vectors": vectors}
+    if _stopped(transport_factory):
+        return result
     if "citation" not in skip:
-        expected = json.loads((CITATION_SET / "expected.json").read_text(encoding="utf-8"))
-        result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"], expected["judge"].get("effort"))
+        # The engine's citation check (`SupportCheck()`) runs at the global reasoning effort, not the
+        # reviewer's: so does this (prod: none, as the set's recorded verdicts were).
+        result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"], roles["writer"]["effort"])
+    if _stopped(transport_factory):
+        return result
     if "book" not in skip:
         result["book"] = book_run(env, transport_factory(), work)
+    if _stopped(transport_factory):
+        return result
     if "retrieval" not in skip:
         with _environ(env):
-            result["retrieval"] = retrieval(transport_factory(), work)
+            result["retrieval"], result["retrieval_n"] = retrieval(transport_factory(), work)
+    if _stopped(transport_factory):
+        return result
     if "vision" not in skip and "vision" in roles:
         result["vision"] = vision(env, transport_factory())
     return result
@@ -480,12 +512,22 @@ def _num(before: float | None, now: float | None, noise: float, *, higher_is_bet
 
 
 def identity_changes(before: dict[str, Any], now: dict[str, Any], unstable: set[str]) -> list[Finding]:
-    out = []
+    """What the gateway reports differently now. A probe that failed is a failed check (and its
+    fields are not compared); `/model/info` no longer readable is one finding, not six."""
+    out: list[Finding] = []
+    skip = set(unstable)
+    if now.get("probe_error"):
+        out.append(Finding("gateway: the probe request failed", None, now["probe_error"], None, "failed"))
+        skip |= PROBE_FIELDS
+    if before.get("model_info_readable") and not now.get("model_info_readable"):
+        out.append(Finding("gateway: /model/info is not readable now", "readable", "not readable", None, "changed"))
+        skip |= INFO_FIELDS
     for field in IDENTITY_FIELDS:
-        if field in unstable or (field not in before and field not in now):
+        if field in skip or (field not in before and field not in now):
             continue
         if before.get(field) != now.get(field):
-            out.append(Finding(f"gateway: {field}", before.get(field), now.get(field), None, "changed"))
+            kind = "model changed" if field in MODEL_FIELDS else "serving changed"
+            out.append(Finding(f"gateway ({kind}): {field}", before.get(field), now.get(field), None, "changed"))
     return out
 
 
@@ -495,6 +537,13 @@ def verdict(findings: list[Finding]) -> str:
     if any(f.state != "same" for f in findings):
         return "changed, within noise"
     return "unchanged"
+
+
+def band(noise: dict[str, Any], key: str, unit: float) -> float:
+    """The run-to-run band of a measure: what two recording runs differed by, but never less than
+    one unit of it (one leaf, one flag, one fact, one question): two runs that happened to agree
+    do not make every later one-unit move a regression."""
+    return max(float(noise.get(key) or 0.0), unit)
 
 
 def flips(now: dict[str, float | None], before: dict[str, float | None]) -> int:
@@ -523,14 +572,14 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
         items = bcs.read_jsonl(CITATION_SET / "set.jsonl")
         labels = bcs.read_labels(CITATION_SET / "labels.jsonl")
         flipped = flips(now["citation"]["verdicts"], baseline["citation"]["verdicts"])
-        allowed = int(noise.get("citation_flips", 0))
-        state = "same" if flipped == 0 else ("within noise" if flipped <= allowed else "changed")
+        allowed = int(band(noise, "citation_flips", 1))
+        state = "same" if flipped == 0 else ("within noise" if flipped <= allowed else "beyond noise, not worse")
         findings.append(Finding("citation check: flags flipped against the baseline", 0, flipped, allowed, state))
         for line in bcs.regressions(items, labels, now["citation"]["verdicts"], baseline["citation"]["verdicts"]):
             findings.append(Finding(f"citation check: {line}", None, None, None, "worse"))
     if "book" in now and "book" in baseline:
         findings.append(_num(baseline["book"]["open_serious_issues"], now["book"]["open_serious_issues"],
-                             noise.get("open_serious_issues", 0), higher_is_better=False,
+                             band(noise, "open_serious_issues", 1), higher_is_better=False,
                              measure="tiny book: serious issues the last review left open"))
     out["reviewer"] = findings
 
@@ -553,13 +602,15 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
             findings.append(Finding(f"tiny book: {line}", None, None, None, "failed"))
         if before_book:
             findings.append(_num(before_book.get("page_budget_in_range"), book["page_budget_in_range"],
-                                 noise.get("page_budget_in_range", 0), higher_is_better=True,
+                                 band(noise, "page_budget_in_range", 1 / max(1, book["leaves"] or 1)), higher_is_better=True,
                                  measure="tiny book: sections within the page budget (share)"))
-            findings.append(_num(before_book.get("repairs"), book["repairs"], noise.get("repairs", 0),
+            findings.append(_num(before_book.get("repairs"), book["repairs"], band(noise, "repairs", 1),
                                  higher_is_better=False, measure="tiny book: structured-output repairs"))
             judged = judge_pairs(env, transport_factory(), roles["judge"]["model"], book["finals"], before_book["finals"])
+            for failure in judged["failures"]:
+                findings.append(Finding(f"blind judge failed on {failure}", None, None, None, "failed"))
             now_net = sum(v == "before" for v in judged["verdicts"].values()) - sum(v == "now" for v in judged["verdicts"].values())
-            allowed = int(noise.get("judge_net", 0))
+            allowed = int(band(noise, "judge_net", 1))
             state = "same" if now_net <= 0 and all(v == "tie" for v in judged["verdicts"].values()) else (
                 "worse" if now_net > allowed else ("better" if now_net < -allowed else "within noise"))
             findings.append(Finding(
@@ -575,7 +626,9 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
         again = judge_pairs(env, transport_factory(), roles["judge"]["model"], reference["finals_b"], baseline["book"]["finals"])
         agree = sum(again["verdicts"].get(k) == v for k, v in reference["verdicts"].items())
         total = len(reference["verdicts"])
-        allowed = total - int(noise.get("judge_agreement", total))
+        allowed = max(total - int(noise.get("judge_agreement", total)), 1)
+        for failure in again["failures"]:
+            findings.append(Finding(f"judge failed on {failure}", None, None, None, "failed"))
         findings.append(Finding(f"judge agrees with its recorded verdicts (of {total})", total, agree, allowed,
                                 "same" if agree == total else ("within noise" if total - agree <= allowed else "changed")))
         now["judge_consistency"] = again
@@ -586,30 +639,50 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
     name = roles["embeddings"]["model"]
     vec_min = min_cosine(now["vectors"].get(name, []), (baseline.get("vectors") or {}).get(name, []))
     if vec_min is not None:
-        floor = float(noise.get("vector_min_cosine", 1.0))
-        state = "same" if vec_min >= 0.999999 else ("within noise" if vec_min >= floor - 1e-6 else "changed")
+        floor = float(noise.get("vector_min_cosine", 1.0)) - 1e-4
+        state = "same" if vec_min >= 0.999999 else ("within noise" if vec_min >= floor else "beyond noise, not worse")
         findings.append(Finding("probe vectors: lowest cosine to the recorded ones", 1.0, round(vec_min, 6), floor, state))
     for key, value in sorted((now.get("retrieval") or {}).items()):
         before_value = (baseline.get("retrieval") or {}).get(key)
-        findings.append(_num(before_value, value, float((noise.get("retrieval") or {}).get(key, 0.0)),
+        unit = 1 / max(1, int((now.get("retrieval_n") or {}).get(key) or 1))
+        findings.append(_num(before_value, value, max(float((noise.get("retrieval") or {}).get(key, 0.0)), unit),
                              higher_is_better=True, measure=f"dense recall@{RETRIEVAL_K} {key}"))
     out["embeddings"] = findings
 
     # vision
     if "vision" in roles:
         findings = served("vision")
-        if now.get("vision") is not None and baseline.get("vision"):
+        if now.get("vision") is not None and now["vision"].get("error"):
+            findings.append(Finding("vision: the description failed", None, now["vision"]["error"], None, "failed"))
+        elif now.get("vision") is not None and baseline.get("vision"):
             before_facts, now_facts = len(baseline["vision"]["facts"]), len(now["vision"]["facts"])
-            findings.append(_num(before_facts, now_facts, noise.get("vision_facts", 0), higher_is_better=True,
+            findings.append(_num(before_facts, now_facts, band(noise, "vision_facts", 1), higher_is_better=True,
                                  measure=f"chart facts named (of {len(CHART_FACTS)})"))
         out["vision"] = findings
     return {
         role: {
-            "model": roles[role]["model"], "verdict": verdict(out[role]), "served": served_as(now["identity"].get(roles[role]["model"], {})),
+            "model": roles[role]["model"], "verdict": verdict(out[role]), "summary": summary(out[role]),
+            "served": served_as(now["identity"].get(roles[role]["model"], {})),
             "findings": [dataclasses.asdict(x) | {"line": x.line()} for x in out[role]],
         }
         for role in ROLES if role in out
     }
+
+
+def summary(findings: list[Finding]) -> str:
+    """What stands behind a verdict, in a few words: the model or the serving changed, a measure
+    moved beyond its noise without getting worse."""
+    parts = []
+    model = [f.measure.split(": ", 1)[1] for f in findings if f.measure.startswith("gateway (model changed)")]
+    serving = [f.measure.split(": ", 1)[1] for f in findings if f.measure.startswith("gateway (serving changed)")]
+    if model:
+        parts.append(f"the model changed ({', '.join(model)})")
+    if serving:
+        parts.append(f"serving changed ({', '.join(serving)})")
+    beyond = [f.measure for f in findings if f.state == "beyond noise, not worse"]
+    if beyond:
+        parts.append("beyond noise but not worse: " + "; ".join(beyond))
+    return "; ".join(parts)
 
 
 def served_as(record: dict[str, Any]) -> str:
@@ -636,7 +709,10 @@ def measure_noise(first: dict[str, Any], second: dict[str, Any], judge_runs: lis
             noise[measure] = round(abs((a or 0) - (b or 0)), 4)
     if judge_runs:
         verdicts = judge_runs[0]["verdicts"]
-        noise["judge_net"] = abs(sum(v == "before" for v in verdicts.values()) - sum(v == "now" for v in verdicts.values()))
+        noise["judge_net"] = max(
+            abs(sum(v == "before" for v in run["verdicts"].values()) - sum(v == "now" for v in run["verdicts"].values()))
+            for run in judge_runs
+        )
         if len(judge_runs) > 1:
             noise["judge_agreement"] = sum(judge_runs[1]["verdicts"].get(k) == v for k, v in verdicts.items())
     if "retrieval" in first and "retrieval" in second:
@@ -647,19 +723,45 @@ def measure_noise(first: dict[str, Any], second: dict[str, Any], judge_runs: lis
         noise["vision_facts"] = abs(len(first["vision"]["facts"]) - len(second["vision"]["facts"]))
     unstable = sorted({
         field for name, record in first["identity"].items() for field in IDENTITY_FIELDS
-        if record.get(field) != second["identity"].get(name, {}).get(field)
+        if record.get(field) is not None and second["identity"].get(name, {}).get(field) is not None
+        and record.get(field) != second["identity"].get(name, {}).get(field)
     })
     return noise, unstable
+
+
+class RecordRefused(RuntimeError):
+    """A baseline would be recorded from an incomplete measurement: none is written."""
+
+
+def gateway_gaps(*runs: dict[str, Any]) -> list[str]:
+    """Probes that failed, or `/model/info` readable in one recording run and not the other: a
+    baseline from such runs would mark the fields unstable, or record nothing to compare with."""
+    gaps = []
+    for name in runs[0]["identity"]:
+        records = [run["identity"].get(name, {}) for run in runs]
+        gaps += [f"{name}: probe {r['probe_error']}" for r in records if r.get("probe_error")]
+        if len({bool(r.get("model_info_readable")) for r in records}) > 1:
+            gaps.append(f"{name}: /model/info readable in only one run")
+    return gaps
 
 
 def record(env: dict[str, str], transport_factory: Any, work: Path, skip: set[str]) -> dict[str, Any]:
     roles = role_models(env)
     first = run_suite(env, transport_factory, work / "first", roles, skip)
+    if _stopped(transport_factory):
+        return {}
     second = run_suite(env, transport_factory, work / "second", roles, skip)
+    if _stopped(transport_factory):
+        return {}
     judge_runs: list[dict[str, Any]] = []
     if "book" in first and "book" in second:
         for _ in range(2):  # the judge on the same pair twice: its own consistency
             judge_runs.append(judge_pairs(env, transport_factory(), roles["judge"]["model"], second["book"]["finals"], first["book"]["finals"]))
+    if _stopped(transport_factory):
+        return {}
+    incomplete = gateway_gaps(first, second)
+    if incomplete:
+        raise RecordRefused("the gateway's report was incomplete in a recording run: " + "; ".join(incomplete))
     noise, unstable = measure_noise(first, second, judge_runs)
     baseline = {
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles,
@@ -677,7 +779,8 @@ def render(report: dict[str, Any]) -> str:
              f"Baseline recorded {report.get('baseline_recorded_at') or '(none)'}; overall: **{report['overall']}**.", "",
              "| role | model | verdict |", "|---|---|---|"]
     for role, data in report["roles"].items():
-        lines.append(f"| {role} | `{data['model']}` | {data['verdict']} |")
+        qualifier = f" - {data['summary']}" if data.get("summary") else ""
+        lines.append(f"| {role} | `{data['model']}` | {data['verdict']}{qualifier} |")
     for role, data in report["roles"].items():
         lines += ["", f"## {role}: {data['verdict']}", "", f"Served as: {data['served']}", ""]
         lines += [f"- {f['line']}" for f in data["findings"]] or ["- every measure as recorded"]
@@ -772,7 +875,21 @@ def main(argv: list[str] | None = None) -> int:
     env = fake_env(dict(os.environ)) if args.fake_llm else real_env(dict(os.environ))
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
     started = time.perf_counter()
-    with _fake(args.fake_llm) as transport_factory, tempfile.TemporaryDirectory(prefix="model-check-") as tmp:
+    with _fake(args.fake_llm) as transport_factory:
+        try:
+            return _run(args, env, skip, started, transport_factory)
+        except RecordRefused as exc:
+            print(f"not recorded: {exc}", file=sys.stderr)
+            return 4
+        except Exception:
+            if _stopped(transport_factory):  # whatever the 429 broke on the way: no verdict
+                print(f"stopped: the gateway answered 429 ({_stopped(transport_factory)}); no verdict, nothing recorded", file=sys.stderr)
+                return 3
+            raise
+
+
+def _run(args: argparse.Namespace, env: dict[str, str], skip: set[str], started: float, transport_factory: Any) -> int:
+    with tempfile.TemporaryDirectory(prefix="model-check-") as tmp:
         work = Path(tmp)
         if args.command == "record":
             baseline = record(env, transport_factory, work, skip)

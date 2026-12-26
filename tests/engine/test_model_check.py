@@ -52,7 +52,10 @@ def test_the_gateways_report_is_compared_on_its_stable_fields_only() -> None:
     now = dict(before, system_fingerprint="b")
     assert mc.identity_changes(before, now, unstable={"system_fingerprint"}) == []
     changed = mc.identity_changes(before, dict(now, quantization="bf16", deployment_id="3a18"), unstable={"system_fingerprint"})
-    assert [f.measure for f in changed] == ["gateway: deployment_id", "gateway: quantization"]
+    assert [f.measure for f in changed] == ["gateway (serving changed): deployment_id", "gateway (model changed): quantization"]
+    # A probe that failed is a failed check, not six changed fields; nor is /model/info gone.
+    failed = mc.identity_changes(dict(before, model_info_readable=True), {"probe_error": "HTTP 502"}, unstable=set())
+    assert [f.state for f in failed] == ["failed", "changed"] and len(failed) == 2
 
 
 def test_the_noise_two_recording_runs_measure() -> None:
@@ -69,8 +72,19 @@ def test_the_noise_two_recording_runs_measure() -> None:
     assert unstable == ["system_fingerprint"]
     assert noise["retrieval"] == {"cs_book/cs": 0.05} and noise["repairs"] == 1 and noise["open_serious_issues"] == 0
     assert noise["page_budget_in_range"] == 0.333 and noise["vision_facts"] == 1
-    assert (noise["judge_net"], noise["judge_agreement"]) == (0, 2)
+    assert (noise["judge_net"], noise["judge_agreement"]) == (1, 2)  # the larger of the two judgements
     assert 0.99 < noise["vector_min_cosine"] < 1.0
+    # A field one run could not read is not "unstable" (it would never be compared again).
+    second["identity"]["m"]["deployment_id"] = None
+    assert mc.measure_noise(first, second, judge)[1] == ["system_fingerprint"]
+    assert mc.gateway_gaps(first, {"identity": {"m": {"probe_error": "HTTP 429"}}}) == ["m: probe HTTP 429"]
+
+
+def test_a_noise_band_is_never_less_than_one_unit() -> None:
+    mc = _load()
+    assert mc.band({"repairs": 0}, "repairs", 1) == 1
+    assert mc.band({"repairs": 3}, "repairs", 1) == 3
+    assert mc._num(0, 1, mc.band({}, "repairs", 1), higher_is_better=False, measure="repairs").state == "within noise"
 
 
 def test_the_chart_facts_are_found_in_czech_and_english() -> None:
@@ -90,7 +104,7 @@ def test_the_roles_follow_the_deployments_settings() -> None:
         "AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_VISION_MODEL": "qwen4.0-35b",
     })
     assert {r: roles[r]["model"] for r in roles} == {
-        "writer": "qwen3.8-flash-next", "reviewer": "qwen3.8-flash-next", "judge": "deepseek-v4.1-flash",
+        "writer": "qwen3.8-flash-next", "reviewer": "qwen3.8-flash-next", "judge": "kimi-k3.1-pro",
         "embeddings": "qwen3-embedding-4b", "vision": "qwen4.0-35b",
     }
     assert (roles["writer"]["effort"], roles["reviewer"]["effort"]) == ("none", "low")
@@ -164,3 +178,69 @@ def test_a_check_without_a_baseline_says_so(tmp_path: Path, capsys: pytest.Captu
     mc = _load()
     assert mc.main(["--fake-llm", "--baseline", str(tmp_path / "none.json"), "--out", str(tmp_path)]) == 2
     assert "record" in capsys.readouterr().err
+
+
+class _CountingTransport:
+    """The fake's transport, answering 429 at the `at`-th request (as a busy gateway would)."""
+
+    def __init__(self, inner, at: int, counter: list[int]) -> None:
+        self.inner, self.at, self.counter = inner, at, counter
+
+    async def handle_async_request(self, request):  # noqa: ANN001, ANN201
+        import httpx
+
+        self.counter.append(1)
+        if len(self.counter) == self.at:
+            return httpx.Response(429, json={"error": "busy"})
+        return await self.inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+@pytest.mark.bench
+@pytest.mark.parametrize("at", [1, 40, 150])
+def test_a_429_anywhere_stops_the_check_with_exit_3_and_nothing_recorded(tmp_path: Path, monkeypatch, at: int) -> None:
+    import contextlib
+
+    mc = _load()
+    sys.path.insert(0, str(REPO_ROOT / "tests" / "engine"))
+    from fake_llm import FakeLLM
+
+    fake, sent = FakeLLM(), []
+
+    @contextlib.contextmanager
+    def guarded(_enabled: bool):
+        yield mc.StopAt429(inner=lambda: _CountingTransport(fake.transport(), at, sent))
+
+    monkeypatch.setattr(mc, "_fake", guarded)
+    baseline = tmp_path / "baseline.json"
+    assert mc.main(["record", "--fake-llm", "--baseline", str(baseline)]) == 3
+    assert not baseline.exists() and len(sent) == at  # nothing left after the 429
+
+
+def test_a_writer_the_judge_finds_worse_regresses(monkeypatch) -> None:
+    mc = _load()
+    finals = {k: {"title": k, "summary": "", "target_words": 100, "language": "cs", "text": "x", "context": ""} for k in "123"}
+    book = {"exit_code": 0, "leaves": 3, "sections_present": 3, "schema_failures": 0, "wrong_language_sections": 0,
+            "citation_resolution_rate": 1.0, "page_budget_in_range": 1.0, "repairs": 0, "open_serious_issues": 0, "finals": finals}
+    roles = {"writer": {"model": "w"}, "reviewer": {"model": "w"}, "judge": {"model": "j"}, "embeddings": {"model": "e"}}
+    baseline = {"roles": roles, "identity": {}, "noise": {"judge_net": 0}, "book": book}
+    now = {"roles": roles, "identity": {}, "vectors": {}, "book": dict(book)}
+    monkeypatch.setattr(mc, "judge_pairs", lambda *_a, **_k: {"verdicts": {"1": "before", "2": "before", "3": "tie"}, "failures": []})
+    assert mc.compare(baseline, now, {}, lambda: None)["writer"]["verdict"] == "regressed"  # 2 > the floor of 1
+    monkeypatch.setattr(mc, "judge_pairs", lambda *_a, **_k: {"verdicts": {"1": "before", "2": "tie", "3": "tie"}, "failures": []})
+    assert mc.compare(baseline, now, {}, lambda: None)["writer"]["verdict"] == "changed, within noise"
+
+
+@pytest.mark.bench
+def test_one_request_in_flight_with_the_settings_a_real_check_uses(tmp_path: Path) -> None:
+    import os
+
+    mc = _load()
+    sys.path.insert(0, str(REPO_ROOT / "tests" / "engine"))
+    from fake_llm import FakeLLM
+
+    fake = FakeLLM()
+    mc.record(mc.real_env(mc.fake_env(dict(os.environ))), fake.transport, tmp_path, set())
+    assert fake.max_in_flight == 1 and len(fake.calls) > 100
