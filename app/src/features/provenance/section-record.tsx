@@ -49,6 +49,8 @@ function Fact({
 export function SectionRecordFacts({ record }: { record: SectionProvenance }) {
   const origin = ORIGINS[record.origin];
   const draft = record.drafts.at(-1);
+  const rounds = draft?.reviewRounds ?? 0;
+  const sources = draft?.sources ?? [];
   return (
     <ul className="flex flex-col gap-1 text-xs" aria-label={`Record of ${record.title}`}>
       <Fact icon={origin.icon} label={origin.label}>
@@ -57,14 +59,14 @@ export function SectionRecordFacts({ record }: { record: SectionProvenance }) {
         {draft?.startedBy ? ` · ${draft.startedBy}` : ''}
         {draft?.at ? ` · ${new Date(draft.at).toLocaleDateString()}` : ''}
       </Fact>
-      {draft && draft.reviewRounds > 0 ? (
+      {draft && rounds > 0 ? (
         <Fact icon={ListChecks} label="Automated review: rounds that changed the text / rounds">
-          {draft.revisedRounds} / {draft.reviewRounds}
+          {draft.revisedRounds ?? 0} / {rounds}
         </Fact>
       ) : null}
-      {draft && draft.sources.length > 0 ? (
+      {sources.length > 0 ? (
         <Fact icon={BookOpen} label="Sources the draft cites">
-          {draft.sources.join(', ')}
+          {sources.join(', ')}
         </Fact>
       ) : null}
       {record.editors.length > 0 ? (
