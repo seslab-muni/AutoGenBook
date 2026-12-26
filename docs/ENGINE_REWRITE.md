@@ -1350,7 +1350,7 @@ the D7 whole-rewrite runs (same drafts, repair off). Prod model `qwen3.8-flash-n
 | Czech | repair off | 14 | - | - | 7 / 7 / 0 | 0 / 7 |
 | | first version (rewrite on, no faithfulness check, search text judged) | 13 | 1 | 5 | 3 / 3 / 1 | 2 / 3 |
 | | shipped logic, rewrite on | 14 | 1 | 1 | 5 / 5 / 2 | 2 / 5 |
-| | after the review's fixes, re-cite only | 9 | 3 | - | 3 / 3 / 0 | 1 / 3 |
+| | after the review's fixes, re-cite only | 9 | 3 entries (2 sentences) | - | 3 / 3 / 0 | 1 / 3 |
 | English | repair off | 4 | - | - | 1 / 2 / 1 | 2 / 2 |
 | | shipped logic, rewrite on | 2 | 0 | 0 | 2 / 0 / 0 | 0 / 0 |
 
@@ -1363,9 +1363,12 @@ Reading the table:
   excerpt later checks read; the shipped logic judges the latter.
 - The two "shipped logic" rows predate the review's fixes. Those fixes tighten when a rewrite is attempted
   and how repairs are recorded. The row "after the review's fixes" was run with re-citation only.
-- Re-citation succeeded once in each Czech run and never in English. These bench books have 2 and 5 sources,
-  so a sentence rarely has a second excerpt that states it. A project with more overlapping sources should
-  see more.
+- Re-citation was rare: 1, 1 and 2 sentences in the Czech runs, none in English. These bench books have 2 and
+  5 sources, so a sentence rarely has a second excerpt that states it.
+- In the run after the review's fixes, one sentence (4-4) has two entries. The reviser put its old key back
+  in round 1, and round 2 re-cited it again; the exact "did the repair stand" check that now records this as
+  `open` came after that run. Another (9-3) was put back by round 2 and ended flagged. Only one re-citation
+  is in the final text.
 
 **Hand check.** Two independent labellers, this workstream and an agent blind to the first labels, labelled
 the repaired sentences with the #374 guideline. The items and both label sets are in
@@ -1374,8 +1377,6 @@ the repaired sentences with the #374 guideline. The items and both label sets ar
 - The 2 left out, both from the first version, had no excerpt in the final record:
   - `cs-repair:9-3`, the re-citation that did not hold (see above);
   - `cs-repair:2-1`, a rewrite that clearly replaced the claim and that the reviser then overwrote.
-
-| item | kind | support (A / B) | the rewrite against the original (A / B) |
 
 | item | kind | support (A / B) | the rewrite against the original (A / B) |
 |---|---|---|---|

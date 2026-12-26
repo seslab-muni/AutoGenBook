@@ -4,11 +4,13 @@
 
     {"version": 1,
      "rounds": [{"round": 1,
-                 "before": <the text the round revised>, "after": <the revised text>,
+                 "before": <the text the round revised (after the round's A2b repairs)>, "after": <the revised text>,
                  "summary": <the reviser's summary>,
                  "issues": [{"number", "type", "severity", "description", "required_fix", "quote",
                              "start", "end",            # the quote in `before` (null: whole section / not found)
                              "outcome",                  # "fixed" | "open" | "unchecked" | "citation_removed"
+                                                         # | "recited" | "rewritten" (A2b, with "repair"; "open"
+                                                         # when the reviser changed the repaired sentence again)
                              "note", "open_quote",       # the verifier's: what is missing, where it still is
                              "open_start", "open_end"}], # `open_quote` in `after` (null: not found / none)
                  "new_issues": [{"type", "severity", "description", "required_fix", "quote",
@@ -174,7 +176,7 @@ def repair_entries(repairs: list[Any], before: str, final: str, *, first: int) -
     for offset, r in enumerate(repairs):
         issue = r.issue
         start, end = _span(before, r.after)
-        stood = _span(final, r.after)[0] is not None
+        stood = _stood(final, r)
         out.append({
             "number": first + offset,
             "type": "unsupported_citation",
@@ -188,3 +190,13 @@ def repair_entries(repairs: list[Any], before: str, final: str, *, first: int) -
             "repair": {"before": r.before, "after": r.after, "keys": list(r.keys), "new_key": r.new_key},
         })
     return out
+
+
+def _stood(final: str, r: Any) -> bool:
+    """Whether a repair is still in `final` as made: the repaired sentence exactly (a reverted
+    re-citation differs only in its key, which a fuzzy match would not notice), still citing the
+    key it was re-cited to."""
+    anchor = resolve_quote(final, r.after, fuzzy=False)
+    if anchor["start"] is None:
+        return False
+    return not r.new_key or r.new_key in final[anchor["start"]:anchor["end"]]

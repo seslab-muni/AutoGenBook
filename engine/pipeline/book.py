@@ -1697,6 +1697,7 @@ class BookRun:
             self.sink.emit("generate", f"Section {key}: repairing unsupported citations failed ({_brief(exc)})", level="warning", node_key=key)
             return review, []
         done = [r for r in repairs if r.outcome != "left"]
+        original = text.body
         if done and not text.offer(body):
             done = []
         for r in repairs:
@@ -1704,10 +1705,14 @@ class BookRun:
             self.support.stats[stat] = self.support.stats.get(stat, 0) + 1
         if not done:
             return review, []
+        # The check's issue quotes the sentence (`support_issue`); a repair's range may also hold a
+        # marker after its full stop.
+        sentence = {r: original[r.finding.sentence.start:r.finding.sentence.end].strip() for r in done}
+        done_quotes = set(sentence.values())
         repaired = {r.before.strip(): r.after for r in done}
         kept_issues = []
         for i in review.issues:
-            if i.type == UNSUPPORTED_CITATION and i.quote.strip() in repaired:
+            if i.type == UNSUPPORTED_CITATION and i.quote.strip() in done_quotes:
                 continue
             # Another issue quoting a repaired sentence quotes the text as it now stands.
             quote = i.quote
@@ -1720,7 +1725,7 @@ class BookRun:
             f"{sum(r.outcome == 'rewritten' for r in done)} sentence(s) rewritten to their excerpt", node_key=key,
         )
         issued = {i.quote.strip(): i for i in review.issues if i.type == UNSUPPORTED_CITATION}
-        return review.model_copy(update={"issues": kept_issues}), [dataclasses.replace(r, issue=issued.get(r.before.strip())) for r in done]
+        return review.model_copy(update={"issues": kept_issues}), [dataclasses.replace(r, issue=issued.get(sentence[r])) for r in done]
 
     async def _revise_body(
         self, key: str, text: LeafText, review: SectionReview, *, avoid: list[ReviewIssue],

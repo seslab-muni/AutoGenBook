@@ -181,6 +181,14 @@ def test_a_repair_the_reviser_undid_is_recorded_as_open() -> None:
     assert stood["outcome"] == "recited" and stood["number"] == 3 and stood["quote"] == "A [k2]."
     [lost] = repair_entries([r], "x A [k2]. y", "x B [k1]. y", first=1)
     assert lost["outcome"] == "open" and "anew" in lost["note"]
+    # A realistic sentence whose re-citation the reviser reverted: only the key differs.
+    sentence = "Pokud AI slouží jako tutor pro vysvětlení konceptů nebo generování cvičných problémů, slouží tato podpora jako doplněk, nikoliv náhrada konzultací s vyučujícím"
+    long = Repair(finding=None, outcome="recited", before=f"{sentence} [kb_g_chunk_20].", after=f"{sentence} [kb_g_chunk_19].",
+                  keys=("kb_g_chunk_20",), new_key="kb_g_chunk_19", note="Cited.")
+    [reverted] = repair_entries([long], f"x {long.after} y", f"x {long.before} y", first=1)
+    assert reverted["outcome"] == "open"
+    [kept] = repair_entries([long], f"x {long.after} y", f"x {long.after} y", first=1)
+    assert kept["outcome"] == "recited"
 
 
 def test_only_a_sentence_with_one_citation_of_one_key_is_rewritten() -> None:
@@ -205,3 +213,25 @@ def test_only_a_sentence_with_one_citation_of_one_key_is_rewritten() -> None:
 
     new, [repair] = asyncio.run(go())
     assert repair.outcome == "left" and new == body
+
+
+def test_a_marker_after_the_stop_repaired_in_a_run_leaves_the_reviser_s_brief(tmp_path: Path) -> None:
+    def draft(call):  # noqa: ANN001 - FakeCall: the flagged sentence's marker after its full stop
+        out = _citing_draft(call)
+        out["body_markdown"] = re.sub(r" it ran on steam \[(kb_[^\]]+)\]\.", r" it ran on steam. [\1]", out["body_markdown"])
+        return out
+
+    def rewrite(call):  # noqa: ANN001
+        sentence = re.search(r"Sentence \(with its citation markers\):\n(.*?)\n\nThe excerpt it cites", call.prompt, re.S).group(1)
+        return {"sentence": sentence.replace(f" and {UNSUPPORTED_MARK} it ran on steam", "")}
+
+    fake = FakeLLM(overrides={"SectionDraft": draft, "CitationRewrite": rewrite, "RewriteKind": lambda call: {"kind": "narrowed"}})
+    work = make_work_dir(tmp_path)
+    argv, env = api_argv(work, outline="generate")
+    run = run_cli(argv[2:], fake=fake, env={**env, **engine_env(work.parent), "AUTOGENBOOK_CITATION_REPAIR": "1", "AUTOGENBOOK_CITATION_REWRITE": "1"})
+    assert run.exit_code == 0, run.text
+    rounds = json.loads((run.out_dir / "section_revisions" / "1-2-1.json").read_text(encoding="utf-8"))["rounds"]
+    entries = [i for r in rounds for i in r["issues"] if i["type"] == "unsupported_citation"]
+    assert [i["outcome"] for i in entries] == ["rewritten"]  # recorded once, not also as a verified issue
+    assert entries[0]["description"] != "The cited excerpt does not state this sentence."  # the raised issue's own
+    assert not any('"unsupported_citation"' in c.prompt for c in fake.chat_calls("SectionRevision"))
