@@ -39,6 +39,10 @@ def test_the_verdict_of_a_role() -> None:
     assert mc.verdict([finding("a", 1, 1, 0, "same")]) == "unchanged"
     # Output moving within its noise is what an unchanged model does.
     assert mc.verdict([finding("a", 1, 2, 1, "within noise"), finding("b", 3, 3, 1, "same")]) == "unchanged"
+    # ... but several measures all drifting the worse way are a change.
+    drifting = [finding("a", 1.0, 0.7, 0.34, "within noise", "worse"), finding("b", 0, 1, 1, "within noise", "worse")]
+    assert mc.verdict(drifting) == "changed, within noise"
+    assert mc._num(1.0, 0.7, 0.34, higher_is_better=True, measure="m").leaning == "worse"
     assert mc.verdict([finding("a", 1, 1, 0, "same"), finding("gateway: quantization", "fp8", "bf16", None, "changed")]) == (
         "changed, within noise"
     )
@@ -89,6 +93,8 @@ def test_record_refuses_a_failed_measurement() -> None:
     assert mc.measure_gaps(good, good, [{"verdicts": {"1": "tie"}, "failures": []}]) == []
     bad = {"citation": {"verdicts": {"a": None}}, "vision": {"error": "SchemaError", "facts": []},
            "book": {"exit_code": 1, "sections_present": 2, "leaves": 3, "schema_failures": 0}}
+    english = dict(good, book=dict(good["book"], wrong_language_sections=1))  # a reference the judge must not use
+    assert len(mc.measure_gaps(good, english, [])) == 1
     gaps = mc.measure_gaps(good, bad, [{"verdicts": {"1": "failed"}, "failures": ["1: SchemaError"]}])
     assert len(gaps) == 4 and all("second run" in g for g in gaps[:3]) and "judgement 1" in gaps[3]
 

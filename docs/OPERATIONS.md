@@ -44,7 +44,9 @@ python scripts/check_models.py --fake-llm   # the harness itself, no key, no net
 It writes a dated report (`model-check-<UTC>.md` and `.json`, default `~/.cache/autogenbook/model-check/`)
 with one verdict per role: writer, reviewer, judge, embeddings, vision.
 - **unchanged**: the gateway reports what it reported before, and every measure is within its
-  run-to-run noise (a model's output is never identical twice: the first real check on an unchanged
+  run-to-run noise, no two of them leaning the worse way. It means no change this suite can
+  detect, not proof of the same weights: a small swap that keeps every measure within its band
+  passes (a model's output is never identical twice: the first real check on an unchanged
   gateway flipped 3 citation flags and moved the judge on one of three leaves - all `unchanged`).
 - **changed, within noise**: the gateway reports something else, or a measure moved beyond its
   noise without getting worse.

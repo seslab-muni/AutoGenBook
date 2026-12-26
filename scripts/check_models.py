@@ -42,7 +42,8 @@ A field that differed between the two recording runs is unstable and not compare
   values) are counted.
 
 **(c) A verdict per role**: `unchanged` (the gateway reports the same thing and every measure is
-within its run-to-run noise), `changed, within noise` (the gateway reports something else, or a
+within its run-to-run noise, no two of them leaning the worse way: no change this suite can detect,
+which is not proof of the same weights), `changed, within noise` (the gateway reports something else, or a
 measure moved beyond its noise without getting worse), or `regressed` (a deterministic
 check failed, or a measure moved for the worse by more than the recorded run-to-run noise), with a
 qualifier saying whether the model or the serving changed. The noise is measured, never assumed:
@@ -493,7 +494,8 @@ class Finding:
     before: Any
     now: Any
     noise: Any
-    state: str  # same | within noise | better | worse | failed | changed
+    state: str  # same | within noise | better | worse | failed | changed | beyond noise, not worse
+    leaning: str = ""  # within noise: which way it moved ("worse", "better"), when that has a direction
 
     def line(self) -> str:
         noise = f", run-to-run noise {self.noise}" if self.noise is not None else ""
@@ -504,13 +506,14 @@ def _num(before: float | None, now: float | None, noise: float, *, higher_is_bet
     if before is None or now is None:
         return Finding(measure, before, now, noise, "same" if before == now else "changed")
     delta = now - before
+    direction = "" if abs(delta) < 1e-9 else ("better" if (delta > 0) == higher_is_better else "worse")
     if abs(delta) < 1e-9:
         state = "same"
     elif abs(delta) <= noise + 1e-9:
         state = "within noise"
     else:
-        state = "better" if (delta > 0) == higher_is_better else "worse"
-    return Finding(measure, before, now, noise, state)
+        state = direction
+    return Finding(measure, before, now, noise, state, direction if state == "within noise" else "")
 
 
 def identity_changes(before: dict[str, Any], now: dict[str, Any], unstable: set[str]) -> list[Finding]:
@@ -539,6 +542,9 @@ def verdict(findings: list[Finding]) -> str:
     if any(f.state in {"worse", "failed"} for f in findings):
         return "regressed"
     if any(f.state not in {"same", "within noise"} for f in findings):
+        return "changed, within noise"
+    # Several measures drifting the worse way, none beyond its band: no longer "unchanged".
+    if sum(1 for f in findings if f.state == "within noise" and f.leaning == "worse") >= 2:
         return "changed, within noise"
     return "unchanged"
 
@@ -623,7 +629,7 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
                 "worse" if now_net > allowed else ("better" if now_net < -allowed else "within noise"))
             findings.append(Finding(
                 f"blind judge, new sections vs recorded ({judged['verdicts']}): recorded better minus new better",
-                0, now_net, allowed, state))
+                0, now_net, allowed, state, "worse" if state == "within noise" and now_net > 0 else ""))
             now["book"]["judge"] = judged
     out["writer"] = findings
 
@@ -638,7 +644,8 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
         for failure in again["failures"]:
             findings.append(Finding(f"judge failed on {failure}", None, None, None, "failed"))
         findings.append(Finding(f"judge agrees with its recorded verdicts (of {total})", total, agree, allowed,
-                                "same" if agree == total else ("within noise" if total - agree <= allowed else "changed")))
+                                "same" if agree == total else ("within noise" if total - agree <= allowed else "changed"),
+                                "worse" if 0 < total - agree <= allowed else ""))
         now["judge_consistency"] = again
     out["judge"] = findings
 
@@ -765,7 +772,8 @@ def measure_gaps(first: dict[str, Any], second: dict[str, Any], judge_runs: list
         if unscored:
             gaps.append(f"{label}: {unscored} citation pair(s) without a verdict")
         book = run.get("book")
-        if book and (book["exit_code"] != 0 or book["sections_present"] != book["leaves"] or book["schema_failures"]):
+        if book and (book["exit_code"] != 0 or book["sections_present"] != book["leaves"] or book["schema_failures"]
+                     or book.get("wrong_language_sections") or book.get("citation_resolution_rate") not in (None, 1.0)):
             gaps.append(f"{label}: the tiny book failed (exit {book['exit_code']}, {book['sections_present']} of {book['leaves']} sections)")
         if (run.get("vision") or {}).get("error"):
             gaps.append(f"{label}: vision {run['vision']['error']}")
@@ -791,7 +799,7 @@ def record(env: dict[str, str], transport_factory: Any, work: Path, skip: set[st
         return {}
     incomplete = gateway_gaps(first, second) + measure_gaps(first, second, judge_runs)
     if incomplete:
-        raise RecordRefused("the gateway's report was incomplete in a recording run: " + "; ".join(incomplete))
+        raise RecordRefused("a recording run measured something incompletely: " + "; ".join(incomplete))
     noise, unstable = measure_noise(first, second, judge_runs)
     baseline = {
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles,
