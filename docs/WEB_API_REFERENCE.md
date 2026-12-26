@@ -404,7 +404,7 @@ Issue #383. A person's own in-app notifications; there is no mail. Every route i
 
 | `kind` | Who gets it | When |
 |---|---|---|
-| `run_succeeded`, `run_failed` | whoever started the run | it ends (a cancelled run tells nobody) |
+| `run_succeeded`, `run_failed` | whoever started the run | it ends - a failed, generation or regenerate run always; an export, citation check or outline proposal only after two minutes or more from the click (`notifies_starter`, issue #410); a cancelled run tells nobody |
 | `member_added`, `role_changed`, `member_removed` | the member | the owner (or the admin CLI) adds them, changes their role, removes them; a transfer tells the new owner and, unless they did it, the previous one; leaving tells nobody |
 | `invite_accepted` | the project's owner | someone joins through an invite link |
 | `comment_reply` | everyone who wrote in the thread | someone replies in it |

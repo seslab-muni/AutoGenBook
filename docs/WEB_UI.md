@@ -1515,7 +1515,11 @@ line stands for, and when; unread lines are bold on a tint. A line opens what it
 section, the run, the project, the accounts screen) and marks itself read; the dot at its end
 marks it read or unread; the header's double check marks all read. A request for an account has
 no dot: it stays unread until it is decided. A "removed from the project" line names the title it
-had then and leads nowhere.
+had then and leads nowhere. A finished run tells whoever started it only when they plausibly
+walked away (issue #410, `api/application/notifications.py:notifies_starter`): a failed run always,
+a generation or regenerate run always, an export, citation check or outline proposal only when it
+took two minutes or more from the click to its end (`WATCHED_RUN_S`; a Word export or a short check
+ends while its dialog is still open). A cancelled run tells nobody.
 
 A `403 role_forbidden` from any request (the role changed meanwhile) refetches
 the projects, so the controls follow the role the server now holds; a removed
