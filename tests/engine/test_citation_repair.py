@@ -140,7 +140,68 @@ def test_a_run_repairs_before_the_reviser_and_the_round_says_so(tmp_path: Path) 
     assert UNSUPPORTED_MARK in entry["repair"]["before"] and UNSUPPORTED_MARK not in entry["repair"]["after"]
     assert entry["type"] == "unsupported_citation" and entry["note"]
     assert not [i for r in rounds for i in r["issues"] if i["outcome"] == "citation_removed"]
+    # The section's content summary is the writer's, not the repair's.
+    sections = json.loads((run.out_dir / ".kb_cache" / "engine" / "sections.json").read_text(encoding="utf-8"))
+    assert "repaired" not in json.dumps(sections)
     meta = json.loads((run.out_dir / "run_meta.json").read_text(encoding="utf-8"))
     assert meta["stats"]["citation_support"]["rewritten"] == 1 and meta["stats"]["citation_support"]["flagged"] == 0
     # The reviser was not asked to fix the repaired citation (another issue may still quote the old text).
     assert not any('"unsupported_citation"' in c.prompt for c in fake.chat_calls("SectionRevision"))
+
+
+def test_a_marker_after_the_full_stop_is_re_cited_in_place() -> None:
+    """A marker written after its sentence's full stop belongs to that sentence: the repair edits it
+    where it stands, nothing is duplicated."""
+    body = f"The store held {UNSUPPORTED_MARK} numbers. [{K2}] Nothing else."
+    fake = FakeLLM(overrides={"CitationSupport": _judge})
+
+    async def go():
+        llm = _client(fake)
+        try:
+            checked = await SupportCheck().unsupported(body, CONTEXT, _index(), None, llm=llm)
+
+            async def search(sentence):
+                return [Candidate(OTHER, f"The store held numbers. {STATES}")]
+
+            return await repair_findings(body, checked.findings, context=CONTEXT, index=_index(), kb=None, llm=llm,
+                                         search=search, rewrite=None)
+        finally:
+            await llm.aclose()
+
+    new, [repair] = asyncio.run(go())
+    assert repair.outcome == "recited" and new == body.replace(f"[{K2}]", f"[{OTHER}]")
+
+
+def test_a_repair_the_reviser_undid_is_recorded_as_open() -> None:
+    from engine.pipeline.repair import Repair
+    from engine.pipeline.rounds import repair_entries
+
+    r = Repair(finding=None, outcome="recited", before="A [k1].", after="A [k2].", keys=("k1",), new_key="k2", note="Cited.")
+    [stood] = repair_entries([r], "x A [k2]. y", "x A [k2]. y z", first=3)
+    assert stood["outcome"] == "recited" and stood["number"] == 3 and stood["quote"] == "A [k2]."
+    [lost] = repair_entries([r], "x A [k2]. y", "x B [k1]. y", first=1)
+    assert lost["outcome"] == "open" and "anew" in lost["note"]
+
+
+def test_only_a_sentence_with_one_citation_of_one_key_is_rewritten() -> None:
+    body = f"The store held {UNSUPPORTED_MARK} numbers [{K2}] [{K1}]. Nothing else."
+    fake = FakeLLM(overrides={"CitationSupport": _judge})
+
+    async def go():
+        llm = _client(fake)
+        try:
+            checked = await SupportCheck().unsupported(body, CONTEXT, _index(), None, llm=llm)
+
+            async def search(sentence):
+                return []
+
+            async def rewrite(span, excerpt):
+                return f"The store held numbers [{K2}] [{K1}]."
+
+            return await repair_findings(body, checked.findings, context=CONTEXT, index=_index(), kb=None, llm=llm,
+                                         search=search, rewrite=rewrite)
+        finally:
+            await llm.aclose()
+
+    new, [repair] = asyncio.run(go())
+    assert repair.outcome == "left" and new == body

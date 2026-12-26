@@ -207,8 +207,8 @@ def link_cards(
     for issue in issues:
         if issue["outcome"] == "citation_removed":
             card = _claim_card(issue, after, claims)
-        elif issue["outcome"] == "fixed" and kept:
-            card = None
+        elif (issue["outcome"] == "fixed" and kept) or issue["outcome"] in ("recited", "rewritten"):
+            card = None  # resolved: no card left to act on (a repair stands even in an undone round)
         else:
             card = by_issue.get((issue["type"], issue["description"]))
         out.append(

@@ -1589,12 +1589,14 @@ class BookRun:
                 if extra.text:
                     text.context = _merge_context(text.context, extra.text, self.cfg.retrieval.max_chars_total * 2)
             label = f"round{text.rounds}"
-            start = text.body  # the round's text before anything changed it (its record's "before")
-            # A2b: unsupported citations repaired where the evidence allows, before the reviser.
+            # A2b: unsupported citations repaired where the evidence allows, before the reviser. The
+            # round's `before` is the repaired text (an undone round reverts to it); the repairs carry
+            # their own before and after.
             review, repairs = await self._repair_support(key, text, review)
             before, summary_before = text.body, text.summary
             if repairs and not review.issues:
-                body, summary, report = text.body, "Unsupported citations repaired.", None  # nothing left to revise
+                # Nothing left to revise: the text stays as repaired, the section's summary as it was.
+                body, summary, report = text.body, "", None
             else:
                 body, summary, report = await self._revise_body(key, text, review, avoid=undone)
             body = _keep_figures(before, body, review)
@@ -1625,9 +1627,14 @@ class BookRun:
                 raise
             undone = made_worse(answered, verification, before)
             kept = not undone
-            record = round_record(text.rounds, start, text.body, summary, answered, verification, kept=kept, dropped_citations=dropped)
-            # The repairs stand even when the reviser's part of the round is undone (it reverts to `before`).
-            record["issues"].extend(repair_entries(repairs, start, first=len(record["issues"]) + 1))
+            record = round_record(
+                text.rounds, before, text.body, summary or ("Unsupported citations repaired." if repairs else ""),
+                answered, verification, kept=kept, dropped_citations=dropped,
+            )
+            # A repair is recorded as standing only while its sentence is in the text the round leaves
+            # (the reviser may rewrite it again; an undone round reverts to the repaired `before`).
+            final = before if undone else text.body
+            record["issues"].extend(repair_entries(repairs, before, final, first=len(record["issues"]) + 1))
             self.rounds.record(key, record)
             # The version log keeps what the round wrote with the verifier's review of it.
             self.versions.record(key, label, review=review.model_dump(), kept=kept)
@@ -1655,6 +1662,12 @@ class BookRun:
         checked = await self._unsupported(key, text.body, text.context)  # the verdicts are cached: no request
         if checked is None or not checked.findings:
             return review, []
+        # Only the sentences the review raised as unsupported citations: a finding a reviewer's own
+        # grounding issue covers stays the reviser's.
+        raised = {i.quote.strip() for i in review.issues if i.type == UNSUPPORTED_CITATION}
+        findings = [f for f in checked.findings if text.body[f.sentence.start:f.sentence.end].strip() in raised]
+        if not findings:
+            return review, []
         scope = resolve_kb_sources(self.graph, key)
 
         async def search(sentence: str) -> list[Candidate]:
@@ -1673,8 +1686,9 @@ class BookRun:
 
         try:
             body, repairs = await repair_findings(
-                text.body, checked.findings, context=text.context, index=self.index, kb=self.retrieval.kb, llm=self.ctx.llm,
-                search=search, rewrite=rewrite if self.cfg.citation_rewrite else None, faithful=faithful, model=self.support.model, reasoning_effort=self.support.reasoning_effort, node_key=key,
+                text.body, findings, context=text.context, index=self.index, kb=self.retrieval.kb, llm=self.ctx.llm,
+                search=search, rewrite=rewrite if self.cfg.citation_rewrite else None, faithful=faithful,
+                remember=self.support.remember_verdict, model=self.support.model, reasoning_effort=self.support.reasoning_effort, node_key=key,
             )
         except asyncio.CancelledError:
             raise
@@ -1683,13 +1697,24 @@ class BookRun:
             self.sink.emit("generate", f"Section {key}: repairing unsupported citations failed ({_brief(exc)})", level="warning", node_key=key)
             return review, []
         done = [r for r in repairs if r.outcome != "left"]
+        if done and not text.offer(body):
+            done = []
         for r in repairs:
-            stat = r.outcome if r.outcome in ("recited", "rewritten") else "repair_left"
+            stat = r.outcome if r in done else "repair_left"
             self.support.stats[stat] = self.support.stats.get(stat, 0) + 1
-        if not done or not text.offer(body):
+        if not done:
             return review, []
-        repaired = {r.before.strip() for r in done}
-        kept_issues = [i for i in review.issues if not (i.type == UNSUPPORTED_CITATION and i.quote.strip() in repaired)]
+        repaired = {r.before.strip(): r.after for r in done}
+        kept_issues = []
+        for i in review.issues:
+            if i.type == UNSUPPORTED_CITATION and i.quote.strip() in repaired:
+                continue
+            # Another issue quoting a repaired sentence quotes the text as it now stands.
+            quote = i.quote
+            for old, new in repaired.items():
+                if old and old in quote:
+                    quote = quote.replace(old, new)
+            kept_issues.append(i if quote == i.quote else i.model_copy(update={"quote": quote}))
         self.sink.emit(
             "generate", f"Section {key}: {sum(r.outcome == 'recited' for r in done)} unsupported citation(s) re-cited, "
             f"{sum(r.outcome == 'rewritten' for r in done)} sentence(s) rewritten to their excerpt", node_key=key,

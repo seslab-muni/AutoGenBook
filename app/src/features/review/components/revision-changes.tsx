@@ -439,6 +439,14 @@ function RevisionChanges({
                 {issue.outcome !== 'fixed' && issue.note ? (
                   <p className="text-xs break-words text-foreground/75">{labels(issue.note)}</p>
                 ) : null}
+                {issue.repair && issue.repair.before !== issue.repair.after ? (
+                  // A2b: what the repair changed, word for word (the round's diff starts after it).
+                  <p data-repair="" className="text-xs break-words">
+                    <del className="text-foreground/60">{labels(issue.repair.before)}</del>{' '}
+                    <ArrowRight aria-hidden="true" className="inline size-3" />{' '}
+                    <ins className="no-underline">{labels(issue.repair.after)}</ins>
+                  </p>
+                ) : null}
                 {pending && live && (onFix || mayDismiss) ? (
                   <div className="relative z-10 flex flex-wrap gap-1.5">
                     {onFix ? (

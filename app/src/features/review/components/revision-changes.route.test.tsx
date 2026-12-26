@@ -199,6 +199,10 @@ describe('what the review changed (issues #310, #321)', () => {
     const [recited, rewritten] = within(panel).getAllByRole('listitem');
     expect(recited!.querySelector('[data-outcome="recited"]')).toHaveTextContent('Re-cited');
     expect(recited).toHaveTextContent('Cited lamport.pdf instead');
+    // What the repair changed, before and after.
+    const change = recited!.querySelector('[data-repair]')!;
+    expect(change.querySelector('del')).toHaveTextContent('A [kb_a].');
+    expect(change.querySelector('ins')).toHaveTextContent('A [kb_b].');
     expect(rewritten!.querySelector('[data-outcome="rewritten"]')).toHaveTextContent(
       'Rewritten to the source',
     );

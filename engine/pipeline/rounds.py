@@ -161,24 +161,29 @@ class RoundLog:
             pass
 
 
-def repair_entries(repairs: list[Any], before: str, *, first: int) -> list[dict[str, Any]]:
+def repair_entries(repairs: list[Any], before: str, final: str, *, first: int) -> list[dict[str, Any]]:
     """A2b: a round's repaired unsupported citations as entries of its issues,
     numbered from `first`: outcome `recited` (another excerpt of the project's
     sources states the sentence; it cites that one now) or `rewritten` (the
     sentence now says what its cited excerpt states), with the sentence before
-    and after and the keys, so "what the review changed" can say which."""
+    and after and the keys. `before` is the round's (repaired) text; a repair
+    whose sentence is not in `final`, the text the round leaves, did not stand
+    (the reviser rewrote it again): outcome `open`, the check judges the
+    sentence anew."""
     out = []
     for offset, r in enumerate(repairs):
         issue = r.issue
-        start, end = _span(before, r.before)
+        start, end = _span(before, r.after)
+        stood = _span(final, r.after)[0] is not None
         out.append({
             "number": first + offset,
             "type": "unsupported_citation",
             "severity": getattr(issue, "severity", "major"),
             "description": getattr(issue, "description", "") or "The cited excerpt does not state this sentence.",
             "required_fix": getattr(issue, "required_fix", ""),
-            "quote": r.before, "start": start, "end": end,
-            "outcome": r.outcome, "note": r.note,
+            "quote": r.after, "start": start, "end": end,
+            "outcome": r.outcome if stood else "open",
+            "note": r.note if stood else "The revision changed the repaired sentence again; the check judges it anew.",
             "open_quote": "", "open_start": None, "open_end": None,
             "repair": {"before": r.before, "after": r.after, "keys": list(r.keys), "new_key": r.new_key},
         })

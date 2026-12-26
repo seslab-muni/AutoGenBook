@@ -128,4 +128,21 @@ describe('the Changes view model (issue #310)', () => {
     expect(wordCounts(round)).toEqual({ added: 2, removed: 6 });
     expect(outcomeCounts(round)).toEqual({ raised: 4, fixed: 2, open: 2 });
   });
+
+  it('counts a repaired citation as resolved (A2b)', () => {
+    const repaired = {
+      ...round,
+      issues: round.issues.map((issue, i) =>
+        i === 0
+          ? { ...issue, outcome: 'recited' as const }
+          : i === 1
+            ? { ...issue, outcome: 'rewritten' as const }
+            : issue,
+      ),
+    };
+    expect(outcomeCounts(repaired).fixed).toBe(
+      outcomeCounts(round).fixed +
+        [round.issues[0], round.issues[1]].filter((issue) => issue?.outcome !== 'fixed').length,
+    );
+  });
 });

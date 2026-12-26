@@ -439,6 +439,11 @@ class SupportCheck:
         """The judge's verdict on `pair` in this run, if it gave one."""
         return self._verdicts.get(_pair_id(pair))
 
+    def remember_verdict(self, pair: CitedPair, verdict: SupportVerdict) -> None:
+        """A verdict the judge gave outside `unsupported` (A2b's repair), kept like its own: a later
+        check of the same pair reuses it, no request."""
+        self._verdicts[_pair_id(pair)] = verdict
+
     def remember(self, record: Any, index: CitationIndex) -> int:
         """Take the verdicts a section's citation record holds as this
         process's (`--check-citations`, issue #386): a pair judged by an

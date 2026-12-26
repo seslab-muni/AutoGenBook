@@ -26,7 +26,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 
-from engine.pipeline.support import CitedPair, Excerpts, Finding, judge_support
+from engine.assemble.citations import find_citations, merge_adjacent
+from engine.pipeline.support import CitedPair, Excerpts, Finding, _without_markers, judge_support
 
 if TYPE_CHECKING:  # pragma: no cover
     from engine.assemble.citations import CitationIndex
@@ -35,7 +36,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 # Candidate excerpts judged per unsupported sentence: the best few the search finds.
 CANDIDATES = 3
-_MARKER_RE = re.compile(r"\[[^\[\]\n]+\]")
+_ENDS_RE = re.compile(r"[.!?…](?=\s|$)")
 
 
 @dataclass(frozen=True)
@@ -68,30 +69,43 @@ Search = Callable[[str], Awaitable[Sequence[Candidate]]]
 Rewrite = Callable[[str, str], Awaitable[str]]
 # Whether a rewrite only narrows the sentence or corrects a detail to its excerpt - never a different claim.
 Faithful = Callable[[str, str], Awaitable[bool]]
+# Records a verdict the repair obtained in the run's check, so later checks reuse it (no request).
+Remember = Callable[[CitedPair, Any], None]
+
+
+def _range(finding: Finding) -> tuple[int, int]:
+    """The body range a repair edits: the sentence and every marker attached to it - a marker
+    written after its full stop ("Claim. [kb_a] Next.") belongs to it but lies past its end."""
+    s = finding.sentence
+    return s.start, max([s.end, *(end for _start, end, _keys in s.markers)])
 
 
 def _recite_span(body: str, finding: Finding, new_key: str, index: "CitationIndex") -> str:
-    """The sentence's span with each marker naming an unsupported key rewritten
-    to cite `new_key` in its place (the marker's other keys kept)."""
+    """The sentence's range with each marker naming an unsupported key rewritten to cite
+    `new_key` in its place (the marker's other keys kept; `new_key` cited once)."""
     s = finding.sentence
     bad = set(finding.keys)
+    start, end = _range(finding)
     out = []
-    at = s.start
-    for start, end, written in s.markers:
+    at = start
+    placed = False
+    for m_start, m_end, written in s.markers:
         if not any(index.canonical(token) in bad for token in written):
             continue
         kept = [token for token in written if index.canonical(token) not in bad]
-        if new_key not in (index.canonical(t) for t in kept):
+        if not placed and new_key not in (index.canonical(t) for t in kept):
             kept.append(new_key)
-        out.append(body[at:start])
-        out.append("[" + "; ".join(kept) + "]")
-        at = end
-    out.append(body[at:s.end])
+            placed = True
+        out.append(body[at:m_start])
+        out.append("[" + "; ".join(kept) + "]" if kept else "")
+        at = m_end
+    out.append(body[at:end])
     return "".join(out)
 
 
-def _markers(text: str) -> list[str]:
-    return _MARKER_RE.findall(text)
+def _marker_keys(text: str, index: "CitationIndex") -> list[tuple[str, ...]]:
+    """The citation clusters of `text` as the engine reads them, in order (canonical keys)."""
+    return [tuple(index.canonical(k) for k in m.keys) for m in merge_adjacent(text, find_citations(text, index))]
 
 
 async def repair_findings(
@@ -105,6 +119,7 @@ async def repair_findings(
     search: Search,
     rewrite: Rewrite | None,
     faithful: Faithful | None = None,
+    remember: Remember | None = None,
     model: str | None = None,
     reasoning_effort: str | None = None,
     node_key: str | None = None,
@@ -138,7 +153,9 @@ async def repair_findings(
             owners.append((number, candidate))
     verdicts = await judge_support(llm, pairs, model=model, reasoning_effort=reasoning_effort, node_key=node_key) if pairs else []
     recited: dict[int, Candidate] = {}
-    for (number, candidate), verdict in zip(owners, verdicts):
+    for (number, candidate), verdict, pair in zip(owners, verdicts, pairs):
+        if verdict is not None and remember is not None:
+            remember(pair, verdict)
         if number not in recited and verdict is not None and verdict.verdict == "supported":
             recited[number] = candidate
     # 2. Rewrite what could not be re-cited, to what its cited excerpt says.
@@ -148,41 +165,49 @@ async def repair_findings(
     for number, finding in enumerate(findings):
         if number in recited or rewrite is None:
             continue
+        # Only a sentence with one citation of one key: a rewrite is judged against that one excerpt,
+        # and attribution between several markers cannot be kept apart by comparing them.
+        if len(finding.sentence.markers) != 1 or len(finding.sentence.keys) != 1:
+            continue
         key = finding.keys[0]
         excerpt = (excerpts.get(key, finding.sentence.text) or "").strip()
         if not excerpt:
             continue
-        span = body[finding.sentence.start:finding.sentence.end]
+        start, end = _range(finding)
+        span = body[start:end]
         new = (await rewrite(span, excerpt)).strip()
-        if not new or new == span or sorted(_markers(new)) != sorted(_markers(span)):
-            continue  # nothing usable: a citation must not be dropped or invented here
+        if not new or new == span or _marker_keys(new, index) != _marker_keys(span, index):
+            continue  # nothing usable: a citation must not be dropped, moved or invented here
+        if len(_ENDS_RE.findall(_without_markers(new, index))) > max(1, len(_ENDS_RE.findall(_without_markers(span, index)))):
+            continue  # one sentence must stay one: a second one would end up uncited
         if faithful is not None and not await faithful(span, new):
             continue  # another claim, not this one narrowed or corrected: left to the reviser
-        plain = re.sub(r"\s+", " ", _MARKER_RE.sub(" ", new)).strip()
-        plain = re.sub(r"\s+([.,;:!?…)])", r"\1", plain)
+        plain = re.sub(r"\s+([.,;:!?…)])", r"\1", re.sub(r"\s+", " ", _without_markers(new, index))).strip()
         checks.append(CitedPair(dataclasses.replace(finding.sentence, text=plain), key, excerpt))
         pending.append((number, new))
     verdicts = await judge_support(llm, checks, model=model, reasoning_effort=reasoning_effort, node_key=node_key) if checks else []
-    for (number, new), verdict in zip(pending, verdicts):
+    for (number, new), verdict, pair in zip(pending, verdicts, checks):
+        if verdict is not None and remember is not None:
+            remember(pair, verdict)
         if verdict is not None and verdict.verdict == "supported":
             rewritten[number] = new
     # 3. Apply, from the end of the body, so earlier spans keep their offsets.
     repairs: list[Repair] = []
     edits: list[tuple[int, int, str]] = []
     for number, finding in enumerate(findings):
-        s = finding.sentence
-        span = body[s.start:s.end]
+        start, end = _range(finding)
+        span = body[start:end]
         if number in recited:
             candidate = recited[number]
-            after = _recite_span(body, finding, index.canonical(candidate.key), index)
+            after = _recite_span(body, finding, candidate.key, index)
             source = candidate.title or candidate.key
-            repairs.append(Repair(finding, "recited", span, after, finding.keys, index.canonical(candidate.key),
+            repairs.append(Repair(finding, "recited", span, after, finding.keys, candidate.key,
                                   f"Cited {source} instead: the check found its excerpt states the sentence."))
-            edits.append((s.start, s.end, after))
+            edits.append((start, end, after))
         elif number in rewritten:
             repairs.append(Repair(finding, "rewritten", span, rewritten[number], finding.keys, "",
                                   "Rewritten to what the cited excerpt states: the check found it supports the new sentence."))
-            edits.append((s.start, s.end, rewritten[number]))
+            edits.append((start, end, rewritten[number]))
         else:
             repairs.append(Repair(finding, "left", span, span, finding.keys))
     for start, end, text in sorted(edits, reverse=True):
