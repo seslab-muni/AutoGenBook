@@ -1,5 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
+import { ApiError } from '@/api/client';
 import { fileContentUrl } from '@/features/exports/lib/file-url';
 
 /**
@@ -19,14 +20,18 @@ export function useFileText(
   return useQuery({
     queryKey: ['exports', 'fileText', fileId, maxBytes],
     queryFn: async () => {
-      const response = await fetch(fileContentUrl(fileId as string));
+      const url = fileContentUrl(fileId as string);
+      const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`Failed to fetch file ${fileId as string}: ${response.status}`);
+        // An `ApiError`, so a 4xx (a file the store no longer holds) is not retried.
+        throw new ApiError({ status: response.status, problem: undefined, url });
       }
       const text = await response.text();
       return maxBytes !== undefined ? text.slice(0, maxBytes) : text;
     },
     enabled: enabled && fileId !== undefined,
     staleTime: Infinity,
+    // A preview that cannot be read stays empty; it never replaces the page with the error view.
+    throwOnError: false,
   });
 }

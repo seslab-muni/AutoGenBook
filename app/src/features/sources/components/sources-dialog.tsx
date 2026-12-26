@@ -12,6 +12,7 @@ import {
   useRemoveSourceMutation,
   useSourceJobsPolling,
 } from '@/api/queries/sources';
+import { useAllPages } from '@/api/queries/use-all-pages';
 import { ApiError } from '@/api/client';
 import type { Source, SourceType } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -211,11 +212,12 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const [noFileOnly, setNoFileOnly] = useState(false);
 
   const pollJobs = useSourceJobsPolling();
-  const { data, isPending } = useQuery({
-    ...sourcesQueries.list(projectId),
-    enabled: open,
-    refetchInterval: pollJobs,
-  });
+  // Every source, not only the first page: a project can hold more than a page of them.
+  const { items: allSources, loading: isPending } = useAllPages(
+    { ...sourcesQueries.list(projectId), refetchInterval: pollJobs },
+    (params) => ({ ...sourcesQueries.list(projectId, params), refetchInterval: pollJobs }),
+    open,
+  );
   const { data: libraryData } = useQuery({ ...libraryQueries.entries(projectId), enabled: open });
   const noFileCount = libraryData?.items.length ?? 0;
   const showNoFile = noFileOnly && noFileCount > 0;
@@ -230,7 +232,6 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const addMutation = useAddSourceMutation(projectId);
   const removeMutation = useRemoveSourceMutation(projectId);
 
-  const allSources = useMemo(() => data?.items ?? [], [data]);
   useFigureJobsSettled(projectId, allSources);
   // Read from the live list, so the gallery's own-work toggle shows the saved value.
   const figuresSource = allSources.find((source) => source.id === figuresSourceId) ?? null;

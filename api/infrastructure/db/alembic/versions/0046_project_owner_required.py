@@ -13,9 +13,10 @@ NOT NULL and switches its foreign key from ON DELETE SET NULL to RESTRICT
 If a project still has no owner - only possible when no active account exists
 - the upgrade stops with an error naming the projects; the api pod then
 crash-loops until an owner is set (`python -m api.scripts.projects set-owner`)
-or an account is created. Alembic runs every pending migration in one
-transaction, so on a stage still below 0044 such a failure rolls 0044 and 0045
-back too; nothing is half-applied.
+or an account is created. Alembic runs the pending migrations in one
+transaction, so such a failure rolls 0044 and 0045 back too, to where the
+upgrade started or to 0032 (which commits on its own to add an enum value);
+nothing is half-applied.
 
 Locks: ACCESS EXCLUSIVE on `projects` (the NOT NULL check reads every row; a
 small table) and SHARE ROW EXCLUSIVE on `users` (dropping and re-adding the

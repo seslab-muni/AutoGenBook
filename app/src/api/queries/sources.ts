@@ -36,17 +36,23 @@ export function activeJobsSignature(page: Page<Source> | undefined): string {
  * every `SOURCE_JOBS_POLL_MS` while a job moves, backing off towards `SOURCE_JOBS_POLL_MAX_MS` the
  * longer none does, and stopping after `SOURCE_JOBS_STALL_MS` without a change. It is not part of
  * `sources.list`, so the list's other readers (the editor, the outline's scope picker) never poll.
+ * Each page of the list (`queryHash`) backs off on its own jobs.
  */
 export function useSourceJobsPolling(): (query: {
+  queryHash: string;
   state: { data: Page<Source> | undefined };
 }) => number | false {
-  const seen = useRef<{ signature: string; since: number }>({ signature: '', since: 0 });
+  const seen = useRef(new Map<string, { signature: string; since: number }>());
   return useCallback((query) => {
     const signature = activeJobsSignature(query.state.data);
     const now = Date.now();
-    if (signature !== seen.current.signature) seen.current = { signature, since: now };
+    let last = seen.current.get(query.queryHash);
+    if (last?.signature !== signature) {
+      last = { signature, since: now };
+      seen.current.set(query.queryHash, last);
+    }
     if (!signature) return false;
-    const stalled = now - seen.current.since;
+    const stalled = now - last.since;
     if (stalled >= SOURCE_JOBS_STALL_MS) return false;
     return Math.min(SOURCE_JOBS_POLL_MAX_MS, Math.max(SOURCE_JOBS_POLL_MS, stalled / 2));
   }, []);
