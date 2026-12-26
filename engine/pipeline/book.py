@@ -187,6 +187,8 @@ class BookRun:
         self.graph: DocGraph | None = None
         self.spec: BookSpec = BookSpec()
         self.input_text = ""
+        # A full run that builds its structure from the JSON (plan runs resolve without it).
+        self._structure_json_language = False
         self.input_sha = ""
         self.language = "en"
         self.author = ""
@@ -282,6 +284,7 @@ class BookRun:
             # (refused or different) run must not leak into this one.
             self.clear_work()
             from_txt = self._structure_from_txt(force_txt=decision.force_txt)
+            self._structure_json_language = not from_txt  # what the KB build reads scans in
             for spec in plan_structure(has_kb=has_kb, need_dense=need_dense, from_txt=from_txt, figures=figures):
                 self._add(spec)
             if not has_kb and cfg.retrieval.enable_web:
@@ -769,7 +772,7 @@ class BookRun:
         settles the book's language: then the structure JSON's (when the run builds from it), or
         the spec's, or the one detected from the input - what the structure task will pick."""
         structure_language = None
-        if self.graph is None and not self._structure_from_txt():
+        if self.graph is None and self._structure_json_language:
             raw = read_json(self.cfg.json_path)
             if isinstance(raw, dict):
                 try:
