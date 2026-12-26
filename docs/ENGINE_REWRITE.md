@@ -1536,6 +1536,40 @@ outline, the latter to show how far two runs of the same setup differ. Data:
 The setting stays off. The code is small (`engine/pipeline/quotes.py`, two prompts) and can be removed in
 one change if the owner agrees; it is kept for now so the measurement can be repeated on other books.
 
+### A.14 Cards with nothing to do, and a replaced term in the wrong case (issue #372)
+
+The issue reported two things from one Czech run: a consistency patch that pasted a replaced term in
+its dictionary form ("nazývanou Univerzita pražská"), and review cards whose required fix says that
+nothing needs fixing. Both were counted first, on 14 real runs of the two bench books with prod's models
+(7 Czech, 7 English; the runs of A.6, A.11 and A.13).
+
+**No-op cards.**
+- 7 of 1,938 distinct required fixes across the runs say that nothing needs to change, about 0.4 %: 4 are
+  consistency findings ("No immediate fix required, but monitor for clarity", "No critical fix required for
+  dangling reference"), and 3 are reviewer issues of type `length` ("No action strictly required; if
+  expanding, ...").
+- Present in both languages; at most two per run.
+- **The fix.** Such an issue is dropped before it becomes a card. It is recognised by how its required fix
+  begins (`engine/pipeline/text.py:no_fix_needed`: "None", "No ... fix/action/change ... required/needed",
+  "This is correct", "Žádná změna", "Není třeba"; a fix that asks for a change and mentions in passing what
+  may stay is kept). This applies to the reviewer's issues (`_review_body`, so a dropped major issue no
+  longer sends a section to revision on its own) and to the consistency pass's findings. The two prompts
+  now also say that an issue whose fix is no change is not an issue.
+- Over the 1,938 fixes the rule matches exactly the 7 above, with no false match.
+
+**Declension after a consistency patch.**
+- A patch is a reviser rewrite of the section (not a find-and-replace), and the polish runs on the
+  patched text. In the 7 Czech runs, 14 sections were patched; the polish right after the patch corrected
+  15 grammar errors in them (English: 1, a tense). Most were agreement around a replaced or rewritten noun ("nástroje, kteří" to
+  "které"; "Integrity znamená" to "Integrita znamená"). Some of these may have been in the text before the
+  patch: the text before a patch is not kept, so the count is an upper bound on what the patch introduced.
+- In the final texts of the first 5 Czech runs, all 33 sentences that contain a term the patch instructions
+  named read correctly (by my reading; a nominative where the sentence needs another case is the error
+  looked for). The case of the issue ("nazývanou Univerzita pražská") was not seen again.
+- **The fix.** Every consistency patch now tells the reviser to inflect a replaced term to fit its sentence
+  and adjust the words agreeing with it (`INFLECT_REPLACED_TERMS`), and the consistency prompt asks for the
+  same in its patch instructions. It is not measured whether this lowers the polish's corrections.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.
