@@ -19,8 +19,9 @@ not citable. The product cites from excerpts of uploaded sources and checks each
 against them; a reference with no text cannot be checked, so it does not become citable by
 being imported. Attaching a file to it (`POST /sources` with `libraryEntryId`) makes it a source
 with this record; an entry whose record goes to a source through an import leaves the list too.
-An entry already listed (`reference_key`: the same DOI or ISBN, or the same title and year) is not
-listed twice; a project keeps at most `MAX_LIBRARY_ENTRIES` of them.
+An entry already listed (`reference_key`: the same DOI or ISBN, or the same title, year and first
+author) is not listed twice - imports into one project take turns, so not by two at once either;
+a project keeps at most `MAX_LIBRARY_ENTRIES` of them.
 """
 
 from __future__ import annotations
@@ -140,7 +141,11 @@ class LibraryService:
         for decision in decisions:
             if not 0 <= decision.index < len(library.entries):
                 raise ValidationFailed(f"no entry {decision.index} in this file", code="library_entry_out_of_range")
-        # Locked until the commit: a lookup job cannot store a record in between.
+        # Locked until the commit: another import of this project waits (no entry listed twice),
+        # and a lookup job cannot store a record in between. The listed entries are read after
+        # the lock, which under READ COMMITTED (the engine's isolation) sees what the previous
+        # import committed.
+        await self._entries.lock_project(project_id)
         statuses = await self._sources.lock_statuses(project_id, targets)
         for decision in decisions:
             if decision.source_id is None:
