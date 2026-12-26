@@ -1312,6 +1312,68 @@ A copilot suggestion that adds a citation is left unchecked when it is accepted,
 asks: the check spends the acceptor's key, an accepted suggestion is often edited further at once
 (which would make a check at accept time stale), and "Not auto-checked" says exactly what is known.
 
+### A.11 Repairing an unsupported citation (A2b)
+
+In each revision round, before the reviser, the engine repairs the sentences the citation check found
+unsupported (`engine/pipeline/repair.py`, `BookRun._repair_support`):
+1. **Re-cite.** The project's sources are searched for the sentence. Each candidate is judged against the
+   excerpt every later check reads for its key, never the search's own text, so the verdict holds to the
+   final check. The unsupported key is replaced by a candidate the check finds states the sentence; the words
+   stay.
+2. **Rewrite (opt-in, `AUTOGENBOOK_CITATION_REWRITE=1`).** The sentence is rewritten to what its cited excerpt
+   says. A rewrite is kept only when:
+   - its citation markers are exactly the old ones;
+   - a second request classifies it as narrowing or correcting the original, not replacing it;
+   - the check passes the new sentence.
+3. **Leave.** Otherwise the reviser gets the issue as before (#366).
+
+The round records each repair: outcome `recited` / `rewritten`, with the sentence before and after and the
+key cited instead. A repair stands even when the reviser's part of the round is undone.
+
+**Measured on 26 December 2026.** The drafts of the D7 runs (A.6) were replayed with the repair on, against
+the D7 whole-rewrite runs (same drafts, repair off). Prod model `qwen3.8-flash-next`.
+
+| book | run | unsupported sentences in the loop | re-cited | rewritten | left to the reviser: fixed / citation removed / still open | flagged / uncited at the end |
+|---|---|---|---|---|---|---|
+| Czech | repair off | 14 | - | - | 7 / 7 / 0 | 0 / 7 |
+| | first version (rewrite on, no faithfulness check, search text judged) | 14 | 1 | 5 | 3 / 3 / 1 | 2 / 3 |
+| | shipped logic, rewrite on | 14 | 1 | 1 | 5 / 5 / 2 | 2 / 5 |
+| English | repair off | 4 | - | - | 1 / 2 / 1 | 2 / 2 |
+| | shipped logic, rewrite on | 2 | 0 | 0 | 2 / 0 / 0 | 0 / 0 |
+
+Reading the table:
+- The reviewer and the check run again in a replay, so the number of unsupported sentences and the end state
+  vary between runs. The differences at the end (0 vs 2 flagged in Czech, 2 vs 0 in English) are within that
+  variance, not an effect of the repair.
+- The first version's one re-citation was flagged again by the final check: it had judged the search's text
+  rather than the excerpt later checks read. The shipped logic judges the latter.
+- Re-citation succeeded once in each Czech run and never in English. These bench books have 2 and 5 sources,
+  so a sentence rarely has a second excerpt that states it. A project with more overlapping sources should
+  see more.
+
+**Hand check.** The repaired sentences were labelled twice, by this workstream and by an independent agent
+blind to the first labels, with the #374 guideline (`scripts/bench_data/citation_repair/`: the items and both
+label sets):
+
+| item | kind | support (A / B) | the rewrite against the original (A / B) |
+|---|---|---|---|
+| 1 | re-cited (shipped logic) | supports / supports | - |
+| 2 | rewritten (shipped logic, faithfulness check passed) | supports / supports | replaced / corrected |
+| 3 | rewritten (first version) | supports / supports | replaced / replaced |
+| 4 | rewritten (first version) | supports / supports | corrected / replaced |
+| 5 | rewritten (first version) | supports / supports | narrowed / narrowed |
+| 6 | rewritten (first version) | supports / supports | replaced / replaced |
+
+Result:
+- Every repaired sentence is supported by the excerpt it now cites. The check's `supported` was right on all
+  6, on top of its 0.91 on the labelled set.
+- Both labellers found that 3 of the 5 rewrites changed what the sentence asserts instead of narrowing or
+  correcting it; they differ only on which ones. One of them (item 2) passed the faithfulness check.
+- So the rewrite step is off by default. Re-citation is on: it never changes the words, and its one shipped
+  case is supported.
+- The sample is small (1 re-citation, 5 rewrites). Re-citation is worth re-measuring on a project with more
+  sources.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.
@@ -1327,5 +1389,5 @@ These are places where section 3 and the current API code disagree or are silent
 - **Strict audit.** It exits 4 whenever it finds errors, including Markdown-only runs.
 - **PDF output.** A PDF produced by a nonstop LuaLaTeX run with errors is kept, and the errors are reported as `[WARN]`. Failing explicitly requested LaTeX (`--export-tex`, `--presentation-tex`) fails the run; a paper's default `.tex` failing under `--no-pdf` is only a warning.
 - **`kb_sources.json` `page_keys`.** These stay path-dependent, as in the old engine.
-- **Engine-only settings.** The web stack forwards these to the engine subprocess through `ENV_ALLOWLIST` in `api/infrastructure/cli/book_command.py`: `AUTOGENBOOK_CONCURRENCY`, `AUTOGENBOOK_LLM_REASONING_EFFORT`, `AUTOGENBOOK_LLM_RETRY_BUDGET_S`, `OPENROUTER_REQUEST_TIMEOUT_S`, `OPENROUTER_MAX_RETRIES`, `AUTOGENBOOK_BODY_HEADINGS`, `AUTOGENBOOK_REVIEWER_REASONING_EFFORT`, `AUTOGENBOOK_REVISION_MODE`, `AUTOGENBOOK_EMBED_MODEL/BASE_URL/API_KEY/CONCURRENCY`, `AUTOGENBOOK_RERANK` and `AUTOGENBOOK_RERANK_MODEL/BASE_URL/API_KEY`, and `AUTOGENBOOK_DENSE`; unset ones keep the engine defaults (concurrency 4, the model's own reasoning effort, embeddings and reranking on the LLM base URL with the e-INFRA model names). `AUTOGENBOOK_TTS_*` is still not forwarded. A dedicated retrieval key (`AUTOGENBOOK_EMBED_API_KEY`/`AUTOGENBOOK_RERANK_API_KEY` differing from the chat key, or a different `*_BASE_URL`) makes embedding and rerank requests bypass the chat limiter (`engine/llm/client.py:_call(limited=False)`; a 429 on them never touches the chat limiter) and embeds `AUTOGENBOOK_EMBED_CONCURRENCY` (default 8) documents and batches at a time (never more than that many requests in flight); the key is never replaced by a per-user chat key. Without a dedicated key retrieval requests use the main key, are limited and sequential.
+- **Engine-only settings.** The web stack forwards these to the engine subprocess through `ENV_ALLOWLIST` in `api/infrastructure/cli/book_command.py`: `AUTOGENBOOK_CONCURRENCY`, `AUTOGENBOOK_LLM_REASONING_EFFORT`, `AUTOGENBOOK_LLM_RETRY_BUDGET_S`, `OPENROUTER_REQUEST_TIMEOUT_S`, `OPENROUTER_MAX_RETRIES`, `AUTOGENBOOK_BODY_HEADINGS`, `AUTOGENBOOK_REVIEWER_REASONING_EFFORT`, `AUTOGENBOOK_REVISION_MODE`, `AUTOGENBOOK_CITATION_REPAIR`, `AUTOGENBOOK_CITATION_REWRITE`, `AUTOGENBOOK_EMBED_MODEL/BASE_URL/API_KEY/CONCURRENCY`, `AUTOGENBOOK_RERANK` and `AUTOGENBOOK_RERANK_MODEL/BASE_URL/API_KEY`, and `AUTOGENBOOK_DENSE`; unset ones keep the engine defaults (concurrency 4, the model's own reasoning effort, embeddings and reranking on the LLM base URL with the e-INFRA model names). `AUTOGENBOOK_TTS_*` is still not forwarded. A dedicated retrieval key (`AUTOGENBOOK_EMBED_API_KEY`/`AUTOGENBOOK_RERANK_API_KEY` differing from the chat key, or a different `*_BASE_URL`) makes embedding and rerank requests bypass the chat limiter (`engine/llm/client.py:_call(limited=False)`; a 429 on them never touches the chat limiter) and embeds `AUTOGENBOOK_EMBED_CONCURRENCY` (default 8) documents and batches at a time (never more than that many requests in flight); the key is never replaced by a per-user chat key. Without a dedicated key retrieval requests use the main key, are limited and sequential.
 - **Flags not ported.** `--presentation-video`, `--presentation-image-model`, `--no-image` and `--presentation-citations` (slide images and video) are rejected with exit 2. `--paper-input` is new, and `-i` still works for every mode.

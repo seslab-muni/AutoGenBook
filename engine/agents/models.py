@@ -288,6 +288,18 @@ class SectionVerification(BaseModel):
 SupportLevel = Literal["supported", "partial", "unsupported"]
 
 
+class CitationRewrite(BaseModel):
+    """A sentence rewritten to what its cited excerpt states (A2b); empty when it cannot be."""
+
+    sentence: str = Field("", description="The rewritten sentence with its citation markers, or empty")
+
+
+class RewriteKind(BaseModel):
+    """Whether a rewrite (A2b) narrowed or corrected its sentence, or replaced it with another claim."""
+
+    kind: str = Field(description="narrowed | corrected | replaced")
+
+
 class SupportVerdict(BaseModel):
     """Whether one cited excerpt supports the sentence that cites it (issue #354)."""
 

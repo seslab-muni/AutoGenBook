@@ -164,6 +164,51 @@ describe('what the review changed (issues #310, #321)', () => {
     expect(within(removed!).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
   });
 
+  it('shows a repaired citation as re-cited or rewritten, resolved, with what happened (A2b)', async () => {
+    await seedRevised();
+    const [round] = db.reviewRounds.get(NODE)!;
+    const base = round!.issues[0]!;
+    db.reviewRounds.set(NODE, [
+      {
+        ...round!,
+        issues: [
+          {
+            ...base,
+            type: 'unsupported_citation',
+            outcome: 'recited',
+            note: 'Cited lamport.pdf instead: the check found its excerpt states the sentence.',
+            repair: { before: 'A [kb_a].', after: 'A [kb_b].', newKey: 'kb_b' },
+          },
+          {
+            ...base,
+            number: 2,
+            type: 'unsupported_citation',
+            outcome: 'rewritten',
+            note: 'Rewritten to what the cited excerpt states.',
+          },
+        ],
+      },
+    ]);
+    const { user } = await openSection();
+    const { dialog } = await openFromStrip(user);
+    const panel = await within(dialog).findByRole(
+      'complementary',
+      { name: 'What the revision addressed' },
+      LONG,
+    );
+    const [recited, rewritten] = within(panel).getAllByRole('listitem');
+    expect(recited!.querySelector('[data-outcome="recited"]')).toHaveTextContent('Re-cited');
+    expect(recited).toHaveTextContent('Cited lamport.pdf instead');
+    expect(rewritten!.querySelector('[data-outcome="rewritten"]')).toHaveTextContent(
+      'Rewritten to the source',
+    );
+    // Resolved: neither offers its card's actions, and they look like a fix, not a warning.
+    for (const item of [recited!, rewritten!]) {
+      expect(within(item).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+      expect(item.querySelector('[data-outcome]')!.className).toContain('border-success');
+    }
+  });
+
   it('marks a single undone round without a round switch', async () => {
     await seedRevised();
     const [round] = db.reviewRounds.get(NODE)!;

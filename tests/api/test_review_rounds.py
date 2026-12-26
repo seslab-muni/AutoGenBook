@@ -252,3 +252,15 @@ async def test_a_removed_citation_is_not_fixed_and_links_to_the_claim_it_left(
     outline_nodes = (await authed_client.get(f"/api/v1/projects/{project_id}/outline")).json()
     row = next(n for n in (outline_nodes["items"] if isinstance(outline_nodes, dict) else outline_nodes) if n["id"] == node_id)
     assert row["openMajorIssueCount"] == 1
+
+
+def test_a_repaired_citation_keeps_its_outcome_and_what_changed() -> None:
+    """A2b: the engine's repair of an unsupported citation (re-cited / rewritten) is a resolution of
+    its own, with the sentence before and after and the key cited instead."""
+    recited = _round(1, BEFORE, BODY, "recited", "rewritten")
+    recited["issues"][0]["repair"] = {"before": "A claim [kb_a].", "after": "A claim [kb_b].", "keys": ["kb_a"], "new_key": "kb_b"}
+    recited["issues"][1]["note"] = "Rewritten to what the cited excerpt states."
+    (parsed,) = parse_rounds({"rounds": [recited]})
+    first, second = parsed.issues
+    assert first["outcome"] == "recited" and first["repair"] == {"before": "A claim [kb_a].", "after": "A claim [kb_b].", "newKey": "kb_b"}
+    assert second["outcome"] == "rewritten" and "repair" not in second and second["note"]

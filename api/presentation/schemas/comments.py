@@ -172,6 +172,14 @@ class ReviewOverview(BaseSchema):
     types: list[ReviewIssueTypeCount]
 
 
+class ReviewRoundRepair(BaseSchema):
+    """What the engine's repair of an unsupported citation changed (A2b)."""
+
+    before: str
+    after: str
+    new_key: str = ""
+
+
 class ReviewRoundIssue(BaseSchema):
     """A reviewer issue the round answered (issue #310)."""
 
@@ -189,7 +197,10 @@ class ReviewRoundIssue(BaseSchema):
     # `citation_removed` (issue #363): the round removed a citation the citation check
     # found unsupported and kept the sentence uncited - not fixed: the sentence is an
     # open `unsupported_claim` card.
-    outcome: Literal["fixed", "open", "unchecked", "citation_removed"]
+    # `recited` / `rewritten` (A2b): the engine repaired the unsupported citation before the
+    # reviser - cited another excerpt of the project's sources the check found states the sentence,
+    # or rewrote the sentence to what its cited excerpt states (see `repair`).
+    outcome: Literal["fixed", "open", "unchecked", "citation_removed", "recited", "rewritten"]
     # Unfixed (or citation removed): what is still missing, and where it still is in `after`.
     note: str = ""
     open_start: int | None = None
@@ -198,6 +209,8 @@ class ReviewRoundIssue(BaseSchema):
     # removed citation, the `unsupported_claim` card on its sentence), if any.
     comment_id: uuid.UUID | None = None
     comment_status: CommentStatus | None = None
+    # A2b, `recited` / `rewritten`: the sentence before and after the repair, and the key cited instead.
+    repair: ReviewRoundRepair | None = None
 
 
 class ReviewRoundNewIssue(BaseSchema):

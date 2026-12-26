@@ -1,0 +1,50 @@
+[
+ {
+  "item": 1,
+  "kind": "recited",
+  "original_sentence": "Ve stylu APA se v referenci uvádí jako autor společnost, která model vyvinula, dále název a verze modelu, datum použití a adresa služby [kb_assessment_integrity_assessment_and_integrity_pd_f6822802_page_2_2].",
+  "new_sentence": "Ve stylu APA se v referenci uvádí jako autor společnost, která model vyvinula, dále název a verze modelu, datum použití a adresa služby [kb_assessment_integrity_assessment_and_integrity_pd_f6822802_page_2_4].",
+  "excerpt_now_cited": "When a student uses text or ideas produced by a generative tool, the use should be acknowledged like any other source. The major citation styles now provide templates for this purpose. In APA style, for example, the reference names the company that developed the model as the author, the name and version of the model, the date of use and the address of the service. The exact prompt should be reported in the text or in an appendix, because the same model can produce different answers to the same question.",
+  "_id": "cs-repair2:2-4:r2:1"
+ },
+ {
+  "item": 2,
+  "kind": "rewritten",
+  "original_sentence": "Efektivní prompt pro vizuální generování často vyžaduje detailní popis cílové skupiny a kontextu, aby výstup odpovídal záměru [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_13].",
+  "new_sentence": "Efektivní prompt obvykle obsahuje pět prvků, včetně kontextu vysvětlujícího situaci, jasného úkolu, omezení délky a formátu, příkladů očekávaného výsledku a popisu cílové skupiny, přičemž vynechání cílové skupiny je nejčastější chybou [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_13].",
+  "excerpt_now_cited": "An effective prompt usually contains five elements: context that explains the situation, a clear task, constraints on length and format, one or more examples of the expected result, and a description of the audience. Omitting the audience is the most common mistake, because the same topic must be explained very differently to first-year students and to doctoral candidates.",
+  "_id": "cs-repair2:7-1:r2:1"
+ },
+ {
+  "item": 3,
+  "kind": "rewritten",
+  "original_sentence": "Model dokáže na základě zadání, které obsahuje kontext, jasný úkol, omezení délky a formátu, příklady očekávaného výstupu a popis cílové skupiny, vygenerovat soubor otázek na různých úrovních obtížnosti [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_13].",
+  "new_sentence": "Efektivní prompt obvykle obsahuje pět prvků: kontext vysvětlující situaci, jasný úkol, omezení délky a formátu, jeden nebo více příkladů očekávaného výsledku a popis cílové skupiny [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_13].",
+  "excerpt_now_cited": "An effective prompt usually contains five elements: context that explains the situation, a clear task, constraints on length and format, one or more examples of the expected result, and a description of the audience. Omitting the audience is the most common mistake, because the same topic must be explained very differently to first-year students and to doctoral candidates.",
+  "_id": "cs-repair:4-4:r1:5"
+ },
+ {
+  "item": 4,
+  "kind": "rewritten",
+  "original_sentence": "V případě, že je použití generativních nástrojů součástí úkolu, měl by být tento fakt jasně deklarován, aby nedošlo k nejasnostem při hodnocení [kb_assessment_integrity_assessment_and_integrity_pd_f6822802_page_2_2].",
+  "new_sentence": "V případě, že je použití generativních nástrojů součástí úkolu, nejde o kategorii povoleného použití s deklarováním, ale o kategorii vyžadovaného použití [kb_assessment_integrity_assessment_and_integrity_pd_f6822802_page_2_2].",
+  "excerpt_now_cited": "Category Meaning Typical example\nProhibited Generative tools may not be\nused at all\nClosed-book written\nexam\nPermitted with\ndeclaration\nTools may be used if the student\ndeclares how\nSeminar essay\nRequired Using a tool is part of the task Critique of an\nAI-generated text",
+  "_id": "cs-repair:4-4:r1:6"
+ },
+ {
+  "item": 5,
+  "kind": "rewritten",
+  "original_sentence": "Halucinace nejsou chybou systému, ale přirozeným důsledkem principu fungování LLM, jejichž úlohou je předpovídat další slovo v textu na základě vzorů z trénovacích dat [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_3].",
+  "new_sentence": "Úlohou velkých jazykových modelů je předpovídat další část textu na základě zadané posloupnosti textu [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_3].",
+  "excerpt_now_cited": "Large language models (LLMs) are neural networks trained on very large collections of text. Their core task is simple to state: given a sequence of text, predict the next piece of text. Repeating this prediction step many times produces whole sentences and documents.",
+  "_id": "cs-repair:7-2:r2:3"
+ },
+ {
+  "item": 6,
+  "kind": "rewritten",
+  "original_sentence": "Workshopy často zahrnují praktická cvičení, kde si pedagogové pod dohledem vyzkouší vytvořit banku otázek z přednáškových podkladů [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_17].",
+  "new_sentence": "Model může z přepisu přednášky nebo kapitoly učebnice vygenerovat banku otázek na různých úrovních obtížnosti [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_17].",
+  "excerpt_now_cited": "A model can generate a bank of questions at different difficulty levels from a lecture transcript or a chapter of a textbook. It is good practice to ask for the correct answer, an explanation, and the typical misconception behind each wrong option, and to discard questions that test trivia instead of understanding.",
+  "_id": "cs-repair:9-5:r2:2"
+ }
+]

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
+  BookCheck,
   CircleAlert,
   CircleCheck,
   LocateFixed,
+  PenLine,
   Pencil,
   Sparkles,
   TriangleAlert,
@@ -40,11 +42,21 @@ const OUTCOME_LABEL: Record<Issue['outcome'], string> = {
   unchecked: 'Still open',
   // Issue #363: the round removed the unsupported citation and kept its sentence, uncited.
   citation_removed: 'Citation removed',
+  // A2b: repaired before the reviser - another excerpt that states it, or the sentence rewritten to it.
+  recited: 'Re-cited',
+  rewritten: 'Rewritten to the source',
 };
+
+/** Whether the issue's outcome is a resolution (the verifier's fix or the engine's repair). */
+function resolved(outcome: Issue['outcome']): boolean {
+  return outcome === 'fixed' || outcome === 'recited' || outcome === 'rewritten';
+}
 
 function OutcomeIcon({ outcome }: { outcome: Issue['outcome'] }) {
   if (outcome === 'fixed') return <CircleCheck aria-hidden="true" />;
   if (outcome === 'citation_removed') return <Unlink aria-hidden="true" />;
+  if (outcome === 'recited') return <BookCheck aria-hidden="true" />;
+  if (outcome === 'rewritten') return <PenLine aria-hidden="true" />;
   return <CircleAlert aria-hidden="true" />;
 }
 
@@ -82,7 +94,7 @@ function SeverityBadge({ severity }: { severity: 'major' | 'minor' }) {
 }
 
 function OutcomeBadge({ outcome }: { outcome: Issue['outcome'] }) {
-  const fixed = outcome === 'fixed';
+  const fixed = resolved(outcome);
   return (
     <Badge
       variant="outline"
@@ -147,7 +159,7 @@ function ChangedText({
               onClick={() => onMarker(piece.number)}
               className={cn(
                 'mx-0.5 inline-flex size-5 -translate-y-1.5 items-center justify-center rounded-full font-sans text-[10px] font-bold',
-                piece.outcome === 'fixed'
+                resolved(piece.outcome)
                   ? 'bg-success/20 text-success-text'
                   : 'bg-warning/25 text-warning-text ring-1 ring-warning-text',
                 on && 'ring-2 ring-foreground ring-offset-1 ring-offset-card',
@@ -372,7 +384,7 @@ function RevisionChanges({
             const placed = issue.start != null && issue.end != null;
             const on = issue.number === activeNumber;
             // An undone round fixed nothing in the text: each issue may still need its card's actions.
-            const pending = issue.outcome !== 'fixed' || !round.kept;
+            const pending = !resolved(issue.outcome) || (issue.outcome === 'fixed' && !round.kept);
             return (
               <li
                 key={issue.number}
