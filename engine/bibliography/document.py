@@ -60,8 +60,6 @@ class DocumentText:
     embedded_dois: list[str] = field(default_factory=list)
     title_candidates: list[str] = field(default_factory=list)
     reading: Reading | None = None
-    # The OCR language and Tesseract version when pages were OCR'd (part of the result cache's key).
-    ocr: str | None = None
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -138,17 +136,18 @@ def _read_pdf(path: Path, scans: Extractor | None) -> DocumentText:
         finally:
             pdf.close()
     doc = DocumentText(path, "pdf", count)
-    blank = [number - 1 for number, lines in page_lines.items() if not lines]
-    if blank and scans is not None:
-        for index, text in scans.ocr_pages(path, blank, doc.warnings).items():
-            page_lines[index + 1] = ocr_lines(text)
-        doc.ocr = f"{scans.options.ocr_lang}:{scans.tesseract_version()}"
-        if any(w.startswith(OCR_FAILED) for w in doc.warnings):
-            doc.reading = "ocr-failed"
-        elif scans.options.ocr_note:
-            doc.reading = "ocr-language"
-    elif blank and not any(page_lines.values()):
-        doc.reading = "scan"
+    # A scan: none of the pages read has a text layer. A file that has one is read as it is, its
+    # blank pages (the back of a title page) included.
+    if page_lines and not any(page_lines.values()):
+        if scans is None:
+            doc.reading = "scan"
+        else:
+            for index, text in scans.ocr_pages(path, [n - 1 for n in page_lines], doc.warnings).items():
+                page_lines[index + 1] = ocr_lines(text)
+            if any(w.startswith(OCR_FAILED) for w in doc.warnings):
+                doc.reading = "ocr-failed"
+            elif scans.options.ocr_note:
+                doc.reading = "ocr-language"
     doc.pages = [(n, "\n".join(line.text for line in lines)) for n, lines in page_lines.items()]
     doc.metadata = {k.lower(): str(v).strip() for k, v in raw_meta.items() if k in {"Title", "Author", "Subject", "Keywords"} and v}
     doc.embedded_dois = _embedded_dois(path, doc.metadata)

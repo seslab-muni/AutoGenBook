@@ -367,7 +367,15 @@ async def test_a_scan_with_no_text_to_look_up_says_why(
     project_id = await _project(authed_client)
     source = await _attach(authed_client, project_id)
     resolver.outcome = lambda _p, _id: ResolveResult(None, "missing", reading=reading)  # type: ignore[arg-type]
-    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    runner = _runner(session_factory, file_storage, registry)
+    job = await _job(session_factory, source["id"])
+    # A failed OCR may pass: retried while attempts remain, the reason kept on the last one.
+    for attempt in range(1, (job.max_attempts if reading == "ocr-failed" else 1) + 1):
+        await _make_due(session_factory, job.id)
+        assert await runner.run_next(asyncio.Event()) is True
+        job = await _job(session_factory, source["id"])
+        if reading == "ocr-failed" and attempt < job.max_attempts:
+            assert (job.status, job.error) == ("queued", "OCR failed on a page of the scan")
     listed = await _source(authed_client, project_id, source["id"])
     [bib_job] = [j for j in listed["jobs"] if j["kind"] == "bibliography"]
     assert (listed["bibStatus"], bib_job["status"], bib_job["reason"]) == ("missing", "succeeded", reason)

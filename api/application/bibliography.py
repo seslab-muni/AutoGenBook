@@ -167,6 +167,10 @@ class BibliographyJob:
             reason, note = "lookups_unanswered", UNANSWERED
         elif result.record is None and result.reading in READING_NOTES:
             reason, note = READING_NOTES[result.reading]
+            if result.reading == "ocr-failed" and attempts_left(ctx.job.attempts, ctx.job.max_attempts):
+                # Tesseract may fail for a passing reason (memory, a killed process): retried with
+                # backoff like an unanswered lookup; the last attempt keeps the reason.
+                raise SourceJobError(note)
         async with ctx.session() as session:
             stored = await SqlAlchemySourceRepository(session).store_resolved_bibliography(
                 ctx.project_id,

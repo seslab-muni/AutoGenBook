@@ -215,12 +215,15 @@ class Resolver:
         text layer (`read_document`). Whole-file results are cached by content
         hash and, for a scan, by how it was read."""
         path = Path(path)
-        doc = await asyncio.to_thread(read_document, path, scans=scans)
+        doc = await asyncio.to_thread(read_document, path)
         sha256 = await asyncio.to_thread(sha256_file, path)
-        cache_path = self._result_cache_path(sha256, doc)
+        scan = doc.reading == "scan"
+        cache_path = self._result_cache_path(sha256, await asyncio.to_thread(_read_tag, scans) if scan else "")
         cached = await asyncio.to_thread(_read_result, cache_path)
         if cached is not None:
             return cached.with_id(id)
+        if scan and scans is not None:  # OCR only what the cache did not answer
+            doc = await asyncio.to_thread(read_document, path, scans=scans)
         result = ResolveResult(None, "missing", reading=doc.reading, notes=list(doc.warnings))
         try:
             async with asyncio.timeout(self.settings.timeout_s):
@@ -233,13 +236,10 @@ class Resolver:
             await asyncio.to_thread(_write_result, cache_path, result)
         return result.with_id(id)
 
-    def _result_cache_path(self, sha256: str, doc: DocumentText) -> Path | None:
+    def _result_cache_path(self, sha256: str, read: str) -> Path | None:
         if self.settings.cache_dir is None:
             return None
         model = self.llm.settings.resolve(REFERENCE.role) if self.llm is not None else "-"
-        # A file read from its own text keeps the key it had before OCR (#401); a scan is keyed by
-        # how it was read, so a scan resolved without OCR is resolved again once OCR is on.
-        read = f":ocr={doc.ocr}:reading={doc.reading}" if doc.ocr is not None or doc.reading is not None else ""
         key = hashlib.sha256(
             f"v{RESOLVER_VERSION}:{sha256}:lookup={int(self.settings.lookup)}:openalex={int(self.settings.openalex)}:llm={model}{read}".encode()
         ).hexdigest()
@@ -387,10 +387,11 @@ class Resolver:
 # ------------------------------------------------------------- acceptance
 def _names_document(item: Mapping[str, Any], doc: DocumentText) -> bool:
     """The record is the document itself: its title (or its title with the
-    subtitle) is printed on the first pages - a short one as a line of its
-    own, as on a title page - or agrees with one of the document's title
-    candidates. An OCR'd scan has no candidates (its text has no font sizes),
-    so the printed title is all it can show (issue #401)."""
+    subtitle) is printed on the first pages, or agrees with one of the
+    document's title candidates. A document without candidates - an OCR'd
+    scan, whose text has no font sizes (issue #401) - may also show a short
+    title as a line of its own before any references heading, as on a title
+    page, when the record's first author or year is printed there too."""
     title = clean_text(item.get("title"))
     if not title:
         return False
@@ -398,9 +399,16 @@ def _names_document(item: Mapping[str, Any], doc: DocumentText) -> bool:
     subtitle = clean_text(item.get("subtitle"))
     if title_in_text(title, front) or (subtitle and title_in_text(f"{title}: {subtitle}", front, main_title=False)):
         return True
-    key = compact_title(title)
-    if len(key) >= SHORT_TITLE_MIN_CHARS and any(compact_title(line) == key for line in front.splitlines()):
-        return True
+    if not doc.title_candidates:
+        opening = cut_at_references(front)
+        key = compact_title(title)
+        year = item_year(item)
+        if (
+            len(key) >= SHORT_TITLE_MIN_CHARS
+            and any(compact_title(line) == key for line in opening.splitlines())
+            and (name_in_text(first_family(item), opening) or (year is not None and year in years_in_text(opening)))
+        ):
+            return True
     return any(title_similarity(candidate, item) >= NAMES_DOCUMENT_SIMILARITY for candidate in doc.title_candidates)
 
 
@@ -519,6 +527,15 @@ def _write_result(path: Path, result: ResolveResult) -> None:
         atomic_write_json(path, result.to_json())
     except OSError:
         pass  # a cache may only make resolution cheaper, never fail it
+
+
+def _read_tag(scans: Extractor | None) -> str:
+    """How a scan is read, as part of its result's cache key (#401): a scan resolved without OCR
+    is resolved again once OCR is on, and again in another OCR language or Tesseract. A file with
+    a text layer keeps the key it had before (no tag)."""
+    if scans is None:
+        return ":reading=scan"
+    return f":ocr={scans.options.ocr_lang}:{scans.tesseract_version()}:note={int(bool(scans.options.ocr_note))}"
 
 
 def _read_result(path: Path | None) -> ResolveResult | None:

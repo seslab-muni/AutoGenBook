@@ -897,7 +897,7 @@ def test_a_scan_is_ocrd_once_between_the_record_lookup_and_the_kb(tmp_path: Path
     cache = tmp_path / "cache"
     doc = read_document(pdf, scans=scans(cache, lang="ces+eng"))
     assert tesseract["calls"] == 8 and tesseract["lang"] == "ces+eng"
-    assert "10.1007/BF01405730" in doc.front_text(2) and doc.reading is None and doc.ocr == "ces+eng:5.5.0"
+    assert "10.1007/BF01405730" in doc.front_text(2) and doc.reading is None
     kb = scans(cache, lang="ces+eng")
     blocks = kb.extract(pdf, tmp_path).blocks
     assert tesseract["calls"] == 10 and (kb.ocr_cache_hits, kb.ocr_page_reads) == (8, 2)
@@ -918,9 +918,11 @@ def test_why_a_scan_gave_no_text(tmp_path: Path, tesseract: dict[str, Any]) -> N
     doc = read_document(pdf, scans=scans(tmp_path / "cache"))
     assert doc.reading == "ocr-failed" and any(w.startswith("OCR failed") for w in doc.warnings)
     assert not list((tmp_path / "cache").glob("ocr_*.json"))  # a failed page is not cached
-    # A file with a text layer is read as it is, OCR or not.
-    text_pdf = paper_pdf(tmp_path, "paper.pdf", [(18, "Dilemmas in a General Theory of Planning")])
-    assert read_document(text_pdf, scans=scans(None)).reading is None and tesseract["calls"] == 6
+    # A file with a text layer is read as it is, OCR or not - its blank pages too (the back of a
+    # title page is not a scan).
+    text_pdf = make_pdf(tmp_path / "paper.pdf", [[(18, "Dilemmas in a General Theory of Planning")], [], [(10, "Body.")]])
+    doc = read_document(text_pdf, scans=scans(None, note="OCR: no Tesseract model for 'cs'"))
+    assert (doc.reading, doc.warnings, tesseract["calls"]) == (None, [], 6)
 
 
 async def test_a_scans_printed_doi_resolves_once_ocr_reads_it(tmp_path: Path, tesseract: dict[str, Any]) -> None:
@@ -933,6 +935,10 @@ async def test_a_scans_printed_doi_resolves_once_ocr_reads_it(tmp_path: Path, te
     # Not the result cached for the unread scan: a scan's result is keyed by how it was read.
     assert (found.status, found.source, found.reading) == ("verified", "doi", None)
     assert found.record["DOI"] == "10.1007/bf01405730"
+    calls = tesseract["calls"]
+    async with resolver(tmp_path, recorder) as r:  # no page cache: only the result cache answers
+        again = await r.resolve_file(pdf, id="kb_1", scans=scans(None))
+    assert (again.status, tesseract["calls"]) == ("verified", calls)  # a cached result OCRs nothing
 
 
 async def test_a_result_after_failed_ocr_is_not_cached(tmp_path: Path, tesseract: dict[str, Any]) -> None:
@@ -961,8 +967,10 @@ MAPREDUCE_URL = "https://doi.org/10.1145%2F1327452.1327492"
     # is too short to count as printed.
     ("Communications of the ACM 51 (2008)\nDOI: 10.1145/1327452.1327492\nMapReduce: Simplified Data Processing\n"
      "on Large Clusters\nJeffrey Dean and Sanjay Ghemawat", True),
-    # A short title as a line of its own, as on a title page.
+    # A short title as a line of its own, as on a title page, with its author printed.
     ("DOI: 10.1145/1327452.1327492\nMapReduce\nJeffrey Dean and Sanjay Ghemawat", True),
+    # ... but not without a second sign (author or year) that the page is the work's own.
+    ("DOI: 10.1145/1327452.1327492\nMapReduce\nAn overview for students", False),
     # Named in running text only: the DOI is another work's.
     ("A Study of Batch Processing\nWe build on MapReduce (DOI: 10.1145/1327452.1327492) and its successors.", False),
 ])
