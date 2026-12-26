@@ -59,8 +59,29 @@ check() { # check <description> <expected> <actual>
     fi
 }
 
+# get_header <path> <header> [curl args...]: one response header's value.
+get_header() {
+    local path=$1 header=$2
+    shift 2
+    docker run --rm --network "$name" --entrypoint curl "$image" -s -o /dev/null --max-time 10 \
+        -w "%header{$header}" "$@" "http://web:8080$path"
+}
+
 check "the app's pages are revalidated" "200  no-cache" "$(get /app/)"
 check "an app route gets the app's page" "200  no-cache" "$(get /app/p/123/runs/456)"
+
+# The app's pages carry the same security headers as the landing page: a policy scoped to the
+# SPA's own script, runtime-injected `<style>` (CodeMirror/Radix/sonner/next-themes) and KaTeX
+# markup, its bundled and data: fonts, same-origin figures/images and the API; no framing, no
+# third party. The SPA fallback (`/app/p/...`) must carry them too.
+app_csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+check "the app has a content-security-policy" "$app_csp" "$(get_header /app/ content-security-policy)"
+check "an app route gets the policy too" "$app_csp" "$(get_header /app/p/123/runs/456 content-security-policy)"
+check "the app cannot be framed" "DENY" "$(get_header /app/ x-frame-options)"
+check "the app does not sniff content types" "nosniff" "$(get_header /app/ x-content-type-options)"
+check "the app sends no referrer" "no-referrer" "$(get_header /app/ referrer-policy)"
+check "the app isolates its browsing context" "same-origin" "$(get_header /app/ cross-origin-opener-policy)"
+check "the app restricts powerful features" "camera=(), microphone=(), geolocation=()" "$(get_header /app/ permissions-policy)"
 check "/app gets its slash, query kept" "301 /app/?a=1 no-store" "$(get '/app?a=1')"
 check "/ is the landing page, revalidated, never kept by a shared cache" "200  no-cache, private" "$(get /)"
 check "/login keeps its query string" "301 /app/login?redirect=%2Fp%2F1 no-store" "$(get '/login?redirect=%2Fp%2F1')"
@@ -74,13 +95,6 @@ check "the base image's own pages are not served" "404  " "$(get /index.html)"
 check "nor its error page" "404  " "$(get /50x.html)"
 check "a redirect names a path, not http://host:8080" "301 /app/login no-store" "$(get /login -H 'Host: example.org')"
 
-# get_header <path> <header> [curl args...]: one response header's value.
-get_header() {
-    local path=$1 header=$2
-    shift 2
-    docker run --rm --network "$name" --entrypoint curl "$image" -s -o /dev/null --max-time 10 \
-        -w "%header{$header}" "$@" "http://web:8080$path"
-}
 page_lang() { docker run --rm --network "$name" --entrypoint curl "$image" -s --max-time 10 "$@" | grep -o '<html lang="[a-z]*"'; }
 check "the browser's first language picks the page" '<html lang="cs"' "$(page_lang -H 'Accept-Language: cs-CZ,cs;q=0.9,en;q=0.8' http://web:8080/)"
 check "a Slovak browser gets the Czech page" '<html lang="cs"' "$(page_lang -H 'Accept-Language: sk-SK,sk;q=0.9,en;q=0.8' http://web:8080/)"
@@ -101,6 +115,7 @@ check "a missing one is a 404" "404  " "$(get /landing/gone.css)"
 
 asset=$(docker run --rm --entrypoint sh "$image" -c 'ls /usr/share/nginx/html/app/assets | grep -m1 "\.js$"')
 check "a hashed asset is cached for good" "200  public, max-age=31536000, immutable" "$(get "/app/assets/$asset")"
+check "a hashed asset does not sniff its content type" "nosniff" "$(get_header "/app/assets/$asset" x-content-type-options)"
 check "a missing asset is a 404, not the app's page" "404  " "$(get /app/assets/gone-0000.js)"
 check "the API is still proxied at /api" "200  " "$(get /api/v1/health)"
 

@@ -252,6 +252,7 @@ server {
     location /app/assets/ {
         try_files $uri =404;
         add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     location /app/ {
@@ -265,6 +266,20 @@ server {
         # `no-cache` means "always revalidate", and revalidation is a cheap
         # 304 via the ETag nginx already sends.
         add_header Cache-Control "no-cache";
+        # The app's security headers, matching the landing page's (`location = /`).
+        # The policy is scoped to what the Vite/React SPA actually needs: its own
+        # hashed script and stylesheet (`'self'`); the `<style>` elements libraries
+        # (CodeMirror, Radix, sonner, next-themes) inject at runtime and KaTeX's
+        # inline markup (`style-src 'unsafe-inline'`); its bundled and `data:` fonts
+        # (`font-src 'self' data:`); figure/image bytes from the same-origin API
+        # (`img-src 'self' data: blob:`); and `fetch`/EventSource to the API
+        # (`connect-src 'self'`). No third party, no inline script, no framing.
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
     }
 
     # Anything else is not ours: no fallback to a page (the base image's own index.html and
