@@ -472,7 +472,10 @@ SERIOUS = ("major", "critical")
 
 
 def _median(values: list[float]) -> float | None:
-    return statistics.median(values) if values else None
+    if not values:
+        return None
+    middle = statistics.median(values)
+    return int(middle) if float(middle).is_integer() else middle
 
 
 def run_outcomes(out: Path) -> dict[str, Any]:
@@ -530,11 +533,13 @@ def run_outcomes(out: Path) -> dict[str, Any]:
         consistency_seen = consistency_seen or label == "book.consistency"
         if label not in LOOP_ROLES:
             continue
+        if label == "book.reviser" and consistency_seen:
+            # A consistency patch, not a revision round (the log is one run's: the consistency pass
+            # follows every leaf's loop - a resumed run that appended to it would need a boundary).
+            revise_after_consistency += row.get("status") == "ok"
+            continue
         loop["seconds"] += float(row.get("latency_s") or 0.0)  # failed attempts take time too
         if row.get("status") != "ok":
-            continue
-        if label == "book.reviser" and consistency_seen:
-            revise_after_consistency += 1  # a consistency patch, not a revision round
             continue
         loop[f"{label}:requests"] += 1
         loop["tokens"] += int(row.get("total_tokens") or 0)
@@ -570,7 +575,7 @@ def render_outcomes(rows: list[dict[str, Any]]) -> str:
     lines = [
         "# Review-loop benchmark: outcomes", "",
         "Verdicts are per round (an issue left open in round 1 is judged again in round 2); `open at end` is what the "
-        "last review of each leaf still lists (major and critical); loop tokens leave out consistency patches.", "",
+        "last review of each leaf still lists (major and critical); loop tokens and time leave out consistency patches.", "",
         "| run | issue verdicts | fixed | fixed by round | open verdicts (serious) | open at end (serious) | flagged citations | "
         "uncited claims | loop tokens (per round) | loop request-min | targeted fallbacks | hunks / words touched |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",

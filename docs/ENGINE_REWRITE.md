@@ -963,8 +963,8 @@ How to read the columns:
   Totals were 1.29M vs 1.57M (Czech) and 357k vs 265k (English, where targeted ran fewer rounds). Total run time
   is not comparable, because a replay skips drafting.
 - **Fallbacks** are the rounds the engine rewrote whole after all (`operations.fallback` in the version log).
-- **The reviewer runs again in a replay.** The English replay's first review found 39 issues to revise against
-  50, and 3 leaves did not need a revision there that did in the base run. Part of that book's gap is the
+- **The reviewer runs again in a replay.** The English replay's first reviews found similar totals (57 vs 58)
+  but fewer major issues (14 vs 18), so 3 leaves needed no revision there that did in the base run. Part of that book's gap is the
   reviewer's variance, not the revision mode.
 
 The judge, targeted (B) against the whole rewrite (A), over the sections, with a two-sided sign test. The p
@@ -979,8 +979,8 @@ values are uncorrected across 6 criteria and 4 comparisons, so a single p near .
 
 Judge details:
 - **Czech, by kind of round.** Where targeted applied paragraph operations in every round, redundancy is 1:8:6.
-  Where it only fell back to a whole rewrite, overall is 7:7 and redundancy 4:7. So the redundancy result comes
-  from the paragraph operations.
+  Where it only fell back to a whole rewrite, overall is 7:7 and redundancy 4:7. So the redundancy loss is
+  concentrated where paragraph operations applied, though the counts are small.
 - **English, on the 7 leaves both modes revised.** Overall is 2:5 on the loop output and 4:2:1 after polish.
   The 3 leaves only the base run revised all go to the whole rewrite at `last`, so the caveat above applies to
   the judge too.
@@ -992,7 +992,9 @@ Result: **the whole rewrite stays the default.** Targeted revision is not shown 
 - The judge leaned to the whole rewrite overall in both books, except the English polished texts. Only
   Czech redundancy reached p < .05, uncorrected.
 - English favoured targeted on fixed verdicts and flags, on fewer issues. Even there it ended with more serious
-  issues open (10 vs 6, mostly coherence and duplicated coverage).
+  issues open: 10 vs 6, or 6 vs 4 without the book-level consistency findings.
+  - Its 4 open coherence issues are new issues from rounds where operations applied.
+  - 3 of its 4 duplicated-coverage flags are on leaves the replay did not revise.
 - Per round it took more loop tokens in both books (+13 %, +15 %).
 - It did not make "what the review changed" smaller to read: median hunks and the share of words touched per
   kept round are about the same.
@@ -1001,7 +1003,7 @@ To become the default, targeted revision would have to:
 - fall back to a whole rewrite far less often. About half of its Czech rounds did, and those paid for both
   requests.
 - stop leaving repeated or ill-joined material where it inserts or replaces paragraphs. This is the Czech
-  redundancy result, and the English end-state coherence and duplicated-coverage issues.
+  redundancy result and the English coherence issues.
 - fix what a first round left open as often as a rewrite does (5 of 20 against 9 of 17).
 
 ### A.7 Book-search benchmark: paraphrased questions against a book's own text (issue #292)
