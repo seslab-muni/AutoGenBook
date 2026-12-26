@@ -939,6 +939,57 @@ than about a third of the paragraphs (4:19 against 4:3 below), hence `FULL_REWRI
 50-60 % of its revisions were whole rewrites anyway and the loop took more tokens (493k-644k against 454k), so the
 whole rewrite is the default and targeted revision an opt-in (`AUTOGENBOOK_REVISION_MODE=targeted`).
 
+**Re-measured on 26 December 2026 (issue #386, D7).** The approved plan makes targeted revision the default
+only if, on both bench books, it is at least as good as the whole rewrite on fixed issues and citation support,
+and not worse on the judge. Each book was run once in the default mode, then its drafts were replayed with
+`AUTOGENBOOK_REVISION_MODE=targeted` (`replay`, then `--resume`). Both modes start from the same drafts and
+use the prod model `qwen3.8-flash-next`; the judge is `kimi-k3`, effort low, at most one request at a time.
+The figures come from `bench_review.py outcomes` and `judge`.
+
+| book | mode | issues addressed | fixed after verification | still open (major) | citations left flagged | loop tokens | loop request-minutes | median hunks / words touched per round |
+|---|---|---|---|---|---|---|---|---|
+| Czech (38 leaves) | whole rewrite | 175 | 145 (0.83) | 23 (17) | 0 | 1.32M | 77.0 | 11 / 27 % |
+| | targeted | 187 | 147 (0.79) | 34 (31) | 3 | 1.59M | 77.9 | 9 / 32 % |
+| English (12 leaves) | whole rewrite | 59 | 48 (0.81) | 9 (3) | 2 | 371k | 31.6 | 8 / 17 % |
+| | targeted | 42 | 37 (0.88) | 5 (4) | 0 | 278k | 21.8 | 11 / 17 % |
+
+Notes on the columns:
+- "Loop" means the reviewer, reviser, verifier and citation check. Its tokens and request time compare a base
+  run with its replay; total run time does not, because a replay skips drafting.
+- "Request-minutes" is the sum of request latencies, not wall time.
+- The reviewer runs again in a replay, so the issues differ between the two modes. In the English book the
+  targeted replay's reviewer asked for less (42 issues, 7 leaves revised, against 59 and 10), so part of that
+  book's gap is the reviewer's variance, not the revision mode.
+- Targeted rounds that fell back to a whole rewrite: about 23 of 45 in the Czech book and at most 4 of 9 in the
+  English one. These are the revision requests beyond one per round, less the whole-rewrite runs' 3
+  consistency patches, which use the same role.
+
+The judge, targeted (B) against the whole rewrite (A), over the sections, with the sign test:
+
+| book | texts | overall B:A:tie | grounding | redundancy | structure |
+|---|---|---|---|---|---|
+| Czech | loop output (`last`) | 16:19:3 (p 0.74) | 12:17 | 5:18 (p 0.01) | 11:13 |
+| | after length and polish (`final`) | 13:22:3 (p 0.18) | 12:17 | 7:15 | 10:16 |
+| English | loop output | 2:8:2 (p 0.11) | 2:7 | 3:3 | 0:3 |
+| | after length and polish | 5:4:3 (p 1.0) | 3:5 | 4:3 | 1:4 |
+
+Result:
+- The default stays the whole rewrite.
+- In the Czech book targeted revision fixed fewer issues (0.79 against 0.83), left more major ones open (31
+  against 17) and left 3 citations flagged against none. Its loop took 21 % more tokens.
+- The judge preferred the whole rewrite overall in both books and both stages, except the English polished
+  texts, where it was even. It was clearly worse only on redundancy in the Czech book.
+- English favoured targeted on fixed issues and flags, but on fewer issues and with the judge against it.
+
+To become the default, targeted revision would have to:
+- fall back to a whole rewrite far less often. About half of its Czech rounds did, so they paid for both
+  requests.
+- stop leaving repeated material behind when it inserts or replaces a paragraph (the Czech redundancy result).
+- fix major issues as often as a rewrite does. In the Czech book the major issues targeted revision left open
+  were mostly `grounding` (13, against 7 for the whole rewrite) and `length` (9 against 8). An unsupported
+  passage has to be rewritten around what the excerpts say, and a section has to grow; paragraph operations
+  do both poorly.
+
 ### A.7 Book-search benchmark: paraphrased questions against a book's own text (issue #292)
 
 `scripts/bench_book_search.py` measures search in a book (section 4.5) on question sets written by hand from the

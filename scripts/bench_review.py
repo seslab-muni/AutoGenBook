@@ -36,6 +36,17 @@ each. Commands:
         Per run: chat requests and tokens by role, wall time, revision rounds
         per leaf and review issue counts per round.
 
+    outcomes RUN_OUT [...]
+        Per run, what the loop achieved and what it cost (issue #386, D7): the
+        verifier's outcome of every issue a revision round addressed (fixed,
+        open, citation_removed, by severity), the citations the final check
+        left flagged, the loop's own tokens and request time (reviewer,
+        reviser, verifier, citation check - comparable between a base run and
+        its replay, which skips drafting), revision requests beyond one per
+        round (a targeted round that fell back to a whole rewrite costs two)
+        and how much each kept round changed (word-level hunks, the share of
+        words touched: what "what the review changed" has to show).
+
 Usage (from the repo root; LLM settings from the usual environment):
 
     python scripts/bench_review.py judge --judge kimi-k3.1-pro \\
@@ -51,6 +62,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import difflib
 import hashlib
 import json
 import math
@@ -453,6 +465,81 @@ def run_cost(out: Path) -> dict[str, Any]:
     }
 
 
+LOOP_ROLES = ("book.reviewer", "book.reviser", "book.verifier", "book.citation_support")
+
+
+def run_outcomes(out: Path) -> dict[str, Any]:
+    """See `outcomes` in the module docstring."""
+    outcomes: Counter = Counter()
+    open_severity: Counter = Counter()
+    rounds = kept = new_issues = 0
+    hunks: list[int] = []
+    touched: list[float] = []
+    for path in sorted((out / "section_revisions").glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for r in data.get("rounds") or []:
+            rounds += 1
+            new_issues += len(r.get("new_issues") or [])
+            for issue in r.get("issues") or []:
+                outcomes[str(issue.get("outcome"))] += 1
+                if issue.get("outcome") == "open":
+                    open_severity[str(issue.get("severity") or "minor")] += 1
+            if r.get("kept", True):
+                kept += 1
+                a, b = str(r.get("before") or "").split(), str(r.get("after") or "").split()
+                ops = [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op[0] != "equal"]
+                hunks.append(len(ops))
+                touched.append(sum(max(i2 - i1, j2 - j1) for _t, i1, i2, j1, j2 in ops) / max(1, len(a)))
+    loop: Counter = Counter()
+    for line in (out / "llm_usage.jsonl").read_text(encoding="utf-8").splitlines() if (out / "llm_usage.jsonl").is_file() else []:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("kind") == "chat" and row.get("status") == "ok" and row.get("label") in LOOP_ROLES:
+            loop[f"{row['label']}:requests"] += 1
+            loop["tokens"] += int(row.get("total_tokens") or 0)
+            loop["seconds"] += float(row.get("latency_s") or 0.0)
+    meta = json.loads((out / "run_meta.json").read_text(encoding="utf-8")) if (out / "run_meta.json").is_file() else {}
+    support = (meta.get("stats") or {}).get("citation_support") or {}
+    addressed = sum(outcomes.values())
+    median = lambda xs: sorted(xs)[len(xs) // 2] if xs else None  # noqa: E731
+    return {
+        "run": str(out),
+        "issues_addressed": addressed,
+        "outcomes": dict(outcomes),
+        "fixed_share": round(outcomes["fixed"] / addressed, 3) if addressed else None,
+        "open_by_severity": dict(open_severity),
+        "new_issues": new_issues,
+        "flagged_citations": support.get("flagged"),
+        "uncited_claims": support.get("uncited"),
+        "rounds": rounds,
+        "rounds_kept": kept,
+        "extra_revision_requests": max(0, loop["book.reviser:requests"] - rounds),
+        "loop_tokens": loop["tokens"],
+        "loop_request_minutes": round(loop["seconds"] / 60, 1),
+        "hunks_per_round_median": median(hunks),
+        "words_touched_median": round(median(touched), 3) if touched else None,
+    }
+
+
+def render_outcomes(rows: list[dict[str, Any]]) -> str:
+    lines = [
+        "# Review-loop benchmark: outcomes", "",
+        "| run | issues | fixed | open (major) | citation removed | flagged citations | loop tokens | loop request-min | extra revision requests | hunks / round | words touched |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        o = r["outcomes"]
+        open_major = r["open_by_severity"].get("major", 0) + r["open_by_severity"].get("critical", 0)
+        lines.append(
+            f"| `{Path(r['run']).name}` | {r['issues_addressed']} | {o.get('fixed', 0)} ({r['fixed_share']}) | {o.get('open', 0)} ({open_major}) | "
+            f"{o.get('citation_removed', 0)} | {r['flagged_citations']} | {r['loop_tokens']} | {r['loop_request_minutes']} | "
+            f"{r['extra_revision_requests']} | {r['hunks_per_round_median']} | {r['words_touched_median']} |"
+        )
+    return "\n".join(lines)
+
+
 def render_cost(costs: list[dict[str, Any]]) -> str:
     lines = ["# Review-loop benchmark: cost", ""]
     for c in costs:
@@ -582,6 +669,9 @@ def main(argv: list[str] | None = None) -> int:
     cost = sub.add_parser("cost", help="tokens, time, rounds and review issues per run")
     cost.add_argument("runs", nargs="+")
     cost.add_argument("--json", action="store_true")
+    outcomes = sub.add_parser("outcomes", help="issues fixed/open after verification, flagged citations, loop cost, change size")
+    outcomes.add_argument("runs", nargs="+")
+    outcomes.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "judge":
         return asyncio.run(amain_judge(args))
@@ -589,6 +679,10 @@ def main(argv: list[str] | None = None) -> int:
         spec = Path(args.input).expanduser() if args.input else None
         count = prepare_replay(Path(args.base).expanduser(), Path(args.target).expanduser(), spec)
         print(f"[review bench] {count} draft(s) ready in {args.target}; now run the engine there with --resume")
+        return 0
+    if args.command == "outcomes":
+        rows = [run_outcomes(Path(r).expanduser()) for r in args.runs]
+        print(json.dumps(rows, ensure_ascii=False, indent=1) if args.json else render_outcomes(rows))
         return 0
     costs = [run_cost(Path(r).expanduser()) for r in args.runs]
     print(json.dumps(costs, ensure_ascii=False, indent=1) if args.json else render_cost(costs))

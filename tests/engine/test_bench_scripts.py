@@ -162,6 +162,12 @@ def test_bench_review_replay_judge_and_cost(tmp_path) -> None:
             assert c["a_wins"] + c["b_wins"] + c["ties"] == pair["n"]
     assert (out / "report.md").read_text(encoding="utf-8").startswith("# Review-loop benchmark")
 
+    assert bench.main(["outcomes", str(base / "out"), str(replay / "out")]) == 0
+    outcome = bench.run_outcomes(base / "out")
+    assert outcome["issues_addressed"] == sum(outcome["outcomes"].values()) > 0
+    assert outcome["loop_tokens"] > 0 and outcome["rounds"] >= outcome["rounds_kept"] > 0
+    assert outcome["hunks_per_round_median"] is not None
+
     assert bench.main(["cost", str(base / "out")]) == 0
     cost = bench.run_cost(base / "out")
     assert cost["roles"]["book.reviewer"]["requests"] >= 12 and sum(cost["revision_rounds"].values()) == 12
