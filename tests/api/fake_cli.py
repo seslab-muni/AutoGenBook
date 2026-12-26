@@ -28,7 +28,9 @@ CLI's own drift check), `sections/<key>.md`, `kb_sources.json` (only when
 fabricated section content instead of being clobbered by a fresh rebuild.
 Per leaf, a section whose output file already exists is skipped; `--export-
 tex` writes stub `.tex`/`.pdf` files regardless of what was (or wasn't)
-regenerated.
+regenerated. A generated section whose title holds "issues" gets a review
+(`section_reviews/<key>.json`) with one major and one minor issue, so a run
+leaves review cards and the outline's issue filter to look at (issue #385).
 """
 
 from __future__ import annotations
@@ -205,6 +207,23 @@ def _fake_check(args: argparse.Namespace, out_dir: Path) -> int:
     )
     print("Hotovo.")
     return 0
+
+
+def _write_review(out_dir: Path, key: str) -> None:
+    """A review with one major and one minor issue, quoting the section's fabricated text."""
+    review = out_dir / "section_reviews" / f"{key}.json"
+    review.parent.mkdir(parents=True, exist_ok=True)
+    quote = f"Fake generated content for {key}."
+    review.write_text(json.dumps({
+        "ok_to_keep": False,
+        "issues": [
+            {"type": "coverage", "severity": "major", "description": "The section does not define its key term.",
+             "required_fix": "Define the term where it first appears.", "quote": quote},
+            {"type": "style", "severity": "minor", "description": "The opening sentence is vague.",
+             "required_fix": "Say what the section covers.", "quote": ""},
+        ],
+        "suggested_edits": [], "retrieval_queries": [],
+    }), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -453,6 +472,8 @@ def main(argv: list[str] | None = None) -> int:
             if i == 1 and kb_chunks:
                 content += f"\nSee [{kb_chunks[0]['cite_key']}] for details.\n"
             section_path.write_text(content, encoding="utf-8")
+            if "issues" in str(node_title).lower():
+                _write_review(out_dir, key)
 
         nodes[key]["content_file_path"] = str(section_path)
         save_graph()

@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test';
 
 import { login } from './support/auth';
 
+const H = { 'X-Requested-With': 'XMLHttpRequest' };
+
 /**
  * Accessibility smoke (issue #23): `axe-core` over the login screen, the projects hub, the
  * studio, and every dialog reachable from the studio header. Fails on any serious/critical
@@ -54,8 +56,13 @@ test.describe('accessibility', () => {
     await page.getByLabel('Title', { exact: true }).fill(`E2E A11y run ${Date.now()}`);
     await page.getByLabel('Topic').fill('Checking the run status colours.');
     await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(page).toHaveURL(/\/p\/[^/]+$/);
     await expect(page.getByRole('dialog')).toBeHidden();
-    await page.getByRole('textbox', { name: 'Outline', exact: true }).fill('1. Only chapter');
+    const projectId = new URL(page.url()).pathname.split('/').pop()!;
+    // The fake CLI reviews a section whose title holds "issues" (one major, one minor issue).
+    await page
+      .getByRole('textbox', { name: 'Outline', exact: true })
+      .fill('1. Only chapter\n  1.1 Known issues\n  1.2 A long section');
     await page.getByRole('button', { name: /^Apply/ }).click();
     await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -74,6 +81,38 @@ test.describe('accessibility', () => {
       panel.getByRole('button', { name: /^Run finished \(Full run\), unread:/ }).first(),
     ).toBeVisible();
     await expectNoSeriousViolations(page, 'notifications', { inDialog: true });
+    await page.keyboard.press('Escape');
+
+    // Issue #385: the outline with open review issues, and its issue filter.
+    await page.goto(`/app/p/${projectId}`);
+    await expect(page.getByRole('button', { name: /1 major.*1 minor/ })).toBeVisible();
+    await expectNoSeriousViolations(page, 'studio with open review issues');
+    await page.getByRole('button', { name: /1 major.*1 minor/ }).click();
+    await expect(
+      page.getByRole('button', { name: /1 major.*1 minor/, pressed: true }),
+    ).toBeVisible();
+    await expectNoSeriousViolations(page, 'studio filtered to sections with issues');
+
+    // ...and the Source view of a section longer than its pane (its scroller must be reachable).
+    const outline = await (
+      await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+    ).json();
+    const long = outline.items.find((n: { title: string }) => n.title === 'A long section');
+    const paragraphs = Array.from(
+      { length: 80 },
+      (_, i) => `Paragraph ${i + 1}: a line long enough to need scrolling in the Source view.`,
+    );
+    const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${long.id}`, {
+      headers: H,
+      data: {
+        contentMarkdown: `## A long section\n\n${paragraphs.join('\n\n')}\n`,
+      },
+    });
+    expect(saved.ok()).toBeTruthy();
+    await page.goto(`/app/p/${projectId}?node=${long.id}`);
+    await page.getByRole('radio', { name: 'Source' }).click();
+    await expect(page.locator('.cm-scroller')).toBeVisible();
+    await expectNoSeriousViolations(page, 'Source view of a long section');
   });
 
   test('studio and its dialogs', async ({ page }) => {
