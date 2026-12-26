@@ -1592,7 +1592,9 @@ nothing needs fixing. Both were counted first, on 14 real runs of the two bench 
     it was 15 in 14, about one per section. English: 0 in 2;
   - the sentences holding the replaced terms read correctly ("rozvíjet takzvanou AI gramotnost",
     "poskytuje formativní zpětnou vazbu");
-  - no required fix in either run opened as a no-op (before: 7 in 14 runs). The two runs read 208 fixes.
+  - the two runs used this PR's first rule, which dropped every reviewer issue that merely opened like a
+    no-op, without a record, so they cannot show whether the prompt lines reduced such fixes. No
+    consistency finding in them was dropped.
 - Not covered: a reviewer's literal replacement (`replace_from`/`replace_to`) in an ordinary revision round
   carries the same risk and is not given this rule.
 

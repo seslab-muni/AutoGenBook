@@ -4,6 +4,7 @@ patch is told to inflect a term it replaces."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,7 +25,7 @@ NO_OP = "No change needed. This is correct."
     "None. This is correct.", NO_OP, "N/A", "Nothing to fix.", "None required.", "Not required.", "Keep as is.",
     "No change needed.", "No changes.", "No revision needed at this stage.", "This is fine as written.", "OK as is.",
     "Žádná změna není nutná.", "Není třeba nic měnit.", "Nic není třeba měnit.", "Žádné úpravy nejsou potřeba.",
-    "Bez úprav.", "Beze změn.", "Ponechat beze změny.", "This is correct.",
+    "Bez úprav.", "Beze změn.", "Ponechat beze změny.", "This is correct.", "Žádná změna není potřebná.",
 ])
 def test_a_fix_that_says_only_that_nothing_needs_changing_is_recognised(fix: str) -> None:
     assert no_fix_needed(fix)
@@ -45,6 +46,13 @@ def test_a_fix_that_says_only_that_nothing_needs_changing_is_recognised(fix: str
 ])
 def test_a_fix_that_goes_on_is_kept(fix: str) -> None:
     assert not no_fix_needed(fix)
+
+
+def test_a_degenerate_repetition_is_answered_at_once() -> None:
+    start = time.perf_counter()
+    for phrase in ("nic není třeba ", "This is fine as is. ", "Ponechat beze změny. "):
+        assert not no_fix_needed(phrase * 40 + "x")
+    assert time.perf_counter() - start < 0.5
 
 
 def _issue(fix: str, severity: str = "minor", type_: str = "length", replace_from: str = "") -> ReviewIssue:
@@ -104,3 +112,12 @@ def test_no_op_issues_are_dropped_and_a_patch_is_told_to_inflect(tmp_path: Path)
         assert not rounds.exists() or not json.loads(rounds.read_text(encoding="utf-8")).get("rounds")
     patches = [c for c in fake.chat_calls("SectionRevision") if "Refer back to the earlier introduction" in c.user]
     assert patches and all(INFLECT_REPLACED_TERMS in c.user for c in patches)
+
+
+def test_every_drop_is_logged() -> None:
+    sink = MemorySink()
+    BookRun._log_idle(SimpleNamespace(sink=sink), "1-1", [_issue("None. This is correct.")])
+    BookRun._log_idle(SimpleNamespace(sink=sink), None, [_issue("Keep as is.")])
+    assert [(e["level"], e["node_key"]) for e in sink.events] == [("debug", "1-1"), ("debug", None)]
+    assert sink.events[0]["message"].startswith("Section 1-1: dropped 1 issue(s)")
+    assert sink.events[1]["message"].startswith("Consistency pass: dropped 1 issue(s)")

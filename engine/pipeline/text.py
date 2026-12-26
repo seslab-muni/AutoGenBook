@@ -324,7 +324,7 @@ _NO_OP = (
     r"|(?:keep|leave)(?: it)? as(?: it)? is|(?:it is |this is )?(?:fine|ok|okay|acceptable) as (?:it is|is|written)"
     r"|(?:this|it|the (?:text|sentence|section|term|reference|passage|wording))(?: is| reads)(?: already)?"
     r" (?:correct|fine|valid|accurate|acceptable|consistent)(?: as (?:it is|is|written))?"
-    r"|žádn[áéý] (?:změn[ay]|úprav[ay]|oprav[ay]|akce)(?: (?:není|nejsou) (?:nutn[áé]|potřeb[aný]*|třeba))?"
+    r"|žádn[áéý] (?:změn[ay]|úprav[ay]|oprav[ay]|akce)(?: (?:není|nejsou) (?:nutn[áé]|potřeb(?:a|n[áéý])|třeba))?"
     r"|beze? (?:změn[y]?|úprav)|nic(?: není)? (?:třeba|potřeba|nutné)(?: měnit)?|není (?:třeba|potřeba|nutné)(?: nic)?(?: měnit)?"
     r"|není nutná žádná (?:úprava|změna)|nic|netřeba|ponechat(?: beze změny| jak je)?"
     r"|(?:to )?je správně"
@@ -332,6 +332,12 @@ _NO_OP = (
 _NO_FIX_RE = re.compile(rf"\W*(?:{_NO_OP})(?:\W+(?:{_NO_OP}))*\W*", re.IGNORECASE)
 
 
+# The longest no-op seen is about 40 characters. Past this the text says more, and the repeated
+# pattern could backtrack exponentially on a degenerate input ("nic není třeba " twenty times).
+_NO_OP_MAX = 200
+
+
 def no_fix_needed(required_fix: str) -> bool:
     """Whether a review issue's required fix says that nothing needs to change, and nothing more (issue #372)."""
-    return bool((required_fix or "").strip()) and bool(_NO_FIX_RE.fullmatch(required_fix.strip()))
+    text = (required_fix or "").strip()
+    return 0 < len(text) <= _NO_OP_MAX and bool(_NO_FIX_RE.fullmatch(text))
