@@ -308,3 +308,24 @@ def removed_sentences(before: str, after: str, *, limit: int = 3000) -> str:
         out.append(f"- {sentence}")
         size += len(sentence) + 3
     return "\n".join(out) or "(nothing removed)"
+
+
+# Issue #372: a required fix that says nothing needs changing (now): "None.", "No immediate fix
+# required, but monitor ...", "No action strictly required; if expanding, ...", "Žádná změna není
+# nutná." Such an issue would be a card with nothing for the author to do. Only at the start of
+# the fix: a fix that asks for a change and mentions in passing what may stay is not one.
+_NO_FIX_RE = re.compile(
+    r"^\W*(?:"
+    r"(?:none|n/?a|nothing(?: (?:to|needs to be) (?:fix|chang)\w*)?)\b(?![ -]\w)"
+    r"|no (?:\w+ ){0,2}(?:fix|change|action|edit|correction)s? (?:is |are )?(?:\w+ )?(?:required|needed|necessary)"
+    r"|(?:this|the (?:text|sentence|section|term|reference)) is (?:already )?(?:correct|fine|valid|accurate)\b"
+    r"|žádn[áéý] (?:změna|úprava|oprava|akce)\b"
+    r"|(?:není|nic) (?:třeba|potřeba|nutné)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def no_fix_needed(required_fix: str) -> bool:
+    """Whether a review issue's required fix says that nothing needs to change (issue #372)."""
+    return bool(_NO_FIX_RE.match(required_fix or ""))
