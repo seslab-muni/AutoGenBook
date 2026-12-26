@@ -29,6 +29,7 @@ from engine.agents.base import Agent
 from engine.agents.models import (
     BookMetadata,
     CitationRewrite,
+    QuoteSelection,
     RewriteKind,
     BookOutline,
     ChapterPlan,
@@ -84,10 +85,12 @@ from engine.pipeline.rounds import RoundLog, made_worse, repair_entries, round_r
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
 from engine.pipeline.support import (
-    UNSUPPORTED_CITATION, Checked, SupportCheck, citation_records, reconcile_support, recorded_excerpts, replace_support_issues,
+    UNSUPPORTED_CITATION, Checked, Excerpts, SupportCheck, citation_records, reconcile_support, recorded_excerpts, replace_support_issues,
     with_support_issues,
 )
 from engine.pipeline.repair import Candidate, Repair, repair_findings
+from engine.pipeline.quotes import check_quotes, format_quotes
+from engine.prompts import load_prompt
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -123,6 +126,9 @@ SUBDIVIDE = Agent("book/subdivide", SubdivisionPlan, "book.subdivide", text_fiel
 PLAN = Agent("book/plan", ChapterPlan, "book.plan", text_fields=("title", "summary"))
 GLOSSARY = Agent("book/glossary", Glossary, "book.glossary", text_fields=("definition", "note"))
 WRITER = Agent("book/writer", SectionDraft, "book.writer", text_fields=("body_markdown",))
+# A5 (`write_from_quotes`): the quotes a section is written from, and the writer that writes from them.
+QUOTES = Agent("book/quotes", QuoteSelection, "book.quotes", temperature=0.0)
+QUOTE_WRITER = Agent("book/writer_quotes", SectionDraft, "book.writer", text_fields=("body_markdown",))
 REVIEWER = Agent("book/reviewer", SectionReview, "book.reviewer", temperature=0.1)
 VERIFIER = Agent("book/verifier", SectionVerification, "book.verifier", temperature=0.1)
 REVISER = Agent("book/reviser", SectionRevision, "book.reviser", text_fields=("body_markdown",))
@@ -182,7 +188,7 @@ class BookRun:
     # never fail at all (`task_late_stage`).
     optional_kinds: frozenset[str] = frozenset({"glossary", "consistency", "kb.figures"})
     agents = {
-        "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER,
+        "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER, "quotes": QUOTES, "writer_quotes": QUOTE_WRITER,
         "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "reviser_targeted": TARGETED_REVISER, "citation_rewrite": CITATION_REWRITE, "rewrite_faithful": REWRITE_FAITHFUL, "length": LENGTH,
         "consistency": CONSISTENCY, "figure_captions": FIGURE_CAPTIONS,
     }
@@ -1444,6 +1450,23 @@ class BookRun:
             self.sink.emit("generate", f"Section {key}: dropped figure marker(s) not offered to it: {', '.join(result.removed[:5])}", level="debug", node_key=key)
         return result.body
 
+    async def _quotes(self, key: str, context: str) -> str:
+        """A5: the quotes `key` is written from - selected by an agent, kept only where they stand
+        verbatim in what their key names - formatted for the writer."""
+        if not context.strip():
+            return "(none)"
+        wanted = load_prompt(self.agents["quotes"].prompt_id).required
+        values = {k: v for k, v in self.writer_values(key, context).items() if k in wanted}
+        selection = await self.agents["quotes"].run(self.ctx.llm, values, node_key=key)
+        checked = check_quotes(selection.quotes, Excerpts(context, self.retrieval.kb))
+        # Kept for the comparison with today's loop (engine-private, never uploaded).
+        atomic_write_json(self.paths.work / "quotes" / f"{key}.json", checked.to_json())
+        self.sink.emit(
+            "generate", f"Section {key}: {len(checked.kept)} of {len(selection.quotes)} quote(s) stand verbatim in their sources",
+            level="debug", node_key=key, payload={"kept": len(checked.kept), "proposed": len(selection.quotes)},
+        )
+        return format_quotes(checked.kept)
+
     async def _review_body(self, key: str, body: str, context: str) -> SectionReview:
         return await self.agents["reviewer"].run(
             self.ctx.llm, self.reviewer_values(key, body, context), node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
@@ -1513,7 +1536,11 @@ class BookRun:
         retrieved = await self._retrieve(key, queries)
         offered = await self._offer_figures(key, retrieved.items, queries)
         values = self.writer_values(key, retrieved.text or "(none)")
-        draft = await self.agents["writer"].run(self.ctx.llm, values, node_key=key)
+        writer = "writer"
+        if self.cfg.write_from_quotes and self.doc_type == "book":
+            values = {**{k: v for k, v in values.items() if k != "retrieved_context"}, "quotes": await self._quotes(key, retrieved.text or "")}
+            writer = "writer_quotes"
+        draft = await self.agents[writer].run(self.ctx.llm, values, node_key=key)
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
         body = await self._place_referenced_figures(key, body, offered)
         body = self._check_figures(key, body, set(offered))

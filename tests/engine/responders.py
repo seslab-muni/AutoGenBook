@@ -307,11 +307,28 @@ def _section_title(prompt: str) -> str:
     return first_match(re.compile(r"(?im)^-\s*Title:\s*(.+?)\s*$"), prompt) or "the section"
 
 
+_EXCERPT_RE = re.compile(r'^\[[^\]\n]+\] kind=\S+ .*?cite_key="(?P<key>[^"]+)".*\n(?P<text>[^\n]+)', re.MULTILINE)
+
+
+@register("QuoteSelection")
+def quote_selection(call: Any) -> dict:
+    """A5: the first sentence of each kb excerpt, copied verbatim, and one quote no excerpt has."""
+    quotes = []
+    for match in _EXCERPT_RE.finditer(call.user):
+        if match.group("key").startswith("kb_"):
+            sentence = re.split(r"(?<=[.!?])\s", match.group("text").strip(), maxsplit=1)[0]
+            quotes.append({"key": match.group("key"), "quote": sentence, "point": "a fact"})
+    if quotes:
+        quotes.append({"key": quotes[0]["key"], "quote": "A sentence that no excerpt of this section contains.", "point": "x"})
+    return {"quotes": quotes}
+
+
 @register("SectionDraft")
 def section_draft(call: Any) -> dict:
     prompt = call.prompt
     key = node_key_of(prompt) or "0"
-    found = cite_keys_in(call.user)
+    # A5's writer is shown quotes under their keys (`Q1 [kb_...]`), not excerpts.
+    found = cite_keys_in(call.user) or re.findall(r"(?m)^Q\d+ \[([^\]]+)\]", call.user)
     cites = [k for k in found if not k.startswith("web_")][:2] + [k for k in found if k.startswith("web_")][:1]
     words = target_words(prompt)
     body = filler_paragraphs(f"{_section_title(prompt)} ({key})", words, cite=cites, seed=f"draft:{key}", language=output_language(prompt))
