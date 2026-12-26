@@ -1,7 +1,8 @@
 import type { Locator } from '@playwright/test';
 
 /**
- * Wait until every CSS animation inside `locator` (and the page's dialog overlay) has finished.
+ * Wait until every finite CSS animation on `locator`'s page has finished: the dialog's own, its
+ * overlay's, anything else axe would scan.
  *
  * A shadcn/ui dialog fades and zooms in (`animate-in fade-in-0 zoom-in-95`). axe read while that
  * runs sees the content still partly transparent over the black overlay and reports a blended
@@ -10,14 +11,13 @@ import type { Locator } from '@playwright/test';
  * a sleep.
  */
 export async function settled(locator: Locator): Promise<void> {
+  // Every animation of the document, as axe scans the whole page (a menu still fading out, a
+  // nested dialog's or a sheet's overlay), except those that never end (`animate-spin`): waiting
+  // on one of those would hang until the test's timeout (#425 review).
   await locator.evaluate(async (el) => {
-    const overlay = el.ownerDocument.querySelector('[data-slot="dialog-overlay"]');
-    const animations = [
-      ...el.getAnimations({ subtree: true }),
-      ...(overlay ? overlay.getAnimations() : []),
-    ];
-    // An endless animation (a spinner) never finishes: only the finite ones are waited for.
-    const finite = animations.filter((a) => a.effect?.getTiming().iterations !== Infinity);
-    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
+    const finite = el.ownerDocument
+      .getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
   });
 }
