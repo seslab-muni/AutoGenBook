@@ -278,7 +278,10 @@ function announcement(suggestion: Comment, payload: SuggestionPayload): string {
     case 'running':
       return 'The copilot is working on a suggestion.';
     case 'pending':
-      if (payload.verb === 'proofread' && payload.hunks.length === 0) return 'Nothing to correct.';
+      if (payload.hunks.length === 0)
+        return payload.verb === 'proofread'
+          ? 'Nothing to correct.'
+          : 'Suggestion ready to review: no changes.';
       return `Suggestion ready to review: ${payload.hunks.length} ${payload.hunks.length === 1 ? 'change' : 'changes'}.`;
     case 'failed':
       return 'The suggestion failed.';

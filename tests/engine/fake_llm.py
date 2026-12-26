@@ -30,6 +30,8 @@ What it answers:
   can be switched off to test the client's fallback).
 - `POST .../audio/speech`: an MP3 of silent frames, 0.4 s per input word.
 - `GET .../models`, Tavily search, and HEAD/GET for DOI/URL verification.
+- `revise_unchanged=True` (`serve --revise-unchanged`): a copilot revision
+  hands the passage back unchanged with an explanation (issue #434).
 - `served_models=` (`serve --models a,b`): the only models it offers; a chat
   request for any other is answered as the e-INFRA LiteLLM gateway answers a
   retired model (`UNKNOWN_MODEL_BODY`, recorded 2026-12-26, issue #431).
@@ -79,6 +81,25 @@ def unknown_model_body(model: str) -> dict[str, Any]:
             "code": "400",
         }
     }
+
+
+UNCHANGED_EXPLANATION = (
+    "The passage was left unchanged because its inline mathematical notation is already rendered as "
+    "proper LaTeX math rather than raw markup, so no correction was needed."
+)
+
+
+def _last_body(call: "FakeCall") -> str:
+    bodies = _responders._BODY_RE.findall(call.prompt)
+    return bodies[-1] if bodies else ""
+
+
+def _unchanged_section(call: "FakeCall") -> dict[str, Any]:
+    return {"body_markdown": _last_body(call), "summary": UNCHANGED_EXPLANATION, "changes_made": []}
+
+
+def _unchanged_range(call: "FakeCall") -> dict[str, Any]:
+    return {"replacement_markdown": _last_body(call), "summary": UNCHANGED_EXPLANATION, "changes_made": []}
 
 
 SCHEMA_NAME_RE = re.compile(r"Schema name:\s*([A-Za-z0-9_\-]+)")
@@ -184,6 +205,7 @@ class FakeLLM:
         resolvable_urls: set[str] | None = None,
         overrides: dict[str, Callable[[FakeCall], Any]] | None = None,
         served_models: tuple[str, ...] | None = None,
+        revise_unchanged: bool = False,
     ) -> None:
         self.supports = tuple(supports)
         self.served_models = tuple(served_models) if served_models is not None else None
@@ -197,6 +219,9 @@ class FakeLLM:
         self.tavily_results = tavily_results or []
         self.resolvable_urls = set(resolvable_urls or set())
         self.overrides = dict(overrides or {})
+        if revise_unchanged:
+            self.overrides.setdefault("SectionRevision", _unchanged_section)
+            self.overrides.setdefault("RangeRevision", _unchanged_range)
         self.calls: list[FakeCall] = []
         self._lock = threading.Lock()
         self._in_flight = 0
@@ -635,9 +660,10 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--port", type=int, default=8099)
     serve.add_argument("--latency", type=float, default=0.0)
     serve.add_argument("--models", default=None, help="comma-separated: the only models served (others answer 400)")
+    serve.add_argument("--revise-unchanged", action="store_true", help="copilot revisions change nothing")
     args = parser.parse_args(argv)
     served = tuple(m.strip() for m in args.models.split(",") if m.strip()) if args.models else None
-    fake = FakeLLM(latency_s=args.latency, served_models=served)
+    fake = FakeLLM(latency_s=args.latency, served_models=served, revise_unchanged=args.revise_unchanged)
     server = _make_server(fake, args.host, args.port)
     print(f"fake LLM listening on http://{args.host}:{server.server_address[1]}/v1", flush=True)
     try:
