@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from sqlalchemy import case, func, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
@@ -350,7 +351,7 @@ class SqlAlchemyRunRepository:
             return None
         return await self._get_fresh(run.id)
 
-    async def request_cancel(self, run_id: uuid.UUID) -> Run | None:
+    async def request_cancel(self, run_id: uuid.UUID) -> tuple[Run | None, bool]:
         """Set `cancel_requested` (and, for a run still `queued`, resolve it
         straight to `cancelled` since no worker has claimed it yet to do so
         itself) via a targeted `UPDATE`, never the full-row overwrite
@@ -362,25 +363,58 @@ class SqlAlchemyRunRepository:
         `status`, so a run that has already finished by the time this
         commits is simply left alone."""
         now = datetime.now(timezone.utc)
-        queued_result = await self._session.execute(
+        # One statement, so it decides on the row as it is at that instant (issue #324): with two
+        # (`queued -> cancelled`, then the flag on a `running` row) a worker's release committing
+        # between them left the run `queued` with no cancel at all, to run later as if never
+        # cancelled. A `running` row keeps its status (its worker's `finalize` decides the end);
+        # a row released after this keeps the flag, and its next claim ends it cancelled.
+        # The second value says whether this statement ended the run (`queued -> cancelled`): read
+        # from the statement itself, never from a re-read a worker could have changed since.
+        was_queued = RunRecord.status == RunStatus.queued
+        result = await self._session.execute(
             update(RunRecord)
-            .where(RunRecord.id == run_id, RunRecord.status == RunStatus.queued)
+            .where(RunRecord.id == run_id, RunRecord.status.in_((RunStatus.queued, RunStatus.running)))
             .values(
-                status=RunStatus.cancelled,
                 cancel_requested=True,
-                error="cancelled before it started",
-                finished_at=now,
+                status=case((was_queued, RunStatus.cancelled), else_=RunRecord.status),
+                error=case((was_queued, "cancelled before it started"), else_=RunRecord.error),
+                finished_at=case((was_queued, now), else_=RunRecord.finished_at),
             )
+            .returning(RunRecord.status)
         )
-        if queued_result.rowcount == 0:
-            # Not `queued` (already `running`, or already terminal) - only
-            # ever flip the flag on a `running` row; a worker's own
-            # `finalize` decides the actual terminal status.
-            await self._session.execute(
+        ended = result.scalar_one_or_none() == RunStatus.cancelled
+        await self._session.commit()
+        return await self._get_fresh(run_id), ended
+
+    async def hold_for_cancel(self, run_id: uuid.UUID, holder: str) -> bool:
+        """Take a `queued` run's place in its project's lane to end it (issue #324): `queued ->
+        running` under `holder`, with `cancel_requested`, refused (False) when the run is no
+        longer queued or the project already has a `running` run (`uq_runs_project_running`),
+        so nothing else of the project runs while the caller undoes what a released claim of the
+        run left in the shared work dir. No attempt is counted. A holder that dies leaves the run
+        `running` without heartbeats: `requeue_stale` hands it back and its next claim ends it."""
+        now = datetime.now(timezone.utc)
+        try:
+            result = await self._session.execute(
                 update(RunRecord)
-                .where(RunRecord.id == run_id, RunRecord.status == RunStatus.running)
-                .values(cancel_requested=True)
+                .where(RunRecord.id == run_id, RunRecord.status == RunStatus.queued)
+                # No `started_at`: the run never starts (it ends as a queued cancel does).
+                .values(status=RunStatus.running, locked_by=holder, heartbeat_at=now, cancel_requested=True)
             )
+            await self._session.commit()
+        except IntegrityError:
+            await self._session.rollback()
+            return False
+        return (result.rowcount or 0) > 0
+
+    async def flag_cancel(self, run_id: uuid.UUID) -> Run | None:
+        """Only set `cancel_requested` on a `queued` or `running` run: whichever worker claims or
+        holds it next ends it cancelled (`GenerationService._execute`/its drain loop)."""
+        await self._session.execute(
+            update(RunRecord)
+            .where(RunRecord.id == run_id, RunRecord.status.in_((RunStatus.queued, RunStatus.running)))
+            .values(cancel_requested=True)
+        )
         await self._session.commit()
         return await self._get_fresh(run_id)
 

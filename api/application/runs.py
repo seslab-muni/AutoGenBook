@@ -117,6 +117,70 @@ def _read_text_or_none(path: Path) -> str | None:
         return None
 
 
+def rollback_regenerate_sync(out_dir: Path, cli_key: str, run_id: str) -> None:
+    """Undo `GenerationService._backup_before_regenerate_sync`'s mutations: restore
+    `structure_graph.json` and the target section's Markdown from their
+    pre-attempt backups (or, if a section didn't exist before this
+    attempt - no backup was ever taken for it - remove whatever a
+    failed/cancelled CLI run may have partially written), then clear
+    the backups so a *later* regenerate attempt on this node doesn't
+    find and restore this one's stale snapshot instead of its own."""
+    history_dir = out_dir / "regen_history"
+    owner = history_dir / _REGEN_OWNER_FILENAME
+    if _read_text_or_none(owner) != run_id:
+        return  # this run never got to touch the work dir
+    graph_backup = history_dir / "structure_graph.json.prev"
+    section_backup = history_dir / f"{cli_key}.md.prev"
+    graph_path = out_dir / "structure_graph.json"
+    section_path = out_dir / "sections" / f"{cli_key}.md"
+
+    if graph_backup.is_file():
+        shutil.copyfile(graph_backup, graph_path)
+        graph_backup.unlink()
+
+    if section_backup.is_file():
+        section_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(section_backup, section_path)
+        section_backup.unlink()
+    elif section_path.is_file():
+        section_path.unlink()
+    owner.unlink()
+
+
+# `locked_by` of a run the API holds in its project's lane while it ends it (issue #324).
+API_CANCEL_HOLDER = "api:cancel"
+
+
+def regenerate_prepared(run: Run) -> bool:
+    """Whether a claim of this regenerate run got through its preparation: the backups next to
+    the work dir's sections are this run's (`regen_history/owner`)."""
+    owner = Path(run.work_dir) / book_command.OUT_DIRNAME / "regen_history" / _REGEN_OWNER_FILENAME
+    return _read_text_or_none(owner) == str(run.id)
+
+
+async def roll_back_regenerate(run: Run, outline: OutlineRepository, cli_key: str | None = None) -> None:
+    """`rollback_regenerate_sync` for a `regenerate_section` run that ends without succeeding, from
+    whichever process ends it: the worker (`GenerationService`), or the API holding the run's
+    lane when the run is cancelled while `queued` after a claim got through its preparation and
+    handed it back (issue #324; the API mounts the runs volume). `cli_key`: the target's key when the caller knows it;
+    else read from the outline. Best-effort: a failure is logged, never raised."""
+    if run.kind != RunKind.regenerate_section:
+        return
+    try:
+        if not cli_key:
+            if run.target_node_id is None:
+                return
+            positioned = {n.id: n for n in assign_positions(await outline.list(run.project_id))}
+            node = positioned.get(run.target_node_id)
+            cli_key = node.cli_key if node is not None else None
+        if not cli_key:
+            return
+        out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
+        await run_in_threadpool(rollback_regenerate_sync, out_dir, cli_key, str(run.id))
+    except Exception:  # noqa: BLE001 - rollback is best-effort
+        logger.exception("run %s: failed to roll back regenerate changes", run.id)
+
+
 # Matches an absolute filesystem path (`/app/runs/<uuid>/out/...`, a MinIO/S3
 # endpoint URL's path component, ...) or an `http(s)://` URL - the shapes a
 # raw boto3/OSError message tends to carry (issue #82). Two or more path
@@ -515,6 +579,15 @@ class RunService:
         if run.status not in (RunStatus.queued, RunStatus.running):
             raise Conflict(f"run {run_id} is already {run.status.value}")
 
+        if (
+            run.status == RunStatus.queued
+            and run.kind == RunKind.regenerate_section
+            and await run_in_threadpool(regenerate_prepared, run)
+        ):
+            # A claim got through the run's preparation and handed it back (a worker shutting
+            # down, #322; a stale requeue): the shared work dir holds its backups (#324).
+            return await self._fill_llm_model(await self._cancel_prepared_regenerate(run))
+
         # `request_cancel` only ever touches the specific column(s) each
         # transition needs, guarded by the row's *current* status, instead
         # of overwriting the whole row from this (potentially already
@@ -522,31 +595,18 @@ class RunService:
         # this closes (issue #56): a queued run claimed by a worker, or a
         # running run that the worker's own `_finalize`/`_fail` finished,
         # in the narrow window between the read above and this write.
-        saved = await self._runs.request_cancel(run_id)
+        saved, ended = await self._runs.request_cancel(run_id)
         if saved is None:
             raise NotFound(f"run {run_id} does not exist")
 
-        if saved.status == RunStatus.cancelled:
+        if ended:
             # We won the "queued -> cancelled" transition (a worker never
             # got to claim it first) - the worker's own `_finalize`/`_fail`
             # never run for this run, so do here what they would have done:
             # without a "done" event, `GET /runs/{id}/events/stream` polled
             # forever (issue #63), and a `regenerate_section` target node
             # stayed at `drafting` forever.
-            if (
-                saved.target_node_id is not None
-                and saved.target_node_previous_status is not None
-            ):
-                node = await self._outline.get(saved.target_node_id)
-                if node is not None:
-                    await self._outline.update(
-                        dataclass_replace(
-                            node,
-                            status=saved.target_node_previous_status,
-                            updated_at=datetime.now(timezone.utc),
-                        ),
-                        fields=("status",),
-                    )
+            await self._revert_target_status(saved)
             next_seq = await self._events.max_seq(run_id) + 1
             await self._events.append_batch(run_id, [build_done_event(saved, next_seq)])
         # Else: still `running` (a worker holds it) - `cancel_requested` is
@@ -556,6 +616,49 @@ class RunService:
         # above - fill it here too so a legacy run's `llmModel` is never `null` on this
         # response either.
         return await self._fill_llm_model(saved)
+
+    async def _cancel_prepared_regenerate(self, run: Run) -> Run:
+        """End a queued regenerate run whose released claim left its backups in the base work
+        dir, which the project's other runs share: only while holding the project's lane
+        (`hold_for_cancel`), so no export or other regenerate starts there while the work dir is
+        rolled back. When the lane is taken (another run of the project is running) or the run
+        moved on meanwhile, only the cancel is recorded: the claim that next takes the lane ends
+        the run and rolls it back (`GenerationService._execute`)."""
+        if not await self._runs.hold_for_cancel(run.id, API_CANCEL_HOLDER):
+            saved = await self._runs.flag_cancel(run.id)
+            if saved is None:
+                raise NotFound(f"run {run.id} does not exist")
+            return saved
+        held = await self._runs.get(run.id)
+        assert held is not None  # held under our lock a moment ago; runs are never deleted
+        await roll_back_regenerate(held, self._outline)
+        await self._revert_target_status(held)
+        ended = await self._runs.finalize(
+            dataclass_replace(
+                held, status=RunStatus.cancelled, error="run was cancelled",
+                cancel_requested=True, finished_at=datetime.now(timezone.utc),
+            ),
+            expected_locked_by=API_CANCEL_HOLDER,
+        )
+        if ended is None:  # the stale sweep took it back meanwhile: its next claim ends it
+            current = await self._runs.get(run.id)
+            return current if current is not None else held
+        next_seq = await self._events.max_seq(run.id) + 1
+        await self._events.append_batch(run.id, [build_done_event(ended, next_seq)])
+        return ended
+
+    async def _revert_target_status(self, run: Run) -> None:
+        """A regenerate run's target back to the status it had before the run was queued."""
+        if run.target_node_id is None or run.target_node_previous_status is None:
+            return
+        node = await self._outline.get(run.target_node_id)
+        if node is not None:
+            await self._outline.update(
+                dataclass_replace(
+                    node, status=run.target_node_previous_status, updated_at=datetime.now(timezone.utc)
+                ),
+                fields=("status",),
+            )
 
     async def events(
         self, run_id: uuid.UUID, *, after_seq: int, limit: int
@@ -2165,57 +2268,10 @@ class GenerationService:
         if section_path.is_file():
             section_path.unlink()
 
-    @staticmethod
-    def _rollback_regenerate_sync(out_dir: Path, cli_key: str, run_id: str) -> None:
-        """Undo `_backup_before_regenerate_sync`'s mutations: restore
-        `structure_graph.json` and the target section's Markdown from their
-        pre-attempt backups (or, if a section didn't exist before this
-        attempt - no backup was ever taken for it - remove whatever a
-        failed/cancelled CLI run may have partially written), then clear
-        the backups so a *later* regenerate attempt on this node doesn't
-        find and restore this one's stale snapshot instead of its own."""
-        history_dir = out_dir / "regen_history"
-        owner = history_dir / _REGEN_OWNER_FILENAME
-        if _read_text_or_none(owner) != run_id:
-            return  # this run never got to touch the work dir
-        graph_backup = history_dir / "structure_graph.json.prev"
-        section_backup = history_dir / f"{cli_key}.md.prev"
-        graph_path = out_dir / "structure_graph.json"
-        section_path = out_dir / "sections" / f"{cli_key}.md"
-
-        if graph_backup.is_file():
-            shutil.copyfile(graph_backup, graph_path)
-            graph_backup.unlink()
-
-        if section_backup.is_file():
-            section_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(section_backup, section_path)
-            section_backup.unlink()
-        elif section_path.is_file():
-            section_path.unlink()
-        owner.unlink()
-
     async def _rollback_regenerate(self, run: Run) -> None:
-        if run.kind != RunKind.regenerate_section:
-            return
-        try:
-            # Set by this claim's `_prepare_regenerate`; a run ended before
-            # that (cancelled or out of attempts at claim time) may still
-            # hold backups from an earlier claim, so look the key up.
-            cli_key = self._regenerate_cli_key or await self._target_cli_key(run)
-            if not cli_key:
-                return
-            out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
-            await run_in_threadpool(self._rollback_regenerate_sync, out_dir, cli_key, str(run.id))
-        except Exception:  # noqa: BLE001 - rollback is best-effort
-            logger.exception("run %s: failed to roll back regenerate changes", run.id)
-
-    async def _target_cli_key(self, run: Run) -> str | None:
-        if run.target_node_id is None:
-            return None
-        flat_nodes = await self._outline.list(run.project_id)
-        node = {n.id: n for n in assign_positions(flat_nodes)}.get(run.target_node_id)
-        return node.cli_key if node is not None else None
+        # Set by this claim's `_prepare_regenerate`; a run ended before that (cancelled or out of
+        # attempts at claim time) may still hold backups from an earlier claim: looked up then.
+        await roll_back_regenerate(run, self._outline, self._regenerate_cli_key)
 
     @staticmethod
     def _write_json_sync(path: Path, data: dict[str, Any]) -> None:
@@ -2551,7 +2607,18 @@ class GenerationService:
         `structure_graph.json` already exists gets `options.resume`
         flipped on first, the same way a stale-requeued one does, so
         whichever worker picks it up next resumes instead of starting
-        over."""
+        over. A run cancelled meanwhile is not handed back: it ends
+        cancelled here (rolled back like any other end), instead of waiting
+        in the queue, still shown `queued`, for a claim to end it (#324)."""
+        current = await self._runs.get(run.id)
+        if (
+            current is not None
+            and current.cancel_requested
+            and current.status == RunStatus.running
+            and current.locked_by == self._worker_id  # not a run the stale sweep gave another worker
+        ):
+            run.cancel_requested = True
+            return await self._end(run, RunStatus.cancelled, "run was cancelled", await self._projects.get(run.project_id))
         resume = run.options.resume
         if run.kind == RunKind.full and not resume:
             graph_path = Path(run.work_dir) / book_command.OUT_DIRNAME / "structure_graph.json"

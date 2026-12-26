@@ -520,3 +520,48 @@ async def test_two_concurrent_workers_never_claim_the_same_run(
     all_claimed = results[0] + results[1]
     assert len(all_claimed) == 10
     assert len(set(all_claimed)) == 10
+
+
+@requires_postgres
+async def test_a_cancel_racing_a_release_is_never_lost(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Issue #324: a cancel of a `running` run that a worker hands back to the queue at the same
+    moment. `request_cancel` used two statements - `queued -> cancelled`, then the flag on a
+    `running` row - and a release committing between them left the run `queued` with no cancel at
+    all: it would run later as if never cancelled. Whichever way the two land, the run must end
+    `cancelled` now or carry `cancel_requested` (its next claim then ends it cancelled)."""
+    async with session_factory() as session:
+        project_id = await _seed_project(session)
+        run = await SqlAlchemyRunRepository(session).add(_run(project_id))
+        assert await SqlAlchemyRunQueue(session).claim("worker-1") is not None
+
+    async with session_factory() as session:
+        repo = SqlAlchemyRunRepository(session)
+        released: list[bool] = []
+        execute, commit = session.execute, session.commit
+
+        async def release_now() -> None:
+            if not released:
+                async with session_factory() as other:  # the worker, in its own transaction
+                    released.append(await SqlAlchemyRunQueue(other).release(run.id, "worker-1"))
+
+        async def execute_after_the_first(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+            if calls.append(1) or len(calls) > 1:
+                await release_now()  # lands between the cancel's statements, if it has two
+            return await execute(*args, **kwargs)
+
+        async def commit_then_release() -> None:
+            await commit()
+            await release_now()  # else right after the cancel committed
+
+        calls: list[int] = []
+        session.execute = execute_after_the_first  # type: ignore[method-assign]
+        session.commit = commit_then_release  # type: ignore[method-assign]
+        await repo.request_cancel(run.id)
+
+    async with session_factory() as session:
+        after = await SqlAlchemyRunRepository(session).get(run.id)
+    assert released == [True]
+    assert after is not None
+    assert after.status == RunStatus.cancelled or (after.status == RunStatus.queued and after.cancel_requested)
