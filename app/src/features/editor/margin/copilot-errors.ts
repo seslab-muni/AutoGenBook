@@ -35,6 +35,9 @@ const PROOFREAD_START_MESSAGES: Record<string, string> = {
   revision_in_progress: 'This section is being revised or proofread already.',
 };
 
+/** A failed suggestion whose model the endpoint does not offer: only another model helps (issue #431). */
+export const MODEL_UNAVAILABLE = 'llm_model_unavailable';
+
 /** Why a started revision ended: `payload.error.code` of a failed suggestion. */
 const FAILURE_MESSAGES: Record<string, string> = {
   llm_auth: 'The language model provider rejected the API key. Check your key in account settings.',
@@ -42,6 +45,9 @@ const FAILURE_MESSAGES: Record<string, string> = {
   llm_timeout:
     'The language model took too long to answer. Try again, or select a smaller passage.',
   llm_error: 'The language model provider returned an error. Try again.',
+  // The server's message names the model (`describeSuggestionFailure`); this backs up an empty one.
+  llm_model_unavailable:
+    'The model is not available on the LLM endpoint. Choose another model in the project settings.',
   llm_config: 'The language model is not configured correctly for this project.',
   unusable_output:
     'The model’s answer could not be read. Try again, perhaps with a clearer instruction.',
@@ -135,6 +141,7 @@ export function describeStartError(
 export function describeSuggestionFailure(code: string | null, message: string): string {
   const known = code ? FAILURE_MESSAGES[code] : undefined;
   if (code === 'revision_failed' && message) return `${known} ${message}`;
+  if (code === MODEL_UNAVAILABLE && message) return message;
   return known ?? (message || 'The revision failed.');
 }
 

@@ -860,7 +860,8 @@ events, a polite live region announcing the change, **Cancel** for its author on
 (the diff, the model's summary, `changesMade`, `warnings` and `droppedCitations`, **Accept**,
 **Reject**, **Try again** with *Edit the instruction…* / *Ask again as it was*), **failed** and
 **cancelled** (the `error.code` in words, **Try again**, **Dismiss** = delete; they stay in the margin
-until dismissed) and **accepted** / **rejected** (compact, hidden with the resolved ones by default). A
+until dismissed; `llm_model_unavailable` shows the server's message, which names the model, and leads
+with **Choose a model**, which opens the project settings, for whoever may change them - issue #431) and **accepted** / **rejected** (compact, hidden with the resolved ones by default). A
 suggestion that arrived in a comment thread renders as a block inside that thread's card with the
 same parts. The diff is built by hand from `payload.hunks` over `originalMarkdown`: removed text on a
 destructive tint with a strike-through and "Removed:" for screen readers, added text on a success

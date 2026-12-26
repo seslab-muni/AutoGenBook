@@ -7,6 +7,7 @@ import {
   Circle,
   CircleCheck,
   Loader2,
+  Settings,
   Sparkles,
   TriangleAlert,
   X,
@@ -28,11 +29,13 @@ import type { MarginCardContext, MarginCardPartProps } from './card-registry';
 import {
   describeStartError,
   describeSuggestionFailure,
+  MODEL_UNAVAILABLE,
   type CopilotFailure,
 } from './copilot-errors';
 import { DefaultQuote } from './default-parts';
 import { DRAFT_ID, useMarginStore } from './margin-store';
 import { useProjectAccess } from '@/features/projects/access';
+import { useUiStore } from '@/stores/ui-store';
 import { CommentMarkdown } from './comment-markdown';
 import { SuggestionDiff } from './suggestion-diff';
 import { useSelectedHunks } from './hunk-selection';
@@ -339,6 +342,9 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   const mayReject = mayAccept || (own && can.suggest);
   // Trying a pending suggestion again rejects it once the new one is asked for.
   const mayRetry = can.suggest && (status !== 'pending' || mayReject);
+  // The model is gone from the endpoint: the way out is another model, set in the project settings.
+  const chooseModel =
+    status === 'failed' && payload.error?.code === MODEL_UNAVAILABLE && can.settings;
 
   async function run(
     task: () => Promise<{ ok: true } | { ok: false; failure: CopilotFailure }>,
@@ -652,6 +658,16 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
           </p>
           {failureNote}
           <div className="flex items-center gap-1.5">
+            {chooseModel ? (
+              <Button
+                type="button"
+                size="xs"
+                onClick={() => useUiStore.getState().openModal('settings')}
+              >
+                <Settings aria-hidden="true" />
+                Choose a model
+              </Button>
+            ) : null}
             {mayRetry ? tryAgain : null}
             {canDismiss ? (
               <Button

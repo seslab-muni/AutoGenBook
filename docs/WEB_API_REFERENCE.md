@@ -244,6 +244,8 @@ Auth required (unlike `health`/`ready` above — this reaches out to the deploym
 
 Status codes: `200` always (network/HTTP/parse failures degrade to `{items: [], warning: "..."}` rather than an error status).
 
+The pickers (`app/src/components/model-select.tsx`) mark a value that is not among a non-empty `items` (a model the gateway retired since a project stored it, issue #431) as not offered - an alert icon, `aria-invalid` and a tooltip - and never replace it; with `warning` set nothing is marked.
+
 Source: `api/application/system.py:SystemService`, `api/infrastructure/llm/model_catalog.py`, `api/presentation/routers/system.py:list_models`
 
 ## Files
@@ -848,7 +850,7 @@ Validation (`422` unless noted): `shorter` and `longer` together; nothing to do 
 | `acceptedAt`, `acceptedBy`, `appliedHunks` | `accepted` | `appliedHunks` is the list of hunk indexes applied, or `null` for all |
 | `rejectedAt`, `rejectedBy` / `cancelledBy` | `rejected` / `cancelled` | |
 
-`bodyMarkdown` of a pending suggestion is the model's summary (empty while running and on failure). `error.code` / problem `code` additions in this round: `content_conflict` (PATCH node, accept; carries `currentContentHash`), `section_too_large` (start). `error.code`: `llm_auth` (provider rejected the key), `llm_rate_limited`, `llm_timeout`, `llm_error` (any other provider failure), `llm_config`, `unusable_output` (the model's answer did not parse, even after a repair), `anchor_orphaned`, `revision_failed` (the engine refused the answer, e.g. it echoed the surrounding text; `message` explains), `invalid_request`, `timeout` (the job exceeded `REVISION_TIMEOUT_S`), `interrupted` (the API process died or restarted), `internal`. Messages are fixed user-facing texts - provider error text, URLs and keys never reach them.
+`bodyMarkdown` of a pending suggestion is the model's summary (empty while running and on failure). `error.code` / problem `code` additions in this round: `content_conflict` (PATCH node, accept; carries `currentContentHash`), `section_too_large` (start). `error.code`: `llm_model_unavailable` (the endpoint does not offer the model - retired, renamed or not available to the key; `message` names the model and points to the project settings; issue #431), `llm_auth` (provider rejected the key), `llm_rate_limited`, `llm_timeout`, `llm_error` (any other provider failure), `llm_config`, `unusable_output` (the model's answer did not parse, even after a repair), `anchor_orphaned`, `revision_failed` (the engine refused the answer, e.g. it echoed the surrounding text; `message` explains), `invalid_request`, `timeout` (the job exceeded `REVISION_TIMEOUT_S`), `interrupted` (the API process died or restarted), `internal`. Messages are fixed user-facing texts - provider error text, URLs and keys never reach them; the provider's error type/code and its scrubbed message are logged at warning level with the request id of the `POST` that started the revision.
 
 #### `GET /api/v1/suggestions/{suggestionId}/events/stream`
 
