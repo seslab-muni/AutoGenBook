@@ -126,12 +126,12 @@ def test_a_run_repairs_before_the_reviser_and_the_round_says_so(tmp_path: Path) 
 
     fake = FakeLLM(overrides={"SectionDraft": _citing_draft, "CitationRewrite": rewrite, "RewriteKind": lambda call: {"kind": "narrowed"}})
     work = make_work_dir(tmp_path)
-    # Off by default: without the setting the sentence goes to the reviser as before (#366).
+    # Off by default: without the settings the sentence goes to the reviser as before (#366).
     plain = FakeLLM(overrides={"SectionDraft": _citing_draft, "CitationRewrite": rewrite})
     assert api_run(make_work_dir(tmp_path, name="plain"), plain, outline="generate").exit_code == 0
     assert not plain.chat_calls("CitationRewrite")
     argv, env = api_argv(work, outline="generate")
-    run = run_cli(argv[2:], fake=fake, env={**env, **engine_env(work.parent), "AUTOGENBOOK_CITATION_REWRITE": "1"})
+    run = run_cli(argv[2:], fake=fake, env={**env, **engine_env(work.parent), "AUTOGENBOOK_CITATION_REPAIR": "1", "AUTOGENBOOK_CITATION_REWRITE": "1"})
     assert run.exit_code == 0, run.text
     section = (run.out_dir / "sections" / "1-2-1.md").read_text(encoding="utf-8")
     assert UNSUPPORTED_MARK not in section

@@ -46,5 +46,21 @@
   "new_sentence": "Model může z přepisu přednášky nebo kapitoly učebnice vygenerovat banku otázek na různých úrovních obtížnosti [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_17].",
   "excerpt_now_cited": "A model can generate a bank of questions at different difficulty levels from a lecture transcript or a chapter of a textbook. It is good practice to ask for the correct answer, an explanation, and the typical misconception behind each wrong option, and to discard questions that test trivia instead of understanding.",
   "_id": "cs-repair:9-5:r2:2"
+ },
+ {
+  "item": 7,
+  "kind": "recited",
+  "original_sentence": "V případě, že je použití generativních nástrojů součástí úkolu, měl by být tento fakt jasně deklarován, aby nedošlo k nejasnostem při hodnocení [kb_assessment_integrity_assessment_and_integrity_pd_f6822802_page_2_2].",
+  "new_sentence": "V případě, že je použití generativních nástrojů součástí úkolu, měl by být tento fakt jasně deklarován, aby nedošlo k nejasnostem při hodnocení [kb_assessment_integrity_assessment_and_integrity_pd_f6822802_page_2_3].",
+  "excerpt_now_cited": "Table 1: Three categories of assignments  For the category permitted with declaration, the declaration should name the tool, describe what it was used for, and include the key prompts. A short statement in the syllabus explains the categories to students at the start of the semester and prevents misunderstandings later.",
+  "_id": "cs-repair3:4-4:recited"
+ },
+ {
+  "item": 8,
+  "kind": "recited",
+  "original_sentence": "Pokud AI slouží jako tutor pro vysvětlení konceptů nebo generování cvičných problémů, slouží tato podpora jako doplněk, nikoliv náhrada konzultací s vyučujícím [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_20].",
+  "new_sentence": "Pokud AI slouží jako tutor pro vysvětlení konceptů nebo generování cvičných problémů, slouží tato podpora jako doplněk, nikoliv náhrada konzultací s vyučujícím [kb_genai_teaching_guide_genai_teaching_guide_md_348101ff_chunk_19].",
+  "excerpt_now_cited": "Models can give students immediate formative feedback on drafts, for example comments on the structure of an essay or on the readability of program code. Such feedback complements but does not replace feedback from the teacher, and students should be told clearly which parts of the feedback process are automated.",
+  "_id": "cs-repair3:9-3:recited"
  }
 ]

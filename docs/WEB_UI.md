@@ -228,11 +228,12 @@ the text: the round's numbers (raised -> fixed, open; words added and removed), 
 round answered, **Fixed** or **Still open** as the verifier found it (an issue it gave no verdict on
 stays open), or **Citation removed** (a broken-link icon, issue #363: the round dropped a citation the
 citation check found unsupported and kept the sentence, which is now an open "Unsupported claim" card,
-counted as open), **Re-cited** (a book-with-check icon, A2b: before the reviser the engine found another
+counted as open), **Re-cited** (a book-with-check icon, A2b, only with the engine's opt-in
+`AUTOGENBOOK_CITATION_REPAIR`: before the reviser the engine found another
 excerpt of the project's sources that the check finds states the sentence, and cites it instead; the words
 are unchanged) or **Rewritten to the source** (a pen icon: the sentence was rewritten to what its cited
-excerpt states, and the check passed the new sentence; only with the engine's opt-in
-`AUTOGENBOOK_CITATION_REWRITE`) - both resolved, with the engine's note naming
+excerpt states, and the check passed the new sentence; only with `AUTOGENBOOK_CITATION_REWRITE` too) - both
+resolved, with the engine's note naming
 what it did - with the verifier's note; a still-open issue keeps its review card's **Fix with
 Copilot** (the dialog closes onto the issue's card in the margin, where the suggestion comes in over
 the text) and **Dismiss**. Problems the revision introduced follow. A round the engine undid because

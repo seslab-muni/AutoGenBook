@@ -1314,8 +1314,9 @@ asks: the check spends the acceptor's key, an accepted suggestion is often edite
 
 ### A.11 Repairing an unsupported citation (A2b)
 
-In each revision round, before the reviser, the engine repairs the sentences the citation check found
-unsupported (`engine/pipeline/repair.py`, `BookRun._repair_support`):
+With `AUTOGENBOOK_CITATION_REPAIR=1`, in each revision round, before the reviser, the engine repairs the
+sentences the citation check found unsupported (`engine/pipeline/repair.py`, `BookRun._repair_support`). Both
+steps are off by default; see the result below.
 1. **Re-cite.** The project's sources are searched for the sentence. Each candidate is judged against the
    excerpt every later check reads for its key, never the search's own text, so the verdict holds to the
    final check. The unsupported key is replaced by a candidate the check finds states the sentence; the words
@@ -1349,6 +1350,7 @@ the D7 whole-rewrite runs (same drafts, repair off). Prod model `qwen3.8-flash-n
 | Czech | repair off | 14 | - | - | 7 / 7 / 0 | 0 / 7 |
 | | first version (rewrite on, no faithfulness check, search text judged) | 13 | 1 | 5 | 3 / 3 / 1 | 2 / 3 |
 | | shipped logic, rewrite on | 14 | 1 | 1 | 5 / 5 / 2 | 2 / 5 |
+| | after the review's fixes, re-cite only | 9 | 3 | - | 3 / 3 / 0 | 1 / 3 |
 | English | repair off | 4 | - | - | 1 / 2 / 1 | 2 / 2 |
 | | shipped logic, rewrite on | 2 | 0 | 0 | 2 / 0 / 0 | 0 / 0 |
 
@@ -1360,7 +1362,7 @@ Reading the table:
   back, and the final check flagged that one. The first version had judged the search's text, not the
   excerpt later checks read; the shipped logic judges the latter.
 - The two "shipped logic" rows predate the review's fixes. Those fixes tighten when a rewrite is attempted
-  and how repairs are recorded. The row "shipped default" below was run after them.
+  and how repairs are recorded. The row "after the review's fixes" was run with re-citation only.
 - Re-citation succeeded once in each Czech run and never in English. These bench books have 2 and 5 sources,
   so a sentence rarely has a second excerpt that states it. A project with more overlapping sources should
   see more.
@@ -1368,7 +1370,7 @@ Reading the table:
 **Hand check.** Two independent labellers, this workstream and an agent blind to the first labels, labelled
 the repaired sentences with the #374 guideline. The items and both label sets are in
 `scripts/bench_data/citation_repair/`.
-- Of the 8 repairs in these runs, 6 are labelled.
+- Of the repairs in these runs, 8 are labelled: 3 re-citations and 5 rewrites.
 - The 2 left out, both from the first version, had no excerpt in the final record:
   - `cs-repair:9-3`, the re-citation that did not hold (see above);
   - `cs-repair:2-1`, a rewrite that clearly replaced the claim and that the reviser then overwrote.
@@ -1383,16 +1385,26 @@ the repaired sentences with the #374 guideline. The items and both label sets ar
 | 4 | rewritten (first version) | supports / supports | corrected / replaced |
 | 5 | rewritten (first version) | supports / supports | narrowed / narrowed |
 | 6 | rewritten (first version) | supports / supports | replaced / replaced |
+| 7 | re-cited (after the fixes) | no / partial | - |
+| 8 | re-cited (after the fixes) | no / no | - |
 
 Result:
-- Each of the 6 labelled sentences is supported by the excerpt it now cites. That excludes the re-citation
-  that did not hold.
-- Both labellers found that 3 of the 5 labelled rewrites changed what the sentence asserts instead of
-  narrowing or correcting it; they differ only on which ones. One of them (item 2) passed the faithfulness
-  check. Counting the excluded 2-1, at least 4 of 6 rewrites replaced the claim.
-- So the rewrite step is off by default.
-- Re-citation is on. It never changes the words. Its one shipped case is supported, but that is n = 1: it
-  is worth re-measuring on a project with more overlapping sources.
+- **Both steps are off by default.** The mechanism, its recording in the rounds, and "what the review changed"
+  ship for the owner to switch on.
+- **Re-citation.** The check passed all 3 re-citations, but only 1 is truly supported (A and B). One was
+  `no` to both labellers; the other `no` to A and `partial` to B. Choosing among several candidates the one
+  the check passes picks up the check's occasional false `supported`. On the labelled set about 1 passed pair
+  in 10 is wrong; here the candidates were chosen because they passed.
+- **Rewriting.** Every rewrite is supported by its excerpt, but both labellers found that 3 of the 5 changed
+  what the sentence asserts instead of narrowing or correcting it; they differ only on which ones. Counting
+  the excluded 2-1, at least 4 of 6. One of them (item 2) had passed the faithfulness check.
+- **Small samples:** 3 re-citations, 5 rewrites.
+
+To enable either by default, it would need:
+- **For re-citation**, a stronger bar than one `supported`: for example two independent judges, or the
+  candidate judged `supported` twice, re-measured on a project with more overlapping sources.
+- **For rewriting**, a reliable way to keep the claim: on these runs neither the prompt nor the
+  faithfulness check did.
 
 ## Appendix B. Contract notes from the implementation
 
