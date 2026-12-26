@@ -212,7 +212,7 @@ def test_matching_the_largest_library_against_record_less_sources_is_bounded() -
     sources = [SourceRef(f"s{i}", None, f"poznamky_{i}_k_prednasce.pdf") for i in range(200)]
     started = time.monotonic()
     match_library(entries, sources)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 5  # 1 M pairs: each title is compacted once, not per pair
 
 
 def test_ris_organisations_with_a_comma() -> None:
@@ -246,7 +246,7 @@ def test_short_names_do_not_defeat_the_prefilter_and_huge_integers_are_refused()
     sources = [SourceRef(f"s{i}", None, f"{i}.pdf") for i in range(200)]
     started = time.monotonic()
     match_library(entries, sources)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 5  # 1 M pairs: each title is compacted once, not per pair
     with pytest.raises(UnreadableLibrary):
         parse_library('[{"title": "T", "volume": ' + "9" * 5000 + "}]", file_name="x.json")
 

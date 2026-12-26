@@ -204,12 +204,11 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"\w{4,}", fold(clean_text(text)).lower()))
 
 
-def _overlap(a: set[str], b: set[str], a_title: str, b_title: str) -> bool:
+def _overlap(a: set[str], b: set[str], x: int, y: int) -> bool:
     """Worth the costly comparison: half the long words shared, or - when one side has none -
-    titles of about the same length."""
+    titles of about the same length (`x`, `y`: their compact lengths, computed once per title)."""
     if a and b:
         return len(a & b) >= 0.5 * min(len(a), len(b))
-    x, y = len(compact_title(a_title)), len(compact_title(b_title))
     return bool(x and y) and 0.7 <= x / y <= 1.4
 
 
@@ -235,12 +234,13 @@ def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[Source
     by_doi = {d: s for s in sources if s.record and (d := _doi(s.record))}
     by_isbn = {i: s for s in sources if s.record and (i := _isbn(s.record))}
     titled = [
-        (s, str(s.record.get("title")), _words(str(s.record.get("title"))))
+        (s, title, _words(title), len(compact_title(title)))
         for s in sources
         if s.record and s.record.get("title")
+        for title in [str(s.record.get("title"))]
     ]
     bare = [
-        (s, stem, _words(stem))
+        (s, stem, _words(stem), len(compact_title(stem)))
         for s in sources
         if not (s.record and s.record.get("title"))
         for stem in [readable_stem(s.file_name)]
@@ -258,11 +258,12 @@ def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[Source
             sure = not part or _alike(title, str(record.get("title") or "")) >= TITLE_SURE
             candidates.append(LibraryMatch(index, source.id, "isbn", sure, 2.0 if sure else 1.5))
             continue
-        if not compact_title(title):
+        length = len(compact_title(title))
+        if not length:
             continue
         words, year, author = _words(title), year_of(entry), first_family(entry)
-        for source, source_title, source_words in titled:
-            if not _overlap(words, source_words, title, source_title):
+        for source, source_title, source_words, source_length in titled:
+            if not _overlap(words, source_words, length, source_length):
                 continue
             score = _alike(title, source_title)
             if score < TITLE_DOUBT:
@@ -274,8 +275,8 @@ def match_library(entries: Sequence[Mapping[str, Any]], sources: Sequence[Source
             )
             sure = score >= TITLE_SURE and same_when and not _conflicting(entry, record)
             candidates.append(LibraryMatch(index, source.id, "title", sure, score))
-        for source, stem, stem_words in bare:
-            if not _overlap(words, stem_words, title, stem):
+        for source, stem, stem_words, stem_length in bare:
+            if not _overlap(words, stem_words, length, stem_length):
                 continue
             score = _alike(title, stem)
             if score >= TITLE_DOUBT:
