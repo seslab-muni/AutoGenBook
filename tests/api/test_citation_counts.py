@@ -3,8 +3,12 @@ counts only while the paragraph it judged stands unchanged, clusters as the edit
 
 from __future__ import annotations
 
+import json
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from api.application.review_overview import CitationCounts, citation_counts
 
@@ -48,3 +52,19 @@ def test_an_edited_paragraph_and_a_parent_node_count_as_the_editor_shows_them() 
     # A bracket that is not a citation (a link, a key without a known prefix) is not counted.
     plain = _node("See [the docs](https://x.y) and [note 1].", {})
     assert citation_counts([plain], []) == CitationCounts()
+
+
+# One fixture for both rules: the app's `citation-counts.test.ts` runs the same cases through the
+# chips' `citationStatuses`, so the overview and the chips cannot drift (code spans and fences,
+# adjacency across a newline, a tab or a no-break space, `\cite` and `\footnote`, a list item after a
+# paragraph line, a display-math block closed on its last line, a re-indented paragraph, ...).
+_FIXTURE = Path(__file__).resolve().parents[2] / "app/src/features/editor/__fixtures__/citation-counts.json"
+
+
+@pytest.mark.parametrize("case", json.loads(_FIXTURE.read_text(encoding="utf-8")), ids=lambda c: c["name"])
+def test_the_overview_counts_as_the_chips_do(case: dict) -> None:
+    node = SimpleNamespace(
+        id=uuid.uuid4(), parent_id=None, content_markdown=case["content"], rag_citations=case["evidence"]
+    )
+    counts = citation_counts([node], [])
+    assert {k: getattr(counts, k) for k in case["expected"]} == case["expected"]

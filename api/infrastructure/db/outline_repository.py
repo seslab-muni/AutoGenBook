@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import Conflict, NotFound, PreconditionFailed
-from api.domain.models import OutlineNode, ReviewRound, SectionVersion, SourceScope, VersionKind
+from api.domain.models import NodeCitationText, OutlineNode, ReviewRound, SectionVersion, SourceScope, VersionKind
 from api.infrastructure.db.models import (
     NodeReviewRoundRecord,
     OutlineNodeRecord,
@@ -175,6 +175,25 @@ class SqlAlchemyOutlineRepository:
             .order_by(OutlineNodeRecord.order_index)
         )
         return [_to_domain(record) for record in result.scalars().all()]
+
+    async def list_citation_texts(self, project_id: uuid.UUID) -> list[NodeCitationText]:
+        # Issue #386 (A3b): the review overview counts citations from these four columns only.
+        result = await self._session.execute(
+            select(
+                OutlineNodeRecord.id,
+                OutlineNodeRecord.parent_id,
+                OutlineNodeRecord.content_markdown,
+                OutlineNodeRecord.rag_citations,
+            ).where(
+                OutlineNodeRecord.project_id == project_id,
+                OutlineNodeRecord.deleted_at.is_(None),
+            )
+        )
+        return [
+            NodeCitationText(id=row.id, parent_id=row.parent_id, content_markdown=row.content_markdown or "",
+                             rag_citations=list(row.rag_citations or []))
+            for row in result.all()
+        ]
 
     async def get(self, node_id: uuid.UUID) -> OutlineNode | None:
         record = await self._session.get(OutlineNodeRecord, node_id)

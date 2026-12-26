@@ -105,23 +105,15 @@ test('check the citations an author added; every status named and accessible', a
     has: page.getByRole('heading', { name: 'Citations' }),
   });
   for (const [key, name] of [
-    ['checked', '1 · Auto-check passed: 9 in 10 truly supported on the labelled set'],
-    [
-      'partial',
-      '1 · Auto-check found partial support: 3 in 10 truly supported on the labelled set',
-    ],
-    ['flagged', '1 · Auto-check flagged: none truly supported on the labelled set'],
-    ['unchecked', '1 · Not auto-checked: never judged'],
+    ['checked', '1 · Auto-check passed: 9 in 10 supported on the labelled set'],
+    ['partial', '1 · Auto-check found partial support: 3 in 10 supported on the labelled set'],
+    ['flagged', '1 · Auto-check flagged: none supported on the labelled set'],
+    ['unchecked', '1 · Not auto-checked: no measured figure'],
   ] as const) {
-    await expect(card.locator(`[data-citation-stat="${key}"] [aria-label]`)).toHaveAccessibleName(
-      name,
-    );
+    await expect(card.locator(`[data-citation-stat="${key}"] button`)).toHaveAccessibleName(name);
   }
   await expect(card).not.toContainText(/verified/i);
-  const onOverview = await new AxeBuilder({ page })
-    .include('[role="dialog"]')
-    .disableRules(['color-contrast'])
-    .analyze();
+  const onOverview = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   const seriousOverview = onOverview.violations.filter(
     (v) => v.impact === 'serious' || v.impact === 'critical',
   );

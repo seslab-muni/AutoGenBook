@@ -7,6 +7,7 @@ from typing import Any, BinaryIO, Literal, Protocol
 from datetime import datetime
 
 from api.domain.models import (
+    NodeCitationText,
     BibStatus,
     AccessRequest,
     AccessRequestStatus,
@@ -426,6 +427,8 @@ class SourceJobRepository(Protocol):
 
 class OutlineRepository(Protocol):
     async def list(self, project_id: uuid.UUID) -> list[OutlineNode]: ...
+
+    async def list_citation_texts(self, project_id: uuid.UUID) -> list[NodeCitationText]: ...
 
     async def get(self, node_id: uuid.UUID) -> OutlineNode | None: ...
 

@@ -379,6 +379,8 @@ export function useUpdateOutlineNodeMutation(
         void queryClient.invalidateQueries({
           queryKey: projectKeys.nodeComments(projectId, nodeId),
         });
+        // The overview's citation counts read the text (issue #386, A3b).
+        void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId) });
       }
     },
   });

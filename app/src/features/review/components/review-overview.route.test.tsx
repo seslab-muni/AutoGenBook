@@ -181,18 +181,25 @@ describe('the review overview (issue #310)', () => {
     const { dialog } = await openOverview();
     const stats = await within(dialog).findByRole('heading', { name: 'Citations' }, LONG);
     const card = stats.closest('section')!;
-    const stat = (key: string) => card.querySelector(`[data-citation-stat="${key}"] [aria-label]`)!;
+    const stat = (key: string) => card.querySelector(`[data-citation-stat="${key}"] button`)!;
     expect(stat('checked')).toHaveAccessibleName(
-      '1 · Auto-check passed: 9 in 10 truly supported on the labelled set',
+      '1 · Auto-check passed: 9 in 10 supported on the labelled set',
     );
     expect(stat('partial')).toHaveAccessibleName(
-      '1 · Auto-check found partial support: 3 in 10 truly supported on the labelled set',
+      '1 · Auto-check found partial support: 3 in 10 supported on the labelled set',
     );
     expect(stat('flagged')).toHaveAccessibleName(
-      '1 · Auto-check flagged: none truly supported on the labelled set',
+      '1 · Auto-check flagged: none supported on the labelled set',
     );
-    expect(stat('unchecked')).toHaveAccessibleName('1 · Not auto-checked: never judged');
+    expect(stat('unchecked')).toHaveAccessibleName('1 · Not auto-checked: no measured figure');
     expect(stat('claims')).toHaveAccessibleName('0 · Unsupported claims');
     expect(card).not.toHaveTextContent(/verified/i);
+  });
+
+  it('shows no citation card for a book without citations', async () => {
+    seed('sec-1-1', 'major', 'grounding', 'The date has no source.');
+    const { dialog } = await openOverview();
+    await within(dialog).findByRole('heading', { name: 'Open issues' }, LONG);
+    expect(within(dialog).queryByRole('heading', { name: 'Citations' })).toBeNull();
   });
 });

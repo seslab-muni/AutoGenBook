@@ -533,6 +533,16 @@ class SourceScope(str, enum.Enum):
     SELECTED = "selected"
 
 
+@dataclass(frozen=True)
+class NodeCitationText:
+    """Issue #386 (A3b): only what the review overview's citation counts read of a live node."""
+
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    content_markdown: str
+    rag_citations: list[dict]
+
+
 @dataclass
 class OutlineNode:
     id: uuid.UUID

@@ -1,0 +1,601 @@
+[
+  {
+    "name": "list_after_para",
+    "content": "Intro paragraph:\n- item one [kb_lamport_1a2b3c4d_page_3_1].\n- item two [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "item one [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 9,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "item two [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 9,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "numbered_after_para",
+    "content": "Intro paragraph:\n1. item one [kb_lamport_1a2b3c4d_page_3_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "1. item one [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 12,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "inline_code",
+    "content": "Use `[kb_lamport_1a2b3c4d_page_3_1]` literally, and cite [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Use `[kb_lamport_1a2b3c4d_page_3_1]` literally, and cite [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 57,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "fence",
+    "content": "Text [kb_lamport_1a2b3c4d_page_3_1].\n\n```\ncode [kb_castro_5e6f7a8b_page_2_1]\n```\n",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Text [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "newline_adjacent",
+    "content": "Claim one [kb_lamport_1a2b3c4d_page_3_1]\n[kb_castro_5e6f7a8b_page_2_1] continues here.",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Claim one [kb_lamport_1a2b3c4d_page_3_1]\n[kb_castro_5e6f7a8b_page_2_1] continues here.",
+            "at": 10,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Claim one [kb_lamport_1a2b3c4d_page_3_1]\n[kb_castro_5e6f7a8b_page_2_1] continues here.",
+            "at": 41,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "tab_adjacent",
+    "content": "Claim one [kb_lamport_1a2b3c4d_page_3_1]\t[kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Claim one [kb_lamport_1a2b3c4d_page_3_1]\t[kb_castro_5e6f7a8b_page_2_1].",
+            "at": 10,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Claim one [kb_lamport_1a2b3c4d_page_3_1]\t[kb_castro_5e6f7a8b_page_2_1].",
+            "at": 41,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "nbsp_adjacent",
+    "content": "Claim one [kb_lamport_1a2b3c4d_page_3_1] [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Claim one [kb_lamport_1a2b3c4d_page_3_1] [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 10,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Claim one [kb_lamport_1a2b3c4d_page_3_1] [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 41,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "heading",
+    "content": "## Heading [kb_lamport_1a2b3c4d_page_3_1]\n\nBody [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "## Heading [kb_lamport_1a2b3c4d_page_3_1]",
+            "at": 11,
+            "verdict": null
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  },
+  {
+    "name": "caption",
+    "content": "![A caption [kb_lamport_1a2b3c4d_page_3_1]](fig.png)\n\nBody [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "![A caption [kb_lamport_1a2b3c4d_page_3_1]](fig.png)",
+            "at": 12,
+            "verdict": null
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  },
+  {
+    "name": "latex_cite",
+    "content": "Body \\cite{kb_lamport_1a2b3c4d_page_3_1} and more.",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body \\cite{kb_lamport_1a2b3c4d_page_3_1} and more.",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "pandoc",
+    "content": "Body [@kb_lamport_1a2b3c4d_page_3_1] and more.",
+    "evidence": [],
+    "expected": {
+      "checked": 0,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    },
+    "note": "A legacy [@key] marker: the editor shows a not-auto-checked chip, the engine never reads it, so the overview does not count it.",
+    "chips": {
+      "checked": 0,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  },
+  {
+    "name": "footnote",
+    "content": "Body\\footnote{Source: kb_lamport_1a2b3c4d_page_3_1} and more.",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body\\footnote{Source: kb_lamport_1a2b3c4d_page_3_1} and more.",
+            "at": 4,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "escaped",
+    "content": "Literal \\[kb_lamport_1a2b3c4d_page_3_1] and real [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Literal \\[kb_lamport_1a2b3c4d_page_3_1] and real [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 49,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "astral",
+    "content": "Emoji 😀 claim [kb_lamport_1a2b3c4d_page_3_1]. Next [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Emoji 😀 claim [kb_lamport_1a2b3c4d_page_3_1]. Next [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 14,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Emoji 😀 claim [kb_lamport_1a2b3c4d_page_3_1]. Next [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 51,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "math_close",
+    "content": "$$\nx = y\n$$\nBody [kb_lamport_1a2b3c4d_page_3_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "math_close_inline",
+    "content": "$$\nx = y $$\nBody [kb_lamport_1a2b3c4d_page_3_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "continuation",
+    "content": "- item [kb_lamport_1a2b3c4d_page_3_1]\n  continues [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "item [kb_lamport_1a2b3c4d_page_3_1]\n  continues [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "item [kb_lamport_1a2b3c4d_page_3_1]\n  continues [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 48,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "table",
+    "content": "| a | b [kb_lamport_1a2b3c4d_page_3_1] |\n|---|---|\n\nBody [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "| a | b [kb_lamport_1a2b3c4d_page_3_1] |",
+            "at": 8,
+            "verdict": null
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  },
+  {
+    "name": "html",
+    "content": "<div>[kb_lamport_1a2b3c4d_page_3_1]</div>\n\nBody [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "<div>[kb_lamport_1a2b3c4d_page_3_1]</div>",
+            "at": 5,
+            "verdict": null
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Body [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 1,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  },
+  {
+    "name": "crlf",
+    "content": "Para one [kb_lamport_1a2b3c4d_page_3_1].\r\n\r\nPara two [kb_castro_5e6f7a8b_page_2_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Para one [kb_lamport_1a2b3c4d_page_3_1].\r",
+            "at": 9,
+            "verdict": "supported"
+          }
+        ]
+      },
+      {
+        "id": "kb_castro_5e6f7a8b_page_2_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Para two [kb_castro_5e6f7a8b_page_2_1].",
+            "at": 9,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 2,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 0
+    }
+  },
+  {
+    "name": "indent_edit",
+    "content": "  Para [kb_lamport_1a2b3c4d_page_3_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "excerpt": "x",
+        "checks": [
+          {
+            "span": "Para [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 5,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 0,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  }
+]

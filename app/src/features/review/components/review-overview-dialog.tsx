@@ -8,8 +8,8 @@ import {
   ChevronsUpDown,
   CircleAlert,
   FileDiff,
+  FileQuestionMark,
   TriangleAlert,
-  Unlink,
 } from 'lucide-react';
 
 import { outline } from '@/api/queries/outline';
@@ -67,13 +67,14 @@ type CitationCounts = NonNullable<ReviewOverview['citations']>;
 
 /**
  * Issue #386 (A3b): how far each status can be trusted, as measured on the labelled Czech and
- * English set (docs/ENGINE_REWRITE.md A.9): the share of pairs shown so that are truly supported.
+ * English set (docs/ENGINE_REWRITE.md A.9): the share of the pairs shown so that the labels found
+ * supported. A citation not auto-checked has no figure.
  */
 const MEASURED: Record<CitationStatus, string> = {
-  checked: '9 in 10 truly supported on the labelled set',
-  partial: '3 in 10 truly supported on the labelled set',
-  flagged: 'none truly supported on the labelled set',
-  unchecked: 'never judged',
+  checked: '9 in 10 supported on the labelled set',
+  partial: '3 in 10 supported on the labelled set',
+  flagged: 'none supported on the labelled set',
+  unchecked: 'no measured figure',
 };
 
 /** The book's citations by the status their chips show, each with its measured reliability. */
@@ -96,24 +97,26 @@ function CitationStats({ counts }: { counts: CitationCounts }) {
   });
   items.push({
     key: 'claims',
-    icon: <Unlink aria-hidden="true" />,
+    icon: <FileQuestionMark aria-hidden="true" />,
     count: counts.unsupportedClaims,
     label: 'Unsupported claims',
   });
   return (
-    <ul className="flex flex-wrap items-baseline gap-x-5 gap-y-2" data-citation-stats="">
+    <ul className="flex flex-wrap items-baseline gap-x-6 gap-y-2" data-citation-stats="">
       {items.map((item) => (
         <li key={item.key} data-citation-stat={item.key}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span
-                tabIndex={0}
-                aria-label={`${item.count} · ${item.label}`}
-                className="inline-flex items-center gap-1.5 text-sm tabular-nums [&_svg]:size-4"
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-5"
               >
                 {item.icon}
-                <span className="text-lg font-semibold">{item.count}</span>
-              </span>
+                <span aria-hidden="true" className="text-2xl font-bold tabular-nums">
+                  {item.count}
+                </span>
+                <span className="sr-only">{`${item.count} · ${item.label}`}</span>
+              </button>
             </TooltipTrigger>
             <TooltipContent>{item.label}</TooltipContent>
           </Tooltip>
@@ -440,7 +443,7 @@ function ReviewOverviewBody({
         </StatCard>
       </div>
 
-      {overview?.citations ? (
+      {overview?.citations && Object.values(overview.citations).some((count) => count > 0) ? (
         <StatCard title="Citations">
           <CitationStats counts={overview.citations} />
         </StatCard>

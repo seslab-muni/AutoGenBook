@@ -146,7 +146,7 @@ class CommentService:
         issues by type (issue #310)."""
         await self._get_project(project_id)
         return build_overview(
-            await self._comments.list_open_reviews_for_project(project_id), await self._outline.list(project_id)
+            await self._comments.list_open_reviews_for_project(project_id), await self._outline.list_citation_texts(project_id)
         )
 
     async def review_rounds(self, project_id: uuid.UUID, node_id: uuid.UUID) -> list[ReviewRound]:
