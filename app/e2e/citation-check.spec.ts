@@ -91,12 +91,57 @@ test('check the citations an author added; every status named and accessible', a
     'Auto-check found partial support',
     'Not auto-checked',
   ]);
-  const results = await new AxeBuilder({ page }).include('.md-editor').analyze();
-  const serious = results.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
+  // The colours rank the statuses (passed neutral, partly supported amber, flagged red), and every
+  // chip keeps its label at 4.5:1 in both themes, hovered too (axe reads the hovered colours).
+  // The theme, switched and confirmed on <html> before anything is scanned in it.
+  const theme = async (colorScheme: 'light' | 'dark') => {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveClass(
+      colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+    );
+  };
+  const serious = async (include: string, what: string) => {
+    // After any running fade or transition (a dialog opening, a hovered button) has ended.
+    await settled(page.locator(include).first());
+    const results = await new AxeBuilder({ page }).include(include).analyze();
+    const found = results.violations.filter(
+      (v) => v.impact === 'serious' || v.impact === 'critical',
+    );
+    if (found.length > 0) console.log(`axe on ${what}:`, JSON.stringify(found, null, 2));
+    expect(found, what).toEqual([]);
+  };
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await theme(colorScheme);
+    await page.mouse.move(0, 0); // at rest: no chip hovered from the previous pass
+    await serious('.md-editor', `the chips (${colorScheme})`);
+    for (const status of ['checked', 'partial', 'flagged', 'unchecked']) {
+      const chip = page.locator(`.md-editor [data-cite-status="${status}"]`).first();
+      await chip.hover();
+      await serious(
+        `.md-editor [data-cite-status="${status}"]`,
+        `a hovered ${status} chip (${colorScheme})`,
+      );
+    }
+  }
+  const tint = (status: string) =>
+    page
+      .locator(`.md-editor [data-cite-status="${status}"]`)
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(new Set([await tint('checked'), await tint('partial'), await tint('flagged')]).size).toBe(
+    3,
   );
-  if (serious.length > 0) console.log('axe on the chips:', JSON.stringify(serious, null, 2));
-  expect(serious).toEqual([]);
+  await page.mouse.move(0, 0);
+  // The evidence dialog's status line takes the same colour as its chip.
+  await page.locator('.md-editor [data-cite-status="partial"]').first().click();
+  const evidence = page.getByRole('dialog');
+  await expect(evidence.locator('[data-status="partial"]').first()).toBeVisible();
+  await settled(evidence);
+  await serious('[role="dialog"]', 'the evidence dialog (dark)');
+  await theme('light');
+  await serious('[role="dialog"]', 'the evidence dialog (light)');
+  await page.keyboard.press('Escape');
+  await expect(evidence).toBeHidden();
 
   // Issue #386 (A3b): the review overview counts the book's citations by those statuses, each with
   // its measured reliability, and never says a person verified anything.
@@ -114,13 +159,10 @@ test('check the citations an author added; every status named and accessible', a
     await expect(card.locator(`[data-citation-stat="${key}"] button`)).toHaveAccessibleName(name);
   }
   await expect(card).not.toContainText(/verified/i);
+  // Scanned once the dialog's opening fade has ended (a scan mid-fade blends its background, #422).
   await settled(overview);
-  const onOverview = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
-  const seriousOverview = onOverview.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  if (seriousOverview.length > 0) {
-    console.log('axe on the overview:', JSON.stringify(seriousOverview, null, 2));
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await theme(colorScheme);
+    await serious('[role="dialog"]', `the overview (${colorScheme})`);
   }
-  expect(seriousOverview).toEqual([]);
 });

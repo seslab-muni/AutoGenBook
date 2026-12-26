@@ -77,20 +77,27 @@ const MEASURED: Record<CitationStatus, string> = {
   unchecked: 'no measured figure',
 };
 
+/** The icon colours of the Citations counts: the chips' amber and red; passed and not checked stay plain. */
+const ICON_TONE: Record<CitationStatus, string | undefined> = {
+  checked: undefined,
+  partial: 'text-warning-text',
+  flagged: 'text-destructive-text',
+  unchecked: undefined,
+};
+
 /** The book's citations by the status their chips show, each with its measured reliability. */
 function CitationStats({ counts }: { counts: CitationCounts }) {
-  const items: { key: string; icon: React.ReactNode; count: number; label: string }[] = (
-    ['checked', 'partial', 'flagged', 'unchecked'] as const
-  ).map((status) => {
+  const items: {
+    key: string;
+    icon: React.ReactNode;
+    count: number;
+    label: string;
+  }[] = (['checked', 'partial', 'flagged', 'unchecked'] as const).map((status) => {
     const Icon = STATUS_ICON[status];
     return {
       key: status,
-      icon: (
-        <Icon
-          aria-hidden="true"
-          className={status === 'flagged' ? 'text-warning-text' : undefined}
-        />
-      ),
+      // The chips' own colour on the icon, as the issue counts beside it colour theirs.
+      icon: <Icon aria-hidden="true" className={ICON_TONE[status]} />,
       count: counts[status],
       label: `${STATUS_LABEL[status]}: ${MEASURED[status]}`,
     };

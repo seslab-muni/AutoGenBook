@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ReferenceText } from '@/features/editor/components/reference-text';
-import { STATUS_ICON } from '@/features/editor/lib/citation-chip-classes';
+import { STATUS_ICON, STATUS_TONE } from '@/features/editor/lib/citation-chip-classes';
 import {
   CitationStatusContext,
   STATUS_LABEL,
@@ -36,7 +36,7 @@ export function StatusLine({ status, className }: { status: CitationStatus; clas
       data-status={status}
       className={cn(
         'inline-flex items-center gap-1 font-sans text-xs',
-        status === 'flagged' ? 'font-semibold text-warning-text' : 'text-muted-foreground',
+        STATUS_TONE[status],
         className,
       )}
     >

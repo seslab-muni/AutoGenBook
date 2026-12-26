@@ -5,8 +5,10 @@ import type { CitationStatus } from '@/features/editor/lib/citation-evidence';
 /** The citation chip's look, shared by the read-only view (`CitationChip`) and the Write view's DOM chips (`node-views.ts`). */
 export const CHIP_CLASS =
   'not-prose mx-0.5 inline-flex max-w-72 items-center gap-1 rounded-full border px-1.5 py-0.5 align-baseline text-[11px] font-medium whitespace-nowrap';
-// The hover tint stays light enough for the label's 4.5:1 contrast (at /20 it was 4.49:1).
-export const CHIP_RESOLVED = 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15';
+// The hover tint stays light enough for the label's 4.5:1 contrast (at /20 it was 4.49:1); the label is
+// `primary-text`, lighter than the primary in dark, where the primary on its tint over a card was 4.29:1.
+export const CHIP_RESOLVED =
+  'border-primary/30 bg-primary/10 text-primary-text hover:bg-primary/15';
 export const CHIP_UNRESOLVED =
   'cursor-default border-dashed border-muted-foreground/40 text-muted-foreground';
 
@@ -15,6 +17,11 @@ export const CHIP_UNRESOLVED =
  * system's check that passed it, a circle with one half shaded for one it found partly supported
  * (issue #387), a warning sign for one it flagged, a dashed circle and a dashed border for a
  * citation it never judged.
+ *
+ * The colours rank the statuses as the review cards rank issues: passed stays the neutral chip, partly
+ * supported takes the minor-issue amber (on the labelled set 70 % of such pairs do not support their
+ * sentence, docs/ENGINE_REWRITE.md A.9), flagged the major-issue red. Every tint keeps the label at
+ * 4.5:1 or more in both themes, hovered too.
  */
 export const STATUS_ICON: Record<CitationStatus, LucideIcon> = {
   checked: ScanSearch,
@@ -24,9 +31,20 @@ export const STATUS_ICON: Record<CitationStatus, LucideIcon> = {
 };
 export const CHIP_STATUS: Record<CitationStatus, string> = {
   checked: '',
-  partial: '',
-  flagged: 'border-warning bg-warning/20 text-foreground hover:bg-warning/30',
+  // In dark the amber border is softened and the red border and tint lit, so flagged stays the louder.
+  partial:
+    'border-warning bg-warning/15 text-warning-text hover:bg-warning/25 dark:border-warning/60',
+  flagged:
+    'border-destructive bg-destructive/12 font-semibold text-destructive-text hover:bg-destructive/20 dark:border-destructive-text/80 dark:bg-destructive-text/15 dark:hover:bg-destructive-text/20',
   unchecked: 'border-dashed',
+};
+
+/** A status's own colour where it is shown as an icon or a line of text (the evidence dialog, the review overview). */
+export const STATUS_TONE: Record<CitationStatus, string> = {
+  checked: 'text-muted-foreground',
+  partial: 'text-warning-text',
+  flagged: 'font-semibold text-destructive-text',
+  unchecked: 'text-muted-foreground',
 };
 
 type IconNode = readonly (readonly [string, Readonly<Record<string, string>>])[];

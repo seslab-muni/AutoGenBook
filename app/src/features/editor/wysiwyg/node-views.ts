@@ -1,6 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorView, NodeView } from 'prosemirror-view';
 
+import { cn } from '@/lib/utils';
 import {
   CHIP_CLASS,
   CHIP_RESOLVED,
@@ -217,9 +218,12 @@ function fillChips(
   // A cluster no source answers has nothing the check could have read: no status.
   const status = resolved ? (chipStatus(host.statuses, signature, offset)?.status ?? null) : null;
   const chip = document.createElement('span');
-  chip.className = `${CHIP_CLASS} ${resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED}${
-    resolved && status ? ` ${CHIP_STATUS[status]}` : ''
-  }`;
+  // Merged as the read-only chip's are (`cn`), so a status's colours replace the passed chip's.
+  chip.className = cn(
+    CHIP_CLASS,
+    resolved ? `${CHIP_RESOLVED} cursor-pointer` : CHIP_UNRESOLVED,
+    resolved && status && CHIP_STATUS[status],
+  );
   chip.setAttribute('data-testid', `citation-chip-${signature}`);
   chip.setAttribute('data-cite-signature', signature);
   if (status) chip.setAttribute('data-cite-status', status);
