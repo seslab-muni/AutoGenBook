@@ -1407,6 +1407,7 @@ To enable either by default, it would need:
   candidate judged `supported` twice, re-measured on a project with more overlapping sources.
 - **For rewriting**, a reliable way to keep the claim: on these runs neither the prompt nor the
   faithfulness check did.
+
 ### A.12 A page citation reads only its page (issue #392)
 
 **The cause.** The extractor glues a paragraph broken by a page break back together
@@ -1421,9 +1422,12 @@ page's first lines) therefore landed in the earlier page's chunks, and a page ke
   chunk's own page up to its first break, plus any continuation of the previous page's paragraph that falls
   on this page.
 - A sentence the break cuts counts for both pages, so a citation of it by either page reads it whole, and a
-  word hyphenated across the break stays inside it.
-- Over-long paragraphs are split on their whitespace-collapsed text, so the breaks are placed in that same
-  text.
+  word hyphenated across the break stays inside it. The reach is bounded: at most 200 characters on either
+  side (`REACH`), cut at the nearest full stop. Footnote markers such as `[ 12 ]` stop the sentence splitter
+  from ending a sentence, so without the bound a "sentence" ran on for hundreds of characters.
+- An over-long paragraph is split into pieces made of its sentences. Its breaks are mapped through those
+  sentences, with no text search, so whitespace and closing quotes or brackets cannot move them.
+- A second glue on the same page is not a page change.
 
 **What does not change.**
 - A chunk keeps the page it starts on, so no chunk key changes.
@@ -1438,11 +1442,13 @@ recorded excerpt first.
 **Measured.**
 - On the labelled set of A.9, all 180 pairs cite chunk keys, so no pair's excerpt changes. Precision and
   recall stay 1.00 and 0.36 by construction.
-- On the nine hand citations of A.10, re-judged on a knowledge base rebuilt with this change: 15 page breaks
-  in the 5 PDFs, carried by 16 chunks; each falls at the start of the next page's text. The wrong-page citation ("Assembly of the computer began in June 1944",
-  cited as page 1, stated on page 2) went from `supported` to `unsupported`, and its page-1 window no longer
-  holds the sentence. The other 7 judgeable citations kept their verdicts, so all 8 now match their labels. That is one
-judge run before and one after.
+- On the nine hand citations of A.10, re-judged on a knowledge base rebuilt with this change:
+  - 15 page breaks in the 5 PDFs, carried by 16 chunks; each falls at the start of the next page's text;
+  - the most any page now takes from a neighbouring page is 190 characters (the bounded cut sentence);
+  - the wrong-page citation ("Assembly of the computer began in June 1944", cited as page 1, stated on page
+    2) went from `supported` to `unsupported`, and its page-1 window no longer holds the sentence;
+  - the other 7 judgeable citations kept their verdicts, so all 8 now match their labels;
+  - that is one judge run before and one after.
 
 ## Appendix B. Contract notes from the implementation
 

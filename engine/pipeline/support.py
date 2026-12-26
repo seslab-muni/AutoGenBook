@@ -278,6 +278,11 @@ class Excerpts:
         return sanitize(text) or None
 
 
+# How far a sentence cut by a page break may reach into the other page (characters, each side).
+REACH = 200
+_STOP_RE = re.compile(r"[.!?…][\"'”’»)\]]*\s")
+
+
 def page_text(chunk: Any, page: int) -> str:
     """The part of `chunk` that lies on `page` (issue #392): a chunk starts on its `page`, and a
     paragraph glued across a page break carries the next page's first lines - those belong to that
@@ -291,14 +296,27 @@ def page_text(chunk: Any, page: int) -> str:
     sentences = sentence_spans(chunk.text)
 
     def widen(offset: int) -> tuple[int, int]:
+        """The sentence around the break, within REACH characters on either side; past that (a
+        sentence splitter that does not stop at a footnote marker such as `[ 12 ]`), cut at the
+        nearest full stop followed by a space, else at the break."""
         for start, end in sentences:
             if start < offset < end:
-                return start, end
-        return offset, offset
+                break
+        else:
+            return offset, offset
+        if start < offset - REACH:
+            ends = [m.end() for m in _STOP_RE.finditer(chunk.text, offset - REACH, offset)]
+            start = ends[-1] if ends else offset
+        if end > offset + REACH:
+            stop = _STOP_RE.search(chunk.text, offset, offset + REACH)
+            end = stop.end() if stop else offset
+        return start, end
 
     spans: list[tuple[int, int, int]] = []  # (start, end, page)
     at, current = 0, chunk.page
     for offset, next_page in breaks:
+        if next_page == current:
+            continue  # a second glue on the same page: no page change here
         cut_start, cut_end = widen(offset)
         spans.append((at, cut_end, current))
         at, current = cut_start, next_page

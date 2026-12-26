@@ -62,6 +62,26 @@ def split_sentences(text: str) -> list[str]:
     return [text[a:b] for a, b in sentence_spans(text)]
 
 
+def _piece_breaks(group: list[tuple[int, int]], breaks: list[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
+    """The page breaks of a piece made of the sentences `group` (spans in the block's collapsed
+    text, joined with one space), from the block's `breaks` in that text: one before the piece is a
+    leading `(0, page)`; one inside a sentence keeps its place; one between two sentences moves to
+    the start of the later one."""
+    first = group[0][0]
+    out: list[tuple[int, int]] = []
+    before = [p for o, p in breaks if o <= first]
+    if before:
+        out.append((0, max(before)))
+    offset = 0
+    for index, (a, b) in enumerate(group):
+        gap_start = group[index - 1][1] if index else first
+        for o, p in breaks:
+            if (gap_start < o <= a and index) or a < o < b:
+                out.append((offset + max(0, o - a), p))
+        offset += (b - a) + 1
+    return tuple(out)
+
+
 class _Builder:
     def __init__(self, doc: ExtractedDoc, doc_index: int, root: Path, budget: int) -> None:
         self.doc = doc
@@ -146,17 +166,12 @@ class _Builder:
                 # place the page breaks, in that same text.
                 norm = re.sub(r"\s+", " ", block.text).strip()
                 norm_breaks = [(len(re.sub(r"\s+", " ", block.text[:o]).lstrip()), p) for o, p in block.page_breaks]
-                at = 0
-                for piece in self.split_long(block.text):
-                    # Each piece's place in the block (pieces overlap by a sentence): its page breaks.
-                    found = norm.find(piece, max(0, at - len(piece)))
-                    start = found if found >= 0 else at
-                    at = start + len(piece)
-                    # The piece keeps the block's page (so its key is the one it always had); the breaks
-                    # inside it, and one it starts past (offset 0), say which of its text is a later page's.
-                    breaks = tuple(
-                        [(0, max(p for o, p in norm_breaks if o <= start))] if any(o <= start for o, _p in norm_breaks) else []
-                    ) + tuple((o - start, p) for o, p in norm_breaks if start < o < start + len(piece))
+                for group in self.split_long_spans(norm):
+                    piece = " ".join(norm[a:b] for a, b in group)
+                    # The piece keeps the block's page (so its key is the one it always had); its page
+                    # breaks are mapped through its sentences (no search: a piece drops what lies between
+                    # them, such as a closing quote after a full stop).
+                    breaks = _piece_breaks(group, norm_breaks)
                     self.emit(piece, heading_path, block.page, block.slide, "slide" if block.slide else "text", breaks)
                 continue
             if current and (current_tokens + tokens > self.budget or new_page):
@@ -170,22 +185,27 @@ class _Builder:
         flush()
 
     def split_long(self, text: str) -> list[str]:
-        sentences = split_sentences(text)
-        pieces: list[str] = []
-        group: list[str] = []
+        norm = re.sub(r"\s+", " ", text).strip()
+        return [" ".join(norm[a:b] for a, b in group) for group in self.split_long_spans(norm)]
+
+    def split_long_spans(self, norm: str) -> list[list[tuple[int, int]]]:
+        """The pieces of an over-long block as groups of its sentences' spans in `norm` (its
+        whitespace-collapsed text): a piece is `" ".join` of them (`split_long`)."""
+        groups: list[list[tuple[int, int]]] = []
+        group: list[tuple[int, int]] = []
         tokens = 0
-        for sentence in sentences:
-            n = count_tokens(sentence)
+        for span in sentence_spans(norm):
+            n = count_tokens(norm[span[0]:span[1]])
             if group and tokens + n > self.budget:
-                pieces.append(" ".join(group))
+                groups.append(group)
                 overlap = group[-1]
-                group = [overlap] if count_tokens(overlap) + n <= self.budget else []
-                tokens = sum(count_tokens(s) for s in group)
-            group.append(sentence)
+                group = [overlap] if count_tokens(norm[overlap[0]:overlap[1]]) + n <= self.budget else []
+                tokens = sum(count_tokens(norm[a:b]) for a, b in group)
+            group.append(span)
             tokens += n
         if group:
-            pieces.append(" ".join(group))
-        return pieces
+            groups.append(group)
+        return groups
 
 
 def chunk_document(doc: ExtractedDoc, doc_index: int, root: Path, budget: int = 400) -> list[Chunk]:

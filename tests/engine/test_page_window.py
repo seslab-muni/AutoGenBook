@@ -102,3 +102,38 @@ def test_an_index_pickled_before_page_breaks_reads_as_before() -> None:
     old.__dict__.update(state)  # as an old pickle restores it: no `page_breaks` in its state
     restored = pickle.loads(pickle.dumps(old))
     assert page_text(restored, 1) == f"{P1} {P2}" and page_text(restored, 2) == ""
+
+
+def test_closing_quotes_and_brackets_do_not_move_a_split_paragraph_s_break(tmp_path: Path) -> None:
+    for close in ("”", ")"):
+        opening = "“" if close == "”" else "("
+        first = " ".join(f"Sentence {n} of the {opening}first page.{close}" for n in range(30)) + " The paragraph goes on and"
+        second = "so it continues. " + " ".join(f"Line {n} of the second page." for n in range(30))
+        [block] = _join_cross_page_paragraphs([Block("paragraph", first, page=1), Block("paragraph", second, page=2)])
+        doc = ExtractedDoc(path=str(tmp_path / "s" / "eniac.pdf"), rel_path="s/eniac.pdf", blocks=[block])
+        for budget in (40, 60, 100):
+            chunks = chunk_document(doc, 0, tmp_path, budget=budget)
+            on_two = " ".join(page_text(c, 2) for c in chunks)
+            on_one = " ".join(page_text(c, 1) for c in chunks)
+            assert "first page" not in on_two and "Line 1 of the second page" not in on_one, (close, budget)
+            for c in chunks:
+                for offset, _page in c.page_breaks:
+                    assert offset == 0 or c.text[offset:].startswith("so it continues"), (close, budget)
+
+
+def test_a_sentence_the_splitter_does_not_end_reaches_only_so_far_into_the_other_page() -> None:
+    """Footnote markers (`[ 1 5 ]`) keep the sentence splitter from ending a sentence: the part of
+    a cut sentence a page takes from the other one is bounded, cut at a full stop."""
+    page1 = " ".join(f"Fact {n} on page one is stated here (ACE). [ 1 {n} ]" for n in range(12)) + " The design work went on"
+    page2 = "into the next year. [ 2 0 ] " + " ".join(f"Point {n} on page two is stated here. [ 3 {n} ]" for n in range(12))
+    chunk = _chunk(f"{page1} {page2}", 1, [(len(page1) + 1, 2)])
+    one, two = page_text(chunk, 1), page_text(chunk, 2)
+    assert "Point 3 on page two" not in one and "Fact 8 on page one" not in two
+    assert "into the next year" in one and "The design work went on" in two  # the cut sentence, in both
+
+
+def test_two_glues_on_the_same_page_do_not_duplicate_it() -> None:
+    text = "One on page one and two on page two and more on page two continues here."
+    chunk = _chunk(text, 1, [(len("One on page one and "), 2), (len("One on page one and two on page two and "), 2)])
+    two = page_text(chunk, 2)
+    assert two.count("more on page two") == 1
