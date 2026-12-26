@@ -82,24 +82,29 @@ def csl_type(value: Any) -> str:
     return mapped or "document"
 
 
+# DataCite's kinds of name (`nameType`), as `providers.with_datacite_name_types` puts them on a
+# CSL name of a DataCite record.
+PERSONAL, ORGANIZATIONAL = "Personal", "Organizational"
+
+
 def _name(value: Any, *, split_literal: bool = False) -> dict[str, str] | None:
     if isinstance(value, str):
         return parse_name(value)
     if not isinstance(value, Mapping):
         return None
     name = {part: clean_text(value.get(part)) for part in _NAME_PARTS if clean_text(value.get(part))}
+    kind = value.get("nameType")
     if not name.get("family") and not name.get("literal") and clean_text(value.get("name")):
-        name["literal"] = clean_text(value.get("name"))  # DataCite organisations
-    if (
-        split_literal
-        and set(name) == {"literal"}
-        and re.fullmatch(r"[^,]+, [^,]+", name["literal"])
-        and not _ORG_HINT.search(name["literal"])
-    ):
+        # Crossref names an organisation contributor `name` (a person has `family`).
+        name["literal"] = clean_text(value.get("name"))
+        kind = kind or ORGANIZATIONAL
+    if split_literal and set(name) == {"literal"} and kind != ORGANIZATIONAL and re.fullmatch(r"[^,]+, [^,]+", name["literal"]):
         # Some DataCite deposits put "Family, Given" in one string. Only a provider's record is
         # read that way: a literal a person wrote (a braced BibTeX organisation, a CSL-JSON
-        # export) stays one name, comma or not (issue #375).
-        name = parse_name(name["literal"]) or name
+        # export) stays one name, comma or not (issue #375). The provider's own kind of name
+        # decides (issue #426); without one, the name must read like a person's.
+        if kind == PERSONAL or (not _ORG_HINT.search(name["literal"]) and reads_like_person(name["literal"])):
+            name = parse_name(name["literal"]) or name
     if "family" not in name and "literal" not in name:
         return None
     return name
@@ -247,6 +252,24 @@ _ORG_HINT = re.compile(
 def reads_like_organisation(text: str) -> bool:
     """Whether a name reads like an institution ("... Organization", "Ministry of ...")."""
     return bool(_ORG_HINT.search(text or ""))
+
+
+def reads_like_person(text: str) -> bool:
+    """`Family, Given` whose every word is a name word: one that starts with a
+    capital letter ("Novák", "J.", "Jean-Luc", "O'Neil"), a particle ("van der
+    Aalst, Wil") or a word of a script without letter case, where the shape
+    cannot tell. An ordinary lowercase word ("Rada pro výzkum, vývoj a inovace",
+    "Ústav ..., v. v. i.") makes it an organisation's name (issue #426)."""
+    words = [w for w in re.split(r"[\s,]+", text) if w]
+    if not words:
+        return False
+    for word in words:
+        if word.lower() in _PARTICLES or re.fullmatch(r"(?i)(?:d|l)['’]\w.*", word) and word[2:3].isupper():
+            continue
+        first = next((ch for ch in word if ch.isalpha()), None)
+        if first is None or first.islower():
+            return False
+    return True
 
 
 _SUFFIX = re.compile(r"(?i)^(?:jr\.?|sr\.?|ii|iii|iv)$")

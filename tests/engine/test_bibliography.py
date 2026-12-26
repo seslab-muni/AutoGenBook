@@ -253,6 +253,66 @@ def test_a_literal_name_with_a_comma_stays_one_name_outside_provider_records() -
     ]
 
 
+def test_a_providers_organisation_with_a_comma_stays_one_name() -> None:
+    """Issue #426: the provider's kind of name decides; without one, the shape."""
+    def authors(*names: dict) -> list[dict]:
+        return normalize_item({"title": "T", "author": list(names)}, split_literal_names=True)["author"]
+
+    # Crossref names an organisation `name`; DataCite says `nameType`.
+    assert authors({"name": "Ústav fyziky atmosféry AV ČR, v. v. i."}, {"name": "Masaryk Labs, Brno"}) == [
+        {"literal": "Ústav fyziky atmosféry AV ČR, v. v. i."}, {"literal": "Masaryk Labs, Brno"},
+    ]
+    assert authors({"literal": "Masaryk Labs, Brno", "nameType": "Organizational"}) == [{"literal": "Masaryk Labs, Brno"}]
+    assert authors({"literal": "novák, jan", "nameType": "Personal"}) == [{"family": "novák", "given": "jan"}]
+    # Untyped: ordinary lowercase words make it an organisation's name.
+    assert authors({"literal": "Rada pro výzkum, vývoj a inovace"}, {"literal": "Úřad vlády, odbor analýz"}) == [
+        {"literal": "Rada pro výzkum, vývoj a inovace"}, {"literal": "Úřad vlády, odbor analýz"},
+    ]
+    assert authors({"literal": "van der Aalst, Wil"}, {"literal": "Novák, J."}, {"literal": "王, 小明"}) == [
+        {"family": "Aalst", "given": "Wil", "non-dropping-particle": "van der"},
+        {"family": "Novák", "given": "J."},
+        {"family": "王", "given": "小明"},  # no letter case: the shape cannot tell, so it reads as before
+    ]
+
+
+async def test_a_datacite_records_own_name_types_decide(tmp_path: Path) -> None:
+    from engine.bibliography import providers
+
+    landing = "https://data.crosscite.org/10.5281%2Fzenodo.1"
+    csl = {"type": "report", "title": "T", "author": [{"literal": "Novák, Jan"}, {"literal": "Akademie Věd, Ústav Sociologie"}]}
+    native = {"creators": [{"name": "Novák, Jan", "nameType": "Personal"},
+                           {"name": "Akademie Věd, Ústav Sociologie", "nameType": "Organizational"}]}
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        accept = request.headers.get("accept", "")
+        seen.append(accept)
+        if str(request.url).startswith("https://doi.org/"):
+            return httpx.Response(302, headers={"location": landing})
+        body = native if accept == providers.DATACITE_ACCEPT else csl
+        return httpx.Response(200, text=body if isinstance(body, str) else json.dumps(body))
+
+    async with BibHttp(settings(tmp_path), transport=httpx.MockTransport(handler), pace=False) as http:
+        item = await providers.fetch_doi(http, "10.5281/zenodo.1")
+    assert normalize_item(item, split_literal_names=True)["author"] == [
+        {"family": "Novák", "given": "Jan"}, {"literal": "Akademie Věd, Ústav Sociologie"},
+    ]
+    assert seen.count(providers.DATACITE_ACCEPT) == 2  # doi.org, then DataCite: one lookup more
+
+    # Not asked for a record without a comma in a literal, nor for another agency's DOI.
+    seen.clear()
+    csl = {"type": "report", "title": "T", "author": [{"family": "Novák", "given": "Jan"}]}
+    async with BibHttp(settings(tmp_path / "b"), transport=httpx.MockTransport(handler), pace=False) as http:
+        await providers.fetch_doi(http, "10.5281/zenodo.1")
+    assert providers.DATACITE_ACCEPT not in seen
+    # A DataCite record that cannot be read leaves the shape to decide.
+    csl = {"type": "report", "title": "T", "author": [{"literal": "Rada pro výzkum, vývoj a inovace"}]}
+    native = "{not json"
+    async with BibHttp(settings(tmp_path / "c"), transport=httpx.MockTransport(handler), pace=False) as http:
+        item = await providers.fetch_doi(http, "10.5281/zenodo.1")
+    assert normalize_item(item, split_literal_names=True)["author"] == [{"literal": "Rada pro výzkum, vývoj a inovace"}]
+
+
 def test_fallback_and_webpage_records() -> None:
     assert record_from_filename("Spohrer2007_StepsTowardScience.pdf", id="s1") == {
         "id": "s1", "type": "document", "title": "Spohrer2007 Steps Toward Science",
@@ -790,7 +850,11 @@ async def test_datacite_doi_follows_the_crosscite_redirect(tmp_path: Path) -> No
         result = await r.from_doi("10.21256/zhaw-33620")
     assert result.status == "verified" and result.record["type"] == "article-journal"
     assert result.record["author"][0] == {"family": "Wulf", "given": "Jochen"}
-    assert [rq.headers["accept"] for rq in recorder.requests] == [CSL, CSL]
+    # A literal with a comma: DataCite's own record is asked for the kinds of name (issue #426);
+    # this recorder answers it with the CSL again, which types nothing, so the shape decides.
+    from engine.bibliography.providers import DATACITE_ACCEPT
+
+    assert [rq.headers["accept"] for rq in recorder.requests] == [CSL, CSL, DATACITE_ACCEPT, DATACITE_ACCEPT]
 
 
 async def test_secret_parameters_never_leave_the_first_request(tmp_path: Path) -> None:

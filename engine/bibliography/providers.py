@@ -6,7 +6,9 @@ CSL-JSON-shaped dicts (normalised later by `csl.normalize_item`), `None`
 for a definite miss, or raises `LookupFailed`.
 
 - `fetch_doi`: doi.org content negotiation (`application/vnd.citationstyles.csl+json`),
-  which covers Crossref, DataCite, mEDRA and JaLC DOIs alike.
+  which covers Crossref, DataCite, mEDRA and JaLC DOIs alike; for a DataCite
+  record with a comma in a literal name, DataCite's own JSON says whether the
+  name is a person's or an organisation's.
 - `fetch_isbn`: Open Library edition record, author names from its search API
   (one request) or the author records.
 - `fetch_arxiv`: the arXiv Atom API; the caller follows the journal DOI when
@@ -21,13 +23,17 @@ import functools
 import json
 import re
 import xml.etree.ElementTree as ET
+from urllib.parse import urlsplit
 from typing import Any, Awaitable, Callable, TypeVar
 
-from engine.bibliography.csl import clean_text, csl_type, date_parts, parse_name
+from engine.bibliography.csl import NAME_VARIABLES, ORGANIZATIONAL, PERSONAL, clean_text, csl_type, date_parts, parse_name
 from engine.bibliography.http import BibHttp, LookupFailed, build_url
 from engine.bibliography.identifiers import InvalidIdentifier, normalize_doi
 
 CSL_ACCEPT = "application/vnd.citationstyles.csl+json"
+DATACITE_ACCEPT = "application/vnd.datacite.datacite+json"
+# Where doi.org hands a DataCite DOI's content negotiation.
+DATACITE_HOST = "data.crosscite.org"
 SEARCH_ROWS = 5
 _MAX_AUTHOR_LOOKUPS = 6
 
@@ -67,7 +73,47 @@ async def fetch_doi(http: BibHttp, doi: str) -> dict[str, Any] | None:
     if not isinstance(data, dict) or not clean_text(data.get("title")):
         return None
     data.setdefault("DOI", doi)
+    if urlsplit(resp.url).hostname == DATACITE_HOST and _comma_literals(data):
+        # DataCite's CSL writes a person without family/given and an organisation alike, as a
+        # literal; its own record says which is which (issue #426).
+        try:
+            native = await http.get(build_url("doi.org", doi), accept=DATACITE_ACCEPT)
+            record = _json(native.text) if native.ok else None
+        except LookupFailed:  # the CSL is the record; the names' kinds only refine it
+            record = None
+        if isinstance(record, dict):
+            data = with_datacite_name_types(data, record)
     return data
+
+
+def _comma_literals(item: dict[str, Any]) -> bool:
+    return any(
+        isinstance(name, dict) and "," in str(name.get("literal") or "")
+        for var in NAME_VARIABLES for name in (item.get(var) if isinstance(item.get(var), list) else [])
+    )
+
+
+def with_datacite_name_types(item: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    """`item` (DataCite's CSL) with each literal name marked with the `nameType`
+    DataCite's own `record` gives the creator or contributor of that name
+    (`Personal`/`Organizational`, read by `csl.normalize_item`); a name the
+    record does not type is left as it is."""
+    types: dict[str, str] = {}
+    for person in [*(record.get("creators") or []), *(record.get("contributors") or [])]:
+        if isinstance(person, dict) and person.get("nameType") in (PERSONAL, ORGANIZATIONAL):
+            types.setdefault(clean_text(person.get("name")), person["nameType"])
+    out = dict(item)
+    for var in NAME_VARIABLES:
+        names = item.get(var)
+        if not isinstance(names, list):
+            continue
+        out[var] = [
+            {**name, "nameType": types[literal]}
+            if isinstance(name, dict) and (literal := clean_text(name.get("literal"))) in types
+            else name
+            for name in names
+        ]
+    return out
 
 
 # ------------------------------------------------------------------ ISBN
