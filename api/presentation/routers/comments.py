@@ -15,6 +15,7 @@ from api.presentation.schemas.comments import (
     CommentResolve,
     CommentUpdate,
     ReviewFirstIssue,
+    ReviewCitationCounts,
     ReviewIssueTypeCount,
     ReviewOverview,
     ReviewOverviewSection,
@@ -96,6 +97,13 @@ async def get_review_overview(
         types=[
             ReviewIssueTypeCount(type=t.type, major=t.major, minor=t.minor) for t in overview.types
         ],
+        citations=ReviewCitationCounts(
+            checked=overview.citations.checked,
+            partial=overview.citations.partial,
+            flagged=overview.citations.flagged,
+            unchecked=overview.citations.unchecked,
+            unsupported_claims=overview.citations.unsupported_claims,
+        ),
     )
 
 

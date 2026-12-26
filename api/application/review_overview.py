@@ -14,7 +14,10 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from api.domain.models import NodeComment
+import re
+
+from api.domain.models import NodeComment, OutlineNode
+from engine.pipeline.support import _segments
 
 # Long enough for one table row (the client ellipsizes it), short enough that
 # the whole overview of a 100-page book stays a few kB.
@@ -43,9 +46,23 @@ class IssueTypeCount:
 
 
 @dataclass(frozen=True)
+class CitationCounts:
+    """Issue #386 (A3b): the book's citations by the status a chip shows (`checked` = auto-check
+    passed, `partial` = found partial support, `flagged`, `unchecked`) and its open unsupported
+    claims (sentences left without a source)."""
+
+    checked: int = 0
+    partial: int = 0
+    flagged: int = 0
+    unchecked: int = 0
+    unsupported_claims: int = 0
+
+
+@dataclass(frozen=True)
 class ReviewOverview:
     sections: list[SectionOverview]
     types: list[IssueTypeCount]
+    citations: CitationCounts = CitationCounts()
 
 
 def _severity(row: NodeComment) -> str:
@@ -77,8 +94,72 @@ def _reading_order(row: NodeComment) -> tuple[int, int, str, str]:
     return (0 if _severity(row) == "major" else 1, position, row.created_at.isoformat(), str(row.id))
 
 
-def build_overview(open_reviews: Sequence[NodeComment]) -> ReviewOverview:
-    """`open_reviews`: the open/orphaned review roots of one project."""
+# A citation marker as the editor reads it (`app/src/features/editor/lib/citation-keys.ts`): keys
+# with a known prefix in square brackets, not glued to a word, not a link.
+_KEY = r"[A-Za-z0-9_.:\-]+"
+_MARKER_RE = re.compile(rf"(?<![!\w\]\\])\[({_KEY}(?:\s*[,;]\s*{_KEY})*)\](?![(\[])")
+_PREFIXES = ("kb_", "web_", "RID:", "ref_", "doi:", "rw_")
+_VERDICT_STATUS = {"supported": "checked", "partial": "partial", "unsupported": "flagged"}
+
+
+def _clusters(block: str) -> list[tuple[int, list[str]]]:
+    """`(offset, keys)` of each citation cluster of `block`: adjacent markers (only whitespace
+    between them) are one cluster, as the editor shows one chip."""
+    out: list[tuple[int, list[str]]] = []
+    last_end = -1
+    for match in _MARKER_RE.finditer(block):
+        keys = [k.strip() for k in re.split(r"[,;]", match.group(1)) if k.strip()]
+        if not keys or not all(k.startswith(_PREFIXES) for k in keys):
+            continue
+        if out and last_end >= 0 and not block[last_end:match.start()].strip():
+            out[-1][1].extend(k for k in keys if k not in out[-1][1])
+        else:
+            out.append((match.start(), keys))
+        last_end = match.end()
+    return out
+
+
+def _cluster_status(statuses: list[str]) -> str:
+    """As the editor's chip (`citation-evidence.ts:clusterStatus`)."""
+    if "flagged" in statuses:
+        return "flagged"
+    if not statuses or "unchecked" in statuses:
+        return "unchecked"
+    return "checked" if "checked" in statuses else "partial"
+
+
+def citation_counts(nodes: Sequence[OutlineNode], open_reviews: Sequence[NodeComment]) -> CitationCounts:
+    """The book's citations by status, as the chips show them: a stored verdict counts only while
+    the paragraph it judged stands unchanged in the section's current text (the engine's blocks,
+    `engine.pipeline.support._segments`), like the editor's `citationStatuses`."""
+    counts = {"checked": 0, "partial": 0, "flagged": 0, "unchecked": 0}
+    parents = {n.parent_id for n in nodes if n.parent_id is not None}
+    for node in nodes:
+        content = node.content_markdown or ""
+        if node.id in parents or "[" not in content:
+            continue
+        judged: dict[tuple[str, int], dict[str, str]] = {}
+        for entry in node.rag_citations or []:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+                continue
+            for check in entry.get("checks") or []:
+                if isinstance(check, dict) and isinstance(check.get("span"), str) and isinstance(check.get("at"), int):
+                    status = _VERDICT_STATUS.get(check.get("verdict"), "unchecked")
+                    judged.setdefault((check["span"], check["at"]), {})[entry["id"]] = status
+        for start, end, _prose in _segments(content):
+            block = content[start:end]
+            for at, keys in _clusters(block):
+                known = judged.get((block, at), {})
+                counts[_cluster_status([known.get(k, "unchecked") for k in keys])] += 1
+    claims = sum(1 for row in open_reviews if _type(row).lower() == "unsupported_claim")
+    return CitationCounts(**counts, unsupported_claims=claims)
+
+
+def build_overview(
+    open_reviews: Sequence[NodeComment], nodes: Sequence[OutlineNode] = (),
+) -> ReviewOverview:
+    """`open_reviews`: the open/orphaned review roots of one project; `nodes` its outline (for the
+    citation counts)."""
     by_node: dict[uuid.UUID, list[NodeComment]] = {}
     by_type: dict[str, list[int]] = {}
     for row in open_reviews:
@@ -101,4 +182,4 @@ def build_overview(open_reviews: Sequence[NodeComment]) -> ReviewOverview:
         )
     types = [IssueTypeCount(type=name, major=major, minor=minor) for name, (major, minor) in by_type.items()]
     types.sort(key=lambda t: (-(t.major + t.minor), -t.major, t.type))
-    return ReviewOverview(sections=sections, types=types)
+    return ReviewOverview(sections=sections, types=types, citations=citation_counts(nodes, open_reviews))

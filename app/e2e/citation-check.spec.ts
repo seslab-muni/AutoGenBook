@@ -96,4 +96,37 @@ test('check the citations an author added; every status named and accessible', a
   );
   if (serious.length > 0) console.log('axe on the chips:', JSON.stringify(serious, null, 2));
   expect(serious).toEqual([]);
+
+  // Issue #386 (A3b): the review overview counts the book's citations by those statuses, each with
+  // its measured reliability, and never says a person verified anything.
+  await page.getByRole('button', { name: 'Review overview' }).click();
+  const overview = page.getByRole('dialog', { name: 'Review' });
+  const card = overview.locator('section', {
+    has: page.getByRole('heading', { name: 'Citations' }),
+  });
+  for (const [key, name] of [
+    ['checked', '1 · Auto-check passed: 9 in 10 truly supported on the labelled set'],
+    [
+      'partial',
+      '1 · Auto-check found partial support: 3 in 10 truly supported on the labelled set',
+    ],
+    ['flagged', '1 · Auto-check flagged: none truly supported on the labelled set'],
+    ['unchecked', '1 · Not auto-checked: never judged'],
+  ] as const) {
+    await expect(card.locator(`[data-citation-stat="${key}"] [aria-label]`)).toHaveAccessibleName(
+      name,
+    );
+  }
+  await expect(card).not.toContainText(/verified/i);
+  const onOverview = await new AxeBuilder({ page })
+    .include('[role="dialog"]')
+    .disableRules(['color-contrast'])
+    .analyze();
+  const seriousOverview = onOverview.violations.filter(
+    (v) => v.impact === 'serious' || v.impact === 'critical',
+  );
+  if (seriousOverview.length > 0) {
+    console.log('axe on the overview:', JSON.stringify(seriousOverview, null, 2));
+  }
+  expect(seriousOverview).toEqual([]);
 });

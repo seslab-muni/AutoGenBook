@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, sse } from 'msw';
 
 import { resolveAnchor } from '@/features/editor/lib/anchors';
+import { citationStatuses } from '@/features/editor/lib/citation-evidence';
 import { applyPlacement } from '@/features/outline/commands';
 import { assignPositions } from '@/features/outline/model';
 import { sha256Hex } from '@/lib/content-hash';
@@ -1300,6 +1301,25 @@ async function startCitationCheck(request: Request, projectId: string): Promise<
   return HttpResponse.json(withQueuePosition(run), { status: 202 });
 }
 
+/** The review overview's citation counts (A3b): each leaf's chips by status, and open unsupported claims. */
+function citationCountsFor(projectId: string, open: Comment[]) {
+  const counts = { checked: 0, partial: 0, flagged: 0, unchecked: 0 };
+  const flat = db.outlineFlatForProject(projectId);
+  const parents = new Set(flat.map((node) => node.parentId).filter(Boolean));
+  for (const node of flat) {
+    if (parents.has(node.id)) continue;
+    const statuses = citationStatuses(
+      node.contentMarkdown ?? '',
+      db.citationEvidence.get(node.id) ?? [],
+    );
+    for (const cluster of statuses.values()) counts[cluster.status] += 1;
+  }
+  const unsupportedClaims = open.filter(
+    (row) => row.payload['type'] === 'unsupported_claim',
+  ).length;
+  return { ...counts, unsupportedClaims };
+}
+
 /** The single-node responses carry `contentHash`; lists and trees do not (as in the API). */
 /** Mirrors `section_history.record_text`, minus coalescing: the text replaced first, if unrecorded. */
 async function recordVersion(
@@ -2370,6 +2390,8 @@ const commentHandlers = [
             b.major - a.major ||
             a.type.localeCompare(b.type),
         ),
+      // Issue #386 (A3b): the citations by chip status, by the editor's own rule.
+      citations: citationCountsFor(projectId, open),
     });
   }),
 

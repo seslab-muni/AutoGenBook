@@ -160,6 +160,18 @@ class ReviewIssueTypeCount(BaseSchema):
     minor: int
 
 
+class ReviewCitationCounts(BaseSchema):
+    """Issue #386 (A3b): the book's citations by the status its chips show - the automatic
+    citation check's verdicts, never a person's verification - and its open unsupported claims.
+    A verdict counts only while the paragraph it judged stands unchanged."""
+
+    checked: int
+    partial: int
+    flagged: int
+    unchecked: int
+    unsupported_claims: int
+
+
 class ReviewOverview(BaseSchema):
     """What the outline does not carry for the book-wide review view (issue
     #310). Per-node open counts by severity are `OutlineNode.
@@ -170,6 +182,8 @@ class ReviewOverview(BaseSchema):
     sections: list[ReviewOverviewSection]
     # Open issues of the project by type family, most frequent first.
     types: list[ReviewIssueTypeCount]
+    # Issue #386 (A3b): the citations by chip status, and the open unsupported claims.
+    citations: ReviewCitationCounts
 
 
 class ReviewRoundRepair(BaseSchema):

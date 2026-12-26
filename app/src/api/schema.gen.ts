@@ -3922,6 +3922,24 @@ export interface components {
             text: string;
         };
         /**
+         * ReviewCitationCounts
+         * @description Issue #386 (A3b): the book's citations by the status its chips show - the automatic
+         *     citation check's verdicts, never a person's verification - and its open unsupported claims.
+         *     A verdict counts only while the paragraph it judged stands unchanged.
+         */
+        ReviewCitationCounts: {
+            /** Checked */
+            checked: number;
+            /** Partial */
+            partial: number;
+            /** Flagged */
+            flagged: number;
+            /** Unchecked */
+            unchecked: number;
+            /** Unsupportedclaims */
+            unsupportedClaims: number;
+        };
+        /**
          * ReviewFirstIssue
          * @description The open issue a reader meets first: majors before minors, then the
          *     margin's order (whole-section issues, then by position in the text).
@@ -3963,6 +3981,7 @@ export interface components {
             sections: components["schemas"]["ReviewOverviewSection"][];
             /** Types */
             types: components["schemas"]["ReviewIssueTypeCount"][];
+            citations: components["schemas"]["ReviewCitationCounts"];
         };
         /** ReviewOverviewSection */
         ReviewOverviewSection: {

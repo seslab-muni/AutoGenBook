@@ -9,10 +9,12 @@ import {
   CircleAlert,
   FileDiff,
   TriangleAlert,
+  Unlink,
 } from 'lucide-react';
 
 import { outline } from '@/api/queries/outline';
 import { review } from '@/api/queries/review';
+import type { ReviewOverview } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -24,6 +26,8 @@ import {
 } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { reviewTypeLabel } from '@/features/editor/lib/card-payloads';
+import { STATUS_ICON } from '@/features/editor/lib/citation-chip-classes';
+import { STATUS_LABEL, type CitationStatus } from '@/features/editor/lib/citation-evidence';
 import { useCitationRendering } from '@/features/editor/hooks/use-citation-rendering';
 import { useProjectSources } from '@/features/editor/hooks/use-effective-sources';
 import {
@@ -56,6 +60,66 @@ function StatCard({ title, children }: { title: string; children: React.ReactNod
       <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
       {children}
     </section>
+  );
+}
+
+type CitationCounts = NonNullable<ReviewOverview['citations']>;
+
+/**
+ * Issue #386 (A3b): how far each status can be trusted, as measured on the labelled Czech and
+ * English set (docs/ENGINE_REWRITE.md A.9): the share of pairs shown so that are truly supported.
+ */
+const MEASURED: Record<CitationStatus, string> = {
+  checked: '9 in 10 truly supported on the labelled set',
+  partial: '3 in 10 truly supported on the labelled set',
+  flagged: 'none truly supported on the labelled set',
+  unchecked: 'never judged',
+};
+
+/** The book's citations by the status their chips show, each with its measured reliability. */
+function CitationStats({ counts }: { counts: CitationCounts }) {
+  const items: { key: string; icon: React.ReactNode; count: number; label: string }[] = (
+    ['checked', 'partial', 'flagged', 'unchecked'] as const
+  ).map((status) => {
+    const Icon = STATUS_ICON[status];
+    return {
+      key: status,
+      icon: (
+        <Icon
+          aria-hidden="true"
+          className={status === 'flagged' ? 'text-warning-text' : undefined}
+        />
+      ),
+      count: counts[status],
+      label: `${STATUS_LABEL[status]}: ${MEASURED[status]}`,
+    };
+  });
+  items.push({
+    key: 'claims',
+    icon: <Unlink aria-hidden="true" />,
+    count: counts.unsupportedClaims,
+    label: 'Unsupported claims',
+  });
+  return (
+    <ul className="flex flex-wrap items-baseline gap-x-5 gap-y-2" data-citation-stats="">
+      {items.map((item) => (
+        <li key={item.key} data-citation-stat={item.key}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                tabIndex={0}
+                aria-label={`${item.count} · ${item.label}`}
+                className="inline-flex items-center gap-1.5 text-sm tabular-nums [&_svg]:size-4"
+              >
+                {item.icon}
+                <span className="text-lg font-semibold">{item.count}</span>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{item.label}</TooltipContent>
+          </Tooltip>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -375,6 +439,12 @@ function ReviewOverviewBody({
           </p>
         </StatCard>
       </div>
+
+      {overview?.citations ? (
+        <StatCard title="Citations">
+          <CitationStats counts={overview.citations} />
+        </StatCard>
+      ) : null}
 
       {types.length > 0 ? (
         <section aria-labelledby="review-types" className="flex flex-col gap-2">
