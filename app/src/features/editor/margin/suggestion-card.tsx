@@ -687,22 +687,24 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
       ) : null}
 
       {status === 'accepted' || status === 'rejected' ? (
-        <p className="text-xs text-muted-foreground">
-          {/* Nothing changed: the copilot's explanation is all there is to say. */}
-          {nothingChanged && status === 'accepted'
-            ? summary
-            : status === 'accepted'
+        nothingChanged ? (
+          // Nothing changed: the copilot's explanation is all there is to say (the pill says the rest).
+          summary ? (
+            <p className="text-xs text-muted-foreground">{summary}</p>
+          ) : null
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {status === 'accepted'
               ? undone
                 ? 'Accepted, then undone: the text was restored.'
                 : payload.appliedHunks
                   ? `${payload.appliedHunks.length} of ${total} changes applied.`
                   : 'The changes were applied.'
               : 'These changes were not applied.'}
-          {/* The model's summary describes all of its changes, which a partial accept did not apply. */}
-          {summary && !payload.appliedHunks && !(nothingChanged && status === 'accepted')
-            ? ` ${summary}`
-            : ''}
-        </p>
+            {/* The model's summary describes all of its changes, which a partial accept did not apply. */}
+            {summary && !payload.appliedHunks ? ` ${summary}` : ''}
+          </p>
+        )
       ) : null}
     </div>
   );

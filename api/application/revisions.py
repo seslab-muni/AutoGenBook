@@ -97,6 +97,7 @@ from engine.revision import (
 from api.application.comment_anchors import ACCEPTED_LEVELS, resolve_anchor_level
 from api.application.section_history import record_text
 from api.application.reanchor import reanchor_node_cards
+from api.application.review_import import DISMISSED
 from api.application.revision_apply import (
     MalformedSuggestion,
     StaleSuggestion,
@@ -163,6 +164,16 @@ def _now() -> datetime:
 
 def _iso(value: datetime) -> str:
     return value.isoformat()
+
+
+def _changes_nothing(payload: Mapping[str, Any]) -> bool:
+    """The copilot handed the text back unchanged: no hunks, and the replacement is
+    the original (a payload missing either is not trusted to be a no-op)."""
+    return (
+        payload.get("hunks") == []
+        and "originalMarkdown" in payload
+        and payload.get("replacementMarkdown") == payload.get("originalMarkdown")
+    )
 
 
 def model_unavailable_message(model: str) -> str:
@@ -1546,7 +1557,7 @@ class RevisionService:
                     f"this suggestion is {row.status.value}; only a pending one can be accepted",
                     code="not_pending",
                 )
-            if hunk_count == 0:
+            if _changes_nothing(row.payload):
                 await self._accept_unchanged(row, node, user)
                 await self._outline.commit()
                 return await self.get_suggestion(suggestion_id)
@@ -1647,6 +1658,13 @@ class RevisionService:
         ):
             raise Conflict("this suggestion is no longer pending", code="not_pending")
         settled = await self._resolvable_references(row, node)
+        # A review issue settled this way is one a person dismissed (`review_import`).
+        for issue in await self._comments.get_many(settled):
+            if issue.kind == CommentKind.REVIEW:
+                await self._comments.update(
+                    dataclasses.replace(issue, payload={**issue.payload, DISMISSED: True}, updated_at=now),
+                    fields=("payload",), commit=False,
+                )
         reason = (row.body_markdown or str(row.payload.get("summary") or "")).strip()
         if reason:
             for root_id in settled:

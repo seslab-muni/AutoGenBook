@@ -325,6 +325,32 @@ describe('suggestion card: ready to review', () => {
     expect(ctx.applyServerContent).not.toHaveBeenCalled();
   });
 
+  it('a finished suggestion that changed nothing shows only its explanation', () => {
+    for (const status of ['accepted', 'rejected'] as const) {
+      const row = makeSuggestion(
+        { status, bodyMarkdown: 'Already proper math.' },
+        { hunks: [], acceptedAt: status === 'accepted' ? new Date().toISOString() : undefined },
+      );
+      const { unmount } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <TooltipProvider>
+            <MarginCard
+              thread={makeThread(row)}
+              ctx={makeContext()}
+              register={() => {}}
+              top={0}
+              focused={false}
+              onFocusCard={vi.fn()}
+            />
+          </TooltipProvider>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByText('Already proper math.')).toBeInTheDocument();
+      expect(screen.queryByText(/changes were (not )?applied/)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it('accepting "nothing to change" from a review card dismisses the card and keeps the reason in its thread', async () => {
     const user = userEvent.setup();
     const issue = makeComment({

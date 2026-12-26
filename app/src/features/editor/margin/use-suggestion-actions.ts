@@ -195,7 +195,7 @@ export function useSuggestionActions(ctx: MarginCardContext) {
       // first, nothing to adopt and nothing to undo; what it settles is dismissed with its reason.
       if (suggestionPayload(suggestion).hunks.length === 0) {
         try {
-          await withTimeout(accept.mutateAsync({ suggestionId: suggestion.id }));
+          await withTimeout(accept.mutateAsync({ suggestionId: suggestion.id, unchanged: true }));
           toast.success('Accepted');
           return { ok: true };
         } catch (error) {

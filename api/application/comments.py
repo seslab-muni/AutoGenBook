@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from api.application.access import Capability, ProjectAccess
 from api.application.comment_anchors import is_resolved, resolve_anchor
 from api.application.reanchor import reanchored_status
+from api.application.review_import import DISMISSED
 from api.application.review_overview import ReviewOverview, build_overview
 from api.application.review_rounds import link_cards
 from api.core.errors import Conflict, Forbidden, NotFound
@@ -258,10 +259,15 @@ class CommentService:
             access.require(Capability.dismiss_review)
         elif comment.author_id != access.user_id or not access.has(Capability.resolve_own):
             access.require(Capability.resolve)
+        fields: tuple[str, ...] = ("status",)
         if resolved:
             comment.status = CommentStatus.RESOLVED
+            if comment.kind == CommentKind.REVIEW:
+                # A person dismissed it: a later review does not bring it back reworded (#434).
+                comment.payload = {**comment.payload, DISMISSED: True}
+                fields = ("status", "payload")
         else:
             comment.status = CommentStatus.OPEN
             comment.status = reanchored_status(comment, comment.anchor)
         comment.updated_at = datetime.now(timezone.utc)
-        return await self._comments.update(comment, fields=("status",))
+        return await self._comments.update(comment, fields=fields)

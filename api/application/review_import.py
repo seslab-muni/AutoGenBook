@@ -48,10 +48,16 @@ review. Issues are matched to existing rows by `issueKey`:
   state are refreshed;
 * known issue, row deleted by a user (soft-deleted, not superseded) or
   resolved -> the issue does not come back (a dismissed issue stays dismissed);
-* new issue of the same type on the same quoted text as one a user dismissed
-  (resolved, or deleted) -> no row either: a reviewer rewording an issue it
-  raised before must not bring it back as if nobody had looked (issue #434).
-  Whole-section issues (no quote) match by key only;
+* new issue that rewords one a person dismissed (deleted it, or resolved it
+  as dismissed: `payload.dismissed`, set by Dismiss and by accepting a copilot
+  suggestion that found nothing to change) -> no row either, so a reviewer
+  rewording an issue does not bring it back as if nobody had looked (issue
+  #434). Rewording means: an LLM reviewer's (or consistency pass's) issue of
+  the same type, on the same quoted text, no more severe; each dismissed row
+  absorbs one new issue, and none while an undismissed live row holds that
+  place (its issue is the one being reworded). Whole-section issues (no
+  quote), citation-check verdicts and issues resolved by a fix that changed
+  the text match by key only;
 * new issue -> a new row;
 * a live row whose issue the new review no longer reports: `resolved` rows
   stay as they are; an open row with replies becomes `resolved` +
@@ -121,10 +127,41 @@ def _norm(value: str) -> str:
     return " ".join(value.split())
 
 
+DISMISSED = "dismissed"
+# Sources whose wording changes from one review to the next (an LLM's).
+_REWORDED_SOURCES = frozenset({"reviewer", "consistency"})
+_SEVERITY_RANK = {"minor": 0, "major": 1}
+
+
 def _spot(payload: dict) -> tuple[str, str] | None:
-    """Where an issue is: its type and quoted text (None for a whole-section issue)."""
+    """Where an LLM reviewer's issue is: its type and quoted text (None for a
+    whole-section issue or another source's)."""
     quote = _norm(str(payload.get("quote") or ""))
-    return (_norm(str(payload.get("type") or "")), quote) if quote else None
+    if not quote or payload.get("source", "reviewer") not in _REWORDED_SOURCES:
+        return None
+    return (_norm(str(payload.get("type") or "")), quote)
+
+
+def _dismissed_by_person(row: NodeComment) -> bool:
+    if row.deleted_at is not None:
+        return not row.payload.get("superseded")  # a user's delete
+    return row.status == CommentStatus.RESOLVED and bool(row.payload.get(DISMISSED))
+
+
+def _rewords_a_dismissed(
+    payload: dict, dismissed_spots: dict[tuple[str, str], list[str]], held_spots: set[tuple[str, str]]
+) -> bool:
+    """The new issue rewords one a person dismissed: same place, no more severe,
+    the place not held by a live issue. Takes that dismissed row's entry."""
+    spot = _spot(payload)
+    if spot is None or spot in held_spots or not dismissed_spots.get(spot):
+        return False
+    rank = _SEVERITY_RANK.get(str(payload.get("severity") or "major"), 1)
+    for index, severity in enumerate(dismissed_spots[spot]):
+        if rank <= _SEVERITY_RANK.get(severity, 1):
+            del dismissed_spots[spot][index]
+            return True
+    return False
 
 
 def issue_key(issue_type: str, quote: str, description: str) -> str:
@@ -293,17 +330,19 @@ async def _sync_rows(
 ) -> None:
     live: dict[str, NodeComment] = {}
     dismissed: set[str] = set()
-    dismissed_spots: set[tuple[str, str]] = set()  # (type, quote) of what a user dismissed
+    # Where a person dismissed an issue: (type, quote) -> the severities dismissed there, one
+    # entry per dismissed row (each absorbs one reworded issue).
+    dismissed_spots: dict[tuple[str, str], list[str]] = {}
+    held_spots: set[tuple[str, str]] = set()  # places an undismissed live row holds
     keyless_live: list[NodeComment] = []
     for row in roots:
         key = row.payload.get("issueKey")
-        by_user = (
-            not row.payload.get("superseded")
-            if row.deleted_at is not None
-            else row.status == CommentStatus.RESOLVED and not row.payload.get("outdated")
-        )
-        if by_user and _spot(row.payload) is not None:
-            dismissed_spots.add(_spot(row.payload))  # type: ignore[arg-type]
+        spot = _spot(row.payload)
+        if spot is not None:
+            if _dismissed_by_person(row):
+                dismissed_spots.setdefault(spot, []).append(str(row.payload.get("severity") or "major"))
+            elif row.deleted_at is None and row.status != CommentStatus.RESOLVED:
+                held_spots.add(spot)
         if row.deleted_at is not None:
             if key and not row.payload.get("superseded"):
                 dismissed.add(key)  # a user's delete: the issue stays dismissed
@@ -321,7 +360,7 @@ async def _sync_rows(
     for issue in issues:
         row = live.get(issue.key)
         if row is None:
-            if issue.key in dismissed or _spot(issue.payload) in dismissed_spots:
+            if issue.key in dismissed or _rewords_a_dismissed(issue.payload, dismissed_spots, held_spots):
                 continue
             row_id = uuid.uuid4()
             new_rows.append(
@@ -348,6 +387,8 @@ async def _sync_rows(
             current = CommentStatus.OPEN  # reported again: no longer history
         status = _status_for(issue.anchor, current)
         payload = dict(issue.payload)  # a fresh payload: `outdated` is dropped
+        if row.payload.get(DISMISSED):
+            payload[DISMISSED] = True  # a person's dismissal outlives the refresh
         if (
             status != row.status
             or payload != row.payload

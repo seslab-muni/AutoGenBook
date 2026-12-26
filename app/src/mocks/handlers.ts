@@ -3084,19 +3084,26 @@ const revisionHandlers = [
         },
       }));
       const settle = new Set<string>([
-        ...(payload.threadId ? [payload.threadId] : []),
+        ...(row.parentId ? [row.threadId] : []),
         ...(payload.params?.fixIssueIds ?? []),
         ...(payload.params?.addressCommentIds ?? []),
       ]);
       for (const root of [...db.comments.values()]) {
-        if (!settle.has(root.id) || root.parentId !== null || root.status === 'resolved') continue;
-        if (root.kind === 'suggestion') continue;
-        db.comments.set(root.id, { ...root, status: 'resolved', updatedAt: now });
+        if (!settle.has(root.id) || root.nodeId !== row.nodeId || root.parentId !== null) continue;
+        if (root.status === 'resolved' || (root.kind !== 'comment' && root.kind !== 'review'))
+          continue;
+        db.comments.set(root.id, {
+          ...root,
+          status: 'resolved',
+          updatedAt: now,
+          payload: root.kind === 'review' ? { ...root.payload, dismissed: true } : root.payload,
+        });
         if (row.bodyMarkdown && root.id !== row.threadId) {
           const replyId = crypto.randomUUID();
           db.comments.set(replyId, {
-            ...root,
             id: replyId,
+            projectId: root.projectId,
+            nodeId: root.nodeId,
             kind: 'comment',
             parentId: root.id,
             threadId: root.id,
@@ -3108,6 +3115,7 @@ const revisionHandlers = [
             payload: { suggestionId: row.id, acceptedBy: MOCK_USER.id },
             createdAt: now,
             updatedAt: now,
+            editedAt: null,
           });
         }
       }
