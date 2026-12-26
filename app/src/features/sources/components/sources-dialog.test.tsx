@@ -49,6 +49,20 @@ describe('SourcesDialog', () => {
     expect(within(row).getByText('1')).toBeInTheDocument();
   });
 
+  it('lists every source of a project with more than one page of them', async () => {
+    const template = [...db.sources.values()].find((source) => source.projectId === PROJECT_ID)!;
+    const before = db.sourcesForProject(PROJECT_ID).length;
+    for (let index = 0; index < 260; index += 1) {
+      const id = `src-many-${index}`;
+      db.sources.set(id, { ...template, id, name: `Many_${index}.pdf` });
+    }
+    openDialog();
+
+    // The API pages at 50 (the first page) and 200: the last of them sits on the third page.
+    expect(await screen.findByText('Many_259.pdf')).toBeInTheDocument();
+    expect(screen.getByText(`Showing ${before + 260} of ${before + 260}`)).toBeInTheDocument();
+  });
+
   it('filters by search text', async () => {
     const user = userEvent.setup();
     openDialog();
