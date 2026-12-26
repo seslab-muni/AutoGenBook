@@ -465,7 +465,11 @@ def _join_cross_page_paragraphs(blocks: list[Block]) -> list[Block]:
             and not re.search(r"[.!?:…\"”)]$", prev.text.rstrip())
             and block.text[:1].islower()
         ):
-            prev.text = dehyphenate_join([prev.text, block.text])
+            joined = dehyphenate_join([prev.text, block.text])
+            # The joined text ends with the continuation as given: the next page starts there.
+            start = max(0, len(joined) - len(block.text.strip()))
+            prev.page_breaks = [*prev.page_breaks, (start, block.page), *((start + o, p) for o, p in block.page_breaks)]
+            prev.text = joined
             continue
         out.append(block)
     return out

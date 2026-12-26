@@ -1300,8 +1300,9 @@ them, labelled beforehand from the cited page):
 - the 2 false ones were flagged, each with a review card;
 - the half-true one came back `partial`;
 - the whole-source one was not judged;
-- one fact taken from page 2 but cited as page 1 passed. A page key is judged against the chunks that
-  start on that page, and a chunk running past the page break carries the next page's first lines.
+- one fact taken from page 2 but cited as page 1 passed. A page key was judged against the chunks that
+  start on that page, and a chunk running past the page break carries the next page's first lines. Fixed by
+  issue #392: on a rebuilt knowledge base, all 8 judgeable citations now get the right verdict (see below).
 
 Re-judged without its record, the same book got a different verdict on 5 of 27 pairs (2 flags lost, 2
 new). The check then reads knowledge-base windows, not the excerpts the writer was shown. This is why
@@ -1406,6 +1407,35 @@ To enable either by default, it would need:
   candidate judged `supported` twice, re-measured on a project with more overlapping sources.
 - **For rewriting**, a reliable way to keep the claim: on these runs neither the prompt nor the
   faithfulness check did.
+### A.12 A page citation reads only its page (issue #392)
+
+**The cause.** The extractor glues a paragraph broken by a page break back together
+(`_join_cross_page_paragraphs`), and the glued block keeps the page it starts on. Its continuation (the next
+page's first lines) therefore landed in the earlier page's chunks, and a page key such as
+`[kb_<source>_page_1]` was judged against text from page 2.
+
+**The fix.**
+- A glued block records where each later page begins in it (`Block.page_breaks`, offsets into its text),
+  and its chunks carry this as `Chunk.page_breaks`.
+- A page key's window takes, from each chunk of the source, only the text on that page (`page_text`): a
+  chunk's own page up to its first break, plus any continuation of the previous page's paragraph that falls
+  on this page.
+
+**What does not change.**
+- A chunk keeps the page it starts on, so no chunk key changes.
+- Chunk keys (`..._page_3_1`) still read their whole chunk, as the writer was shown it.
+
+**Older knowledge bases.** A source extracted before this change has no page breaks and keeps the old window
+until it is extracted again: a new source, or `--rebuild-kb`, which forces a fresh extraction. Nothing is
+re-extracted on its own, so no OCR or extraction cost lands on existing projects.
+
+**Measured.**
+- On the labelled set of A.9, all 180 pairs cite chunk keys, so no pair's excerpt changes. Precision and
+  recall stay 1.00 and 0.36 by construction.
+- On the nine hand citations of A.10, re-judged on a knowledge base rebuilt with this change, 16 page
+  breaks were found in the 5 PDFs. The wrong-page citation ("Assembly of the computer began in June 1944",
+  cited as page 1, stated on page 2) went from `supported` to `unsupported`, and its page-1 window no longer
+  holds the sentence. The other 7 judgeable citations kept their verdicts, so all 8 now match their labels.
 
 ## Appendix B. Contract notes from the implementation
 

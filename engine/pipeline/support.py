@@ -262,14 +262,35 @@ class Excerpts:
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.kind not in ("page", "slide"):
             return None  # a whole source, or a key the knowledge base does not have
-        chunks = [
-            c for c in self.kb.chunks
-            if c.source_id == parsed.source_id and (c.page if parsed.kind == "page" else c.slide) == parsed.number
-        ]
-        if not chunks:
+        if parsed.kind == "page":
+            parts = [
+                part for c in self.kb.chunks if c.source_id == parsed.source_id
+                for part in [page_text(c, parsed.number)] if part
+            ]
+            lang = next((c.lang for c in self.kb.chunks if c.source_id == parsed.source_id), "en")
+        else:
+            chunks = [c for c in self.kb.chunks if c.source_id == parsed.source_id and c.slide == parsed.number]
+            parts = [c.text for c in chunks]
+            lang = chunks[0].lang if chunks else "en"
+        if not parts:
             return None
-        text = best_window("\n\n".join(c.text for c in chunks), sentence, EXCERPT_CHARS * 2, chunks[0].lang)
+        text = best_window("\n\n".join(parts), sentence, EXCERPT_CHARS * 2, lang)
         return sanitize(text) or None
+
+
+def page_text(chunk: Any, page: int) -> str:
+    """The part of `chunk` that lies on `page` (issue #392): a chunk starts on its `page`, and a
+    paragraph glued across a page break carries the next page's first lines - those belong to that
+    page, not to the one it starts on. A chunk extracted before page breaks were kept has none: all
+    of it counts as its own page, as before."""
+    breaks = sorted(getattr(chunk, "page_breaks", ()) or ())
+    spans: list[tuple[int, int, int]] = []  # (start, end, page)
+    at, current = 0, chunk.page
+    for offset, next_page in breaks:
+        spans.append((at, offset, current))
+        at, current = offset, next_page
+    spans.append((at, len(chunk.text), current))
+    return "".join(chunk.text[a:b] for a, b, p in spans if p == page and b > a).strip()
 
 
 @dataclass(frozen=True)

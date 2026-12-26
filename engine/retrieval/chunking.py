@@ -75,10 +75,15 @@ class _Builder:
         self.per_loc_counter: dict[str, int] = {}
         self.section = 0
 
-    def emit(self, text: str, heading_path: list[str], page: int | None, slide: int | None, kind: str) -> None:
+    def emit(
+        self, text: str, heading_path: list[str], page: int | None, slide: int | None, kind: str,
+        page_breaks: tuple[tuple[int, int], ...] = (),
+    ) -> None:
+        lead = len(text) - len(text.lstrip())
         text = text.strip()
         if not text:
             return
+        page_breaks = tuple((max(0, o - lead), p) for o, p in page_breaks if o - lead < len(text))
         if page is not None:
             loc_base = f"page {page}"
         elif slide is not None:
@@ -105,6 +110,7 @@ class _Builder:
                 doc=self.doc_index,
                 lang=self.doc.lang,
                 kind=kind,
+                page_breaks=page_breaks,
             )
         )
 
@@ -112,15 +118,18 @@ class _Builder:
         if not blocks:
             return
         current: list[str] = []
+        current_breaks: list[tuple[int, int]] = []  # page breaks of the blocks, offsets in the joined text
         current_tokens = 0
         current_page: int | None = None
         current_slide: int | None = None
 
         def flush() -> None:
-            nonlocal current, current_tokens
+            nonlocal current, current_tokens, current_breaks
             if current:
-                self.emit("\n\n".join(current), heading_path, current_page, current_slide, "slide" if current_slide else "text")
+                self.emit("\n\n".join(current), heading_path, current_page, current_slide, "slide" if current_slide else "text",
+                          tuple(current_breaks))
             current = []
+            current_breaks = []
             current_tokens = 0
 
         for block in blocks:
@@ -133,13 +142,25 @@ class _Builder:
             if tokens > self.budget:
                 flush()
                 current_page, current_slide = block.page, block.slide
+                at = 0
                 for piece in self.split_long(block.text):
-                    self.emit(piece, heading_path, block.page, block.slide, "slide" if block.slide else "text")
+                    # Each piece's place in the block (pieces overlap by a sentence): its page breaks.
+                    found = block.text.find(piece[:80], max(0, at - len(piece)))
+                    start = found if found >= 0 else at
+                    at = start + len(piece)
+                    # The piece keeps the block's page (so its key is the one it always had); the breaks
+                    # inside it, and one it starts past (offset 0), say which of its text is a later page's.
+                    breaks = tuple(
+                        [(0, max(p for o, p in block.page_breaks if o <= start))] if any(o <= start for o, _p in block.page_breaks) else []
+                    ) + tuple((o - start, p) for o, p in block.page_breaks if start < o < start + len(piece))
+                    self.emit(piece, heading_path, block.page, block.slide, "slide" if block.slide else "text", breaks)
                 continue
             if current and (current_tokens + tokens > self.budget or new_page):
                 flush()
             if not current:
                 current_page, current_slide = block.page, block.slide
+            base = sum(len(t) + 2 for t in current)  # where this block starts in the joined text
+            current_breaks.extend((base + o, p) for o, p in block.page_breaks)
             current.append(block.text)
             current_tokens += tokens
         flush()
