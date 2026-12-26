@@ -1326,9 +1326,47 @@ class BuildPlanStageTests(unittest.TestCase):
 
 
 class BuildAndPushTests(unittest.TestCase):
+    def _push(self, *results):
+        outcomes, slept = iter(results), []
+        with patch.object(deploy, "run_streamed", side_effect=lambda cmd: next(outcomes)) as streamed, patch.object(
+            deploy.time, "sleep", side_effect=slept.append
+        ), redirect_stdout_quiet():
+            try:
+                deploy.push("reg/p/autogenbook-worker:abc1234")
+                error = None
+            except subprocess.CalledProcessError as exc:
+                error = exc
+        return streamed.call_count, slept, error
+
+    def test_a_push_the_registry_refuses_for_an_unknown_blob_is_tried_again(self):
+        """Issue #353: the worker push right after the api push, fine on the next try."""
+        blob = (1, "error from registry: blob unknown to registry - sha256:0f3c\n")
+        calls, slept, error = self._push(blob, (0, "abc1234: digest: sha256:1 size: 856\n"))
+        self.assertEqual((calls, slept, error), (2, [deploy.PUSH_RETRY_DELAY_S], None))
+
+    def test_a_push_gives_up_after_the_last_attempt(self):
+        blob = (1, "blob unknown to registry\n")
+        calls, slept, error = self._push(*[blob] * deploy.PUSH_ATTEMPTS)
+        self.assertEqual(calls, deploy.PUSH_ATTEMPTS)
+        self.assertEqual(len(slept), deploy.PUSH_ATTEMPTS - 1)
+        self.assertEqual(error.cmd, ["docker", "push", "reg/p/autogenbook-worker:abc1234"])
+
+    def test_any_other_push_failure_fails_at_once(self):
+        calls, slept, error = self._push((1, "denied: requested access to the resource is denied\n"))
+        self.assertEqual((calls, slept), (1, []))
+        self.assertIsNotNone(error)
+
+    def test_run_streamed_returns_the_exit_code_and_the_output(self):
+        with redirect_stdout_quiet():
+            code, output = deploy.run_streamed([sys.executable, "-c", "import sys; print('a'); print('b', file=sys.stderr); sys.exit(3)"])
+        self.assertEqual(code, 3)
+        self.assertEqual(sorted(output.split()), ["a", "b"])
+
     def test_core_builds_both_targets_then_pushes_both_under_one_tag(self):
         commands: list[list[str]] = []
-        with patch.object(deploy, "run", side_effect=commands.append), redirect_stdout_quiet():
+        with patch.object(deploy, "run", side_effect=commands.append), patch.object(
+            deploy, "run_streamed", side_effect=lambda cmd: (commands.append(cmd), (0, ""))[1]
+        ), redirect_stdout_quiet():
             deploy.build_and_push("core", "abc1234", "reg/p")
         dockerfile, context = str(deploy.REPO_ROOT / "Dockerfile"), str(deploy.REPO_ROOT)
         self.assertEqual(
@@ -1343,7 +1381,9 @@ class BuildAndPushTests(unittest.TestCase):
 
     def test_web_builds_its_own_context_without_a_target(self):
         commands: list[list[str]] = []
-        with patch.object(deploy, "run", side_effect=commands.append), redirect_stdout_quiet():
+        with patch.object(deploy, "run", side_effect=commands.append), patch.object(
+            deploy, "run_streamed", side_effect=lambda cmd: (commands.append(cmd), (0, ""))[1]
+        ), redirect_stdout_quiet():
             deploy.build_and_push("web", "abc1234", "reg/p")
         self.assertEqual(
             commands,

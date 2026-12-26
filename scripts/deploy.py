@@ -246,6 +246,13 @@ MIGRATIONS_PREFIX = "api/infrastructure/db/alembic/versions/"
 ROLLOUT_TIMEOUT_DEFAULT = "180s"
 WORKER_ROLLOUT_TIMEOUT_DEFAULT = "900s"
 ROLLOUT_POLL_INTERVAL_S = 30
+# A push the registry refuses with "blob unknown to registry" is tried again (issue #353): it hit
+# the worker image right after the api image in 4 of 11 dev deploys, and the next try always went
+# through. The two images share most layers in two repositories, and the second push asks the
+# registry to mount blobs the first push has only just uploaded.
+PUSH_ATTEMPTS = 3
+PUSH_RETRY_DELAY_S = 10
+_PUSH_TRANSIENT = "blob unknown to registry"
 # Container waiting-state reasons that mean a new pod will never become ready on its own.
 BROKEN_WAITING_REASONS = frozenset(
     {
@@ -1242,7 +1249,34 @@ def build_and_push(image_key: str, tag: str, registry: str) -> None:
         refs.append(ref)
     for ref in refs:
         print(f"\n==> Pushing {ref}")
-        run(["docker", "push", ref])
+        push(ref)
+
+
+def run_streamed(cmd: list[str]) -> tuple[int, str]:
+    """Runs `cmd`, showing its output as it comes, and returns its exit code and that output."""
+    print(f"$ {shlex.join(cmd)}")
+    lines = []
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+    return proc.returncode, "".join(lines)
+
+
+def push(ref: str) -> None:
+    """`docker push ref`, tried again after a pause when the registry has not yet got a blob the
+    push mounts from another repository (#353). Any other failure fails at once."""
+    cmd = ["docker", "push", ref]
+    for attempt in range(1, PUSH_ATTEMPTS + 1):
+        code, output = run_streamed(cmd)
+        if code == 0:
+            return
+        if _PUSH_TRANSIENT not in output or attempt == PUSH_ATTEMPTS:
+            raise subprocess.CalledProcessError(code, cmd, output)
+        print(f"!! the registry does not have a layer yet ({_PUSH_TRANSIENT}); pushing again in {PUSH_RETRY_DELAY_S} s "
+              f"(attempt {attempt + 1} of {PUSH_ATTEMPTS})")
+        time.sleep(PUSH_RETRY_DELAY_S)
 
 
 def _display_path(path: Path) -> str:
