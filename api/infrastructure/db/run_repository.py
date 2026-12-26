@@ -398,7 +398,8 @@ class SqlAlchemyRunRepository:
             result = await self._session.execute(
                 update(RunRecord)
                 .where(RunRecord.id == run_id, RunRecord.status == RunStatus.queued)
-                .values(status=RunStatus.running, locked_by=holder, started_at=now, heartbeat_at=now, cancel_requested=True)
+                # No `started_at`: the run never starts (it ends as a queued cancel does).
+                .values(status=RunStatus.running, locked_by=holder, heartbeat_at=now, cancel_requested=True)
             )
             await self._session.commit()
         except IntegrityError:

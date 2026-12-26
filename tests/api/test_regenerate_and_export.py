@@ -1203,6 +1203,7 @@ async def test_a_regenerate_run_released_mid_preparation_and_cancelled_while_que
     assert node_after["status"] == "compiled"
     events = (await authed_client.get(f"/api/v1/runs/{run_id}/events?limit=100")).json()["items"]
     assert [e["stage"] for e in events].count("done") == 1
+    assert cancelled.json()["startedAt"] is None  # ended as a queued run, never started
     # The section is editable again and a new regenerate is admitted.
     again = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
     assert again.status_code == 202, again.text
