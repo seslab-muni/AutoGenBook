@@ -135,6 +135,11 @@ docker build -t cerit.io/conerzyo/autogenbook-web:1.0.0 ./app
 docker push cerit.io/conerzyo/autogenbook-web:1.0.0
 ```
 
+If the worker push right after the api push fails with `blob unknown to registry`, push it
+again: the two images share most layers, and the registry may not yet serve a layer the first
+push has just uploaded (issue #353). `scripts/deploy.py` does that by itself: up to three attempts in
+all, 10 s apart.
+
 Images in your personal Harbor project are public-by-default within the cluster, so no
 `imagePullSecrets` are required to pull them back down in your namespace.
 
