@@ -65,7 +65,7 @@ from engine.bibliography.csl import (
     title_similarity,
     years_in_text,
 )
-from engine.bibliography.document import FIRST_PAGES, DocumentText, read_document
+from engine.bibliography.document import FIRST_PAGES, DocumentText, Reading, read_document
 from engine.bibliography.http import MISS_TTL_S, BibHttp, LookupFailed
 from engine.bibliography.identifiers import (
     InvalidIdentifier,
@@ -80,17 +80,19 @@ from engine.bibliography.identifiers import (
 )
 from engine.config import BibSettings
 from engine.llm.client import LLMClient
+from engine.retrieval.extract import Extractor
 from engine.util.fs import atomic_write_json, sha256_file
 
 Status = Literal["verified", "suggested", "manual", "missing"]
 Source = Literal["doi", "isbn", "arxiv", "crossref-search", "openalex-search", "llm", "bibtex"]
 
-RESOLVER_VERSION = 2  # bump when a change should invalidate cached whole-file results
+RESOLVER_VERSION = 3  # bump when a change should invalidate cached whole-file results
 TITLE_MIN_SIMILARITY = 0.9
 CONFIDENT_TITLE_SIMILARITY = 0.97
 PRINTED_TITLE_MIN_SIMILARITY = 0.6
 PRINTED_TITLE_MIN_CHARS = 25
 NAMES_DOCUMENT_SIMILARITY = 0.85
+SHORT_TITLE_MIN_CHARS = 6  # a title shorter than `title_in_text` checks counts as a line of its own
 MAX_DOIS = 4
 MAX_ISBNS = 3
 MAX_TITLE_QUERIES = 3
@@ -108,6 +110,8 @@ class ResolveResult:
     # Lookups that failed for a transient reason (network, 429/5xx): a later
     # retry may do better than this result. Empty when every step answered.
     lookup_errors: list[str] = field(default_factory=list)
+    # Why the file's pages gave little or nothing to resolve from (`engine.bibliography.document.Reading`).
+    reading: Reading | None = None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -118,6 +122,7 @@ class ResolveResult:
             record=data.get("record"), status=data["status"], source=data.get("source"),
             identifiers={k: list(v) for k, v in (data.get("identifiers") or {}).items()},
             notes=list(data.get("notes") or []), lookup_errors=list(data.get("lookup_errors") or []),
+            reading=data.get("reading"),
         )
 
     def with_id(self, id: str | None) -> "ResolveResult":
@@ -204,33 +209,39 @@ class Resolver:
         return result
 
     # ------------------------------------------------------------------ file
-    async def resolve_file(self, path: Path, *, id: str | None = None) -> ResolveResult:
+    async def resolve_file(self, path: Path, *, id: str | None = None, scans: Extractor | None = None) -> ResolveResult:
         """Resolve one source file. `id` becomes the record's CSL `id` (the KB
-        `source_id`). Whole-file results are cached by content hash."""
+        `source_id`). `scans`: the KB's extractor, which OCRs pages without a
+        text layer (`read_document`). Whole-file results are cached by content
+        hash and, for a scan, by how it was read."""
         path = Path(path)
+        doc = await asyncio.to_thread(read_document, path)
         sha256 = await asyncio.to_thread(sha256_file, path)
-        cache_path = self._result_cache_path(sha256)
+        scan = doc.reading == "scan"
+        cache_path = self._result_cache_path(sha256, await asyncio.to_thread(_read_tag, scans) if scan else "")
         cached = await asyncio.to_thread(_read_result, cache_path)
         if cached is not None:
             return cached.with_id(id)
-        doc = await asyncio.to_thread(read_document, path)
-        result = ResolveResult(None, "missing")
+        if scan and scans is not None:  # OCR only what the cache did not answer
+            doc = await asyncio.to_thread(read_document, path, scans=scans)
+        result = ResolveResult(None, "missing", reading=doc.reading, notes=list(doc.warnings))
         try:
             async with asyncio.timeout(self.settings.timeout_s):
                 await self._resolve(doc, result)
         except TimeoutError:
             # Whatever was accepted before the deadline stands; a retry may do better.
             result.lookup_errors.append(f"resolver deadline of {self.settings.timeout_s:g} s exceeded")
-        if not result.lookup_errors and cache_path is not None:
+        # A failed OCR page may read next time: like a failed lookup, not cached.
+        if not result.lookup_errors and doc.reading != "ocr-failed" and cache_path is not None:
             await asyncio.to_thread(_write_result, cache_path, result)
         return result.with_id(id)
 
-    def _result_cache_path(self, sha256: str) -> Path | None:
+    def _result_cache_path(self, sha256: str, read: str) -> Path | None:
         if self.settings.cache_dir is None:
             return None
         model = self.llm.settings.resolve(REFERENCE.role) if self.llm is not None else "-"
         key = hashlib.sha256(
-            f"v{RESOLVER_VERSION}:{sha256}:lookup={int(self.settings.lookup)}:openalex={int(self.settings.openalex)}:llm={model}".encode()
+            f"v{RESOLVER_VERSION}:{sha256}:lookup={int(self.settings.lookup)}:openalex={int(self.settings.openalex)}:llm={model}{read}".encode()
         ).hexdigest()
         return self.settings.cache_dir / "files" / key[:2] / f"{key}.json"
 
@@ -375,13 +386,29 @@ class Resolver:
 
 # ------------------------------------------------------------- acceptance
 def _names_document(item: Mapping[str, Any], doc: DocumentText) -> bool:
-    """The record is the document itself: its title is printed on the first
-    pages, or agrees with one of the document's title candidates."""
+    """The record is the document itself: its title (or its title with the
+    subtitle) is printed on the first pages, or agrees with one of the
+    document's title candidates. A document without candidates - an OCR'd
+    scan, whose text has no font sizes (issue #401) - may also show a short
+    title as a line of its own before any references heading, as on a title
+    page, when the record's first author or year is printed there too."""
     title = clean_text(item.get("title"))
     if not title:
         return False
-    if title_in_text(title, doc.front_text(3)):
+    front = doc.front_text(3)
+    subtitle = clean_text(item.get("subtitle"))
+    if title_in_text(title, front) or (subtitle and title_in_text(f"{title}: {subtitle}", front, main_title=False)):
         return True
+    if not doc.title_candidates:
+        opening = cut_at_references(front)
+        key = compact_title(title)
+        year = item_year(item)
+        if (
+            len(key) >= SHORT_TITLE_MIN_CHARS
+            and any(compact_title(line) == key for line in opening.splitlines())
+            and (name_in_text(first_family(item), opening) or (year is not None and year in years_in_text(opening)))
+        ):
+            return True
     return any(title_similarity(candidate, item) >= NAMES_DOCUMENT_SIMILARITY for candidate in doc.title_candidates)
 
 
@@ -500,6 +527,15 @@ def _write_result(path: Path, result: ResolveResult) -> None:
         atomic_write_json(path, result.to_json())
     except OSError:
         pass  # a cache may only make resolution cheaper, never fail it
+
+
+def _read_tag(scans: Extractor | None) -> str:
+    """How a scan is read, as part of its result's cache key (#401): a scan resolved without OCR
+    is resolved again once OCR is on, and again in another OCR language or Tesseract. A file with
+    a text layer keeps the key it had before (no tag)."""
+    if scans is None:
+        return ":reading=scan"
+    return f":ocr={scans.options.ocr_lang}:{scans.tesseract_version()}:note={int(bool(scans.options.ocr_note))}"
 
 
 def _read_result(path: Path | None) -> ResolveResult | None:

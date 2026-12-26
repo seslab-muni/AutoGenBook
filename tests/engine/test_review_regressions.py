@@ -434,7 +434,7 @@ async def test_records_are_resolved_once_per_file_content(tmp_path: Path) -> Non
         async def __aexit__(self, *exc):
             return None
 
-        async def resolve_file(self, path, *, id=None):
+        async def resolve_file(self, path, *, id=None, scans=None):
             seen.append(path.name)
             if path.name == "b.pdf":
                 return ResolveResult(record=None, status="missing", source=None, lookup_errors=["timeout"])

@@ -102,8 +102,13 @@ by its file name, named in a `references` warning and reported by the audit as `
 error in `--audit-mode strict`) until it is confirmed (issue #241). A source marker naming a page (slide) its
 file does not have (`[kb_<id>_page_400]` of a 180-page PDF) is never dropped: the source is cited without the
 locator, a `references` warning names the marker and the audit reports `CITE_LOCATOR_OUT_OF_RANGE` (an error in strict mode). Run it on one file
-with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>] [--no-bib-lookup] [--no-llm]`
-(prints the result JSON; exit 0 with a record, 3 when `missing`). The LLM step uses the mini model
+with `python -m engine resolve-source <file> [--out record.json] [--id <csl id>] [--no-bib-lookup] [--no-llm] [--language <code>]`
+(prints the result JSON; exit 0 with a record, 3 when `missing`). A scan's pages (no text layer) are OCR'd with
+`AUTOGENBOOK_KB_OCR=1` in the book's language (`--language`, `AUTOGENBOOK_KB_OCR_LANG`) by the KB's own extractor,
+each page cached in `AUTOGENBOOK_KB_EXTRACT_CACHE_DIR`, so a KB build later reads only the pages the lookup did not
+(issue #401); the result's `reading` says why a scan gave little to look up (`scan`: OCR off, `ocr-failed`,
+`ocr-language`: no model for the language). An OCR reading has no font sizes, so a scan's record is accepted on
+its title printed on the first pages - with its subtitle, or a short title as a line of its own. The LLM step uses the mini model
 (`AUTOGENBOOK_LLM_MINI_MODEL`) of the configured LLM endpoint.
 
 A KB file alone in its directory may carry its record in `record.csl.json` beside it (the result JSON of

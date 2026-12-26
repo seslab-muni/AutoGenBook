@@ -21,6 +21,7 @@ from engine.assemble.citations import CitationIndex, cited_keys
 from engine.bibliography import Resolver, ResolveResult
 from engine.bibliography.resolve import RESOLVER_VERSION
 from engine.events import EventSink
+from engine.retrieval.extract import Extractor
 from engine.util.fs import atomic_write_json, read_json, sha256_file
 
 CACHE_NAME = "bib_records.json"
@@ -46,12 +47,13 @@ def _entry(result: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def resolve_records(
-    sources: Mapping[str, str], *, out_dir: Path, resolver_factory, sink: EventSink
+    sources: Mapping[str, str], *, out_dir: Path, resolver_factory, sink: EventSink, scans: Extractor | None = None
 ) -> dict[str, dict[str, Any]]:
     """Record entries for `sources` (id -> path), shaped like
     `kb_sources.json`'s (`{"csl": item, "bib_status": status}`): cached ones,
     plus newly resolved ones when `resolver_factory` is given (None: lookups
-    are off)."""
+    are off). `scans`: the extractor that OCRs scanned pages (the KB's
+    options and cache, so pages the KB build OCR'd are not read again)."""
     cache_path = out_dir / CACHE_NAME
     cache: dict[str, dict[str, Any]] = read_json(cache_path) or {}
     records: dict[str, dict[str, Any]] = {}
@@ -75,7 +77,7 @@ async def resolve_records(
 
         async def one(sid: str, path: Path, sha: str) -> None:
             async with gate:
-                result: ResolveResult = await resolver.resolve_file(path, id=sid)
+                result: ResolveResult = await resolver.resolve_file(path, id=sid, scans=scans)
             if result.record is not None or not result.lookup_errors:
                 cache[sid] = {"sha256": sha, "resolver": RESOLVER_VERSION, **result.to_json()}  # a transient failure is retried next run
             if result.record is not None:

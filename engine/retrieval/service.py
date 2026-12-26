@@ -13,8 +13,7 @@ from engine.config import RetrievalSettings
 from engine.events import EventSink
 from engine.retrieval.context import format_context
 from engine.retrieval.dense import LocalEmbeddings, RemoteEmbeddings, VectorCache
-from engine.retrieval.extract import ExtractOptions
-from engine.retrieval.extract import ocr_languages
+from engine.retrieval.extract import extract_options
 from engine.retrieval.kb import HybridRetriever, KnowledgeBase, build_dense_index
 from engine.retrieval.rerank import LLMListwiseReranker, RemoteReranker, Reranker
 from engine.retrieval.types import RetrievalItem
@@ -58,9 +57,9 @@ class RetrievalService:
             return None
         t0 = time.perf_counter()
         self.sink.emit("kb", f"Building/loading the knowledge base from: {s.kb_dir}")
-        # A missing model is reported per scanned file (`ocr_note`), never for a KB without scans.
-        ocr_lang, problem = ocr_languages(s.ocr_lang, language) if s.ocr else (s.ocr_lang, None)
-        options = ExtractOptions(ocr=s.ocr, ocr_lang=ocr_lang, cache_dir=s.extract_cache_dir, force=s.rebuild_kb, ocr_note=problem)
+        options = extract_options(
+            ocr=s.ocr, ocr_setting=s.ocr_lang, language=language, cache_dir=s.extract_cache_dir, force=s.rebuild_kb
+        )
         kb = await asyncio.to_thread(
             KnowledgeBase.build,
             s.kb_dir,
