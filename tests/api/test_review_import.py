@@ -349,3 +349,37 @@ def replace_run(run, node_id):
     from dataclasses import replace
 
     return replace(run, target_node_id=node_id)
+
+
+async def test_a_reworded_issue_on_text_a_user_dismissed_stays_dismissed(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """Issue #434: a reviewer raising the same issue again in other words (a new issue key, the
+    same type and quoted text) does not bring back a card someone dismissed, whether they resolved
+    it or deleted it. A different type on that text, or a whole-section issue, still comes in."""
+    from api.domain.models import CommentStatus
+
+    session, env = await _env(session_factory, tmp_path)
+    async with session:
+        resolved = _issue(type="style", description="Raw LaTeX markup in prose.")
+        deleted = _issue(type="clarity", description="Terse.", quote=Q2)
+        _write(env.work, _review(resolved, deleted))
+        await env.full()
+        rows = {r.body_markdown: r for r in await env.rows()}
+        await env.comments.set_status_many([rows["Raw LaTeX markup in prose."].id], CommentStatus.RESOLVED)
+        await env.comments.soft_delete_thread(rows["Terse."].id)
+        await env.session.commit()
+
+        _write(env.work, _review(
+            _issue(type="style", description="The paragraph uses raw LaTeX markup ($A$) in running prose."),
+            _issue(type="clarity", description="Too terse to follow.", quote=Q2),
+            _issue(type="coverage", description="Needs a proof of commutation."),  # another type on that text
+            _issue(type="style", description="Whole section reads stiffly.", quote=""),
+        ))
+        await env.full()
+        live = {r.body_markdown: r.status for r in await env.rows()}
+        assert live == {
+            "Raw LaTeX markup in prose.": "resolved",
+            "Needs a proof of commutation.": "open",
+            "Whole section reads stiffly.": "open",
+        }

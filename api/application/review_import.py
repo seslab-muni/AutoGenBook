@@ -48,6 +48,10 @@ review. Issues are matched to existing rows by `issueKey`:
   state are refreshed;
 * known issue, row deleted by a user (soft-deleted, not superseded) or
   resolved -> the issue does not come back (a dismissed issue stays dismissed);
+* new issue of the same type on the same quoted text as one a user dismissed
+  (resolved, or deleted) -> no row either: a reviewer rewording an issue it
+  raised before must not bring it back as if nobody had looked (issue #434).
+  Whole-section issues (no quote) match by key only;
 * new issue -> a new row;
 * a live row whose issue the new review no longer reports: `resolved` rows
   stay as they are; an open row with replies becomes `resolved` +
@@ -115,6 +119,12 @@ def _flag(value: Any, default: bool = True) -> bool:
 
 def _norm(value: str) -> str:
     return " ".join(value.split())
+
+
+def _spot(payload: dict) -> tuple[str, str] | None:
+    """Where an issue is: its type and quoted text (None for a whole-section issue)."""
+    quote = _norm(str(payload.get("quote") or ""))
+    return (_norm(str(payload.get("type") or "")), quote) if quote else None
 
 
 def issue_key(issue_type: str, quote: str, description: str) -> str:
@@ -283,9 +293,17 @@ async def _sync_rows(
 ) -> None:
     live: dict[str, NodeComment] = {}
     dismissed: set[str] = set()
+    dismissed_spots: set[tuple[str, str]] = set()  # (type, quote) of what a user dismissed
     keyless_live: list[NodeComment] = []
     for row in roots:
         key = row.payload.get("issueKey")
+        by_user = (
+            not row.payload.get("superseded")
+            if row.deleted_at is not None
+            else row.status == CommentStatus.RESOLVED and not row.payload.get("outdated")
+        )
+        if by_user and _spot(row.payload) is not None:
+            dismissed_spots.add(_spot(row.payload))  # type: ignore[arg-type]
         if row.deleted_at is not None:
             if key and not row.payload.get("superseded"):
                 dismissed.add(key)  # a user's delete: the issue stays dismissed
@@ -303,7 +321,7 @@ async def _sync_rows(
     for issue in issues:
         row = live.get(issue.key)
         if row is None:
-            if issue.key in dismissed:
+            if issue.key in dismissed or _spot(issue.payload) in dismissed_spots:
                 continue
             row_id = uuid.uuid4()
             new_rows.append(
