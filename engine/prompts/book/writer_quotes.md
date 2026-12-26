@@ -15,8 +15,10 @@ What to return:
 - `figures_used`: the ids of the figures you placed with a `![<caption>](fig:<id>)` paragraph.
 
 Evidence and citations: you write from the numbered quotes below, each copied word for word from a source and shown under its cite key.
-- Cite a statement by writing its quote's key in square brackets right after it, for example `... as the report shows [kb_report_ab12cd34_page_3_1].` Several quotes: one bracket per key, `[key_one] [key_two]`.
+- Cite a statement by writing its quote's key in square brackets right after it, for example `... as the report shows [kb_report_ab12cd34_page_3_1].` (the key only shows the form; it names no source of this document). Several quotes: one bracket per key, `[key_one] [key_two]`.
+- Cite where it matters (definitions, facts, figures, claims a reader may want to check), not after every sentence.
 - A sentence that cites a key says, in your words and in the book's language, only what that key's quote states. Your own explanation, generalisation, example, number or name carries no citation.
+- Never attach the nearest key to a claim no quote states: write such a claim without a citation, as general context, or leave it out.
 - Use only the keys of the quotes. Never make up a key, never use LaTeX `\cite{{}}` or footnotes. With no quotes, cite nothing.
 - Use the quotes the brief needs, not necessarily all of them; do not copy them into the text verbatim unless a short quotation serves the reader.
 

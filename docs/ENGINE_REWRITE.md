@@ -1457,9 +1457,10 @@ written in two steps:
 1. **Select.** An agent (`book/quotes`) selects, from the section's retrieved excerpts, the spans the
    section will rest on: one or two whole sentences each, copied from one excerpt and given under its cite
    key, with the point the section will make with it.
-2. **Check, deterministically.** The engine keeps a quote only where it stands word for word in the
-   excerpt the writer was shown, or in the chunk or the page its key names in the knowledge base
-   (`engine/pipeline/quotes.py:check_quotes`; whitespace, case, typographic quotes and dashes are folded).
+2. **Check, deterministically.** The engine keeps a quote only where it stands word for word, from a
+   word's start to a word's end, in the excerpt the selector was shown, or in the chunk or the page its key
+   names in the knowledge base (`engine/pipeline/quotes.py:check_quotes`; whitespace, case, typographic
+   quotes and dashes are folded).
    A page key is checked against the text on that page only (A.12).
 3. **Write.** The writer (`book/writer_quotes`) is shown only the kept quotes and cites each one's key.
    It writes in the book's language; the quotes stay in the sources' language.
@@ -1496,10 +1497,22 @@ outline, the latter to show how far two runs of the same setup differ. Data:
   | today's loop | 38 of 40 labels (0.95) | 11 of 32 (0.34) |
   | quotes | 38 of 40 (0.95) | 14 of 32 (0.44) |
 
-  So a passed citation means the same in both modes, and A.9's figures hold.
-- **Weighted by those rates, the share of citations that are truly supported is unchanged:**
+  So a passed citation is as trustworthy in both modes. This sample measures final texts, unlike A.9,
+  which measured the check on drafts. Each cell is 20 items (16 for partly supported), labelled twice, so
+  0.34 against 0.44 is within noise.
+- **Weighted by those rates (pooled over both languages), the share of citations that are truly supported:**
   - Czech: 0.86 with today's loop, 0.86 with quotes;
-  - English: 0.77 and 0.81 with today's loop, 0.83 with quotes.
+  - English: 0.77 and 0.81 with today's loop; 0.83 with quotes on the same outline, 0.89 on its own outline.
+
+  With each language's own rates the two books point in opposite directions (Czech 0.92 against 0.83,
+  English 0.71 against 0.85), and each of those cells holds only 10 items: no consistent difference is
+  detectable at this sample size.
+- **Unsupported at the end.** Czech: 1 and 1. English: 3 and 2 with today's loop, 0 and 0 with quotes.
+  The draft check found fewer unsupported English sentences with quotes too (1 and 0 against 3 and 4).
+  These counts are small, and the check finds about a third of what is unsupported (recall 0.36, A.9).
+- **What the final figures mix.** Only the draft is written from quotes. The reviser and the later passes
+  still see the full retrieved excerpts, so a final text's citations mix the quote writer's and the
+  reviser's.
 - **The blind pairwise judge** (`kimi-k3.1-pro`, seed 249, sign test) finds no difference in the final
   texts: overall 19 to 19 in Czech and 9 to 8 in English. Grounding and coverage of the brief are also
   undecided (Czech 20 to 16 and 20 to 13; English 8 to 7 and 5 to 4). On the drafts it leaned to today's loop
@@ -1510,8 +1523,14 @@ outline, the latter to show how far two runs of the same setup differ. Data:
 - **Cost:** within a run's variation. Czech used 5 % more tokens and 6 % less time; English used 14 % fewer
   tokens than the first run of today's loop and 4 % more than the second.
 
-**Recommendation: drop.** On both books, writing from quotes neither lowers the share of unsupported
-citations at the end nor improves the text. The verbatim check, the one part it adds, never fired. The
+**Recommendation: drop.**
+- The verbatim check, the one part the mode adds, never fired.
+- The blind judge finds the final texts level in both languages.
+- The cost is the same.
+- The share of truly supported citations shows no consistent difference: the Czech book leans slightly to
+  today's loop, the English one to quotes.
+- The sample is small. The English hint (fewer unsupported citations) is the one thing worth re-measuring
+  on more books before reconsidering. The
 setting stays off. The code is small (`engine/pipeline/quotes.py`, two prompts) and can be removed in one
 change if the owner agrees; it is kept for now so the measurement can be repeated on other books.
 

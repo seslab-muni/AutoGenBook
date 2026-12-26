@@ -22,17 +22,19 @@ from engine.pipeline.support import Excerpts
 MIN_QUOTE_CHARS = 20
 MAX_QUOTES = 24
 _FOLD = str.maketrans({
-    "“": '"', "”": '"', "„": '"', "«": '"', "»": '"',
-    "‘": "'", "’": "'", "‚": "'", "–": "-", "—": "-", "‑": "-", "­": None,
+    "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u00ab": '"', "\u00bb": '"',
+    "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u00ad": None,
+    **{dash: "-" for dash in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"},
 })
 _SPACE_RE = re.compile(r"\s+")
-_EDGE = " \t\n\"'.,;:…-"
+_EDGE = " \t\n\"'.,;:-"
 
 
 def normalize(text: str) -> str:
     """Text compared as a quote: compatibility forms (ligatures), typographic quotes and dashes
     folded, soft hyphens dropped, whitespace collapsed, case folded."""
-    folded = unicodedata.normalize("NFKC", text).translate(_FOLD)
+    # Folded before NFKC as well as after: NFKC maps some dashes onto others (U+2011 to U+2010).
+    folded = unicodedata.normalize("NFKC", text.translate(_FOLD)).translate(_FOLD)
     return _SPACE_RE.sub(" ", folded).strip().casefold()
 
 
@@ -40,7 +42,7 @@ def normalize(text: str) -> str:
 class QuoteCheck:
     kept: list[SelectedQuote] = field(default_factory=list)
     # (quote, why): `unknown key` (no excerpt of the section and no knowledge-base text has it),
-    # `too short`, `not verbatim` (not in what its key names), `duplicate`.
+    # `too short`, `not verbatim` (not in what its key names, as whole words), `duplicate`, `over limit`.
     dropped: list[tuple[SelectedQuote, str]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
@@ -54,6 +56,7 @@ def check_quotes(quotes: list[SelectedQuote], excerpts: Excerpts) -> QuoteCheck:
     """The quotes that stand verbatim in what their key names (deterministic, no model)."""
     out = QuoteCheck()
     seen: set[tuple[str, str]] = set()
+    out.dropped.extend((quote, "over limit") for quote in quotes[MAX_QUOTES:])
     for quote in quotes[:MAX_QUOTES]:
         key = quote.key.strip().strip("[]")
         text = normalize(quote.quote).strip(_EDGE)
@@ -64,7 +67,7 @@ def check_quotes(quotes: list[SelectedQuote], excerpts: Excerpts) -> QuoteCheck:
         if not sources:
             out.dropped.append((quote, "unknown key"))
             continue
-        if not any(text in normalize(source) for source in sources):
+        if not any(_whole_words_in(text, normalize(source)) for source in sources):
             out.dropped.append((quote, "not verbatim"))
             continue
         if (key, text) in seen:
@@ -73,6 +76,19 @@ def check_quotes(quotes: list[SelectedQuote], excerpts: Excerpts) -> QuoteCheck:
         seen.add((key, text))
         out.kept.append(SelectedQuote(key=key, quote=quote.quote.strip(), point=quote.point.strip()))
     return out
+
+
+def _whole_words_in(quote: str, source: str) -> bool:
+    """Whether `quote` stands in `source` from a word's start to a word's end (no fragment of a word)."""
+    start = source.find(quote)
+    while start != -1:
+        end = start + len(quote)
+        before = source[start - 1] if start else " "
+        after = source[end] if end < len(source) else " "
+        if not (before.isalnum() and quote[0].isalnum()) and not (after.isalnum() and quote[-1].isalnum()):
+            return True
+        start = source.find(quote, start + 1)
+    return False
 
 
 def format_quotes(quotes: list[SelectedQuote]) -> str:

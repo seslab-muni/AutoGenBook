@@ -53,6 +53,20 @@ def test_only_a_verbatim_quote_of_what_its_key_names_is_kept() -> None:
     assert normalize("ﬁrst – “x”­") == normalize('first - "x"')
 
 
+def test_dashes_are_folded_and_a_fragment_of_a_word_is_no_quote() -> None:
+    chunk = _chunk("The state\u2011of\u2011the\u2011art model was trained in 2025 on many tokens of text.", 1)
+    excerpts = _excerpts([chunk])
+    quotes = [
+        SelectedQuote(key=chunk.cite_key, quote="The state-of-the-art model was trained in 2025"),
+        SelectedQuote(key=chunk.cite_key, quote="odel was trained in 2025 on many tok"),
+        *[SelectedQuote(key=chunk.cite_key, quote=f"The state-of-the-art model {n}") for n in range(30)],
+    ]
+    checked = check_quotes(quotes, excerpts)
+    assert [q.quote for q in checked.kept] == ["The state-of-the-art model was trained in 2025"]
+    whys = [why for _q, why in checked.dropped]
+    assert "not verbatim" in whys and whys.count("over limit") == len(quotes) - 24
+
+
 def test_a_quote_from_the_excerpt_the_writer_was_shown_is_kept() -> None:
     context = (
         '[r1] kind=web source="Report" loc="p. 4" score=0.90 cite_key="web_report_1"\n'
@@ -86,3 +100,12 @@ def test_a_run_writes_from_the_kept_quotes_only_when_the_setting_is_on(tmp_path:
     # Its citations point at the quotes' keys, and the run's citation check judges them as any draft.
     section = (run.out_dir / "sections" / f"{saved[0].stem}.md").read_text(encoding="utf-8")
     assert any(f"[{q['key']}]" in section for q in data["kept"])
+
+
+def test_a_paper_is_never_written_from_quotes(tmp_path: Path) -> None:
+    from test_contract_paper import paper_run
+
+    fake = FakeLLM()
+    run = paper_run(make_work_dir(tmp_path, bench="en_paper"), fake, "--no-tex", "--no-pdf", AUTOGENBOOK_WRITE_FROM_QUOTES="1")
+    assert run.exit_code == 0, run.text
+    assert not fake.chat_calls("QuoteSelection")
