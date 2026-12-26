@@ -197,10 +197,10 @@ def test_extraction_cache_hit_miss_and_corruption(tmp_path: Path) -> None:
     assert Extractor(ExtractOptions(cache_dir=cache)).extract(kb / "a.md", tmp_path / "kb").blocks[1].text == "Hello world."
 
 
-def test_ocr_enabled_pdf_is_cached_unless_a_page_was_ocrd(tmp_path: Path, monkeypatch) -> None:
-    """With OCR on, a PDF whose every page has a text layer extracts
-    deterministically and is cached (a crash-looping KB build no longer
-    re-extracts it on every attempt, #179); a PDF with an OCR'd page is not."""
+def test_ocr_enabled_pdf_is_cached_unless_ocr_failed(tmp_path: Path, monkeypatch) -> None:
+    """With OCR on, a PDF is cached (a crash-looping KB build no longer re-extracts it on every
+    attempt, #179; a scanned book read in full is not read again by every run, #384) - unless
+    OCR failed on a page: a transient failure must not be baked into a cross-run cache."""
     pdf = BENCH_KB / "electronic-computing" / "stored_program.pdf"
     cache = tmp_path / "cache"
     first = Extractor(ExtractOptions(ocr=True, cache_dir=cache))
@@ -211,11 +211,42 @@ def test_ocr_enabled_pdf_is_cached_unless_a_page_was_ocrd(tmp_path: Path, monkey
 
     scanned_cache = tmp_path / "scanned"
     monkeypatch.setattr(Extractor, "_pdf", lambda self, path, warnings: ([Block(kind="paragraph", text="OCR text")], 1))
+    hits = []
     for _ in range(2):
-        extractor = Extractor(ExtractOptions(ocr=True, cache_dir=scanned_cache))
+        extractor = Extractor(ExtractOptions(ocr=True, ocr_lang="ces+eng", cache_dir=scanned_cache))
+        extractor.extract(pdf, BENCH_KB)
+        hits.append(extractor.cache_hits)
+    assert hits == [0, 1]
+    # Another OCR language is another reading.
+    other = Extractor(ExtractOptions(ocr=True, ocr_lang="eng", cache_dir=scanned_cache))
+    other.extract(pdf, BENCH_KB)
+    assert other.cache_misses == 1
+
+    failed_cache = tmp_path / "failed"
+
+    def failing(self, path, warnings):  # noqa: ANN001, ANN202
+        warnings.append("OCR failed: tesseract is not installed")
+        return [Block(kind="paragraph", text="")], 1
+
+    monkeypatch.setattr(Extractor, "_pdf", failing)
+    for _ in range(2):
+        extractor = Extractor(ExtractOptions(ocr=True, cache_dir=failed_cache))
         extractor.extract(pdf, BENCH_KB)
         assert (extractor.cache_hits, extractor.cache_misses) == (0, 1)
-    assert not list(scanned_cache.glob("extract_*.json"))
+    assert not list(failed_cache.glob("extract_*.json"))
+
+
+def test_ocr_follows_the_books_language() -> None:
+    from engine.retrieval.extract import ocr_languages
+
+    installed = {"eng", "ces", "osd"}
+    assert ocr_languages("auto", "cs", installed) == ("ces+eng", None)
+    assert ocr_languages("auto", "en", installed) == ("eng", None)
+    assert ocr_languages("auto", None, installed) == ("eng", None)
+    lang, warning = ocr_languages("auto", "sk", installed)
+    assert lang == "eng" and "slk" in (warning or "")
+    assert ocr_languages("deu", "cs", installed) == ("deu", None)  # an explicit setting wins
+    assert ocr_languages("auto", "cs", set()) == ("ces+eng", None)  # unknown: OCR reports its own failure
 
 
 def test_vector_cache(tmp_path: Path) -> None:

@@ -354,7 +354,7 @@ class BookRun:
         if cfg.kb_dir is not None:
             kb = KnowledgeBase.load_cached(cfg.kb_dir, cfg.out_dir / ".kb_cache")
             if kb is None:
-                kb = await self.retrieval.build_kb()
+                kb = await self.retrieval.build_kb(str(self.graph.attrs.get("language") or "") or None)
             self.retrieval.kb = kb
         leaves = [k for k in self.graph.leaves() if self.paths.section(k).exists()]
         wanted = set(cfg.check.keys)
@@ -769,7 +769,8 @@ class BookRun:
         # in kb_sources.json (loaded into self.index at start), which the KB
         # build rewrites: carry them over. A full run starts from scratch.
         previous = self.index.web_references() if self.resumed else []
-        kb = await self.retrieval.build_kb()
+        # The KB may build before the outline settles the language: the spec's or the detected one.
+        kb = await self.retrieval.build_kb(self.resolve_language(None, self.input_text))
         if kb is not None:
             self.index = CitationIndex.from_kb_sources(kb.kb_sources_json())
             for ref in previous:

@@ -87,7 +87,7 @@ Every node under `childs` accepts, besides `title` / `summary` / `n_pages`:
 | Variable | Required | Default / Behavior | Source |
 | --- | --- | --- | --- |
 | `AUTOGENBOOK_KB_OCR` | No | Enable OCR for PDFs if true (requires `pytesseract`/`pdf2image` plus the `tesseract-ocr`/`poppler-utils` system packages; defaults to `1` in the Docker Compose stack, `docker-compose.yml`). | `rag_kb.py:KnowledgeBase.build_from_directory` |
-| `AUTOGENBOOK_KB_OCR_LANG` | No | OCR language (default `eng`). | `rag_kb.py:KnowledgeBase.build_from_directory` |
+| `AUTOGENBOOK_KB_OCR_LANG` | No | OCR language: Tesseract's `-l` value, or `auto` - the new engine reads scanned pages in the book's language and English (`ces+eng` for Czech; the image carries the Czech and Slovak models), this CLI takes `auto` as `eng` (default `eng` here, `auto` in the engine and the deployment). | `rag_kb.py:KnowledgeBase.build_from_directory` |
 | `AUTOGENBOOK_KB_HEADING_CHUNKS` | No | Chunk Markdown by headings if true. | `rag_kb.py:KnowledgeBase.build_from_directory` |
 
 ### Bibliographic records (resolver)

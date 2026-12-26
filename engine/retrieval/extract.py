@@ -109,10 +109,10 @@ class Extractor:
         cacheable = True
         if ext == ".pdf":
             doc.blocks, ocr_pages = self._pdf(path, doc.warnings)
-            # A PDF with OCR'd pages is not cached: OCR is external and
-            # non-deterministic, and a transient failure must not be baked into
-            # a cross-run cache. Without such pages the result is deterministic.
-            cacheable = not ocr_pages
+            # A PDF whose OCR failed on a page is not cached: a transient failure must not be
+            # baked into a cross-run cache. One read in full is (the key holds the OCR language):
+            # a 200-page scan takes minutes to read, and every run would read it again.
+            cacheable = not (ocr_pages and any(w.startswith("OCR failed") for w in doc.warnings))
         elif ext == ".docx":
             doc.blocks = docx_blocks(path)
         elif ext == ".pptx":
@@ -437,6 +437,41 @@ def _join_cross_page_paragraphs(blocks: list[Block]) -> list[Block]:
             continue
         out.append(block)
     return out
+
+
+# The Tesseract models a book's language reads with (issue #384, F1): its own and English, which
+# scanned course material quotes often. Measured on scanned Czech books: the English model alone
+# got about half the words right and almost no word with a háček or čárka; Czech got 96-98 %.
+_OCR_MODELS = {
+    "cs": "ces", "sk": "slk", "de": "deu", "pl": "pol", "fr": "fra", "es": "spa", "it": "ita", "hu": "hun",
+}
+
+
+def installed_ocr_languages() -> set[str]:
+    """The Tesseract models this machine has (empty when Tesseract is not installed)."""
+    try:
+        import pytesseract
+
+        return set(pytesseract.get_languages(config=""))
+    except Exception:  # noqa: BLE001 - no Tesseract: OCR fails per page with its own warning
+        return set()
+
+
+def ocr_languages(setting: str, language: str | None, installed: set[str] | None = None) -> tuple[str, str | None]:
+    """The `-l` value OCR runs with, and a warning when the book's language has no model here.
+
+    `setting` is `AUTOGENBOOK_KB_OCR_LANG`: `auto` (the default) follows the book's language
+    (`ces+eng` for Czech, plain `eng` for English, which another model only makes worse: ces+eng
+    reads "quality" as "guality"); anything else is used as it is."""
+    if (setting or "auto").strip().lower() != "auto":
+        return setting.strip(), None
+    model = _OCR_MODELS.get((language or "").split("-")[0].lower())
+    if model is None:
+        return "eng", None
+    installed = installed_ocr_languages() if installed is None else installed
+    if installed and model not in installed:
+        return "eng", f"OCR: no Tesseract model for '{language}' ({model}) is installed; scanned pages are read as English"
+    return f"{model}+eng", None
 
 
 def _ocr(image: Any, lang: str, warnings: list[str]) -> str:

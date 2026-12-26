@@ -1,0 +1,7 @@
+A service cannot be produced in advance and kept in a warehouse. It comes into being when a provider and a customer meet, and its value shows only in use. For the past twenty years a view has prevailed in which the customer co-creates that value: bringing knowledge, time and expectations, and deciding together with the provider whether the service serves its purpose.
+
+This view has practical consequences for designing public services. An office that wants to simplify an application for a benefit cannot start with the form. It must first understand the journey the applicant takes, where they stop, which documents they look for and why they come back. Only then can it decide which steps to remove, which to merge and which to move online.
+
+Service quality has traditionally been measured with satisfaction surveys. These capture the impression of the last contact rather than the actual result. A fuller picture comes from indicators that follow processing time, repeat visits and the share of applications returned for completion. None of these indicators is enough on its own; only together do they show whether the service improves.
+
+Digital platforms have changed the economics of services by lowering the cost of matching. A driver, a host or a tutor now finds customers without an agency, but the platform takes a share and sets the rules. Policy makers face the question of how to protect workers and consumers without losing the benefits these services bring.
