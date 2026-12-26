@@ -19,7 +19,10 @@ Cache: `AUTOGENBOOK_KB_EXTRACT_CACHE_DIR` (the directory the old engine
 already uses, shared across runs and projects), keyed by file content hash +
 extraction parameters. The key scheme carries its own `engine-v1` tag, so the
 old engine's entries are plain misses and never read; writes are atomic and a
-corrupt entry is a miss.
+corrupt entry is a miss. Each OCR'd page is cached on its own as well
+(`Extractor.ocr_pages`), so the bibliographic-record lookup, which reads only a
+scan's first and last pages, and the KB build, which reads all of them, OCR a
+page once between them (issue #401).
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from engine.retrieval.types import Block, ExtractedDoc
 from engine.util.fs import atomic_write_text, sha256_file
 
 SUPPORTED_EXTS = {".pdf", ".docx", ".pptx", ".md", ".txt"}
+_OCR_SCALE = 2.0  # pages are rendered at 144 dpi for Tesseract
 EXTRACTOR_VERSION = "engine-v1"
 
 OCR_FAILED = "OCR failed"  # the prefix of the warning that keeps a reading out of the cache
@@ -76,6 +80,8 @@ class Extractor:
     pdfium_lock: threading.Lock = field(default=PDFIUM_LOCK)
     cache_hits: int = 0
     cache_misses: int = 0
+    ocr_cache_hits: int = 0  # pages `ocr_pages` took from the page cache
+    ocr_page_reads: int = 0  # pages it OCR'd
     _tesseract: str | None = field(default=None, repr=False)
 
     # ----------------------------------------------------------------- cache
@@ -84,6 +90,15 @@ class Extractor:
             return None
         key = hashlib.sha256(f"{file_sha256}:{self.options.params_tag(ext, ocr_read)}".encode("utf-8")).hexdigest()[:40]
         return self.options.cache_dir / f"extract_{key}.json"
+
+    def ocr_page_path(self, file_sha256: str, index: int) -> Path | None:
+        """The cache entry of one OCR'd page (0-based `index`): keyed by the file, the page, the
+        language and the Tesseract version, like a whole OCR'd reading."""
+        if self.options.cache_dir is None:
+            return None
+        tag = f"{EXTRACTOR_VERSION}:ocr-page={index}:scale={_OCR_SCALE:g}:lang={self.options.ocr_lang}:tesseract={self.tesseract_version()}"
+        key = hashlib.sha256(f"{file_sha256}:{tag}".encode("utf-8")).hexdigest()[:40]
+        return self.options.cache_dir / f"ocr_{key}.json"
 
     def tesseract_version(self) -> str:
         """Part of the key of an OCR'd reading: a new Tesseract reads again."""
@@ -116,6 +131,70 @@ class Extractor:
         except OSError:
             pass  # a cache may only ever make extraction faster, never fail it
 
+    def _load_ocr_page(self, path: Path | None) -> str | None:
+        if path is None or self.options.force or not path.exists():
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        text = payload.get("text") if isinstance(payload, dict) and payload.get("extractor") == EXTRACTOR_VERSION else None
+        return text if isinstance(text, str) else None
+
+    def _store_ocr_page(self, path: Path | None, text: str) -> None:
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(path, json.dumps({"extractor": EXTRACTOR_VERSION, "text": text}, ensure_ascii=False))
+        except OSError:
+            pass  # as `_store_cache`
+
+    def ocr_pages(self, path: Path, indices: list[int], warnings: list[str], *, digest: str | None = None) -> dict[int, str]:
+        """The OCR'd text of the PDF's pages `indices` (0-based), from the page cache where it has
+        them. A page whose OCR failed is left out (with an `OCR_FAILED` warning) and not cached;
+        the options' `ocr_note` is added once when any page is OCR'd."""
+        if not indices:
+            return {}
+        if self.options.ocr_note:
+            warnings.append(self.options.ocr_note)
+        digest = digest or sha256_file(path)
+        texts: dict[int, str] = {}
+        todo: list[tuple[int, Path | None]] = []
+        for index in indices:
+            entry = self.ocr_page_path(digest, index)
+            cached = self._load_ocr_page(entry)
+            if cached is None:
+                todo.append((index, entry))
+            else:
+                texts[index] = cached
+        self.ocr_cache_hits += len(texts)
+        if not todo:
+            return texts
+        import pypdfium2 as pdfium
+
+        with self.pdfium_lock:
+            pdf = pdfium.PdfDocument(str(path))
+        try:
+            for index, entry in todo:
+                # One page at a time: a 300-page scan's rendered pages would not fit in memory at
+                # once, and Tesseract runs outside the lock.
+                with self.pdfium_lock:
+                    page = pdf[index]
+                    try:
+                        image = page.render(scale=_OCR_SCALE).to_pil()
+                    finally:
+                        page.close()
+                text = _ocr(image, self.options.ocr_lang, warnings)
+                self.ocr_page_reads += 1
+                if text is not None:
+                    texts[index] = text
+                    self._store_ocr_page(entry, text)
+        finally:
+            with self.pdfium_lock:
+                pdf.close()
+        return texts
+
     # ------------------------------------------------------------------ main
     def extract(self, path: Path, root: Path) -> ExtractedDoc:
         ext = path.suffix.lower()
@@ -136,7 +215,7 @@ class Extractor:
         self.cache_misses += 1
         cacheable = True
         if ext == ".pdf":
-            doc.blocks, ocr_pages = self._pdf(path, doc.warnings)
+            doc.blocks, ocr_pages = self._pdf(path, doc.warnings, digest)
             if ocr_pages:
                 # An OCR'd reading is cached under its language and Tesseract version (a 200-page
                 # scan takes minutes to read, and every run would read it again) - unless OCR
@@ -183,7 +262,7 @@ class Extractor:
         _drop_running_lines(pages)
         return pages
 
-    def _pdf(self, path: Path, warnings: list[str]) -> tuple[list[Block], int]:
+    def _pdf(self, path: Path, warnings: list[str], digest: str) -> tuple[list[Block], int]:
         """The PDF's blocks and how many of its pages went through OCR."""
         import pypdfium2 as pdfium
         import pypdfium2.raw as pdfium_c
@@ -208,15 +287,10 @@ class Extractor:
                     pages.append(lines)
                     textpage.close()
                     page.close()
-                ocr_images = {i: pdf[i].render(scale=2.0).to_pil() for i in ocr_pages}
             finally:
                 pdf.close()
-        if ocr_images and self.options.ocr_note:
-            warnings.append(self.options.ocr_note)
-        for index, image in ocr_images.items():
-            text = _ocr(image, self.options.ocr_lang, warnings)
-            if text:
-                pages[index] = [PdfLine(text=t, top=float(n), bottom=float(n) + 1, size=10.0, left=0.0) for n, t in enumerate(text.splitlines()) if t.strip()]
+        for index, text in self.ocr_pages(path, ocr_pages, warnings, digest=digest).items():
+            pages[index] = ocr_lines(text)
         tables = _pdf_tables(path, table_candidates, warnings) if table_candidates else {}
         _drop_running_lines(pages)
         return _pdf_blocks(pages, tables, page_sizes), len(ocr_pages)
@@ -510,14 +584,39 @@ def ocr_languages(setting: str, language: str | None, installed: set[str] | None
     return f"{model}+eng", None
 
 
-def _ocr(image: Any, lang: str, warnings: list[str]) -> str:
+def extract_options(
+    *, ocr: bool, ocr_setting: str, language: str | None, cache_dir: Path | None, force: bool = False
+) -> ExtractOptions:
+    """The extractor's options for a book in `language`: scanned pages OCR'd (when `ocr` is on) in
+    that language (`ocr_languages`; `ocr_setting` is `AUTOGENBOOK_KB_OCR_LANG`). A missing model
+    is reported per scanned file (`ocr_note`), never for a KB without scans."""
+    lang, problem = ocr_languages(ocr_setting, language) if ocr else (ocr_setting, None)
+    return ExtractOptions(ocr=ocr, ocr_lang=lang, cache_dir=cache_dir, force=force, ocr_note=problem)
+
+
+def scan_extractor(*, ocr: bool, ocr_setting: str, language: str | None, cache_dir: Path | None) -> Extractor | None:
+    """The extractor the bibliographic-record lookup OCRs a scan's pages with: the KB build's
+    options for a book in `language` and its cache, so each page is OCR'd once between the two.
+    None with OCR off."""
+    if not ocr:
+        return None
+    return Extractor(extract_options(ocr=True, ocr_setting=ocr_setting, language=language, cache_dir=cache_dir))
+
+
+def ocr_lines(text: str) -> list[PdfLine]:
+    """An OCR'd page's text as lines (no layout: one font size, no offsets)."""
+    return [PdfLine(text=t, top=float(n), bottom=float(n) + 1, size=10.0, left=0.0) for n, t in enumerate(text.splitlines()) if t.strip()]
+
+
+def _ocr(image: Any, lang: str, warnings: list[str]) -> str | None:
+    """The page's text ("" for a blank page), or None when OCR failed (with a warning)."""
     try:
         import pytesseract
 
         return (pytesseract.image_to_string(image, lang=lang) or "").strip()
     except Exception as exc:  # noqa: BLE001
         warnings.append(f"{OCR_FAILED}: {exc}")
-        return ""
+        return None
 
 
 # ------------------------------------------------------------- DOCX / PPTX

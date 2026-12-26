@@ -4751,6 +4751,8 @@ export interface components {
             maxAttempts: number;
             /** Error */
             error?: string | null;
+            /** Reason */
+            reason?: ("lookups_unanswered" | "scan" | "ocr_failed" | "ocr_language") | null;
             /** Note */
             note?: string | null;
             /**

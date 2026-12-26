@@ -59,6 +59,7 @@ class FakeResolver:
         self.outcome = outcome
         self.calls: list[tuple[str, str, bool]] = []
         self.llm_given: list[bool] = []
+        self.scans: list[Any] = []
 
     def factory(self, settings: BibSettings, llm: Any) -> "FakeResolver":
         self.llm_given.append(llm is not None)
@@ -70,8 +71,9 @@ class FakeResolver:
     async def __aexit__(self, *_exc: object) -> None:
         return None
 
-    async def resolve_file(self, path: Path, *, id: str) -> ResolveResult:
+    async def resolve_file(self, path: Path, *, id: str, scans: Any = None) -> ResolveResult:
         self.calls.append((path.name, id, path.is_file()))
+        self.scans.append(scans)
         return self.outcome(path, id)
 
 
@@ -232,7 +234,7 @@ async def test_a_record_made_manual_while_the_job_runs_is_kept(
     project_id = await _project(authed_client)
     source = await _attach(authed_client, project_id)
 
-    async def resolve_file(path: Path, *, id: str) -> ResolveResult:
+    async def resolve_file(path: Path, *, id: str, scans: Any = None) -> ResolveResult:
         await _set_bib(
             session_factory, source["id"], bib_status="manual", bib_source="user",
             bib_record={"id": id, "type": "book", "title": "Typed by hand"},
@@ -351,6 +353,60 @@ async def test_services_that_never_answer_leave_the_source_missing_with_the_reas
     assert listed["bibStatus"] == "missing"
     [bib_job] = [j for j in listed["jobs"] if j["kind"] == "bibliography"]
     assert (bib_job["status"], bib_job["note"]) == ("succeeded", "bibliographic services did not answer")
+    assert bib_job["reason"] == "lookups_unanswered"
+
+
+@pytest.mark.parametrize(
+    "reading,reason",
+    [("scan", "scan"), ("ocr-failed", "ocr_failed"), ("ocr-language", "ocr_language")],
+)
+async def test_a_scan_with_no_text_to_look_up_says_why(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver, reading: str, reason: str
+) -> None:
+    """Issue #401: a scan that gave nothing to look up ends `missing` with the reason on the job."""
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    resolver.outcome = lambda _p, _id: ResolveResult(None, "missing", reading=reading)  # type: ignore[arg-type]
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    listed = await _source(authed_client, project_id, source["id"])
+    [bib_job] = [j for j in listed["jobs"] if j["kind"] == "bibliography"]
+    assert (listed["bibStatus"], bib_job["status"], bib_job["reason"]) == ("missing", "succeeded", reason)
+    assert bib_job["note"]
+
+
+async def test_a_scan_read_well_enough_for_a_record_carries_no_reason(
+    authed_client: AsyncClient, session_factory, file_storage, registry, resolver
+) -> None:
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    resolver.outcome = lambda _p, id: ResolveResult({**RECORD, "id": id}, "verified", "doi", reading="ocr-language")
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    [bib_job] = [j for j in (await _source(authed_client, project_id, source["id"]))["jobs"] if j["kind"] == KIND]
+    assert (bib_job["reason"], bib_job["note"]) == (None, None)
+
+
+@pytest.mark.parametrize("ocr", [True, False])
+async def test_scans_are_ocrd_as_a_runs_kb_build_reads_them(
+    authed_client: AsyncClient, session_factory, file_storage, monkeypatch, ocr: bool
+) -> None:
+    """The KB's options (`AUTOGENBOOK_KB_OCR*`, the project's language) and its cache, so the pages
+    the lookup OCRs are not read again by a run (issue #401); nothing with OCR off."""
+    from engine.retrieval import extract
+
+    monkeypatch.setattr(extract, "installed_ocr_languages", lambda: {"eng", "ces"})
+    resolver = FakeResolver(_found())
+    env = {"AUTOGENBOOK_KB_OCR": "1" if ocr else "0", "AUTOGENBOOK_KB_OCR_LANG": "auto"}
+    registry = SourceJobRegistry([BibliographyJob(resolver_factory=resolver.factory, env=env)])
+    response = await authed_client.post("/api/v1/projects", json={**PROJECT, "language": "cs"})
+    assert response.status_code == 201, response.text
+    await _attach(authed_client, response.json()["id"])
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    [scans] = resolver.scans
+    if not ocr:
+        assert scans is None
+        return
+    assert (scans.options.ocr, scans.options.ocr_lang, scans.options.ocr_note) == (True, "ces+eng", None)
+    assert scans.options.cache_dir == Path(_settings().kb_extract_cache_dir)
 
 
 async def test_an_unreadable_file_fails_the_job_at_once(

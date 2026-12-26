@@ -9783,6 +9783,16 @@ components:
           - type: string
           - type: 'null'
           title: Error
+        reason:
+          anyOf:
+          - type: string
+            enum:
+            - lookups_unanswered
+            - scan
+            - ocr_failed
+            - ocr_language
+          - type: 'null'
+          title: Reason
         note:
           anyOf:
           - type: string

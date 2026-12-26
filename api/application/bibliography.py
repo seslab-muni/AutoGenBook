@@ -42,6 +42,7 @@ from api.core.errors import NotFound, ServiceUnavailable, TooManyRequests, Valid
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.domain.models import BibStatus, File, Source, attempts_left
 from api.infrastructure.cli.book_command import kb_source_id
+from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.source_repository import SqlAlchemySourceRepository
 from engine.bibliography import (
     InvalidIdentifier,
@@ -51,13 +52,14 @@ from engine.bibliography import (
     from_bibtex,
 )
 from engine.bibliography.csl import item_year, normalize_item
-from engine.config import BibSettings, bib_settings_from_env, is_openrouter
+from engine.config import BibSettings, bib_settings_from_env, is_openrouter, kb_ocr_from_env
 from engine.errors import ConfigError
 from engine.events import MemorySink
 from engine.llm.client import LLMClient
 from engine.llm.usage import UsageLedger
-from engine.retrieval.extract import SUPPORTED_EXTS, locator_extent
+from engine.retrieval.extract import SUPPORTED_EXTS, Extractor, locator_extent, scan_extractor
 from engine.revision import interactive_llm_settings
+from engine.spec.language import normalize_language
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +107,14 @@ def legacy_fields(record: Mapping[str, Any]) -> dict[str, str]:
 
 
 UNANSWERED = "bibliographic services did not answer"
+# Why a job that found no record left the source `missing`: the job result's `reason` (a code the
+# Sources dialog picks its icon by) and `note` (its wording). Scans (issue #401): what the reading of
+# the file's pages gave (`engine.bibliography.document.Reading`).
+READING_NOTES: dict[str, tuple[str, str]] = {
+    "scan": ("scan", "a scan without a text layer, and OCR is off"),
+    "ocr-failed": ("ocr_failed", "OCR failed on a page of the scan"),
+    "ocr-language": ("ocr_language", "the scan was read without an OCR model for the book's language"),
+}
 
 
 class BibliographyJob:
@@ -140,13 +150,13 @@ class BibliographyJob:
             raise PermanentSourceJobError("bibliographic lookups are misconfigured") from exc
         llm = await self._llm(ctx, env)
         try:
-            result = await self._resolve(ctx, settings, llm)
+            result = await self._resolve(ctx, settings, llm, env)
         finally:
             if llm is not None:
                 await llm.aclose()
         if result.record is not None and not result.record.get("title"):
             result.record, result.status, result.source = None, "missing", None
-        note = None
+        reason = note = None
         if result.record is None and result.lookup_errors:
             # A service that is down, rate-limited or out of budget proves nothing about the file:
             # retried with backoff while attempts remain; the last one leaves the source `missing`
@@ -154,7 +164,9 @@ class BibliographyJob:
             logger.info("bibliography job %s: lookups failed: %s", ctx.job.id, result.lookup_errors)
             if attempts_left(ctx.job.attempts, ctx.job.max_attempts):
                 raise SourceJobError(UNANSWERED)
-            note = UNANSWERED
+            reason, note = "lookups_unanswered", UNANSWERED
+        elif result.record is None and result.reading in READING_NOTES:
+            reason, note = READING_NOTES[result.reading]
         async with ctx.session() as session:
             stored = await SqlAlchemySourceRepository(session).store_resolved_bibliography(
                 ctx.project_id,
@@ -169,19 +181,37 @@ class BibliographyJob:
             "source": result.source,
             "stored": stored,
             "identifiers": result.identifiers,
-            **({"note": note} if note else {}),
+            **({"reason": reason, "note": note} if note else {}),
         }
 
     async def _resolve(
-        self, ctx: SourceJobContext, settings: BibSettings, llm: LLMClient | None
+        self, ctx: SourceJobContext, settings: BibSettings, llm: LLMClient | None, env: Mapping[str, str]
     ) -> ResolveResult:
         record_id = kb_source_id(ctx.source.id, ctx.file.filename)
+        scans = await self._scans(ctx, env)
         try:
             async with ctx.download() as path, self._resolver_factory(settings, llm) as resolver:
                 await self._count_locators(ctx, path)
-                return await resolver.resolve_file(path, id=record_id)
+                return await resolver.resolve_file(path, id=record_id, scans=scans)
         except UnreadableDocument as exc:
             raise PermanentSourceJobError("the file could not be read") from exc
+
+    @staticmethod
+    async def _scans(ctx: SourceJobContext, env: Mapping[str, str]) -> Extractor | None:
+        """What OCRs a scan's pages: the options a run's KB build reads the project's sources with
+        (`AUTOGENBOOK_KB_OCR*`, the project's language) and its cache (`KB_EXTRACT_CACHE_DIR`), so
+        the pages OCR'd here are not read again when a run builds its knowledge base (issue #401).
+        A project without a language reads scans as English, as `ocr_languages` does."""
+        ocr, ocr_setting = kb_ocr_from_env(env)
+        if not ocr:
+            return None
+        async with ctx.session() as session:
+            project = await SqlAlchemyProjectRepository(session).get(ctx.project_id)
+        language = normalize_language(project.language or "") if project is not None else ""
+        cache_dir = ctx.settings.kb_extract_cache_dir
+        return scan_extractor(
+            ocr=True, ocr_setting=ocr_setting, language=language or None, cache_dir=Path(cache_dir) if cache_dir else None
+        )
 
     @staticmethod
     async def _count_locators(ctx: SourceJobContext, path: Path) -> None:

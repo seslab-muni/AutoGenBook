@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -218,6 +218,13 @@ class SourceJobCreate(BaseSchema):
     kind: str = Field(min_length=1, max_length=64)
 
 
+# `lookups_unanswered`: the services did not answer on the record lookup's last attempt; the rest
+# (issue #401) say why a scan gave no text to look up: `scan` - no text layer and OCR is off,
+# `ocr_failed` - OCR failed on a page, `ocr_language` - read without a model for the book's language.
+SourceJobReason = Literal["lookups_unanswered", "scan", "ocr_failed", "ocr_language"]
+_REASONS = frozenset(get_args(SourceJobReason))
+
+
 class SourceJob(BaseSchema):
     """An upload-time job of one kind on a source. `error` is the last failed
     attempt's message; it stays set while a retry is queued, which becomes due
@@ -230,7 +237,8 @@ class SourceJob(BaseSchema):
     max_attempts: int
     error: str | None = None
     # Why a job that succeeded left nothing (e.g. the record lookup could not reach the services
-    # on its last attempt: the source stays `missing`).
+    # on its last attempt: the source stays `missing`): `reason` as a code, `note` as words.
+    reason: SourceJobReason | None = None
     note: str | None = None
     available_at: datetime
     updated_at: datetime
@@ -271,6 +279,11 @@ def _job_note(job: SourceJobDomain) -> str | None:
     return note if isinstance(note, str) else None
 
 
+def _job_reason(job: SourceJobDomain) -> SourceJobReason | None:
+    reason = (job.result or {}).get("reason")
+    return reason if reason in _REASONS else None
+
+
 def source_job_to_schema(job: SourceJobDomain) -> SourceJob:
     return SourceJob(
         id=job.id,
@@ -279,6 +292,7 @@ def source_job_to_schema(job: SourceJobDomain) -> SourceJob:
         attempts=job.attempts,
         max_attempts=job.max_attempts,
         error=job.error,
+        reason=_job_reason(job),
         note=_job_note(job),
         available_at=job.available_at,
         updated_at=job.updated_at,

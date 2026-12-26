@@ -56,6 +56,7 @@ from engine.figures.markers import (
 from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, Offer, describe_offers, figure_ceiling, figure_limit, figures_for_pages
 from engine.graph.doc_graph import DocGraph
+from engine.retrieval.extract import scan_extractor
 from engine.retrieval.ids import parse_kb_key
 from engine.retrieval.kb import KnowledgeBase
 from engine.graph.keys import ROOT, child_key
@@ -613,8 +614,11 @@ class BookRun:
         missing = cited_sources_without_record(texts, self.index, read_json(self.paths.kb_sources))
         if not missing:
             return {}
+        r = self.cfg.retrieval
+        scans = scan_extractor(ocr=r.ocr, ocr_setting=r.ocr_lang, language=self.language, cache_dir=r.extract_cache_dir)
         return await resolve_records(
             missing, out_dir=self.cfg.out_dir, resolver_factory=resolver_factory(self.cfg.bib, self.ctx.llm), sink=self.sink,
+            scans=scans,
         )
 
     # ============================================================ plumbing

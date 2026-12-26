@@ -4,7 +4,10 @@ title candidates (metadata title and a largest-font heuristic).
 
 Only a few pages are opened, so a 700-page book costs as much as a paper.
 Text comes from the KB extractor's own primitives (`engine.retrieval.extract`)
-so the resolver sees what the knowledge base sees.
+so the resolver sees what the knowledge base sees. A page without a text layer
+(a scan) is OCR'd by the KB's own extractor when the caller passes one
+(`scans`), through its page cache: the KB build later takes those pages from
+there instead of reading them again (issue #401).
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from engine.bibliography.identifiers import (
     InvalidIdentifier,
@@ -20,10 +24,13 @@ from engine.bibliography.identifiers import (
     normalize_doi,
 )
 from engine.retrieval.extract import (
+    OCR_FAILED,
     PDFIUM_LOCK,
     SUPPORTED_EXTS,
+    Extractor,
     PdfLine,
     docx_blocks,
+    ocr_lines,
     parse_markdown,
     parse_plain_text,
     pptx_blocks,
@@ -35,6 +42,10 @@ LAST_PAGES = 2
 FIRST_SLIDES = 3
 XMP_SCAN_BYTES = 2 << 20  # head and tail of the file searched for an XMP packet
 
+# Why the pages read hold no text, or only a poor reading of a scan (issue #401): `scan` - no text
+# layer and no OCR; `ocr-failed` - OCR failed on a page; `ocr-language` - read without a model for
+# the book's language. None: the text is the file's own (or a good OCR reading).
+Reading = Literal["scan", "ocr-failed", "ocr-language"]
 
 
 @dataclass
@@ -48,6 +59,10 @@ class DocumentText:
     metadata: dict[str, str] = field(default_factory=dict)  # title, author, subject, keywords
     embedded_dois: list[str] = field(default_factory=list)
     title_candidates: list[str] = field(default_factory=list)
+    reading: Reading | None = None
+    # The OCR language and Tesseract version when pages were OCR'd (part of the result cache's key).
+    ocr: str | None = None
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def first_pages(self) -> list[tuple[int, str]]:
@@ -66,21 +81,22 @@ class UnreadableDocument(ValueError):
     encrypted, truncated): no retry can help."""
 
 
-def read_document(path: Path) -> DocumentText:
-    """The text the resolver reads. Raises `UnreadableDocument` when the
-    file cannot be read, `ValueError` for an unsupported type."""
+def read_document(path: Path, *, scans: Extractor | None = None) -> DocumentText:
+    """The text the resolver reads. `scans`: the extractor that OCRs a PDF's pages without a text
+    layer (None: such pages read as empty). Raises `UnreadableDocument` when the file cannot be
+    read, `ValueError` for an unsupported type."""
     ext = path.suffix.lower()
     if ext not in SUPPORTED_EXTS:
         raise ValueError(f"unsupported file type: {ext or path.name}")
     try:
-        return _read_document(path, ext)
+        return _read_document(path, ext, scans)
     except Exception as exc:  # noqa: BLE001 - pdfium/zip/XML errors all mean "unreadable"
         raise UnreadableDocument(f"{path.name} could not be read ({type(exc).__name__})") from exc
 
 
-def _read_document(path: Path, ext: str) -> DocumentText:
+def _read_document(path: Path, ext: str, scans: Extractor | None) -> DocumentText:
     if ext == ".pdf":
-        return _read_pdf(path)
+        return _read_pdf(path, scans)
     if ext == ".docx":
         return _read_docx(path)
     if ext == ".pptx":
@@ -96,7 +112,7 @@ def _read_document(path: Path, ext: str) -> DocumentText:
 
 
 # ------------------------------------------------------------------- PDF
-def _read_pdf(path: Path) -> DocumentText:
+def _read_pdf(path: Path, scans: Extractor | None) -> DocumentText:
     import pypdfium2 as pdfium
     import pypdfium2.raw as pdfium_c
 
@@ -122,6 +138,17 @@ def _read_pdf(path: Path) -> DocumentText:
         finally:
             pdf.close()
     doc = DocumentText(path, "pdf", count)
+    blank = [number - 1 for number, lines in page_lines.items() if not lines]
+    if blank and scans is not None:
+        for index, text in scans.ocr_pages(path, blank, doc.warnings).items():
+            page_lines[index + 1] = ocr_lines(text)
+        doc.ocr = f"{scans.options.ocr_lang}:{scans.tesseract_version()}"
+        if any(w.startswith(OCR_FAILED) for w in doc.warnings):
+            doc.reading = "ocr-failed"
+        elif scans.options.ocr_note:
+            doc.reading = "ocr-language"
+    elif blank and not any(page_lines.values()):
+        doc.reading = "scan"
     doc.pages = [(n, "\n".join(line.text for line in lines)) for n, lines in page_lines.items()]
     doc.metadata = {k.lower(): str(v).strip() for k, v in raw_meta.items() if k in {"Title", "Author", "Subject", "Keywords"} and v}
     doc.embedded_dois = _embedded_dois(path, doc.metadata)

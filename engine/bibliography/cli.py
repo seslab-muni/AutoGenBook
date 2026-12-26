@@ -2,7 +2,9 @@
 
 Prints the `ResolveResult` as JSON. Lookups follow `AUTOGENBOOK_BIB_*`; the
 LLM step runs when an LLM endpoint is configured (`AUTOGENBOOK_LLM_*` /
-`OPENROUTER_API_KEY`, mini model) unless `--no-llm`. Exit 0 with a record,
+`OPENROUTER_API_KEY`, mini model) unless `--no-llm`. A scan's pages are
+OCR'd with `AUTOGENBOOK_KB_OCR=1`, in `--language` (`AUTOGENBOOK_KB_OCR_LANG`),
+through the KB's cache (`AUTOGENBOOK_KB_EXTRACT_CACHE_DIR`). Exit 0 with a record,
 3 when the result is `missing`, 2 for usage errors.
 """
 
@@ -19,10 +21,10 @@ from typing import IO, Sequence
 import httpx
 
 from engine.bibliography.resolve import Resolver, ResolveResult
-from engine.config import bib_settings_from_env, llm_settings_from_env
+from engine.config import bib_settings_from_env, kb_ocr_from_env, llm_settings_from_env
 from engine.errors import EngineError
 from engine.events import MemorySink
-from engine.retrieval.extract import SUPPORTED_EXTS
+from engine.retrieval.extract import SUPPORTED_EXTS, scan_extractor
 from engine.retrieval.ids import source_id_from_path
 from engine.util.fs import atomic_write_json
 
@@ -39,6 +41,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--id", default=None, help="CSL id of the record (default: the KB source id of the file name)")
     p.add_argument("--no-bib-lookup", action="store_true", help="no outbound lookups (env AUTOGENBOOK_BIB_LOOKUP=0)")
     p.add_argument("--no-llm", action="store_true", help="skip the LLM extraction step")
+    p.add_argument(
+        "--language", default=None,
+        help="the book's language (ISO 639-1): a scan's pages are OCR'd in it (AUTOGENBOOK_KB_OCR=1, AUTOGENBOOK_KB_OCR_LANG=auto)",
+    )
     return p
 
 
@@ -77,9 +83,14 @@ async def _resolve(args: argparse.Namespace, env: dict[str, str], transport: htt
     if not args.no_llm and (llm_settings.api_key or not llm_settings.is_openrouter):
         llm = LLMClient(llm_settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1, transport=transport)
     record_id = args.id or source_id_from_path(Path(args.file.name))
+    ocr, ocr_setting = kb_ocr_from_env(env)
+    cache = env.get("AUTOGENBOOK_KB_EXTRACT_CACHE_DIR")
+    scans = scan_extractor(
+        ocr=ocr, ocr_setting=ocr_setting, language=args.language, cache_dir=Path(cache).expanduser() if cache else None
+    )
     try:
         async with Resolver(settings, llm=llm, transport=transport) as resolver:
-            return await resolver.resolve_file(args.file, id=record_id)
+            return await resolver.resolve_file(args.file, id=record_id, scans=scans)
     finally:
         if llm is not None:
             await llm.aclose()

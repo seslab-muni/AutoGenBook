@@ -65,7 +65,7 @@ from engine.bibliography.csl import (
     title_similarity,
     years_in_text,
 )
-from engine.bibliography.document import FIRST_PAGES, DocumentText, read_document
+from engine.bibliography.document import FIRST_PAGES, DocumentText, Reading, read_document
 from engine.bibliography.http import MISS_TTL_S, BibHttp, LookupFailed
 from engine.bibliography.identifiers import (
     InvalidIdentifier,
@@ -80,6 +80,7 @@ from engine.bibliography.identifiers import (
 )
 from engine.config import BibSettings
 from engine.llm.client import LLMClient
+from engine.retrieval.extract import Extractor
 from engine.util.fs import atomic_write_json, sha256_file
 
 Status = Literal["verified", "suggested", "manual", "missing"]
@@ -108,6 +109,8 @@ class ResolveResult:
     # Lookups that failed for a transient reason (network, 429/5xx): a later
     # retry may do better than this result. Empty when every step answered.
     lookup_errors: list[str] = field(default_factory=list)
+    # Why the file's pages gave little or nothing to resolve from (`engine.bibliography.document.Reading`).
+    reading: Reading | None = None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -118,6 +121,7 @@ class ResolveResult:
             record=data.get("record"), status=data["status"], source=data.get("source"),
             identifiers={k: list(v) for k, v in (data.get("identifiers") or {}).items()},
             notes=list(data.get("notes") or []), lookup_errors=list(data.get("lookup_errors") or []),
+            reading=data.get("reading"),
         )
 
     def with_id(self, id: str | None) -> "ResolveResult":
@@ -204,33 +208,39 @@ class Resolver:
         return result
 
     # ------------------------------------------------------------------ file
-    async def resolve_file(self, path: Path, *, id: str | None = None) -> ResolveResult:
+    async def resolve_file(self, path: Path, *, id: str | None = None, scans: Extractor | None = None) -> ResolveResult:
         """Resolve one source file. `id` becomes the record's CSL `id` (the KB
-        `source_id`). Whole-file results are cached by content hash."""
+        `source_id`). `scans`: the KB's extractor, which OCRs pages without a
+        text layer (`read_document`). Whole-file results are cached by content
+        hash and, for a scan, by how it was read."""
         path = Path(path)
+        doc = await asyncio.to_thread(read_document, path, scans=scans)
         sha256 = await asyncio.to_thread(sha256_file, path)
-        cache_path = self._result_cache_path(sha256)
+        cache_path = self._result_cache_path(sha256, doc)
         cached = await asyncio.to_thread(_read_result, cache_path)
         if cached is not None:
             return cached.with_id(id)
-        doc = await asyncio.to_thread(read_document, path)
-        result = ResolveResult(None, "missing")
+        result = ResolveResult(None, "missing", reading=doc.reading, notes=list(doc.warnings))
         try:
             async with asyncio.timeout(self.settings.timeout_s):
                 await self._resolve(doc, result)
         except TimeoutError:
             # Whatever was accepted before the deadline stands; a retry may do better.
             result.lookup_errors.append(f"resolver deadline of {self.settings.timeout_s:g} s exceeded")
-        if not result.lookup_errors and cache_path is not None:
+        # A failed OCR page may read next time: like a failed lookup, not cached.
+        if not result.lookup_errors and doc.reading != "ocr-failed" and cache_path is not None:
             await asyncio.to_thread(_write_result, cache_path, result)
         return result.with_id(id)
 
-    def _result_cache_path(self, sha256: str) -> Path | None:
+    def _result_cache_path(self, sha256: str, doc: DocumentText) -> Path | None:
         if self.settings.cache_dir is None:
             return None
         model = self.llm.settings.resolve(REFERENCE.role) if self.llm is not None else "-"
+        # A file read from its own text keeps the key it had before OCR (#401); a scan is keyed by
+        # how it was read, so a scan resolved without OCR is resolved again once OCR is on.
+        read = f":ocr={doc.ocr}:reading={doc.reading}" if doc.ocr is not None or doc.reading is not None else ""
         key = hashlib.sha256(
-            f"v{RESOLVER_VERSION}:{sha256}:lookup={int(self.settings.lookup)}:openalex={int(self.settings.openalex)}:llm={model}".encode()
+            f"v{RESOLVER_VERSION}:{sha256}:lookup={int(self.settings.lookup)}:openalex={int(self.settings.openalex)}:llm={model}{read}".encode()
         ).hexdigest()
         return self.settings.cache_dir / "files" / key[:2] / f"{key}.json"
 

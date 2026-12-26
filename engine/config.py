@@ -274,6 +274,13 @@ class BibSettings:
     timeout_s: float = 120.0  # one whole-file resolution, LLM step included
 
 
+def kb_ocr_from_env(env: Mapping[str, str]) -> tuple[bool, str]:
+    """`AUTOGENBOOK_KB_OCR` (default off) and `AUTOGENBOOK_KB_OCR_LANG` (default `auto`: the
+    book's language, `engine.retrieval.extract.ocr_languages`): whether scanned pages are OCR'd,
+    by a run's KB build and by the bibliographic-record lookup alike."""
+    return _env_bool(env, "AUTOGENBOOK_KB_OCR", False), _env_str(env, "AUTOGENBOOK_KB_OCR_LANG", "auto")
+
+
 def bib_settings_from_env(env: Mapping[str, str], *, lookup: bool | None = None) -> BibSettings:
     """`AUTOGENBOOK_BIB_LOOKUP` (default on), `AUTOGENBOOK_BIB_CONTACT` (default
     empty), `AUTOGENBOOK_BIB_CACHE_DIR` (default `~/.cache/autogenbook/bibliography`
@@ -499,6 +506,7 @@ class RunConfig:
         cache_dir_raw = _env_str(env, "AUTOGENBOOK_KB_EXTRACT_CACHE_DIR")
         extract_cache_dir = Path(cache_dir_raw).expanduser().resolve() if cache_dir_raw else None
 
+        ocr, ocr_lang = kb_ocr_from_env(env)
         kb_dir = Path(args.kb_dir).expanduser().resolve() if args.kb_dir else None
         dense = _env_str(env, "AUTOGENBOOK_DENSE", "auto").lower()
         if dense not in {"auto", "remote", "local", "none"}:
@@ -514,8 +522,8 @@ class RunConfig:
             kb_dir=kb_dir,
             rebuild_kb=bool(args.rebuild_kb),
             extract_cache_dir=extract_cache_dir,
-            ocr=_env_bool(env, "AUTOGENBOOK_KB_OCR", False),
-            ocr_lang=_env_str(env, "AUTOGENBOOK_KB_OCR_LANG", "auto"),
+            ocr=ocr,
+            ocr_lang=ocr_lang,
             chunk_tokens=max(50, _env_int(env, "AUTOGENBOOK_CHUNK_TOKENS", 400)),
             dense=dense,
             embed_model=embed.model,
