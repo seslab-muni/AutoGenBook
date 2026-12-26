@@ -40,7 +40,11 @@ def test_a_chunk_carries_the_break_and_keeps_its_page_and_key(tmp_path: Path) ->
 def test_page_text_cuts_at_the_break_and_an_old_chunk_counts_whole() -> None:
     text = f"{P1} {P2}"
     chunk = _chunk(text, 1, [(len(P1) + 1, 2)])
-    assert page_text(chunk, 1) == P1 and page_text(chunk, 2) == P2
+    # The sentence the break cuts ("... as principal investigator.") counts for both pages.
+    crossing = "Work began under the code name Project PX, with Brainerd as principal investigator."
+    assert page_text(chunk, 1) == f"{P1} investigator." and "June 1944" not in page_text(chunk, 1)
+    assert page_text(chunk, 2) == f"{crossing} Assembly of the computer began in June 1944."
+    assert "designed the machine" not in page_text(chunk, 2)
     assert page_text(_chunk(text, 1), 1) == text  # extracted before #392: as before
 
 
@@ -57,12 +61,44 @@ def test_a_page_key_reads_only_its_own_page() -> None:
 
 def test_an_over_long_glued_paragraph_split_into_pieces_keeps_its_breaks(tmp_path: Path) -> None:
     first = " ".join(f"Sentence {n} of the first page." for n in range(30)) + " The paragraph goes on and"
-    second = " ".join(f"line {n} of the second page." for n in range(30))
+    second = "so it continues. " + " ".join(f"Line {n} of the second page." for n in range(30))
     [block] = _join_cross_page_paragraphs([Block("paragraph", first, page=1), Block("paragraph", second, page=2)])
     doc = ExtractedDoc(path=str(tmp_path / "s" / "eniac.pdf"), rel_path="s/eniac.pdf", blocks=[block])
     chunks = chunk_document(doc, 0, tmp_path, budget=60)
     assert len(chunks) > 2 and all(c.page == 1 for c in chunks)  # keys as before: the page it starts on
     on_one = " ".join(page_text(c, 1) for c in chunks)
     on_two = " ".join(page_text(c, 2) for c in chunks)
-    assert "second page" not in on_one and "first page" in on_one
-    assert "second page" in on_two and "Sentence 29" not in on_two.replace("Sentence 29 of the first page.", "")
+    # The crossing sentence ("... goes on and so it continues.") counts for both.
+    assert "Line 1 of the second page" not in on_one and "first page" in on_one and "so it continues" in on_one
+    assert "Line 1 of the second page" in on_two and "first page" not in on_two
+
+
+
+def test_whitespace_in_a_split_paragraph_does_not_move_the_break(tmp_path: Path) -> None:
+    """`split_long` collapses whitespace; the break is placed in that same text (a double space or a
+    no-break space before it used to push it into the next page's words)."""
+    for space in ("  ", "\xa0"):
+        first = space.join(f"Sentence {n} of the first page." for n in range(30)) + " The paragraph goes on and"
+        second = "so it continues. " + " ".join(f"Line {n} of the second page." for n in range(30))
+        [block] = _join_cross_page_paragraphs([Block("paragraph", first, page=1), Block("paragraph", second, page=2)])
+        doc = ExtractedDoc(path=str(tmp_path / "s" / "eniac.pdf"), rel_path="s/eniac.pdf", blocks=[block])
+        chunks = chunk_document(doc, 0, tmp_path, budget=60)
+        on_one = " ".join(page_text(c, 1) for c in chunks)
+        on_two = " ".join(page_text(c, 2) for c in chunks)
+        assert "Line 1 of the second page" not in on_one and "Sentence 29 of the first page" in on_one, repr(space)
+        assert "Line 29 of the second page" in on_two and "first page" not in on_two, repr(space)
+        for c in chunks:
+            for offset, _page in c.page_breaks:
+                assert offset == 0 or c.text[offset:].startswith("so it continues"), (repr(space), c.text[offset - 10:offset + 10])
+
+
+def test_an_index_pickled_before_page_breaks_reads_as_before() -> None:
+    import pickle
+
+    chunk = _chunk(f"{P1} {P2}", 1)
+    state = dict(chunk.__dict__)
+    state.pop("page_breaks", None)
+    old = Chunk.__new__(Chunk)
+    old.__dict__.update(state)  # as an old pickle restores it: no `page_breaks` in its state
+    restored = pickle.loads(pickle.dumps(old))
+    assert page_text(restored, 1) == f"{P1} {P2}" and page_text(restored, 2) == ""

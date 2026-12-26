@@ -1420,6 +1420,10 @@ page's first lines) therefore landed in the earlier page's chunks, and a page ke
 - A page key's window takes, from each chunk of the source, only the text on that page (`page_text`): a
   chunk's own page up to its first break, plus any continuation of the previous page's paragraph that falls
   on this page.
+- A sentence the break cuts counts for both pages, so a citation of it by either page reads it whole, and a
+  word hyphenated across the break stays inside it.
+- Over-long paragraphs are split on their whitespace-collapsed text, so the breaks are placed in that same
+  text.
 
 **What does not change.**
 - A chunk keeps the page it starts on, so no chunk key changes.
@@ -1427,15 +1431,18 @@ page's first lines) therefore landed in the earlier page's chunks, and a page ke
 
 **Older knowledge bases.** A source extracted before this change has no page breaks and keeps the old window
 until it is extracted again: a new source, or `--rebuild-kb`, which forces a fresh extraction. Nothing is
-re-extracted on its own, so no OCR or extraction cost lands on existing projects.
+re-extracted on its own, so no OCR or extraction cost lands on existing projects. A section whose citation
+record was written before this change also keeps the page excerpt the record holds: a re-check reads the
+recorded excerpt first.
 
 **Measured.**
 - On the labelled set of A.9, all 180 pairs cite chunk keys, so no pair's excerpt changes. Precision and
   recall stay 1.00 and 0.36 by construction.
-- On the nine hand citations of A.10, re-judged on a knowledge base rebuilt with this change, 16 page
-  breaks were found in the 5 PDFs. The wrong-page citation ("Assembly of the computer began in June 1944",
+- On the nine hand citations of A.10, re-judged on a knowledge base rebuilt with this change: 15 page breaks
+  in the 5 PDFs, carried by 16 chunks; each falls at the start of the next page's text. The wrong-page citation ("Assembly of the computer began in June 1944",
   cited as page 1, stated on page 2) went from `supported` to `unsupported`, and its page-1 window no longer
-  holds the sentence. The other 7 judgeable citations kept their verdicts, so all 8 now match their labels.
+  holds the sentence. The other 7 judgeable citations kept their verdicts, so all 8 now match their labels. That is one
+judge run before and one after.
 
 ## Appendix B. Contract notes from the implementation
 

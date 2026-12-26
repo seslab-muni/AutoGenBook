@@ -142,17 +142,21 @@ class _Builder:
             if tokens > self.budget:
                 flush()
                 current_page, current_slide = block.page, block.slide
+                # `split_long` works on the text with its whitespace collapsed: find the pieces, and
+                # place the page breaks, in that same text.
+                norm = re.sub(r"\s+", " ", block.text).strip()
+                norm_breaks = [(len(re.sub(r"\s+", " ", block.text[:o]).lstrip()), p) for o, p in block.page_breaks]
                 at = 0
                 for piece in self.split_long(block.text):
                     # Each piece's place in the block (pieces overlap by a sentence): its page breaks.
-                    found = block.text.find(piece[:80], max(0, at - len(piece)))
+                    found = norm.find(piece, max(0, at - len(piece)))
                     start = found if found >= 0 else at
                     at = start + len(piece)
                     # The piece keeps the block's page (so its key is the one it always had); the breaks
                     # inside it, and one it starts past (offset 0), say which of its text is a later page's.
                     breaks = tuple(
-                        [(0, max(p for o, p in block.page_breaks if o <= start))] if any(o <= start for o, _p in block.page_breaks) else []
-                    ) + tuple((o - start, p) for o, p in block.page_breaks if start < o < start + len(piece))
+                        [(0, max(p for o, p in norm_breaks if o <= start))] if any(o <= start for o, _p in norm_breaks) else []
+                    ) + tuple((o - start, p) for o, p in norm_breaks if start < o < start + len(piece))
                     self.emit(piece, heading_path, block.page, block.slide, "slide" if block.slide else "text", breaks)
                 continue
             if current and (current_tokens + tokens > self.budget or new_page):

@@ -284,13 +284,26 @@ def page_text(chunk: Any, page: int) -> str:
     page, not to the one it starts on. A chunk extracted before page breaks were kept has none: all
     of it counts as its own page, as before."""
     breaks = sorted(getattr(chunk, "page_breaks", ()) or ())
+    if not breaks:
+        return chunk.text if chunk.page == page else ""
+    # A sentence the break cuts counts for both pages (a citation of it by either page reads it
+    # whole; a word hyphenated across the break is inside it).
+    sentences = sentence_spans(chunk.text)
+
+    def widen(offset: int) -> tuple[int, int]:
+        for start, end in sentences:
+            if start < offset < end:
+                return start, end
+        return offset, offset
+
     spans: list[tuple[int, int, int]] = []  # (start, end, page)
     at, current = 0, chunk.page
     for offset, next_page in breaks:
-        spans.append((at, offset, current))
-        at, current = offset, next_page
+        cut_start, cut_end = widen(offset)
+        spans.append((at, cut_end, current))
+        at, current = cut_start, next_page
     spans.append((at, len(chunk.text), current))
-    return "".join(chunk.text[a:b] for a, b, p in spans if p == page and b > a).strip()
+    return " ".join(chunk.text[a:b].strip() for a, b, p in spans if p == page and b > a).strip()
 
 
 @dataclass(frozen=True)
