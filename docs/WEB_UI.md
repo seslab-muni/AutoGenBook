@@ -1497,7 +1497,8 @@ disagrees with the bell, whose count includes them.
 
 **How the text came to be (issue #384).** The Export dialog's header has a scroll icon that opens
 `features/provenance/provenance-dialog.tsx`: the statement an export closes with, exactly as it
-will read and in the book's language, with an "In exports" switch (`project.aiStatement`; owner
+will read and in the book's language (its last line, the authors' responsibility for the content,
+in every variant), with an "In exports" switch (`project.aiStatement`; owner
 and editors), then every section with text: an origin icon (drafted by the system, written by
 people, from before the record), the newest draft's model, who started the run and when, review
 rounds that changed it out of all, the sources it cites, who changed it since, accepted assistant

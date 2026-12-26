@@ -28,6 +28,7 @@ def test_czech() -> None:
         "Lidé napsali 2 oddíly bez návrhu systému. Lidé upravili 6 oddílů po návrhu systému. "
         "V 1 oddílu lidé přijali formulace navržené asistentem AI.",
         "Text upravovali 2 lidé. Text komentoval 1 člověk.",
+        "Za obsah textu odpovídají jeho autoři.",
     ]
 
 
@@ -40,6 +41,7 @@ def test_english() -> None:
         "In 1 section, people accepted wording suggested by the AI assistant."
     )
     assert parts[3] == "2 people edited the text. 1 person commented on it."
+    assert parts[4:] == ["The authors are responsible for the content of this text."]
 
 
 def test_only_what_the_facts_support() -> None:
@@ -70,6 +72,24 @@ def test_only_what_the_facts_support() -> None:
     assert statement_markdown(FULL, language="de")[0].startswith("## How this text")
 
 
+def test_every_variant_closes_with_the_authors_responsibility() -> None:
+    """The authors' declaration is not a fact from the record: switching the statement on makes it,
+    so it closes the statement whatever the record says - no AI at all, a book from before the
+    record, nothing known - and names no one."""
+    variants = {
+        "ai": FULL,
+        "no AI": AiUse(sections=3, by_people=3),
+        "before the record, AI used then": AiUse(sections=12, unknown=12, runs=2, models=["m"]),
+        "before the record, nothing known": AiUse(sections=2, unknown=2),
+        "empty": AiUse(),
+    }
+    for name, use in variants.items():
+        cs, en = statement_markdown(use, language="cs"), statement_markdown(use, language="en")
+        assert cs[-1] == "Za obsah textu odpovídají jeho autoři." and cs.count(cs[-1]) == 1, name
+        assert en[-1] == "The authors are responsible for the content of this text." and en.count(en[-1]) == 1, name
+        assert len(cs) >= 2 and cs[-2].endswith(".") and en[-2].endswith("."), name  # follows a whole sentence (or the heading)
+
+
 def test_facts_from_json_are_bounded() -> None:
     use = AiUse.from_json({"sections": "12", "drafted": -3, "editors": ["A", " ", 5], "models": "nope", "web": 1})
     assert (use.sections, use.drafted, use.models, use.editors, use.web) == (12, 0, [], 2, True)
@@ -83,11 +103,13 @@ def test_the_statement_reaches_word_and_latex(tmp_path: Path) -> None:
         text = re.sub(r"<[^>]+>", " ", archive.read("word/document.xml").decode("utf-8"))
     assert "Jak text vznikl" in text and not re.search(r"\d\s+Jak text vznikl", text)  # a heading, unnumbered
     assert "Text upravovali 2 lidé." in re.sub(r"\s+", " ", text)
+    assert "Za obsah textu odpovídají jeho autoři." in re.sub(r"\s+", " ", text)
     tex = tmp_path / "book.tex"
     markdown_to_latex(body, tex, title="Kniha", author="A", language="cs")
     source = tex.read_text(encoding="utf-8")
     assert re.search(r"\\(chapter|section)\*\{Jak text vznikl\}", source)
     assert "upravovali 2 lidé" in source
+    assert "Za obsah textu odpovídají jeho autoři." in re.sub(r"\s+", " ", source)
 
 
 def test_an_export_closes_with_the_statement(tmp_path: Path) -> None:
@@ -107,7 +129,7 @@ def test_an_export_closes_with_the_statement(tmp_path: Path) -> None:
     assert run.exit_code == 0, run.text
     markdown = next(p for p in (work / "out").glob("*.md") if p.name != "README.md").read_text(encoding="utf-8")
     # The sample book is Czech: so is its statement.
-    assert markdown.rstrip().endswith("Text upravoval 1 člověk.")
+    assert markdown.rstrip().endswith("Text upravoval 1 člověk.\n\nZa obsah textu odpovídají jeho autoři.")
     assert "## Jak text vznikl" in markdown
     assert "{.unnumbered}" not in markdown
     facts.write_text("{not json", encoding="utf-8")
