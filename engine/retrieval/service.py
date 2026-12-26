@@ -14,6 +14,7 @@ from engine.events import EventSink
 from engine.retrieval.context import format_context
 from engine.retrieval.dense import LocalEmbeddings, RemoteEmbeddings, VectorCache
 from engine.retrieval.extract import ExtractOptions
+from engine.retrieval.extract import ocr_languages
 from engine.retrieval.kb import HybridRetriever, KnowledgeBase, build_dense_index
 from engine.retrieval.rerank import LLMListwiseReranker, RemoteReranker, Reranker
 from engine.retrieval.types import RetrievalItem
@@ -49,14 +50,17 @@ class RetrievalService:
         self._dense_ready = False
 
     # ----------------------------------------------------------------- build
-    async def build_kb(self) -> KnowledgeBase | None:
+    async def build_kb(self, language: str | None = None) -> KnowledgeBase | None:
+        """`language`: the book's, which scanned pages are read in (`AUTOGENBOOK_KB_OCR_LANG=auto`)."""
         s = self.settings
         if s.kb_dir is None:
             self.sink.emit("kb", "--kb-dir not given; retrieval from a knowledge base is off.")
             return None
         t0 = time.perf_counter()
         self.sink.emit("kb", f"Building/loading the knowledge base from: {s.kb_dir}")
-        options = ExtractOptions(ocr=s.ocr, ocr_lang=s.ocr_lang, cache_dir=s.extract_cache_dir, force=s.rebuild_kb)
+        # A missing model is reported per scanned file (`ocr_note`), never for a KB without scans.
+        ocr_lang, problem = ocr_languages(s.ocr_lang, language) if s.ocr else (s.ocr_lang, None)
+        options = ExtractOptions(ocr=s.ocr, ocr_lang=ocr_lang, cache_dir=s.extract_cache_dir, force=s.rebuild_kb, ocr_note=problem)
         kb = await asyncio.to_thread(
             KnowledgeBase.build,
             s.kb_dir,

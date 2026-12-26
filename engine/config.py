@@ -153,7 +153,8 @@ class RetrievalSettings:
     rebuild_kb: bool = False
     extract_cache_dir: Path | None = None
     ocr: bool = False
-    ocr_lang: str = "eng"
+    # `auto`: the book's language and English (`engine.retrieval.extract.ocr_languages`).
+    ocr_lang: str = "auto"
     chunk_tokens: int = 400
     top_k: int = 6
     candidates: int = 30
@@ -506,7 +507,7 @@ class RunConfig:
             rebuild_kb=bool(args.rebuild_kb),
             extract_cache_dir=extract_cache_dir,
             ocr=_env_bool(env, "AUTOGENBOOK_KB_OCR", False),
-            ocr_lang=_env_str(env, "AUTOGENBOOK_KB_OCR_LANG", "eng"),
+            ocr_lang=_env_str(env, "AUTOGENBOOK_KB_OCR_LANG", "auto"),
             chunk_tokens=max(50, _env_int(env, "AUTOGENBOOK_CHUNK_TOKENS", 400)),
             dense=dense,
             embed_model=embed.model,

@@ -34,6 +34,8 @@ RUN apt-get update \
         texlive-science \
         texlive-lang-czechslovak \
         tesseract-ocr \
+        tesseract-ocr-ces \
+        tesseract-ocr-slk \
         poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && which lualatex

@@ -91,7 +91,8 @@ data:
   # minutes by other runs (issue #181).
   AUTOGENBOOK_LLM_RETRY_BUDGET_S: "600"
   AUTOGENBOOK_KB_OCR: "1"
-  AUTOGENBOOK_KB_OCR_LANG: "eng"
+  # Issue #384: `auto` reads scanned pages in the book's language and English (Czech: ces+eng).
+  AUTOGENBOOK_KB_OCR_LANG: "auto"
   MCP_GATEWAY_ENABLE: "0"
   # The rewritten engine (engine/, epic #158): run_engine.py instead of the old main.py.
   CLI_ENTRYPOINT: "run_engine.py"

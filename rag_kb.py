@@ -383,6 +383,9 @@ class KnowledgeBase:
             heading_chunks if heading_chunks is not None else _env_bool("AUTOGENBOOK_KB_HEADING_CHUNKS", False)
         )
         ocr_lang = ocr_lang or _env_str("AUTOGENBOOK_KB_OCR_LANG", "eng")
+        if ocr_lang.strip().lower() == "auto":
+            # The engine's setting (issue #384: the book's language); this CLI does not know it here.
+            ocr_lang = "eng"
 
         fp = _dir_fingerprint(dir_path)
         config_tag = f"ocr={int(enable_ocr)}:lang={ocr_lang}:heading={int(heading_chunks)}"

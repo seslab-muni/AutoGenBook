@@ -187,6 +187,8 @@ class BookRun:
         self.graph: DocGraph | None = None
         self.spec: BookSpec = BookSpec()
         self.input_text = ""
+        # A full run that builds its structure from the JSON (plan runs resolve without it).
+        self._structure_json_language = False
         self.input_sha = ""
         self.language = "en"
         self.author = ""
@@ -282,6 +284,7 @@ class BookRun:
             # (refused or different) run must not leak into this one.
             self.clear_work()
             from_txt = self._structure_from_txt(force_txt=decision.force_txt)
+            self._structure_json_language = not from_txt  # what the KB build reads scans in
             for spec in plan_structure(has_kb=has_kb, need_dense=need_dense, from_txt=from_txt, figures=figures):
                 self._add(spec)
             if not has_kb and cfg.retrieval.enable_web:
@@ -354,7 +357,7 @@ class BookRun:
         if cfg.kb_dir is not None:
             kb = KnowledgeBase.load_cached(cfg.kb_dir, cfg.out_dir / ".kb_cache")
             if kb is None:
-                kb = await self.retrieval.build_kb()
+                kb = await self.retrieval.build_kb(str(self.graph.attrs.get("language") or "") or None)
             self.retrieval.kb = kb
         leaves = [k for k in self.graph.leaves() if self.paths.section(k).exists()]
         wanted = set(cfg.check.keys)
@@ -764,12 +767,26 @@ class BookRun:
         return graph.attrs.get("engine") == "engine" and graph.attrs.get("subdivision_complete") is False
 
     # ============================================================ KB tasks
+    def _kb_language(self) -> str:
+        """The language scanned sources are read in. The KB may build before the structure task
+        settles the book's language: then the structure JSON's (when the run builds from it), or
+        the spec's, or the one detected from the input - what the structure task will pick."""
+        structure_language = None
+        if self.graph is None and self._structure_json_language:
+            raw = read_json(self.cfg.json_path)
+            if isinstance(raw, dict):
+                try:
+                    structure_language = normalize_structure(raw).language
+                except Exception:  # noqa: BLE001 - the structure task reports a bad structure
+                    structure_language = None
+        return self.resolve_language(structure_language, self.input_text)
+
     async def task_kb_build(self) -> None:
         # Web references cited by the sections this resumed run keeps live only
         # in kb_sources.json (loaded into self.index at start), which the KB
         # build rewrites: carry them over. A full run starts from scratch.
         previous = self.index.web_references() if self.resumed else []
-        kb = await self.retrieval.build_kb()
+        kb = await self.retrieval.build_kb(self._kb_language())
         if kb is not None:
             self.index = CitationIndex.from_kb_sources(kb.kb_sources_json())
             for ref in previous:
