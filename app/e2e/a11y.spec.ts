@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { login } from './support/auth';
+import { settled } from './support/settled';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
 
@@ -15,19 +16,16 @@ const H = { 'X-Requested-With': 'XMLHttpRequest' };
 async function expectNoSeriousViolations(
   page: import('@playwright/test').Page,
   label: string,
-  { inDialog = false }: { inDialog?: boolean } = {},
+  { inDialog = false, exclude = [] }: { inDialog?: boolean; exclude?: string[] } = {},
 ) {
-  const builder = new AxeBuilder({ page });
   if (inDialog) {
-    // axe-core's own docs list `color-contrast` as unreliable for elements positioned with CSS
-    // `transform` - every shadcn/ui `DialogContent` is centered via `translate-x-[-50%]
-    // translate-y-[-50%]`, which reliably makes axe report a nonsensical blended background
-    // (verified against real screenshots of these dialogs, which render at full contrast; the
-    // reported color also isn't stable across nodes/runs, consistent with a failed background
-    // computation rather than a real rendered color). Structural checks (labels, roles, nesting,
-    // ...) stay fully active in dialogs - only this one rule is unreliable under `transform`.
-    builder.disableRules(['color-contrast']);
+    // A dialog fades and zooms in: scanned mid-animation, axe blends its content with the dark
+    // overlay and reports contrast the open dialog does not have (#414). Scan once it has settled,
+    // with every rule on - the contrast exemption that hid real findings in dialogs is gone.
+    await settled(page.getByRole('dialog').last());
   }
+  const builder = new AxeBuilder({ page });
+  for (const selector of exclude) builder.exclude(selector);
   const results = await builder.analyze();
   const serious = results.violations.filter(
     (violation) => violation.impact === 'serious' || violation.impact === 'critical',
@@ -38,215 +36,228 @@ async function expectNoSeriousViolations(
   expect(serious, `${label} has serious/critical axe violations`).toEqual([]);
 }
 
-test.describe('accessibility', () => {
-  test('login screen', async ({ page }) => {
-    await page.goto('/app/login');
-    await expectNoSeriousViolations(page, 'login');
-  });
+// Both themes (the app follows the system's, `next-themes` `defaultTheme="system"`): contrast in dark
+// mode is its own set of colours (#414).
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`accessibility (${colorScheme})`, () => {
+    test.use({ colorScheme });
 
-  test('projects hub', async ({ page }) => {
-    await login(page);
-    await expectNoSeriousViolations(page, 'projects hub');
-  });
-
-  test('projects hub with a finished run', async ({ page }) => {
-    // A fresh database has no succeeded run, so the hub's run status colours were never scanned.
-    await login(page);
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
-    await page.getByLabel('Title', { exact: true }).fill(`E2E A11y run ${Date.now()}`);
-    await page.getByLabel('Topic').fill('Checking the run status colours.');
-    await page.getByRole('button', { name: 'Create project' }).click();
-    await expect(page).toHaveURL(/\/p\/[^/]+$/);
-    await expect(page.getByRole('dialog')).toBeHidden();
-    const projectId = new URL(page.url()).pathname.split('/').pop()!;
-    // The fake CLI reviews a section whose title holds "issues" (one major, one minor issue).
-    await page
-      .getByRole('textbox', { name: 'Outline', exact: true })
-      .fill('1. Only chapter\n  1.1 Known issues\n  1.2 A long section');
-    await page.getByRole('button', { name: /^Apply/ }).click();
-    await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await page.getByRole('button', { name: 'Start run' }).click();
-    await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible({
-      timeout: 30_000,
+    test('login screen', async ({ page }) => {
+      await page.goto('/app/login');
+      await expectNoSeriousViolations(page, 'login');
     });
-    await expectNoSeriousViolations(page, 'run detail with a succeeded run');
-    await page.goto('/app/');
-    await expect(page.getByText('Succeeded').first()).toBeVisible();
-    await expectNoSeriousViolations(page, 'projects hub with a succeeded run');
-    // Issue #383: whoever started the run is told that it finished; the open list is scanned too.
-    await page.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
-    const panel = page.getByRole('dialog', { name: 'Notifications' });
-    await expect(
-      panel.getByRole('button', { name: /^Run finished \(Full run\), unread:/ }).first(),
-    ).toBeVisible();
-    await expectNoSeriousViolations(page, 'notifications', { inDialog: true });
-    await page.keyboard.press('Escape');
 
-    // Issue #385: the outline with open review issues, and its issue filter.
-    await page.goto(`/app/p/${projectId}`);
-    const issueFilter = page.locator('[data-issue-filter]');
-    // Named by what it shows, so speech input can say it (label-content-name-mismatch).
-    await expect(issueFilter).toHaveAccessibleName(
-      'Show only sections with open review issues: 1 major, 1 minor',
-    );
-    await expectNoSeriousViolations(page, 'studio with open review issues');
-    await issueFilter.click();
-    await expect(issueFilter).toHaveAttribute('aria-pressed', 'true');
-    await expectNoSeriousViolations(page, 'studio filtered to sections with issues');
-    // The section's review cards in the margin, and the dialogs around a project with a run that
-    // the studio test (an empty project) cannot show.
-    await page.getByRole('treeitem', { name: 'Known issues' }).click();
-    await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'section with review cards in the margin');
-    const runDialogs: Array<{ label: string; open: () => Promise<void> }> = [
-      {
-        label: 'Review overview',
-        open: () => page.getByRole('button', { name: 'Review overview' }).click(),
-      },
-      {
-        label: 'Run history',
-        open: () => page.getByRole('button', { name: 'Run history' }).click(),
-      },
-      { label: 'Members', open: () => page.getByRole('button', { name: 'Members' }).click() },
-      {
-        label: 'Section history',
-        open: () => page.getByRole('button', { name: 'History', exact: true }).click(),
-      },
-      {
-        label: 'Account settings',
-        open: async () => {
-          await page.getByRole('button', { name: 'Account menu' }).click();
-          await page.getByRole('menuitem', { name: 'Account settings' }).click();
+    test('projects hub', async ({ page }) => {
+      await login(page);
+      await expectNoSeriousViolations(page, 'projects hub');
+    });
+
+    test('projects hub with a finished run', async ({ page }) => {
+      // A fresh database has no succeeded run, so the hub's run status colours were never scanned.
+      await login(page);
+      await page.getByRole('button', { name: 'New Project', exact: true }).click();
+      await page.getByLabel('Title', { exact: true }).fill(`E2E A11y run ${Date.now()}`);
+      await page.getByLabel('Topic').fill('Checking the run status colours.');
+      await page.getByRole('button', { name: 'Create project' }).click();
+      await expect(page).toHaveURL(/\/p\/[^/]+$/);
+      await expect(page.getByRole('dialog')).toBeHidden();
+      const projectId = new URL(page.url()).pathname.split('/').pop()!;
+      // The fake CLI reviews a section whose title holds "issues" (one major, one minor issue).
+      await page
+        .getByRole('textbox', { name: 'Outline', exact: true })
+        .fill('1. Only chapter\n  1.1 Known issues\n  1.2 A long section');
+      await page.getByRole('button', { name: /^Apply/ }).click();
+      await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
+      await page.getByRole('button', { name: 'Run', exact: true }).click();
+      await page.getByRole('button', { name: 'Start run' }).click();
+      await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await expectNoSeriousViolations(page, 'run detail with a succeeded run');
+      await page.goto('/app/');
+      await expect(page.getByText('Succeeded').first()).toBeVisible();
+      await expectNoSeriousViolations(page, 'projects hub with a succeeded run');
+      // Issue #383: whoever started the run is told that it finished; the open list is scanned too.
+      await page.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
+      const panel = page.getByRole('dialog', { name: 'Notifications' });
+      await expect(
+        panel.getByRole('button', { name: /^Run finished \(Full run\), unread:/ }).first(),
+      ).toBeVisible();
+      await expectNoSeriousViolations(page, 'notifications', { inDialog: true });
+      await page.keyboard.press('Escape');
+
+      // Issue #385: the outline with open review issues, and its issue filter.
+      await page.goto(`/app/p/${projectId}`);
+      const issueFilter = page.locator('[data-issue-filter]');
+      // Named by what it shows, so speech input can say it (label-content-name-mismatch).
+      await expect(issueFilter).toHaveAccessibleName(
+        'Show only sections with open review issues: 1 major, 1 minor',
+      );
+      await expectNoSeriousViolations(page, 'studio with open review issues');
+      await issueFilter.click();
+      await expect(issueFilter).toHaveAttribute('aria-pressed', 'true');
+      await expectNoSeriousViolations(page, 'studio filtered to sections with issues');
+      // The section's review cards in the margin, and the dialogs around a project with a run that
+      // the studio test (an empty project) cannot show.
+      await page.getByRole('treeitem', { name: 'Known issues' }).click();
+      await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'section with review cards in the margin');
+      const runDialogs: Array<{ label: string; open: () => Promise<void> }> = [
+        {
+          label: 'Review overview',
+          open: () => page.getByRole('button', { name: 'Review overview' }).click(),
         },
-      },
-    ];
-    for (const dialog of runDialogs) {
-      await dialog.open();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await expectNoSeriousViolations(page, dialog.label, { inDialog: true });
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toBeHidden();
-    }
+        {
+          label: 'Run history',
+          open: () => page.getByRole('button', { name: 'Run history' }).click(),
+        },
+        { label: 'Members', open: () => page.getByRole('button', { name: 'Members' }).click() },
+        {
+          label: 'Section history',
+          open: () => page.getByRole('button', { name: 'History', exact: true }).click(),
+        },
+        {
+          label: 'Account settings',
+          open: async () => {
+            await page.getByRole('button', { name: 'Account menu' }).click();
+            await page.getByRole('menuitem', { name: 'Account settings' }).click();
+          },
+        },
+      ];
+      for (const dialog of runDialogs) {
+        await dialog.open();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await expectNoSeriousViolations(page, dialog.label, { inDialog: true });
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+      }
 
-    // ...and the Source view of a section longer than its pane (its scroller must be reachable).
-    const outline = await (
-      await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
-    ).json();
-    const long = outline.items.find((n: { title: string }) => n.title === 'A long section');
-    const paragraphs = Array.from(
-      { length: 80 },
-      (_, i) => `Paragraph ${i + 1}: a line long enough to need scrolling in the Source view.`,
-    );
-    const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${long.id}`, {
-      headers: H,
-      data: {
-        contentMarkdown: `## A long section\n\n${paragraphs.join('\n\n')}\n`,
-      },
+      // ...and the Source view of a section longer than its pane (its scroller must be reachable).
+      const outline = await (
+        await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+      ).json();
+      const long = outline.items.find((n: { title: string }) => n.title === 'A long section');
+      const paragraphs = Array.from(
+        { length: 80 },
+        (_, i) => `Paragraph ${i + 1}: a line long enough to need scrolling in the Source view.`,
+      );
+      const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${long.id}`, {
+        headers: H,
+        data: {
+          contentMarkdown: `## A long section\n\n${paragraphs.join('\n\n')}\n`,
+        },
+      });
+      expect(saved.ok()).toBeTruthy();
+      await page.goto(`/app/p/${projectId}?node=${long.id}`);
+      await page.getByRole('radio', { name: 'Source' }).click();
+      const scroller = page.locator('.cm-scroller');
+      await expect(scroller).toBeVisible();
+      // The rule only looks at a region that scrolls: make sure this one does.
+      expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      await expectNoSeriousViolations(page, 'Source view of a long section', {
+        // CodeMirror's dark highlight palette (oneDark) is under 4.5:1 for several token colours
+        // (#414): until it is replaced, the dark run leaves the highlighted text out.
+        exclude: colorScheme === 'dark' ? ['.cm-content'] : [],
+      });
     });
-    expect(saved.ok()).toBeTruthy();
-    await page.goto(`/app/p/${projectId}?node=${long.id}`);
-    await page.getByRole('radio', { name: 'Source' }).click();
-    const scroller = page.locator('.cm-scroller');
-    await expect(scroller).toBeVisible();
-    // The rule only looks at a region that scrolls: make sure this one does.
-    expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expectNoSeriousViolations(page, 'Source view of a long section');
-  });
 
-  test('studio and its dialogs', async ({ page }) => {
-    await login(page);
+    test('studio and its dialogs', async ({ page }) => {
+      await login(page);
 
-    const projectTitle = `E2E A11y ${Date.now()}`;
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
-    await page.getByLabel('Title', { exact: true }).fill(projectTitle);
-    await page.getByLabel('Topic').fill('Verifying dialog accessibility.');
-    await page.getByRole('button', { name: 'Create project' }).click();
-    await expect(page).toHaveURL(/\/p\/[^/]+$/);
-    // The New Project dialog (mounted once at the root layout, so it survives this navigation)
-    // plays a ~200ms close animation after `closeModal()` - scanning before it fully unmounts
-    // would flag its fading-out content's transient near-zero contrast as a false positive.
-    await expect(page.getByRole('dialog')).toBeHidden();
-    await expectNoSeriousViolations(page, 'studio with the outline composer');
+      const projectTitle = `E2E A11y ${Date.now()}`;
+      await page.getByRole('button', { name: 'New Project', exact: true }).click();
+      await page.getByLabel('Title', { exact: true }).fill(projectTitle);
+      await page.getByLabel('Topic').fill('Verifying dialog accessibility.');
+      await page.getByRole('button', { name: 'Create project' }).click();
+      await expect(page).toHaveURL(/\/p\/[^/]+$/);
+      // The New Project dialog (mounted once at the root layout, so it survives this navigation)
+      // plays a ~200ms close animation after `closeModal()` - scanning before it fully unmounts
+      // would flag its fading-out content's transient near-zero contrast as a false positive.
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await expectNoSeriousViolations(page, 'studio with the outline composer');
 
-    // The draft an import would make (issue #185), then the outline tree it becomes.
-    await page
-      .getByRole('textbox', { name: 'Outline', exact: true })
-      .fill('1. Accessibility\n  1.1 Keyboard\n2. Contrast');
-    await expect(
-      page.getByRole('list', { name: 'Draft outline' }).getByText('Keyboard'),
-    ).toBeVisible();
-    await expectNoSeriousViolations(page, 'studio with an outline draft');
-    await page.getByRole('button', { name: /^Apply/ }).click();
-    await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
+      // The draft an import would make (issue #185), then the outline tree it becomes.
+      await page
+        .getByRole('textbox', { name: 'Outline', exact: true })
+        .fill('1. Accessibility\n  1.1 Keyboard\n2. Contrast');
+      await expect(
+        page.getByRole('list', { name: 'Draft outline' }).getByText('Keyboard'),
+      ).toBeVisible();
+      await expectNoSeriousViolations(page, 'studio with an outline draft');
+      await page.getByRole('button', { name: /^Apply/ }).click();
+      await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
 
-    // A selected section, so axe also sees the editor header, the margin and its empty state (the
-    // margin is where comments, review issues and the copilot's suggestions live).
-    await page.getByRole('treeitem', { name: 'Keyboard' }).click();
-    await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'studio with a section and its margin');
-    // ...and the prompt window, the one new surface that opens from the header.
-    await page.getByRole('button', { name: 'Copilot', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Prompt the copilot' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'studio with the prompt window open');
-    await page.keyboard.press('Escape');
+      // A selected section, so axe also sees the editor header, the margin and its empty state (the
+      // margin is where comments, review issues and the copilot's suggestions live).
+      await page.getByRole('treeitem', { name: 'Keyboard' }).click();
+      await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'studio with a section and its margin');
+      // ...and the prompt window, the one new surface that opens from the header.
+      await page.getByRole('button', { name: 'Copilot', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Prompt the copilot' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'studio with the prompt window open');
+      await page.keyboard.press('Escape');
 
-    const dialogs: Array<{ label: string; open: () => Promise<void> }> = [
-      {
-        label: 'Sources dialog',
-        open: () => page.getByRole('button', { name: /^Sources(\s+\d+)?$/ }).click(),
-      },
-      { label: 'Export dialog', open: () => page.getByRole('button', { name: /Export/ }).click() },
-      {
-        label: 'Project settings dialog',
-        open: () => page.getByRole('button', { name: /Settings/ }).click(),
-      },
-    ];
+      const dialogs: Array<{ label: string; open: () => Promise<void> }> = [
+        {
+          label: 'Sources dialog',
+          open: () => page.getByRole('button', { name: /^Sources(\s+\d+)?$/ }).click(),
+        },
+        {
+          label: 'Export dialog',
+          open: () => page.getByRole('button', { name: /Export/ }).click(),
+        },
+        {
+          label: 'Project settings dialog',
+          open: () => page.getByRole('button', { name: /Settings/ }).click(),
+        },
+      ];
 
-    // The header's search field (issue #304): axe on the header with it, and on the box it opens.
-    const field = page.getByRole('button', { name: 'Search', exact: true });
-    await expect(field).toBeVisible();
-    await field.click();
-    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
-    await page.keyboard.type('key');
-    await expectNoSeriousViolations(page, 'search from the header', { inDialog: true });
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toBeHidden();
-    // Narrow: the field becomes an icon button with the same name, nothing else is pushed out.
-    await page.setViewportSize({ width: 700, height: 800 });
-    await expect(field).toBeVisible();
-    expect((await field.boundingBox())?.width).toBeLessThan(48);
-    await expect(page.getByRole('button', { name: 'Account menu' })).toBeInViewport();
-    await page.setViewportSize({ width: 1280, height: 720 });
-
-    // The command palette (issue #288), both modes, from the keyboard.
-    await page.keyboard.press('Control+Shift+P');
-    await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'command palette, commands', { inDialog: true });
-    await page.keyboard.press('Control+P');
-    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'command palette, search', { inDialog: true });
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toBeHidden();
-
-    for (const dialog of dialogs) {
-      await dialog.open();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await expectNoSeriousViolations(page, dialog.label, { inDialog: true });
+      // The header's search field (issue #304): axe on the header with it, and on the box it opens.
+      const field = page.getByRole('button', { name: 'Search', exact: true });
+      await expect(field).toBeVisible();
+      await field.click();
+      await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+      await page.keyboard.type('key');
+      await expectNoSeriousViolations(page, 'search from the header', { inDialog: true });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toBeHidden();
-    }
+      // Narrow: the field becomes an icon button with the same name, nothing else is pushed out.
+      await page.setViewportSize({ width: 700, height: 800 });
+      await expect(field).toBeVisible();
+      expect((await field.boundingBox())?.width).toBeLessThan(48);
+      await expect(page.getByRole('button', { name: 'Account menu' })).toBeInViewport();
+      await page.setViewportSize({ width: 1280, height: 720 });
 
-    // Issue #384: how the text came to be, from the Export dialog's header.
-    await page.getByRole('button', { name: /Export/ }).click();
-    await page.getByRole('button', { name: 'How the text came to be' }).click();
-    await expect(page.getByRole('dialog', { name: 'How the text came to be' })).toBeVisible();
-    await expectNoSeriousViolations(page, 'How the text came to be', { inDialog: true });
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toBeHidden();
+      // The command palette (issue #288), both modes, from the keyboard.
+      await page.keyboard.press('Control+Shift+P');
+      await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'command palette, commands', { inDialog: true });
+      await page.keyboard.press('Control+P');
+      await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'command palette, search', { inDialog: true });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
 
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await expectNoSeriousViolations(page, 'Start run dialog', { inDialog: true });
+      for (const dialog of dialogs) {
+        await dialog.open();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await expectNoSeriousViolations(page, dialog.label, { inDialog: true });
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+      }
+
+      // Issue #384: how the text came to be, from the Export dialog's header.
+      await page.getByRole('button', { name: /Export/ }).click();
+      await page.getByRole('button', { name: 'How the text came to be' }).click();
+      await expect(page.getByRole('dialog', { name: 'How the text came to be' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'How the text came to be', { inDialog: true });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      await page.getByRole('button', { name: 'Run', exact: true }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expectNoSeriousViolations(page, 'Start run dialog', { inDialog: true });
+    });
   });
-});
+}
