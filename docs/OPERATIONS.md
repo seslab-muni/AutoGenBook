@@ -27,6 +27,73 @@ The run context writes artifacts to `--out-dir` and stores metadata in `run_meta
 
 The bare CLI itself has no container/orchestration logic (`main.py`, `autogenbook/orchestrator.py`); deployment of the web UI/API/worker stack is codified separately as a Docker Compose stack — see "Docker stack" below.
 
+## Before promoting: has the gateway changed a model? (E2)
+
+The models are served by the university's gateway under names (`qwen3.8-flash-next`, `qwen4.0-35b`,
+`qwen3-embedding-4b`), and what is behind a name can change without notice. Run the model-change
+check before promoting a release (`docs/DEPLOY_GUIDE.md`, "Stages", step 3), and whenever output
+quality seems to have moved:
+
+```bash
+# with the deployment's model settings (k8s/configmap.yaml) and the gateway key in the environment
+python scripts/check_models.py              # check against the recorded baseline; exit 1 = a role regressed
+python scripts/check_models.py record       # re-record the baseline (after a deliberate model change); commit it
+python scripts/check_models.py --fake-llm   # the harness itself, no key, no network
+```
+
+It writes a dated report (`model-check-<UTC>.md` and `.json`, default `~/.cache/autogenbook/model-check/`)
+with one verdict per role: writer, reviewer, judge, embeddings, vision.
+- **unchanged**: the gateway reports what it reported before, and every measure is where it was.
+- **changed, within noise**: something differs, but no measure got worse by more than the two
+  recording runs differed from each other.
+- **regressed**: a deterministic check failed, or a measure got worse beyond that noise.
+
+A check is estimated at 15-20 minutes and 250-300k tokens at one request in flight (to be replaced by the
+first real check's measured cost). It stops at the
+first 429 (exit 3, no verdict) instead of waiting out a throttled gateway the deployment shares.
+Local only, never in CI.
+
+**What the gateway shows** (per configured name: `GET /models`, `GET /model/info` when the key may read
+it, and one minimal request), and what a change of each field means:
+
+| field | where | a change means |
+|---|---|---|
+| `upstream_model` (the model a name routes to, e.g. `mini` -> `inkling-2-mini`), `model_source` (Hugging Face repository), `quantization` | `/model/info` | **the model changed** - other weights, or the same weights at another precision |
+| the response's `model`; the prompt tokens a fixed text costs; an embedding's dimension and the vectors of fixed sentences | probe request | **the model changed** (the tokens move with the tokenizer, the vectors with the embedding weights) |
+| `deployment_id` | `/model/info` | **serving changed**: the gateway's entry for the name was recreated; the weights may or may not be new - the suite says whether it matters |
+| `upstream_host` (a hash of the upstream `api_base`), `extra_body` (sampling the gateway adds: `max_tokens`, `repetition_penalty`), `max_input_tokens`/`max_output_tokens`, `mode`, listed | `/model/info`, `/models` | **serving changed**: another server, other limits or other sampling defaults - same weights, possibly different output |
+| `system_fingerprint` | probe request | serving changed (vLLM reports none here); a field that differed between the two recording runs is not compared |
+
+**What it cannot see:** new weights put behind the same name, repository and deployment (a new
+revision of the same Hugging Face repository, a model re-uploaded in place, a server changing its
+build). For an embedding model the probe vectors still catch it: a lowest cosine below the recorded
+noise means other weights. For a chat model only the suite can: that silent swap is what the suite
+is for.
+
+**The suite** (recorded baseline: `scripts/bench_data/model_check/baseline.json`):
+- **reviewer**: the citation check on its labelled regression set (`scripts/bench_data/citation_support`,
+  180 Czech and English pairs, about 34 requests). It reports flags flipped against the baseline,
+  compared with the flips between the two recording runs (about 1 of 23 flags), and applies the
+  rules of `bench_citation_support.py regress`. Also the serious issues the last review of the tiny
+  book left open.
+- **writer**: a tiny fixed Czech book (three leaves over the Czech bench knowledge base), written and
+  reviewed by the engine. Failing any of these is a regression:
+  - every section is written;
+  - there is no schema failure;
+  - every citation resolves;
+  - every section is in Czech.
+
+  Compared with noise: the share of sections within the page budget, the structured-output repairs,
+  and the blind judge on the new sections against the recorded ones.
+- **judge**: it judges the recorded pair (the two recording runs' sections) again. This is compared
+  with its recorded verdicts and with how far two judgements of that pair differed at recording.
+- **embeddings**: the probe vectors, and dense recall@6 on the two bench knowledge bases (`input/bench/{cs,en}_book`).
+- **vision**: the vision model describes a fixed chart (`chart.png`), and the check counts the title,
+  labels and values it names.
+
+Re-record (`record`, about twice the cost of a check) only after a model change was accepted on
+purpose, and commit the new baseline with the reason.
+
 ## Docker stack
 
 `docker compose up --build` starts six services (`docker-compose.yml`):
