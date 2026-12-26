@@ -877,7 +877,11 @@ leaves the linked comments and issues open, as the API does). A pending suggesti
 clips the diff) is gone says it can no longer be accepted (the server refuses it as `stale`): Accept is off and *Try
 again* is the primary action; a section
 suggestion made against an older text than the section now has says it may be refused. A model
-that handed the text back unchanged shows "nothing to change" with no Accept. A finished suggestion
+that handed the text back unchanged shows its explanation with the usual **Accept**, **Reject**,
+**Try again** (issue #434): Accept changes no text and closes it as accepted, dismissing the review
+issue it was asked to fix with the explanation as a reply in that card's thread, written by
+**Copilot**; Reject leaves the issue open. A proofread with nothing to correct still says so and offers
+Dismiss. A finished suggestion
 from the node list has no `originalMarkdown` but keeps its hunks: its card shows the removed and added
 text without context (only the applied changes after a partial accept). Dismiss is offered only to
 the person who may delete the row (its author, or anyone for a row nobody authored); a cancelled

@@ -3068,6 +3068,62 @@ const revisionHandlers = [
         'The suggestion is not pending.',
         'not_pending',
       );
+    if (hunks.length === 0) {
+      // Nothing to change (issue #434): the text stays; what it settles is dismissed, with the
+      // copilot's explanation as an authorless reply in each settled thread.
+      const now = db.now();
+      const accepted = setSuggestion(row.id, (current) => ({
+        ...current,
+        status: 'accepted',
+        updatedAt: now,
+        payload: {
+          ...current.payload,
+          acceptedAt: now,
+          acceptedBy: MOCK_USER.id,
+          appliedHunks: null,
+        },
+      }));
+      const settle = new Set<string>([
+        ...(row.parentId ? [row.threadId] : []),
+        ...(payload.params?.fixIssueIds ?? []),
+        ...(payload.params?.addressCommentIds ?? []),
+      ]);
+      for (const root of [...db.comments.values()]) {
+        if (!settle.has(root.id) || root.nodeId !== row.nodeId || root.parentId !== null) continue;
+        if (root.status === 'resolved' || (root.kind !== 'comment' && root.kind !== 'review'))
+          continue;
+        db.comments.set(root.id, {
+          ...root,
+          status: 'resolved',
+          updatedAt: now,
+          payload: root.kind === 'review' ? { ...root.payload, dismissed: true } : root.payload,
+        });
+        if (row.bodyMarkdown && root.id !== row.threadId) {
+          const replyId = crypto.randomUUID();
+          db.comments.set(replyId, {
+            id: replyId,
+            projectId: root.projectId,
+            nodeId: root.nodeId,
+            kind: 'comment',
+            parentId: root.id,
+            threadId: root.id,
+            authorId: null,
+            authorName: null,
+            anchor: null,
+            status: 'open',
+            bodyMarkdown: row.bodyMarkdown,
+            payload: { suggestionId: row.id, acceptedBy: MOCK_USER.id },
+            createdAt: now,
+            updatedAt: now,
+            editedAt: null,
+          });
+        }
+      }
+      return HttpResponse.json({
+        suggestion: accepted,
+        node: await withContentHash(db.withCommentCounts(stripProjectId(node))),
+      });
+    }
     if (node.status === 'drafting')
       return problemResponse(
         409,

@@ -97,6 +97,7 @@ from engine.revision import (
 from api.application.comment_anchors import ACCEPTED_LEVELS, resolve_anchor_level
 from api.application.section_history import record_text
 from api.application.reanchor import reanchor_node_cards
+from api.application.review_import import DISMISSED
 from api.application.revision_apply import (
     MalformedSuggestion,
     StaleSuggestion,
@@ -163,6 +164,16 @@ def _now() -> datetime:
 
 def _iso(value: datetime) -> str:
     return value.isoformat()
+
+
+def _changes_nothing(payload: Mapping[str, Any]) -> bool:
+    """The copilot handed the text back unchanged: no hunks, and the replacement is
+    the original (a payload missing either is not trusted to be a no-op)."""
+    return (
+        payload.get("hunks") == []
+        and "originalMarkdown" in payload
+        and payload.get("replacementMarkdown") == payload.get("originalMarkdown")
+    )
 
 
 def model_unavailable_message(model: str) -> str:
@@ -1507,7 +1518,14 @@ class RevisionService:
         another accept or a save; `expected_content_hash` (the client's
         `contentHash` of the text it shows) makes it fail with `content_conflict`
         instead of applying to text the client has not seen. The addressed
-        threads/issues are settled only by a full accept, not by a partial one."""
+        threads/issues are settled only by a full accept, not by a partial one.
+
+        A suggestion that changes nothing (no hunks: the copilot found nothing to
+        change) is accepted without touching the text (issue #434): no section
+        version, so neither the history nor the provenance record counts it as
+        accepted wording. What it settles (the review issue it was asked to fix,
+        the threads it addressed) is dismissed with the copilot's explanation as
+        a reply, so the reason stays with the card."""
         row = await self.get_suggestion(suggestion_id)
         if row.status != CommentStatus.PENDING:
             raise Conflict(
@@ -1539,6 +1557,10 @@ class RevisionService:
                     f"this suggestion is {row.status.value}; only a pending one can be accepted",
                     code="not_pending",
                 )
+            if _changes_nothing(row.payload):
+                await self._accept_unchanged(row, node, user)
+                await self._outline.commit()
+                return await self.get_suggestion(suggestion_id)
             if expected_content_hash is not None and expected_content_hash != content_hash(
                 node.content_markdown or ""
             ):
@@ -1617,6 +1639,50 @@ class RevisionService:
             await self._outline.rollback()
             raise
         return await self.get_suggestion(suggestion_id)
+
+    async def _accept_unchanged(self, row: NodeComment, node: OutlineNode, user: User) -> None:
+        """`pending -> accepted` for a suggestion with no changes, in the caller's
+        transaction: the text stays as it is; every thread or issue it settles
+        gets the copilot's explanation as a reply (authorless, marked with the
+        suggestion), then is resolved - a review issue resolved is dismissed, and
+        a later review does not bring it back (`review_import`)."""
+        now = _now()
+        payload = {
+            **row.payload,
+            "acceptedAt": _iso(now),
+            "acceptedBy": str(user.id),
+            "appliedHunks": None,
+        }
+        if not await self._comments.transition_suggestion(
+            row.id, CommentStatus.PENDING, status=CommentStatus.ACCEPTED, payload=payload, commit=False
+        ):
+            raise Conflict("this suggestion is no longer pending", code="not_pending")
+        settled = await self._resolvable_references(row, node)
+        # A review issue settled this way is one a person dismissed (`review_import`).
+        for issue in await self._comments.get_many(settled):
+            if issue.kind == CommentKind.REVIEW:
+                await self._comments.update(
+                    dataclasses.replace(issue, payload={**issue.payload, DISMISSED: True}, updated_at=now),
+                    fields=("payload",), commit=False,
+                )
+        reason = (row.body_markdown or str(row.payload.get("summary") or "")).strip()
+        if reason:
+            for root_id in settled:
+                if root_id == row.thread_id:
+                    continue  # the suggestion is in this thread already
+                # Added before the resolve below: a reply reopens a resolved root.
+                await self._comments.add(
+                    NodeComment(
+                        id=uuid.uuid4(), project_id=node.project_id, node_id=node.id,
+                        kind=CommentKind.COMMENT, author_id=None, anchor=None,
+                        status=CommentStatus.OPEN, thread_id=root_id, parent_id=root_id,
+                        body_markdown=reason,
+                        payload={"suggestionId": str(row.id), "acceptedBy": str(user.id)},
+                        created_at=now, updated_at=now,
+                    ),
+                    commit=False,
+                )
+        await self._comments.set_status_many(settled, CommentStatus.RESOLVED)
 
     async def _resolvable_references(self, row: NodeComment, node: OutlineNode) -> list[uuid.UUID]:
         """Roots the accepted suggestion settles: the thread it lives in, the

@@ -191,6 +191,23 @@ export function useSuggestionActions(ctx: MarginCardContext) {
       inFlight.current = true;
       const c = ctxRef.current;
       let release: (() => void) | undefined;
+      // Nothing to change (issue #434): the text is not touched, so there is nothing to save
+      // first, nothing to adopt and nothing to undo; what it settles is dismissed with its reason.
+      if (suggestionPayload(suggestion).hunks.length === 0) {
+        try {
+          await withTimeout(accept.mutateAsync({ suggestionId: suggestion.id, unchanged: true }));
+          toast.success('Accepted');
+          return { ok: true };
+        } catch (error) {
+          if (error instanceof RequestTimeout) accept.reset();
+          void queryClient.invalidateQueries({
+            queryKey: projectKeys.nodeComments(c.projectId, c.nodeId),
+          });
+          return { ok: false, failure: describeAcceptError(error) };
+        } finally {
+          inFlight.current = false;
+        }
+      }
       try {
         try {
           release = await acquireHold(c);

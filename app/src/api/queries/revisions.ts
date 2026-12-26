@@ -142,6 +142,9 @@ export interface AcceptVariables {
   hunkIndexes?: number[];
   /** The `contentHash` of the section text the client shows, after flushing autosave. */
   expectedContentHash?: string | undefined;
+  /** The suggestion changes nothing: the section the answer carries is not adopted (it may be
+   * older than a save in flight, which the accept did not wait for). */
+  unchanged?: boolean;
 }
 
 /**
@@ -172,9 +175,14 @@ export function useAcceptSuggestionMutation(projectId: string, nodeId: string) {
     // (and its hash) back over what the accept returns.
     onMutate: () =>
       queryClient.cancelQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) }),
-    onSuccess: async ({ suggestion, node }, { suggestionId }) => {
-      await queryClient.cancelQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) });
+    onSuccess: async ({ suggestion, node }, { suggestionId, unchanged }) => {
       const before = currentStatus(queryClient, projectId, nodeId, suggestionId);
+      if (unchanged) {
+        putSuggestion(queryClient, projectId, nodeId, suggestion);
+        settleSuggestion(queryClient, projectId, nodeId, before, suggestion.status);
+        return;
+      }
+      await queryClient.cancelQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) });
       queryClient.setQueryData<OutlineNode>(projectKeys.outlineNode(projectId, nodeId), node);
       const listRow = { ...node, contentHash: null };
       queryClient.setQueriesData<Page<OutlineNode>>(

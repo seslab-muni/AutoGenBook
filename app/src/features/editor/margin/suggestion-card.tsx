@@ -278,7 +278,10 @@ function announcement(suggestion: Comment, payload: SuggestionPayload): string {
     case 'running':
       return 'The copilot is working on a suggestion.';
     case 'pending':
-      if (payload.verb === 'proofread' && payload.hunks.length === 0) return 'Nothing to correct.';
+      if (payload.hunks.length === 0)
+        return payload.verb === 'proofread'
+          ? 'Nothing to correct.'
+          : 'Suggestion ready to review: no changes.';
       return `Suggestion ready to review: ${payload.hunks.length} ${payload.hunks.length === 1 ? 'change' : 'changes'}.`;
     case 'failed':
       return 'The suggestion failed.';
@@ -411,10 +414,14 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   );
 
   // The passage this was about is gone from the text: the server refuses to apply it.
+  // A suggestion that changes nothing applies to any text: neither notice concerns it.
   const orphanedRange =
-    status === 'pending' && payload.scope === 'range' && suggestion.anchor?.start == null;
+    status === 'pending' &&
+    !nothingChanged &&
+    payload.scope === 'range' &&
+    suggestion.anchor?.start == null;
   const notice: ReactNode =
-    status !== 'pending'
+    status !== 'pending' || nothingChanged
       ? null
       : orphanedRange
         ? 'The text this was about has changed or is gone, so this can no longer be accepted. Try again to get a suggestion for the current text.'
@@ -580,11 +587,6 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
               <CircleCheck className="size-3.5 text-success" aria-hidden="true" />
               Nothing to correct
             </p>
-          ) : nothingChanged ? (
-            <p className="rounded-md bg-muted p-2 text-xs text-foreground">
-              The copilot found nothing to change. Reject this, or try again with a different
-              request.
-            </p>
           ) : null}
           {notice ? (
             <p className="rounded-md bg-muted p-2 text-xs text-foreground">{notice}</p>
@@ -594,7 +596,7 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
           ) : null}
           {failureNote}
           <div className="flex flex-wrap items-center gap-1.5">
-            {nothingChanged || !mayAccept ? null : (
+            {(nothingChanged && proofread) || !mayAccept ? null : (
               <Button
                 type="button"
                 size="xs"
@@ -685,17 +687,24 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
       ) : null}
 
       {status === 'accepted' || status === 'rejected' ? (
-        <p className="text-xs text-muted-foreground">
-          {status === 'accepted'
-            ? undone
-              ? 'Accepted, then undone: the text was restored.'
-              : payload.appliedHunks
-                ? `${payload.appliedHunks.length} of ${total} changes applied.`
-                : 'The changes were applied.'
-            : 'These changes were not applied.'}
-          {/* The model's summary describes all of its changes, which a partial accept did not apply. */}
-          {summary && !payload.appliedHunks ? ` ${summary}` : ''}
-        </p>
+        nothingChanged ? (
+          // Nothing changed: the copilot's explanation is all there is to say (the pill says the rest).
+          summary ? (
+            <p className="text-xs text-muted-foreground">{summary}</p>
+          ) : null
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {status === 'accepted'
+              ? undone
+                ? 'Accepted, then undone: the text was restored.'
+                : payload.appliedHunks
+                  ? `${payload.appliedHunks.length} of ${total} changes applied.`
+                  : 'The changes were applied.'
+              : 'These changes were not applied.'}
+            {/* The model's summary describes all of its changes, which a partial accept did not apply. */}
+            {summary && !payload.appliedHunks ? ` ${summary}` : ''}
+          </p>
+        )
       ) : null}
     </div>
   );

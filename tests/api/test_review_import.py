@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 from httpx import AsyncClient
@@ -349,3 +350,80 @@ def replace_run(run, node_id):
     from dataclasses import replace
 
     return replace(run, target_node_id=node_id)
+
+
+async def test_a_reworded_issue_on_text_a_user_dismissed_stays_dismissed(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """Issue #434: a reviewer raising an issue a person dismissed (resolved as dismissed, or
+    deleted) again in other words - a new issue key, the same type and quoted text, no more
+    severe - does not bring it back. A different type on that text, a more severe issue, or a
+    whole-section issue still comes in."""
+    from api.domain.models import CommentStatus
+
+    session, env = await _env(session_factory, tmp_path)
+    async with session:
+        resolved = _issue(type="style", severity="minor", description="Raw LaTeX markup in prose.")
+        deleted = _issue(type="clarity", description="Terse.", quote=Q2)
+        _write(env.work, _review(resolved, deleted))
+        await env.full()
+        rows = {r.body_markdown: r for r in await env.rows()}
+        first = await env.comments.get(rows["Raw LaTeX markup in prose."].id)
+        await env.comments.update(
+            replace(first, status=CommentStatus.RESOLVED, payload={**first.payload, "dismissed": True}),
+            fields=("status", "payload"),
+        )
+        await env.comments.soft_delete_thread(rows["Terse."].id)
+        await env.session.commit()
+
+        _write(env.work, _review(
+            _issue(type="style", severity="minor", description="The paragraph uses raw LaTeX markup ($A$) in prose."),
+            _issue(type="clarity", description="Too terse to follow.", quote=Q2),
+            _issue(type="coverage", description="Needs a proof of commutation."),  # another type on that text
+            _issue(type="style", description="Whole section reads stiffly.", quote=""),
+        ))
+        await env.full()
+        live = {r.body_markdown: r for r in await env.rows()}
+        assert {k: r.status for k, r in live.items()} == {
+            "Raw LaTeX markup in prose.": "resolved",
+            "Needs a proof of commutation.": "open",
+            "Whole section reads stiffly.": "open",
+        }
+        assert live["Raw LaTeX markup in prose."].payload["dismissed"] is True  # kept through the refresh
+
+        # More severe than what was dismissed: it comes in.
+        _write(env.work, _review(_issue(type="style", severity="major", description="Raw LaTeX everywhere.")))
+        await env.full()
+        assert "Raw LaTeX everywhere." in {r.body_markdown for r in await env.rows()}
+
+
+async def test_rewording_never_hides_an_issue_nobody_dismissed(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """A row resolved by a fix (no `dismissed` mark), or a live open row on the same place, keeps
+    the reworded issue coming in; citation-check verdicts match by key only."""
+    from api.domain.models import CommentStatus
+
+    session, env = await _env(session_factory, tmp_path)
+    async with session:
+        fixed = _issue(type="style", description="Wordy.")
+        open_one = _issue(type="clarity", description="Unclear.", quote=Q2)
+        dismissed_too = _issue(type="clarity", description="Vague.", quote=Q2, severity="major")
+        _write(env.work, _review(fixed, open_one, dismissed_too))
+        await env.full()
+        rows = {r.body_markdown: r for r in await env.rows()}
+        await env.comments.set_status_many([rows["Wordy."].id], CommentStatus.RESOLVED)  # fixed, not dismissed
+        vague = await env.comments.get(rows["Vague."].id)
+        await env.comments.update(
+            replace(vague, status=CommentStatus.RESOLVED, payload={**vague.payload, "dismissed": True}),
+            fields=("status", "payload"),
+        )
+        await env.session.commit()
+
+        _write(env.work, _review(
+            _issue(type="style", description="Still wordy."),
+            _issue(type="clarity", description="Hard to follow.", quote=Q2),  # rewords the open one
+        ))
+        await env.full()
+        live = {r.body_markdown: r.status for r in await env.rows()}
+        assert live["Still wordy."] == "open" and live["Hard to follow."] == "open"

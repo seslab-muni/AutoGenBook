@@ -432,3 +432,114 @@ async def test_retrieval_comes_from_a_server_derived_run_directory(
     work_dir, kwargs = calls[0]
     assert Path(work_dir) == good.resolve()  # the run outside RUNS_DIR was skipped
     assert kwargs["kb_sources"] == (str(source_id),)
+
+
+# ------------------------------------------------------- nothing to change
+EXPLANATION = (
+    "The passage was left unchanged because its inline notation is already rendered as proper "
+    "LaTeX math rather than raw markup, so no correction was needed."
+)
+
+
+def _unchanged(call) -> dict:
+    return {"body_markdown": BODY, "summary": EXPLANATION, "changes_made": []}
+
+
+async def test_a_suggestion_that_changes_nothing_is_accepted_without_touching_the_text(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm, session_factory
+) -> None:
+    """Issue #434: accepted, recorded as accepted, no section version (history and the
+    provenance record do not count it as accepted wording), and the review issue it was asked to
+    fix is dismissed with the copilot's explanation kept in its thread."""
+    project_id, node_id = await _setup(authed_client)
+    versions_before = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/versions")).json()
+    issue = await _add_card(
+        session_factory, project_id, node_id, CommentKind.REVIEW, body="Raw LaTeX markup in prose.",
+        anchor=_anchor(BODY, FIRST), payload={"type": "style", "severity": "minor", "quote": FIRST},
+    )
+    fake_llm.overrides["SectionRevision"] = _unchanged
+    done = await _revise(authed_client, revision_runner, project_id, node_id, instruction="",
+                         params={"fixIssueIds": [str(issue)]})
+    assert done["status"] == "pending" and done["payload"]["hunks"] == []
+    # Edited since: nothing to apply, so nothing is stale and no hash is needed.
+    await _set_content(authed_client, project_id, node_id, BODY + "\nA later paragraph.\n")
+    content_before = (await _node(authed_client, project_id, node_id))["contentMarkdown"]
+
+    response = await authed_client.post(_accept(done["id"]), json={"expectedContentHash": content_hash("a text the client never saw")})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["suggestion"]["status"] == "accepted" and body["suggestion"]["payload"]["acceptedAt"]
+    assert body["node"]["contentMarkdown"] == content_before
+    versions = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/versions")).json()
+    assert [v for v in versions["items"] if v["kind"] == "suggestion"] == []
+    assert len(versions["items"]) == len(versions_before["items"]) + 1  # only the save above
+    provenance = (await authed_client.get(f"/api/v1/projects/{project_id}/provenance")).json()
+    assert all(not section["suggestions"] for section in provenance["sections"])
+
+    thread = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/comments")).json()["items"]
+    review = next(c for c in thread if c["id"] == str(issue))
+    assert review["status"] == "resolved"
+    [reason] = [c for c in thread if c["parentId"] == str(issue)]
+    assert reason["bodyMarkdown"] == EXPLANATION and reason["authorId"] is None
+    assert reason["payload"]["suggestionId"] == done["id"]
+    assert review["payload"]["dismissed"] is True  # a later review does not bring it back reworded
+    assert (await authed_client.post(_accept(done["id"]))).status_code == 409  # no longer pending
+
+
+async def test_rejecting_a_suggestion_that_changes_nothing_leaves_the_issue_open(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm, session_factory
+) -> None:
+    project_id, node_id = await _setup(authed_client)
+    issue = await _add_card(session_factory, project_id, node_id, CommentKind.REVIEW, body="Raw LaTeX.",
+                            payload={"type": "style", "severity": "minor"})
+    fake_llm.overrides["SectionRevision"] = _unchanged
+    done = await _revise(authed_client, revision_runner, project_id, node_id, instruction="",
+                         params={"fixIssueIds": [str(issue)]})
+    assert (await authed_client.post(f"/api/v1/suggestions/{done['id']}/reject")).status_code == 200
+    items = (await authed_client.get(f"/api/v1/projects/{project_id}/outline/{node_id}/comments")).json()["items"]
+    assert next(c for c in items if c["id"] == str(issue))["status"] == "open"
+    assert not [c for c in items if c["parentId"] == str(issue)]
+
+
+async def test_nothing_to_change_settles_addressed_threads_but_not_its_own_and_ignores_a_generating_node(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm
+) -> None:
+    project_id, node_id = await _setup(authed_client)
+    comments = f"/api/v1/projects/{project_id}/outline/{node_id}/comments"
+    own = (await authed_client.post(comments, json={"bodyMarkdown": "@copilot is this fine?"})).json()
+    addressed = (await authed_client.post(comments, json={"bodyMarkdown": "Too dry?"})).json()
+    fake_llm.overrides["SectionRevision"] = _unchanged
+    done = await _revise(authed_client, revision_runner, project_id, node_id, instruction="", threadId=own["id"],
+                         params={"addressCommentIds": [addressed["id"]]})
+    assert done["payload"]["hunks"] == []
+    # A run generating the section does not matter: nothing is written.
+    await authed_client.patch(f"/api/v1/projects/{project_id}/outline/{node_id}", json={"status": "drafting"})
+    assert (await authed_client.post(_accept(done["id"]))).status_code == 200
+    items = (await authed_client.get(comments)).json()["items"]
+    by_id = {c["id"]: c for c in items}
+    assert by_id[own["id"]]["status"] == "resolved" and by_id[addressed["id"]]["status"] == "resolved"
+    assert "dismissed" not in by_id[addressed["id"]]["payload"]  # a comment thread is resolved, not dismissed
+    replies = [c for c in items if c["kind"] == "comment" and c["parentId"]]
+    assert [(r["parentId"], r["bodyMarkdown"]) for r in replies] == [(addressed["id"], EXPLANATION)]
+
+
+async def test_an_empty_hunk_list_alone_is_not_trusted_as_nothing_to_change(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, session_factory
+) -> None:
+    project_id, node_id = await _setup(authed_client)
+    done = await _revise(authed_client, revision_runner, project_id, node_id)
+    async with session_factory() as session:
+        repo = SqlAlchemyCommentRepository(session)
+        row = await repo.get(uuid.UUID(done["id"]))
+        await repo.update(replace(row, payload={**row.payload, "hunks": []}), fields=("payload",))
+    response = await authed_client.post(_accept(done["id"]))
+    assert response.status_code == 200, response.text
+    # Not a no-op: the replacement is applied as any accept would.
+    assert response.json()["node"]["contentMarkdown"] == done["payload"]["replacementMarkdown"]
+
+
+async def test_dismissing_a_review_card_marks_it_dismissed(authed_client: AsyncClient, session_factory) -> None:
+    project_id, node_id = await _setup(authed_client)
+    issue = await _add_card(session_factory, project_id, node_id, CommentKind.REVIEW, body="x", payload={"type": "style"})
+    resolved = await authed_client.post(f"/api/v1/comments/{issue}/resolve", json={})
+    assert resolved.status_code == 200 and resolved.json()["payload"]["dismissed"] is True

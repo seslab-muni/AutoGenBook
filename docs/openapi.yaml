@@ -3164,7 +3164,13 @@ paths:
 
         `node_generating`, `run_active`). Settles the thread / issues it addressed
 
-        and re-anchors the section''s other cards, all in one transaction.'
+        and re-anchors the section''s other cards, all in one transaction. A suggestion
+        with no
+
+        changes is accepted without touching the section; the issues and threads it
+        settles are
+
+        dismissed with the copilot''s explanation as an authorless reply (issue #434).'
       operationId: revisions-accept_suggestion
       security:
       - cookieAuth: []

@@ -51,14 +51,22 @@ function Message({
     requestAnimationFrame(() => editButton.current?.focus());
   }
   const now = useNow();
-  const author = comment.authorName ?? 'Someone';
+  // An accepted "nothing to change" leaves the copilot's explanation as an authorless reply (#434).
+  const fromCopilot =
+    comment.authorId === null && typeof comment.payload?.['suggestionId'] === 'string';
+  const author = fromCopilot ? 'Copilot' : (comment.authorName ?? 'Someone');
   const relative = formatRelativeTime(comment.createdAt, now);
   const pending = isPending(comment);
 
   return (
     <li className="group/message flex flex-col gap-1" aria-busy={pending || undefined}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate text-xs font-semibold">{author}</span>
+        <span className="flex min-w-0 items-center gap-1 truncate text-xs font-semibold">
+          {fromCopilot ? (
+            <Sparkles className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : null}
+          {author}
+        </span>
         <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
           <time dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
             {relative ?? ''}
