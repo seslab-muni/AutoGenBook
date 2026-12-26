@@ -188,7 +188,13 @@ function NotificationRow({ item, onLeave }: { item: Notification; onLeave: () =>
   );
 
   return (
-    <li className={cn('flex items-start gap-2.5 px-3 py-2', item.read ? '' : 'bg-primary/5')}>
+    <li
+      className={cn(
+        'flex items-start gap-2.5 px-3 py-2',
+        // An unread line's tint takes muted text under 4.5:1 (axe, #414): darker there.
+        item.read ? '' : 'bg-primary/5 [&_.text-muted-foreground]:text-foreground/75',
+      )}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <span className="mt-0.5 shrink-0" aria-hidden="true">

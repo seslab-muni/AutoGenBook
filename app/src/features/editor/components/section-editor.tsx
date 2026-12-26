@@ -136,6 +136,11 @@ export function SectionEditor({
     ],
     [language, onFlush, onSelectionChange, emitMapped],
   );
+  // The dark theme's line numbers (#7d8799 on #282c34) are 3.9:1; lighter ones hold 4.5:1 (#414).
+  const themed = useMemo(
+    () => (theme === 'dark' ? [...extensions, Prec.highest(DARK_GUTTERS)] : extensions),
+    [extensions, theme],
+  );
 
   const basicSetup = useMemo(
     () => ({ foldGutter: false, highlightActiveLine: !readOnly }),
@@ -170,7 +175,7 @@ export function SectionEditor({
       onBlur={onFlush}
       onCreateEditor={handleCreate}
       readOnly={readOnly}
-      extensions={extensions}
+      extensions={themed}
       basicSetup={basicSetup}
       theme={theme}
       height="100%"
@@ -178,6 +183,8 @@ export function SectionEditor({
     />
   );
 }
+
+const DARK_GUTTERS = EditorView.theme({ '.cm-gutters': { color: '#9ba3b4' } }, { dark: true });
 
 /** Surrogate pairs (astral code points) in `text`: UTF-16 length minus code-point count. */
 function astralCount(text: string): number {

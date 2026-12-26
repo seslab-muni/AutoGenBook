@@ -274,7 +274,7 @@ export default function CommandPalette() {
                 'text-muted-foreground in-data-[selected=true]:text-accent-foreground',
             )}
           >
-            <div className="flex gap-2 text-xs text-muted-foreground">
+            <div className="flex gap-2 text-xs text-muted-foreground in-data-[selected=true]:text-accent-foreground">
               <span className="font-mono tabular-nums">{hit.sectionNumber}</span>
               <span className="truncate">{hit.title}</span>
             </div>
@@ -308,17 +308,19 @@ export default function CommandPalette() {
         <div
           className={cn(
             'flex min-w-0 flex-1 items-center gap-2',
-            item.disabledReason && 'opacity-60',
+            // Muted, not faded: its reason must stay readable (opacity took it to 2.3:1, #414).
+            item.disabledReason &&
+              'text-muted-foreground in-data-[selected=true]:text-accent-foreground',
           )}
         >
           <span className="truncate">
-            <span className="text-muted-foreground">
+            <span className="text-muted-foreground in-data-[selected=true]:text-accent-foreground">
               <Highlighted text={label.slice(0, titleAt)} ranges={clip(ranges, 0, titleAt)} />
             </span>
             <Highlighted text={item.title} ranges={clip(ranges, titleAt, label.length)} />
           </span>
           {item.disabledReason ? (
-            <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground">
+            <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground in-data-[selected=true]:text-accent-foreground">
               {item.disabledReason}
             </span>
           ) : item.choose ? (
@@ -348,7 +350,7 @@ export default function CommandPalette() {
       content: (
         <>
           <FileText />
-          <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+          <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground tabular-nums in-data-[selected=true]:text-accent-foreground">
             {item.sectionNumber}
           </span>
           <span className="truncate">
@@ -454,7 +456,7 @@ export default function CommandPalette() {
                   <Highlighted text={row.title} ranges={row.ranges} />
                 </span>
                 {command?.disabledReason ? (
-                  <span className="truncate text-xs text-muted-foreground">
+                  <span className="truncate text-xs text-muted-foreground in-data-[selected=true]:text-accent-foreground">
                     {command.disabledReason}
                   </span>
                 ) : null}
@@ -464,7 +466,9 @@ export default function CommandPalette() {
                       key={label}
                       className={cn(
                         'rounded border px-1.5 py-0.5 font-sans text-[11px]',
-                        index === 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
+                        index === 0
+                          ? 'font-medium text-foreground'
+                          : 'text-muted-foreground in-data-[selected=true]:text-accent-foreground',
                       )}
                     >
                       {label}
@@ -495,7 +499,9 @@ export default function CommandPalette() {
       content: (
         <>
           <ChevronDown />
-          <span className="text-muted-foreground">Show all</span>
+          <span className="text-muted-foreground in-data-[selected=true]:text-accent-foreground">
+            Show all
+          </span>
         </>
       ),
     });
