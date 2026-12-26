@@ -33,6 +33,8 @@ x-cli-env: &cli-env
   AUTOGENBOOK_REVIEWER_REASONING_EFFORT: ${AUTOGENBOOK_REVIEWER_REASONING_EFFORT:-}
   # How the review loop revises (issue #249): full (default) or targeted.
   AUTOGENBOOK_REVISION_MODE: ${AUTOGENBOOK_REVISION_MODE:-}
+  AUTOGENBOOK_CITATION_REPAIR: ${AUTOGENBOOK_CITATION_REPAIR:-}
+  AUTOGENBOOK_CITATION_REWRITE: ${AUTOGENBOOK_CITATION_REWRITE:-}
   # Copy-edit pass (engine.polish): in-run models (comma list = union of their edits) and the
   # editor's proofread model; empty = the mini / main model.
   AUTOGENBOOK_POLISH: ${AUTOGENBOOK_POLISH:-}
