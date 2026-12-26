@@ -237,3 +237,42 @@ async def test_pruning_keeps_the_text_from_before_the_record(session_factory) ->
     outline = Outline(versions)
     await prune_history(outline, node, "5", keep=2)
     assert versions[0].id not in outline.deleted and len(outline.deleted) == 3
+
+
+async def test_sections_are_listed_in_outline_order_at_any_depth(authed_client: AsyncClient) -> None:
+    """A 12-chapter book built the usual way (chapters first, then their sections): the record,
+    the per-section record and the statement's counts follow the outline, not the order the rows
+    were created in or their sibling index (issue #410: 1.1, 2.1, 1.2, 2.2)."""
+    project_id = (await authed_client.post("/api/v1/projects", json={**PROJECT, "maxOutlineLevels": 3})).json()["id"]
+    url = f"/api/v1/projects/{project_id}/outline"
+
+    async def add(title: str, parent: str | None = None) -> str:
+        response = await authed_client.post(url, json={"title": title, **({"parentId": parent} if parent else {})})
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    chapters = [await add(f"Kapitola {c}") for c in range(1, 13)]
+    leaves: dict[str, str] = {}
+    for c, chapter in enumerate(chapters, start=1):
+        for s in (1, 2):
+            leaves[f"{c}.{s}"] = await add(f"Oddíl {c}.{s}", chapter)
+    for sub in (1, 2):  # 5.1 gets a third level: 5.1.1 and 5.1.2 print, 5.1 itself does not
+        leaves[f"5.1.{sub}"] = await add(f"Pododdíl 5.1.{sub}", leaves["5.1"])
+    del leaves["5.1"]
+    for number, node_id in leaves.items():
+        response = await authed_client.patch(f"{url}/{node_id}", json={"contentMarkdown": f"Text oddílu {number}."})
+        assert response.status_code == 200, response.text
+
+    body = (await authed_client.get(f"/api/v1/projects/{project_id}/provenance")).json()
+    numbers = [s["number"] for s in body["sections"]]
+    expected = sorted(leaves, key=lambda n: tuple(int(p) for p in n.split(".")))
+    assert numbers == expected
+    assert numbers[:4] == ["1.1", "1.2", "2.1", "2.2"] and numbers[8:11] == ["5.1.1", "5.1.2", "5.2"]
+    assert [s["title"] for s in body["sections"]][9] == "Pododdíl 5.1.2"
+    assert (body["facts"]["sections"], body["facts"]["byPeople"]) == (len(leaves), len(leaves))
+    # The flat outline (the palette's book search, paging with limit/offset) reads in the same order.
+    flat = (await authed_client.get(url, params={"format": "flat"})).json()["items"]
+    flat_numbers = [n["sectionNumber"] for n in flat]
+    assert flat_numbers == sorted(flat_numbers, key=lambda n: tuple(int(p) for p in n.split(".")))
+    deep = (await authed_client.get(f"{url}/{leaves['5.1.2']}/provenance")).json()
+    assert (deep["number"], deep["title"]) == ("5.1.2", "Pododdíl 5.1.2")

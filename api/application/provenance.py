@@ -24,7 +24,7 @@ from api.application.book_search import book_language
 from api.application.sources import SourceService
 from api.core.errors import NotFound
 from api.domain.models import OutlineNode, Source, VersionKind
-from api.domain.outline import assign_positions
+from api.domain.outline import outline_order
 from api.domain.ports import OutlineRepository, ProjectRepository
 from api.domain.provenance import CommentRow, ReviewRow, RunRow, SuggestionRow, VersionRow
 from api.infrastructure.cli.book_command import kb_source_id
@@ -118,7 +118,7 @@ def _cited_sources(text: str, names_by_kb_id: dict[str, str]) -> list[str]:
 def printed_sections(nodes: list[OutlineNode]) -> list[OutlineNode]:
     """The sections an export prints, in outline order: live leaves with text (Markdown, or
     the LaTeX of a legacy section)."""
-    live = [n for n in assign_positions(nodes) if n.deleted_at is None]
+    live = outline_order([n for n in nodes if n.deleted_at is None])
     parents = {n.parent_id for n in live if n.parent_id is not None}
     return [
         n for n in live

@@ -11,7 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
 
-from api.application.notifications import Notifier, excerpt, prune_notifications
+from api.application.notifications import WATCHED_RUN_S, Notifier, excerpt, notifies_starter, prune_notifications
 from api.core.settings import get_settings
 from api.domain.models import (
     NewNotification,
@@ -277,15 +277,53 @@ async def test_access_requests_are_the_administrators_lines_and_the_same_count(
     assert await _kinds(plain) == []
 
 
-def _run(project_id: uuid.UUID, started_by: uuid.UUID, status: RunStatus) -> Run:
+def _run(
+    project_id: uuid.UUID, started_by: uuid.UUID, status: RunStatus, kind: RunKind = RunKind.full, seconds: float = 0
+) -> Run:
     now = datetime.now(timezone.utc)
+    queued = now - timedelta(seconds=seconds)
     return Run(
-        id=uuid.uuid4(), project_id=project_id, kind=RunKind.full, status=status,
+        id=uuid.uuid4(), project_id=project_id, kind=kind, status=status,
         options=RunOptions(outline="project"), base_run_id=None, target_node_id=None,
         target_node_previous_status=None, work_dir="/tmp/x", exit_code=0, error=None,
-        cancel_requested=False, locked_by=None, heartbeat_at=None, queued_at=now, started_at=now,
+        cancel_requested=False, locked_by=None, heartbeat_at=None, queued_at=queued, started_at=queued,
         finished_at=now, total_tokens=None, total_cost_usd=None, started_by=started_by,
     )
+
+
+@pytest.mark.parametrize("kind", list(RunKind))
+def test_which_finished_runs_tell_their_starter(kind: RunKind) -> None:
+    """Issue #410: a run its starter watched end (a quick export or check) is no notification; a
+    generation or regenerate run always is, a failure always is, a long run of any kind is."""
+    project, user = uuid.uuid4(), uuid.uuid4()
+    always = kind in (RunKind.full, RunKind.regenerate_section)
+    assert notifies_starter(_run(project, user, RunStatus.succeeded, kind, seconds=8)) is always
+    assert notifies_starter(_run(project, user, RunStatus.succeeded, kind, seconds=WATCHED_RUN_S - 1)) is always
+    assert notifies_starter(_run(project, user, RunStatus.succeeded, kind, seconds=WATCHED_RUN_S)) is True
+    assert notifies_starter(_run(project, user, RunStatus.failed, kind, seconds=3)) is True
+    assert notifies_starter(_run(project, user, RunStatus.cancelled, kind, seconds=600)) is False
+
+
+async def test_a_quick_export_or_check_tells_nobody_but_a_slow_or_failed_one_does(
+    authed_client: AsyncClient, session_factory, client_for
+) -> None:
+    project_id = uuid.UUID(await _project(authed_client))
+    editor, editor_user = await client_for("editor@example.com")
+    await share(session_factory, project_id, editor_user, "editor")
+    async with session_factory() as session:
+        runs = SqlAlchemyRunRepository(session)
+        notifier = Notifier(SqlAlchemyNotificationRepository(session), get_settings())
+        for kind, status, seconds in (
+            (RunKind.export, RunStatus.succeeded, 8),  # a Word export with its dialog open
+            (RunKind.citation_check, RunStatus.succeeded, 3),
+            (RunKind.export, RunStatus.succeeded, 400),  # a long book's PDF
+            (RunKind.citation_check, RunStatus.failed, 3),
+        ):
+            await notifier.run_finished(await runs.add(_run(project_id, editor_user.id, status, kind, seconds)))
+    items = await _items(editor)
+    assert [(i["kind"], i["runKind"]) for i in items] == [
+        ("run_failed", "citation_check"), ("run_succeeded", "export"),
+    ]
 
 
 async def test_a_finished_or_failed_run_tells_whoever_started_it(

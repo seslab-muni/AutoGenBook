@@ -3,8 +3,12 @@ them in the app, as a row of `notifications` for each recipient.
 
 **Who learns what.** Nobody is told about what they did themselves.
 
-- `run_succeeded` / `run_failed`: whoever started the run, when it ends (a cancelled run is
-  someone's decision and tells nobody).
+- `run_succeeded` / `run_failed`: whoever started the run, when it ends, if it is something a
+  person plausibly walked away from (`notifies_starter`, issue #410): a failure always, a
+  generation or a regenerate run always, any other run (an export, a citation check, an outline
+  proposal) only when it took `WATCHED_RUN_S` or more from the click to its end - a Word export
+  or a three-second check ends under its starter's eyes. A cancelled run is someone's decision
+  and tells nobody.
 - `member_added`, `role_changed`, `member_removed`: the member (a transfer tells the new owner
   and, unless they did it, the previous one).
 - `invite_accepted`: the project's owner, when someone joins through an invite link.
@@ -55,6 +59,7 @@ from api.domain.models import (
     Project,
     ProjectRole,
     Run,
+    RunKind,
     RunStatus,
     User,
 )
@@ -63,6 +68,22 @@ from api.domain.ports import AccessRequestRepository, NotificationRepository
 logger = logging.getLogger(__name__)
 
 EXCERPT_CHARS = 160
+# Issue #410: a run that ends this soon after its starter asked for it ended while they watched
+# (an export's dialog stays open, a citation check shows its progress). Counted from `queued_at`,
+# so a wait in the queue counts. A judgement: on dev every export (small books, PDF and Word) took
+# 8-9 s and the one citation check 2 s, while a 60-page book's check with every citation new is
+# estimated at 3-4 minutes and LuaLaTeX on a long book takes minutes - those a person leaves.
+WATCHED_RUN_S = 120
+_ALWAYS_TOLD = frozenset({RunKind.full, RunKind.regenerate_section})
+
+
+def notifies_starter(run: Run) -> bool:
+    """Whether a finished run tells whoever started it (the module's "Who learns what")."""
+    if run.status not in (RunStatus.succeeded, RunStatus.failed):
+        return False  # a cancelled run is someone's decision
+    if run.status == RunStatus.failed or run.kind in _ALWAYS_TOLD:
+        return True
+    return run.finished_at is not None and (run.finished_at - run.queued_at).total_seconds() >= WATCHED_RUN_S
 
 
 def excerpt(text: str | None) -> str | None:
@@ -283,7 +304,7 @@ class Notifier:
             return None
 
     async def run_finished(self, run: Run) -> None:
-        if run.started_by is None or run.status not in (RunStatus.succeeded, RunStatus.failed):
+        if run.started_by is None or not notifies_starter(run):
             return
         roles = await self._in_project(run.project_id, [run.started_by])
         if not roles or run.started_by not in roles:

@@ -404,7 +404,7 @@ Issue #383. A person's own in-app notifications; there is no mail. Every route i
 
 | `kind` | Who gets it | When |
 |---|---|---|
-| `run_succeeded`, `run_failed` | whoever started the run | it ends (a cancelled run tells nobody) |
+| `run_succeeded`, `run_failed` | whoever started the run | it ends - a failed, generation or regenerate run always; an export, citation check or outline proposal only after two minutes or more from the click (`notifies_starter`, issue #410); a cancelled run tells nobody |
 | `member_added`, `role_changed`, `member_removed` | the member | the owner (or the admin CLI) adds them, changes their role, removes them; a transfer tells the new owner and, unless they did it, the previous one; leaving tells nobody |
 | `invite_accepted` | the project's owner | someone joins through an invite link |
 | `comment_reply` | everyone who wrote in the thread | someone replies in it |
@@ -605,7 +605,7 @@ Outline nodes, mounted under `/api/v1/projects/{projectId}/outline`. The **flat*
 
 #### `GET /api/v1/projects/{projectId}/outline`
 
-Query: `format` (`flat` default | `tree`), `limit` (default 1000, max 5000 — a whole outline is read/edited as one unit, unlike files/projects there's no natural page size), `offset` (default 0). Returns `Page<OutlineNode>` or `Page<OutlineNodeTree>`.
+Query: `format` (`flat` default | `tree`), `limit` (default 1000, max 5000 — a whole outline is read/edited as one unit, unlike files/projects there's no natural page size), `offset` (default 0). Returns `Page<OutlineNode>` or `Page<OutlineNodeTree>`. The flat items are in the book's order (pre-order: 1, 1.1, 1.1.1, 1.2, 2 - siblings by `orderIndex`, orphaned subtrees last; issue #410), so a page cuts the book where it reads; so are the flat lists `PUT /outline`, budget fitting and unlocking return.
 
 Status codes: `200`; `404` if the project doesn't exist. The response carries `ETag: "<outlineVersion>"`: the outline's structural version, bumped by every insert, delete, move and replace (not by renames or other field edits). `POST`, `PATCH` and `DELETE` on a node return it too (read back after the write), so a client can undo its own last edit with `PUT` + `If-Match` and get `412` if anyone changed the structure since (issue #185).
 
