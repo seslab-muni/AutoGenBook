@@ -157,7 +157,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
           onClick={open}
           className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         />
-        <div className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-3">
+        <div className="pointer-events-none relative z-10 flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -229,40 +229,45 @@ export function ProjectCard({ project }: ProjectCardProps) {
             </DropdownMenu>
           </div>
 
-          {project.authors.length ? (
-            <p className="truncate text-xs text-muted-foreground">
-              By {project.authors.join(', ')}
-            </p>
-          ) : null}
-
-          <div className="flex flex-wrap gap-1.5">
-            <StatChip icon={FileText} title="Page budget">
-              {project.totalPagesBudget} pages
-            </StatChip>
-            <StatChip icon={Database} title="Attached sources">
-              {project.sourcesCount} sources
-            </StatChip>
-            <StatChip icon={ListTree} title="Outline nodes">
-              {project.outlineNodeCount} nodes
-            </StatChip>
-            {lastRunCost ? (
-              <StatChip icon={DollarSign} title="Cost of the last run">
-                {lastRunCost}
-              </StatChip>
+          {/* Cards in a row are equally tall; only the subtitle's lines differ between them. This
+              group sits at the bottom, so the authors, the figures and the footer line up across
+              the row whether a card has a subtitle or not. */}
+          <div className="mt-auto flex min-w-0 flex-col gap-3">
+            {project.authors.length ? (
+              <p className="truncate text-xs text-muted-foreground">
+                By {project.authors.join(', ')}
+              </p>
             ) : null}
-          </div>
 
-          <div className="flex min-w-0 items-center justify-between gap-2 border-t pt-2.5 text-[11px] text-muted-foreground">
-            <span className="flex min-w-0 items-center gap-1.5" title="Created by">
-              <span
-                aria-hidden="true"
-                className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground"
-              >
-                {initialsOf(project.ownerName)}
+            <div className="flex flex-wrap gap-1.5">
+              <StatChip icon={FileText} title="Page budget">
+                {project.totalPagesBudget} pages
+              </StatChip>
+              <StatChip icon={Database} title="Attached sources">
+                {project.sourcesCount} sources
+              </StatChip>
+              <StatChip icon={ListTree} title="Outline nodes">
+                {project.outlineNodeCount} nodes
+              </StatChip>
+              {lastRunCost ? (
+                <StatChip icon={DollarSign} title="Cost of the last run">
+                  {lastRunCost}
+                </StatChip>
+              ) : null}
+            </div>
+
+            <div className="flex min-w-0 items-center justify-between gap-2 border-t pt-2.5 text-[11px] text-muted-foreground">
+              <span className="flex min-w-0 items-center gap-1.5" title="Created by">
+                <span
+                  aria-hidden="true"
+                  className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground"
+                >
+                  {initialsOf(project.ownerName)}
+                </span>
+                <span className="truncate">{project.ownerName}</span>
               </span>
-              <span className="truncate">{project.ownerName}</span>
-            </span>
-            <LastRunStatus run={lastRun} hasRun={project.lastRunId !== null} />
+              <LastRunStatus run={lastRun} hasRun={project.lastRunId !== null} />
+            </div>
           </div>
         </div>
       </Card>
