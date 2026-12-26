@@ -462,14 +462,16 @@ def _delete_range(original: str, start: int, end: int) -> tuple[str, str, str]:
 
 
 # --------------------------------------------------------------------- errors
-def _typed(exc: BaseException, usage: dict[str, Any]) -> ReviseError | None:
-    """Provider and engine failures as `ReviseError` subclasses (None: not ours)."""
+def _typed(exc: BaseException, usage: dict[str, Any], model: str | None = None) -> ReviseError | None:
+    """Provider and engine failures as `ReviseError` subclasses (None: not ours).
+    `model` names an unavailable model when the failed request does not (it always
+    should: the request's own `model` is read first)."""
     if isinstance(exc, ReviseError):
         if not exc.usage:
             exc.usage = usage
         return exc
     if isinstance(exc, openai.APIStatusError) and is_unknown_model(exc):
-        typed: ReviseError = ReviseModelUnavailable(requested_model(exc) or "(unknown)", usage=usage)
+        typed: ReviseError = ReviseModelUnavailable(requested_model(exc) or model or "", usage=usage)
     elif isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
         typed = ReviseAuthError(f"the LLM provider rejected the credentials: {exc}", usage=usage)
     elif isinstance(exc, openai.RateLimitError):
@@ -517,7 +519,7 @@ async def revise(
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        typed = _typed(exc, ledger.totals())
+        typed = _typed(exc, ledger.totals(), request.llm.model)
         if typed is None or typed is exc:
             raise
         raise typed from exc

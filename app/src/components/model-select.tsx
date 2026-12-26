@@ -87,11 +87,6 @@ export const ModelSelect = memo(function ModelSelect({
           <span className={cn('truncate', !value && 'text-muted-foreground')}>
             {value || resolvedPlaceholder}
           </span>
-          {unavailable ? (
-            <span id={descriptionId} className="sr-only">
-              {UNAVAILABLE}
-            </span>
-          ) : null}
         </span>
         <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
       </Button>
@@ -99,41 +94,53 @@ export const ModelSelect = memo(function ModelSelect({
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      {/* Always wrapped, so the trigger is not remounted (losing focus) when the list arrives. */}
-      <Tooltip>
-        <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-        {unavailable ? <TooltipContent>{UNAVAILABLE}</TooltipContent> : null}
-      </Tooltip>
-      <PopoverContent align="start" className="w-[--radix-popover-trigger-width] p-0">
-        <Command shouldFilter={models.length > 0}>
-          <CommandInput value={value} onValueChange={onChange} placeholder={resolvedPlaceholder} />
-          <CommandList>
-            {models.length > 0 ? (
-              <>
-                <CommandEmpty>No matching model — your text is still used as typed.</CommandEmpty>
-                <CommandGroup>
-                  {models.map((model) => (
-                    <CommandItem
-                      key={model.id}
-                      value={model.id}
-                      onSelect={() => {
-                        onChange(model.id);
-                        setOpen(false);
-                      }}
-                    >
-                      <Check
-                        className={cn('size-4', model.id === value ? 'opacity-100' : 'opacity-0')}
-                      />
-                      {model.name ?? model.id}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              </>
-            ) : null}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        {/* Always wrapped, so the trigger is not remounted (losing focus) when the list arrives. */}
+        <Tooltip>
+          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+          {unavailable ? <TooltipContent>{UNAVAILABLE}</TooltipContent> : null}
+        </Tooltip>
+        <PopoverContent align="start" className="w-[--radix-popover-trigger-width] p-0">
+          <Command shouldFilter={models.length > 0}>
+            <CommandInput
+              value={value}
+              onValueChange={onChange}
+              placeholder={resolvedPlaceholder}
+            />
+            <CommandList>
+              {models.length > 0 ? (
+                <>
+                  <CommandEmpty>No matching model — your text is still used as typed.</CommandEmpty>
+                  <CommandGroup>
+                    {models.map((model) => (
+                      <CommandItem
+                        key={model.id}
+                        value={model.id}
+                        onSelect={() => {
+                          onChange(model.id);
+                          setOpen(false);
+                        }}
+                      >
+                        <Check
+                          className={cn('size-4', model.id === value ? 'opacity-100' : 'opacity-0')}
+                        />
+                        {model.name ?? model.id}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </>
+              ) : null}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {/* Outside the button: a description, never part of its name. */}
+      {unavailable ? (
+        <span id={descriptionId} className="sr-only">
+          {UNAVAILABLE}
+        </span>
+      ) : null}
+    </>
   );
 });

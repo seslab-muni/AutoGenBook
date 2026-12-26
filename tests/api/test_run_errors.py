@@ -137,3 +137,8 @@ def test_the_endpoints_message_shown_in_a_run_error_carries_no_key() -> None:
     message = describe_cli_failure(raw, exit_code=1, llm_model="m").message
     assert "sk-Zq81" not in message and "u:p@" not in message and "gw.example" not in message
     assert "Authentication Error, Received API Key = <redacted>" in message
+
+
+def test_a_key_that_may_not_use_the_model_is_not_reported_as_a_bad_key() -> None:
+    raw = "Error code: 401 - key not allowed to access model. This key can only access models=['a']. Tried to access gone"
+    assert "does not offer this model" in describe_cli_failure(raw, exit_code=1, llm_model="gone").message

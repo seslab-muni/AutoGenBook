@@ -46,22 +46,30 @@ _UNKNOWN_MODEL_STATUS = {400, 401, 403, 404, 422}
 
 _URL_RE = re.compile(r"\b[a-z][a-z0-9+.\-]*://\S+", re.IGNORECASE)
 _AUTH_RE = re.compile(r"\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=\-]{6,}", re.IGNORECASE)
+# `api_key=`, `litellm_key: `, `x-api-key%3D`, `"master_key": "..."`, `password=`.
 _SECRET_PARAM_RE = re.compile(
-    r"\b((?:api[_-]?key|key|token|secret|password|authorization|access[_-]?token)\b['\"]?\s*[=:]\s*)(['\"]?)[^\s'\",;&)}]{4,}",
+    r"\b([\w\-]*?(?:key|token|secret|password|authorization)['\"]?\s*(?:=|:|%3D)\s*)(['\"]?)[^\s'\",;&)}]{4,}",
     re.IGNORECASE,
 )
+# `user:password@host` without a scheme.
+_USERINFO_RE = re.compile(r"[^\s:/@'\"]+:[^\s@/'\"]+@(?=[\w\[])")
 # Vendor key prefixes (OpenAI/OpenRouter/Anthropic `sk-`, Hugging Face `hf_`,
 # Groq `gsk_`, xAI `xai-`, Google `AIza`, GitHub `ghp_`...).
 _PREFIXED_KEY_RE = re.compile(r"\b(?:sk|pk|rk|gsk|xai|hf|ghp|gho|ghs)[-_][A-Za-z0-9_\-]{8,}|\bAIza[0-9A-Za-z_\-]{20,}")
-# Anything else long and random enough to be a key or its hash (a model id is
-# split by dots and slashes into shorter pieces).
-_LONG_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}")
+# Anything else long and random enough to be a key or its hash: a run of 32+
+# letters and digits (hex, base62), or 40+ with base64's `/+=` (an AWS-style
+# secret). A model id is split by hyphens and dots into shorter pieces.
+_LONG_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{32,}"
+    r"|(?<![A-Za-z0-9/+=])(?=[A-Za-z0-9/+=]*\d)(?=[A-Za-z0-9/+=]*[A-Za-z])[A-Za-z0-9/+=]{40,}"
+)
 
 
 def scrub(text: str, limit: int = MAX_MESSAGE_CHARS) -> str:
     """`text` without keys, bearer tokens, secret parameters and URLs, on one
     line, at most `limit` characters."""
     out = _URL_RE.sub("<url>", text or "")
+    out = _USERINFO_RE.sub("<redacted>@", out)
     out = _AUTH_RE.sub(lambda m: f"{m.group(1)} <redacted>", out)
     out = _SECRET_PARAM_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}<redacted>", out)
     out = _PREFIXED_KEY_RE.sub("<redacted>", out)
@@ -86,10 +94,19 @@ def _message(exc: BaseException) -> str:
     return str(getattr(exc, "message", None) or exc)
 
 
+# A message about a request parameter (a `response_format` the model does not
+# take) is never about the model's existence, whatever else it says.
+_PARAMETER_RE = re.compile(
+    r"response_format|json_schema|json schema|json_object|structured output|guided_|\bparam(?:eter)?s?\b",
+    re.IGNORECASE,
+)
+
+
 def names_unknown_model(text: str) -> bool:
     """`text` (a provider message, or a run's recorded error) says the model
     does not exist or is not available to the key."""
-    return bool(_UNKNOWN_MODEL_RE.search(text or ""))
+    text = text or ""
+    return bool(_UNKNOWN_MODEL_RE.search(text)) and not _PARAMETER_RE.search(text)
 
 
 def is_unknown_model(exc: BaseException) -> bool:

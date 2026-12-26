@@ -121,6 +121,10 @@ def _explain(status: int | None, raw: str) -> tuple[str, str]:
             "Retry in a few minutes; if it keeps failing, check the deployment's LLM endpoint URL",
         )
     where = _with_endpoint_message(status, raw)
+    if status in (400, 401, 404, 422) and names_unknown_model(_endpoint_message(raw) or ""):
+        # Issue #431: a retired or renamed model (LiteLLM answers 400 "Invalid model name", or
+        # 401 "key not allowed to access model" for a model the key may not use).
+        return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
     if status == 401:
         return (
             f"the LLM endpoint rejected the deployment's API key ({where})",
@@ -133,9 +137,6 @@ def _explain(status: int | None, raw: str) -> tuple[str, str]:
         )
     if status == 403:
         return (f"the LLM endpoint refused this model ({where})", _PICK_ANOTHER_MODEL)
-    if status in (400, 401, 404, 422) and names_unknown_model(raw):
-        # Issue #431: a retired or renamed model (LiteLLM answers 400 "Invalid model name").
-        return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
     if status == 404:
         return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
     if status == 429:

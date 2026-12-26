@@ -436,19 +436,19 @@ class LLMClient:
                     )
                     break
                 except (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError) as exc:
-                    if is_unknown_model(exc):
+                    message = str(exc)
+                    explicit = getattr(exc, "param", None) == "response_format" or names_response_format(message)
+                    if not explicit and is_unknown_model(exc):
                         # No level helps a model the endpoint does not offer (issue #431):
                         # fail now, and let concurrent callers of this model share it.
                         if probing:
                             self._probe_failures[model] = (time.monotonic(), exc)
                         raise
-                    message = str(exc)
                     # Settled models downgrade only on an explicit response_format
                     # rejection; while probing, a 400/422 not clearly unrelated counts
                     # (and is recorded only if the weaker level then succeeds). A 404
                     # is about a format only when it says so (OpenRouter's "requested
                     # parameters").
-                    explicit = getattr(exc, "param", None) == "response_format" or names_response_format(message)
                     vague = probing and not isinstance(exc, openai.NotFoundError) and not looks_unrelated_to_format(message)
                     downgrade = explicit or vague
                     if level < Level.PROMPT and downgrade:

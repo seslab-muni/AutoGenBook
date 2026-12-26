@@ -88,7 +88,7 @@ async def proofread(
         sink.emit("revise", "Proofread cancelled", level="warning", payload={"phase": "cancelled", "usage": ledger.totals()})
         raise
     except Exception as exc:
-        typed = _typed(exc, ledger.totals())
+        typed = _typed(exc, ledger.totals(), request.llm.model)
         if typed is None or typed is exc:
             raise
         raise typed from exc

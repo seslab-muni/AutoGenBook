@@ -62,6 +62,12 @@ def test_every_gateways_unknown_model_answer_is_recognised(status: int, body: di
         (401, "Incorrect API key provided"),
         (429, "Model not found in rate-limit table"),  # a rate limit is never "unknown model"
         (503, "The model is not available right now"),  # a busy model is retried, not given up
+        # Format rejections that also say "model ... not available / not found" (review of #435).
+        (400, "The model qwen does not support structured outputs: response_format json_schema is not available"),
+        (400, "Model X: response_format json_schema not found in supported params"),
+        (400, "This model is not available for json_object response format"),
+        (400, "Unknown model parameter: response_format"),
+        (400, "litellm.BadRequestError: model parameter guided_json not found"),
     ],
 )
 def test_other_failures_are_not_an_unknown_model(status: int, message: str) -> None:
@@ -79,6 +85,13 @@ def test_scrub_removes_keys_tokens_and_urls_and_limits_the_length() -> None:
     for secret in ("sk-Zq81", "88dc28d0", "abc.def-ghi", "user:pw", "llm.example.org", "hunter2", "s3cr3tvalue"):
         assert secret not in out
     assert "model=qwen3.8-flash-next" in out  # a model id is kept
+    for model in ("Qwen/Qwen3-235B-A22B-Instruct-2507-FP8", "nvidia/Llama-3_1-Nemotron-Ultra-253B-v1",
+                  "deepseek-r1-distill-qwen-32b-awq-int4", "deepseek-v4.1-flash-thinking"):
+        assert model in scrub(f"Invalid model name passed in model={model}.")
+    for leaked in ("user:hunter2@10.0.0.1:4000", "litellm_key: abcd1234efgh5678", "master_key=abcd1234efgh",
+                   '"x_api_key": "qwerty12345"', "x-api-key%3Dabcd1234efgh", "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY99"):
+        out = scrub(leaked)
+        assert not any(part in out for part in ("hunter2", "abcd1234", "qwerty123", "wJalrXUtnFEMI")), out
     assert len(scrub("x " * 1000, 50)) <= 50
 
 
@@ -122,6 +135,15 @@ async def test_a_404_that_does_not_name_a_format_is_not_a_format_rejection(tmp_p
     await client.aclose()
 
 
+async def test_a_format_rejection_naming_the_model_still_steps_down_the_ladder(tmp_path: Path) -> None:
+    fake = FakeLLM(faults=[Fault(status=400, match=lambda c: c.response_format_type == "json_schema", times=None,
+                                 message="The model m does not support structured outputs: response_format json_schema is not available")])
+    client = _client(fake, tmp_path, model="m")
+    assert (await client.structured([{"role": "user", "content": "x"}], Answer, label="t")).title
+    assert client.level_for("m") == Level.JSON_OBJECT
+    await client.aclose()
+
+
 def _request(model: str) -> ReviseRequest:
     return ReviseRequest(
         body_markdown="Some text to revise.\n", instruction="Shorter.", brief=SectionBrief(title="T"),
@@ -145,3 +167,15 @@ async def test_revise_keeps_other_failures_as_they_were() -> None:
     with pytest.raises(ReviseProviderError):
         await revise(_request("fake-model"), MemorySink(),
                      transport=FakeLLM(faults=[Fault(status=400, times=None, message="Invalid request: messages too long")]).transport())
+
+
+async def test_proofread_names_the_model_too() -> None:
+    from engine.proofread import ProofreadRequest, proofread
+
+    request = ProofreadRequest(
+        body_markdown="Some text with a eror.\n",
+        llm=LLMSettings(base_url="http://fake.local/v1", api_key="k", model=GONE, mini_model=GONE, pricing_disabled=True),
+    )
+    with pytest.raises(ReviseModelUnavailable) as info:
+        await proofread(request, MemorySink(), transport=FakeLLM(served_models=("fake-model",)).transport())
+    assert info.value.model == GONE
