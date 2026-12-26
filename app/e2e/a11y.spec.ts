@@ -147,7 +147,10 @@ test.describe('accessibility', () => {
     expect(saved.ok()).toBeTruthy();
     await page.goto(`/app/p/${projectId}?node=${long.id}`);
     await page.getByRole('radio', { name: 'Source' }).click();
-    await expect(page.locator('.cm-scroller')).toBeVisible();
+    const scroller = page.locator('.cm-scroller');
+    await expect(scroller).toBeVisible();
+    // The rule only looks at a region that scrolls: make sure this one does.
+    expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     await expectNoSeriousViolations(page, 'Source view of a long section');
   });
 

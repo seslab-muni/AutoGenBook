@@ -837,6 +837,9 @@ describe('OutlinePane review at a glance (issue #310)', () => {
       name: /^Show only sections with open review issues:\s*1\s*major,\s*2\s*minor$/,
     });
     expect(pill).not.toHaveAttribute('aria-label');
+    expect(pill).toHaveTextContent('Show only sections with open review issues: 1 major, 2 minor', {
+      normalizeWhitespace: false,
+    });
     expect(pill).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(pill);
     expect(pill).toHaveAttribute('aria-pressed', 'true');

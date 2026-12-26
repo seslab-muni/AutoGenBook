@@ -28,7 +28,7 @@ CLI's own drift check), `sections/<key>.md`, `kb_sources.json` (only when
 fabricated section content instead of being clobbered by a fresh rebuild.
 Per leaf, a section whose output file already exists is skipped; `--export-
 tex` writes stub `.tex`/`.pdf` files regardless of what was (or wasn't)
-regenerated. A generated section whose title holds "issues" gets a review
+regenerated. A generated section whose title holds the word "issues" gets a review
 (`section_reviews/<key>.json`) with one major and one minor issue, so a run
 leaves review cards and the outline's issue filter to look at (issue #385).
 """
@@ -472,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
             if i == 1 and kb_chunks:
                 content += f"\nSee [{kb_chunks[0]['cite_key']}] for details.\n"
             section_path.write_text(content, encoding="utf-8")
-            if "issues" in str(node_title).lower():
+            if re.search(r"\bissues\b", str(node_title), re.IGNORECASE):
                 _write_review(out_dir, key)
 
         nodes[key]["content_file_path"] = str(section_path)
