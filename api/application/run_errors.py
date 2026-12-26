@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from engine.llm.provider_errors import names_unknown_model, scrub
+
 __all__ = ["RunFailure", "describe_cli_failure"]
 
 
@@ -51,6 +53,8 @@ _CONNECTION_MARKERS = (
 # The endpoint's own message inside the body: `{'error': {'message': '...', ...}}`
 # (a python-repr'd dict, so single quotes) or a JSON body (double quotes).
 _ENDPOINT_MESSAGE_RE = re.compile(r"""["']message["']\s*:\s*(["'])(.*?)\1\s*[,}]""", re.DOTALL)
+# The OpenAI client from 2.x on writes only the body's message: "Error code: 400 - <message>".
+_BARE_MESSAGE_RE = re.compile(r"\bError code:\s*\d{3}\s*-(?!\s*[{\[<])\s*(.+)", re.DOTALL)
 # LiteLLM/OpenRouter prefix the message with the exception class that raised
 # it ("litellm.PermissionDeniedError: Model is blocked") - not useful to a user.
 _EXCEPTION_PREFIX_RE = re.compile(r"^(?:[A-Za-z_][\w.]*\.)?[A-Z]\w*(?:Error|Exception):\s*")
@@ -88,15 +92,17 @@ def _is_connection_failure(raw: str) -> bool:
 
 
 def _endpoint_message(raw: str) -> str | None:
+    """The endpoint's own message, without keys, tokens or URLs (`scrub`)."""
     match = _ENDPOINT_MESSAGE_RE.search(raw)
-    if not match:
-        return None
-    text = _EXCEPTION_PREFIX_RE.sub("", match.group(2).strip()).strip()
-    if not text:
-        return None
-    if len(text) > _MAX_ENDPOINT_MESSAGE_CHARS:
-        text = text[: _MAX_ENDPOINT_MESSAGE_CHARS - 1].rstrip() + "…"
-    return text
+    if match:
+        text = match.group(2)
+    else:
+        bare = _BARE_MESSAGE_RE.search(raw)
+        if not bare:
+            return None
+        text = bare.group(1).strip().splitlines()[0]
+    text = _EXCEPTION_PREFIX_RE.sub("", text.strip()).strip()
+    return scrub(text, _MAX_ENDPOINT_MESSAGE_CHARS) or None
 
 
 def _with_endpoint_message(status: int, raw: str) -> str:
@@ -127,6 +133,9 @@ def _explain(status: int | None, raw: str) -> tuple[str, str]:
         )
     if status == 403:
         return (f"the LLM endpoint refused this model ({where})", _PICK_ANOTHER_MODEL)
+    if status in (400, 401, 404, 422) and names_unknown_model(raw):
+        # Issue #431: a retired or renamed model (LiteLLM answers 400 "Invalid model name").
+        return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
     if status == 404:
         return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
     if status == 429:

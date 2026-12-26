@@ -30,6 +30,9 @@ What it answers:
   can be switched off to test the client's fallback).
 - `POST .../audio/speech`: an MP3 of silent frames, 0.4 s per input word.
 - `GET .../models`, Tavily search, and HEAD/GET for DOI/URL verification.
+- `served_models=` (`serve --models a,b`): the only models it offers; a chat
+  request for any other is answered as the e-INFRA LiteLLM gateway answers a
+  retired model (`UNKNOWN_MODEL_BODY`, recorded 2026-12-26, issue #431).
 
 Every request is recorded in `FakeLLM.calls`. Faults (429/503/500 with
 `Retry-After`, 400 for unsupported `response_format`, timeouts) are injected with
@@ -65,6 +68,18 @@ except ImportError:  # ... or loaded by path from scripts/
     _responders = _ilu.module_from_spec(_spec)  # type: ignore[arg-type]
     assert _spec and _spec.loader
     _spec.loader.exec_module(_responders)  # type: ignore[union-attr]
+
+def unknown_model_body(model: str) -> dict[str, Any]:
+    """The LiteLLM gateway's answer (HTTP 400) to a model it does not serve."""
+    return {
+        "error": {
+            "message": f"/chat/completions: Invalid model name passed in model={model}. Call /v1/models to view available models for your key.",
+            "type": "invalid_request_error",
+            "param": "model",
+            "code": "400",
+        }
+    }
+
 
 SCHEMA_NAME_RE = re.compile(r"Schema name:\s*([A-Za-z0-9_\-]+)")
 SCHEMA_BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
@@ -168,8 +183,10 @@ class FakeLLM:
         tavily_results: list[dict[str, Any]] | None = None,
         resolvable_urls: set[str] | None = None,
         overrides: dict[str, Callable[[FakeCall], Any]] | None = None,
+        served_models: tuple[str, ...] | None = None,
     ) -> None:
         self.supports = tuple(supports)
+        self.served_models = tuple(served_models) if served_models is not None else None
         self.latency_s = latency_s
         self.faults = list(faults or [])
         self.rerank_endpoint = rerank_endpoint
@@ -339,7 +356,8 @@ class FakeLLM:
         if path.endswith("/audio/speech"):
             return self._speech(call)
         if path.endswith("/models"):
-            return _json(200, {"data": [{"id": "fake-model"}, {"id": "fake-mini"}]})
+            served = self.served_models if self.served_models is not None else ("fake-model", "fake-mini")
+            return _json(200, {"data": [{"id": model} for model in served]})
         if call.method in {"HEAD", "GET"}:
             full = str(url)
             ok = any(full.startswith(prefix) for prefix in self.resolvable_urls)
@@ -360,6 +378,8 @@ class FakeLLM:
 
     # ------------------------------------------------------------------- chat
     def _chat(self, call: FakeCall) -> FakeResponse:
+        if self.served_models is not None and call.model not in self.served_models:
+            return _json(400, unknown_model_body(call.model))
         if call.response_format_type not in {"none", "text"} and call.response_format_type not in self.supports:
             return _json(
                 400,
@@ -614,8 +634,10 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8099)
     serve.add_argument("--latency", type=float, default=0.0)
+    serve.add_argument("--models", default=None, help="comma-separated: the only models served (others answer 400)")
     args = parser.parse_args(argv)
-    fake = FakeLLM(latency_s=args.latency)
+    served = tuple(m.strip() for m in args.models.split(",") if m.strip()) if args.models else None
+    fake = FakeLLM(latency_s=args.latency, served_models=served)
     server = _make_server(fake, args.host, args.port)
     print(f"fake LLM listening on http://{args.host}:{server.server_address[1]}/v1", flush=True)
     try:

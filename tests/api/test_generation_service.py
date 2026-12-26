@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import io
 import json
@@ -573,6 +575,40 @@ async def test_execute_rewrites_an_llm_endpoint_failure_naming_the_runs_model(
     assert done.payload["status"] == "failed"
     assert done.payload["error"] == finished.error
     assert done.payload["errorDetail"] == _BLOCKED_MODEL_ERROR
+
+
+_RETIRED_MODEL_ERROR = (
+    "Error code: 400 - /chat/completions: Invalid model name passed in model=qwen3.8-27b. "
+    "Call /v1/models to view available models for your key. key=sk-live-0123456789abcdef"
+)
+
+
+async def test_execute_names_a_retired_model_and_logs_the_scrubbed_reason(
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path, monkeypatch, caplog
+) -> None:
+    """Issue #431: a run whose model the gateway no longer serves says so, and the worker's log
+    keeps the endpoint's reason without the key-like string the provider text carried."""
+    monkeypatch.setenv("FAKE_CLI_FAIL_ERROR", _RETIRED_MODEL_ERROR)
+    monkeypatch.setattr(book_command, "ENV_ALLOWLIST", book_command.ENV_ALLOWLIST + ("FAKE_CLI_FAIL_ERROR",))
+    caplog.set_level(logging.WARNING, logger="api.application.runs")
+    async with session_factory() as session:
+        project = await SqlAlchemyProjectRepository(session).add(_make_project())
+        run = await SqlAlchemyRunRepository(session).add(
+            _make_run(
+                project.id, tmp_path / "run",
+                options=RunOptions(outline="generate", output_format="markdown", llm_model="qwen3.8-27b"),
+            )
+        )
+        finished = await _make_service(session, InMemoryFileStorage(), _settings()).execute(run)
+
+    assert finished.status == RunStatus.failed
+    assert finished.error.startswith(
+        'Generation with model "qwen3.8-27b" failed: the LLM endpoint does not offer this model (HTTP 400: '
+    )
+    assert "sk-live" not in finished.error
+    [line] = [r.getMessage() for r in caplog.records if "LLM endpoint failure" in r.getMessage()]
+    assert f"run {run.id} (full, model qwen3.8-27b)" in line
+    assert "Invalid model name passed in model=qwen3.8-27b" in line and "sk-live" not in line
 
 
 async def test_execute_keeps_the_clis_own_error_text_for_a_non_llm_failure(

@@ -62,6 +62,7 @@ from engine.errors import (
     ReviseAuthError,
     ReviseConfigError,
     ReviseError,
+    ReviseModelUnavailable,
     ReviseProviderError,
     ReviseRateLimited,
     ReviseTimeout,
@@ -70,6 +71,7 @@ from engine.errors import (
 )
 from engine.events import EventSink
 from engine.llm.client import LLMClient
+from engine.llm.provider_errors import is_unknown_model, requested_model
 from engine.llm.usage import UsageLedger
 from engine.pipeline.text import (
     equation_guidance,
@@ -466,8 +468,10 @@ def _typed(exc: BaseException, usage: dict[str, Any]) -> ReviseError | None:
         if not exc.usage:
             exc.usage = usage
         return exc
-    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        typed: ReviseError = ReviseAuthError(f"the LLM provider rejected the credentials: {exc}", usage=usage)
+    if isinstance(exc, openai.APIStatusError) and is_unknown_model(exc):
+        typed: ReviseError = ReviseModelUnavailable(requested_model(exc) or "(unknown)", usage=usage)
+    elif isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        typed = ReviseAuthError(f"the LLM provider rejected the credentials: {exc}", usage=usage)
     elif isinstance(exc, openai.RateLimitError):
         typed = ReviseRateLimited(f"the LLM provider is rate limiting requests: {exc}", usage=usage)
     elif isinstance(exc, (openai.APITimeoutError, httpx.TimeoutException)):

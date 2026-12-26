@@ -88,6 +88,15 @@ class ReviseTimeout(ReviseError):
     """The provider did not answer in time."""
 
 
+class ReviseModelUnavailable(ReviseError):
+    """The provider does not offer the requested model (it was retired, renamed
+    or is not available to this key): only another model helps (issue #431)."""
+
+    def __init__(self, model: str, *, usage: dict | None = None) -> None:
+        super().__init__(f"the LLM endpoint does not offer the model {model!r}", usage=usage)
+        self.model = model
+
+
 class ReviseProviderError(ReviseError):
     """Any other provider or transport failure."""
 

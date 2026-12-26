@@ -39,6 +39,7 @@ from engine.errors import EngineError, SchemaError
 from engine.events import EventSink
 from engine.llm.limiter import AdaptiveLimiter
 from engine.llm.pricing import Pricing
+from engine.llm.provider_errors import is_unknown_model, scrub
 from engine.llm.retry import (
     THROTTLE_STATUS,
     backoff_seconds,
@@ -225,7 +226,7 @@ class LLMClient:
                         label=label, kind=kind, model=model, node_key=node_key, attempt=attempt,
                         status=status if status is not None else type(exc).__name__,
                         response_format=response_format, latency_s=round(time.perf_counter() - started, 3),
-                        error=str(exc)[:500],
+                        error=scrub(str(exc), 500),
                     )
                 )
                 if status in THROTTLE_STATUS and limited:
@@ -435,12 +436,21 @@ class LLMClient:
                     )
                     break
                 except (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError) as exc:
+                    if is_unknown_model(exc):
+                        # No level helps a model the endpoint does not offer (issue #431):
+                        # fail now, and let concurrent callers of this model share it.
+                        if probing:
+                            self._probe_failures[model] = (time.monotonic(), exc)
+                        raise
                     message = str(exc)
                     # Settled models downgrade only on an explicit response_format
-                    # rejection; while probing, anything not clearly unrelated counts
-                    # (and is recorded only if the weaker level then succeeds).
+                    # rejection; while probing, a 400/422 not clearly unrelated counts
+                    # (and is recorded only if the weaker level then succeeds). A 404
+                    # is about a format only when it says so (OpenRouter's "requested
+                    # parameters").
                     explicit = getattr(exc, "param", None) == "response_format" or names_response_format(message)
-                    downgrade = explicit or (probing and not looks_unrelated_to_format(message))
+                    vague = probing and not isinstance(exc, openai.NotFoundError) and not looks_unrelated_to_format(message)
+                    downgrade = explicit or vague
                     if level < Level.PROMPT and downgrade:
                         new_level = Level(level + 1)
                         self.sink.emit("info", f"Model {model} rejected response_format={level.label}; trying {new_level.label}", level="debug")

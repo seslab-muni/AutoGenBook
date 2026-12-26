@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.api.conftest import share
 from api.application.revisions import RevisionRunner, map_error
+from api.core.request_logging import RequestIdLogFilter
 from api.core.settings import get_settings
 from api.domain.models import CommentKind, CommentStatus, NodeComment
 from api.infrastructure.db.comment_repository import SqlAlchemyCommentRepository
@@ -34,6 +36,7 @@ from engine.errors import (
     ReviseAuthError,
     ReviseConfigError,
     ReviseError,
+    ReviseModelUnavailable,
     ReviseProviderError,
     ReviseRateLimited,
     ReviseTimeout,
@@ -287,6 +290,7 @@ async def test_project_list_trims_heavy_payload_keys_but_node_list_and_get_keep_
         (ReviseTimeout("slow"), "llm_timeout"),
         (ReviseUnusableOutput("bad json"), "unusable_output"),
         (ReviseProviderError("boom https://x.example/v1 key=sk-abc"), "llm_error"),
+        (ReviseModelUnavailable("gone-model"), "llm_model_unavailable"),
         (ReviseError("the model echoed the section context"), "revision_failed"),
         (InputError("nothing to do"), "invalid_request"),
         (asyncio.TimeoutError(), "timeout"),
@@ -319,6 +323,61 @@ async def test_provider_auth_failure_is_mapped_and_hides_the_provider_text(
     row = await _failed_with(authed_client, revision_runner, project_id, node_id)
     assert row["payload"]["error"]["code"] == "llm_auth"
     assert "sk-" not in json.dumps(row)
+
+
+def test_an_unavailable_model_is_named_and_not_worth_trying_again() -> None:
+    code, message, _usage = map_error(ReviseModelUnavailable("qwen3.8-27b"))
+    assert code == "llm_model_unavailable"
+    assert message == (
+        'The model "qwen3.8-27b" is not available on the LLM endpoint. Choose another model in the project settings.'
+    )
+    assert "try again" not in message.lower()
+
+
+async def test_a_project_model_the_endpoint_no_longer_serves_fails_once_named_and_logged(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #431: the stored model was retired by the gateway. One request (not three), the
+    model named in the card's error, and the gateway's reason in the server log under the
+    request id of the POST that started it."""
+    project_id, node_id = await _setup(authed_client)
+    patched = await authed_client.patch(f"/api/v1/projects/{project_id}", json={"llmModel": "qwen3.8-27b"})
+    assert patched.status_code == 200, patched.text
+    fake_llm.served_models = ("qwen3.8-flash-next",)
+    caplog.handler.addFilter(RequestIdLogFilter())
+    caplog.set_level(logging.WARNING, logger="api.application.revisions")
+    response = await authed_client.post(_revisions(project_id, node_id), json={"instruction": "Add a short proof."})
+    assert response.status_code == 202, response.text
+    row = await _finished(authed_client, revision_runner, response.json()["suggestion"]["id"])
+    assert row["status"] == "failed"
+    assert row["payload"]["error"] == {
+        "code": "llm_model_unavailable",
+        "message": 'The model "qwen3.8-27b" is not available on the LLM endpoint. Choose another model in the project settings.',
+    }
+    assert len(fake_llm.chat_calls()) == 1
+    [record] = [r for r in caplog.records if "llm_model_unavailable" in r.getMessage()]
+    assert record.levelno == logging.WARNING
+    assert record.request_id == response.headers["X-Request-Id"]
+    line = record.getMessage()
+    assert "status=400 type=invalid_request_error code=400 param=model" in line
+    assert "Invalid model name passed in model=qwen3.8-27b" in line
+
+
+async def test_the_logged_provider_reason_never_carries_a_key(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake_llm.faults.append(Fault(
+        status=400, times=None,
+        message="Invalid model name passed in model=x. Received API Key = sk-proj-AbCdEf0123456789xyz, Bearer abc.def-ghi9876543 https://u:p@gw.example/v1",
+    ))
+    caplog.set_level(logging.WARNING, logger="api.application.revisions")
+    project_id, node_id = await _setup(authed_client)
+    row = await _failed_with(authed_client, revision_runner, project_id, node_id)
+    assert row["payload"]["error"]["code"] == "llm_model_unavailable"
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Invalid model name passed in model=x" in logged
+    for secret in ("sk-proj", "AbCdEf0123456789", "abc.def-ghi", "u:p@", "gw.example"):
+        assert secret not in logged and secret not in json.dumps(row)
 
 
 async def test_rate_limit_and_unusable_output_are_mapped(
