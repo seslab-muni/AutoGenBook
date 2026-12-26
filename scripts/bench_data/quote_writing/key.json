@@ -1,0 +1,362 @@
+[
+ {
+  "item": 1,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 2,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 3,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 4,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 5,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 6,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 7,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 8,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 9,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 10,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 11,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 12,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 13,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 14,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 15,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 16,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 17,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 18,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 19,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 20,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 21,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 22,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 23,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 24,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 25,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 26,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 27,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 28,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 29,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 30,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 31,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 32,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 33,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 34,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 35,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 36,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 37,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 38,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 39,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 40,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 41,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 42,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 43,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 44,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 45,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 46,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 47,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 48,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 49,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 50,
+  "run": "cs-base",
+  "judge": "partial"
+ },
+ {
+  "item": 51,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 52,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 53,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 54,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 55,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 56,
+  "run": "en-base",
+  "judge": "supported"
+ },
+ {
+  "item": 57,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 58,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 59,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 60,
+  "run": "cs-quotes",
+  "judge": "partial"
+ },
+ {
+  "item": 61,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 62,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 63,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 64,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 65,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 66,
+  "run": "cs-base",
+  "judge": "supported"
+ },
+ {
+  "item": 67,
+  "run": "en-base",
+  "judge": "partial"
+ },
+ {
+  "item": 68,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 69,
+  "run": "en-quotes-same",
+  "judge": "partial"
+ },
+ {
+  "item": 70,
+  "run": "en-quotes-same",
+  "judge": "supported"
+ },
+ {
+  "item": 71,
+  "run": "cs-quotes",
+  "judge": "supported"
+ },
+ {
+  "item": 72,
+  "run": "en-base",
+  "judge": "supported"
+ }
+]

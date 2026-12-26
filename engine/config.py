@@ -468,6 +468,10 @@ class RunConfig:
     # says (env AUTOGENBOOK_CITATION_REWRITE). Off by default: on real runs 3 of 5 rewrites changed
     # the claim instead of narrowing or correcting it (docs/ENGINE_REWRITE.md A.11).
     citation_rewrite: bool = False
+    # A5: write from quotes (env AUTOGENBOOK_WRITE_FROM_QUOTES) - a prototype, off by default: an
+    # agent first selects verbatim spans of the excerpts, the engine keeps those that stand in what
+    # their key names, and the writer writes from them (`engine/pipeline/quotes.py`).
+    write_from_quotes: bool = False
     citation_style: str = ""  # CSL style id, "footnote" (paper), "" = default for the document type
     paper_venue: str = "arXiv"
     llm: LLMSettings = field(default_factory=LLMSettings)
@@ -656,6 +660,7 @@ class RunConfig:
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
             citation_repair=_env_bool(env, "AUTOGENBOOK_CITATION_REPAIR", False),
             citation_rewrite=_env_bool(env, "AUTOGENBOOK_CITATION_REWRITE", False),
+            write_from_quotes=_env_bool(env, "AUTOGENBOOK_WRITE_FROM_QUOTES", False),
             citation_style=args.citation_style,
             paper_venue=args.paper_venue,
             llm=llm,

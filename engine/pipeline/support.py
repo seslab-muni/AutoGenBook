@@ -257,6 +257,27 @@ class Excerpts:
             or self._from_kb(key, sentence)
         )
 
+    def shown(self, key: str) -> str | None:
+        """The excerpt of `key` as the writer was shown it, if it was."""
+        return self._shown.get(key)
+
+    def whole(self, key: str) -> str | None:
+        """All the text `key` names in the knowledge base, unwindowed: a chunk's text, or what
+        lies on a page (or a slide) of a source (A5's quote check reads it)."""
+        if self.kb is None:
+            return None
+        position = self._chunk_index().get(key)
+        if position is not None:
+            return self.kb.chunks[position].text
+        parsed = parse_kb_key(key)
+        if parsed is None or not parsed.source_level or parsed.kind not in ("page", "slide"):
+            return None
+        if parsed.kind == "page":
+            parts = [p for c in self.kb.chunks if c.source_id == parsed.source_id for p in [page_text(c, parsed.number)] if p]
+        else:
+            parts = [c.text for c in self.kb.chunks if c.source_id == parsed.source_id and c.slide == parsed.number]
+        return "\n\n".join(parts) or None
+
     def _from_kb(self, key: str, sentence: str) -> str | None:
         if self.kb is None:
             return None

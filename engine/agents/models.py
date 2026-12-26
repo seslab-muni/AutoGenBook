@@ -300,6 +300,20 @@ class RewriteKind(BaseModel):
     kind: str = Field(description="narrowed | corrected | replaced")
 
 
+class SelectedQuote(BaseModel):
+    """One span the writer will use (A5): copied verbatim from the excerpt of `key`."""
+
+    key: str = Field(description="The cite_key of the excerpt the quote is copied from")
+    quote: str = Field(description="One or two whole sentences copied character for character from that excerpt")
+    point: str = Field("", description="What the section will say with it, in a few words")
+
+
+class QuoteSelection(BaseModel):
+    """The spans a section will be written from (A5, `write_from_quotes`)."""
+
+    quotes: list[SelectedQuote] = Field(default_factory=list)
+
+
 class SupportVerdict(BaseModel):
     """Whether one cited excerpt supports the sentence that cites it (issue #354)."""
 
