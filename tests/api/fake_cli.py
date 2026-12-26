@@ -78,6 +78,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--fail-fast-schema", action="store_true")
     p.add_argument("--no-bib-lookup", action="store_true")
     p.add_argument("--extended-reviews", action="store_true")
+    p.add_argument("--ai-use", default=None)
     p.add_argument("--citation-style", default="")
     p.add_argument("--plan-only", action="store_true")
     p.add_argument("--plan-node", default=None)

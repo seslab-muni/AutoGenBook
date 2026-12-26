@@ -2566,6 +2566,86 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:read
+  /api/v1/projects/{project_id}/provenance:
+    get:
+      tags:
+      - provenance
+      summary: Book Provenance
+      description: 'Every section with text, in outline order: drafted by the system
+        (which runs, models,
+
+        review rounds, the sources the newest draft cites), changed by people since,
+        accepted
+
+        suggestions, comments; the book''s facts summed and the statement an export
+        writes from
+
+        them in the book''s language (Czech, else English).'
+      operationId: provenance-book_provenance
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookProvenance'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/outline/{node_id}/provenance:
+    get:
+      tags:
+      - provenance
+      summary: Section Provenance
+      description: One section's record (`204` when it has no text).
+      operationId: provenance-section_provenance
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionProvenance'
+        '204':
+          description: The section has no text.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/comments:
     get:
       tags:
@@ -4342,6 +4422,31 @@ paths:
       x-access: user
 components:
   schemas:
+    AcceptedSuggestionOut:
+      properties:
+        acceptedBy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Acceptedby
+        requestedBy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Requestedby
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        at:
+          type: string
+          format: date-time
+          title: At
+      type: object
+      required:
+      - at
+      title: AcceptedSuggestionOut
     AccessRequestApproval:
       properties:
         request:
@@ -4562,6 +4667,69 @@ components:
       required:
       - isActive
       title: AccountUpdate
+    AiUseFacts:
+      properties:
+        sections:
+          type: integer
+          title: Sections
+        drafted:
+          type: integer
+          title: Drafted
+        revised:
+          type: integer
+          title: Revised
+        edited:
+          type: integer
+          title: Edited
+        byPeople:
+          type: integer
+          title: Bypeople
+        byAssistant:
+          type: integer
+          title: Byassistant
+        unknown:
+          type: integer
+          title: Unknown
+        suggestions:
+          type: integer
+          title: Suggestions
+        runs:
+          type: integer
+          title: Runs
+        web:
+          type: boolean
+          title: Web
+        models:
+          items:
+            type: string
+          type: array
+          title: Models
+        editors:
+          type: integer
+          title: Editors
+        commenters:
+          type: integer
+          title: Commenters
+      type: object
+      required:
+      - sections
+      - drafted
+      - revised
+      - edited
+      - byPeople
+      - byAssistant
+      - unknown
+      - suggestions
+      - runs
+      - web
+      - models
+      - editors
+      - commenters
+      title: AiUseFacts
+      description: 'The book''s record summed: what the export''s statement says (counts
+        of sections, never
+
+        shares of authorship).'
     ArtifactKind:
       type: string
       enum:
@@ -4715,6 +4883,34 @@ components:
       required:
       - file
       title: Body_files-upload_file
+    BookProvenance:
+      properties:
+        sections:
+          items:
+            $ref: '#/components/schemas/SectionProvenance'
+          type: array
+          title: Sections
+        facts:
+          $ref: '#/components/schemas/AiUseFacts'
+        language:
+          type: string
+          title: Language
+        statement:
+          items:
+            type: string
+          type: array
+          title: Statement
+        enabled:
+          type: boolean
+          title: Enabled
+      type: object
+      required:
+      - sections
+      - facts
+      - language
+      - statement
+      - enabled
+      title: BookProvenance
     BookSearchIndex:
       properties:
         state:
@@ -5727,6 +5923,53 @@ components:
       type: object
       title: CslName
       description: A person (`family` + `given`) or an organisation (`literal`).
+    DraftOut:
+      properties:
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: At
+        startedBy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Startedby
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        reviewRounds:
+          type: integer
+          title: Reviewrounds
+          default: 0
+        revisedRounds:
+          type: integer
+          title: Revisedrounds
+          default: 0
+        sources:
+          items:
+            type: string
+          type: array
+          title: Sources
+          default: []
+      type: object
+      title: DraftOut
+      description: 'A run that wrote the section: when, who started it, with which
+        model, how many review
+
+        rounds looked at it and how many of them changed it, and the sources its text
+        cites (for
+
+        the newest draft).'
     ExportRequestIn:
       properties:
         format:
@@ -7569,6 +7812,10 @@ components:
           type: boolean
           title: Extendedreviews
           default: false
+        aiStatement:
+          type: boolean
+          title: Aistatement
+          default: false
         sourcesCount:
           type: integer
           title: Sourcescount
@@ -7734,6 +7981,10 @@ components:
         extendedReviews:
           type: boolean
           title: Extendedreviews
+          default: false
+        aiStatement:
+          type: boolean
+          title: Aistatement
           default: false
         sources:
           anyOf:
@@ -8026,6 +8277,11 @@ components:
           - type: boolean
           - type: 'null'
           title: Extendedreviews
+        aiStatement:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Aistatement
       additionalProperties: false
       type: object
       title: ProjectUpdate
@@ -8852,6 +9108,10 @@ components:
             type: string
           type: array
           title: Checkkeys
+        aiStatement:
+          type: boolean
+          title: Aistatement
+          default: false
       type: object
       required:
       - outline
@@ -8945,6 +9205,68 @@ components:
         an
 
         editor''s unsaved draft, or an earlier version of the section.'
+    SectionProvenance:
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        number:
+          type: string
+          title: Number
+        title:
+          type: string
+          title: Title
+        origin:
+          type: string
+          enum:
+          - system
+          - assistant
+          - people
+          - unknown
+          title: Origin
+        drafts:
+          items:
+            $ref: '#/components/schemas/DraftOut'
+          type: array
+          title: Drafts
+        changedAfterDraft:
+          type: boolean
+          title: Changedafterdraft
+        editors:
+          items:
+            type: string
+          type: array
+          title: Editors
+        suggestions:
+          items:
+            $ref: '#/components/schemas/AcceptedSuggestionOut'
+          type: array
+          title: Suggestions
+        commenters:
+          items:
+            type: string
+          type: array
+          title: Commenters
+      type: object
+      required:
+      - nodeId
+      - number
+      - title
+      - origin
+      - drafts
+      - changedAfterDraft
+      - editors
+      - suggestions
+      - commenters
+      title: SectionProvenance
+      description: 'How one section''s text came to be. `origin`: `system` (a run
+        drafted it), `assistant`
+
+        (only accepted copilot suggestions wrote it), `people` (written by people,
+        no draft),
+
+        `unknown` (its text predates the record).'
     SectionRestoreRequest:
       properties:
         expectedContentHash:

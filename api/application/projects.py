@@ -45,6 +45,7 @@ class ProjectService:
         language: str | None = None,
         citation_style: str | None = None,
         extended_reviews: bool = False,
+        ai_statement: bool = False,
         owner_name: str | None = None,
     ) -> Project:
         now = datetime.now(timezone.utc)
@@ -82,6 +83,7 @@ class ProjectService:
             language=language,
             citation_style=citation_style,
             extended_reviews=extended_reviews,
+            ai_statement=ai_statement,
             created_at=now,
             updated_at=now,
         )
@@ -137,7 +139,7 @@ class ProjectService:
         changes = {
             key: value
             for key, value in changes.items()
-            if not (key in {"llm_model", "extended_reviews"} and value is None)
+            if not (key in {"llm_model", "extended_reviews", "ai_statement"} and value is None)
         }
         project = await self.get(project_id)
         if "max_outline_levels" in changes:
@@ -213,6 +215,7 @@ class ProjectService:
             language=source.language,
             citation_style=source.citation_style,
             extended_reviews=source.extended_reviews,
+            ai_statement=source.ai_statement,
             last_run_id=None,
             created_at=now,
             updated_at=now,

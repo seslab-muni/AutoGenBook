@@ -26,6 +26,7 @@ from api.domain.models import NodeStatus, Run, RunKind, RunStatus
 from api.infrastructure.cli import book_command
 from api.infrastructure.db.file_repository import SqlAlchemyFileRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
+from api.infrastructure.db.provenance_repository import SqlAlchemyProvenanceRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.infrastructure.db.run_artifact_repository import SqlAlchemyRunArtifactRepository
 from api.infrastructure.db.run_repository import (
@@ -59,7 +60,7 @@ def _settings(tmp_path: Path, **overrides) -> Settings:
 
 
 async def _drive_generation(
-    run_id: str, session_factory: async_sessionmaker[AsyncSession], storage, settings: Settings
+    run_id: str, session_factory: async_sessionmaker[AsyncSession], storage, settings: Settings, *, provenance: bool = False
 ):
     async with session_factory() as session:
         # `claim` (not a plain `get`) so the row is actually `running`/
@@ -82,6 +83,7 @@ async def _drive_generation(
             settings=settings,
             drain_poll_interval_s=0.05,
             worker_id="test-worker",
+            provenance=SqlAlchemyProvenanceRepository(session) if provenance else None,
         )
         return await service.execute(run)
 
@@ -1083,3 +1085,33 @@ async def test_regenerate_reverts_node_status_when_the_run_imports_no_content_ch
 
     project_after = await authed_client.get(f"/api/v1/projects/{project_id}")
     assert project_after.json()["lastRunId"] == base_run["id"]
+
+
+async def test_an_export_of_a_project_with_the_statement_on_gets_its_facts(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Issue #384: the export's work directory holds `ai_use.json` (what the CLI's `--ai-use`
+    reads) from the project's record; a full run never keeps one."""
+    import json
+
+    from api.infrastructure.cli import book_command
+
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project_id = (await _create_project(authed_client))["id"]
+    node = await _create_node(authed_client, project_id, "Chapter A")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    await authed_client.patch(f"/api/v1/projects/{project_id}/outline/{node['id']}", json={"contentMarkdown": "Edited."})
+    assert (await authed_client.patch(f"/api/v1/projects/{project_id}", json={"aiStatement": True})).status_code == 200
+
+    response = await authed_client.post(f"/api/v1/runs/{base_run['id']}/exports", json={"format": "pdf"})
+    assert response.status_code == 202, response.text
+    finished = await _drive_generation(response.json()["id"], session_factory, file_storage, settings, provenance=True)
+    assert finished.status.value == "succeeded", finished.error
+    assert finished.options.ai_statement is True
+    facts = json.loads((Path(finished.work_dir) / book_command.AI_USE_FILENAME).read_text(encoding="utf-8"))
+    assert facts["sections"] >= 1 and facts["edited"] == 1 and facts["editors"]

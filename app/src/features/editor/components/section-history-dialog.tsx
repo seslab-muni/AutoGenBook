@@ -17,7 +17,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { buildDiffBlocks } from '@/features/editor/lib/diff-view';
+import { provenance } from '@/api/queries/provenance';
 import { problemMessage } from '@/features/editor/margin/errors';
+import { SectionRecordFacts } from '@/features/provenance/section-record';
 import { DiffBlockView } from '@/features/editor/margin/suggestion-diff';
 import { formatRelativeTime } from '@/features/runs/lib/run-format';
 import { cn } from '@/lib/utils';
@@ -68,6 +70,7 @@ export default function SectionHistoryDialog({
   onRestore,
 }: SectionHistoryDialogProps) {
   const versions = useQuery({ ...outlineQueries.versions(projectId, nodeId), enabled: open });
+  const record = useQuery({ ...provenance.section(projectId, nodeId), enabled: open });
   const items = versions.data ?? [];
   const [chosenId, setChosenId] = useState<string | null>(null);
   const chosen =
@@ -118,6 +121,8 @@ export default function SectionHistoryDialog({
         <DialogHeader>
           <DialogTitle>History</DialogTitle>
         </DialogHeader>
+        {/* Issue #384: how this section's text came to be, in one glance. */}
+        {record.data ? <SectionRecordFacts record={record.data} /> : null}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 sm:grid-cols-[18rem_1fr]">
           <ul
             className="custom-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto"

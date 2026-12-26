@@ -12,6 +12,7 @@ import { ProjectAccessProvider } from '@/features/projects/project-access-provid
 import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectSettingsDialog } from '@/features/projects/components/project-settings-dialog';
 import { ExportDialog } from '@/features/exports/components/export-dialog';
+import { ProvenanceDialog } from '@/features/provenance/provenance-dialog';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useSourceJobsWatch } from '@/features/sources/hooks/use-source-jobs-watch';
 import { RunsPanel } from '@/features/runs/components/runs-panel';
@@ -107,6 +108,7 @@ function ProjectLayout() {
         <AccountDialog />
         <MembersDialog projectId={projectId} />
         <ExportDialog project={current} />
+        <ProvenanceDialog projectId={projectId} />
         <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
         <RunsPanel projectId={projectId} />
         <ProjectCommands project={current} running={runningRun !== undefined} />

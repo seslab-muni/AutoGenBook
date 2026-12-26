@@ -441,6 +441,7 @@ def assemble_document(
     language: str,
     author: str = "",
     front_matter: list[str] | None = None,
+    end_matter: list[str] | None = None,
     numbering: Numbering | None = None,
     resolve: "Callable[[str, Numbering, str], str]" = resolve_numeric,
     bibliography: "Callable[[Numbering, str], list[str]] | None" = bibliography_lines,
@@ -452,7 +453,8 @@ def assemble_document(
     section's citation markers and the reference list in the document's
     citation style in one pass (`engine/assemble/citeproc.py`); otherwise
     `resolve` renders a section's markers (numbered by default) and
-    `bibliography` the closing reference list (None: no list)."""
+    `bibliography` the closing reference list (None: no list). `end_matter`
+    (Markdown parts, e.g. the statement of AI use) follows the reference list."""
     numbering = numbering if numbering is not None else Numbering(index)
     title = str(graph.nodes.get(ROOT, {}).get("title") or graph.attrs.get("title") or "Book")
     doc = AssembledDocument(title=title, author=author, language=language, body_markdown="", numbering=numbering)
@@ -510,6 +512,7 @@ def assemble_document(
     if references:
         parts.append(f"## {references_title(language)} {{.unnumbered}}")
         parts.extend(references)
+    parts.extend(end_matter or [])
     doc.body_markdown = "\n\n".join(p for p in parts if p is not None) + "\n"
     return doc
 

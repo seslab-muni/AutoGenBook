@@ -48,6 +48,8 @@ class ProjectCreate(BaseSchema):
     citation_style: CitationStyleId | None = None
     # Issue #249: a second revision round for every major issue (longer runs).
     extended_reviews: bool = False
+    # Issue #384: exports close with a statement of how AI was used (Czech or English).
+    ai_statement: bool = False
     # Wizard step 2: attach already-uploaded files as sources atomically with
     # project creation (issue #5). Has its own endpoints for later changes.
     sources: list[SourceCreate] | None = None
@@ -80,6 +82,7 @@ class ProjectUpdate(BaseSchema):
     citation_style: CitationStyleId | None = None
     # `null` leaves it unchanged.
     extended_reviews: bool | None = None
+    ai_statement: bool | None = None
 
 
 class ProjectPermissions(BaseSchema):
@@ -133,6 +136,8 @@ class Project(BaseSchema):
     # Issue #249: "Extended reviews" - a second revision round of a section
     # whenever a major issue is still open after the first.
     extended_reviews: bool = False
+    # Issue #384: exports close with a statement of how AI was used (Czech or English).
+    ai_statement: bool = False
     # The sources themselves: `GET /projects/{id}/sources`.
     sources_count: int = 0
     last_run_id: uuid.UUID | None = None

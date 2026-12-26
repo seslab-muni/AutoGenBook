@@ -90,6 +90,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--extended-reviews", action="store_true", default=False,
                    help="a second revision round whenever a major issue is still open after the first (default: only for a "
                         "critical issue or a major grounding/citation issue; env AUTOGENBOOK_EXTENDED_REVIEWS)")
+    p.add_argument("--ai-use", default=None, metavar="JSON",
+                   help="close the book with a statement of how AI was used, from the facts in this JSON file "
+                        "(engine.assemble.ai_statement.AiUse; book mode)")
     p.add_argument("--language", default=None, help="output language code (default: detected from the spec)")
     # Paper.
     p.add_argument("--paper-input", default="paper_input.txt")

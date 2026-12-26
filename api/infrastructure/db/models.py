@@ -135,6 +135,10 @@ class ProjectRecord(Base):
     extended_reviews: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=False, server_default=sa.false()
     )
+    # Issue #384: exports close with a statement of how AI was used.
+    ai_statement: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
@@ -825,6 +829,13 @@ class SectionVersionRecord(Base):
             "ix_section_versions_node_created",
             "node_id",
             "created_at",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+        # Issue #384: a project's record reads all its sections' versions at once.
+        sa.Index(
+            "ix_section_versions_project_live",
+            "project_id",
             postgresql_where=sa.text("deleted_at IS NULL"),
             sqlite_where=sa.text("deleted_at IS NULL"),
         ),

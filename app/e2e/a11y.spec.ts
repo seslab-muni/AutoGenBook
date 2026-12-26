@@ -159,6 +159,14 @@ test.describe('accessibility', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
     }
 
+    // Issue #384: how the text came to be, from the Export dialog's header.
+    await page.getByRole('button', { name: /Export/ }).click();
+    await page.getByRole('button', { name: 'How the text came to be' }).click();
+    await expect(page.getByRole('dialog', { name: 'How the text came to be' })).toBeVisible();
+    await expectNoSeriousViolations(page, 'How the text came to be', { inDialog: true });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expectNoSeriousViolations(page, 'Start run dialog', { inDialog: true });

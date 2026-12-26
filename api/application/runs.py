@@ -42,6 +42,7 @@ from api.application.revision_apply import content_hash
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
 from api.application.access import ROLE_CAPABILITIES, Capability
 from api.application.notifications import Notifier
+from api.application.provenance import ProvenanceRepository, build_record
 from api.core.settings import Settings, default_llm_model
 from api.domain.models import (
     ArtifactKind,
@@ -324,6 +325,7 @@ class RunService:
             llm_model=resolved_llm_model,
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
+            ai_statement=project.ai_statement,
         )
 
         run_id = uuid.uuid4()
@@ -743,6 +745,7 @@ class RunService:
             llm_model=base_run.options.llm_model or project.llm_model,
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
+            ai_statement=project.ai_statement,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -819,6 +822,7 @@ class RunService:
             llm_model=base_run.options.llm_model or fallback_llm_model,
             citation_style=project.citation_style if project is not None else base_run.options.citation_style,
             extended_reviews=project.extended_reviews if project is not None else base_run.options.extended_reviews,
+            ai_statement=project.ai_statement if project is not None else base_run.options.ai_statement,
         )
         run = Run(
             id=uuid.uuid4(),
@@ -1016,6 +1020,7 @@ class RunService:
             llm_model=run.options.llm_model or project.llm_model,
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
+            ai_statement=project.ai_statement,
         )
         new_run = Run(
             id=uuid.uuid4(),
@@ -1393,9 +1398,13 @@ class GenerationService:
         renew_lease: LeaseRenewer | None = None,
         access_repository: AccessRepository | None = None,
         notifier: Notifier | None = None,
+        provenance: ProvenanceRepository | None = None,
     ) -> None:
         # Issue #383: tells whoever started the run that it ended; None = nobody is told.
         self._notifier = notifier
+        # Issue #384: the reads an export's statement of AI use is written from; None = no
+        # statement (tests driving `execute` directly).
+        self._provenance = provenance
         # Issue #341: whether the run's starter may still start runs in the project
         # (`_check_starter`); None = not checked (tests driving `execute` directly).
         self._access = access_repository
@@ -1656,6 +1665,11 @@ class GenerationService:
         (`_resolve_user_llm_key`), which is returned."""
         await self._check_starter(run)
         user_llm_key = await self._resolve_user_llm_key(run)
+        if run.kind != RunKind.export:
+            # Only an export of the current text carries the statement (issue #384); never a
+            # file an earlier export left in this work directory.
+            stale = Path(run.work_dir) / book_command.AI_USE_FILENAME
+            await run_in_threadpool(stale.unlink, missing_ok=True)
         if run.kind == RunKind.full:
             if run.options.resume and run.base_run_id is not None:
                 # A retry (issue #124): closes the TOCTOU window
@@ -2011,16 +2025,46 @@ class GenerationService:
         # first draft of what users have edited since (issue #236) - when the outline still
         # maps onto the base run's graph node for node.
         project = await self._projects.get(run.project_id)
+        facts = work_dir / book_command.AI_USE_FILENAME
+        await run_in_threadpool(facts.unlink, missing_ok=True)
         if project is not None and await self._outline_unchanged_since_import(project, work_dir):
             flat_nodes = await self._outline.list(run.project_id)
             await self._sync_content_locks(run, flat_nodes)
             await run_in_threadpool(_write_section_texts, out_dir, assign_positions(flat_nodes))
+            if run.options.ai_statement and self._provenance is not None:
+                if Path(str(self._settings.cli_entrypoint)).name == "main.py":
+                    await self._emit_setup_warning(
+                        run, "The statement of AI use is left out: this deployment's CLI does not write it."
+                    )
+                else:
+                    try:
+                        await self._write_ai_use(run, flat_nodes, facts)
+                    except Exception:  # noqa: BLE001 - the export goes on without the statement
+                        logger.exception("run %s: the facts of the AI-use statement could not be built", run.id)
+                        await self._runs.rollback()  # a failed read leaves the shared session usable
+                        await self._emit_setup_warning(
+                            run, "The statement of AI use is left out: its facts could not be read."
+                        )
         else:
             await self._emit_setup_warning(
                 run,
                 "The outline changed since the base run (or a later run replaced it): "
                 "exported as the base run wrote it, without later edits. Start a full run to export them.",
             )
+            if run.options.ai_statement:
+                await self._emit_setup_warning(
+                    run, "The statement of AI use is left out: this export is not of the current text."
+                )
+
+    async def _write_ai_use(self, run: Run, flat_nodes: list[OutlineNode], path: Path) -> None:
+        """The facts of the export's statement of AI use (issue #384), from the project's record."""
+        assert self._provenance is not None
+        sources = await self._sources.list_all(run.project_id)
+        files = await self._files.get_many([s.file_id for s in sources if s.file_id is not None])
+        named = [(s, files[s.file_id].filename) for s in sources if s.file_id in files]
+        record = await build_record(self._provenance, run.project_id, flat_nodes, named)
+        data = json.dumps(dataclass_asdict(record.facts), ensure_ascii=False, indent=1)
+        await run_in_threadpool(path.write_text, data, encoding="utf-8")
 
     async def _prepare_citation_check(self, run: Run, project: Project) -> None:
         """`citation_check`: the base run's work directory with every

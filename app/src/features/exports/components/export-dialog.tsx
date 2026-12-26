@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Copy, Download, FileText, Loader2, RefreshCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Loader2,
+  RefreshCw,
+  ScrollText,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
@@ -424,9 +433,32 @@ export function ExportDialog({ project }: ExportDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeModal()}>
-      <DialogContent className="flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent
+        className="flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-2xl"
+        // The dialog itself takes the focus on opening, not the header's icon (whose tooltip
+        // would open and take the first Escape).
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
+        <DialogHeader className="flex-row items-center justify-between gap-2 pr-8">
           <DialogTitle>Export</DialogTitle>
+          {/* Issue #384: how the text came to be, and the statement an export can close with. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="How the text came to be"
+                onClick={() => openModal('provenance')}
+              >
+                <ScrollText />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>How the text came to be</TooltipContent>
+          </Tooltip>
           <DialogDescription className="sr-only">
             Download the book's files or rebuild them with the current text.
           </DialogDescription>

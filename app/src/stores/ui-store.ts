@@ -23,7 +23,9 @@ export type ModalKind =
   | 'account'
   | 'review'
   // Issue #341: the project's owner and members.
-  | 'members';
+  | 'members'
+  // Issue #384: how the book's text came to be.
+  | 'provenance';
 
 /** Default width (px) of the outline pane — matches the old fixed `lg:w-80`. */
 export const DEFAULT_OUTLINE_WIDTH = 320;

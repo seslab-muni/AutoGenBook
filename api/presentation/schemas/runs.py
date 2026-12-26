@@ -106,6 +106,8 @@ class RunOptionsOut(BaseSchema):
     extended_reviews: bool = False
     # Issue #386, `citation_check` runs: the sections checked (cli keys; empty = the whole book).
     check_keys: list[str] = Field(default_factory=list)
+    # Issue #384: the project's statement of AI use at run creation (export runs write it).
+    ai_statement: bool = False
 
 
 class Run(BaseSchema):

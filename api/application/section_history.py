@@ -26,9 +26,10 @@ and restored too.
 **How long.** `SECTION_HISTORY_KEEP` (`0`, the default: everything, for the
 life of the section - a soft-deleted section keeps its history, an outline undo
 brings it back). With `N > 0` each section keeps its `N` newest versions, and
-always two more anchors: the version holding its current text and the newest
+always three more anchors: the version holding its current text, the newest
 version a run wrote (so what the machine wrote can be restored after any number
-of edits). Older versions are **deleted for good** - the one place where
+of edits) and the text it had before the record began (`earlier`: the record of
+its origin, issue #384). Older versions are **deleted for good** - the one place where
 removing data is the point - right after a new version is written, in the same
 transaction (`prune_history`), or for every section at once by
 `python -m api.scripts.history prune` after `N` was lowered. A run's draft and
@@ -101,6 +102,11 @@ async def prune_history(outline: OutlineRepository, node_id: uuid.UUID, current_
     run = next((v for v in newest_first if v.kind == VersionKind.RUN), None)
     if run is not None:
         kept.add(run.id)
+    # The text from before the record began stays too: without it a section whose first text
+    # nobody recorded would read as written by people (issue #384, the record of its origin).
+    earlier = next((v for v in versions if v.kind == VersionKind.EARLIER), None)
+    if earlier is not None:
+        kept.add(earlier.id)
     doomed = [v for v in versions if v.id not in kept]
     if not doomed:
         return 0

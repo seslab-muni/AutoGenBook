@@ -156,6 +156,9 @@ FORCED_ENV: dict[str, str] = {
 # convention; whatever prepares `work_dir` (project/generation endpoints,
 # out of scope for this module) must place inputs at these paths.
 INPUT_FILENAME = "book_input.txt"
+# Issue #384: the facts an export's statement of AI use is written from (`GenerationService`
+# writes it for an export of a project that has the statement switched on).
+AI_USE_FILENAME = "ai_use.json"
 BOOK_STRUCTURE_FILENAME = "book_structure.json"
 # Issue #185: the author's draft a `plan` run builds on, next to the spec.
 PLAN_HINT_FILENAME = "plan_hint.txt"
@@ -278,6 +281,9 @@ def build_command(
         argv += ["--citation-style", options.citation_style]
     if options.extended_reviews:
         argv.append("--extended-reviews")
+    ai_use = work_dir / AI_USE_FILENAME
+    if options.ai_statement and ai_use.is_file():
+        argv += ["--ai-use", str(ai_use)]
 
     if options.output_format == "markdown":
         argv += ["--no-tex", "--no-pdf"]
