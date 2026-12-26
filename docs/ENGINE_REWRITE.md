@@ -939,32 +939,36 @@ than about a third of the paragraphs (4:19 against 4:3 below), hence `FULL_REWRI
 50-60 % of its revisions were whole rewrites anyway and the loop took more tokens (493k-644k against 454k), so the
 whole rewrite is the default and targeted revision an opt-in (`AUTOGENBOOK_REVISION_MODE=targeted`).
 
-**Re-measured on 26 December 2026 (issue #386, D7).** The approved plan makes targeted revision the default
+**Re-measured on 26 December 2026 (issue #398, D7).** The approved plan makes targeted revision the default
 only if, on both bench books, it is at least as good as the whole rewrite on fixed issues and citation support,
-and not worse on the judge. Each book was run once in the default mode, then its drafts were replayed with
-`AUTOGENBOOK_REVISION_MODE=targeted` (`replay`, then `--resume`). Both modes start from the same drafts and
-use the prod model `qwen3.8-flash-next`; the judge is `kimi-k3`, effort low, at most one request at a time.
-The figures come from `bench_review.py outcomes` and `judge`.
+and not worse on the judge.
+- **Method.** Each book was run once in the default mode. Its drafts were then replayed with
+  `AUTOGENBOOK_REVISION_MODE=targeted` (`replay`, then `--resume`). All drafts are byte-identical between the
+  modes.
+- **Models.** Prod model `qwen3.8-flash-next`; judge `kimi-k3`, effort low.
+- **Source of the figures.** `bench_review.py outcomes` and `judge`.
 
-| book | mode | issues addressed | fixed after verification | still open (major) | citations left flagged | loop tokens | loop request-minutes | median hunks / words touched per round |
+| book | mode | issue verdicts: fixed | round 1 / round 2 fixed | serious issues open at the end | citations left flagged / sentences left uncited | loop tokens per round | targeted rounds rewritten whole | median hunks / words touched per kept round |
 |---|---|---|---|---|---|---|---|---|
-| Czech (38 leaves) | whole rewrite | 175 | 145 (0.83) | 23 (17) | 0 | 1.32M | 77.0 | 11 / 27 % |
-| | targeted | 187 | 147 (0.79) | 34 (31) | 3 | 1.59M | 77.9 | 9 / 32 % |
-| English (12 leaves) | whole rewrite | 59 | 48 (0.81) | 9 (3) | 2 | 371k | 31.6 | 8 / 17 % |
-| | targeted | 42 | 37 (0.88) | 5 (4) | 0 | 278k | 21.8 | 11 / 17 % |
+| Czech (38 leaves) | whole rewrite | 145 of 175 (0.83) | 136/158, 9/17 | 22 | 0 / 7 | 30.8k | - | 11 / 27 % |
+| | targeted | 147 of 187 (0.79) | 142/167, 5/20 | 33 | 3 / 6 | 34.8k | 23 of 45 | 9 / 30 % |
+| English (12 leaves) | whole rewrite | 48 of 59 (0.81) | 43/50, 5/9 | 6 | 2 / 2 | 25.5k | - | 8 / 17 % |
+| | targeted | 37 of 42 (0.88) | 34/39, 3/3 | 10 | 0 / 0 | 29.4k | 1 of 9 | 11 / 17 % |
 
-Notes on the columns:
-- "Loop" means the reviewer, reviser, verifier and citation check. Its tokens and request time compare a base
-  run with its replay; total run time does not, because a replay skips drafting.
-- "Request-minutes" is the sum of request latencies, not wall time.
-- The reviewer runs again in a replay, so the issues differ between the two modes. In the English book the
-  targeted replay's reviewer asked for less (42 issues, 7 leaves revised, against 59 and 10), so part of that
-  book's gap is the reviewer's variance, not the revision mode.
-- Targeted rounds that fell back to a whole rewrite: about 23 of 45 in the Czech book and at most 4 of 9 in the
-  English one. These are the revision requests beyond one per round, less the whole-rewrite runs' 3
-  consistency patches, which use the same role.
+How to read the columns:
+- **Verdicts** are the verifier's, per round: an issue left open in round 1 is judged again in round 2.
+- **Serious issues open at the end** are the major and critical issues each leaf's last review still lists. At
+  the end of the Czech book: grounding 3 vs 6, length 6 vs 6, unsupported claims 7 vs 6.
+- **Loop tokens** cover the reviewer, reviser, verifier and citation check, without consistency patches.
+  Totals were 1.29M vs 1.57M (Czech) and 357k vs 265k (English, where targeted ran fewer rounds). Total run time
+  is not comparable, because a replay skips drafting.
+- **Fallbacks** are the rounds the engine rewrote whole after all (`operations.fallback` in the version log).
+- **The reviewer runs again in a replay.** The English replay's first review found 39 issues to revise against
+  50, and 3 leaves did not need a revision there that did in the base run. Part of that book's gap is the
+  reviewer's variance, not the revision mode.
 
-The judge, targeted (B) against the whole rewrite (A), over the sections, with the sign test:
+The judge, targeted (B) against the whole rewrite (A), over the sections, with a two-sided sign test. The p
+values are uncorrected across 6 criteria and 4 comparisons, so a single p near .05 is a hint, not a result.
 
 | book | texts | overall B:A:tie | grounding | redundancy | structure |
 |---|---|---|---|---|---|
@@ -973,22 +977,32 @@ The judge, targeted (B) against the whole rewrite (A), over the sections, with t
 | English | loop output | 2:8:2 (p 0.11) | 2:7 | 3:3 | 0:3 |
 | | after length and polish | 5:4:3 (p 1.0) | 3:5 | 4:3 | 1:4 |
 
-Result:
-- The default stays the whole rewrite.
-- In the Czech book targeted revision fixed fewer issues (0.79 against 0.83), left more major ones open (31
-  against 17) and left 3 citations flagged against none. Its loop took 21 % more tokens.
-- The judge preferred the whole rewrite overall in both books and both stages, except the English polished
-  texts, where it was even. It was clearly worse only on redundancy in the Czech book.
-- English favoured targeted on fixed issues and flags, but on fewer issues and with the judge against it.
+Judge details:
+- **Czech, by kind of round.** Where targeted applied paragraph operations in every round, redundancy is 1:8:6.
+  Where it only fell back to a whole rewrite, overall is 7:7 and redundancy 4:7. So the redundancy result comes
+  from the paragraph operations.
+- **English, on the 7 leaves both modes revised.** Overall is 2:5 on the loop output and 4:2:1 after polish.
+  The 3 leaves only the base run revised all go to the whole rewrite at `last`, so the caveat above applies to
+  the judge too.
+
+Result: **the whole rewrite stays the default.** Targeted revision is not shown to be at least as good:
+- In the Czech book it left 3 citations flagged against none. Its share of fixed verdicts was smaller (0.79 vs
+  0.83, within noise: equal in round 1, 5 of 20 against 9 of 17 in second rounds). It ended with more serious
+  issues open (33 vs 22).
+- The judge leaned to the whole rewrite overall in both books, except the English polished texts. Only
+  Czech redundancy reached p < .05, uncorrected.
+- English favoured targeted on fixed verdicts and flags, on fewer issues. Even there it ended with more serious
+  issues open (10 vs 6, mostly coherence and duplicated coverage).
+- Per round it took more loop tokens in both books (+13 %, +15 %).
+- It did not make "what the review changed" smaller to read: median hunks and the share of words touched per
+  kept round are about the same.
 
 To become the default, targeted revision would have to:
-- fall back to a whole rewrite far less often. About half of its Czech rounds did, so they paid for both
+- fall back to a whole rewrite far less often. About half of its Czech rounds did, and those paid for both
   requests.
-- stop leaving repeated material behind when it inserts or replaces a paragraph (the Czech redundancy result).
-- fix major issues as often as a rewrite does. In the Czech book the major issues targeted revision left open
-  were mostly `grounding` (13, against 7 for the whole rewrite) and `length` (9 against 8). An unsupported
-  passage has to be rewritten around what the excerpts say, and a section has to grow; paragraph operations
-  do both poorly.
+- stop leaving repeated or ill-joined material where it inserts or replaces paragraphs. This is the Czech
+  redundancy result, and the English end-state coherence and duplicated-coverage issues.
+- fix what a first round left open as often as a rewrite does (5 of 20 against 9 of 17).
 
 ### A.7 Book-search benchmark: paraphrased questions against a book's own text (issue #292)
 
@@ -1254,7 +1268,7 @@ for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
-### A.10 Checking the citations an author adds (issue #386, A4)
+### A.10 Checking the citations an author adds (issue #390, A4)
 
 `--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final
 citation check of a run on the sections as they stand in `out/sections/` (`BookRun.run_check`):

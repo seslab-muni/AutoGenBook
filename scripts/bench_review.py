@@ -37,15 +37,16 @@ each. Commands:
         per leaf and review issue counts per round.
 
     outcomes RUN_OUT [...]
-        Per run, what the loop achieved and what it cost (issue #386, D7): the
-        verifier's outcome of every issue a revision round addressed (fixed,
-        open, citation_removed, by severity), the citations the final check
-        left flagged, the loop's own tokens and request time (reviewer,
-        reviser, verifier, citation check - comparable between a base run and
-        its replay, which skips drafting), revision requests beyond one per
-        round (a targeted round that fell back to a whole rewrite costs two)
-        and how much each kept round changed (word-level hunks, the share of
-        words touched: what "what the review changed" has to show).
+        Per run, what the loop achieved and what it cost (issue #398, D7): the
+        verifier's verdict on every issue a revision round addressed, per round
+        (fixed, open, citation_removed), the serious issues each leaf's last
+        review still lists, the citations the final check left flagged and the
+        sentences left uncited, the loop's own tokens (without consistency
+        patches) and request time (reviewer, reviser, verifier, citation check;
+        comparable between a base run and its replay, which skips drafting), the
+        targeted rounds that fell back to a whole rewrite, and how much each kept
+        round changed (word-level hunks, the share of words touched: what "what
+        the review changed" has to show).
 
 Usage (from the repo root; LLM settings from the usual environment):
 
@@ -69,6 +70,7 @@ import math
 import os
 import random
 import shutil
+import statistics
 import sys
 import time
 from collections import Counter, defaultdict
@@ -466,76 +468,122 @@ def run_cost(out: Path) -> dict[str, Any]:
 
 
 LOOP_ROLES = ("book.reviewer", "book.reviser", "book.verifier", "book.citation_support")
+SERIOUS = ("major", "critical")
+
+
+def _median(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
 
 
 def run_outcomes(out: Path) -> dict[str, Any]:
-    """See `outcomes` in the module docstring."""
+    """See `outcomes` in the module docstring. Verdicts are counted per round
+    (an issue left open in round 1 is judged again in round 2), the end state
+    from each leaf's final review; fallbacks are the targeted rounds the
+    engine rewrote whole instead (`operations.fallback` in the version log)."""
     outcomes: Counter = Counter()
-    open_severity: Counter = Counter()
-    rounds = kept = new_issues = 0
-    hunks: list[int] = []
+    by_round: dict[int, Counter] = defaultdict(Counter)
+    open_serious_verdicts = rounds = kept = new_issues = 0
+    hunks: list[float] = []
     touched: list[float] = []
     for path in sorted((out / "section_revisions").glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
-        for r in data.get("rounds") or []:
+        for index, r in enumerate(data.get("rounds") or [], start=1):
             rounds += 1
             new_issues += len(r.get("new_issues") or [])
             for issue in r.get("issues") or []:
                 outcomes[str(issue.get("outcome"))] += 1
-                if issue.get("outcome") == "open":
-                    open_severity[str(issue.get("severity") or "minor")] += 1
+                by_round[index][str(issue.get("outcome"))] += 1
+                if issue.get("outcome") == "open" and issue.get("severity") in SERIOUS:
+                    open_serious_verdicts += 1
             if r.get("kept", True):
                 kept += 1
                 a, b = str(r.get("before") or "").split(), str(r.get("after") or "").split()
                 ops = [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op[0] != "equal"]
                 hunks.append(len(ops))
                 touched.append(sum(max(i2 - i1, j2 - j1) for _t, i1, i2, j1, j2 in ops) / max(1, len(a)))
+    # The end state: what each leaf's last review still lists (the verifier's, after a revision).
+    end_open: Counter = Counter()
+    for path in sorted((out / "section_reviews").glob("*.json")):
+        if not path.stem.endswith("_revised") and (out / "section_reviews" / f"{path.stem}_revised.json").is_file():
+            continue
+        for issue in json.loads(path.read_text(encoding="utf-8")).get("issues") or []:
+            if issue.get("severity") in SERIOUS:
+                end_open[str(issue.get("type") or "?")] += 1
+    fallbacks: Counter = Counter()
+    for path in sorted((out / VERSIONS).glob("*.json")) if (out / VERSIONS).is_dir() else []:
+        texts = json.loads(path.read_text(encoding="utf-8")).get("texts") or {}
+        for label, text in texts.items():
+            operations = text.get("operations") if label.startswith("round") and isinstance(text, dict) else None
+            if isinstance(operations, dict):
+                fallbacks[str(operations.get("fallback") or "applied")] += 1
     loop: Counter = Counter()
+    revise_after_consistency = 0
+    consistency_seen = False
     for line in (out / "llm_usage.jsonl").read_text(encoding="utf-8").splitlines() if (out / "llm_usage.jsonl").is_file() else []:
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        if row.get("kind") == "chat" and row.get("status") == "ok" and row.get("label") in LOOP_ROLES:
-            loop[f"{row['label']}:requests"] += 1
-            loop["tokens"] += int(row.get("total_tokens") or 0)
-            loop["seconds"] += float(row.get("latency_s") or 0.0)
+        if row.get("kind") != "chat":
+            continue
+        label = row.get("label")
+        consistency_seen = consistency_seen or label == "book.consistency"
+        if label not in LOOP_ROLES:
+            continue
+        loop["seconds"] += float(row.get("latency_s") or 0.0)  # failed attempts take time too
+        if row.get("status") != "ok":
+            continue
+        if label == "book.reviser" and consistency_seen:
+            revise_after_consistency += 1  # a consistency patch, not a revision round
+            continue
+        loop[f"{label}:requests"] += 1
+        loop["tokens"] += int(row.get("total_tokens") or 0)
     meta = json.loads((out / "run_meta.json").read_text(encoding="utf-8")) if (out / "run_meta.json").is_file() else {}
     support = (meta.get("stats") or {}).get("citation_support") or {}
     addressed = sum(outcomes.values())
-    median = lambda xs: sorted(xs)[len(xs) // 2] if xs else None  # noqa: E731
+    share = lambda c: round(c["fixed"] / sum(c.values()), 3) if sum(c.values()) else None  # noqa: E731
     return {
         "run": str(out),
-        "issues_addressed": addressed,
+        "issue_verdicts": addressed,
         "outcomes": dict(outcomes),
-        "fixed_share": round(outcomes["fixed"] / addressed, 3) if addressed else None,
-        "open_by_severity": dict(open_severity),
+        "fixed_share": share(outcomes),
+        "fixed_share_by_round": {str(k): {"fixed": v["fixed"], "of": sum(v.values()), "share": share(v)} for k, v in sorted(by_round.items())},
+        "open_serious_verdicts": open_serious_verdicts,
+        "open_serious_at_end": sum(end_open.values()),
+        "open_serious_at_end_by_type": dict(end_open.most_common()),
         "new_issues": new_issues,
         "flagged_citations": support.get("flagged"),
         "uncited_claims": support.get("uncited"),
         "rounds": rounds,
         "rounds_kept": kept,
-        "extra_revision_requests": max(0, loop["book.reviser:requests"] - rounds),
+        "targeted_fallbacks": dict(fallbacks),
+        "consistency_patches": revise_after_consistency,
         "loop_tokens": loop["tokens"],
+        "loop_tokens_per_round": round(loop["tokens"] / rounds) if rounds else None,
         "loop_request_minutes": round(loop["seconds"] / 60, 1),
-        "hunks_per_round_median": median(hunks),
-        "words_touched_median": round(median(touched), 3) if touched else None,
+        "hunks_per_round_median": _median(hunks),
+        "words_touched_median": round(_median(touched), 3) if touched else None,
     }
 
 
 def render_outcomes(rows: list[dict[str, Any]]) -> str:
     lines = [
         "# Review-loop benchmark: outcomes", "",
-        "| run | issues | fixed | open (major) | citation removed | flagged citations | loop tokens | loop request-min | extra revision requests | hunks / round | words touched |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "Verdicts are per round (an issue left open in round 1 is judged again in round 2); `open at end` is what the "
+        "last review of each leaf still lists (major and critical); loop tokens leave out consistency patches.", "",
+        "| run | issue verdicts | fixed | fixed by round | open verdicts (serious) | open at end (serious) | flagged citations | "
+        "uncited claims | loop tokens (per round) | loop request-min | targeted fallbacks | hunks / words touched |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         o = r["outcomes"]
-        open_major = r["open_by_severity"].get("major", 0) + r["open_by_severity"].get("critical", 0)
+        by_round = ", ".join(f"r{k} {v['fixed']}/{v['of']}" for k, v in r["fixed_share_by_round"].items())
+        fallbacks = ", ".join(f"{k} {v}" for k, v in r["targeted_fallbacks"].items()) or "-"
         lines.append(
-            f"| `{Path(r['run']).name}` | {r['issues_addressed']} | {o.get('fixed', 0)} ({r['fixed_share']}) | {o.get('open', 0)} ({open_major}) | "
-            f"{o.get('citation_removed', 0)} | {r['flagged_citations']} | {r['loop_tokens']} | {r['loop_request_minutes']} | "
-            f"{r['extra_revision_requests']} | {r['hunks_per_round_median']} | {r['words_touched_median']} |"
+            f"| `{Path(r['run']).name}` | {r['issue_verdicts']} | {o.get('fixed', 0)} ({r['fixed_share']}) | {by_round} | "
+            f"{o.get('open', 0)} ({r['open_serious_verdicts']}) | {r['open_serious_at_end']} | {r['flagged_citations']} | "
+            f"{r['uncited_claims']} | {r['loop_tokens']} ({r['loop_tokens_per_round']}) | {r['loop_request_minutes']} | "
+            f"{fallbacks} | {r['hunks_per_round_median']} / {r['words_touched_median']} |"
         )
     return "\n".join(lines)
 
