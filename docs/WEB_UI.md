@@ -93,8 +93,8 @@ the outline's scope picker) never poll. A save the API rejects with a 422 about
 a text or name bound marks that field and moves focus to it; the form also
 checks those bounds itself (`MAX_CSL_TEXT_CHARS`, `MAX_CSL_NAMES`).
 
-**Account dialog (per-user LLM key).** The header's account menu has an
-“Account settings” item opening `features/account/components/account-dialog.tsx`:
+**Account dialog (per-user LLM key).** The account menu (`components/layout/account-menu.tsx`,
+the same in the hub's header and the studio's) has an “Account settings” item opening `features/account/components/account-dialog.tsx`:
 a status line (“No key set” / “Key set, ends in ••••1234, updated <date>”), a
 password-type input to set or replace the key, Save and Remove. When
 `GET /auth/me` reports `llmKeyConfigurable: false` the dialog explains why and
@@ -1500,7 +1500,7 @@ turns out dead, or on joining. An unusable link says so in one line; a refused o
 failed look-up (the sign-in limit, the network) says that instead, with a retry. `/join` is exempt from the client's
 "a 401 means the session died" redirect, and that redirect never carries a
 fragment. Administrators (`isAdmin`) get `routes/accounts.tsx` (hub header icon,
-the studio's account menu, the palette's "Accounts"): create an account (its
+the account menu, the palette's "Accounts"): create an account (its
 password link shown once), search, a new password link per account, and a switch
 that deactivates (with a confirm) or reactivates - never one's own. Markers per
 account: administrator, has their own LLM key, projects owned. A sign-in refused

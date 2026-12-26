@@ -5,21 +5,15 @@ import {
   Database,
   Download,
   History,
-  LogOut,
   Loader2,
   Play,
   Plus,
   Settings,
-  UserRound,
   Users,
-  UsersRound,
-  KeyRound,
 } from 'lucide-react';
 
-import { auth } from '@/api/queries/auth';
 import { projects } from '@/api/queries/projects';
 import type { Project, Run } from '@/api/types';
-import { signOut } from '@/auth/session';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -32,10 +26,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { AccountMenu } from '@/components/layout/account-menu';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { CommandField } from '@/features/commands/command-field';
 import { ROLE_ICONS, useProjectAccess } from '@/features/projects/access';
-import { useNewAccessRequests } from '@/features/accounts/new-access-requests';
 import { NotificationsBell } from '@/features/notifications/notifications-bell';
 import { useUiStore } from '@/stores/ui-store';
 
@@ -52,12 +46,6 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
   const navigate = useNavigate();
   const openModal = useUiStore((state) => state.openModal);
   const { data: projectList } = useQuery(projects.list({ limit: 50 }));
-  // `requireAuth`'s `beforeLoad` has already populated this cache, so this reads it without
-  // another round trip rather than re-deriving it from route context.
-  const { data: currentUser } = useQuery(auth.me());
-  // Issue #355: administrators see how many requests for an account wait (on the Accounts item;
-  // the bell carries the same number on the header, issue #383).
-  const newRequests = useNewAccessRequests();
   const { role, can } = useProjectAccess();
   const roleBadge = role && role !== 'owner' ? ROLE_ICONS[role] : null;
 
@@ -216,44 +204,7 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
 
         <ThemeToggle />
 
-        {currentUser ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Account menu">
-                <UserRound />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel className="flex flex-col">
-                <span className="font-semibold text-foreground">{currentUser.displayName}</span>
-                <span className="font-normal text-muted-foreground">{currentUser.email}</span>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => openModal('account')}>
-                <KeyRound />
-                Account settings
-              </DropdownMenuItem>
-              {currentUser.isAdmin ? (
-                <DropdownMenuItem onSelect={() => void navigate({ to: '/accounts' })}>
-                  <UsersRound />
-                  Accounts
-                  {newRequests > 0 ? (
-                    <span
-                      aria-label={`${newRequests} new access request${newRequests === 1 ? '' : 's'}`}
-                      className="ml-auto rounded-full bg-primary px-1.5 text-[11px] leading-5 font-semibold text-primary-foreground"
-                    >
-                      {newRequests}
-                    </span>
-                  ) : null}
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem onSelect={() => signOut()}>
-                <LogOut />
-                Sign out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
+        <AccountMenu />
       </div>
     </header>
   );

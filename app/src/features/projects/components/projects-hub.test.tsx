@@ -65,6 +65,19 @@ describe('ProjectsHub', () => {
     expect(await screen.findByRole('dialog', { name: /new project/i })).toBeInTheDocument();
   });
 
+  it('has the account menu, as the studio does: account settings and sign out', async () => {
+    const user = userEvent.setup();
+    renderRouterApp('/');
+
+    await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
+    await user.click(screen.getByRole('button', { name: 'Account menu' }));
+    expect(screen.getByRole('menuitem', { name: /sign out/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Account settings' }));
+
+    expect(useUiStore.getState().activeModal).toBe('account');
+    expect(await screen.findByRole('dialog', { name: /account/i })).toBeInTheDocument();
+  });
+
   it('opens a project when its card is clicked', async () => {
     const user = userEvent.setup();
     renderRouterApp('/');

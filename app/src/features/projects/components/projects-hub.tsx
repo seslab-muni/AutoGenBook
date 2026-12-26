@@ -7,6 +7,8 @@ import { auth } from '@/api/queries/auth';
 import { projects } from '@/api/queries/projects';
 import type { ProjectSummary } from '@/api/types';
 import { EmptyState } from '@/components/empty-state';
+import { AccountMenu } from '@/components/layout/account-menu';
+import { AccountDialog } from '@/features/account/components/account-dialog';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { CommandField } from '@/features/commands/command-field';
 import { Button } from '@/components/ui/button';
@@ -122,6 +124,7 @@ export function ProjectsHub() {
             </Tooltip>
           ) : null}
           <ThemeToggle />
+          <AccountMenu />
         </div>
       </header>
 
@@ -133,6 +136,7 @@ export function ProjectsHub() {
 
         {hubBody}
       </main>
+      <AccountDialog />
     </div>
   );
 }
