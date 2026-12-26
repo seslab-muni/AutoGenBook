@@ -47,9 +47,12 @@ tooltip, coloured with the theme's `*-text` tokens (`lib/source-status.ts`):
 - *Reference* - the record's state in front of a one-line summary ("Lamport et
   al. (1982)", the full record in the tooltip): verified (green, from a DOI/ISBN/
   arXiv lookup), confirmed (green, entered or confirmed by a user), to confirm
-  (amber, a title-search or LLM suggestion), no record (amber), looking up
-  (spinner, a `bibliography` job is queued or running), lookup failed (red, the
-  job's error in the tooltip). The Record filter "Needs attention" keeps the
+  (amber, a title-search or LLM suggestion), no record (amber; the job's `note`
+  in the tooltip when the services did not answer), no record from a scan
+  (amber scan icon, issue #401: the job's `reason` is `scan`, `ocr_failed` or
+  `ocr_language`, its `note` in the tooltip), looking up (spinner, a
+  `bibliography` job is queued or running), lookup failed (red, the job's error
+  in the tooltip). The Record filter "Needs attention" keeps the
   amber/red ones.
 
 Clicking the reference cell (or the row menu's "Bibliographic record") opens

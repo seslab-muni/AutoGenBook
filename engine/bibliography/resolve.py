@@ -86,7 +86,7 @@ from engine.util.fs import atomic_write_json, sha256_file
 Status = Literal["verified", "suggested", "manual", "missing"]
 Source = Literal["doi", "isbn", "arxiv", "crossref-search", "openalex-search", "llm", "bibtex"]
 
-RESOLVER_VERSION = 2  # bump when a change should invalidate cached whole-file results
+RESOLVER_VERSION = 3  # bump when a change should invalidate cached whole-file results
 TITLE_MIN_SIMILARITY = 0.9
 CONFIDENT_TITLE_SIMILARITY = 0.97
 PRINTED_TITLE_MIN_SIMILARITY = 0.6
