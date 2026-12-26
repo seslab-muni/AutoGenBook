@@ -1,5 +1,5 @@
-import type { OutlineNode, Project } from '@/api/types';
-import { fuzzyMatch, type Range } from '@/lib/text-match';
+import type { OutlineNode, Project, ProjectSummary } from '@/api/types';
+import { findFolded, fold, fuzzyMatch, includesFolded, type Range } from '@/lib/text-match';
 
 import { BINDINGS, type Binding, type ShortcutId, type ShortcutPlace } from './keys';
 import type { Command, CommandChoice } from './registry';
@@ -116,21 +116,69 @@ export function rankSections(
   return ranked.sort((a, b) => b.score - a.score).map(({ item, ranges }) => ({ item, ranges }));
 }
 
-/** Projects for `query` by title, the open one left out; with no query, as listed (newest first). */
-export function rankProjects<P extends Pick<Project, 'id' | 'title'>>(
+/** What a project row needs: the title, and what else it is found by (all optional but the title). */
+export type PaletteProject = Pick<Project, 'id' | 'title'> &
+  Partial<Pick<ProjectSummary, 'subtitle' | 'topic' | 'authors' | 'ownerName'>>;
+
+/** A project row: the title's matched ranges, and the owner name's (its second line). */
+export interface RankedProject<P> extends Ranked<P> {
+  ownerRanges: Range[];
+}
+
+/** Where `text` contains each of `words` (folded), merged, in order. */
+function wordRanges(text: string, words: readonly string[]): Range[] {
+  const found = words
+    .map((word) => findFolded(text, word))
+    .filter((range): range is Range => range !== null)
+    .sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [start, end] of found) {
+    const last = merged.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+/**
+ * Projects for `query`, the open one left out; with no query, as listed (newest first). The title
+ * matches fuzzily, and those come first, best first; then, as listed, the projects with every word
+ * of the query in the title (fuzzily too), subtitle, topic, an author or the owner's name (the hub's
+ * filter that this replaced). Case- and diacritic-insensitive throughout ("novak" finds "Novák").
+ */
+export function rankProjects<P extends PaletteProject>(
   projects: readonly P[],
   query: string,
   currentId: string | null,
-): Ranked<P>[] {
+): RankedProject<P>[] {
   const others = projects.filter((project) => project.id !== currentId);
-  if (!query.trim()) return others.map((item) => ({ item, ranges: [] }));
-  return others
-    .map((item) => ({ item, match: fuzzyMatch(query, item.title) }))
-    .filter(
-      (entry): entry is { item: P; match: NonNullable<typeof entry.match> } => entry.match !== null,
-    )
-    .sort((a, b) => b.match.score - a.match.score)
-    .map(({ item, match }) => ({ item, ranges: match.ranges }));
+  // Folded first: a query of nothing but accents is no query.
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return others.map((item) => ({ item, ranges: [], ownerRanges: [] }));
+  const onTitle: { row: RankedProject<P>; score: number }[] = [];
+  const elsewhere: RankedProject<P>[] = [];
+  for (const item of others) {
+    const owner = item.ownerName ?? '';
+    const ownerRanges = wordRanges(owner, words);
+    const match = fuzzyMatch(query, item.title);
+    if (match) {
+      onTitle.push({ row: { item, ranges: match.ranges, ownerRanges }, score: match.score });
+      continue;
+    }
+    const fields = [
+      item.title,
+      item.subtitle ?? '',
+      item.topic ?? '',
+      ...(item.authors ?? []),
+      owner,
+    ];
+    const found = (word: string) =>
+      fuzzyMatch(word, item.title) !== null || fields.some((field) => includesFolded(field, word));
+    if (words.every(found)) {
+      elsewhere.push({ item, ranges: wordRanges(item.title, words), ownerRanges });
+    }
+  }
+  return [...onTitle.sort((a, b) => b.score - a.score).map(({ row }) => row), ...elsewhere];
 }
 
 /** Where a shortcut works, as the shortcut list groups them. */

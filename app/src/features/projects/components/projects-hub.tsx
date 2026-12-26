@@ -1,7 +1,6 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BookOpen, Plus, Search, UsersRound } from 'lucide-react';
+import { BookOpen, Plus, UsersRound } from 'lucide-react';
 
 import { auth } from '@/api/queries/auth';
 
@@ -11,7 +10,6 @@ import { EmptyState } from '@/components/empty-state';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { CommandField } from '@/features/commands/command-field';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { accountsLabel, useNewAccessRequests } from '@/features/accounts/new-access-requests';
@@ -19,26 +17,16 @@ import { CountDot } from '@/components/count-dot';
 import { NotificationsBell } from '@/features/notifications/notifications-bell';
 import { ProjectCard } from '@/features/projects/components/project-card';
 import { APP_NAME } from '@/lib/app-name';
-import { includesFolded } from '@/lib/text-match';
 import { useUiStore } from '@/stores/ui-store';
 
 const LIST_PARAMS = { limit: 100 };
 
-function matchesSearch(project: ProjectSummary, query: string): boolean {
-  if (!query.trim()) return true;
-  return [project.title, project.subtitle, project.topic, ...project.authors].some((text) =>
-    includesFolded(text, query),
-  );
-}
-
 export function ProjectsHub() {
-  const [search, setSearch] = useState('');
   const openModal = useUiStore((state) => state.openModal);
   const { data, isPending } = useQuery(projects.list(LIST_PARAMS));
   const { data: me } = useQuery(auth.me());
   const newRequests = useNewAccessRequests();
   const items = data?.items ?? [];
-  const filtered = items.filter((project) => matchesSearch(project, search));
 
   let hubBody: React.ReactNode;
   if (isPending) {
@@ -49,7 +37,7 @@ export function ProjectsHub() {
         ))}
       </div>
     );
-  } else if (filtered.length === 0 && items.length === 0) {
+  } else if (items.length === 0) {
     hubBody = (
       <EmptyState
         icon={BookOpen}
@@ -63,23 +51,11 @@ export function ProjectsHub() {
         }
       />
     );
-  } else if (filtered.length === 0) {
-    hubBody = (
-      <EmptyState
-        icon={Search}
-        title="No matching projects"
-        description={`Nothing matches "${search}".`}
-      />
-    );
   } else {
     // Issue #341: one's own projects, then the ones shared with one (in sections only when there
     // are both kinds).
-    const mine = filtered.filter(
-      (project) => project.myRole === 'owner' || project.myRole === null,
-    );
-    const shared = filtered.filter(
-      (project) => project.myRole !== 'owner' && project.myRole !== null,
-    );
+    const mine = items.filter((project) => project.myRole === 'owner' || project.myRole === null);
+    const shared = items.filter((project) => project.myRole !== 'owner' && project.myRole !== null);
     const grid = (list: ProjectSummary[]) => (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((project) => (
@@ -150,21 +126,10 @@ export function ProjectsHub() {
       </header>
 
       <main className="custom-scrollbar mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-8">
-        <div className="flex items-center justify-between gap-4">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search projects by title, topic, or author…"
-              className="pl-9"
-              aria-label="Search projects"
-            />
-          </div>
-          <p className="shrink-0 text-xs font-medium text-muted-foreground">
-            {filtered.length} {filtered.length === 1 ? 'project' : 'projects'}
-          </p>
-        </div>
+        {/* One search, the header's (#427): it finds projects in its list, it does not narrow these. */}
+        <p className="self-end text-xs font-medium text-muted-foreground">
+          {items.length} {items.length === 1 ? 'project' : 'projects'}
+        </p>
 
         {hubBody}
       </main>

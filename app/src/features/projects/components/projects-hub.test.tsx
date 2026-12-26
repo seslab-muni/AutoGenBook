@@ -1,17 +1,18 @@
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { usePaletteStore } from '@/features/commands/palette-store';
 import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
 afterEach(() => {
   useUiStore.setState({ activeModal: null });
+  usePaletteStore.getState().closePalette();
 });
 
 describe('ProjectsHub', () => {
-  it('lists the seeded projects and filters them by search', async () => {
-    const user = userEvent.setup();
+  it("lists the seeded projects, with one search: the header's", async () => {
     renderRouterApp('/');
 
     expect(
@@ -21,29 +22,37 @@ describe('ProjectsHub', () => {
       screen.getByRole('heading', { name: /Deep Reinforcement Learning & Multi-Agent Planning/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/3 projects/i)).toBeInTheDocument();
-
-    await user.type(screen.getByRole('textbox', { name: /search projects/i }), 'quantum');
-
-    expect(
-      screen.getByRole('heading', { name: /Distributed Consensus & Quantum Fault/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', {
-        name: /Deep Reinforcement Learning & Multi-Agent Planning/i,
-      }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/1 project$/i)).toBeInTheDocument();
+    // Issue #427: no filter of its own under the header's search field.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
   });
 
-  it('shows an empty state when the search has no matches', async () => {
+  it('finds a project from the header by an author, lists it there and opens it', async () => {
     const user = userEvent.setup();
     renderRouterApp('/');
 
     await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
-    await user.type(screen.getByRole('textbox', { name: /search projects/i }), 'nonexistent-xyz');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    const palette = await screen.findByRole('dialog', { name: 'Search' }, { timeout: 10000 });
+    // An author of the quantum book only, in lower case: not in any title.
+    await user.keyboard('rostova');
+    // Its owner is the row's second line, and part of its name.
+    const row = await within(palette).findByRole('option', {
+      name: /^Distributed Consensus & Quantum Fault Tolerance.*, Ada Researcher$/,
+    });
+    expect(within(row).getByText('Ada Researcher')).toBeInTheDocument();
+    expect(within(palette).queryByRole('option', { name: /Reinforcement/ })).toBeNull();
+    // The cards stay as they were: the palette lists, it does not narrow the hub.
+    expect(screen.getByText(/3 projects/i)).toBeInTheDocument();
 
-    expect(await screen.findByText(/no matching projects/i)).toBeInTheDocument();
-  });
+    await user.click(row);
+    expect(
+      await screen.findByRole('heading', {
+        name: /Distributed Consensus & Quantum Fault Tolerance/i,
+        level: 1,
+      }),
+    ).toBeInTheDocument();
+  }, 20000);
 
   it('opens the new-project modal from the hub header', async () => {
     const user = userEvent.setup();

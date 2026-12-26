@@ -42,6 +42,7 @@ import {
   rankSections,
   shortcutGroups,
   type Ranked,
+  type RankedProject,
 } from './palette-items';
 import { COMMANDS_PREFIX, SEARCH_PREFIX, SHORTCUTS_PREFIX, usePaletteStore } from './palette-store';
 import { MIN_QUERY_LENGTH, mergeHits, passageHits, searchBook, type BookHit } from './book-search';
@@ -51,7 +52,6 @@ import { recentCommands, recentSections, recordCommand, recordSection } from './
 import { useCommands, type Command as PaletteCommand } from './registry';
 
 const MAX_SECTIONS = 50;
-const MAX_PROJECTS = 20;
 /** How many of each kind the combined view shows before its "Show all" row. */
 const CAP_TYPED = 5;
 /** What a hit's icon says, in its accessible name. */
@@ -361,17 +361,26 @@ export default function CommandPalette() {
     };
   }
 
-  function projectRow({ item, ranges }: Ranked<ProjectSummary>): PaletteRow {
+  function projectRow({ item, ranges, ownerRanges }: RankedProject<ProjectSummary>): PaletteRow {
     return {
       value: `project:${item.id}`,
+      // Two lines read as one name: the owner tells two projects of a similar title apart.
+      label: [item.title, item.ownerName].filter(Boolean).join(', '),
       onSelect: () =>
         finish(() => void navigate({ to: '/p/$projectId', params: { projectId: item.id } })),
       content: (
         <>
           <FolderOpen />
-          <span className="truncate">
-            <Highlighted text={item.title} ranges={ranges} />
-          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate">
+              <Highlighted text={item.title} ranges={ranges} />
+            </div>
+            {item.ownerName ? (
+              <div className="truncate text-xs text-muted-foreground in-data-[selected=true]:text-accent-foreground">
+                <Highlighted text={item.ownerName} ranges={ownerRanges} />
+              </div>
+            ) : null}
+          </div>
         </>
       ),
     };
@@ -577,7 +586,8 @@ export default function CommandPalette() {
       capped(
         'projects',
         'Projects',
-        rankProjects(projectList.items, search, projectId).slice(0, MAX_PROJECTS),
+        // All of them behind "Show all": the hub's own filter, which this replaced, listed every match.
+        rankProjects(projectList.items, search, projectId),
         typed && projectId ? CAP_PROJECTS : CAP_EMPTY,
         projectRow,
       );
