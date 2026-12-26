@@ -80,7 +80,7 @@ from engine.bibliography.identifiers import (
 )
 from engine.config import BibSettings
 from engine.llm.client import LLMClient
-from engine.llm.provider_errors import scrub
+from engine.llm.provider_errors import is_unknown_model, scrub
 from engine.retrieval.extract import Extractor
 from engine.util.fs import atomic_write_json, sha256_file
 
@@ -372,7 +372,11 @@ class Resolver:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - the model is one optional step among several
-            result.lookup_errors.append(f"llm: {scrub(str(exc), 200)}")
+            if is_unknown_model(exc):
+                # Not a service that did not answer: asking again cannot help (issue #433).
+                result.notes.append(f"llm: the endpoint does not offer the model ({scrub(str(exc), 200)})")
+            else:
+                result.lookup_errors.append(f"llm: {scrub(str(exc), 200)}")
             return None
         if self.settings.lookup and entry.doi:
             try:

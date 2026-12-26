@@ -53,6 +53,8 @@ from engine.llm.structured import Level, extract_json, json_schema_for, looks_un
 from engine.llm.usage import UsageEntry, UsageLedger
 
 PROBE_FAILURE_TTL_S = 5.0
+# How long a model the endpoint did not offer is answered by the main model without asking again.
+UNAVAILABLE_TTL_S = 600.0
 T = TypeVar("T")
 _BARE_JSON_RE = re.compile(r"(?:```(?:json)?\s*)?\{.*\}(?:\s*```)?", re.DOTALL)
 M = TypeVar("M", bound=BaseModel)
@@ -127,6 +129,9 @@ class LLMClient:
         # (model, effort) pairs the endpoint rejected: roles send different efforts to one model
         # (the reviewer's own, issue #249), and one rejected value must not drop the others.
         self._no_reasoning_effort: set[tuple[str, str]] = set()
+        # Text models of the chat endpoint the endpoint did not offer -> when that was found
+        # (issue #433); shared by every fork, each of which answers them with its own main model.
+        self._unavailable: dict[str, float] = {}
         # Language guard outcomes (engine/agents/base.py), reported in run_meta.json `stats.language`.
         self.language_stats: dict[str, int] = dict(LANGUAGE_STATS)
 
@@ -274,7 +279,60 @@ class LLMClient:
             return result
 
     # ------------------------------------------------------------------ chat
+    def in_place_of(self, model: str, base_url: str | None = None) -> str:
+        """The model that answers for `model`: the main model when the endpoint did
+        not offer `model` (`_replacement`) in the last `UNAVAILABLE_TTL_S`, else `model`."""
+        found = self._unavailable.get(model)
+        if base_url is not None or found is None or model == self.settings.model:
+            return model
+        if time.monotonic() - found >= UNAVAILABLE_TTL_S:
+            self._unavailable.pop(model, None)
+            return model
+        return self.settings.model
+
+    def _replacement(self, model: str, exc: BaseException, base_url: str | None, node_key: str | None) -> str | None:
+        """The main model, when `exc` says the endpoint does not offer `model`, a text model
+        of the chat endpoint other than the main one: the mini model, a copy-editor, the
+        language fallback - deployment settings the author cannot change, while the main model
+        is the run's (the project's) own. A vision model is never replaced by a text model."""
+        main = self.settings.model
+        if base_url is not None or model == main or not is_unknown_model(exc):
+            return None
+        if model in {self.settings.vision_model, self.settings.table_check_model}:
+            return None
+        if self.in_place_of(model) == model:  # not known yet (concurrent calls fail together)
+            self._unavailable[model] = time.monotonic()
+            self.sink.emit(
+                "info", f'The LLM endpoint does not offer the model "{model}"; using "{main}" in its place',
+                level="warning", node_key=node_key, payload={"model": model, "replacement": main},
+            )
+        return main
+
     async def complete_text(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        label: str,
+        role: str = "main",
+        model: str | None = None,
+        node_key: str | None = None,
+        base_url: str | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        """One chat completion (`_complete_text`). A text model the endpoint does not offer
+        is answered by the main model from then on (`_replacement`, issue #433)."""
+        chosen = self.in_place_of(model or self.settings.resolve(role), base_url)
+        try:
+            return await self._complete_text(messages, label=label, model=chosen, node_key=node_key, base_url=base_url, **kwargs)
+        except openai.APIStatusError as exc:
+            replacement = self._replacement(chosen, exc, base_url, node_key)
+            if replacement is None:
+                raise
+            return await self._complete_text(
+                messages, label=label, model=replacement, node_key=node_key, base_url=base_url, **kwargs
+            )
+
+    async def _complete_text(
         self,
         messages: list[dict[str, Any]],
         *,
@@ -398,6 +456,30 @@ class LLMClient:
         role: str = "main",
         model: str | None = None,
         node_key: str | None = None,
+        base_url: str | None = None,
+        **kwargs: Any,
+    ) -> M:
+        """A reply validated against `output` (`_structured`). A text model the endpoint
+        does not offer is answered by the main model from then on (`_replacement`)."""
+        chosen = self.in_place_of(model or self.settings.resolve(role), base_url)
+        try:
+            return await self._structured(messages, output, label=label, model=chosen, node_key=node_key, base_url=base_url, **kwargs)
+        except openai.APIStatusError as exc:
+            replacement = self._replacement(chosen, exc, base_url, node_key)
+            if replacement is None:
+                raise
+            return await self._structured(
+                messages, output, label=label, model=replacement, node_key=node_key, base_url=base_url, **kwargs
+            )
+
+    async def _structured(
+        self,
+        messages: list[dict[str, Any]],
+        output: type[M],
+        *,
+        label: str,
+        model: str,
+        node_key: str | None = None,
         temperature: float | None = None,
         base_url: str | None = None,
         api_key: str | None = None,
@@ -406,7 +488,6 @@ class LLMClient:
     ) -> M:
         """A reply validated against `output`. `max_tokens` caps each completion
         (reasoning included); `reasoning_effort` overrides the settings' value."""
-        model = model or self.settings.resolve(role)
         name = output.__name__
         schema = json_schema_for(output)
         lock = self._probe_locks.setdefault(model, asyncio.Lock())
@@ -429,7 +510,7 @@ class LLMClient:
             while True:
                 msgs = self._json_messages(messages, name, schema, level)
                 try:
-                    result = await self.complete_text(
+                    result = await self._complete_text(
                         msgs, label=label, model=model, node_key=node_key, temperature=temperature,
                         response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
                         max_tokens=max_tokens, reasoning_effort=reasoning_effort,
@@ -494,7 +575,7 @@ class LLMClient:
                 ),
             },
         ]
-        fixed = await self.complete_text(
+        fixed = await self._complete_text(
             repair, label=f"{label}.repair", model=model, node_key=node_key, temperature=temperature,
             response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
             max_tokens=max_tokens, reasoning_effort=reasoning_effort,

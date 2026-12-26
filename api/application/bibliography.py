@@ -21,6 +21,8 @@ decides when it runs, with which settings, and what is stored:
 
 from __future__ import annotations
 
+import dataclasses
+
 import hashlib
 import hmac
 import json
@@ -154,6 +156,13 @@ class BibliographyJob:
         finally:
             if llm is not None:
                 await llm.aclose()
+        if llm is not None and (used := llm.in_place_of(llm.settings.mini_model)) != llm.settings.mini_model:
+            # The deployment's setting is the one to fix; the project's model read the record meanwhile.
+            logger.warning(
+                "bibliography job %s: the LLM endpoint does not offer AUTOGENBOOK_LLM_MINI_MODEL %r; "
+                "the project's model %r read the record in its place",
+                ctx.job.id, llm.settings.mini_model, used,
+            )
         if result.record is not None and not result.record.get("title"):
             result.record, result.status, result.source = None, "missing", None
         reason = note = None
@@ -229,8 +238,10 @@ class BibliographyJob:
     async def _llm(self, ctx: SourceJobContext, env: Mapping[str, str]) -> LLMClient | None:
         """The resolver's model: the deployment's endpoint and mini model with
         the key of the person the job is for (`SourceJobContext.payer`) when
-        they stored one (as their runs do), else the deployment key. None (the
-        LLM step is skipped, lookups still run) when no key is usable."""
+        they stored one (as their runs do), else the deployment key. The
+        project's model is the main one, which reads the record when the
+        endpoint does not offer the mini model (issue #433). None (the LLM step
+        is skipped, lookups still run) when no key is usable."""
         usable, api_key = await self._payer_key(ctx)
         if not usable or (api_key is None and ctx.settings.llm_key_policy == "required"):
             return None
@@ -247,6 +258,10 @@ class BibliographyJob:
             return None
         if not llm_settings.api_key and is_openrouter(llm_settings.base_url):
             return None
+        async with ctx.session() as session:
+            project = await SqlAlchemyProjectRepository(session).get(ctx.project_id)
+        if project is not None and project.llm_model:
+            llm_settings = dataclasses.replace(llm_settings, model=project.llm_model)
         return LLMClient(llm_settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1)
 
     async def _payer_key(self, ctx: SourceJobContext) -> tuple[bool, str | None]:

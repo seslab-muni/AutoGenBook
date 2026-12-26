@@ -166,3 +166,24 @@ def test_malformed_polish_settings_fall_back_and_keep_the_model(revision_runner:
     revision_runner._polish = None
     settings = revision_runner.polish_settings()
     assert settings.proofread_models == ("editor-model",) and settings.max_tokens == 6000
+
+
+async def test_a_retired_deployment_proofread_model_gives_way_to_the_projects(
+    authed_client: AsyncClient, revision_runner: RevisionRunner, fake_llm: FakeLLM
+) -> None:
+    """Issue #433: `AUTOGENBOOK_PROOFREAD_MODEL` the endpoint no longer offers - the
+    project's model proofreads, and the card says which one did."""
+    revision_runner._env = {**(revision_runner._env or {}), "AUTOGENBOOK_PROOFREAD_MODEL": "retired-editor"}
+    revision_runner._polish = None
+    created = (await authed_client.post("/api/v1/projects", json=PROJECT)).json()
+    fake_llm.served_models = (created["llmModel"],)
+    node_id = await _node(authed_client, created["id"], "Plánování", content=BODY)
+    started = await authed_client.post(
+        f"/api/v1/projects/{created['id']}/outline/{node_id}/revisions", json={"verb": "proofread"}
+    )
+    assert started.status_code == 202, started.text
+    done = await _finished(authed_client, revision_runner, started.json()["suggestion"]["id"])
+    assert done["status"] == "pending", done["payload"].get("error")
+    assert done["payload"]["model"] == created["llmModel"]
+    assert any("retired-editor" in w and created["llmModel"] in w for w in done["payload"]["warnings"])
+    assert "o the procesech" in done["payload"]["replacementMarkdown"]

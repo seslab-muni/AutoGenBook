@@ -531,6 +531,42 @@ async def test_llm_extraction_is_suggested_when_lookups_find_nothing(tmp_path: P
     assert offline.status == "missing"
 
 
+async def test_a_mini_model_the_endpoint_does_not_offer(tmp_path: Path) -> None:
+    """Issue #433: the main model reads the record in its place; when the endpoint
+    offers neither, that is no unanswered lookup to retry."""
+    from fake_llm import FakeLLM
+
+    from engine.config import LLMSettings
+    from engine.events import MemorySink
+    from engine.llm.client import LLMClient
+    from engine.llm.usage import UsageLedger
+
+    docx_path = tmp_path / "facilities.docx"
+    from docx import Document
+
+    document = Document()
+    document.add_heading("Quarterly Facilities Review", level=1)
+    document.add_paragraph("Prepared by Jana Novak, Campus Services Office, 2024.")
+    document.save(str(docx_path))
+    entry = {"entry_type": "report", "title": "Quarterly Facilities Review", "authors": ["Novak, Jana"],
+             "year": "2024", "venue": "", "publisher": "", "url": "", "doi": ""}
+    results = []
+    for served in (("m",), ("other",)):
+        fake = FakeLLM(served_models=served, overrides={"BibEntry": lambda call: entry})
+        llm = LLMClient(LLMSettings(base_url="http://fake.local/v1", api_key="k", model="m", mini_model="retired-mini"),
+                        ledger=UsageLedger(None), sink=MemorySink(), concurrency=1, transport=fake.transport())
+        cache = tmp_path / served[0]  # a resolver of its own: no cached answer
+        cache.mkdir()
+        async with resolver(cache, Recorder(), llm=llm) as r:
+            results.append(await r.resolve_file(docx_path, id="kb_doc"))
+        assert llm.in_place_of("retired-mini") == "m"
+        await llm.aclose()
+    read, unread = results
+    assert (read.status, read.source) == ("suggested", "llm")
+    assert (unread.status, unread.lookup_errors) == ("missing", [])
+    assert any("does not offer the model" in note for note in unread.notes)
+
+
 def test_a_confident_hit_names_a_title_printed_on_the_page(tmp_path: Path) -> None:
     """Review of #246: a title query the LLM or the metadata supplied proves
     nothing by itself - the record's own title must be printed up front."""

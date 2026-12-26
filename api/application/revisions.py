@@ -448,13 +448,15 @@ class RevisionRunner:
             return interactive_llm_settings(self._env, model=model, api_key=api_key)
 
     def proofread_settings(self, base: LLMSettings) -> tuple[LLMSettings, tuple[str, ...], str | None]:
-        """The proofread's LLM settings (`base`'s endpoint and key, the
-        deployment's proofread model - `AUTOGENBOOK_PROOFREAD_MODEL`, else the
-        project's model - a longer per-request timeout), its models and its
-        reasoning effort. A malformed environment value falls back to defaults."""
+        """The proofread's LLM settings (`base`'s endpoint, key and model - the
+        project's - with a longer per-request timeout), its models (the
+        deployment's `AUTOGENBOOK_PROOFREAD_MODEL`, else the project's) and its
+        reasoning effort. The project's model edits in place of a deployment
+        model the endpoint does not offer (issue #433), and the card says so. A
+        malformed environment value falls back to defaults."""
         polish = self.polish_settings()
         models = polish.proofread_models or (base.model,)
-        settings = dataclasses.replace(base, model=models[0], mini_model=models[0], timeout_s=max(base.timeout_s, 240.0))
+        settings = dataclasses.replace(base, timeout_s=max(base.timeout_s, 240.0))
         return settings, models, polish.proofread_reasoning_effort
 
     def polish_settings(self) -> PolishSettings:
