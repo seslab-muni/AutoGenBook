@@ -213,7 +213,7 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
 
   const pollJobs = useSourceJobsPolling();
   // Every source, not only the first page: a project can hold more than a page of them.
-  const { items: allSources, loading: isPending } = useAllPages(
+  const { items: allSources, loading } = useAllPages(
     { ...sourcesQueries.list(projectId), refetchInterval: pollJobs },
     (params) => ({ ...sourcesQueries.list(projectId, params), refetchInterval: pollJobs }),
     open,
@@ -232,6 +232,8 @@ export function SourcesDialog({ projectId, createXhr }: SourcesDialogProps) {
   const addMutation = useAddSourceMutation(projectId);
   const removeMutation = useRemoveSourceMutation(projectId);
 
+  // The skeleton only until the first rows arrive: a page added later (the list grew past one) loads in place.
+  const isPending = loading && allSources.length === 0;
   useFigureJobsSettled(projectId, allSources);
   // Read from the live list, so the gallery's own-work toggle shows the saved value.
   const figuresSource = allSources.find((source) => source.id === figuresSourceId) ?? null;

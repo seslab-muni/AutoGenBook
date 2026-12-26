@@ -186,7 +186,7 @@ LEFT JOIN users u ON u.id = COALESCE(
 WHERE p.owner_id IS NULL;
 ```
 
-(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0046_project_owner_required` then makes `projects.owner_id` NOT NULL (the foreign key becomes RESTRICT: an owner's account cannot be deleted, only deactivated). It first runs 0044's assignment again; if a project still has no owner - only possible with no active account at all - the upgrade stops with `RuntimeError: N project(s) have no owner and there is no active account to give them to (<ids>)` and the new api pod crash-loops (the old one keeps serving during the rollout) until an account exists or `PROJECT_OWNER_FALLBACK_EMAIL` names one. Alembic runs pending migrations in one transaction, except that `0032_run_kind_plan` and `0053_run_kind_citation_check` commit what came before them (they add an enum value outside a transaction): a failure in `0046` rolls back to `0032` (or to `0052` when starting above it), never to a half-applied revision, and the next start resumes from there. The previous release's code serves a database at any of these revisions (measured from `0022` in the pre-prod check, #234). It locks `projects` (ACCESS EXCLUSIVE) and `users` (SHARE ROW EXCLUSIVE) briefly, giving up after 3 s and retrying with the next pod start if a long transaction holds them. Before deploying it, `SELECT count(*) FROM projects WHERE owner_id IS NULL;` should be 0 and `SELECT count(*) FROM users WHERE is_active;` at least 1. Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed; soft-deleted comments and sources count too), and gives uploads from before 0044 that a project holds as a live source to that project's owner; prune with `members` / `unshare`. Preview of what it adds:
+(`PROJECT_OWNER_FALLBACK_EMAIL`, when set, replaces every `would_be_owner`.) Migration `0046_project_owner_required` then makes `projects.owner_id` NOT NULL (the foreign key becomes RESTRICT: an owner's account cannot be deleted, only deactivated). It first runs 0044's assignment again; if a project still has no owner - only possible with no active account at all - the upgrade stops with `RuntimeError: N project(s) have no owner and there is no active account to give them to (<ids>)` and the new api pod crash-loops (the old one keeps serving during the rollout) until an account exists or `PROJECT_OWNER_FALLBACK_EMAIL` names one. Alembic runs pending migrations in one transaction, except that `0032_run_kind_plan` and `0053_run_kind_citation_check` commit what came before them (they add an enum value outside a transaction): from a database below 0032, a failure in `0046` leaves it at `0031` with 0032's enum value already added, never half-applied, and the next start resumes from there (0032 adds its value only if missing). The previous release's code serves the database meanwhile (measured from `0022` in the pre-prod check, #234). It locks `projects` (ACCESS EXCLUSIVE) and `users` (SHARE ROW EXCLUSIVE) briefly, giving up after 3 s and retrying with the next pod start if a long transaction holds them. Before deploying it, `SELECT count(*) FROM projects WHERE owner_id IS NULL;` should be 0 and `SELECT count(*) FROM users WHERE is_active;` at least 1. Migration `0045_project_collaborators`, in the release that starts checking access, makes every account that started a run, wrote a comment or suggestion, attached a source or queued a source job in a project it does not own an `editor` of it (unless it already has a membership row, live or removed; soft-deleted comments and sources count too), and gives uploads from before 0044 that a project holds as a live source to that project's owner; prune with `members` / `unshare`. Preview of what it adds:
 
 ```sql
 SELECT p.id AS project, p.title, u.email AS becomes_editor
@@ -201,11 +201,17 @@ WHERE c.user_id IS DISTINCT FROM p.owner_id
 ORDER BY p.title, u.email;
 ```
 
-Both previews read tables of later revisions (`node_comments` from 0023, `source_jobs` from 0027, `files.uploaded_by` from 0044). On a database below them, use these instead (they read only what exists at `0022`, the revision that had neither comments nor source jobs, so runs alone decide):
+Both previews read tables of later revisions (`node_comments` from 0023, `source_jobs` from 0027, `files.uploaded_by` from 0044). On a database below them, use these instead: the owner preview without the comment line, and runs alone for the editors (at `0022` there are no comments, source jobs or members yet). The editor preview assumes every project has an owner (the first query lists none):
 
 ```sql
-SELECT count(*) AS projects_without_owner FROM projects WHERE owner_id IS NULL;   -- what 0044 will assign
-SELECT p.id AS project, p.title, u.email AS becomes_editor                        -- what 0045 will add
+SELECT p.id, p.title, p.deleted_at IS NOT NULL AS deleted, u.email AS would_be_owner
+FROM projects p
+LEFT JOIN users u ON u.id = COALESCE(
+  (SELECT r.started_by FROM runs r WHERE r.project_id = p.id AND r.started_by IS NOT NULL ORDER BY r.queued_at, r.id LIMIT 1),
+  (SELECT x.id FROM users x WHERE x.is_active ORDER BY x.created_at, x.id LIMIT 1))
+WHERE p.owner_id IS NULL;
+
+SELECT p.id AS project, p.title, u.email AS becomes_editor
 FROM (SELECT DISTINCT project_id, started_by AS user_id FROM runs WHERE started_by IS NOT NULL) c
 JOIN projects p ON p.id = c.project_id JOIN users u ON u.id = c.user_id
 WHERE c.user_id IS DISTINCT FROM p.owner_id

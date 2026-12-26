@@ -7,8 +7,11 @@ import { renderWithQueryClient, waitFor } from '@/test/query-test-utils';
 
 import { outline } from './outline';
 import { projects } from './projects';
+import type { Page, Source } from '@/api/types';
+
 import {
   SOURCE_JOBS_POLL_MAX_MS,
+  SOURCE_JOBS_POLL_MS,
   SOURCE_JOBS_STALL_MS,
   sources,
   useAddSourceMutation,
@@ -137,6 +140,30 @@ describe('sources queries', () => {
         expect(reads()).toBe(afterFirst);
       } finally {
         server.events.removeAllListeners();
+        vi.useRealTimers();
+      }
+    });
+
+    it('backs off per page: two pages with different jobs do not reset each other', () => {
+      vi.useFakeTimers();
+      try {
+        const page = (jobId: string) =>
+          ({
+            items: [{ jobs: [{ id: jobId, status: 'queued', updatedAt: '2026-12-01T00:00:00Z' }] }],
+            total: 1,
+            limit: 200,
+            offset: 0,
+          }) as unknown as Page<Source>;
+        const { result } = renderWithQueryClient(() => useSourceJobsPolling());
+        const first = { queryHash: 'first', state: { data: page('job-a') } };
+        const second = { queryHash: 'second', state: { data: page('job-b') } };
+        expect(result.current(first)).toBe(SOURCE_JOBS_POLL_MS);
+        expect(result.current(second)).toBe(SOURCE_JOBS_POLL_MS);
+        vi.advanceTimersByTime(SOURCE_JOBS_STALL_MS + 1);
+        // Neither page's jobs moved: both stop, although the two were read in turn.
+        expect(result.current(first)).toBe(false);
+        expect(result.current(second)).toBe(false);
+      } finally {
         vi.useRealTimers();
       }
     });
