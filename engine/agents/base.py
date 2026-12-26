@@ -88,10 +88,12 @@ class Agent(Generic[Out]):
         llm.sink.emit("generate", f"{self.label}: the model answered in {detected_name} instead of {expected_name}; asking again", level="warning", node_key=node_key)
         retry = render_block(LANGUAGE_RETRY_BLOCK, {"language_name": expected_name, "detected_name": detected_name})
         retry_messages = [*messages, {"role": "assistant", "content": out.model_dump_json()}, {"role": "user", "content": retry}]
-        used = model or llm.settings.resolve(self.role)
+        # The model that really answers (`LLMClient.in_place_of`: a retired one is answered by the main model).
+        answered = getattr(llm, "in_place_of", lambda name: name)
+        used = answered(model or llm.settings.resolve(self.role))
         fallback = llm.settings.fallback_model
         attempts: list[tuple[str | None, str]] = [(model, "fixed_by_retry")]
-        if fallback and fallback != used and not llm.settings.force_mini:  # force-mini means every call
+        if fallback and answered(fallback) != used and not llm.settings.force_mini:  # force-mini means every call
             attempts.append((fallback, "fixed_by_fallback"))
         for attempt_model, outcome in attempts:
             out = await call(retry_messages, attempt_model)

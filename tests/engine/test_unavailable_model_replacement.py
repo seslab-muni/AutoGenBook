@@ -128,3 +128,26 @@ async def test_a_proofread_whose_projects_model_is_retired_too_names_the_project
     with pytest.raises(ReviseModelUnavailable) as info:
         await proofread(_proofread_request(GONE), MemorySink(), transport=fake.transport())
     assert info.value.model == MAIN
+
+
+async def test_concurrent_callers_of_a_retired_model_warn_once_and_all_get_answers(tmp_path: Path) -> None:
+    import asyncio
+
+    fake = FakeLLM(served_models=(MAIN,))
+    client, sink = _client(fake, tmp_path)
+    results = await asyncio.gather(*(client.structured(MESSAGES, Answer, label=f"c{i}", role="mini") for i in range(5)))
+    assert all(r.title for r in results)
+    assert len([e for e in sink.events if e["level"] == "warning" and GONE in e["message"]]) == 1
+    await client.aclose()
+
+
+async def test_a_retired_model_is_asked_again_after_a_while(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.llm import client as client_module
+
+    fake = FakeLLM(served_models=(MAIN,))
+    client, _sink = _client(fake, tmp_path)
+    await client.structured(MESSAGES, Answer, label="a", role="mini")
+    assert client.in_place_of(GONE) == MAIN
+    monkeypatch.setattr(client_module, "UNAVAILABLE_TTL_S", 0.0)
+    assert client.in_place_of(GONE) == GONE
+    await client.aclose()

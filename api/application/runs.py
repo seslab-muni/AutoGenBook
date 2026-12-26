@@ -297,26 +297,23 @@ class RunService:
         return ModelChoice(model=base_run.options.llm_model or project_model)
 
     async def _add_derived(self, run: Run, choice: ModelChoice) -> Run:
-        """Add `run`; a model switch is its first event, so the run's record says which model
-        ran instead of which one it was based on."""
-        created = await self._runs.add(run)
+        """Add `run`; a model switch is its first event, written with the run, so the run's
+        record says which model ran instead of which one it was based on."""
+        events: list[RunEvent] = []
         if choice.replaced is not None and choice.model is not None:
             message = switch_message(choice.replaced, choice.model)
-            logger.info("run %s (%s): %s", created.id, created.kind.value, message)
-            await self._events.append_batch(
-                created.id,
-                [
-                    RunEvent(
-                        seq=await self._events.max_seq(created.id) + 1,
-                        ts=datetime.now(timezone.utc),
-                        level="warning",
-                        stage="setup",
-                        message=message,
-                        payload={"llmModel": choice.model, "replacedModel": choice.replaced},
-                    )
-                ],
+            logger.info("run %s (%s): %s", run.id, run.kind.value, message)
+            events.append(
+                RunEvent(
+                    seq=1,
+                    ts=datetime.now(timezone.utc),
+                    level="warning",
+                    stage="setup",
+                    message=message,
+                    payload={"llmModel": choice.model, "replacedModel": choice.replaced},
+                )
             )
-        return created
+        return await self._runs.add(run, events=events)
 
     async def _llm_key_missing(self, started_by: uuid.UUID | None) -> bool:
         """True when the policy is `required` and `started_by` has no stored key - the

@@ -84,7 +84,7 @@ def describe_cli_failure(
     if not run_dialog and hint == _PICK_ANOTHER_MODEL:
         # The next such run leaves a refused model out (`model_choice.refused_models`); any
         # other rejection would come back with the same model, which only a full run changes.
-        hint = _PICK_ANOTHER_PROJECT_MODEL if model_refused(raw) else _START_FULL_RUN
+        hint = _PICK_ANOTHER_PROJECT_MODEL if model_refused(raw, llm_model) else _START_FULL_RUN
     return RunFailure(
         message=f'Generation with model "{llm_model}" failed: {reason}. {hint}.',
         detail=raw,
@@ -125,14 +125,21 @@ _PICK_ANOTHER_PROJECT_MODEL = "Pick a different model in the project settings an
 _START_FULL_RUN = "Start a full run with a different model"
 
 
-def model_refused(raw_error: str | None) -> bool:
+_NAMED_MODEL_RE = re.compile(r"\bmodel=([^\s,'\"]+)")
+
+
+def model_refused(raw_error: str | None, model: str | None = None) -> bool:
     """The failure is the endpoint refusing the model itself: it does not offer
-    it (a retired or renamed model) or refuses it (403, a blocked model)."""
+    it (a retired or renamed model) or refuses it (a blocked model) - as the
+    endpoint's message says, not a 403/404 about anything else (moderation, a
+    data policy). A message naming another `model=` (an embedding model, say)
+    is not about `model`."""
     raw = (raw_error or "").strip()
-    status = _http_status(raw)
-    if status in (403, 404):
-        return True
-    return status in (400, 401, 422) and names_unknown_model(_endpoint_message(raw) or "")
+    message = _endpoint_message(raw) or ""
+    if _http_status(raw) not in (400, 401, 403, 404, 422) or not names_unknown_model(message):
+        return False
+    named = _NAMED_MODEL_RE.search(message)
+    return model is None or named is None or named.group(1).rstrip(".") == model
 
 
 def _explain(status: int | None, raw: str) -> tuple[str, str]:

@@ -17,12 +17,13 @@ counts.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from api.domain.models import Run, RunStatus
+from api.domain.models import Run, RunKind, RunStatus
 from api.domain.ports import ModelCatalog
 from api.application.run_errors import model_refused
 
@@ -38,6 +39,8 @@ __all__ = [
 logger = logging.getLogger("api.application.model_choice")
 
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+# How long a run's admission waits for the endpoint's model list.
+LIST_TIMEOUT_S = 3.0
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,8 @@ async def offered_models(catalog: ModelCatalog | None) -> frozenset[str] | None:
     if catalog is None:
         return None
     try:
-        items = await catalog.list_models()
+        # Admission waits for it: an endpoint that does not answer quickly counts as "not known".
+        items = await asyncio.wait_for(catalog.list_models(), LIST_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001 - an unreadable list means "not known", never a failure
         logger.warning("model list unavailable for the model choice: %s", exc)
         return None
@@ -72,13 +76,15 @@ def refused_models(runs: Iterable[Run]) -> frozenset[str]:
         model = run.options.llm_model
         if not model or run.status not in (RunStatus.succeeded, RunStatus.failed):
             continue
+        if run.kind == RunKind.export and run.status == RunStatus.succeeded:
+            continue  # an export usually asks no model: its success says nothing about one
         seen = latest.get(model)
         if seen is None or (run.finished_at or _EPOCH) > (seen.finished_at or _EPOCH):
             latest[model] = run
     return frozenset(
         model
         for model, run in latest.items()
-        if run.status == RunStatus.failed and model_refused(run.error_detail)
+        if run.status == RunStatus.failed and model_refused(run.error_detail, model)
     )
 
 

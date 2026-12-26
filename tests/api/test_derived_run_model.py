@@ -85,6 +85,16 @@ def test_a_model_is_refused_only_when_its_latest_run_failed_on_the_model() -> No
     assert refused_models([_run(OLD, RunStatus.failed, detail="Error code: 429 - rate limited")]) == frozenset()
     assert refused_models([_run(OLD, RunStatus.failed, detail="Error code: 403 - Model is blocked")]) == {OLD}
     assert refused_models([_run(OLD, RunStatus.queued, detail=INVALID_MODEL)]) == frozenset()
+    # A 403/404 about something else is not a refusal of the model (review of #440).
+    for other in (
+        "Error code: 403 - {'error': {'message': 'Your input was flagged by moderation'}}",
+        "Error code: 404 - {'error': {'message': 'No endpoints found matching your data policy'}}",
+        "Error code: 400 - {'error': {'message': 'Invalid model name passed in model=embed-old'}}",
+    ):
+        assert refused_models([_run(OLD, RunStatus.failed, detail=other)]) == frozenset(), other
+    # An export's success asks no model, so it does not clear a refusal.
+    export = dataclass_replace(_run(OLD, RunStatus.succeeded, minutes=5), kind=RunKind.export)
+    assert refused_models([_run(OLD, RunStatus.failed, detail=INVALID_MODEL), export]) == {OLD}
 
 
 def test_the_failure_hint_of_a_derived_run_names_what_helps() -> None:

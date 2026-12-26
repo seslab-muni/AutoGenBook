@@ -278,7 +278,7 @@ class SqlAlchemyRunRepository:
         poisoned."""
         await self._session.rollback()
 
-    async def add(self, run: Run) -> Run:
+    async def add(self, run: Run, *, events: Sequence[RunEvent] = ()) -> Run:
         # Issue #134: `uq_runs_project_running` only constrains `running`
         # rows, and `add` only ever inserts a brand-new row as `queued` (a
         # worker transitions a row to `running` through `SqlAlchemyRunQueue.
@@ -293,6 +293,17 @@ class SqlAlchemyRunRepository:
         record = RunRecord(id=run.id)
         _apply_domain_to_record(run, record)
         self._session.add(record)
+        if events:
+            # In the run's own transaction: a worker that claims the run the moment it is queued
+            # numbers its events after these (issue #433).
+            await self._session.flush()
+            for event in events:
+                self._session.add(
+                    RunEventRecord(
+                        run_id=run.id, seq=event.seq, ts=event.ts, level=event.level,
+                        stage=event.stage, message=event.message, payload=event.payload,
+                    )
+                )
         await self._session.commit()
         await self._session.refresh(record)
         started_by_name = await self._started_by_name(record.started_by)
