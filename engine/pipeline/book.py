@@ -27,6 +27,7 @@ from typing import Any
 
 from engine.agents.base import Agent
 from engine.agents.models import (
+    SERIOUS,
     BookMetadata,
     CitationRewrite,
     QuoteSelection,
@@ -101,6 +102,7 @@ from engine.pipeline.text import (
     heading_rule,
     invalid_citations,
     lines_to_words,
+    no_fix_needed,
     outline_text,
     removed_sentences,
     strip_citations,
@@ -141,6 +143,12 @@ CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", t
 FIGURE_CAPTIONS = Agent("book/figure_captions", FigureCaptions, "book.figure_captions", role="mini", text_fields=("caption",))
 
 MAX_REVISION_ROUNDS = 2
+# Issue #372: said with every consistency patch, so a replaced term is inflected, not pasted in.
+INFLECT_REPLACED_TERMS = (
+    "Where a term is replaced, put the new term in the form its sentence needs (case, number, gender, "
+    "as the language inflects it) and adjust the words that agree with it; never paste the new term in "
+    "its dictionary form where the sentence needs another."
+)
 # A targeted revision whose operations would restructure (rewrite, delete, move,
 # insert) more than this share of a section's paragraphs is redone as one
 # whole-text rewrite (issue #249): measured on the Czech benchmark book, the
@@ -1468,8 +1476,28 @@ class BookRun:
         return format_quotes(checked.kept)
 
     async def _review_body(self, key: str, body: str, context: str) -> SectionReview:
-        return await self.agents["reviewer"].run(
+        review = await self.agents["reviewer"].run(
             self.ctx.llm, self.reviewer_values(key, body, context), node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
+        )
+        return self._without_idle_issues(key, review)
+
+    def _without_idle_issues(self, key: str, review: SectionReview) -> SectionReview:
+        """Issue #372: the review without issues whose required fix is no change (each would be a card
+        with nothing to do). A literal replacement or a grounding or citation issue is never dropped. The
+        verdict changes only when a dropped issue was serious and no serious one is left."""
+        idle = [i for i in review.issues if _idle(i)]
+        if not idle:
+            return review
+        kept = [i for i in review.issues if not _idle(i)]
+        self._log_idle(key, idle)
+        flip = any(i.severity in SERIOUS for i in idle) and not any(i.severity in SERIOUS for i in kept)
+        return review.model_copy(update={"issues": kept, "ok_to_keep": review.ok_to_keep or flip})
+
+    def _log_idle(self, key: str | None, idle: list[Any]) -> None:
+        where = f"Section {key}" if key else "Consistency pass"
+        self.sink.emit(
+            "generate", f"{where}: dropped {len(idle)} issue(s) whose fix is no change: "
+            + "; ".join(_short(i.required_fix, 120) for i in idle), level="debug", node_key=key,
         )
 
     async def _verify_body(
@@ -1513,6 +1541,10 @@ class BookRun:
         unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
         if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
             self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
+        idle = [i for i in verification.new_issues if _idle(i)]
+        if idle:  # issue #372, as for the reviewer's issues
+            self._log_idle(key, idle)
+            verification = verification.model_copy(update={"new_issues": [i for i in verification.new_issues if not _idle(i)]})
         return verification.to_review(previous, body), verification
 
     def _work(self, key: str, stage: str) -> dict[str, Any]:
@@ -2082,9 +2114,13 @@ class BookRun:
         leaves = set(self.leaf_order)
         by_title = self._section_titles_for_keys()
         findings = []
+        # Issue #372: a finding that asks for no change would be a card with nothing to do.
+        idle = [f for f in report.findings if no_fix_needed(f.required_fix)]
+        if idle:
+            self._log_idle(None, idle)
         for finding in report.findings:
             keys = [k for k in finding.node_keys if k in leaves]
-            if keys:
+            if keys and finding not in idle:
                 finding.node_keys = keys
                 finding.description, finding.required_fix = by_title(finding.description), by_title(finding.required_fix)
                 findings.append(finding)
@@ -2117,6 +2153,8 @@ class BookRun:
             "findings": [f.model_dump() for f in findings],
             "patched": self.patched,
             "patch_instructions": {p.node_key: p.instructions for p in patches},
+            # Issue #372: findings dropped because their fix is no change, kept here so they can be counted.
+            "dropped_no_change": [f.model_dump() for f in idle],
         })
         self.sink.emit("generate", f"Consistency pass: {len(findings)} finding(s), {len(self.patched)} section(s) patched")
 
@@ -2175,7 +2213,10 @@ class BookRun:
             ReviewIssue(type=f"consistency:{f.type}", severity=f.severity, description=f.description, required_fix=f.required_fix)
             for f in findings if key in f.node_keys
         ]
-        issues.append(ReviewIssue(type="consistency", severity="major", description=instructions, required_fix=instructions))
+        # Issue #372: a term replaced by a patch must take the case its sentence needs (Czech
+        # declension: "nazývanou Univerzitou pražskou", not "... Univerzita pražská").
+        fix = f"{instructions}\n\n{INFLECT_REPLACED_TERMS}"
+        issues.append(ReviewIssue(type="consistency", severity="major", description=instructions, required_fix=fix))
         review = SectionReview(ok_to_keep=False, issues=issues)
         values = {
             **self._common(key),
@@ -2237,6 +2278,16 @@ def _keep_figures(before: str, after: str, review: SectionReview | None = None) 
         if fid not in set(placed_ids(after)):
             after = f"{after.rstrip()}\n\n![{caption}](fig:{fid})" + ("\n" if after.endswith("\n") else "")
     return after
+
+
+def _idle(issue: Any) -> bool:
+    """A review issue whose fix is no change (issue #372), unless it names a literal replacement or is
+    about grounding or a citation (the citation check and the reviser must still see those)."""
+    kind = str(issue.type or "").split(":")[0].lower()
+    return (
+        no_fix_needed(issue.required_fix) and not (issue.replace_from or "").strip()
+        and kind not in {"grounding", "citation"} and not kind.startswith("unsupported")
+    )
 
 
 def _brief(exc: BaseException) -> str:

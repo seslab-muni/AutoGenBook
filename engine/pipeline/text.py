@@ -308,3 +308,36 @@ def removed_sentences(before: str, after: str, *, limit: int = 3000) -> str:
         out.append(f"- {sentence}")
         size += len(sentence) + 3
     return "\n".join(out) or "(nothing removed)"
+
+
+# Issue #372: a required fix that says nothing needs changing, and nothing else: "None. This is
+# correct.", "No change needed.", "Keep as is.", "Žádná změna není nutná." Such an issue would be a card
+# with nothing for the author to do. The whole fix must say so: a fix that goes on ("No change needed;
+# the term should be replaced", "No immediate fix required, but consider an example") asks for
+# something, however it is worded, and is kept.
+_NO_OP = (
+    r"(?:none|n/?a|nothing|ok|okay)(?: (?:is |are )?(?:required|needed|necessary|to (?:fix|change))|"
+    r" needs to (?:be )?(?:fixed|changed))?(?: (?:here|now|at this (?:time|stage)))?"
+    r"|no (?:\w+ )?(?:fix|change|action|edit|correction|revision|update|modification)s?"
+    r"(?: (?:is |are )?(?:strictly |currently |really )?(?:required|needed|necessary))?(?: (?:here|now|at this (?:time|stage)))?"
+    r"|not (?:strictly )?(?:required|needed|necessary)(?: (?:here|now|at this (?:time|stage)))?"
+    r"|(?:keep|leave)(?: it)? as(?: it)? is|(?:it is |this is )?(?:fine|ok|okay|acceptable) as (?:it is|is|written)"
+    r"|(?:this|it|the (?:text|sentence|section|term|reference|passage|wording))(?: is| reads)(?: already)?"
+    r" (?:correct|fine|valid|accurate|acceptable|consistent)(?: as (?:it is|is|written))?"
+    r"|žádn[áéý] (?:změn[ay]|úprav[ay]|oprav[ay]|akce)(?: (?:není|nejsou) (?:nutn[áé]|potřeb(?:a|n[áéý])|třeba))?"
+    r"|beze? (?:změn[y]?|úprav)|nic(?: není)? (?:třeba|potřeba|nutné)(?: měnit)?|není (?:třeba|potřeba|nutné)(?: nic)?(?: měnit)?"
+    r"|není nutná žádná (?:úprava|změna)|nic|netřeba|ponechat(?: beze změny| jak je)?"
+    r"|(?:to )?je správně"
+)
+_NO_FIX_RE = re.compile(rf"\W*(?:{_NO_OP})(?:\W+(?:{_NO_OP}))*\W*", re.IGNORECASE)
+
+
+# The longest no-op seen is about 40 characters. Past this the text says more, and the repeated
+# pattern could backtrack exponentially on a degenerate input ("nic není třeba " twenty times).
+_NO_OP_MAX = 200
+
+
+def no_fix_needed(required_fix: str) -> bool:
+    """Whether a review issue's required fix says that nothing needs to change, and nothing more (issue #372)."""
+    text = (required_fix or "").strip()
+    return 0 < len(text) <= _NO_OP_MAX and bool(_NO_FIX_RE.fullmatch(text))
