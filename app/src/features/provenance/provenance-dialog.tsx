@@ -16,7 +16,6 @@ import { useProjectAccess } from '@/features/projects/access';
 import { problemMessage } from '@/features/editor/margin/errors';
 import { useUiStore } from '@/stores/ui-store';
 
-import { ORIGINS } from './origins';
 import { SectionRecordFacts } from './section-record';
 
 /** "## Jak text vznikl {.unnumbered}" -> "Jak text vznikl". */
@@ -85,22 +84,15 @@ export function ProvenanceDialog({ projectId }: { projectId: string }) {
               </div>
             </section>
             <ol className="flex flex-col divide-y" aria-label="Sections">
-              {data.sections.map((section) => {
-                const origin = ORIGINS[section.origin];
-                return (
-                  <li key={section.nodeId} className="flex flex-col gap-1.5 py-3">
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      <origin.icon
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span className="text-muted-foreground tabular-nums">{section.number}</span>
-                      <span className="min-w-0 truncate">{section.title}</span>
-                    </p>
-                    <SectionRecordFacts record={section} />
-                  </li>
-                );
-              })}
+              {data.sections.map((section) => (
+                <li key={section.nodeId} className="flex flex-col gap-1.5 py-3">
+                  <p className="flex items-center gap-2 text-sm font-medium">
+                    <span className="text-muted-foreground tabular-nums">{section.number}</span>
+                    <span className="min-w-0 truncate">{section.title}</span>
+                  </p>
+                  <SectionRecordFacts record={section} />
+                </li>
+              ))}
             </ol>
           </div>
         ) : null}
