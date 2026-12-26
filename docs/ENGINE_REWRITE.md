@@ -1328,7 +1328,18 @@ unsupported (`engine/pipeline/repair.py`, `BookRun._repair_support`):
 3. **Leave.** Otherwise the reviser gets the issue as before (#366).
 
 The round records each repair: outcome `recited` / `rewritten`, with the sentence before and after and the
-key cited instead. A repair stands even when the reviser's part of the round is undone.
+key cited instead.
+- The round's `before` is the repaired text, so the reviser's diff starts after the repair, and an undone
+  round reverts to the repaired text.
+- A repair is recorded as standing only while its sentence is in the text the round leaves. If the reviser
+  rewrote it again, the outcome is `open` and the check judges the sentence anew.
+- Only sentences the review raised as unsupported citations are repaired. A grounding issue a reviewer
+  raised on the same sentence stays the reviser's, and its quote follows the repaired text.
+- The repair's judge verdicts join the run's check, so later checks of the same pair reuse them.
+- Run statistics: `citation_support.recited`, `.rewritten`, and `.repair_left`, counted per round.
+- The same loop serves papers, so papers get the repair too.
+- A round left with nothing to revise after its repairs still makes one verifier request; that request is
+  the re-check.
 
 **Measured on 26 December 2026.** The drafts of the D7 runs (A.6) were replayed with the repair on, against
 the D7 whole-rewrite runs (same drafts, repair off). Prod model `qwen3.8-flash-next`.
@@ -1336,7 +1347,7 @@ the D7 whole-rewrite runs (same drafts, repair off). Prod model `qwen3.8-flash-n
 | book | run | unsupported sentences in the loop | re-cited | rewritten | left to the reviser: fixed / citation removed / still open | flagged / uncited at the end |
 |---|---|---|---|---|---|---|
 | Czech | repair off | 14 | - | - | 7 / 7 / 0 | 0 / 7 |
-| | first version (rewrite on, no faithfulness check, search text judged) | 14 | 1 | 5 | 3 / 3 / 1 | 2 / 3 |
+| | first version (rewrite on, no faithfulness check, search text judged) | 13 | 1 | 5 | 3 / 3 / 1 | 2 / 3 |
 | | shipped logic, rewrite on | 14 | 1 | 1 | 5 / 5 / 2 | 2 / 5 |
 | English | repair off | 4 | - | - | 1 / 2 / 1 | 2 / 2 |
 | | shipped logic, rewrite on | 2 | 0 | 0 | 2 / 0 / 0 | 0 / 0 |
@@ -1345,15 +1356,24 @@ Reading the table:
 - The reviewer and the check run again in a replay, so the number of unsupported sentences and the end state
   vary between runs. The differences at the end (0 vs 2 flagged in Czech, 2 vs 0 in English) are within that
   variance, not an effect of the repair.
-- The first version's one re-citation was flagged again by the final check: it had judged the search's text
-  rather than the excerpt later checks read. The shipped logic judges the latter.
+- The first version's one re-citation did not hold. The verifier flagged it, the next round put the old key
+  back, and the final check flagged that one. The first version had judged the search's text, not the
+  excerpt later checks read; the shipped logic judges the latter.
+- The two "shipped logic" rows predate the review's fixes. Those fixes tighten when a rewrite is attempted
+  and how repairs are recorded. The row "shipped default" below was run after them.
 - Re-citation succeeded once in each Czech run and never in English. These bench books have 2 and 5 sources,
   so a sentence rarely has a second excerpt that states it. A project with more overlapping sources should
   see more.
 
-**Hand check.** The repaired sentences were labelled twice, by this workstream and by an independent agent
-blind to the first labels, with the #374 guideline (`scripts/bench_data/citation_repair/`: the items and both
-label sets):
+**Hand check.** Two independent labellers, this workstream and an agent blind to the first labels, labelled
+the repaired sentences with the #374 guideline. The items and both label sets are in
+`scripts/bench_data/citation_repair/`.
+- Of the 8 repairs in these runs, 6 are labelled.
+- The 2 left out, both from the first version, had no excerpt in the final record:
+  - `cs-repair:9-3`, the re-citation that did not hold (see above);
+  - `cs-repair:2-1`, a rewrite that clearly replaced the claim and that the reviser then overwrote.
+
+| item | kind | support (A / B) | the rewrite against the original (A / B) |
 
 | item | kind | support (A / B) | the rewrite against the original (A / B) |
 |---|---|---|---|
@@ -1365,14 +1385,14 @@ label sets):
 | 6 | rewritten (first version) | supports / supports | replaced / replaced |
 
 Result:
-- Every repaired sentence is supported by the excerpt it now cites. The check's `supported` was right on all
-  6, on top of its 0.91 on the labelled set.
-- Both labellers found that 3 of the 5 rewrites changed what the sentence asserts instead of narrowing or
-  correcting it; they differ only on which ones. One of them (item 2) passed the faithfulness check.
-- So the rewrite step is off by default. Re-citation is on: it never changes the words, and its one shipped
-  case is supported.
-- The sample is small (1 re-citation, 5 rewrites). Re-citation is worth re-measuring on a project with more
-  sources.
+- Each of the 6 labelled sentences is supported by the excerpt it now cites. That excludes the re-citation
+  that did not hold.
+- Both labellers found that 3 of the 5 labelled rewrites changed what the sentence asserts instead of
+  narrowing or correcting it; they differ only on which ones. One of them (item 2) passed the faithfulness
+  check. Counting the excluded 2-1, at least 4 of 6 rewrites replaced the claim.
+- So the rewrite step is off by default.
+- Re-citation is on. It never changes the words. Its one shipped case is supported, but that is n = 1: it
+  is worth re-measuring on a project with more overlapping sources.
 
 ## Appendix B. Contract notes from the implementation
 

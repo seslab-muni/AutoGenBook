@@ -1,7 +1,7 @@
 # Repaired citations, labelled twice (A2b)
 
-`items.json`: every sentence that the engine's citation repair changed in the replays of
-`docs/ENGINE_REWRITE.md` A.11:
+`items.json`: 6 of the 8 sentences that the engine's citation repair changed in the replays of
+`docs/ENGINE_REWRITE.md` A.11. The 2 left out had no excerpt in the final record; A.11 says why. For each item:
 - the sentence before and after;
 - the excerpt it now cites, as the final citation record holds it.
 
