@@ -1485,7 +1485,8 @@ outline, the latter to show how far two runs of the same setup differ. Data:
 | en, quotes, own outline | 80 | 0 | 81 | 71 (88 %) | 10 | 0 | 0.58 M | 8.9 |
 
 - **The deterministic check dropped nothing.** 298 quotes were selected (178 Czech, 120 English), and all
-  298 stood verbatim in what their key names. The selector copies reliably. The citations that fall short do so
+  298 stood verbatim in what their key names (measured with the check before review added the whole-word
+  rule and the wider dash folding). The selector copies reliably. The citations that fall short do so
   by what the sentence adds beyond its quote (the labellers' `inference` and `related` cases), which a
   verbatim check cannot see.
 - **The judge's verdicts are as reliable in both modes.** Two independent labellers (#374's guideline,
@@ -1505,7 +1506,7 @@ outline, the latter to show how far two runs of the same setup differ. Data:
   - English: 0.77 and 0.81 with today's loop; 0.83 with quotes on the same outline, 0.89 on its own outline.
 
   With each language's own rates the two books point in opposite directions (Czech 0.92 against 0.83,
-  English 0.71 against 0.85), and each of those cells holds only 10 items: no consistent difference is
+  English 0.71 against 0.85), and each of those cells holds only 10 items (8 for partly supported): no consistent difference is
   detectable at this sample size.
 - **Unsupported at the end.** Czech: 1 and 1. English: 3 and 2 with today's loop, 0 and 0 with quotes.
   The draft check found fewer unsupported English sentences with quotes too (1 and 0 against 3 and 4).
@@ -1530,9 +1531,10 @@ outline, the latter to show how far two runs of the same setup differ. Data:
 - The share of truly supported citations shows no consistent difference: the Czech book leans slightly to
   today's loop, the English one to quotes.
 - The sample is small. The English hint (fewer unsupported citations) is the one thing worth re-measuring
-  on more books before reconsidering. The
-setting stays off. The code is small (`engine/pipeline/quotes.py`, two prompts) and can be removed in one
-change if the owner agrees; it is kept for now so the measurement can be repeated on other books.
+  on more books before reconsidering.
+
+The setting stays off. The code is small (`engine/pipeline/quotes.py`, two prompts) and can be removed in
+one change if the owner agrees; it is kept for now so the measurement can be repeated on other books.
 
 ## Appendix B. Contract notes from the implementation
 

@@ -3,7 +3,7 @@
 Before a section is drafted, an agent selects the spans of the retrieved excerpts the section will
 use, each copied from the excerpt of one cite key. The engine keeps only a quote that stands
 verbatim (up to whitespace, case, typographic quotes and dashes) in what that key names: the
-excerpt the writer was shown, or the chunk or the page it cites in the knowledge base. The writer
+excerpt the selector was shown, or the chunk or the page it cites in the knowledge base. The writer
 then writes from the kept quotes and cites each one's key; the run's citation check judges the
 result as it judges any draft.
 """
@@ -33,8 +33,8 @@ _EDGE = " \t\n\"'.,;:-"
 def normalize(text: str) -> str:
     """Text compared as a quote: compatibility forms (ligatures), typographic quotes and dashes
     folded, soft hyphens dropped, whitespace collapsed, case folded."""
-    # Folded before NFKC as well as after: NFKC maps some dashes onto others (U+2011 to U+2010).
-    folded = unicodedata.normalize("NFKC", text.translate(_FOLD)).translate(_FOLD)
+    # After NFKC, which maps some dashes onto others (U+2011 to U+2010, also folded).
+    folded = unicodedata.normalize("NFKC", text).translate(_FOLD)
     return _SPACE_RE.sub(" ", folded).strip().casefold()
 
 
@@ -56,7 +56,6 @@ def check_quotes(quotes: list[SelectedQuote], excerpts: Excerpts) -> QuoteCheck:
     """The quotes that stand verbatim in what their key names (deterministic, no model)."""
     out = QuoteCheck()
     seen: set[tuple[str, str]] = set()
-    out.dropped.extend((quote, "over limit") for quote in quotes[MAX_QUOTES:])
     for quote in quotes[:MAX_QUOTES]:
         key = quote.key.strip().strip("[]")
         text = normalize(quote.quote).strip(_EDGE)
@@ -75,6 +74,7 @@ def check_quotes(quotes: list[SelectedQuote], excerpts: Excerpts) -> QuoteCheck:
             continue
         seen.add((key, text))
         out.kept.append(SelectedQuote(key=key, quote=quote.quote.strip(), point=quote.point.strip()))
+    out.dropped.extend((quote, "over limit") for quote in quotes[MAX_QUOTES:])
     return out
 
 

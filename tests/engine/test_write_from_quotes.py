@@ -51,6 +51,7 @@ def test_only_a_verbatim_quote_of_what_its_key_names_is_kept() -> None:
     assert rendered.startswith(f"Q1 [{glued.cite_key}] (for: who)\n<<<\n") and f"Q2 [{PAGE_KEY}]" in rendered
     assert format_quotes([]) == "(none)"
     assert normalize("ﬁrst – “x”­") == normalize('first - "x"')
+    assert normalize("a\u2010b\u2011c\u2012d\u2014e\u2015f\u2212g") == "a-b-c-d-e-f-g"
 
 
 def test_dashes_are_folded_and_a_fragment_of_a_word_is_no_quote() -> None:
@@ -64,10 +65,13 @@ def test_dashes_are_folded_and_a_fragment_of_a_word_is_no_quote() -> None:
     checked = check_quotes(quotes, excerpts)
     assert [q.quote for q in checked.kept] == ["The state-of-the-art model was trained in 2025"]
     whys = [why for _q, why in checked.dropped]
-    assert "not verbatim" in whys and whys.count("over limit") == len(quotes) - 24
+    assert whys[0] == "not verbatim" and whys.count("over limit") == len(quotes) - 24
+    # A fragment first, the whole words later: the later occurrence counts.
+    later = _chunk("The remodel was trained in May, and the model was trained in 2025 at last.", 1)
+    assert check_quotes([SelectedQuote(key=later.cite_key, quote="model was trained in 2025")], _excerpts([later])).kept
 
 
-def test_a_quote_from_the_excerpt_the_writer_was_shown_is_kept() -> None:
+def test_a_quote_from_the_excerpt_the_selector_was_shown_is_kept() -> None:
     context = (
         '[r1] kind=web source="Report" loc="p. 4" score=0.90 cite_key="web_report_1"\n'
         "The survey covered 1,200 teachers in 2025. Most used it weekly."
