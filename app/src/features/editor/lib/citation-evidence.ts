@@ -71,8 +71,8 @@ function clusterStatus(keys: readonly { status: CitationStatus }[]): CitationSta
 
 // The engine's blocks (`engine/pipeline/support.py:_segments`): a paragraph is a run of prose lines
 // up to a blank line, a line that is not prose or a list item; a list item's block starts after its
-// bullet (a numbered item keeps its number).
-const BLOCK_PREFIX = /^[ \t]*(?:[-*+][ \t]+)?$/;
+// bullet (a numbered item keeps its number), any other block at its line's start (indentation kept).
+const BLOCK_PREFIX = /^(?:[ \t]*[-*+][ \t]+)?$/;
 const NOT_PROSE = /^\s*(#{1,6}\s|!\[|\||\$\$|```|~~~|<)/;
 const LIST_ITEM = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/;
 
@@ -81,6 +81,30 @@ function ends(line: string | null, listItemsToo: boolean): boolean {
   return (
     line === null || !line.trim() || NOT_PROSE.test(line) || (listItemsToo && LIST_ITEM.test(line))
   );
+}
+
+/**
+ * The starts of the lines of `text` inside a display-math block after its opening line, up to the
+ * line that closes it (`x = y $$` included): the engine reads them as lines that are not prose.
+ */
+function mathLines(text: string): Set<number> {
+  const out = new Set<number>();
+  let inMath = false;
+  for (let start = 0; start <= text.length;) {
+    const newline = text.indexOf('\n', start);
+    const end = newline === -1 ? text.length : newline;
+    const stripped = text.slice(start, end).trim();
+    if (inMath) {
+      out.add(start);
+      inMath = !stripped.endsWith('$$');
+    } else if (NOT_PROSE.test(text.slice(start, end))) {
+      inMath =
+        stripped.startsWith('$$') && (stripped === '$$' || !stripped.slice(2).endsWith('$$'));
+    }
+    if (newline === -1) break;
+    start = newline + 1;
+  }
+  return out;
 }
 
 /** The line of `text` that `index` stands on (without its newline). */
@@ -98,6 +122,7 @@ function lineAt(text: string, index: number): string {
 function blocks(text: string, block: string): number[] {
   const out: number[] = [];
   if (!block) return out;
+  const math = text.includes('$$') ? mathLines(text) : null;
   for (let at = text.indexOf(block); at !== -1; at = text.indexOf(block, at + 1)) {
     const end = at + block.length;
     const lineStart = text.lastIndexOf('\n', at - 1) + 1;
@@ -108,11 +133,15 @@ function blocks(text: string, block: string): number[] {
       continue;
     }
     const first = lineAt(text, at);
-    // A list item (or a line that is not prose) may follow another; a paragraph may not.
-    const separate = LIST_ITEM.test(first) || NOT_PROSE.test(first);
+    // A line that is not prose (or inside display math) is never judged: no verdict carries onto it.
+    if (NOT_PROSE.test(first) || math?.has(lineStart)) continue;
+    // A list item may follow another line; a paragraph may not.
+    const separate = LIST_ITEM.test(first);
     const before = lineStart === 0 ? null : lineAt(text, lineStart - 1);
+    const beforeIsMath = lineStart > 0 && !!math?.has(text.lastIndexOf('\n', lineStart - 2) + 1);
     const after = end === text.length ? null : lineAt(text, end + 1);
-    if (ends(before, separate) && ends(after, true)) out.push(at);
+    // The engine starts a new block at a list item or a line that is not prose, whatever precedes it.
+    if ((separate || beforeIsMath || ends(before, false)) && ends(after, true)) out.push(at);
   }
   return out;
 }

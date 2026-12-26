@@ -155,7 +155,7 @@ async def test_outline_counts_and_overview_over_http(
 
     # A deleted section's issues are gone from the overview.
     await authed_client.delete(f"/api/v1/projects/{project_id}/outline/{first}")
-    assert (await authed_client.get(f"/api/v1/projects/{project_id}/review")).json() == {"sections": [], "types": []}
+    assert (await authed_client.get(f"/api/v1/projects/{project_id}/review")).json() == {"sections": [], "types": [], "citations": {"checked": 0, "partial": 0, "flagged": 0, "unchecked": 0, "unsupportedClaims": 0}}
 
 
 async def test_overview_of_an_unknown_project_is_404(authed_client: AsyncClient) -> None:

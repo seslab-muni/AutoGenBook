@@ -22,6 +22,7 @@ from api.domain.models import (
     CommentStatus,
     LlmModelInfo,
     NewNotification,
+    NodeCitationText,
     NodeComment,
     Notification,
     NodeCounts,
@@ -426,6 +427,8 @@ class SourceJobRepository(Protocol):
 
 class OutlineRepository(Protocol):
     async def list(self, project_id: uuid.UUID) -> list[OutlineNode]: ...
+
+    async def list_citation_texts(self, project_id: uuid.UUID) -> list[NodeCitationText]: ...
 
     async def get(self, node_id: uuid.UUID) -> OutlineNode | None: ...
 

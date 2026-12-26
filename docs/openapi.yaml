@@ -8359,6 +8359,38 @@ components:
       - markdown
       - text
       title: RenderedCitation
+    ReviewCitationCounts:
+      properties:
+        checked:
+          type: integer
+          title: Checked
+        partial:
+          type: integer
+          title: Partial
+        flagged:
+          type: integer
+          title: Flagged
+        unchecked:
+          type: integer
+          title: Unchecked
+        unsupportedClaims:
+          type: integer
+          title: Unsupportedclaims
+      type: object
+      required:
+      - checked
+      - partial
+      - flagged
+      - unchecked
+      - unsupportedClaims
+      title: ReviewCitationCounts
+      description: 'Issue #386 (A3b): the book''s citations by the status its chips
+        show - the automatic
+
+        citation check''s verdicts, never a person''s verification - and its open
+        unsupported claims.
+
+        A verdict counts only while the paragraph it judged stands unchanged.'
     ReviewFirstIssue:
       properties:
         commentId:
@@ -8417,10 +8449,13 @@ components:
             $ref: '#/components/schemas/ReviewIssueTypeCount'
           type: array
           title: Types
+        citations:
+          $ref: '#/components/schemas/ReviewCitationCounts'
       type: object
       required:
       - sections
       - types
+      - citations
       title: ReviewOverview
       description: 'What the outline does not carry for the book-wide review view
         (issue

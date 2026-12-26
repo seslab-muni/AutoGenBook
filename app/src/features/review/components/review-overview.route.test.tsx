@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { db } from '@/mocks/db';
 import { seedReviewCard } from '@/mocks/fixtures';
+import { seedEvidence } from '@/features/editor/__fixtures__/citation-evidence';
 import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
@@ -173,5 +174,32 @@ describe('the review overview (issue #310)', () => {
     await user.type(within(palette).getByRole('combobox'), 'review overview');
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('dialog', { name: 'Review' })).toBeInTheDocument();
+  });
+
+  it("shows the book's citations by chip status, each with how far it can be trusted (A3b)", async () => {
+    seedEvidence(); // one passed, one flagged, one partly supported, one no measured figure
+    const { dialog } = await openOverview();
+    const stats = await within(dialog).findByRole('heading', { name: 'Citations' }, LONG);
+    const card = stats.closest('section')!;
+    const stat = (key: string) => card.querySelector(`[data-citation-stat="${key}"] button`)!;
+    expect(stat('checked')).toHaveAccessibleName(
+      '1, Auto-check passed: 9 in 10 supported on the labelled set',
+    );
+    expect(stat('partial')).toHaveAccessibleName(
+      '1, Auto-check found partial support: 3 in 10 supported on the labelled set',
+    );
+    expect(stat('flagged')).toHaveAccessibleName(
+      '1, Auto-check flagged: none supported on the labelled set',
+    );
+    expect(stat('unchecked')).toHaveAccessibleName('1, Not auto-checked: no measured figure');
+    expect(stat('claims')).toHaveAccessibleName('0, Unsupported claims');
+    expect(card).not.toHaveTextContent(/verified/i);
+  });
+
+  it('shows no citation card for a book without citations', async () => {
+    seed('sec-1-1', 'major', 'grounding', 'The date has no source.');
+    const { dialog } = await openOverview();
+    await within(dialog).findByRole('heading', { name: 'Open issues' }, LONG);
+    expect(within(dialog).queryByRole('heading', { name: 'Citations' })).toBeNull();
   });
 });

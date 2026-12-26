@@ -47,6 +47,7 @@ describe('the review overview model (issue #310)', () => {
       },
     ],
     types: [],
+    citations: { checked: 0, partial: 0, flagged: 0, unchecked: 0, unsupportedClaims: 0 },
   };
   const tree = buildOverview(flat, overview);
 

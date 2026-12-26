@@ -193,7 +193,12 @@ turns itself off when nothing is left open. Dismissing a review card moves the c
 **The review overview (issue #310).** The grid button beside the filter pill, or *Review overview*
 in the palette, opens one dialog (`features/review/components/review-overview-dialog.tsx`, modal
 `review` in the `ui-store`) for the whole book: how many sections were reviewed (of all leaves),
-the open issues by severity, the open issues by type (from `GET .../review`'s `types`, each with its
+the open issues by severity, **Citations** (issue #386, A3b: the book's citations by the status their
+chips show - the four status icons with their counts, and the open unsupported claims; each count's
+tooltip and accessible name give its measured reliability from `docs/ENGINE_REWRITE.md` A.9, such as
+"Auto-check passed: 9 in 10 supported on the labelled set" ("no measured figure" for a citation not
+auto-checked), and nothing says a person verified anything; hidden while every count is 0; the
+counts refetch when a section's text is saved or restored and when a run updates the book), the open issues by type (from `GET .../review`'s `types`, each with its
 major and minor counts beside the bar), and one **tree table** - chapters > sections > sub-sections
 to the project's depth, a real `<table>` whose parent rows hold an `aria-expanded` button naming
 the section, columns Section, Pages, Major, Minor and First open issue (the section's first open

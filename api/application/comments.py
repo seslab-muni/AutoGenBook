@@ -145,7 +145,8 @@ class CommentService:
         """Each section's first open review issue and the project's open
         issues by type (issue #310)."""
         await self._get_project(project_id)
-        return build_overview(await self._comments.list_open_reviews_for_project(project_id))
+        open_reviews = await self._comments.list_open_reviews_for_project(project_id)
+        return build_overview(open_reviews, await self._outline.list_citation_texts(project_id))
 
     async def review_rounds(self, project_id: uuid.UUID, node_id: uuid.UUID) -> list[ReviewRound]:
         """The section's revision rounds (issue #310), each issue linked to the

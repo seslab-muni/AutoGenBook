@@ -134,6 +134,10 @@ def _segments(body: str) -> list[tuple[int, int, bool]]:
     return out
 
 
+# The engine's blocks of a section, for the API's citation counts (issue #386, A3b).
+segments = _segments
+
+
 def _with_marks(text: str, start: int, end: int, low: int, high: int) -> tuple[int, int]:
     """A sentence span widened over the emphasis marks around it (`**Bold.**`)."""
     while start > low and text[start - 1] in "*_`":
