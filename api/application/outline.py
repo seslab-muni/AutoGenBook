@@ -836,7 +836,7 @@ class OutlineService:
         saved, version = await self._outline_repository.replace_all(
             project_id, flat_nodes, expected_version=expected_version, kept_fields=kept_fields
         )
-        return assign_positions(await self._with_counts(project_id, saved)), version
+        return outline_order(await self._with_counts(project_id, saved)), version
 
     async def fit_budget(self, project_id: uuid.UUID) -> list[OutlineNode]:
         """Rescale every node's page budget so the top level adds up to the
@@ -936,7 +936,7 @@ class OutlineService:
         await self._get_project(project_id)
         await self._reject_unlock_during_full_run(project_id)
         await self._outline_repository.clear_content_locked(project_id)
-        return assign_positions(
+        return outline_order(
             await self._with_counts(project_id, await self._outline_repository.list(project_id))
         )
 
