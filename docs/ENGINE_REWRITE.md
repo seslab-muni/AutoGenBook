@@ -1450,6 +1450,71 @@ recorded excerpt first.
   - the other 7 judgeable citations kept their verdicts, so all 8 now match their labels;
   - that is one judge run before and one after.
 
+### A.13 Writing from quotes (A5, a prototype)
+
+**What it does.** With `AUTOGENBOOK_WRITE_FROM_QUOTES=1` (off by default, CLI only), a book section is
+written in two steps:
+1. **Select.** An agent (`book/quotes`) selects, from the section's retrieved excerpts, the spans the
+   section will rest on: one or two whole sentences each, copied from one excerpt and given under its cite
+   key, with the point the section will make with it.
+2. **Check, deterministically.** The engine keeps a quote only where it stands word for word in the
+   excerpt the writer was shown, or in the chunk or the page its key names in the knowledge base
+   (`engine/pipeline/quotes.py:check_quotes`; whitespace, case, typographic quotes and dashes are folded).
+   A page key is checked against the text on that page only (A.12).
+3. **Write.** The writer (`book/writer_quotes`) is shown only the kept quotes and cites each one's key.
+   It writes in the book's language; the quotes stay in the sources' language.
+4. **Judge.** The review loop and its citation check run as for any draft, with the same retrieved
+   excerpts, so the verdicts compare.
+
+The kept and dropped quotes are saved per section in `.kb_cache/engine/quotes/<key>.json` (never uploaded).
+
+**Measured.** Real runs of both bench books with prod's models, each with today's loop and with
+quotes. The Czech outline comes from the spec, so both Czech runs share it. The English outline is
+generated: `en-quotes-same` and a second run of today's loop (`en-base2`) were written on `en-base`'s
+outline, the latter to show how far two runs of the same setup differ. Data:
+`scripts/bench_data/quote_writing/`.
+
+| run | draft: cited sentences | draft: found unsupported | final citations | passed | partly supported | unsupported | tokens | minutes |
+|---|---|---|---|---|---|---|---|---|
+| cs, today's loop | 254 | 7 (2.8 %) | 330 | 284 (86 %) | 45 | 1 | 1.97 M | 30.6 |
+| cs, quotes | 233 | 8 (3.4 %) | 321 | 263 (82 %) | 57 | 1 | 2.07 M | 28.8 |
+| en, today's loop | 91 | 3 (3.3 %) | 82 | 59 (72 %) | 20 | 3 | 0.62 M | 9.4 |
+| en, today's loop, again | 78 | 4 (5.1 %) | 90 | 71 (79 %) | 17 | 2 | 0.52 M | 8.8 |
+| en, quotes, same outline | 80 | 1 (1.3 %) | 82 | 62 (76 %) | 20 | 0 | 0.54 M | 7.8 |
+| en, quotes, own outline | 80 | 0 | 81 | 71 (88 %) | 10 | 0 | 0.58 M | 8.9 |
+
+- **The deterministic check dropped nothing.** 298 quotes were selected (178 Czech, 120 English), and all
+  298 stood verbatim in what their key names. The selector copies reliably. The citations that fall short do so
+  by what the sentence adds beyond its quote (the labellers' `inference` and `related` cases), which a
+  verbatim check cannot see.
+- **The judge's verdicts are as reliable in both modes.** Two independent labellers (#374's guideline,
+  agreement 69 of 72) labelled 72 citations sampled from the final records: 10 passed and 8 partly
+  supported per run, from both languages and both modes, shuffled and blind to run and verdict.
+
+  | mode | passed, truly supported | partly supported, truly supported |
+  |---|---|---|
+  | today's loop | 38 of 40 labels (0.95) | 11 of 32 (0.34) |
+  | quotes | 38 of 40 (0.95) | 14 of 32 (0.44) |
+
+  So a passed citation means the same in both modes, and A.9's figures hold.
+- **Weighted by those rates, the share of citations that are truly supported is unchanged:**
+  - Czech: 0.86 with today's loop, 0.86 with quotes;
+  - English: 0.77 and 0.81 with today's loop, 0.83 with quotes.
+- **The blind pairwise judge** (`kimi-k3.1-pro`, seed 249, sign test) finds no difference in the final
+  texts: overall 19 to 19 in Czech and 9 to 8 in English. Grounding and coverage of the brief are also
+  undecided (Czech 20 to 16 and 20 to 13; English 8 to 7 and 5 to 4). On the drafts it leaned to today's loop
+  in English (11 to 5 overall, p 0.21). In Czech the quote drafts were better structured (18 to 7, p 0.04,
+  uncorrected) but not better overall (16 to 22). Two runs of today's loop on the same outline differed
+  more than any pair above (14 to 3 overall, p 0.01): run-to-run variation is larger than the effect of
+  writing from quotes.
+- **Cost:** within a run's variation. Czech used 5 % more tokens and 6 % less time; English used 14 % fewer
+  tokens than the first run of today's loop and 4 % more than the second.
+
+**Recommendation: drop.** On both books, writing from quotes neither lowers the share of unsupported
+citations at the end nor improves the text. The verbatim check, the one part it adds, never fired. The
+setting stays off. The code is small (`engine/pipeline/quotes.py`, two prompts) and can be removed in one
+change if the owner agrees; it is kept for now so the measurement can be repeated on other books.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

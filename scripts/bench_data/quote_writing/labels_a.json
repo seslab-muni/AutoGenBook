@@ -1,0 +1,362 @@
+[
+ {
+  "item": 1,
+  "label": "inference",
+  "note": "Next-text prediction stated; claim that this alone does not ensure pedagogical quality is the writer's conclusion."
+ },
+ {
+  "item": 2,
+  "label": "supports",
+  "note": "Excerpt states every factual claim must be verified against a reliable source before use in teaching."
+ },
+ {
+  "item": 3,
+  "label": "supports",
+  "note": "Errors from human computers and typesetters stated."
+ },
+ {
+  "item": 4,
+  "label": "related",
+  "note": "Excerpt says gear engaged a different number of teeth, not engagement at different depths."
+ },
+ {
+  "item": 5,
+  "label": "supports",
+  "note": "Bardeen, Brattain, Shockley's group, December 1947, point-contact transistor all stated."
+ },
+ {
+  "item": 6,
+  "label": "supports",
+  "note": "Checklist item: prepare an example of a correct declaration; purpose clause is a gloss."
+ },
+ {
+  "item": 7,
+  "label": "supports",
+  "note": "Transparency definition stated verbatim."
+ },
+ {
+  "item": 8,
+  "label": "inference",
+  "note": "Table lists programming methods; distinguishing claim and model of function-by-memory are the writer's comparison."
+ },
+ {
+  "item": 9,
+  "label": "inference",
+  "note": "Excerpt says changing cards changed pattern; 'limited only by chain length' is a generalisation."
+ },
+ {
+  "item": 10,
+  "label": "supports",
+  "note": "Nobel Prize in Physics 1956 for the three stated."
+ },
+ {
+  "item": 11,
+  "label": "supports",
+  "note": "Tutor explains in several ways, generates practice problems, adapts pace."
+ },
+ {
+  "item": 12,
+  "label": "supports",
+  "note": "Transistors replaced tubes by late 1950s; machines smaller, cheaper, more reliable stated."
+ },
+ {
+  "item": 13,
+  "label": "supports",
+  "note": "Carry advanced neighbour, solving carrying automatically; rest is restatement."
+ },
+ {
+  "item": 14,
+  "label": "supports",
+  "note": "Students told which parts are automated; purpose clause is framing."
+ },
+ {
+  "item": 15,
+  "label": "inference",
+  "note": "Table only lists ENIAC programming method; counterfactual about manual reconfiguration is writer's."
+ },
+ {
+  "item": 16,
+  "label": "supports",
+  "note": "Ask for correct answer, explanation, misconception behind wrong options stated."
+ },
+ {
+  "item": 17,
+  "label": "supports",
+  "note": "Third check: tool accessible to all students regardless of budget."
+ },
+ {
+  "item": 18,
+  "label": "supports",
+  "note": "1804 Jacquard loom controlled by punched card chain; 'fundamentally altered' is framing."
+ },
+ {
+  "item": 19,
+  "label": "supports",
+  "note": "Program loaded as quickly as data, avoiding rewiring."
+ },
+ {
+  "item": 20,
+  "label": "supports",
+  "note": "Cambridge mathematician, 1822, mechanical computation and printing of tables stated."
+ },
+ {
+  "item": 21,
+  "label": "related",
+  "note": "Germanium, amplifier and switch stated; denser circuitry and fragile glass tubes not stated."
+ },
+ {
+  "item": 22,
+  "label": "supports",
+  "note": "Transparency: students state openly when and how tools were used."
+ },
+ {
+  "item": 23,
+  "label": "related",
+  "note": "Required category and critique example stated; 'testing model limits' example not in excerpt."
+ },
+ {
+  "item": 24,
+  "label": "supports",
+  "note": "Three categories prohibited, permitted with declaration, required stated."
+ },
+ {
+  "item": 25,
+  "label": "supports",
+  "note": "Stepped drum is a cylinder with teeth of increasing length."
+ },
+ {
+  "item": 26,
+  "label": "supports",
+  "note": "Patterns from training data, stereotypes, perspectives presented as neutral; restatement."
+ },
+ {
+  "item": 27,
+  "label": "supports",
+  "note": "Hallucination definition and consequence of how models work, not rare malfunction."
+ },
+ {
+  "item": 28,
+  "label": "supports",
+  "note": "Tutor capabilities stated."
+ },
+ {
+  "item": 29,
+  "label": "inference",
+  "note": "Plain-language summaries and transcripts stated; easing orientation and reducing cognitive load is writer's consequence."
+ },
+ {
+  "item": 30,
+  "label": "supports",
+  "note": "Four components listed verbatim."
+ },
+ {
+  "item": 31,
+  "label": "supports",
+  "note": "Hallucinations defined; verification required."
+ },
+ {
+  "item": 32,
+  "label": "supports",
+  "note": "Table: Baby used vacuum tubes as switching technology."
+ },
+ {
+  "item": 33,
+  "label": "supports",
+  "note": "Operation cards and variable cards described as in excerpt."
+ },
+ {
+  "item": 34,
+  "label": "supports",
+  "note": "Omitting audience is most common mistake; first-year vs doctoral stated."
+ },
+ {
+  "item": 35,
+  "label": "supports",
+  "note": "Engine could not originate anything, only do what ordered."
+ },
+ {
+  "item": 36,
+  "label": "supports",
+  "note": "Oral exams and defences let teacher verify understanding directly."
+ },
+ {
+  "item": 37,
+  "label": "supports",
+  "note": "Separation still basis of most computers stated."
+ },
+ {
+  "item": 38,
+  "label": "supports",
+  "note": "Integrity: assessed work reflects student's own learning."
+ },
+ {
+  "item": 39,
+  "label": "supports",
+  "note": "Invented references and misattributed quotations stated as hallucinations."
+ },
+ {
+  "item": 40,
+  "label": "related",
+  "note": "Not rare malfunction stated; next-word statistical prediction mechanism not in this excerpt."
+ },
+ {
+  "item": 41,
+  "label": "supports",
+  "note": "Tutor capabilities stated."
+ },
+ {
+  "item": 42,
+  "label": "supports",
+  "note": "Software history from EDSAC subroutine library begins with keeping instructions in memory."
+ },
+ {
+  "item": 43,
+  "label": "supports",
+  "note": "Every factual claim must be verified against reliable source."
+ },
+ {
+  "item": 44,
+  "label": "supports",
+  "note": "The three named received Nobel Prize in Physics 1956."
+ },
+ {
+  "item": 45,
+  "label": "supports",
+  "note": "Never built, main elements of modern computer, general-purpose vs single-class calculator stated."
+ },
+ {
+  "item": 46,
+  "label": "inference",
+  "note": "Few-shot with worked examples effective for fixed formats; glossary consistency and accuracy gain is writer's application."
+ },
+ {
+  "item": 47,
+  "label": "inference",
+  "note": "1822 proposal stated; eliminating human error in arithmetic and transcription is drawn consequence."
+ },
+ {
+  "item": 48,
+  "label": "related",
+  "note": "Programs as data stated, but excerpt says nothing about the Manchester team."
+ },
+ {
+  "item": 49,
+  "label": "inference",
+  "note": "Question banks at difficulty levels stated; enabling in-class differentiation is writer's consequence."
+ },
+ {
+  "item": 50,
+  "label": "inference",
+  "note": "Cut-off and local rules stated; legislative-changes example is writer's generalisation."
+ },
+ {
+  "item": 51,
+  "label": "supports",
+  "note": "Conditional branching and repetition made it general-purpose; punched-card instructions stated."
+ },
+ {
+  "item": 52,
+  "label": "supports",
+  "note": "Universal machine imitating any other via tape description stated."
+ },
+ {
+  "item": 53,
+  "label": "supports",
+  "note": "Pricing per token and max context length in tokens stated."
+ },
+ {
+  "item": 54,
+  "label": "supports",
+  "note": "Tokens are frequent fragments of words."
+ },
+ {
+  "item": 55,
+  "label": "related",
+  "note": "Excerpt says institutional licence; VUT, data protection and regulation compliance not stated."
+ },
+ {
+  "item": 56,
+  "label": "supports",
+  "note": "Mill performed arithmetic on numbers brought from the store."
+ },
+ {
+  "item": 57,
+  "label": "supports",
+  "note": "Anonymisation: names and identifiers removed from texts."
+ },
+ {
+  "item": 58,
+  "label": "supports",
+  "note": "Demonstrate hallucination, ask verification, discuss undermining purpose stated."
+ },
+ {
+  "item": 59,
+  "label": "supports",
+  "note": "Note G listed sequence of operations and variables."
+ },
+ {
+  "item": 60,
+  "label": "related",
+  "note": "Zero-shot definition stated; that it suffices for simple tasks with general knowledge is not."
+ },
+ {
+  "item": 61,
+  "label": "supports",
+  "note": "Draft edited by teacher, course-specific context added, every fact checked."
+ },
+ {
+  "item": 62,
+  "label": "supports",
+  "note": "Store held numbers on columns of wheels; mill works on values as from memory."
+ },
+ {
+  "item": 63,
+  "label": "related",
+  "note": "Assemblers and compilers depend on property; their descriptions (mnemonics, high-level languages) not stated."
+ },
+ {
+  "item": 64,
+  "label": "inference",
+  "note": "Self-modification stated; impossibility in plugboard systems is writer's comparison."
+ },
+ {
+  "item": 65,
+  "label": "supports",
+  "note": "Training stops at fixed moment, cut-off, knows nothing unless supplied in prompt."
+ },
+ {
+  "item": 66,
+  "label": "supports",
+  "note": "LLM neural network trained on large text, predicts next piece of text."
+ },
+ {
+  "item": 67,
+  "label": "related",
+  "note": "Store and mill described, but excerpt does not mention Lovelace or Note G."
+ },
+ {
+  "item": 68,
+  "label": "inference",
+  "note": "Carry solved automatically stated; reducing human error is writer's consequence."
+ },
+ {
+  "item": 69,
+  "label": "inference",
+  "note": "Baby first to run stored program; contrast with rewiring predecessors is writer's comparison."
+ },
+ {
+  "item": 70,
+  "label": "supports",
+  "note": "Sentence matches excerpt verbatim."
+ },
+ {
+  "item": 71,
+  "label": "related",
+  "note": "Tutor capabilities stated; claim that prompt-engineering skill enables this is not."
+ },
+ {
+  "item": 72,
+  "label": "supports",
+  "note": "Skip forward or backward in cards depending on result stated."
+ }
+]
