@@ -48,6 +48,7 @@ function bookOf(projectId: string): BookProvenance {
     statement: [
       '## How this text was prepared {.unnumbered}',
       `The system drafted ${sections.length} of the ${sections.length} sections.`,
+      'The authors are responsible for the content of this text.',
     ],
     enabled: Boolean(db.projects.get(projectId)?.aiStatement),
   };

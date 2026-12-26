@@ -7,7 +7,10 @@ revised, how many people wrote or changed, how many the AI assistant drafted at 
 where people accepted the assistant's wording, how many people edited and commented. It names
 no one and never states a share of authorship: section counts are counts of sections, not of
 words or effort. A section whose text predates the record is said to be unknown, never claimed.
-Czech for a Czech book, English otherwise.
+It closes with the authors' declaration that they are responsible for the content
+(`RESPONSIBILITY`): not a fact from the record but what switching the statement on declares, so
+it closes every variant, and names no one either (the title page names the authors). Czech for a
+Czech book, English otherwise.
 
     statement_markdown(AiUse.from_json(data), language="cs")  # -> Markdown parts, heading first
 """
@@ -17,6 +20,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
+
+
+# The statement's last paragraph, in every variant (issue #397 follow-up: the owner's decision).
+RESPONSIBILITY = {
+    "cs": "Za obsah textu odpovídají jeho autoři.",
+    "en": "The authors are responsible for the content of this text.",
+}
 
 
 @dataclass(frozen=True)
@@ -149,6 +159,7 @@ def _english(use: AiUse) -> list[str]:
         people.append(f"{use.commenters} {_en(use.commenters, 'person', 'people')} commented on it.")
     if people:
         parts.append(" ".join(people))
+    parts.append(RESPONSIBILITY["en"])
     return parts
 
 
@@ -209,6 +220,7 @@ def _czech(use: AiUse) -> list[str]:
         )
     if people:
         parts.append(" ".join(people))
+    parts.append(RESPONSIBILITY["cs"])
     return parts
 
 

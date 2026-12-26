@@ -97,6 +97,7 @@ async def test_the_book_record_and_its_statement(
     assert (body["language"], body["enabled"]) == ("cs", False)
     assert body["statement"][0] == "## Jak text vznikl {.unnumbered}"
     assert "Systém navrhl 1 z 3 oddílů a jeho automatická kontrola z nich následně upravila 1." in body["statement"][2]
+    assert body["statement"][-1] == "Za obsah textu odpovídají jeho autoři."  # the preview ends as the exports do
 
 
 async def test_the_section_record_and_who_may_read_it(

@@ -54,6 +54,7 @@ function record(): BookProvenance {
       '## Jak text vznikl {.unnumbered}',
       'Text vznikl s pomocí systému AutoGenBook.',
       'Systém navrhl 1 z 1 oddílů.',
+      'Za obsah textu odpovídají jeho autoři.',
     ],
     enabled: false,
   };
@@ -72,6 +73,9 @@ describe('how the text came to be (issue #384)', () => {
       'cs',
     );
     expect(within(dialog).getByText('Systém navrhl 1 z 1 oddílů.')).toBeInTheDocument();
+    // The authors' declaration closes the statement, as in the exports.
+    const closing = within(dialog).getByText('Za obsah textu odpovídají jeho autoři.');
+    expect(closing.nextElementSibling).toBeNull();
     const sections = within(dialog).getByRole('list', { name: 'Sections' });
     expect(sections).toHaveTextContent('1.1');
     expect(sections).toHaveTextContent(
