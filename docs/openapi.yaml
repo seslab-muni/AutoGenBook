@@ -4684,26 +4684,31 @@ components:
         byPeople:
           type: integer
           title: Bypeople
+        byAssistant:
+          type: integer
+          title: Byassistant
         unknown:
           type: integer
           title: Unknown
         suggestions:
           type: integer
           title: Suggestions
+        runs:
+          type: integer
+          title: Runs
+        web:
+          type: boolean
+          title: Web
         models:
           items:
             type: string
           type: array
           title: Models
         editors:
-          items:
-            type: string
-          type: array
+          type: integer
           title: Editors
         commenters:
-          items:
-            type: string
-          type: array
+          type: integer
           title: Commenters
       type: object
       required:
@@ -4712,8 +4717,11 @@ components:
       - revised
       - edited
       - byPeople
+      - byAssistant
       - unknown
       - suggestions
+      - runs
+      - web
       - models
       - editors
       - commenters
@@ -9213,6 +9221,7 @@ components:
           type: string
           enum:
           - system
+          - assistant
           - people
           - unknown
           title: Origin
@@ -9252,9 +9261,12 @@ components:
       - commenters
       title: SectionProvenance
       description: 'How one section''s text came to be. `origin`: `system` (a run
-        drafted it), `people`
+        drafted it), `assistant`
 
-        (written by people, no draft), `unknown` (its text predates the record).'
+        (only accepted copilot suggestions wrote it), `people` (written by people,
+        no draft),
+
+        `unknown` (its text predates the record).'
     SectionRestoreRequest:
       properties:
         expectedContentHash:

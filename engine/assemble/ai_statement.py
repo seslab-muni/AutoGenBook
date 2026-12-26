@@ -3,15 +3,18 @@
 The caller hands the facts over (`AiUse`, read from the JSON file `--ai-use` names; the web API
 writes it from a project's section history before an export). The statement says only what
 those facts support: how many sections the system drafted, how many its automated review
-revised, how many people wrote or changed, where they accepted the assistant's wording, who
-edited and who commented. It never states a share of authorship: section counts are counts of
-sections, not of words or effort. Czech for a Czech book, English otherwise.
+revised, how many people wrote or changed, how many the AI assistant drafted at someone's request,
+where people accepted the assistant's wording, how many people edited and commented. It names
+no one and never states a share of authorship: section counts are counts of sections, not of
+words or effort. A section whose text predates the record is said to be unknown, never claimed.
+Czech for a Czech book, English otherwise.
 
     statement_markdown(AiUse.from_json(data), language="cs")  # -> Markdown parts, heading first
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -19,124 +22,150 @@ from typing import Any, Mapping
 @dataclass(frozen=True)
 class AiUse:
     sections: int = 0
-    """Sections with text."""
+    """Sections with text (those the export prints)."""
     drafted: int = 0
     """Sections whose text the system drafted (a run wrote it)."""
     revised: int = 0
     """Of those, sections the automated review revised."""
     edited: int = 0
-    """Sections people changed after the system's draft."""
+    """Sections whose text people changed after the system's draft (it differs from the draft)."""
     by_people: int = 0
     """Sections people wrote without a system draft."""
+    by_assistant: int = 0
+    """Sections the AI assistant drafted at a person's request (accepted suggestions only)."""
     unknown: int = 0
     """Sections whose text predates the record: how it came to be is not known."""
     suggestions: int = 0
     """Sections where people accepted wording the AI assistant suggested."""
+    runs: int = 0
+    """Generation runs that wrote text into the project (some may predate the record)."""
+    web: bool = False
+    """A drafting run also searched the web."""
     models: list[str] = field(default_factory=list)
-    editors: list[str] = field(default_factory=list)
-    commenters: list[str] = field(default_factory=list)
+    """The main language models of the drafting runs and the assistant (helper models not listed)."""
+    editors: int = 0
+    """People whose changes are in the text."""
+    commenters: int = 0
+    """People who commented."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "AiUse":
         def count(name: str) -> int:
+            value = data.get(name)
+            if isinstance(value, list):  # a list of names counts its people
+                return len([v for v in value if str(v).strip()])
             try:
-                return max(0, int(data.get(name) or 0))
+                return max(0, int(value or 0))
             except (TypeError, ValueError):
                 return 0
 
-        def names(name: str) -> list[str]:
-            value = data.get(name) or []
-            return [str(v).strip() for v in value if str(v).strip()][:50] if isinstance(value, list) else []
-
+        models = data.get("models") or []
         return cls(
             sections=count("sections"), drafted=count("drafted"), revised=count("revised"),
-            edited=count("edited"), by_people=count("by_people"), unknown=count("unknown"),
-            suggestions=count("suggestions"), models=names("models"), editors=names("editors"),
-            commenters=names("commenters"),
+            edited=count("edited"), by_people=count("by_people"), by_assistant=count("by_assistant"),
+            unknown=count("unknown"), suggestions=count("suggestions"), runs=count("runs"),
+            web=bool(data.get("web")),
+            models=[str(m).strip() for m in models if str(m).strip()][:10] if isinstance(models, list) else [],
+            editors=count("editors"), commenters=count("commenters"),
         )
 
     @property
     def ai_used(self) -> bool:
-        return self.drafted > 0 or self.suggestions > 0
+        return self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0 or self.runs > 0
+
+
+def _plain(text: str) -> str:
+    """A model's name as literal text in Markdown."""
+    return re.sub(r"([\\`*_{}\[\]()#+!|<>$~])", r"\\\1", text)
 
 
 def _join(names: list[str], conjunction: str) -> str:
+    names = [_plain(n) for n in names]
     if len(names) <= 1:
         return "".join(names)
     return f"{', '.join(names[:-1])} {conjunction} {names[-1]}"
 
 
-def _cs_sections(n: int) -> str:
-    """oddíl / oddíly / oddílů after a number (nominative/accusative)."""
-    return "oddíl" if n == 1 else "oddíly" if 2 <= n <= 4 else "oddílů"
+def _cs(n: int, one: str, few: str, many: str) -> str:
+    return one if n == 1 else few if 2 <= n <= 4 else many
 
 
-def _en_sections(n: int) -> str:
-    return "section" if n == 1 else "sections"
+def _en(n: int, one: str, many: str) -> str:
+    return one if n == 1 else many
 
 
 def _english(use: AiUse) -> list[str]:
     parts = ["## How this text was prepared {.unnumbered}"]
     if use.ai_used:
-        model = f" (language model: {_join(use.models, 'and')})" if use.models else ""
+        label = _en(len(use.models), "main language model", "main language models")
+        model = f" ({label}: {_join(use.models, 'and')})" if use.models else ""
+        origin = "sources the authors selected and uploaded" + (" and from web searches" if use.web else "")
         parts.append(
-            f"This text was prepared with AutoGenBook, a system that uses generative AI{model} to draft "
-            "text from sources the authors selected and uploaded."
+            f"This text was prepared with AutoGenBook, a system that uses generative AI{model} to draft text from {origin}."
         )
-    else:
+    elif not use.unknown:
         parts.append("No part of this text was drafted by an AI system.")
     sentences: list[str] = []
     if use.drafted:
         revised = f"; its automated review then revised {use.revised} of them" if use.revised else ""
-        sentences.append(f"The system drafted {use.drafted} of the {use.sections} sections{revised}.")
+        sentences.append(
+            f"The system drafted {use.drafted} of the {use.sections} {_en(use.sections, 'section', 'sections')}{revised}."
+        )
+    if use.by_assistant:
+        sentences.append(
+            f"The AI assistant drafted {use.by_assistant} {_en(use.by_assistant, 'section', 'sections')} at people's request."
+        )
     if use.by_people:
-        sentences.append(f"People wrote {use.by_people} {_en_sections(use.by_people)} without a system draft.")
+        sentences.append(f"People wrote {use.by_people} {_en(use.by_people, 'section', 'sections')} without a system draft.")
     if use.edited:
-        sentences.append(f"People changed {use.edited} {_en_sections(use.edited)} after the system's draft.")
+        sentences.append(f"People changed {use.edited} {_en(use.edited, 'section', 'sections')} after the system's draft.")
     if use.suggestions:
         sentences.append(
-            f"In {use.suggestions} {_en_sections(use.suggestions)}, people accepted wording suggested by the AI assistant."
+            f"In {use.suggestions} {_en(use.suggestions, 'section', 'sections')}, people accepted wording suggested by the AI assistant."
         )
     if use.unknown:
         sentences.append(
-            f"For {use.unknown} {_en_sections(use.unknown)}, the record does not show how the text came to be "
+            f"For {use.unknown} {_en(use.unknown, 'section', 'sections')}, the record does not show how the text came to be "
             "(it was written before the record began)."
         )
     if sentences:
         parts.append(" ".join(sentences))
     people: list[str] = []
     if use.editors:
-        people.append(f"Edited by {_join(use.editors, 'and')}.")
+        people.append(f"{use.editors} {_en(use.editors, 'person', 'people')} edited the text.")
     if use.commenters:
-        people.append(f"Commented on by {_join(use.commenters, 'and')}.")
+        people.append(f"{use.commenters} {_en(use.commenters, 'person', 'people')} commented on it.")
     if people:
         parts.append(" ".join(people))
-    if use.drafted:
-        parts.append(
-            "The system checked its citations automatically against the cited passages of the sources. "
-            "Such a check can miss errors and does not replace reading by a person."
-        )
     return parts
 
 
 def _czech(use: AiUse) -> list[str]:
     parts = ["## Jak text vznikl {.unnumbered}"]
     if use.ai_used:
-        model = f" (jazykový model: {_join(use.models, 'a')})" if use.models else ""
+        label = _cs(len(use.models), "hlavní jazykový model", "hlavní jazykové modely", "hlavní jazykové modely")
+        model = f" ({label}: {_join(use.models, 'a')})" if use.models else ""
+        origin = "ze zdrojů, jež vybrali a nahráli autoři" + (", a z výsledků vyhledávání na webu" if use.web else "")
         parts.append(
             f"Text vznikl s pomocí systému AutoGenBook, který s využitím generativní umělé inteligence{model} "
-            "navrhuje text ze zdrojů, jež vybrali a nahráli autoři."
+            f"navrhuje text {origin}."
         )
-    else:
+    elif not use.unknown:
         parts.append("Žádnou část textu nenavrhl systém umělé inteligence.")
     sentences: list[str] = []
     if use.drafted:
         revised = f" a jeho automatická kontrola z nich následně upravila {use.revised}" if use.revised else ""
-        sentences.append(f"Systém navrhl {use.drafted} z {use.sections} oddílů{revised}.")
+        sentences.append(
+            f"Systém navrhl {use.drafted} z {use.sections} {_cs(use.sections, 'oddílu', 'oddílů', 'oddílů')}{revised}."
+        )
+    if use.by_assistant:
+        sentences.append(
+            f"Asistent AI na žádost lidí navrhl {use.by_assistant} {_cs(use.by_assistant, 'oddíl', 'oddíly', 'oddílů')}."
+        )
     if use.by_people:
-        sentences.append(f"Lidé napsali {use.by_people} {_cs_sections(use.by_people)} bez návrhu systému.")
+        sentences.append(f"Lidé napsali {use.by_people} {_cs(use.by_people, 'oddíl', 'oddíly', 'oddílů')} bez návrhu systému.")
     if use.edited:
-        sentences.append(f"Lidé upravili {use.edited} {_cs_sections(use.edited)} po návrhu systému.")
+        sentences.append(f"Lidé upravili {use.edited} {_cs(use.edited, 'oddíl', 'oddíly', 'oddílů')} po návrhu systému.")
     if use.suggestions:
         where = "oddílu" if use.suggestions == 1 else "oddílech"
         sentences.append(f"V {use.suggestions} {where} lidé přijali formulace navržené asistentem AI.")
@@ -149,16 +178,20 @@ def _czech(use: AiUse) -> list[str]:
         parts.append(" ".join(sentences))
     people: list[str] = []
     if use.editors:
-        people.append(f"Text upravovali: {_join(use.editors, 'a')}.")
+        people.append(
+            "Text "
+            + _cs(use.editors, f"upravoval {use.editors} člověk", f"upravovali {use.editors} lidé", f"upravovalo {use.editors} lidí")
+            + "."
+        )
     if use.commenters:
-        people.append(f"Text komentovali: {_join(use.commenters, 'a')}.")
+        people.append(
+            "Text "
+            + _cs(use.commenters, f"komentoval {use.commenters} člověk", f"komentovali {use.commenters} lidé",
+                  f"komentovalo {use.commenters} lidí")
+            + "."
+        )
     if people:
         parts.append(" ".join(people))
-    if use.drafted:
-        parts.append(
-            "Citace systém automaticky zkontroloval proti citovaným pasážím zdrojů. "
-            "Taková kontrola může chyby přehlédnout a nenahrazuje čtení člověkem."
-        )
     return parts
 
 

@@ -6,7 +6,8 @@ Create Date: 2026-12-29 12:00:00.000000
 
 Issue #384: on, an export of the project's current text closes with a statement (Czech or
 English) of how AI was used, written from the section history; off (the default, also for
-every existing project), no statement.
+every existing project), no statement. An index on `section_versions.project_id` (live rows)
+serves the record that statement is written from.
 """
 from __future__ import annotations
 
@@ -26,7 +27,15 @@ def upgrade() -> None:
         "projects",
         sa.Column("ai_statement", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
+    # The record reads a project's versions at once.
+    op.create_index(
+        "ix_section_versions_project_live",
+        "section_versions",
+        ["project_id"],
+        postgresql_where=sa.text("deleted_at IS NULL"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_section_versions_project_live", table_name="section_versions")
     op.drop_column("projects", "ai_statement")

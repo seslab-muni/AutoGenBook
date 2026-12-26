@@ -2013,16 +2013,22 @@ export interface components {
             edited: number;
             /** Bypeople */
             byPeople: number;
+            /** Byassistant */
+            byAssistant: number;
             /** Unknown */
             unknown: number;
             /** Suggestions */
             suggestions: number;
+            /** Runs */
+            runs: number;
+            /** Web */
+            web: boolean;
             /** Models */
             models: string[];
             /** Editors */
-            editors: string[];
+            editors: number;
             /** Commenters */
-            commenters: string[];
+            commenters: number;
         };
         /**
          * ArtifactKind
@@ -4425,8 +4431,9 @@ export interface components {
         };
         /**
          * SectionProvenance
-         * @description How one section's text came to be. `origin`: `system` (a run drafted it), `people`
-         *     (written by people, no draft), `unknown` (its text predates the record).
+         * @description How one section's text came to be. `origin`: `system` (a run drafted it), `assistant`
+         *     (only accepted copilot suggestions wrote it), `people` (written by people, no draft),
+         *     `unknown` (its text predates the record).
          */
         SectionProvenance: {
             /**
@@ -4442,7 +4449,7 @@ export interface components {
              * Origin
              * @enum {string}
              */
-            origin: "system" | "people" | "unknown";
+            origin: "system" | "assistant" | "people" | "unknown";
             /** Drafts */
             drafts: components["schemas"]["DraftOut"][];
             /** Changedafterdraft */

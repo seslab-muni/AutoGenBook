@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.domain.models import VersionKind
+from api.domain.models import RunKind, RunStatus, VersionKind
 from api.domain.provenance import CommentRow, ReviewRow, RunRow, SuggestionRow, VersionRow
 from api.infrastructure.db.models import (
     NodeCommentRecord,
@@ -30,8 +30,9 @@ class SqlAlchemyProvenanceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def versions(self, project_id: uuid.UUID) -> list[VersionRow]:
-        """Every recorded version of the project's sections (without their texts), oldest first."""
+    async def versions(self, project_id: uuid.UUID, node_id: uuid.UUID | None = None) -> list[VersionRow]:
+        """Every recorded version of the project's sections (one section's with `node_id`),
+        without their texts, oldest first."""
         rows = await self._session.execute(
             select(
                 SectionVersionRecord.node_id,
@@ -43,7 +44,11 @@ class SqlAlchemyProvenanceRepository:
                 SectionVersionRecord.created_at,
             )
             .outerjoin(UserRecord, UserRecord.id == SectionVersionRecord.author_id)
-            .where(SectionVersionRecord.project_id == project_id, SectionVersionRecord.deleted_at.is_(None))
+            .where(
+                SectionVersionRecord.project_id == project_id,
+                SectionVersionRecord.deleted_at.is_(None),
+                *([SectionVersionRecord.node_id == node_id] if node_id else []),
+            )
             .order_by(SectionVersionRecord.created_at, SectionVersionRecord.id)
         )
         return [
@@ -54,7 +59,7 @@ class SqlAlchemyProvenanceRepository:
             for node_id, kind, author_id, name, run_id, suggestion_id, created_at in rows
         ]
 
-    async def latest_run_texts(self, project_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    async def latest_run_texts(self, project_id: uuid.UUID, node_id: uuid.UUID | None = None) -> dict[uuid.UUID, str]:
         """Each section's newest run-written text (what the system drafted last)."""
         newest = (
             select(SectionVersionRecord.node_id, func.max(SectionVersionRecord.created_at).label("at"))
@@ -62,6 +67,7 @@ class SqlAlchemyProvenanceRepository:
                 SectionVersionRecord.project_id == project_id,
                 SectionVersionRecord.kind == VersionKind.RUN.value,
                 SectionVersionRecord.deleted_at.is_(None),
+                *([SectionVersionRecord.node_id == node_id] if node_id else []),
             )
             .group_by(SectionVersionRecord.node_id)
             .subquery()
@@ -74,11 +80,11 @@ class SqlAlchemyProvenanceRepository:
                     newest.c.at == SectionVersionRecord.created_at,
                     SectionVersionRecord.kind == VersionKind.RUN.value,
                 ),
-            )
+            ).where(SectionVersionRecord.project_id == project_id, SectionVersionRecord.deleted_at.is_(None))
         )
         return {node_id: text for node_id, text in rows}
 
-    async def reviews(self, project_id: uuid.UUID) -> list[ReviewRow]:
+    async def reviews(self, project_id: uuid.UUID, node_id: uuid.UUID | None = None) -> list[ReviewRow]:
         """Per section and run, the rounds of its live review and how many of them were kept."""
         rows = await self._session.execute(
             select(
@@ -88,7 +94,11 @@ class SqlAlchemyProvenanceRepository:
                 func.sum(sa.cast(NodeReviewRoundRecord.kept, sa.Integer)),
                 func.max(NodeReviewRoundRecord.created_at),
             )
-            .where(NodeReviewRoundRecord.project_id == project_id, NodeReviewRoundRecord.deleted_at.is_(None))
+            .where(
+                NodeReviewRoundRecord.project_id == project_id,
+                NodeReviewRoundRecord.deleted_at.is_(None),
+                *([NodeReviewRoundRecord.node_id == node_id] if node_id else []),
+            )
             .group_by(NodeReviewRoundRecord.node_id, NodeReviewRoundRecord.run_id)
         )
         return [
@@ -108,6 +118,7 @@ class SqlAlchemyProvenanceRepository:
             run_id: RunRow(
                 id=run_id,
                 model=str((options or {}).get("llm_model") or "") or None,
+                web=bool((options or {}).get("enable_web_rag")),
                 started_by_name=name,
                 at=_aware(started or queued),
             )
@@ -129,7 +140,21 @@ class SqlAlchemyProvenanceRepository:
             for comment_id, name, payload in rows
         }
 
-    async def commenters(self, project_id: uuid.UUID) -> list[CommentRow]:
+    async def generation_runs(self, project_id: uuid.UUID) -> int:
+        """Succeeded runs that wrote text into the project (full and section runs) - also those
+        from before the record began."""
+        return int(
+            await self._session.scalar(
+                select(func.count()).where(
+                    RunRecord.project_id == project_id,
+                    RunRecord.status == RunStatus.succeeded,
+                    RunRecord.kind.in_([RunKind.full, RunKind.regenerate_section]),
+                )
+            )
+            or 0
+        )
+
+    async def commenters(self, project_id: uuid.UUID, node_id: uuid.UUID | None = None) -> list[CommentRow]:
         """Who wrote the project's live comments and replies, per section."""
         rows = await self._session.execute(
             select(NodeCommentRecord.node_id, UserRecord.display_name)
@@ -138,6 +163,7 @@ class SqlAlchemyProvenanceRepository:
                 NodeCommentRecord.project_id == project_id,
                 NodeCommentRecord.kind == "comment",
                 NodeCommentRecord.deleted_at.is_(None),
+                *([NodeCommentRecord.node_id == node_id] if node_id else []),
             )
             .distinct()
         )

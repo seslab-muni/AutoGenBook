@@ -29,13 +29,14 @@ class AcceptedSuggestionOut(BaseSchema):
 
 
 class SectionProvenance(BaseSchema):
-    """How one section's text came to be. `origin`: `system` (a run drafted it), `people`
-    (written by people, no draft), `unknown` (its text predates the record)."""
+    """How one section's text came to be. `origin`: `system` (a run drafted it), `assistant`
+    (only accepted copilot suggestions wrote it), `people` (written by people, no draft),
+    `unknown` (its text predates the record)."""
 
     node_id: uuid.UUID
     number: str
     title: str
-    origin: Literal["system", "people", "unknown"]
+    origin: Literal["system", "assistant", "people", "unknown"]
     drafts: list[DraftOut]
     changed_after_draft: bool
     editors: list[str]
@@ -52,11 +53,17 @@ class AiUseFacts(BaseSchema):
     revised: int
     edited: int
     by_people: int
+    by_assistant: int
     unknown: int
     suggestions: int
+    runs: int
+    """Generation runs that wrote text into the project (also before the record began)."""
+    web: bool
+    """A drafting run also searched the web."""
     models: list[str]
-    editors: list[str]
-    commenters: list[str]
+    editors: int
+    """People whose changes are in the text."""
+    commenters: int
 
 
 class BookProvenance(BaseSchema):

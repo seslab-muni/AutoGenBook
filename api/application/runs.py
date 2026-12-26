@@ -2032,7 +2032,18 @@ class GenerationService:
             await self._sync_content_locks(run, flat_nodes)
             await run_in_threadpool(_write_section_texts, out_dir, assign_positions(flat_nodes))
             if run.options.ai_statement and self._provenance is not None:
-                await self._write_ai_use(run, flat_nodes, facts)
+                if Path(str(self._settings.cli_entrypoint)).name == "main.py":
+                    await self._emit_setup_warning(
+                        run, "The statement of AI use is left out: this deployment's CLI does not write it."
+                    )
+                else:
+                    try:
+                        await self._write_ai_use(run, flat_nodes, facts)
+                    except Exception:  # noqa: BLE001 - the export goes on without the statement
+                        logger.exception("run %s: the facts of the AI-use statement could not be built", run.id)
+                        await self._emit_setup_warning(
+                            run, "The statement of AI use is left out: its facts could not be read."
+                        )
         else:
             await self._emit_setup_warning(
                 run,

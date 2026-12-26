@@ -101,6 +101,11 @@ async def prune_history(outline: OutlineRepository, node_id: uuid.UUID, current_
     run = next((v for v in newest_first if v.kind == VersionKind.RUN), None)
     if run is not None:
         kept.add(run.id)
+    # The text from before the record began stays too: without it a section whose first text
+    # nobody recorded would read as written by people (issue #384, the record of its origin).
+    earlier = next((v for v in versions if v.kind == VersionKind.EARLIER), None)
+    if earlier is not None:
+        kept.add(earlier.id)
     doomed = [v for v in versions if v.id not in kept]
     if not doomed:
         return 0

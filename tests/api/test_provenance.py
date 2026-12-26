@@ -91,8 +91,8 @@ async def test_the_book_record_and_its_statement(
         True, ["Jiří Dvořák"], ["Žofie Řeháková"],
     )
     assert body["facts"] == {
-        "sections": 3, "drafted": 1, "revised": 1, "edited": 1, "byPeople": 1, "unknown": 1, "suggestions": 0,
-        "models": ["qwen3.8-flash-next"], "editors": ["Jiří Dvořák"], "commenters": ["Žofie Řeháková"],
+        "sections": 3, "drafted": 1, "revised": 1, "edited": 1, "byPeople": 1, "byAssistant": 0, "unknown": 1,
+        "suggestions": 0, "runs": 1, "web": False, "models": ["qwen3.8-flash-next"], "editors": 1, "commenters": 1,
     }
     assert (body["language"], body["enabled"]) == ("cs", False)
     assert body["statement"][0] == "## Jak text vznikl {.unnumbered}"
@@ -140,3 +140,97 @@ async def test_the_setting_and_the_facts_an_export_receives(
     assert argv[argv.index("--ai-use") + 1] == str(facts)
     off = RunOptions(outline="project")
     assert "--ai-use" not in book_command.build_command(tmp_path, off, get_settings())[0]
+
+
+
+async def _versions(session_factory, pid, node, *rows) -> None:
+    """Insert history rows `(kind, text, author_id, run_id, minutes_ago)` and set the node's text to the last."""
+    now = datetime.now(timezone.utc)
+    async with session_factory() as session:
+        for kind, text, author, run_id, ago in rows:
+            at = now - timedelta(minutes=ago)
+            session.add(SectionVersionRecord(
+                id=uuid.uuid4(), project_id=pid, node_id=node, kind=kind, content_markdown=text,
+                author_id=author, run_id=run_id, created_at=at, updated_at=at,
+            ))
+        await session.execute(update(OutlineNodeRecord).where(OutlineNodeRecord.id == node).values(content_markdown=rows[-1][1]))
+        await session.commit()
+
+
+async def test_the_record_says_only_what_the_history_supports(
+    authed_client: AsyncClient, session_factory, seeded_user: User, client_for
+) -> None:
+    project_id = (await authed_client.post("/api/v1/projects", json=PROJECT)).json()["id"]
+    pid = uuid.UUID(project_id)
+    restored, overwritten, assisted, reviewed, parent = [
+        uuid.UUID(await _node(authed_client, project_id, t)) for t in ("Obnoveno", "Přepsáno", "Asistent", "Revize", "Rodič")
+    ]
+    child = uuid.UUID((await authed_client.post(f"/api/v1/projects/{project_id}/outline", json={"title": "Dítě", "parentId": str(parent)})).json()["id"])
+    _, bob = await client_for("bob@example.com", "Bob")
+    await share(session_factory, project_id, bob, "editor")
+    run_id = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(RunRecord(id=run_id, project_id=pid, kind=RunKind.full, status=RunStatus.succeeded, work_dir="/tmp/x",
+                              started_by=seeded_user.id, queued_at=datetime.now(timezone.utc),
+                              options={"outline": "project", "llm_model": "m", "enable_web_rag": True}))
+        # A review imported without a run (NULL run_id) must not break anything.
+        session.add(NodeReviewRoundRecord(id=uuid.uuid4(), project_id=pid, node_id=reviewed, run_id=None, round=1,
+                                          before_markdown="a", after_markdown="b", kept=True,
+                                          created_at=datetime.now(timezone.utc)))
+        await session.execute(update(OutlineNodeRecord).where(OutlineNodeRecord.id == reviewed).values(content_markdown="b"))
+        # An inner node with text of its own: not printed, not counted.
+        await session.execute(update(OutlineNodeRecord).where(OutlineNodeRecord.id == parent).values(content_markdown="úvod rodiče"))
+        await session.execute(update(OutlineNodeRecord).where(OutlineNodeRecord.id == child).values(content_markdown=""))
+        await session.commit()
+    # Edited, then restored to the system's draft: not a change, nobody named.
+    await _versions(session_factory, pid, restored, ("run", "návrh", seeded_user.id, run_id, 30),
+                    ("edit", "úprava", bob.id, None, 20), ("restore", "návrh", bob.id, None, 10))
+    # Edited, then a later run replaced it: Bob's text is gone.
+    await _versions(session_factory, pid, overwritten, ("edit", "Bobův", bob.id, None, 30), ("run", "nový", seeded_user.id, run_id, 10))
+    # Only accepted copilot suggestions wrote it: the assistant, not people.
+    await _versions(session_factory, pid, assisted, ("suggestion", "od asistenta", bob.id, None, 5))
+
+    body = (await authed_client.get(f"/api/v1/projects/{project_id}/provenance")).json()
+    by_title = {s["title"]: s for s in body["sections"]}
+    assert set(by_title) == {"Obnoveno", "Přepsáno", "Asistent", "Revize"}
+    assert (by_title["Obnoveno"]["changedAfterDraft"], by_title["Obnoveno"]["editors"]) == (False, [])
+    assert (by_title["Přepsáno"]["origin"], by_title["Přepsáno"]["editors"]) == ("system", [])
+    assert by_title["Asistent"]["origin"] == "assistant"
+    assert (by_title["Revize"]["origin"], by_title["Revize"]["drafts"][0]["runId"]) == ("system", None)
+    facts = body["facts"]
+    assert (facts["drafted"], facts["byAssistant"], facts["byPeople"], facts["edited"], facts["web"], facts["editors"]) == (
+        3, 1, 0, 0, True, 1,
+    )
+
+
+async def test_pruning_keeps_the_text_from_before_the_record(session_factory) -> None:
+    """Issue #384: without its `earlier` version, a section a run drafted before history began
+    would read as written by people."""
+    from api.application.section_history import prune_history
+    from api.domain.models import SectionVersion, VersionKind
+
+    class Outline:
+        def __init__(self, versions):
+            self.versions, self.deleted = versions, []
+
+        async def list_versions(self, node_id):
+            return self.versions
+
+        async def delete_versions(self, ids):
+            self.deleted += ids
+
+        async def delete_replaced_review_rounds(self, *args, **kwargs):
+            return None
+
+    now = datetime.now(timezone.utc)
+    node = uuid.uuid4()
+
+    def version(kind, i):
+        return SectionVersion(id=uuid.uuid4(), project_id=uuid.uuid4(), node_id=node, kind=kind, content_markdown=str(i),
+                              author_id=None, run_id=None, suggestion_id=None, restored_from=None,
+                              created_at=now + timedelta(minutes=i), updated_at=now + timedelta(minutes=i))
+
+    versions = [version(VersionKind.EARLIER, 0)] + [version(VersionKind.EDIT, i) for i in range(1, 6)]
+    outline = Outline(versions)
+    await prune_history(outline, node, "5", keep=2)
+    assert versions[0].id not in outline.deleted and len(outline.deleted) == 3

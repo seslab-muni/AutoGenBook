@@ -34,6 +34,7 @@ class ReviewRow:
 class RunRow:
     id: uuid.UUID
     model: str | None
+    web: bool
     started_by_name: str | None
     at: datetime
 
