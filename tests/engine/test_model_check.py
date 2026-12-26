@@ -80,6 +80,17 @@ def test_the_noise_two_recording_runs_measure() -> None:
     assert mc.gateway_gaps(first, {"identity": {"m": {"probe_error": "HTTP 429"}}}) == ["m: probe HTTP 429"]
 
 
+def test_record_refuses_a_failed_measurement() -> None:
+    mc = _load()
+    good = {"citation": {"verdicts": {"a": 1.0}}, "vision": {"facts": ["year"]},
+            "book": {"exit_code": 0, "sections_present": 3, "leaves": 3, "schema_failures": 0}}
+    assert mc.measure_gaps(good, good, [{"verdicts": {"1": "tie"}, "failures": []}]) == []
+    bad = {"citation": {"verdicts": {"a": None}}, "vision": {"error": "SchemaError", "facts": []},
+           "book": {"exit_code": 1, "sections_present": 2, "leaves": 3, "schema_failures": 0}}
+    gaps = mc.measure_gaps(good, bad, [{"verdicts": {"1": "failed"}, "failures": ["1: SchemaError"]}])
+    assert len(gaps) == 4 and all("second run" in g for g in gaps[:3]) and "judgement 1" in gaps[3]
+
+
 def test_a_noise_band_is_never_less_than_one_unit() -> None:
     mc = _load()
     assert mc.band({"repairs": 0}, "repairs", 1) == 1

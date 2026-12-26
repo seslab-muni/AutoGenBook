@@ -681,6 +681,9 @@ def summary(findings: list[Finding]) -> str:
         parts.append(f"the model changed ({', '.join(model)})")
     if serving:
         parts.append(f"serving changed ({', '.join(serving)})")
+    unreadable = [f.measure.split(": ", 1)[1] for f in findings if f.measure == "gateway: /model/info is not readable now"]
+    if unreadable:
+        parts.append("the gateway's /model/info is not readable now")
     beyond = [f.measure for f in findings if f.state == "beyond noise, not worse"]
     if beyond:
         parts.append("beyond noise but not worse: " + "; ".join(beyond))
@@ -747,6 +750,25 @@ def gateway_gaps(*runs: dict[str, Any]) -> list[str]:
     return gaps
 
 
+def measure_gaps(first: dict[str, Any], second: dict[str, Any], judge_runs: list[dict[str, Any]]) -> list[str]:
+    """Measurements that failed in a recording run: a baseline holding them would make every later
+    check read as better (or keep a failure as the reference)."""
+    gaps = []
+    for label, run in (("first run", first), ("second run", second)):
+        unscored = sum(1 for score in ((run.get("citation") or {}).get("verdicts") or {}).values() if score is None)
+        if unscored:
+            gaps.append(f"{label}: {unscored} citation pair(s) without a verdict")
+        book = run.get("book")
+        if book and (book["exit_code"] != 0 or book["sections_present"] != book["leaves"] or book["schema_failures"]):
+            gaps.append(f"{label}: the tiny book failed (exit {book['exit_code']}, {book['sections_present']} of {book['leaves']} sections)")
+        if (run.get("vision") or {}).get("error"):
+            gaps.append(f"{label}: vision {run['vision']['error']}")
+    for i, judged in enumerate(judge_runs, 1):
+        if judged.get("failures"):
+            gaps.append(f"judgement {i}: {', '.join(judged['failures'])}")
+    return gaps
+
+
 def record(env: dict[str, str], transport_factory: Any, work: Path, skip: set[str]) -> dict[str, Any]:
     roles = role_models(env)
     first = run_suite(env, transport_factory, work / "first", roles, skip)
@@ -761,7 +783,7 @@ def record(env: dict[str, str], transport_factory: Any, work: Path, skip: set[st
             judge_runs.append(judge_pairs(env, transport_factory(), roles["judge"]["model"], second["book"]["finals"], first["book"]["finals"]))
     if _stopped(transport_factory):
         return {}
-    incomplete = gateway_gaps(first, second)
+    incomplete = gateway_gaps(first, second) + measure_gaps(first, second, judge_runs)
     if incomplete:
         raise RecordRefused("the gateway's report was incomplete in a recording run: " + "; ".join(incomplete))
     noise, unstable = measure_noise(first, second, judge_runs)
