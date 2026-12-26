@@ -92,6 +92,26 @@ def assign_positions(flat: Sequence[OutlineNode]) -> list[OutlineNode]:
     return [positioned[node.id] for node in flat]
 
 
+def outline_order(flat: Sequence[OutlineNode]) -> list[OutlineNode]:
+    """`assign_positions` in the order the book reads: each node, then its subtree (1, 1.1,
+    1.1.1, 1.2, 2, ...), siblings by `order_index`; orphaned subtrees (see `assign_positions`)
+    last. `OutlineRepository.list` sorts by `order_index` alone - 1.1, 2.1, 1.2, 2.2 - so a list
+    shown or printed in outline order goes through this."""
+    positioned = {node.id: node for node in assign_positions(flat)}
+    by_parent = _siblings_by_parent(flat)
+    ordered: list[OutlineNode] = []
+
+    def walk(parent_id: uuid.UUID | None) -> None:
+        for node in by_parent.get(parent_id, []):
+            ordered.append(positioned[node.id])
+            walk(node.id)
+
+    walk(None)
+    for parent_id in sorted((p for p in by_parent if p is not None and p not in positioned), key=str):
+        walk(parent_id)
+    return ordered
+
+
 def build_tree(flat: Sequence[OutlineNode]) -> list[OutlineTree]:
     """Nest a flat, positioned node list into root-level `OutlineTree`s."""
     positioned = assign_positions(flat)
