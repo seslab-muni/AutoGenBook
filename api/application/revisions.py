@@ -94,6 +94,7 @@ from engine.revision import (
     load_revision_retrieval,
 )
 
+from api.application.model_choice import model_unavailable_message
 from api.application.comment_anchors import ACCEPTED_LEVELS, resolve_anchor_level
 from api.application.section_history import record_text
 from api.application.reanchor import reanchor_node_cards
@@ -174,11 +175,6 @@ def _changes_nothing(payload: Mapping[str, Any]) -> bool:
         and "originalMarkdown" in payload
         and payload.get("replacementMarkdown") == payload.get("originalMarkdown")
     )
-
-
-def model_unavailable_message(model: str) -> str:
-    shown = model if len(model) <= 120 else model[:117] + "..."
-    return f'The model "{shown}" is not available on the LLM endpoint. Choose another model in the project settings.'
 
 
 # Codes of a failure the provider answered: their reason goes to the server log.

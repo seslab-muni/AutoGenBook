@@ -183,6 +183,7 @@ def get_comment_service(
 def get_run_service(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    catalog: ModelCatalog = Depends(get_model_catalog),
 ) -> RunService:
     return RunService(
         run_repository=SqlAlchemyRunRepository(session),
@@ -193,6 +194,7 @@ def get_run_service(
         outline_repository=SqlAlchemyOutlineRepository(session),
         settings=settings,
         user_repository=SqlAlchemyUserRepository(session),
+        model_catalog=catalog,
     )
 
 
