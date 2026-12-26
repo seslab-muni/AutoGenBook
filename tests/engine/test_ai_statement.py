@@ -87,7 +87,7 @@ def test_every_variant_closes_with_the_authors_responsibility() -> None:
         cs, en = statement_markdown(use, language="cs"), statement_markdown(use, language="en")
         assert cs[-1] == "Za obsah textu odpovídají jeho autoři." and cs.count(cs[-1]) == 1, name
         assert en[-1] == "The authors are responsible for the content of this text." and en.count(en[-1]) == 1, name
-        assert len(cs) >= 2 and cs[-2].endswith(".") and en[-2].endswith("."), name  # follows a whole sentence (or the heading)
+        assert len(cs) >= 3 and cs[-2].endswith(".") and en[-2].endswith("."), name  # follows a whole sentence
 
 
 def test_facts_from_json_are_bounded() -> None:
