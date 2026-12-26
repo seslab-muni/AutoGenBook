@@ -92,6 +92,7 @@ CONFIDENT_TITLE_SIMILARITY = 0.97
 PRINTED_TITLE_MIN_SIMILARITY = 0.6
 PRINTED_TITLE_MIN_CHARS = 25
 NAMES_DOCUMENT_SIMILARITY = 0.85
+SHORT_TITLE_MIN_CHARS = 6  # a title shorter than `title_in_text` checks counts as a line of its own
 MAX_DOIS = 4
 MAX_ISBNS = 3
 MAX_TITLE_QUERIES = 3
@@ -385,12 +386,20 @@ class Resolver:
 
 # ------------------------------------------------------------- acceptance
 def _names_document(item: Mapping[str, Any], doc: DocumentText) -> bool:
-    """The record is the document itself: its title is printed on the first
-    pages, or agrees with one of the document's title candidates."""
+    """The record is the document itself: its title (or its title with the
+    subtitle) is printed on the first pages - a short one as a line of its
+    own, as on a title page - or agrees with one of the document's title
+    candidates. An OCR'd scan has no candidates (its text has no font sizes),
+    so the printed title is all it can show (issue #401)."""
     title = clean_text(item.get("title"))
     if not title:
         return False
-    if title_in_text(title, doc.front_text(3)):
+    front = doc.front_text(3)
+    subtitle = clean_text(item.get("subtitle"))
+    if title_in_text(title, front) or (subtitle and title_in_text(f"{title}: {subtitle}", front, main_title=False)):
+        return True
+    key = compact_title(title)
+    if len(key) >= SHORT_TITLE_MIN_CHARS and any(compact_title(line) == key for line in front.splitlines()):
         return True
     return any(title_similarity(candidate, item) >= NAMES_DOCUMENT_SIMILARITY for candidate in doc.title_candidates)
 

@@ -946,3 +946,41 @@ async def test_a_result_after_failed_ocr_is_not_cached(tmp_path: Path, tesseract
     assert (failed.status, failed.reading) == ("missing", "ocr-failed")
     assert found.status == "verified"
     assert ResolveResult.from_json(failed.to_json()).reading == "ocr-failed"
+
+
+MAPREDUCE = json.dumps({
+    "type": "article-journal", "title": "MapReduce", "subtitle": ["simplified data processing on large clusters"],
+    "DOI": "10.1145/1327452.1327492", "author": [{"family": "Dean", "given": "Jeffrey"}],
+    "issued": {"date-parts": [[2008]]},
+})
+MAPREDUCE_URL = "https://doi.org/10.1145%2F1327452.1327492"
+
+
+@pytest.mark.parametrize("front,found", [
+    # The title with its subtitle, printed over two lines: the record's short main title alone
+    # is too short to count as printed.
+    ("Communications of the ACM 51 (2008)\nDOI: 10.1145/1327452.1327492\nMapReduce: Simplified Data Processing\n"
+     "on Large Clusters\nJeffrey Dean and Sanjay Ghemawat", True),
+    # A short title as a line of its own, as on a title page.
+    ("DOI: 10.1145/1327452.1327492\nMapReduce\nJeffrey Dean and Sanjay Ghemawat", True),
+    # Named in running text only: the DOI is another work's.
+    ("A Study of Batch Processing\nWe build on MapReduce (DOI: 10.1145/1327452.1327492) and its successors.", False),
+])
+async def test_a_scans_short_record_title_must_be_printed_as_the_documents_title(
+    tmp_path: Path, tesseract: dict[str, Any], front: str, found: bool
+) -> None:
+    tesseract["text"] = front
+    pdf = scan_pdf(tmp_path / "scan.pdf", 2)
+    async with resolver(tmp_path, Recorder({MAPREDUCE_URL: ok(MAPREDUCE)})) as r:
+        result = await r.resolve_file(pdf, scans=scans(None))
+    assert (result.status == "verified") is found, result.notes
+
+
+async def test_a_scanned_books_printed_isbn_resolves(tmp_path: Path, tesseract: dict[str, Any]) -> None:
+    """The case #401 is about: a scanned book's title and copyright pages, read by OCR."""
+    tesseract["text"] = "KAREL ČAPEK\nVÁLKA S MLOKY\nMilenium Publishing · Praha 1998\n© Milenium Publishing, 1998\nISBN 80-902384-5-9"
+    pdf = scan_pdf(tmp_path / "book.pdf", 45)
+    edition = json.dumps({"title": "Valka s mloky", "publishers": ["Milenium Publishing"], "publish_date": "1998"})
+    async with resolver(tmp_path, Recorder({"https://openlibrary.org/isbn/9788090238459.json": ok(edition)})) as r:
+        result = await r.resolve_file(pdf, scans=scans(None, lang="ces+eng"))
+    assert (result.status, result.source, result.record["ISBN"]) == ("verified", "isbn", "9788090238459")
