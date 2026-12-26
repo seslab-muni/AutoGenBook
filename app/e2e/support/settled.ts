@@ -16,6 +16,8 @@ export async function settled(locator: Locator): Promise<void> {
       ...el.getAnimations({ subtree: true }),
       ...(overlay ? overlay.getAnimations() : []),
     ];
-    await Promise.all(animations.map((a) => a.finished.catch(() => undefined)));
+    // An endless animation (a spinner) never finishes: only the finite ones are waited for.
+    const finite = animations.filter((a) => a.effect?.getTiming().iterations !== Infinity);
+    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
   });
 }
