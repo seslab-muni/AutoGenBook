@@ -4001,7 +4001,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "fixed" | "open" | "unchecked" | "citation_removed";
+            outcome: "fixed" | "open" | "unchecked" | "citation_removed" | "recited" | "rewritten";
             /**
              * Note
              * @default
@@ -4014,6 +4014,7 @@ export interface components {
             /** Commentid */
             commentId?: string | null;
             commentStatus?: components["schemas"]["CommentStatus"] | null;
+            repair?: components["schemas"]["ReviewRoundRepair"] | null;
         };
         /**
          * ReviewRoundNewIssue
@@ -4056,6 +4057,21 @@ export interface components {
             newIssues: components["schemas"]["ReviewRoundNewIssue"][];
             /** Kept */
             kept: boolean;
+        };
+        /**
+         * ReviewRoundRepair
+         * @description What the engine's repair of an unsupported citation changed (A2b).
+         */
+        ReviewRoundRepair: {
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
+            /**
+             * Newkey
+             * @default
+             */
+            newKey?: string;
         };
         /**
          * ReviewRounds

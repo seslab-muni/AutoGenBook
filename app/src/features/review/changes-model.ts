@@ -105,6 +105,9 @@ export function wordCounts(round: ReviewRound): { added: number; removed: number
 
 /** The round's issues by outcome: an issue without a verdict stays open, as the engine keeps it. */
 export function outcomeCounts(round: ReviewRound): { raised: number; fixed: number; open: number } {
-  const fixed = round.issues.filter((issue) => issue.outcome === 'fixed').length;
+  // A repaired citation (A2b: re-cited or rewritten to its source) is resolved, as a fix is.
+  const fixed = round.issues.filter((issue) =>
+    ['fixed', 'recited', 'rewritten'].includes(issue.outcome),
+  ).length;
   return { raised: round.issues.length, fixed, open: round.issues.length - fixed };
 }

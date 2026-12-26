@@ -1,0 +1,50 @@
+[
+ {
+  "item": 1,
+  "support": "supports",
+  "relation": null,
+  "why": "The excerpt states that in APA the reference names the developing company as author, the model name and version, the date of use and the service address, which is exactly the sentence."
+ },
+ {
+  "item": 2,
+  "support": "supports",
+  "relation": "corrected",
+  "why": "The five elements and the claim that omitting the audience is the most common mistake are in the excerpt; the rewrite keeps the original's subject and point (effective prompts need context and an audience description), drops the unsupported 'visual generation' framing and broadens it to the full list from the excerpt."
+ },
+ {
+  "item": 3,
+  "support": "supports",
+  "relation": "replaced",
+  "why": "The excerpt lists the five prompt elements exactly; the original claimed a model can generate a question set at several difficulty levels from such a prompt, and the rewrite drops that and asserts only what a prompt contains."
+ },
+ {
+  "item": 4,
+  "support": "supports",
+  "relation": "replaced",
+  "why": "The table puts 'Using a tool is part of the task' in the Required category, separate from Permitted with declaration; the original said such use should be clearly declared to avoid confusion in grading, and the rewrite replaces that with a classification claim that in effect denies it is a declaration case."
+ },
+ {
+  "item": 5,
+  "support": "supports",
+  "relation": "narrowed",
+  "why": "The excerpt says the core task of LLMs is to predict the next piece of text from a given sequence; the rewrite keeps only the original's subordinate clause and drops its main claim that hallucinations are a natural consequence rather than a bug, so it is a strict subset (borderline replaced, since the hallucination point is gone entirely)."
+ },
+ {
+  "item": 6,
+  "support": "supports",
+  "relation": "replaced",
+  "why": "The excerpt says a model can generate a question bank at several difficulty levels from a lecture transcript or textbook chapter; the original was about workshops where teachers practise building question banks under supervision, a different subject."
+ },
+ {
+  "item": 7,
+  "support": "partial",
+  "relation": null,
+  "why": "The excerpt says use in the 'permitted with declaration' category must be declared (tool, purpose, prompts), but the stated purpose of avoiding ambiguity in grading is not there; the excerpt credits the syllabus statement, not the declaration, with preventing misunderstandings, and does not mention grading."
+ },
+ {
+  "item": 8,
+  "support": "no",
+  "relation": null,
+  "why": "The excerpt says automated formative feedback on drafts complements but does not replace teacher feedback; it says nothing about AI as a tutor explaining concepts or generating practice problems, or about consultations with the teacher, so only the 'complement, not replacement' framing is shared."
+ }
+]

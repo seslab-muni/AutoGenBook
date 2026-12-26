@@ -453,6 +453,14 @@ class RunConfig:
     # section asks whether each cited excerpt states the sentence citing it; one
     # that does not is a review issue the revision answers and the final text flags.
     citation_check: bool = True
+    # A2b: repair an unsupported citation before the reviser sees it - re-cite from the project's
+    # sources (env AUTOGENBOOK_CITATION_REPAIR). Off by default: on real runs 2 of 3 re-citations
+    # were not supported by the excerpt they then cited (docs/ENGINE_REWRITE.md A.11).
+    citation_repair: bool = False
+    # A2b, step 2: rewrite a sentence no excerpt of the sources states to what its cited excerpt
+    # says (env AUTOGENBOOK_CITATION_REWRITE). Off by default: on real runs 3 of 5 rewrites changed
+    # the claim instead of narrowing or correcting it (docs/ENGINE_REWRITE.md A.11).
+    citation_rewrite: bool = False
     citation_style: str = ""  # CSL style id, "footnote" (paper), "" = default for the document type
     paper_venue: str = "arXiv"
     llm: LLMSettings = field(default_factory=LLMSettings)
@@ -638,6 +646,8 @@ class RunConfig:
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
+            citation_repair=_env_bool(env, "AUTOGENBOOK_CITATION_REPAIR", False),
+            citation_rewrite=_env_bool(env, "AUTOGENBOOK_CITATION_REWRITE", False),
             citation_style=args.citation_style,
             paper_venue=args.paper_venue,
             llm=llm,

@@ -88,6 +88,10 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_REVIEWER_REASONING_EFFORT",
     # How the review loop revises: whole rewrites (default) or targeted paragraph operations (opt-in).
     "AUTOGENBOOK_REVISION_MODE",
+    # A2b: the repair of unsupported citations before the reviser (on by default; `0` turns it off).
+    "AUTOGENBOOK_CITATION_REPAIR",
+    # ...and its opt-in second step, rewriting the sentence to its excerpt (off by default).
+    "AUTOGENBOOK_CITATION_REWRITE",
     # The LLM copy-edit pass (engine.polish, issue #200).
     "AUTOGENBOOK_POLISH",
     "AUTOGENBOOK_POLISH_MODEL",

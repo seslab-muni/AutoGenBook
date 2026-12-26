@@ -2,7 +2,9 @@
 
 The engine writes `out/section_revisions/<key>.json` (`engine.pipeline.rounds`):
 per round the text before and after it, the reviewer issues it answered with
-the verifier's outcome (`fixed`, `open`, `unchecked`, or `citation_removed`:
+the verifier's outcome (`fixed`, `open`, `unchecked`, `recited` / `rewritten` (A2b: the
+engine repaired the unsupported citation - re-cited it to an excerpt that states the sentence, or
+rewrote the sentence to its excerpt - before the reviser), or `citation_removed`:
 the round removed a citation the check found unsupported and kept the
 sentence, issue #363) and the serious problems it introduced. `graph_import` hands it here together with the section's review
 (`api.application.review_import.ImportedReview`), and the rows land in
@@ -46,7 +48,7 @@ from api.domain.models import NodeComment
 MAX_TEXT = 1_000_000
 MAX_FIELD = 20_000
 MAX_ISSUES = 200
-OUTCOMES = ("fixed", "open", "unchecked", "citation_removed")
+OUTCOMES = ("fixed", "open", "unchecked", "citation_removed", "recited", "rewritten")
 # The `reviewSummary` keys `round_counts` adds.
 ROUND_COUNT_KEYS = ("revisionRounds", "raisedIssues", "fixedIssues")
 
@@ -87,7 +89,14 @@ def _issue(raw: dict[str, Any], before_length: int, after_length: int, number: i
         "note": _text(raw.get("note")),
         "openStart": open_start,
         "openEnd": open_end,
+        **({"repair": _repair(raw["repair"])} if isinstance(raw.get("repair"), dict) else {}),
     }
+
+
+def _repair(raw: dict[str, Any]) -> dict[str, Any]:
+    """A2b: what the engine's repair changed - the sentence before and after, and the key it
+    cites instead (re-cited)."""
+    return {"before": _text(raw.get("before")), "after": _text(raw.get("after")), "newKey": _text(raw.get("new_key"), 400)}
 
 
 def _new_issue(raw: dict[str, Any], after_length: int) -> dict[str, Any]:
@@ -150,7 +159,11 @@ def round_counts(rounds: list[ParsedRound], open_issue_count: int) -> dict[str, 
     if not rounds:
         return {"revisionRounds": 0, "raisedIssues": open_issue_count, "fixedIssues": 0}
     raised = len(rounds[0].issues) + sum(len(r.new_issues) for r in rounds if r.kept)
-    fixed = sum(1 for r in rounds if r.kept for i in r.issues if i["outcome"] == "fixed")
+    # A repaired citation (A2b) counts as fixed even in a round the loop undid: the repair stands.
+    fixed = sum(
+        1 for r in rounds for i in r.issues
+        if (i["outcome"] == "fixed" and r.kept) or i["outcome"] in ("recited", "rewritten")
+    )
     return {"revisionRounds": len(rounds), "raisedIssues": raised, "fixedIssues": fixed}
 
 
@@ -194,8 +207,8 @@ def link_cards(
     for issue in issues:
         if issue["outcome"] == "citation_removed":
             card = _claim_card(issue, after, claims)
-        elif issue["outcome"] == "fixed" and kept:
-            card = None
+        elif (issue["outcome"] == "fixed" and kept) or issue["outcome"] in ("recited", "rewritten"):
+            card = None  # resolved: no card left to act on (a repair stands even in an undone round)
         else:
             card = by_issue.get((issue["type"], issue["description"]))
         out.append(

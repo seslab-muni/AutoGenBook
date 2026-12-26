@@ -8483,6 +8483,8 @@ components:
           - open
           - unchecked
           - citation_removed
+          - recited
+          - rewritten
           title: Outcome
         note:
           type: string
@@ -8507,6 +8509,10 @@ components:
         commentStatus:
           anyOf:
           - $ref: '#/components/schemas/CommentStatus'
+          - type: 'null'
+        repair:
+          anyOf:
+          - $ref: '#/components/schemas/ReviewRoundRepair'
           - type: 'null'
       type: object
       required:
@@ -8604,6 +8610,24 @@ components:
       - newIssues
       - kept
       title: ReviewRoundOut
+    ReviewRoundRepair:
+      properties:
+        before:
+          type: string
+          title: Before
+        after:
+          type: string
+          title: After
+        newKey:
+          type: string
+          title: Newkey
+          default: ''
+      type: object
+      required:
+      - before
+      - after
+      title: ReviewRoundRepair
+      description: What the engine's repair of an unsupported citation changed (A2b).
     ReviewRounds:
       properties:
         rounds:

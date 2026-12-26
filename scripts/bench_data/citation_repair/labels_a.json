@@ -1,0 +1,50 @@
+[
+ {
+  "item": 1,
+  "support": "supports",
+  "relation": null,
+  "why": "The excerpt lists company as author, model name and version, date of use and address for APA."
+ },
+ {
+  "item": 2,
+  "support": "supports",
+  "relation": "replaced",
+  "why": "The original was about prompts for visual generation; the new sentence is about prompts in general and adds the most-common-mistake point."
+ },
+ {
+  "item": 3,
+  "support": "supports",
+  "relation": "replaced",
+  "why": "The original claimed a model generates question sets from such a prompt; the new one only lists the prompt's elements."
+ },
+ {
+  "item": 4,
+  "support": "supports",
+  "relation": "corrected",
+  "why": "Same subject; corrected from 'declare it' to the table's 'required use' category."
+ },
+ {
+  "item": 5,
+  "support": "supports",
+  "relation": "narrowed",
+  "why": "Drops the hallucination claim and keeps the part about predicting the next piece of text."
+ },
+ {
+  "item": 6,
+  "support": "supports",
+  "relation": "replaced",
+  "why": "Workshop exercises became a statement about what a model can generate."
+ },
+ {
+  "item": 7,
+  "support": "no",
+  "relation": null,
+  "why": "The excerpt is about the 'permitted with declaration' category; the sentence is about tool use that is part of the task (the 'required' category)."
+ },
+ {
+  "item": 8,
+  "support": "no",
+  "relation": null,
+  "why": "The excerpt says AI feedback complements teacher feedback; the sentence is about AI as a tutor complementing consultations - related, another subject."
+ }
+]

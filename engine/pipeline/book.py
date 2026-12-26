@@ -16,6 +16,7 @@ task whose output exists as done, run the rest:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import math
 import re
 import time
@@ -27,6 +28,8 @@ from typing import Any
 from engine.agents.base import Agent
 from engine.agents.models import (
     BookMetadata,
+    CitationRewrite,
+    RewriteKind,
     BookOutline,
     ChapterPlan,
     ConsistencyReport,
@@ -76,13 +79,14 @@ from engine.pipeline.plan import (
     plan_subdivision_resume,
 )
 from engine.pipeline.resume import decide_resume
-from engine.pipeline.rounds import RoundLog, made_worse, round_record
+from engine.pipeline.rounds import RoundLog, made_worse, repair_entries, round_record
 from engine.pipeline.scheduler import Scheduler, Task
 from engine.pipeline.state import SectionMeta, VersionLog, WorkStore, fingerprint
 from engine.pipeline.support import (
-    Checked, SupportCheck, citation_records, reconcile_support, recorded_excerpts, replace_support_issues,
+    UNSUPPORTED_CITATION, Checked, SupportCheck, citation_records, reconcile_support, recorded_excerpts, replace_support_issues,
     with_support_issues,
 )
+from engine.pipeline.repair import Candidate, Repair, repair_findings
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -121,6 +125,9 @@ WRITER = Agent("book/writer", SectionDraft, "book.writer", text_fields=("body_ma
 REVIEWER = Agent("book/reviewer", SectionReview, "book.reviewer", temperature=0.1)
 VERIFIER = Agent("book/verifier", SectionVerification, "book.verifier", temperature=0.1)
 REVISER = Agent("book/reviser", SectionRevision, "book.reviser", text_fields=("body_markdown",))
+# A2b: one sentence rewritten to what its cited excerpt states (engine.pipeline.repair).
+CITATION_REWRITE = Agent("book/citation_rewrite", CitationRewrite, "book.citation_repair", temperature=0.2, text_fields=("sentence",))
+REWRITE_FAITHFUL = Agent("book/rewrite_faithful", RewriteKind, "book.citation_repair", temperature=0.0)
 TARGETED_REVISER = Agent("book/reviser_targeted", TargetedRevision, "book.reviser", text_fields=("text",))
 LENGTH = Agent("book/length", LengthAdjustment, "book.length", text_fields=("body_markdown",))
 CONSISTENCY = Agent("book/consistency", ConsistencyReport, "book.consistency", temperature=0.1)
@@ -175,7 +182,7 @@ class BookRun:
     optional_kinds: frozenset[str] = frozenset({"glossary", "consistency", "kb.figures"})
     agents = {
         "outline": OUTLINE, "metadata": METADATA, "subdivide": SUBDIVIDE, "plan": PLAN, "glossary": GLOSSARY, "writer": WRITER,
-        "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "reviser_targeted": TARGETED_REVISER, "length": LENGTH,
+        "reviewer": REVIEWER, "verifier": VERIFIER, "reviser": REVISER, "reviser_targeted": TARGETED_REVISER, "citation_rewrite": CITATION_REWRITE, "rewrite_faithful": REWRITE_FAITHFUL, "length": LENGTH,
         "consistency": CONSISTENCY, "figure_captions": FIGURE_CAPTIONS,
     }
 
@@ -1582,8 +1589,16 @@ class BookRun:
                 if extra.text:
                     text.context = _merge_context(text.context, extra.text, self.cfg.retrieval.max_chars_total * 2)
             label = f"round{text.rounds}"
+            # A2b: unsupported citations repaired where the evidence allows, before the reviser. The
+            # round's `before` is the repaired text (an undone round reverts to it); the repairs carry
+            # their own before and after.
+            review, repairs = await self._repair_support(key, text, review)
             before, summary_before = text.body, text.summary
-            body, summary, report = await self._revise_body(key, text, review, avoid=undone)
+            if repairs and not review.issues:
+                # Nothing left to revise: the text stays as repaired, the section's summary as it was.
+                body, summary, report = text.body, "", None
+            else:
+                body, summary, report = await self._revise_body(key, text, review, avoid=undone)
             body = _keep_figures(before, body, review)
             body = self._check_figures(
                 key,
@@ -1612,9 +1627,15 @@ class BookRun:
                 raise
             undone = made_worse(answered, verification, before)
             kept = not undone
-            self.rounds.record(
-                key, round_record(text.rounds, before, text.body, summary, answered, verification, kept=kept, dropped_citations=dropped),
+            record = round_record(
+                text.rounds, before, text.body, summary or ("Unsupported citations repaired." if repairs else ""),
+                answered, verification, kept=kept, dropped_citations=dropped,
             )
+            # A repair is recorded as standing only while its sentence is in the text the round leaves
+            # (the reviser may rewrite it again; an undone round reverts to the repaired `before`).
+            final = before if undone else text.body
+            record["issues"].extend(repair_entries(repairs, before, final, first=len(record["issues"]) + 1))
+            self.rounds.record(key, record)
             # The version log keeps what the round wrote with the verifier's review of it.
             self.versions.record(key, label, review=review.model_dump(), kept=kept)
             if undone:
@@ -1625,6 +1646,86 @@ class BookRun:
                 text.body, text.summary, review = before, summary_before, answered
             text.review = review.model_dump()
             atomic_write_json(self.paths.review(key, revised=True), {**text.review, "revision_rounds": text.rounds})
+
+    async def _repair_support(self, key: str, text: LeafText, review: SectionReview) -> tuple[SectionReview, list[Repair]]:
+        """A2b (`engine.pipeline.repair`): the review's unsupported citations,
+        repaired where the evidence allows - re-cited to an excerpt of the
+        project's sources the check finds states the sentence, else the
+        sentence rewritten to what its cited excerpt states. Returns the review
+        without the repaired sentences' issues (the reviser answers the rest as
+        before) and what was repaired; `text` holds the repaired body. A repair
+        that fails leaves the text and the review as they were."""
+        if self.support is None or not self.cfg.citation_repair or self.graph is None:
+            return review, []
+        if not any(issue.type == UNSUPPORTED_CITATION for issue in review.issues):
+            return review, []
+        checked = await self._unsupported(key, text.body, text.context)  # the verdicts are cached: no request
+        if checked is None or not checked.findings:
+            return review, []
+        # Only the sentences the review raised as unsupported citations: a finding a reviewer's own
+        # grounding issue covers stays the reviser's.
+        raised = {i.quote.strip() for i in review.issues if i.type == UNSUPPORTED_CITATION}
+        findings = [f for f in checked.findings if text.body[f.sentence.start:f.sentence.end].strip() in raised]
+        if not findings:
+            return review, []
+        scope = resolve_kb_sources(self.graph, key)
+
+        async def search(sentence: str) -> list[Candidate]:
+            context = await self.retrieval.context([sentence], kb_sources=scope, allow_web=False, node_title=self.graph.title(key), node_key=key)
+            return [Candidate(item.cite_key, item.text, item.title or "") for item in context.items if item.kind == "kb" and item.cite_key]
+
+        async def rewrite(span: str, excerpt: str) -> str:
+            out = await self.agents["citation_rewrite"].run(
+                self.ctx.llm, {"language_name": self.language_label(), "sentence": span, "excerpt": excerpt}, node_key=key,
+            )
+            return out.sentence
+
+        async def faithful(original: str, rewritten: str) -> bool:
+            out = await self.agents["rewrite_faithful"].run(self.ctx.llm, {"original": original, "rewritten": rewritten}, node_key=key)
+            return out.kind.strip().lower() in ("narrowed", "corrected")
+
+        try:
+            body, repairs = await repair_findings(
+                text.body, findings, context=text.context, index=self.index, kb=self.retrieval.kb, llm=self.ctx.llm,
+                search=search, rewrite=rewrite if self.cfg.citation_rewrite else None, faithful=faithful,
+                remember=self.support.remember_verdict, model=self.support.model, reasoning_effort=self.support.reasoning_effort, node_key=key,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failed repair leaves the issues to the reviser
+            self.raise_if_fail_fast(exc)
+            self.sink.emit("generate", f"Section {key}: repairing unsupported citations failed ({_brief(exc)})", level="warning", node_key=key)
+            return review, []
+        done = [r for r in repairs if r.outcome != "left"]
+        original = text.body
+        if done and not text.offer(body):
+            done = []
+        for r in repairs:
+            stat = r.outcome if r in done else "repair_left"
+            self.support.stats[stat] = self.support.stats.get(stat, 0) + 1
+        if not done:
+            return review, []
+        # The check's issue quotes the sentence (`support_issue`); a repair's range may also hold a
+        # marker after its full stop.
+        sentence = {r: original[r.finding.sentence.start:r.finding.sentence.end].strip() for r in done}
+        done_quotes = set(sentence.values())
+        repaired = {r.before.strip(): r.after for r in done}
+        kept_issues = []
+        for i in review.issues:
+            if i.type == UNSUPPORTED_CITATION and i.quote.strip() in done_quotes:
+                continue
+            # Another issue quoting a repaired sentence quotes the text as it now stands.
+            quote = i.quote
+            for old, new in repaired.items():
+                if old and old in quote:
+                    quote = quote.replace(old, new)
+            kept_issues.append(i if quote == i.quote else i.model_copy(update={"quote": quote}))
+        self.sink.emit(
+            "generate", f"Section {key}: {sum(r.outcome == 'recited' for r in done)} unsupported citation(s) re-cited, "
+            f"{sum(r.outcome == 'rewritten' for r in done)} sentence(s) rewritten to their excerpt", node_key=key,
+        )
+        issued = {i.quote.strip(): i for i in review.issues if i.type == UNSUPPORTED_CITATION}
+        return review.model_copy(update={"issues": kept_issues}), [dataclasses.replace(r, issue=issued.get(sentence[r])) for r in done]
 
     async def _revise_body(
         self, key: str, text: LeafText, review: SectionReview, *, avoid: list[ReviewIssue],

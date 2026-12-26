@@ -4,11 +4,13 @@
 
     {"version": 1,
      "rounds": [{"round": 1,
-                 "before": <the text the round revised>, "after": <the revised text>,
+                 "before": <the text the round revised (after the round's A2b repairs)>, "after": <the revised text>,
                  "summary": <the reviser's summary>,
                  "issues": [{"number", "type", "severity", "description", "required_fix", "quote",
                              "start", "end",            # the quote in `before` (null: whole section / not found)
                              "outcome",                  # "fixed" | "open" | "unchecked" | "citation_removed"
+                                                         # | "recited" | "rewritten" (A2b, with "repair"; "open"
+                                                         # when the reviser changed the repaired sentence again)
                              "note", "open_quote",       # the verifier's: what is missing, where it still is
                              "open_start", "open_end"}], # `open_quote` in `after` (null: not found / none)
                  "new_issues": [{"type", "severity", "description", "required_fix", "quote",
@@ -159,3 +161,42 @@ class RoundLog:
             self.path(key).unlink()
         except FileNotFoundError:
             pass
+
+
+def repair_entries(repairs: list[Any], before: str, final: str, *, first: int) -> list[dict[str, Any]]:
+    """A2b: a round's repaired unsupported citations as entries of its issues,
+    numbered from `first`: outcome `recited` (another excerpt of the project's
+    sources states the sentence; it cites that one now) or `rewritten` (the
+    sentence now says what its cited excerpt states), with the sentence before
+    and after and the keys. `before` is the round's (repaired) text; a repair
+    whose sentence is not in `final`, the text the round leaves, did not stand
+    (the reviser rewrote it again): outcome `open`, the check judges the
+    sentence anew."""
+    out = []
+    for offset, r in enumerate(repairs):
+        issue = r.issue
+        start, end = _span(before, r.after)
+        stood = _stood(final, r)
+        out.append({
+            "number": first + offset,
+            "type": "unsupported_citation",
+            "severity": getattr(issue, "severity", "major"),
+            "description": getattr(issue, "description", "") or "The cited excerpt does not state this sentence.",
+            "required_fix": getattr(issue, "required_fix", ""),
+            "quote": r.after, "start": start, "end": end,
+            "outcome": r.outcome if stood else "open",
+            "note": r.note if stood else "The revision changed the repaired sentence again; the check judges it anew.",
+            "open_quote": "", "open_start": None, "open_end": None,
+            "repair": {"before": r.before, "after": r.after, "keys": list(r.keys), "new_key": r.new_key},
+        })
+    return out
+
+
+def _stood(final: str, r: Any) -> bool:
+    """Whether a repair is still in `final` as made: the repaired sentence exactly (a reverted
+    re-citation differs only in its key, which a fuzzy match would not notice), still citing the
+    key it was re-cited to."""
+    anchor = resolve_quote(final, r.after, fuzzy=False)
+    if anchor["start"] is None:
+        return False
+    return not r.new_key or r.new_key in final[anchor["start"]:anchor["end"]]
