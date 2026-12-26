@@ -597,5 +597,49 @@
       "flagged": 0,
       "unchecked": 1
     }
+  },
+  {
+    "name": "para_into_math",
+    "content": "$$\nAgreement holds [kb_lamport_1a2b3c4d_page_3_1].\n$$",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "checks": [
+          {
+            "span": "Agreement holds [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 16,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 0,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
+  },
+  {
+    "name": "item_to_heading",
+    "content": "# Tag [kb_lamport_1a2b3c4d_page_3_1].",
+    "evidence": [
+      {
+        "id": "kb_lamport_1a2b3c4d_page_3_1",
+        "checks": [
+          {
+            "span": "# Tag [kb_lamport_1a2b3c4d_page_3_1].",
+            "at": 6,
+            "verdict": "supported"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "checked": 0,
+      "partial": 0,
+      "flagged": 0,
+      "unchecked": 1
+    }
   }
 ]

@@ -177,22 +177,22 @@ describe('the review overview (issue #310)', () => {
   });
 
   it("shows the book's citations by chip status, each with how far it can be trusted (A3b)", async () => {
-    seedEvidence(); // one passed, one flagged, one partly supported, one never judged
+    seedEvidence(); // one passed, one flagged, one partly supported, one no measured figure
     const { dialog } = await openOverview();
     const stats = await within(dialog).findByRole('heading', { name: 'Citations' }, LONG);
     const card = stats.closest('section')!;
     const stat = (key: string) => card.querySelector(`[data-citation-stat="${key}"] button`)!;
     expect(stat('checked')).toHaveAccessibleName(
-      '1 · Auto-check passed: 9 in 10 supported on the labelled set',
+      '1, Auto-check passed: 9 in 10 supported on the labelled set',
     );
     expect(stat('partial')).toHaveAccessibleName(
-      '1 · Auto-check found partial support: 3 in 10 supported on the labelled set',
+      '1, Auto-check found partial support: 3 in 10 supported on the labelled set',
     );
     expect(stat('flagged')).toHaveAccessibleName(
-      '1 · Auto-check flagged: none supported on the labelled set',
+      '1, Auto-check flagged: none supported on the labelled set',
     );
-    expect(stat('unchecked')).toHaveAccessibleName('1 · Not auto-checked: no measured figure');
-    expect(stat('claims')).toHaveAccessibleName('0 · Unsupported claims');
+    expect(stat('unchecked')).toHaveAccessibleName('1, Not auto-checked: no measured figure');
+    expect(stat('claims')).toHaveAccessibleName('0, Unsupported claims');
     expect(card).not.toHaveTextContent(/verified/i);
   });
 

@@ -380,7 +380,10 @@ export function useUpdateOutlineNodeMutation(
           queryKey: projectKeys.nodeComments(projectId, nodeId),
         });
         // The overview's citation counts read the text (issue #386, A3b).
-        void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId) });
+        void queryClient.invalidateQueries({
+          queryKey: projectKeys.review(projectId),
+          exact: true,
+        });
       }
     },
   });
@@ -526,6 +529,7 @@ export function useRestoreVersionMutation(projectId: string, nodeId: string) {
     },
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) });
+      void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId), exact: true });
     },
   });
 }

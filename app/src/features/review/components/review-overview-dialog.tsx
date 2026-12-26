@@ -115,7 +115,7 @@ function CitationStats({ counts }: { counts: CitationCounts }) {
                 <span aria-hidden="true" className="text-2xl font-bold tabular-nums">
                   {item.count}
                 </span>
-                <span className="sr-only">{`${item.count} · ${item.label}`}</span>
+                <span className="sr-only">{`${item.count}, ${item.label}`}</span>
               </button>
             </TooltipTrigger>
             <TooltipContent>{item.label}</TooltipContent>

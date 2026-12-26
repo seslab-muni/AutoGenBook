@@ -198,7 +198,7 @@ chips show - the four status icons with their counts, and the open unsupported c
 tooltip and accessible name give its measured reliability from `docs/ENGINE_REWRITE.md` A.9, such as
 "Auto-check passed: 9 in 10 supported on the labelled set" ("no measured figure" for a citation not
 auto-checked), and nothing says a person verified anything; hidden while every count is 0; the
-counts refetch when a section's text is saved), the open issues by type (from `GET .../review`'s `types`, each with its
+counts refetch when a section's text is saved or restored and when a run updates the book), the open issues by type (from `GET .../review`'s `types`, each with its
 major and minor counts beside the bar), and one **tree table** - chapters > sections > sub-sections
 to the project's depth, a real `<table>` whose parent rows hold an `aria-expanded` button naming
 the section, columns Section, Pages, Major, Minor and First open issue (the section's first open

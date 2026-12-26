@@ -7,7 +7,6 @@ from typing import Any, BinaryIO, Literal, Protocol
 from datetime import datetime
 
 from api.domain.models import (
-    NodeCitationText,
     BibStatus,
     AccessRequest,
     AccessRequestStatus,
@@ -23,6 +22,7 @@ from api.domain.models import (
     CommentStatus,
     LlmModelInfo,
     NewNotification,
+    NodeCitationText,
     NodeComment,
     Notification,
     NodeCounts,

@@ -131,7 +131,7 @@ def citation_counts(nodes: Sequence[NodeCitationText], open_reviews: Sequence[No
         # merged), each in the engine block it starts in.
         blocks = segments(content)
         for match in merge_adjacent(content, find_citations(content)):
-            block = next(((a, b) for a, b, _prose in blocks if a <= match.start < b), None)
+            block = next(((a, b) for a, b, prose in blocks if prose and a <= match.start < b), None)
             known = judged.get((content[block[0]:block[1]], match.start - block[0]), {}) if block else {}
             counts[_cluster_status([known.get(k, "unchecked") for k in match.keys])] += 1
     claims = sum(1 for row in open_reviews if _type(row).lower() == "unsupported_claim")

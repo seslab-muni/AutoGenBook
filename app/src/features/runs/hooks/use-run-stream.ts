@@ -47,6 +47,8 @@ function sectionRefresher(
       // The outline and the project row, not every query of the project.
       void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
+      // A run's text and verdicts move the overview's citation counts (issue #386, A3b).
+      void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId), exact: true });
     }
   };
   return {

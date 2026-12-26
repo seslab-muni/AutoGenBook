@@ -133,9 +133,10 @@ function blocks(text: string, block: string): number[] {
       continue;
     }
     const first = lineAt(text, at);
-    // A list item (or a line that is not prose) may follow another; a paragraph may not.
-    const separate = LIST_ITEM.test(first) || NOT_PROSE.test(first);
-    if (math?.has(lineStart)) continue;
+    // A line that is not prose (or inside display math) is never judged: no verdict carries onto it.
+    if (NOT_PROSE.test(first) || math?.has(lineStart)) continue;
+    // A list item may follow another line; a paragraph may not.
+    const separate = LIST_ITEM.test(first);
     const before = lineStart === 0 ? null : lineAt(text, lineStart - 1);
     const beforeIsMath = lineStart > 0 && !!math?.has(text.lastIndexOf('\n', lineStart - 2) + 1);
     const after = end === text.length ? null : lineAt(text, end + 1);

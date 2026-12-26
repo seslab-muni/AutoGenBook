@@ -105,10 +105,10 @@ test('check the citations an author added; every status named and accessible', a
     has: page.getByRole('heading', { name: 'Citations' }),
   });
   for (const [key, name] of [
-    ['checked', '1 · Auto-check passed: 9 in 10 supported on the labelled set'],
-    ['partial', '1 · Auto-check found partial support: 3 in 10 supported on the labelled set'],
-    ['flagged', '1 · Auto-check flagged: none supported on the labelled set'],
-    ['unchecked', '1 · Not auto-checked: no measured figure'],
+    ['checked', '1, Auto-check passed: 9 in 10 supported on the labelled set'],
+    ['partial', '1, Auto-check found partial support: 3 in 10 supported on the labelled set'],
+    ['flagged', '1, Auto-check flagged: none supported on the labelled set'],
+    ['unchecked', '1, Not auto-checked: no measured figure'],
   ] as const) {
     await expect(card.locator(`[data-citation-stat="${key}"] button`)).toHaveAccessibleName(name);
   }
