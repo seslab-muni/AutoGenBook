@@ -36,9 +36,11 @@ describe('ProjectsHub', () => {
     const palette = await screen.findByRole('dialog', { name: 'Search' }, { timeout: 10000 });
     // An author of the quantum book only, in lower case: not in any title.
     await user.keyboard('rostova');
+    // Its owner is the row's second line, and part of its name.
     const row = await within(palette).findByRole('option', {
-      name: /^Distributed Consensus & Quantum Fault/,
+      name: /^Distributed Consensus & Quantum Fault Tolerance.*, Ada Researcher$/,
     });
+    expect(within(row).getByText('Ada Researcher')).toBeInTheDocument();
     expect(within(palette).queryByRole('option', { name: /Reinforcement/ })).toBeNull();
     // The cards stay as they were: the palette lists, it does not narrow the hub.
     expect(screen.getByText(/3 projects/i)).toBeInTheDocument();

@@ -106,6 +106,16 @@ describe('palette ranking', () => {
     // Words over several fields: one in the title, one in the owner's name.
     expect(ids('kvant dvorak')).toEqual(['c']);
     expect(ids('kvant novakova')).toEqual([]);
+    // A fuzzy title word with an owner's: "kk" are the initials of "Kvantová kryptografie".
+    expect(ids('kk dvorak')).toEqual(['c']);
+    // Blank, or nothing but an accent: every project, nothing marked; never cut to a number.
+    for (const blank of ['   ', '\u0301']) {
+      expect(rankProjects(projects, blank, null)).toEqual(
+        projects.map((item) => ({ item, ranges: [], ownerRanges: [] })),
+      );
+    }
+    const many = Array.from({ length: 30 }, (_, n) => ({ id: `m${n}`, title: `Svazek ${n}` }));
+    expect(rankProjects(many, 'svazek', null)).toHaveLength(30);
     // What the row marks: the title's match, and the owner's.
     const [row] = rankProjects(projects, 'kvant dvorak', null);
     expect(row?.ranges).toEqual([[0, 5]]);

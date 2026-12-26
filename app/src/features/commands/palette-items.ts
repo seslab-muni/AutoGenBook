@@ -1,5 +1,5 @@
 import type { OutlineNode, Project, ProjectSummary } from '@/api/types';
-import { findFolded, fuzzyMatch, includesFolded, type Range } from '@/lib/text-match';
+import { findFolded, fold, fuzzyMatch, includesFolded, type Range } from '@/lib/text-match';
 
 import { BINDINGS, type Binding, type ShortcutId, type ShortcutPlace } from './keys';
 import type { Command, CommandChoice } from './registry';
@@ -143,8 +143,8 @@ function wordRanges(text: string, words: readonly string[]): Range[] {
 /**
  * Projects for `query`, the open one left out; with no query, as listed (newest first). The title
  * matches fuzzily, and those come first, best first; then, as listed, the projects with every word
- * of the query in the title, subtitle, topic, an author or the owner's name (the hub's filter that
- * this replaced). Case- and diacritic-insensitive throughout ("novak" finds "Novák").
+ * of the query in the title (fuzzily too), subtitle, topic, an author or the owner's name (the hub's
+ * filter that this replaced). Case- and diacritic-insensitive throughout ("novak" finds "Novák").
  */
 export function rankProjects<P extends PaletteProject>(
   projects: readonly P[],
@@ -152,8 +152,9 @@ export function rankProjects<P extends PaletteProject>(
   currentId: string | null,
 ): RankedProject<P>[] {
   const others = projects.filter((project) => project.id !== currentId);
-  if (!query.trim()) return others.map((item) => ({ item, ranges: [], ownerRanges: [] }));
-  const words = query.split(/\s+/).filter(Boolean);
+  // Folded first: a query of nothing but accents is no query.
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return others.map((item) => ({ item, ranges: [], ownerRanges: [] }));
   const onTitle: { row: RankedProject<P>; score: number }[] = [];
   const elsewhere: RankedProject<P>[] = [];
   for (const item of others) {
@@ -171,7 +172,9 @@ export function rankProjects<P extends PaletteProject>(
       ...(item.authors ?? []),
       owner,
     ];
-    if (words.every((word) => fields.some((field) => includesFolded(field, word)))) {
+    const found = (word: string) =>
+      fuzzyMatch(word, item.title) !== null || fields.some((field) => includesFolded(field, word));
+    if (words.every(found)) {
       elsewhere.push({ item, ranges: wordRanges(item.title, words), ownerRanges });
     }
   }

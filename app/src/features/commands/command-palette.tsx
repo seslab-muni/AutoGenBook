@@ -365,7 +365,7 @@ export default function CommandPalette() {
     return {
       value: `project:${item.id}`,
       // Two lines read as one name: the owner tells two projects of a similar title apart.
-      label: `${item.title}, ${item.ownerName}`,
+      label: [item.title, item.ownerName].filter(Boolean).join(', '),
       onSelect: () =>
         finish(() => void navigate({ to: '/p/$projectId', params: { projectId: item.id } })),
       content: (
@@ -375,9 +375,11 @@ export default function CommandPalette() {
             <div className="truncate">
               <Highlighted text={item.title} ranges={ranges} />
             </div>
-            <div className="truncate text-xs text-muted-foreground in-data-[selected=true]:text-accent-foreground">
-              <Highlighted text={item.ownerName} ranges={ownerRanges} />
-            </div>
+            {item.ownerName ? (
+              <div className="truncate text-xs text-muted-foreground in-data-[selected=true]:text-accent-foreground">
+                <Highlighted text={item.ownerName} ranges={ownerRanges} />
+              </div>
+            ) : null}
           </div>
         </>
       ),
