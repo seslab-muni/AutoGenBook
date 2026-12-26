@@ -1070,6 +1070,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Book Provenance
+         * @description Every section with text, in outline order: drafted by the system (which runs, models,
+         *     review rounds, the sources the newest draft cites), changed by people since, accepted
+         *     suggestions, comments; the book's facts summed and the statement an export writes from
+         *     them in the book's language (Czech, else English).
+         */
+        get: operations["provenance-book_provenance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/outline/{node_id}/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Section Provenance
+         * @description One section's record (`204` when it has no text).
+         */
+        get: operations["provenance-section_provenance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/comments": {
         parameters: {
             query?: never;
@@ -1819,6 +1862,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptedSuggestionOut */
+        AcceptedSuggestionOut: {
+            /** Acceptedby */
+            acceptedBy?: string | null;
+            /** Requestedby */
+            requestedBy?: string | null;
+            /** Model */
+            model?: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
         /**
          * AccessRequestApproval
          * @description An approved request and its account. `link` sets the account's password, shown this once;
@@ -1941,6 +1998,33 @@ export interface components {
             isActive: boolean;
         };
         /**
+         * AiUseFacts
+         * @description The book's record summed: what the export's statement says (counts of sections, never
+         *     shares of authorship).
+         */
+        AiUseFacts: {
+            /** Sections */
+            sections: number;
+            /** Drafted */
+            drafted: number;
+            /** Revised */
+            revised: number;
+            /** Edited */
+            edited: number;
+            /** Bypeople */
+            byPeople: number;
+            /** Unknown */
+            unknown: number;
+            /** Suggestions */
+            suggestions: number;
+            /** Models */
+            models: string[];
+            /** Editors */
+            editors: string[];
+            /** Commenters */
+            commenters: string[];
+        };
+        /**
          * ArtifactKind
          * @enum {string}
          */
@@ -2016,6 +2100,18 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** BookProvenance */
+        BookProvenance: {
+            /** Sections */
+            sections: components["schemas"]["SectionProvenance"][];
+            facts: components["schemas"]["AiUseFacts"];
+            /** Language */
+            language: string;
+            /** Statement */
+            statement: string[];
+            /** Enabled */
+            enabled: boolean;
         };
         /** BookSearchIndex */
         BookSearchIndex: {
@@ -2510,6 +2606,37 @@ export interface components {
             "dropping-particle"?: string | null;
             /** Non-Dropping-Particle */
             "non-dropping-particle"?: string | null;
+        };
+        /**
+         * DraftOut
+         * @description A run that wrote the section: when, who started it, with which model, how many review
+         *     rounds looked at it and how many of them changed it, and the sources its text cites (for
+         *     the newest draft).
+         */
+        DraftOut: {
+            /** Runid */
+            runId?: string | null;
+            /** At */
+            at?: string | null;
+            /** Startedby */
+            startedBy?: string | null;
+            /** Model */
+            model?: string | null;
+            /**
+             * Reviewrounds
+             * @default 0
+             */
+            reviewRounds?: number;
+            /**
+             * Revisedrounds
+             * @default 0
+             */
+            revisedRounds?: number;
+            /**
+             * Sources
+             * @default []
+             */
+            sources?: string[];
         };
         /**
          * ExportRequestIn
@@ -3509,6 +3636,11 @@ export interface components {
              */
             extendedReviews?: boolean;
             /**
+             * Aistatement
+             * @default false
+             */
+            aiStatement?: boolean;
+            /**
              * Sourcescount
              * @default 0
              */
@@ -3597,6 +3729,11 @@ export interface components {
              * @default false
              */
             extendedReviews?: boolean;
+            /**
+             * Aistatement
+             * @default false
+             */
+            aiStatement?: boolean;
             /** Sources */
             sources?: components["schemas"]["SourceCreate"][] | null;
             /** Outline */
@@ -3726,6 +3863,8 @@ export interface components {
             citationStyle?: string | null;
             /** Extendedreviews */
             extendedReviews?: boolean | null;
+            /** Aistatement */
+            aiStatement?: boolean | null;
         };
         /**
          * ProofreadStarted
@@ -4230,6 +4369,11 @@ export interface components {
             extendedReviews?: boolean;
             /** Checkkeys */
             checkKeys?: string[];
+            /**
+             * Aistatement
+             * @default false
+             */
+            aiStatement?: boolean;
         };
         /** RunStarted */
         RunStarted: {
@@ -4278,6 +4422,37 @@ export interface components {
         SectionCompareRequest: {
             /** Text */
             text: string;
+        };
+        /**
+         * SectionProvenance
+         * @description How one section's text came to be. `origin`: `system` (a run drafted it), `people`
+         *     (written by people, no draft), `unknown` (its text predates the record).
+         */
+        SectionProvenance: {
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /** Number */
+            number: string;
+            /** Title */
+            title: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "system" | "people" | "unknown";
+            /** Drafts */
+            drafts: components["schemas"]["DraftOut"][];
+            /** Changedafterdraft */
+            changedAfterDraft: boolean;
+            /** Editors */
+            editors: string[];
+            /** Suggestions */
+            suggestions: components["schemas"]["AcceptedSuggestionOut"][];
+            /** Commenters */
+            commenters: string[];
         };
         /**
          * SectionRestoreRequest
@@ -7138,6 +7313,76 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SectionCitationEvidence"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "provenance-book_provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookProvenance"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "provenance-section_provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionProvenance"];
+                };
+            };
+            /** @description The section has no text. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
