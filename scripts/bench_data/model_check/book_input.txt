@@ -1,0 +1,2 @@
+Název: Kontrola modelů: AI ve výuce
+Obsah: Tři krátké oddíly o generativní AI ve vysokoškolské výuce (viz book_structure.json).

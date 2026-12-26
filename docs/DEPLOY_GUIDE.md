@@ -1221,7 +1221,10 @@ this:
    makes dev run the release candidate itself. An image is only rebuilt if its sources on `main`
    differ from what dev runs - often neither does, and then the very images you tried are what
    gets promoted. Check it on the dev URL.
-3. **Promote to prod** from that same checkout of `main`:
+3. **Check the gateway's models** (`python scripts/check_models.py`, `docs/OPERATIONS.md`, "Before
+   promoting"): a role that `regressed` means the gateway changed a model under us - do not promote
+   until it is understood.
+4. **Promote to prod** from that same checkout of `main`:
    `deploy.py --stage prod --promote` shows the plan, `--apply` carries it out. Nothing is built:
    prod gets dev's image tags. The script then asks you to commit the retagged `k8s/*.yaml`
    ("Promote dev release <sha> to prod") and push - k8s/ keeps recording what prod runs, as before.

@@ -1,0 +1,36 @@
+{
+  "title": "Kontrola modelů: AI ve výuce",
+  "summary": "Krátký pevný text, na kterém provozní kontrola modelů (scripts/check_models.py) měří psaní a recenzi: tři krátké oddíly o generativní AI ve vysokoškolské výuce, psané ze dvou pevných zdrojů.",
+  "n_pages": 1.2,
+  "language": "cs",
+  "target_readers": "vysokoškolští učitelé",
+  "equation_frequency_level": 1,
+  "do_consider_outline": true,
+  "do_consider_previous_sections": true,
+  "additional_requirements": "",
+  "max_depth": 2,
+  "max_output_pages": 1.2,
+  "childs": [
+    {
+      "title": "Co je generativní AI",
+      "summary": "Vysvětlí, co je generativní AI a velký jazykový model, a čím se liší od tradiční AI; jeden příklad z výuky.",
+      "n_pages": 0.4,
+      "needsSubdivision": false,
+      "childs": []
+    },
+    {
+      "title": "Hodnocení a akademická integrita",
+      "summary": "Jak AI mění hodnocení studentů: rizika pro akademickou integritu a dvě konkrétní úpravy zadání, které je zmírňují.",
+      "n_pages": 0.4,
+      "needsSubdivision": false,
+      "childs": []
+    },
+    {
+      "title": "Doporučení pro učitele",
+      "summary": "Tři praktická doporučení pro učitele, kteří chtějí AI ve výuce zavést zodpovědně, včetně transparentnosti vůči studentům.",
+      "n_pages": 0.4,
+      "needsSubdivision": false,
+      "childs": []
+    }
+  ]
+}
