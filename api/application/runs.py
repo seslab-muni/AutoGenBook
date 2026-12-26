@@ -117,6 +117,59 @@ def _read_text_or_none(path: Path) -> str | None:
         return None
 
 
+def rollback_regenerate_sync(out_dir: Path, cli_key: str, run_id: str) -> None:
+    """Undo `GenerationService._backup_before_regenerate_sync`'s mutations: restore
+    `structure_graph.json` and the target section's Markdown from their
+    pre-attempt backups (or, if a section didn't exist before this
+    attempt - no backup was ever taken for it - remove whatever a
+    failed/cancelled CLI run may have partially written), then clear
+    the backups so a *later* regenerate attempt on this node doesn't
+    find and restore this one's stale snapshot instead of its own."""
+    history_dir = out_dir / "regen_history"
+    owner = history_dir / _REGEN_OWNER_FILENAME
+    if _read_text_or_none(owner) != run_id:
+        return  # this run never got to touch the work dir
+    graph_backup = history_dir / "structure_graph.json.prev"
+    section_backup = history_dir / f"{cli_key}.md.prev"
+    graph_path = out_dir / "structure_graph.json"
+    section_path = out_dir / "sections" / f"{cli_key}.md"
+
+    if graph_backup.is_file():
+        shutil.copyfile(graph_backup, graph_path)
+        graph_backup.unlink()
+
+    if section_backup.is_file():
+        section_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(section_backup, section_path)
+        section_backup.unlink()
+    elif section_path.is_file():
+        section_path.unlink()
+    owner.unlink()
+
+
+async def roll_back_regenerate(run: Run, outline: OutlineRepository, cli_key: str | None = None) -> None:
+    """`rollback_regenerate_sync` for a `regenerate_section` run that ends without succeeding, from
+    whichever process ends it: the worker (`GenerationService`), or the API when the run is
+    cancelled while `queued` after a claim got through its preparation and handed it back (issue
+    #324; the API mounts the runs volume). `cli_key`: the target's key when the caller knows it;
+    else read from the outline. Best-effort: a failure is logged, never raised."""
+    if run.kind != RunKind.regenerate_section:
+        return
+    try:
+        if not cli_key:
+            if run.target_node_id is None:
+                return
+            positioned = {n.id: n for n in assign_positions(await outline.list(run.project_id))}
+            node = positioned.get(run.target_node_id)
+            cli_key = node.cli_key if node is not None else None
+        if not cli_key:
+            return
+        out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
+        await run_in_threadpool(rollback_regenerate_sync, out_dir, cli_key, str(run.id))
+    except Exception:  # noqa: BLE001 - rollback is best-effort
+        logger.exception("run %s: failed to roll back regenerate changes", run.id)
+
+
 # Matches an absolute filesystem path (`/app/runs/<uuid>/out/...`, a MinIO/S3
 # endpoint URL's path component, ...) or an `http(s)://` URL - the shapes a
 # raw boto3/OSError message tends to carry (issue #82). Two or more path
@@ -547,6 +600,10 @@ class RunService:
                         ),
                         fields=("status",),
                     )
+            # A claim that got through the run's preparation before handing it back (a worker
+            # shutting down, #322; a stale requeue) left the target section deleted, the prompt
+            # trailer in the graph and the backups: undo them as the worker's end would (#324).
+            await roll_back_regenerate(saved, self._outline)
             next_seq = await self._events.max_seq(run_id) + 1
             await self._events.append_batch(run_id, [build_done_event(saved, next_seq)])
         # Else: still `running` (a worker holds it) - `cancel_requested` is
@@ -2165,57 +2222,10 @@ class GenerationService:
         if section_path.is_file():
             section_path.unlink()
 
-    @staticmethod
-    def _rollback_regenerate_sync(out_dir: Path, cli_key: str, run_id: str) -> None:
-        """Undo `_backup_before_regenerate_sync`'s mutations: restore
-        `structure_graph.json` and the target section's Markdown from their
-        pre-attempt backups (or, if a section didn't exist before this
-        attempt - no backup was ever taken for it - remove whatever a
-        failed/cancelled CLI run may have partially written), then clear
-        the backups so a *later* regenerate attempt on this node doesn't
-        find and restore this one's stale snapshot instead of its own."""
-        history_dir = out_dir / "regen_history"
-        owner = history_dir / _REGEN_OWNER_FILENAME
-        if _read_text_or_none(owner) != run_id:
-            return  # this run never got to touch the work dir
-        graph_backup = history_dir / "structure_graph.json.prev"
-        section_backup = history_dir / f"{cli_key}.md.prev"
-        graph_path = out_dir / "structure_graph.json"
-        section_path = out_dir / "sections" / f"{cli_key}.md"
-
-        if graph_backup.is_file():
-            shutil.copyfile(graph_backup, graph_path)
-            graph_backup.unlink()
-
-        if section_backup.is_file():
-            section_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(section_backup, section_path)
-            section_backup.unlink()
-        elif section_path.is_file():
-            section_path.unlink()
-        owner.unlink()
-
     async def _rollback_regenerate(self, run: Run) -> None:
-        if run.kind != RunKind.regenerate_section:
-            return
-        try:
-            # Set by this claim's `_prepare_regenerate`; a run ended before
-            # that (cancelled or out of attempts at claim time) may still
-            # hold backups from an earlier claim, so look the key up.
-            cli_key = self._regenerate_cli_key or await self._target_cli_key(run)
-            if not cli_key:
-                return
-            out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
-            await run_in_threadpool(self._rollback_regenerate_sync, out_dir, cli_key, str(run.id))
-        except Exception:  # noqa: BLE001 - rollback is best-effort
-            logger.exception("run %s: failed to roll back regenerate changes", run.id)
-
-    async def _target_cli_key(self, run: Run) -> str | None:
-        if run.target_node_id is None:
-            return None
-        flat_nodes = await self._outline.list(run.project_id)
-        node = {n.id: n for n in assign_positions(flat_nodes)}.get(run.target_node_id)
-        return node.cli_key if node is not None else None
+        # Set by this claim's `_prepare_regenerate`; a run ended before that (cancelled or out of
+        # attempts at claim time) may still hold backups from an earlier claim: looked up then.
+        await roll_back_regenerate(run, self._outline, self._regenerate_cli_key)
 
     @staticmethod
     def _write_json_sync(path: Path, data: dict[str, Any]) -> None:

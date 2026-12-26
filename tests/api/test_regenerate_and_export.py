@@ -1115,3 +1115,77 @@ async def test_an_export_of_a_project_with_the_statement_on_gets_its_facts(
     assert finished.options.ai_statement is True
     facts = json.loads((Path(finished.work_dir) / book_command.AI_USE_FILENAME).read_text(encoding="utf-8"))
     assert facts["sections"] >= 1 and facts["edited"] == 1 and facts["editors"]
+
+
+async def _claim_prepare_and_release(
+    run_id: str, session_factory: async_sessionmaker[AsyncSession], storage, settings: Settings
+) -> None:
+    """A worker claims the regenerate run, gets through its preparation (the target section
+    deleted, the graph's prompt-modifier trailer written, the backups taken) and hands it back to
+    the queue, as a worker shutting down mid-preparation does (#322)."""
+    async with session_factory() as session:
+        queue = SqlAlchemyRunQueue(session)
+        run = await queue.claim("test-worker")
+        assert run is not None and str(run.id) == run_id
+        service = GenerationService(
+            run_repository=SqlAlchemyRunRepository(session),
+            run_event_repository=SqlAlchemyRunEventRepository(session),
+            run_queue=queue,
+            project_repository=SqlAlchemyProjectRepository(session),
+            outline_repository=SqlAlchemyOutlineRepository(session),
+            source_repository=SqlAlchemySourceRepository(session),
+            file_repository=SqlAlchemyFileRepository(session),
+            file_storage=storage,
+            run_artifact_repository=SqlAlchemyRunArtifactRepository(session),
+            settings=settings,
+            worker_id="test-worker",
+        )
+        await service._prepare_regenerate(run)
+        assert await queue.release(run.id, "test-worker")
+
+
+async def test_a_regenerate_run_released_mid_preparation_and_cancelled_while_queued_restores_the_work_dir(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """Issue #324: the run's preparation deleted the target section and wrote the prompt-modifier
+    trailer into the graph (keeping backups); a worker shutdown released it back to `queued`; the
+    user cancelled it there. The API's `queued -> cancelled` transition reverted only the node's
+    status: the base work dir kept no section, the trailer and the orphaned backups. It rolls the
+    backups back the way the worker's own end of a run does."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node = await _create_node(authed_client, project_id, "Chapter A")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    cli_key = (await _get_node(authed_client, project_id, node["id"]))["cliKey"]
+    out_dir = Path(settings.runs_dir) / base_run["id"] / "out"
+    graph_before = (out_dir / "structure_graph.json").read_text(encoding="utf-8")
+    section_before = (out_dir / "sections" / f"{cli_key}.md").read_text(encoding="utf-8")
+
+    regen = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate",
+        json={"promptModifier": "add worked examples"},
+    )
+    assert regen.status_code == 202, regen.text
+    run_id = regen.json()["id"]
+    await _claim_prepare_and_release(run_id, session_factory, file_storage, settings)
+    assert not (out_dir / "sections" / f"{cli_key}.md").exists()  # what preparation did
+    assert "add worked examples" in (out_dir / "structure_graph.json").read_text(encoding="utf-8")
+
+    cancelled = await authed_client.post(f"/api/v1/runs/{run_id}/cancel")
+    assert cancelled.status_code == 202, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+
+    assert (out_dir / "sections" / f"{cli_key}.md").read_text(encoding="utf-8") == section_before
+    assert (out_dir / "structure_graph.json").read_text(encoding="utf-8") == graph_before
+    assert not list((out_dir / "regen_history").glob("*"))
+    node_after = await _get_node(authed_client, project_id, node["id"])
+    assert node_after["status"] == "compiled"
+    # The section is editable again and a new regenerate is admitted.
+    again = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
+    assert again.status_code == 202, again.text
