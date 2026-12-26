@@ -27,6 +27,7 @@ from typing import Any
 
 from engine.agents.base import Agent
 from engine.agents.models import (
+    SERIOUS,
     BookMetadata,
     CitationRewrite,
     QuoteSelection,
@@ -1478,11 +1479,22 @@ class BookRun:
         review = await self.agents["reviewer"].run(
             self.ctx.llm, self.reviewer_values(key, body, context), node_key=key, reasoning_effort=self.cfg.reviewer_reasoning_effort,
         )
-        # Issue #372: an issue whose required fix is no change is not one (it would be a card with nothing to do).
-        kept = [issue for issue in review.issues if not no_fix_needed(issue.required_fix)]
-        if len(kept) == len(review.issues):
+        return self._without_idle_issues(key, review)
+
+    def _without_idle_issues(self, key: str, review: SectionReview) -> SectionReview:
+        """Issue #372: the review without issues whose required fix is no change (each would be a card
+        with nothing to do). A literal replacement or a grounding or citation issue is never dropped. The
+        verdict changes only when a dropped issue was serious and no serious one is left."""
+        idle = [i for i in review.issues if _idle(i)]
+        if not idle:
             return review
-        return review.model_copy(update={"issues": kept, "ok_to_keep": review.ok_to_keep or not any(i.severity in ("major", "critical") for i in kept)})
+        kept = [i for i in review.issues if not _idle(i)]
+        self.sink.emit(
+            "generate", f"Section {key}: dropped {len(idle)} issue(s) whose fix is no change: "
+            + "; ".join(_short(i.required_fix, 120) for i in idle), level="debug", node_key=key,
+        )
+        flip = any(i.severity in SERIOUS for i in idle) and not any(i.severity in SERIOUS for i in kept)
+        return review.model_copy(update={"issues": kept, "ok_to_keep": review.ok_to_keep or flip})
 
     async def _verify_body(
         self, key: str, body: str, before: str, context: str, previous: SectionReview, *, dropped: list[str],
@@ -1525,6 +1537,8 @@ class BookRun:
         unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
         if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
             self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
+        if any(_idle(i) for i in verification.new_issues):  # issue #372, as for the reviewer's issues
+            verification = verification.model_copy(update={"new_issues": [i for i in verification.new_issues if not _idle(i)]})
         return verification.to_review(previous, body), verification
 
     def _work(self, key: str, stage: str) -> dict[str, Any]:
@@ -2094,12 +2108,11 @@ class BookRun:
         leaves = set(self.leaf_order)
         by_title = self._section_titles_for_keys()
         findings = []
+        # Issue #372: a finding that asks for no change would be a card with nothing to do.
         idle = [f for f in report.findings if no_fix_needed(f.required_fix)]
-        if idle:  # issue #372: a finding that asks for no change would be a card with nothing to do
-            self.sink.emit("generate", f"Consistency pass: dropped {len(idle)} finding(s) whose fix is no change", level="debug")
         for finding in report.findings:
             keys = [k for k in finding.node_keys if k in leaves]
-            if keys and not no_fix_needed(finding.required_fix):
+            if keys and finding not in idle:
                 finding.node_keys = keys
                 finding.description, finding.required_fix = by_title(finding.description), by_title(finding.required_fix)
                 findings.append(finding)
@@ -2132,6 +2145,8 @@ class BookRun:
             "findings": [f.model_dump() for f in findings],
             "patched": self.patched,
             "patch_instructions": {p.node_key: p.instructions for p in patches},
+            # Issue #372: findings dropped because their fix is no change, kept here so they can be counted.
+            "dropped_no_change": [f.model_dump() for f in idle],
         })
         self.sink.emit("generate", f"Consistency pass: {len(findings)} finding(s), {len(self.patched)} section(s) patched")
 
@@ -2255,6 +2270,16 @@ def _keep_figures(before: str, after: str, review: SectionReview | None = None) 
         if fid not in set(placed_ids(after)):
             after = f"{after.rstrip()}\n\n![{caption}](fig:{fid})" + ("\n" if after.endswith("\n") else "")
     return after
+
+
+def _idle(issue: Any) -> bool:
+    """A review issue whose fix is no change (issue #372), unless it names a literal replacement or is
+    about grounding or a citation (the citation check and the reviser must still see those)."""
+    kind = str(issue.type or "").split(":")[0].lower()
+    return (
+        no_fix_needed(issue.required_fix) and not (issue.replace_from or "").strip()
+        and kind not in {"grounding", "citation"} and not kind.startswith("unsupported")
+    )
 
 
 def _brief(exc: BaseException) -> str:

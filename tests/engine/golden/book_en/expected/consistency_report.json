@@ -1,4 +1,5 @@
 {
+ "dropped_no_change": [],
  "findings": [
   {
    "description": "Sections \"Topic 1.1, part 1\" and \"Topic 1.1, part 2\" both introduce the approach.",

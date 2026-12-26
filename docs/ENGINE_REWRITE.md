@@ -1544,31 +1544,46 @@ nothing needs fixing. Both were counted first, on 14 real runs of the two bench 
 (7 Czech, 7 English; the runs of A.6, A.11 and A.13).
 
 **No-op cards.**
-- 7 of 1,938 distinct required fixes across the runs say that nothing needs to change, about 0.4 %: 4 are
-  consistency findings ("No immediate fix required, but monitor for clarity", "No critical fix required for
-  dangling reference"), and 3 are reviewer issues of type `length` ("No action strictly required; if
-  expanding, ...").
-- Present in both languages; at most two per run.
-- **The fix.** Such an issue is dropped before it becomes a card. It is recognised by how its required fix
-  begins (`engine/pipeline/text.py:no_fix_needed`: "None", "No ... fix/action/change ... required/needed",
-  "This is correct", "Žádná změna", "Není třeba"; a fix that asks for a change and mentions in passing what
-  may stay is kept). This applies to the reviewer's issues (`_review_body`, so a dropped major issue no
-  longer sends a section to revision on its own) and to the consistency pass's findings. The two prompts
-  now also say that an issue whose fix is no change is not an issue.
-- Over the 1,938 fixes the rule matches exactly the 7 above, with no false match.
+- Over the 14 runs, 1,938 distinct required fixes (counted per run; 1,891 across all runs) were read. 7 of
+  them open by saying nothing needs to change, 4 of them consistency findings and 3 reviewer issues of type
+  `length`. All 7 are minor; both languages; at most two per run.
+- Only 2 of the 7 then ask for nothing: "No separate action needed; expanding to 20+ prompts will bring the
+  length to target" and "No action strictly required; if expanding, the subroutine paragraph could benefit
+  from one more sentence".
+- The other 5 carry a conditional or soft request after the opening: "... but monitor for clarity. If
+  Section X claims ..., soften to ...", "... but ensure ...", "... However, to improve flow, ensure ...",
+  "if expanding, add a sentence ...".
+- **The fix.** An issue whose fix is no change is dropped before it becomes a card
+  (`engine/pipeline/text.py:no_fix_needed`):
+  - the fix must open so ("None", "N/A", "Nothing to fix", "No ... fix/action/change/revision ...
+    required/needed", "Not required", "Keep as is", "This is correct" as the whole fix, "Žádná změna",
+    "Bez úprav", "Není třeba");
+  - and ask for nothing after it (no "replace", "add", "ensure", "cite", "correct the ..." and the like, in
+    English or Czech).
+- An issue with a literal replacement, or of type grounding, citation or `unsupported_*`, is never dropped.
+- Where it applies:
+  - to the reviewer's issues and the verifier's new issues. The reviewer's verdict changes only when a
+    dropped issue was serious and no serious one is left, so such an issue no longer sends a section to
+    revision on its own;
+  - to the consistency pass's findings. The dropped ones are listed in `consistency_report.json`
+    (`dropped_no_change`), and each dropped review issue is logged at debug level.
+- The reviewer and consistency prompts now also say that an issue whose fix is no change is not an issue.
+- Over the 1,938 fixes, the rule drops exactly the 2 above and keeps the 5 that still ask for something.
 
 **Declension after a consistency patch.**
 - A patch is a reviser rewrite of the section (not a find-and-replace), and the polish runs on the
   patched text. In the 7 Czech runs, 14 sections were patched; the polish right after the patch corrected
-  15 grammar errors in them (English: 1, a tense). Most were agreement around a replaced or rewritten noun ("nástroje, kteří" to
-  "které"; "Integrity znamená" to "Integrita znamená"). Some of these may have been in the text before the
+  15 grammar errors in them (English: 17 patched, 1 correction, a tense). Most were agreement around a
+  replaced or rewritten noun ("nástroje, kteří" to "které"; "Integrity znamená" to "Integrita znamená"). Some of these may have been in the text before the
   patch: the text before a patch is not kept, so the count is an upper bound on what the patch introduced.
 - In the final texts of the first 5 Czech runs, all 33 sentences that contain a term the patch instructions
-  named read correctly (by my reading; a nominative where the sentence needs another case is the error
-  looked for). The case of the issue ("nazývanou Univerzita pražská") was not seen again.
+  named read correctly (read by this workstream's agent, not by a native speaker; a nominative where the
+  sentence needs another case is the error looked for). The case of the issue ("nazývanou Univerzita pražská") was not seen again.
 - **The fix.** Every consistency patch now tells the reviser to inflect a replaced term to fit its sentence
   and adjust the words agreeing with it (`INFLECT_REPLACED_TERMS`), and the consistency prompt asks for the
   same in its patch instructions. It is not measured whether this lowers the polish's corrections.
+- Not covered: a reviewer's literal replacement (`replace_from`/`replace_to`) in an ordinary revision round
+  carries the same risk and is not given this rule.
 
 ## Appendix B. Contract notes from the implementation
 

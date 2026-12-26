@@ -312,20 +312,34 @@ def removed_sentences(before: str, after: str, *, limit: int = 3000) -> str:
 
 # Issue #372: a required fix that says nothing needs changing (now): "None.", "No immediate fix
 # required, but monitor ...", "No action strictly required; if expanding, ...", "Žádná změna není
-# nutná." Such an issue would be a card with nothing for the author to do. Only at the start of
-# the fix: a fix that asks for a change and mentions in passing what may stay is not one.
+# nutná." Such an issue would be a card with nothing for the author to do. It must begin so, and ask
+# for nothing after: "No structural change is needed; just replace 'a' with 'b'" asks for a change.
 _NO_FIX_RE = re.compile(
     r"^\W*(?:"
-    r"(?:none|n/?a|nothing(?: (?:to|needs to be) (?:fix|chang)\w*)?)\b(?![ -]\w)"
-    r"|no (?:\w+ ){0,2}(?:fix|change|action|edit|correction)s? (?:is |are )?(?:\w+ )?(?:required|needed|necessary)"
-    r"|(?:this|the (?:text|sentence|section|term|reference)) is (?:already )?(?:correct|fine|valid|accurate)\b"
-    r"|žádn[áéý] (?:změna|úprava|oprava|akce)\b"
-    r"|(?:není|nic) (?:třeba|potřeba|nutné)"
+    r"(?:none|n/?a|nothing)(?: (?:is |are )?(?:to (?:fix|change)|needs to (?:be )?(?:fixed|changed)|(?:required|needed|necessary)))?\b(?![ -]\w)"
+    r"|no (?:\w+ ){0,2}(?:fix|change|action|edit|correction|revision|update|modification)s? (?:is |are )?(?:\w+ )?(?:required|needed|necessary)"
+    r"|not (?:strictly )?(?:required|needed|necessary)\b"
+    r"|keep (?:it )?as (?:it )?is\b"
+    r"|(?:this|the (?:text|sentence|section|term|reference)) is (?:already )?(?:correct|fine|valid|accurate)\W*$"
+    r"|žádn[áéý] (?:změn[ay]|úprav[ay]|oprav[ay]|akce)\b"
+    r"|bez (?:změn[y]?|úprav)\b"
+    r"|(?:není|nic) (?:není )?(?:třeba|potřeba|nutné)"
     r")",
+    re.IGNORECASE,
+)
+# What a fix asks for, after its opening: a fix that says "no X is needed" and then asks for something.
+_ASK_RE = re.compile(
+    r"\b(?:ensure|replace|add|remove|delete|cut|rewrite|reword|rephrase|change|move|cite|define|use|fix|merge|"
+    r"consolidate|clarify|expand|shorten|mention|explain|insert|split|update|specify|link|refer|"
+    r"(?:correct|state) (?:the|it|this|its|that|a|an)|"
+    r"soften|drop|swap|translate|align|standardi[sz]e|unify|keep only|nahraďte|doplňte|odstraňte|přepište|"
+    r"změňte|uveďte|přesuňte|zkraťte|rozšiřte|sjednoťte|opravte|přidejte|vysvětlete)\b",
     re.IGNORECASE,
 )
 
 
 def no_fix_needed(required_fix: str) -> bool:
-    """Whether a review issue's required fix says that nothing needs to change (issue #372)."""
-    return bool(_NO_FIX_RE.match(required_fix or ""))
+    """Whether a review issue's required fix says that nothing needs to change (issue #372): it opens
+    so and asks for nothing after."""
+    match = _NO_FIX_RE.match(required_fix or "")
+    return bool(match) and not _ASK_RE.search(required_fix[match.end():])
