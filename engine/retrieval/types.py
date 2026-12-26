@@ -15,15 +15,22 @@ class Block:
     level: int = 0  # heading level (1 = top)
     page: int | None = None
     slide: int | None = None
+    # Issue #392: a paragraph glued across a page break keeps the page it starts on; each
+    # (offset into `text`, page) says where a later page's text begins in it.
+    page_breaks: list[tuple[int, int]] = field(default_factory=list)
 
     def to_json(self) -> dict:
-        return {"kind": self.kind, "text": self.text, "level": self.level, "page": self.page, "slide": self.slide}
+        out = {"kind": self.kind, "text": self.text, "level": self.level, "page": self.page, "slide": self.slide}
+        if self.page_breaks:
+            out["page_breaks"] = [list(b) for b in self.page_breaks]
+        return out
 
     @classmethod
     def from_json(cls, data: dict) -> "Block":
         return cls(
             kind=str(data["kind"]), text=str(data["text"]), level=int(data.get("level") or 0),
             page=data.get("page"), slide=data.get("slide"),
+            page_breaks=[(int(o), int(p)) for o, p in data.get("page_breaks") or []],
         )
 
 
@@ -53,6 +60,9 @@ class Chunk:
     doc: int  # index of the document within the KB
     lang: str = "en"
     kind: str = "text"  # text | table | code | slide
+    # Issue #392: where a later page's text begins in `text` ((offset, page), from a paragraph glued
+    # across a page break); `page` stays the page it starts on, so its key does not change.
+    page_breaks: tuple[tuple[int, int], ...] = ()
 
     @property
     def index_text(self) -> str:

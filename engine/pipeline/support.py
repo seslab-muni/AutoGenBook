@@ -262,14 +262,66 @@ class Excerpts:
         parsed = parse_kb_key(key)
         if parsed is None or not parsed.source_level or parsed.kind not in ("page", "slide"):
             return None  # a whole source, or a key the knowledge base does not have
-        chunks = [
-            c for c in self.kb.chunks
-            if c.source_id == parsed.source_id and (c.page if parsed.kind == "page" else c.slide) == parsed.number
-        ]
-        if not chunks:
+        if parsed.kind == "page":
+            parts = [
+                part for c in self.kb.chunks if c.source_id == parsed.source_id
+                for part in [page_text(c, parsed.number)] if part
+            ]
+            lang = next((c.lang for c in self.kb.chunks if c.source_id == parsed.source_id), "en")
+        else:
+            chunks = [c for c in self.kb.chunks if c.source_id == parsed.source_id and c.slide == parsed.number]
+            parts = [c.text for c in chunks]
+            lang = chunks[0].lang if chunks else "en"
+        if not parts:
             return None
-        text = best_window("\n\n".join(c.text for c in chunks), sentence, EXCERPT_CHARS * 2, chunks[0].lang)
+        text = best_window("\n\n".join(parts), sentence, EXCERPT_CHARS * 2, lang)
         return sanitize(text) or None
+
+
+# How far a sentence cut by a page break may reach into the other page (characters, each side).
+REACH = 200
+_STOP_RE = re.compile(r"[.!?…][\"'”’»)\]]*\s")
+
+
+def page_text(chunk: Any, page: int) -> str:
+    """The part of `chunk` that lies on `page` (issue #392): a chunk starts on its `page`, and a
+    paragraph glued across a page break carries the next page's first lines - those belong to that
+    page, not to the one it starts on. A chunk extracted before page breaks were kept has none: all
+    of it counts as its own page, as before."""
+    breaks = sorted(getattr(chunk, "page_breaks", ()) or ())
+    if not breaks:
+        return chunk.text if chunk.page == page else ""
+    # A sentence the break cuts counts for both pages (a citation of it by either page reads it
+    # whole; a word hyphenated across the break is inside it).
+    sentences = sentence_spans(chunk.text)
+
+    def widen(offset: int) -> tuple[int, int]:
+        """The sentence around the break, within REACH characters on either side; past that (a
+        sentence splitter that does not stop at a footnote marker such as `[ 12 ]`), cut at the
+        nearest full stop followed by a space, else at the break."""
+        for start, end in sentences:
+            if start < offset < end:
+                break
+        else:
+            return offset, offset
+        if start < offset - REACH:
+            ends = [m.end() for m in _STOP_RE.finditer(chunk.text, offset - REACH, offset)]
+            start = ends[-1] if ends else offset
+        if end > offset + REACH:
+            stop = _STOP_RE.search(chunk.text, offset, offset + REACH)
+            end = stop.end() if stop else offset
+        return start, end
+
+    spans: list[tuple[int, int, int]] = []  # (start, end, page)
+    at, current = 0, chunk.page
+    for offset, next_page in breaks:
+        if next_page == current:
+            continue  # a second glue on the same page: no page change here
+        cut_start, cut_end = widen(offset)
+        spans.append((at, cut_end, current))
+        at, current = cut_start, next_page
+    spans.append((at, len(chunk.text), current))
+    return " ".join(chunk.text[a:b].strip() for a, b, p in spans if p == page and b > a).strip()
 
 
 @dataclass(frozen=True)
