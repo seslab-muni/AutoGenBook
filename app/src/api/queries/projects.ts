@@ -51,6 +51,8 @@ export function useUpdateProjectMutation(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
       // The language and the style shape the rendered citations.
       void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
+      // The language and the statement setting shape the record's statement (issue #384).
+      void queryClient.invalidateQueries({ queryKey: projectKeys.provenance(projectId) });
     },
   });
 }

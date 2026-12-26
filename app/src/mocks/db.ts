@@ -6,6 +6,7 @@ import type {
   LibraryDecision,
   LibraryEntry,
   LibraryPreview,
+  BookProvenance,
   FileDto,
   Invite,
   InviteDomain,
@@ -177,6 +178,8 @@ class MockDatabase {
   libraryPreview: LibraryPreview | null = null;
   libraryImports: LibraryDecision[][] = [];
   libraryEntries: LibraryEntry[] = [];
+  /** Issue #384: what the book's record answers, when a test sets it. */
+  provenance: BookProvenance | null = null;
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -215,6 +218,7 @@ class MockDatabase {
     this.libraryPreview = null;
     this.libraryImports = [];
     this.libraryEntries = [];
+    this.provenance = null;
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

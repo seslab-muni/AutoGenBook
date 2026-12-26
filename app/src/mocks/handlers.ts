@@ -13,6 +13,7 @@ import { citationHandlers } from './citations';
 import { accountHandlers } from './accounts';
 import { notificationHandlers } from './notifications';
 import { libraryHandlers } from './library';
+import { provenanceHandlers } from './provenance';
 import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
 import type {
@@ -342,6 +343,7 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     additionalRequirements: body.additionalRequirements ?? null,
     llmModel: body.llmModel ?? DEFAULT_MOCK_LLM_MODEL,
     extendedReviews: body.extendedReviews ?? false,
+    aiStatement: body.aiStatement ?? false,
     lastRunId: null,
     createdAt: now,
     updatedAt: now,
@@ -641,6 +643,7 @@ const projectHandlers = [
       maxOutlineLevels: body.maxOutlineLevels ?? row.maxOutlineLevels,
       llmModel: body.llmModel ?? row.llmModel,
       extendedReviews: body.extendedReviews ?? row.extendedReviews ?? false,
+      aiStatement: body.aiStatement ?? row.aiStatement ?? false,
       updatedAt: db.now(),
     });
     return HttpResponse.json(db.getProject(projectId));
@@ -675,6 +678,7 @@ const projectHandlers = [
       maxOutlineLevels: source.maxOutlineLevels,
       llmModel: source.llmModel,
       extendedReviews: source.extendedReviews ?? false,
+      aiStatement: source.aiStatement ?? false,
       ...(source.additionalRequirements
         ? { additionalRequirements: source.additionalRequirements }
         : {}),
@@ -3245,6 +3249,7 @@ export const handlers = [
   ...accountHandlers,
   ...notificationHandlers,
   ...libraryHandlers,
+  ...provenanceHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,

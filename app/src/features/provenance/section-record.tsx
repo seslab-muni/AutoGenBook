@@ -1,0 +1,99 @@
+import {
+  BookOpen,
+  ListChecks,
+  MessageSquare,
+  Pencil,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react';
+
+import type { SectionProvenance } from '@/api/types';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+import { ORIGINS } from './origins';
+
+function Fact({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <li className="flex min-w-0 items-start gap-1.5">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            role="img"
+            tabIndex={0}
+            aria-label={label}
+            className="mt-0.5 shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      <span className="min-w-0">{children}</span>
+    </li>
+  );
+}
+
+/**
+ * One section's record as facts with icons: how it came to be, the draft (model, who started the
+ * run, review rounds that changed it, the sources it cites), who changed it since, accepted
+ * suggestions and comments. Nothing it does not know.
+ */
+export function SectionRecordFacts({ record }: { record: SectionProvenance }) {
+  const origin = ORIGINS[record.origin];
+  const draft = record.drafts.at(-1);
+  return (
+    <ul className="flex flex-col gap-1 text-xs" aria-label={`Record of ${record.title}`}>
+      <Fact icon={origin.icon} label={origin.label}>
+        {origin.label}
+        {draft?.model ? ` · ${draft.model}` : ''}
+        {draft?.startedBy ? ` · ${draft.startedBy}` : ''}
+        {draft?.at ? ` · ${new Date(draft.at).toLocaleDateString()}` : ''}
+      </Fact>
+      {draft && draft.reviewRounds > 0 ? (
+        <Fact icon={ListChecks} label="Automated review: rounds that changed the text / rounds">
+          {draft.revisedRounds} / {draft.reviewRounds}
+        </Fact>
+      ) : null}
+      {draft && draft.sources.length > 0 ? (
+        <Fact icon={BookOpen} label="Sources the draft cites">
+          {draft.sources.join(', ')}
+        </Fact>
+      ) : null}
+      {record.editors.length > 0 ? (
+        <Fact
+          icon={Pencil}
+          label={record.changedAfterDraft ? 'Changed after the draft by' : 'Written by'}
+        >
+          {record.editors.join(', ')}
+        </Fact>
+      ) : null}
+      {record.suggestions.length > 0 ? (
+        <Fact icon={Sparkles} label="Assistant suggestions accepted">
+          {record.suggestions
+            .map((s) =>
+              [
+                s.acceptedBy,
+                s.requestedBy && s.requestedBy !== s.acceptedBy ? `(${s.requestedBy})` : '',
+              ]
+                .filter(Boolean)
+                .join(' '),
+            )
+            .join(', ')}
+        </Fact>
+      ) : null}
+      {record.commenters.length > 0 ? (
+        <Fact icon={MessageSquare} label="Commented on by">
+          {record.commenters.join(', ')}
+        </Fact>
+      ) : null}
+    </ul>
+  );
+}

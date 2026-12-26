@@ -309,6 +309,8 @@ Shared fields (both `ProjectCreate`/`ProjectUpdate` and the `Project`/`ProjectSu
 
 `extendedReviews` (issue #249, "Extended reviews" in the project settings) is a boolean, default `false`, optional on `ProjectCreate`/`ProjectUpdate` (`PATCH` with `null` leaves it unchanged) and always present on `Project`; `POST /projects/{id}/duplicate` copies it. Every run queued afterwards snapshots it into `Run.options.extendedReviews`, and the worker passes `--extended-reviews` when it is on: a section then gets a second revision round whenever a major issue is still open after the first, instead of only for a critical issue or a major grounding/citation issue (longer runs).
 
+`aiStatement` (issue #384) is a boolean, default `false`, like `extendedReviews` (optional on create/update, `null` leaves it, copied by duplicate, snapshotted into `Run.options.aiStatement`). On, an **export** run (`POST /runs/{id}/exports`) of the project's current text writes `ai_use.json` into its work directory from the project's record (`GET /projects/{id}/provenance`, `facts`) and the worker passes `--ai-use`: the Markdown, LaTeX/PDF and Word outputs close with an unnumbered "Jak text vznikl" / "How this text was prepared" section after the references (Czech for a Czech book, else English; `engine.assemble.ai_statement`). An export that falls back to the base run's text (the outline changed) leaves it out with a warning event. Full, regenerate and plan runs never carry it.
+
 #### `GET /api/v1/projects`
 
 Query: `limit` (default 50, max 200), `offset` (default 0). Returns a `Page<ProjectSummary>`, each row adding `sourcesCount`, `outlineNodeCount`, `lastRunId`, `lastRun` (that run's `status`, `queuedAt`, `startedAt`, `finishedAt` and `totalCostUsd`, or `null` without one - read in the page query, so the projects hub needs no request per card; issue #327), `createdAt`, `updatedAt`.
@@ -427,6 +429,18 @@ Mark every notification the caller can see read (hidden ones are left as they ar
 #### `PATCH /api/v1/notifications/{notificationId}`
 
 Body `{read}` (nothing else). `200` with the `Notification`. `404 notification_not_found` for anyone else's, a hidden one, or an access request.
+
+## How the text came to be
+
+Issue #384. Built from what is stored already - section history, the runs and review rounds behind it, accepted copilot suggestions, comments - and nothing else. `SectionProvenance`: `nodeId`, `number`, `title`, `origin` (`system`: a run drafted it - a run version in its history or a review a run imported; `people`: written by people, no draft; `unknown`: its only history is the text it had before the record began), `drafts` (each run that wrote it: `runId`, `at`, `startedBy`, `model`, `reviewRounds`, `revisedRounds` - rounds of its live review and those kept, i.e. that changed the text - and for the newest draft `sources`, the file names of the sources its text cites), `changedAfterDraft` (a person's save, restore or accepted suggestion after the newest draft), `editors` (who saved, restored or accepted a suggestion), `suggestions` (`acceptedBy`, `requestedBy`, `model`, `at`), `commenters`.
+
+#### `GET /api/v1/projects/{projectId}/provenance`
+
+Any member. `{sections: SectionProvenance[], facts, language, statement, enabled}` - every section with text in outline order; `facts` the book summed (`sections`, `drafted`, `revised`, `edited`, `byPeople`, `unknown`, `suggestions`: counts of sections, never shares of authorship; `models`, `editors`, `commenters`); `statement` the statement as an export writes it (Markdown parts, the first an unnumbered heading) in `language` (the project's, else the one its text is written in); `enabled` the project's `aiStatement`.
+
+#### `GET /api/v1/projects/{projectId}/outline/{nodeId}/provenance`
+
+Any member. The section's `SectionProvenance`; `204` when it has no text; `404` for a node of another project.
 
 ## Citations
 

@@ -54,6 +54,8 @@ export type InviteDomain = components['schemas']['InviteDomain'];
 /** Issue #355: a request for an account from the public page. */
 export type AccessRequest = components['schemas']['AccessRequestOut'];
 export type LibraryPreview = components['schemas']['LibraryPreview'];
+export type BookProvenance = components['schemas']['BookProvenance'];
+export type SectionProvenance = components['schemas']['SectionProvenance'];
 export type LibraryPreviewEntry = components['schemas']['LibraryPreviewEntry'];
 export type LibraryDecision = components['schemas']['LibraryDecision'];
 export type LibraryImportResult = components['schemas']['LibraryImportResult'];

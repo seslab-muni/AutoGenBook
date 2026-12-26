@@ -1481,6 +1481,17 @@ menu item carry the count of new requests (`features/accounts/new-access-request
 accessible name and a small number - the `accessRequests` of the notifications poll, so it never
 disagrees with the bell, whose count includes them.
 
+**How the text came to be (issue #384).** The Export dialog's header has a scroll icon that opens
+`features/provenance/provenance-dialog.tsx`: the statement an export closes with, exactly as it
+will read and in the book's language, with an "In exports" switch (`project.aiStatement`; owner
+and editors), then every section with text: an origin icon (drafted by the system, written by
+people, from before the record), the newest draft's model, who started the run and when, review
+rounds that changed it out of all, the sources it cites, who changed it since, accepted assistant
+suggestions (who accepted, who asked) and who commented - icons with their names in tooltips. The
+section History dialog shows the same facts for its section above the versions
+(`section-record.tsx`). The Markdown card carries the statement once a rebuild (an export run)
+has made a Markdown file with the switch on.
+
 **Notifications (issue #383).** A bell in both headers (`features/notifications/notifications-bell.tsx`)
 with the unread count (`GET /notifications/unread`, polled once a minute while the tab is visible
 and on focus; the count is in its accessible name, "Notifications, 3 unread"). It opens a list,
