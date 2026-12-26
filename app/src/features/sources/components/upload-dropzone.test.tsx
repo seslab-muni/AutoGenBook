@@ -12,19 +12,6 @@ function makeFile(name = 'notes.md', content = 'hello world', type = 'text/markd
 }
 
 describe('UploadDropzone', () => {
-  it('shows the other ingest methods as disabled with a "not available yet" hint', async () => {
-    const user = userEvent.setup();
-    render(
-      <TooltipProvider>
-        <UploadDropzone onUploaded={vi.fn()} />
-      </TooltipProvider>,
-    );
-
-    const arxivTab = screen.getByText('arXiv import');
-    await user.hover(arxivTab);
-    expect(await screen.findByText('Not available yet')).toBeInTheDocument();
-  });
-
   it('calls onUploaded once an eligible file finishes uploading', async () => {
     const user = userEvent.setup();
     const onUploaded = vi.fn();

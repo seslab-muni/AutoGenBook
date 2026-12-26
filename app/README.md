@@ -264,7 +264,11 @@ account opens from its own session, so the stack must keep `ACCOUNT_INVITES` at 
 Vitest one above — `pnpm e2e` runs it, not `pnpm test`. It drives a full
 project → source → outline → run → export flow (`e2e/smoke.spec.ts`) and an
 `axe-core` accessibility scan of the login screen, projects hub, studio, and
-every dialog reachable from the studio header (`e2e/a11y.spec.ts`) against
+every dialog reachable from the studio header, plus a project with a finished
+run: its open review issues and the outline's issue filter, the margin's review
+cards, the Source view of a long section, and the review overview, run
+history, members, section history and account dialogs (`e2e/a11y.spec.ts`;
+the fake CLI reviews a section whose title holds "issues") against
 the **real Docker Compose stack** — not MSW — with the CLI subprocess
 swapped for `tests/api/fake_cli.py` (`docker-compose.ci.yml`) so no LLM key
 or network access is needed. Run it locally with:

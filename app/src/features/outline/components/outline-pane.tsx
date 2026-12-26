@@ -836,11 +836,13 @@ export function OutlinePane({
                   variant="outline"
                   size="xs"
                   aria-pressed={issueFilter}
-                  aria-label={`Show only sections with open review issues: ${issues.major} major, ${issues.minor} minor`}
                   data-issue-filter=""
                   className="h-7 shrink-0 gap-2 rounded-full px-2.5 font-semibold tabular-nums aria-pressed:border-primary aria-pressed:bg-primary/10"
                   onClick={() => setOnlyIssues((on) => !on)}
                 >
+                  {/* Named by its content, so the name holds the counts it shows (issue #385:
+                      speech input says what it sees); the words are for assistive tech only. */}
+                  <span className="sr-only">Show only sections with open review issues: </span>
                   {issues.major > 0 ? (
                     <span className="flex items-center gap-1">
                       <TriangleAlert
@@ -848,12 +850,14 @@ export function OutlinePane({
                         className="size-3.5 text-destructive-text"
                       />
                       {issues.major}
+                      <span className="sr-only">{issues.minor > 0 ? ' major, ' : ' major'}</span>
                     </span>
                   ) : null}
                   {issues.minor > 0 ? (
                     <span className="flex items-center gap-1">
                       <CircleAlert aria-hidden="true" className="size-3.5 text-warning-text" />
                       {issues.minor}
+                      <span className="sr-only"> minor</span>
                     </span>
                   ) : null}
                 </Button>

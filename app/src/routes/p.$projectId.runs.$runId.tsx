@@ -156,15 +156,19 @@ function RunPage() {
 
   if (isPending) {
     return (
-      <div className="space-y-3 p-6">
+      <main className="space-y-3 p-6">
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-32 w-full" />
-      </div>
+      </main>
     );
   }
 
   if (!run) {
-    return <EmptyState title="Run not found" description={`No run with id ${runId}.`} />;
+    return (
+      <main>
+        <EmptyState title="Run not found" description={`No run with id ${runId}.`} />
+      </main>
+    );
   }
 
   const isRunning = RUNNING_STATUSES.has(run.status);
@@ -173,7 +177,7 @@ function RunPage() {
   const regenerateAgainNodeId = run.kind === 'regenerate_section' ? run.targetNodeId : null;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <main className="flex h-full flex-col overflow-hidden">
       <div className="flex items-center justify-between gap-3 border-b p-4">
         <div className="flex min-w-0 items-center gap-3">
           <Button
@@ -345,6 +349,6 @@ function RunPage() {
         cancelLabel="Cancel"
         onConfirm={handleResume}
       />
-    </div>
+    </main>
   );
 }

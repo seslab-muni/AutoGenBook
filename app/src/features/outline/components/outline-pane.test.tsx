@@ -831,8 +831,14 @@ describe('OutlinePane review at a glance (issue #310)', () => {
         onEditBrief={() => {}}
       />,
     );
+    // Named by its content (issue #385); jsdom's name computation drops the spaces at the edges of
+    // the screen-reader-only words, a browser keeps them (the e2e a11y spec checks the exact name).
     const pill = await screen.findByRole('button', {
-      name: 'Show only sections with open review issues: 1 major, 2 minor',
+      name: /^Show only sections with open review issues:\s*1\s*major,\s*2\s*minor$/,
+    });
+    expect(pill).not.toHaveAttribute('aria-label');
+    expect(pill).toHaveTextContent('Show only sections with open review issues: 1 major, 2 minor', {
+      normalizeWhitespace: false,
     });
     expect(pill).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(pill);

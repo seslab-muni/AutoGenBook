@@ -3,12 +3,10 @@ import { AlertTriangle, Loader2, Upload, X } from 'lucide-react';
 
 import type { FileDto } from '@/api/types';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useUploadQueue, type UploadQueueItem } from '@/features/sources/hooks/use-upload-queue';
 import { formatBytes, KB_ELIGIBLE_EXTENSIONS } from '@/features/sources/lib/source-format';
 import { cn } from '@/lib/utils';
 
-const DISABLED_INGEST_TABS = ['arXiv import', 'BibTeX', 'Web URL'];
 const ELIGIBLE_EXTENSIONS_LABEL = [...KB_ELIGIBLE_EXTENSIONS].map((ext) => `.${ext}`).join(' ');
 
 function uploadItemStatusMessage(item: UploadQueueItem): ReactNode {
@@ -83,33 +81,8 @@ export function UploadDropzone({ onUploaded, disabled, createXhr, compact }: Upl
     handleFiles(event.dataTransfer.files);
   }
 
-  const disabledIngestTabs = DISABLED_INGEST_TABS.map((label) => (
-    <Tooltip key={label}>
-      <TooltipTrigger asChild>
-        <span
-          className={cn(
-            'cursor-not-allowed rounded-md text-muted-foreground/60',
-            compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2.5 py-1',
-          )}
-        >
-          {label}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>Not available yet</TooltipContent>
-    </Tooltip>
-  ));
-
   return (
     <div className="space-y-2">
-      {!compact ? (
-        <div className="flex items-center gap-1 text-xs">
-          <span className="rounded-md bg-muted px-2.5 py-1 font-semibold text-foreground">
-            File upload
-          </span>
-          {disabledIngestTabs}
-        </div>
-      ) : null}
-
       {/* A `<label>`, not a `role="button"` div: it wraps the real `<input type="file">` below,
           so a click anywhere in it natively delegates to the input - no manual click/keydown
           handling needed, and no interactive-in-interactive nesting (axe's `nested-interactive`
@@ -158,10 +131,6 @@ export function UploadDropzone({ onUploaded, disabled, createXhr, compact }: Upl
           }}
         />
       </label>
-
-      {compact ? (
-        <div className="flex flex-wrap items-center gap-1 text-xs">{disabledIngestTabs}</div>
-      ) : null}
 
       {items.length > 0 ? (
         <ul className="space-y-1.5">

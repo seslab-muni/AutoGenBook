@@ -120,7 +120,7 @@ export function UsagePanel({ scope, groupBy }: { scope: UsageScope; groupBy: Gro
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-xs">
-            <thead className="bg-muted/50 text-muted-foreground">
+            <thead className="border-b text-muted-foreground">
               <tr>
                 <th scope="col" className="px-2 py-1.5 text-left font-medium">
                   {by === 'project' ? 'Project' : 'Account'}

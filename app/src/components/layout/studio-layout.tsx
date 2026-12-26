@@ -138,7 +138,8 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {outlineOpen ? (
-        <div
+        <nav
+          aria-label="Outline"
           className={cn(
             'flex shrink-0 flex-col overflow-hidden border-r',
             // At the untouched default width, keep the old responsive w-72/lg:w-80 breakpoint
@@ -160,10 +161,10 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
               )}
             />
           </div>
-        </div>
+        </nav>
       ) : null}
 
-      <div
+      <main
         className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
         // Leave the side sheet's width free so the text being commented on is not covered by it.
         style={overlay ? { paddingRight: PANEL_WIDTH } : undefined}
@@ -195,7 +196,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
           </div>
         </PaneToolbar>
         <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">{editorPane}</div>
-      </div>
+      </main>
 
       {marginOpen ? (
         <div

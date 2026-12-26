@@ -65,10 +65,12 @@ function LoginPage() {
   }
 
   return (
-    <div className="flex h-screen items-center justify-center p-8">
+    <main className="flex h-screen items-center justify-center p-8">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Sign in</CardTitle>
+          <CardTitle>
+            <h1>Sign in</h1>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit}>
@@ -115,6 +117,6 @@ function LoginPage() {
           </form>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

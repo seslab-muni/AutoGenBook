@@ -1562,10 +1562,10 @@ persisted by the API, so any replica serves it); the terminal event carries the 
   moves through `queued → drafting → compiled` (or `review-ready`) via run
   events, but the text itself only appears once the CLI has written the
   section file; there's no incremental token stream into the editor.
-- **arXiv import, BibTeX import, and URL ingest are UI-only stubs** — the
-  Sources dialog shows them as disabled tabs (`UploadDropzone`'s
-  `DISABLED_INGEST_TABS`) because the backend has no endpoints for them yet
-  (deferred by issue #5).
+- **No arXiv or URL ingest** — sources are files (a BibTeX entry fills a
+  record in the record dialog, a reference library is imported from the Sources
+  dialog). The disabled "arXiv import / BibTeX / Web URL" tabs that stood for
+  them were removed (issue #385: they failed contrast and promised nothing).
 - **No self-service signup or password reset** — accounts are seeded and
   rotated entirely through `api/scripts/users.py` (issue #96); there's
   deliberately no such flow in the UI.
