@@ -1489,12 +1489,16 @@ class BookRun:
         if not idle:
             return review
         kept = [i for i in review.issues if not _idle(i)]
-        self.sink.emit(
-            "generate", f"Section {key}: dropped {len(idle)} issue(s) whose fix is no change: "
-            + "; ".join(_short(i.required_fix, 120) for i in idle), level="debug", node_key=key,
-        )
+        self._log_idle(key, idle)
         flip = any(i.severity in SERIOUS for i in idle) and not any(i.severity in SERIOUS for i in kept)
         return review.model_copy(update={"issues": kept, "ok_to_keep": review.ok_to_keep or flip})
+
+    def _log_idle(self, key: str | None, idle: list[Any]) -> None:
+        where = f"Section {key}" if key else "Consistency pass"
+        self.sink.emit(
+            "generate", f"{where}: dropped {len(idle)} issue(s) whose fix is no change: "
+            + "; ".join(_short(i.required_fix, 120) for i in idle), level="debug", node_key=key,
+        )
 
     async def _verify_body(
         self, key: str, body: str, before: str, context: str, previous: SectionReview, *, dropped: list[str],
@@ -1537,7 +1541,9 @@ class BookRun:
         unchecked = sorted({n for n in range(1, len(issues) + 1)} - {c.id for c in verification.checks})
         if unchecked:  # kept open; seen here so a verifier that skips issues is noticed
             self.sink.emit("generate", f"Section {key}: the verifier gave no verdict on issue(s) {unchecked}; kept open", level="debug", node_key=key)
-        if any(_idle(i) for i in verification.new_issues):  # issue #372, as for the reviewer's issues
+        idle = [i for i in verification.new_issues if _idle(i)]
+        if idle:  # issue #372, as for the reviewer's issues
+            self._log_idle(key, idle)
             verification = verification.model_copy(update={"new_issues": [i for i in verification.new_issues if not _idle(i)]})
         return verification.to_review(previous, body), verification
 
@@ -2110,6 +2116,8 @@ class BookRun:
         findings = []
         # Issue #372: a finding that asks for no change would be a card with nothing to do.
         idle = [f for f in report.findings if no_fix_needed(f.required_fix)]
+        if idle:
+            self._log_idle(None, idle)
         for finding in report.findings:
             keys = [k for k in finding.node_keys if k in leaves]
             if keys and finding not in idle:
