@@ -2561,7 +2561,13 @@ class GenerationService:
         `structure_graph.json` already exists gets `options.resume`
         flipped on first, the same way a stale-requeued one does, so
         whichever worker picks it up next resumes instead of starting
-        over."""
+        over. A run cancelled meanwhile is not handed back: it ends
+        cancelled here (rolled back like any other end), instead of waiting
+        in the queue, still shown `queued`, for a claim to end it (#324)."""
+        current = await self._runs.get(run.id)
+        if current is not None and current.cancel_requested and current.status == RunStatus.running:
+            run.cancel_requested = True
+            return await self._end(run, RunStatus.cancelled, "run was cancelled", await self._projects.get(run.project_id))
         resume = run.options.resume
         if run.kind == RunKind.full and not resume:
             graph_path = Path(run.work_dir) / book_command.OUT_DIRNAME / "structure_graph.json"

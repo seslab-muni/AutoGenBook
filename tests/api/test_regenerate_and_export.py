@@ -1118,8 +1118,9 @@ async def test_an_export_of_a_project_with_the_statement_on_gets_its_facts(
 
 
 async def _claim_prepare_and_release(
-    run_id: str, session_factory: async_sessionmaker[AsyncSession], storage, settings: Settings
-) -> None:
+    run_id: str, session_factory: async_sessionmaker[AsyncSession], storage, settings: Settings,
+    *, cancel_first: bool = False,
+) -> Run:
     """A worker claims the regenerate run, gets through its preparation (the target section
     deleted, the graph's prompt-modifier trailer written, the backups taken) and hands it back to
     the queue, as a worker shutting down mid-preparation does (#322)."""
@@ -1141,7 +1142,14 @@ async def _claim_prepare_and_release(
             worker_id="test-worker",
         )
         await service._prepare_regenerate(run)
+        if cancel_first:
+            # The user cancels while the worker holds the run (only the flag is set), then the
+            # worker stops: its hand-back ends the run cancelled instead of requeuing it.
+            async with session_factory() as api_session:
+                await SqlAlchemyRunRepository(api_session).request_cancel(run.id)
+            return await service._release_for_shutdown(run)
         assert await queue.release(run.id, "test-worker")
+        return run
 
 
 async def test_a_regenerate_run_released_mid_preparation_and_cancelled_while_queued_restores_the_work_dir(
@@ -1189,3 +1197,37 @@ async def test_a_regenerate_run_released_mid_preparation_and_cancelled_while_que
     # The section is editable again and a new regenerate is admitted.
     again = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
     assert again.status_code == 202, again.text
+
+
+async def test_a_regenerate_run_cancelled_while_running_and_then_handed_back_ends_cancelled(
+    app,
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+) -> None:
+    """The other order of #324's race: the cancel lands while a worker holds the run (it sets
+    only `cancel_requested`), then the worker shuts down. The run is not handed back to wait,
+    shown `queued`, for a claim to end it: it ends cancelled at once, its work dir rolled back."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    project_id = project["id"]
+    node = await _create_node(authed_client, project_id, "Chapter A")
+    base_run = await _run_full(authed_client, project_id, session_factory, file_storage, settings)
+    cli_key = (await _get_node(authed_client, project_id, node["id"]))["cliKey"]
+    out_dir = Path(settings.runs_dir) / base_run["id"] / "out"
+    graph_before = (out_dir / "structure_graph.json").read_text(encoding="utf-8")
+    section_before = (out_dir / "sections" / f"{cli_key}.md").read_text(encoding="utf-8")
+    regen = await authed_client.post(
+        f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={"promptModifier": "add examples"}
+    )
+    ended = await _claim_prepare_and_release(
+        regen.json()["id"], session_factory, file_storage, settings, cancel_first=True
+    )
+    assert ended.status == RunStatus.cancelled
+    assert (out_dir / "sections" / f"{cli_key}.md").read_text(encoding="utf-8") == section_before
+    assert (out_dir / "structure_graph.json").read_text(encoding="utf-8") == graph_before
+    assert (await _get_node(authed_client, project_id, node["id"]))["status"] == "compiled"
+    events = (await authed_client.get(f"/api/v1/runs/{regen.json()['id']}/events?limit=100")).json()["items"]
+    assert events[-1]["stage"] == "done"

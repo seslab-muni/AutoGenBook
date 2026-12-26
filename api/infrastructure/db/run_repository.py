@@ -362,25 +362,22 @@ class SqlAlchemyRunRepository:
         `status`, so a run that has already finished by the time this
         commits is simply left alone."""
         now = datetime.now(timezone.utc)
-        queued_result = await self._session.execute(
+        # One statement, so it decides on the row as it is at that instant (issue #324): with two
+        # (`queued -> cancelled`, then the flag on a `running` row) a worker's release committing
+        # between them left the run `queued` with no cancel at all, to run later as if never
+        # cancelled. A `running` row keeps its status (its worker's `finalize` decides the end);
+        # a row released after this keeps the flag, and its next claim ends it cancelled.
+        was_queued = RunRecord.status == RunStatus.queued
+        await self._session.execute(
             update(RunRecord)
-            .where(RunRecord.id == run_id, RunRecord.status == RunStatus.queued)
+            .where(RunRecord.id == run_id, RunRecord.status.in_((RunStatus.queued, RunStatus.running)))
             .values(
-                status=RunStatus.cancelled,
                 cancel_requested=True,
-                error="cancelled before it started",
-                finished_at=now,
+                status=case((was_queued, RunStatus.cancelled), else_=RunRecord.status),
+                error=case((was_queued, "cancelled before it started"), else_=RunRecord.error),
+                finished_at=case((was_queued, now), else_=RunRecord.finished_at),
             )
         )
-        if queued_result.rowcount == 0:
-            # Not `queued` (already `running`, or already terminal) - only
-            # ever flip the flag on a `running` row; a worker's own
-            # `finalize` decides the actual terminal status.
-            await self._session.execute(
-                update(RunRecord)
-                .where(RunRecord.id == run_id, RunRecord.status == RunStatus.running)
-                .values(cancel_requested=True)
-            )
         await self._session.commit()
         return await self._get_fresh(run_id)
 
