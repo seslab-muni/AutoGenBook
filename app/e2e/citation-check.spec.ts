@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { login } from './support/auth';
+import { settled } from './support/settled';
 
 const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures/sample-source.pdf');
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -113,6 +114,7 @@ test('check the citations an author added; every status named and accessible', a
     await expect(card.locator(`[data-citation-stat="${key}"] button`)).toHaveAccessibleName(name);
   }
   await expect(card).not.toContainText(/verified/i);
+  await settled(overview);
   const onOverview = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   const seriousOverview = onOverview.violations.filter(
     (v) => v.impact === 'serious' || v.impact === 'critical',
