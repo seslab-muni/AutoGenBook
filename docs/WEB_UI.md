@@ -1308,22 +1308,22 @@ manuscript from `features/commands/paper-center.ts`), kept within that room; els
 
 What it opens is the palette's box without a prefix, which is also what `Ctrl+P` opens: one box for
 everything. Empty: the ways in (Search in the book, Commands, Keyboard shortcuts, with their keys)
-and the sections visited lately (on the hub, the projects); typed: the sections by title, the projects (below), the commands by name
-(fuzzy), and from three characters the hits in the book's text (words and phrases), in that order,
-each kind capped (five; projects three in a project, eight on the hub) with a "Show all" row that lists the rest of the sections or
-projects in place, or switches to the commands (`>`) or the search (`%`). The go-to group stays first
-so `Ctrl+P` users find what they found before; sections, commands and text together take about 3 ms
-a query on a book of 140 sections of 13 kB (`book-search.test.ts`). The prefixes and the other keys
-work as before.
+and the sections visited lately (on the hub, the projects); typed: the sections by title, the
+projects (below), the commands by name (fuzzy), and from three characters the hits in the book's
+text (words and phrases), in that order, each kind capped (five; projects three in a project, eight
+on the hub) with a "Show all" row that lists the rest of the sections or projects in place, or
+switches to the commands (`>`) or the search (`%`). The go-to group stays first so `Ctrl+P` users
+find what they found before; sections, commands and text together take about 3 ms a query on a book
+of 140 sections of 13 kB (`book-search.test.ts`). The prefixes and the other keys work as before.
 
 Projects (`rankProjects` in `palette-items.ts`, issue #427) are found by the title, fuzzily, and
 those come first; then, as listed (newest first), the projects with every word of the query in the
-title (fuzzily too), the subtitle, topic, an author or the owner's name (as plain substrings); case and accents aside
-throughout ("novakova" finds "Nováková"). A project row has the owner's name as its second line
-(the matched words marked in both lines), so two projects of a similar title can be told apart;
-"Show all" lists every match. The hub has no filter of its own: the header's search is the one
-search on every screen, and on the hub it lists the matching projects in its dropdown rather than
-narrowing the cards (as everywhere else; the palette has no mode that filters a page in place).
+title (fuzzily too), the subtitle, topic, an author or the owner's name (as plain substrings); case
+and accents aside throughout ("novakova" finds "Nováková"). A project row has the owner's name as
+its second line (the matched words marked in both lines), so two projects of a similar title can be
+told apart; "Show all" lists every match. The hub has no filter of its own: the header's search is
+the one search on every screen, and on the hub it lists the matching projects in its dropdown rather
+than narrowing the cards (as everywhere else; the palette has no mode that filters a page in place).
 
 ### Search in the book
 
