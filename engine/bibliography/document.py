@@ -136,13 +136,15 @@ def _read_pdf(path: Path, scans: Extractor | None) -> DocumentText:
         finally:
             pdf.close()
     doc = DocumentText(path, "pdf", count)
-    # A scan: none of the pages read has a text layer. A file that has one is read as it is, its
-    # blank pages (the back of a title page) included.
-    if page_lines and not any(page_lines.values()):
+    # A scan: most of the pages read have no text layer (a scan may come with a born-digital cover
+    # sheet or colophon). A file with a text layer is read as it is, its blank pages (the back of
+    # a title page) included; a scan's text-less pages are OCR'd.
+    blank = [n - 1 for n, lines in page_lines.items() if not lines]
+    if 2 * len(blank) > len(page_lines):
         if scans is None:
             doc.reading = "scan"
         else:
-            for index, text in scans.ocr_pages(path, [n - 1 for n in page_lines], doc.warnings).items():
+            for index, text in scans.ocr_pages(path, blank, doc.warnings).items():
                 page_lines[index + 1] = ocr_lines(text)
             if any(w.startswith(OCR_FAILED) for w in doc.warnings):
                 doc.reading = "ocr-failed"

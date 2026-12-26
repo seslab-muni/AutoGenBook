@@ -925,6 +925,24 @@ def test_why_a_scan_gave_no_text(tmp_path: Path, tesseract: dict[str, Any]) -> N
     assert (doc.reading, doc.warnings, tesseract["calls"]) == (None, [], 6)
 
 
+def test_a_scan_with_a_born_digital_cover_sheet_is_still_a_scan(tmp_path: Path, tesseract: dict[str, Any]) -> None:
+    """A library's or an archive's cover sheet has a text layer; the scanned pages after it do not."""
+    import pypdfium2 as pdfium
+
+    from engine.bibliography.document import read_document
+
+    cover = make_pdf(tmp_path / "cover.pdf", [[(12, "Downloaded from the university library")]])
+    pages = scan_pdf(tmp_path / "pages.pdf", 4)
+    joined = pdfium.PdfDocument.new()
+    joined.import_pages(pdfium.PdfDocument(str(cover)))
+    joined.import_pages(pdfium.PdfDocument(str(pages)))
+    joined.save(str(tmp_path / "scan.pdf"))
+    doc = read_document(tmp_path / "scan.pdf", scans=scans(None))
+    assert tesseract["calls"] == 4 and "Downloaded from the university library" in doc.front_text(1)
+    assert "10.1007/BF01405730" in doc.front_text(2)
+    assert read_document(tmp_path / "scan.pdf").reading == "scan"
+
+
 async def test_a_scans_printed_doi_resolves_once_ocr_reads_it(tmp_path: Path, tesseract: dict[str, Any]) -> None:
     pdf = scan_pdf(tmp_path / "scan.pdf", 4)
     recorder = Recorder({"https://doi.org/10.1007%2Fbf01405730": ok(fixture("doi_10.1007_bf01405730.csl.json"))})
