@@ -70,8 +70,8 @@ from api.domain.models import (
     attempts_left,
 )
 from api.application.digests import (
-    DIGESTS_FILE, DigestRepository, chapter_sections, digest_facts, digest_hash, digest_protected, import_digests,
-    write_digests_file,
+    DigestRepository, chapter_sections, digest_facts, digest_hash, digest_protected, import_digests,
+    stale_protected, write_digests_file,
 )
 from api.application.digests import language_of as digest_language
 from api.domain.outline import OutlineTree, assign_positions, build_tree
@@ -2349,7 +2349,8 @@ class GenerationService:
             )
             if run.options.digests:
                 # The authors' digests cannot be matched to this text: none rather than the wrong ones.
-                await run_in_threadpool((out_dir / DIGESTS_FILE).unlink, missing_ok=True)
+                run.options = dataclass_replace(run.options, digests=False)
+                await self._emit_setup_warning(run, "The chapter summaries and the glossary are left out of this export.")
             if run.options.ai_statement:
                 await self._emit_setup_warning(
                     run, "The statement of AI use is left out: this export is not of the current text."
@@ -2448,6 +2449,12 @@ class GenerationService:
             (result.stale_text, "were drafted from a text that has changed since and were not saved"),
             (result.replaced_edited, "edited by people were replaced by the new draft, as asked (the edited text is in their history)"),
         ]
+        if not requested:
+            try:
+                old = await stale_protected(self._digests, self._outline, run.project_id)
+            except Exception:  # noqa: BLE001 - only a warning
+                old = []
+            warnings.append((old, "edited by people describe a text that has changed since; the book prints them as they are"))
         for keys, what in warnings:
             if keys:
                 await self._emit_setup_warning(run, f"{len(keys)} chapter summary(ies) {what}.")

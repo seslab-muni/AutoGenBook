@@ -292,7 +292,7 @@ class DigestService:
                     "the summary or key terms changed since you loaded them; reload them before saving",
                     code="content_conflict",
                 ) from None
-        await self._record_edit(digest, author_id, edit_session, now)
+        await self._record_edit(replace(digest, basis=basis), author_id, edit_session, now)
         await self._digests.commit()
         saved = await self._digests.get_by_node(chapter.id)
         assert saved is not None
@@ -311,7 +311,7 @@ class DigestService:
         await self._digests.add_version(ChapterDigestVersion(
             id=uuid.uuid4(), digest_id=digest.id, project_id=digest.project_id, kind=DigestVersionKind.EDIT,
             origin=DigestOrigin.PERSON, summary=digest.summary, terms=digest.terms, author_id=author_id, run_id=None,
-            edit_session=session, created_at=now, updated_at=now,
+            edit_session=session, created_at=now, updated_at=now, basis=digest.basis,
         ))
 
     async def history(self, project_id: uuid.UUID, node_id: uuid.UUID) -> list[ChapterDigestVersion]:
@@ -352,7 +352,8 @@ class DigestService:
             "summary": version.summary, "terms": version.terms, "origin": version.origin,
             "edited_by": author_id, "edited_at": now, "updated_at": now,
         }
-        if version.kind == DigestVersionKind.RUN:
+        if version.basis:
+            # What that text was written against (a run's draft also its checks and run).
             values |= {"basis": version.basis, "checks": version.checks, "run_id": version.run_id}
         await self._digests.update(digest.id, values)
         await self._digests.add_version(ChapterDigestVersion(
@@ -512,6 +513,17 @@ async def import_digests(
             continue
         (result.replaced_edited if replaced else result.written).append(key)
     return result
+
+
+async def stale_protected(digests: DigestRepository, outline: OutlineRepository, project_id: uuid.UUID) -> list[str]:
+    """Chapters whose digest a person wrote or touched and whose text changed since: a run prints
+    them as they are (it never redrafts them), so it says so."""
+    flat = assign_positions(await outline.list(project_id))
+    chapters = {c.id: c for c in chapters_of(flat)}
+    return [
+        chapters[d.node_id].cli_key or "" for d in await digests.list(project_id)
+        if d.node_id in chapters and digest_protected(d) and d.basis and d.basis != chapter_basis(chapters[d.node_id], flat)
+    ]
 
 
 async def digest_facts(digests: DigestRepository, project_id: uuid.UUID, flat: Sequence[OutlineNode]) -> tuple[int, int]:

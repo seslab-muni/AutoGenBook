@@ -354,3 +354,21 @@ def test_an_export_names_chapters_without_a_digest(tmp_path: Path) -> None:
     export = api_run(run.out_dir.parent, fake, outline="generate", resume=True, extra=["--digests"])
     assert export.exit_code == 0 and not fake.chat_calls("ChapterDigest")
     assert "1 chapter(s) have no summary" in export.text and "--draft-digests" in export.text
+
+
+def test_a_full_run_keeps_and_prints_the_authors_digests_and_never_redrafts_an_edited_one(tmp_path: Path) -> None:
+    work = make_work_dir(tmp_path)
+    (work / "out").mkdir()
+    staged = {
+        "1": {"source": "authors", "edited": True, "summary": [{"text": "The person's summary."}], "terms": []},
+        "9": {"title": "an engine draft of an earlier run", "summary": [{"text": "Old."}], "terms": [], "basis": "x"},
+    }
+    (work / "out" / "digests.json").write_text(json.dumps({"chapters": staged}), encoding="utf-8")
+    fake = FakeLLM()
+    run = api_run(work, fake, outline="generate", extra=["--digests"])
+    assert run.exit_code == 0, run.text
+    digests = load_digests(run.out_dir)
+    chapters = [child for parent, child in run.graph()["edges"] if parent == "book"]
+    assert digests["1"]["summary"] == [{"text": "The person's summary."}] and "9" not in digests
+    assert len(fake.chat_calls("ChapterDigest")) == len(chapters) - 1
+    assert "The person's summary." in next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
