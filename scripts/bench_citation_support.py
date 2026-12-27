@@ -346,8 +346,8 @@ class ThrottleGuard(httpx.AsyncBaseTransport):
     run for `wait_s` (or the gateway's longer `Retry-After` / reset hint), then
     the throttled request is sent once more; a second 429 - another episode, or
     the retried request throttled again - stops the run: every request after it
-    fails at once, and `score` exits. 429s answered to requests sent before a
-    pause began count as that pause's episode. The client's own 429 retries
+    fails at once, and `score` exits. A 429 arriving while a pause is on counts
+    as that pause's episode. The client's own 429 retries
     would otherwise hammer a key other runs share."""
 
     def __init__(self, inner: httpx.AsyncBaseTransport, *, wait_s: float = 60.0) -> None:

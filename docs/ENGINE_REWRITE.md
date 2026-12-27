@@ -1327,7 +1327,7 @@ tokens and seconds are per pair (seconds at 2 in flight unless marked, so they c
   that: 7 of its 41 `partial` pairs are supported.
 - **Two judges that must both pass a pair** (`combine`, `scores/combined/`): flagging `unsupported`,
   deepseek-thinking with any second judge adds at most one catch over deepseek-thinking alone (with `partial`
-  flagged too, at most two, at precision 0.67-0.75), at about twice the cost. No judge exposes a confidence, so a stricter second question
+  flagged too, at most two, at precision 0.67-0.78), at about twice the cost. No judge exposes a confidence, so a stricter second question
   for low-confidence `supported` verdicts could not be tried.
 - **A corrected prompt.** The misses have a visible prompt cause: the prompt defines `partial` as "states the main
   point, but the sentence adds a specific fact ... or an additional cause or consequence", so a missing date, place or
