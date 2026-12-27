@@ -213,12 +213,10 @@ server {
 
         # Files and artifacts as they are stored (downloads, previews, ranges), the
         # administrators' routes (account and password links) and invite links: uncompressed.
-        # The rest of this location's settings apply to them as written above.
-        location ^~ /api/v1/files/ {
-            gzip off;
-            proxy_pass http://api:8000;
-        }
-        location ^~ /api/v1/admin/ {
+        # The rest of this location's settings apply to them as written above. Regular
+        # expressions, not `/api/v1/files/`-style prefixes: a prefix with a trailing slash and a
+        # `proxy_pass` makes nginx answer `/api/v1/files` itself (the upload) with a 301.
+        location ~ ^/api/v1/(files|admin)/ {
             gzip off;
             proxy_pass http://api:8000;
         }

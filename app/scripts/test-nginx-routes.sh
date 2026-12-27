@@ -140,6 +140,8 @@ check "a suggestion's event stream neither" "" "$(get_header /api/v1/suggestions
 check "a file's content is served as stored" "" "$(get_header /api/v1/files/f/content content-encoding "${gz[@]}")"
 check "the administrators' answers are not compressed" "" "$(get_header /api/v1/admin/users content-encoding "${gz[@]}")"
 check "invite links are not compressed" "" "$(get_header /api/v1/projects/p/invites content-encoding "${gz[@]}")"
+check "an upload to /api/v1/files reaches the API, no redirect" "200  " "$(get /api/v1/files -X POST -d x)"
+check "nor for the administrators' list root" "200  " "$(get /api/v1/admin -X POST -d x)"
 check "an asset is compressed when the client asks" "gzip" "$(get_header "/app/assets/$asset" content-encoding "${gz[@]}")"
 
 # Issue #355: the public request form's route.
