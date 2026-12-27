@@ -39,6 +39,7 @@ export const RUN_KIND_LABELS: Record<RunKind, string> = {
   export: 'Export',
   plan: 'Outline proposal',
   citation_check: 'Citation check',
+  digest: 'Chapter summaries',
 };
 
 /**
