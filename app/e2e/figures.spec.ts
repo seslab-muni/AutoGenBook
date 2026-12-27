@@ -178,7 +178,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
 
   // Confirmed, the warning is gone.
   await figuresDialog.getByRole('textbox', { name: 'Text alternative' }).fill('A line chart.');
-  await figuresDialog.getByRole('button', { name: 'Confirm' }).click();
+  await figuresDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect
     .poll(async () => {
       const placed = (await (
