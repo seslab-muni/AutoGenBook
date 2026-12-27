@@ -120,7 +120,7 @@ from engine.spec.book_txt import BookSpec, parse_book_txt
 from engine.spec.language import detect_language, english_variant, language_name, normalize_language
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.assemble.ai_statement import AiUse, statement_markdown
-from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, save_alts
+from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, save_alts, strip_markers
 from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.digest import DIGESTS_FILE, Chapter, Section, defined_terms, draft_digest, load_digests, occurs_in, save_digests
 from engine.util.anchors import resolve_quote
@@ -718,7 +718,10 @@ class BookRun:
         # Text alternatives: counted from what the export prints - placed figures with one the system
         # drafted (`drafted` false: a person wrote it, nothing to declare), confirmed ones as people's.
         placed = self._placed_figure_ids()
-        drafted_alts = [v for k, v in (alts or {}).items() if k in placed and v.get("drafted", True)]
+        drafted_alts = [
+            v for k, v in (alts or {}).items()
+            if k in placed and v.get("drafted", True) and strip_markers(str(v.get("alt") or ""))
+        ]
         use = dataclasses.replace(
             use, digests=drafted, digests_edited=min(use.digests_edited, drafted),
             glossary=any(d.get("terms") for d in printed),

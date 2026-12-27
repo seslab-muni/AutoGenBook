@@ -7,7 +7,7 @@ caption does not say (for a chart the trend and the key values), never "image of
 draft: research on alt text for STEM figures finds errors automatic metrics miss, so the web app
 shows it as drafted until a person confirms or corrects it.
 
-`out/figure_alts.json` holds one entry per figure id: `{alt, state, drafted, source?}`: `state`
+`out/figure_alts.json` holds one entry per figure id: `{alt, state, drafted, source?, caption?}`: `state`
 `drafted` or `confirmed`; `drafted` whether the system drafted the text (false: a person wrote it;
 a missing one counts as drafted); `source` `"authors"` on the ones the web API writes (the authors'
 current ones), absent on the engine's own drafts, which a fresh run drops. Exports
@@ -31,13 +31,14 @@ from engine.util.fs import atomic_write_json, read_json
 
 ALT_FILE = "figure_alts.json"
 MAX_ALT_CHARS = 400
-# Only openings that say nothing: "Image of a chart …" -> "A chart …". Not "Graf s …" (the case
-# ending would dangle) nor "Figure shows that …" (a clause would be left).
+# Only English openings that say nothing: "Image of a chart …" -> "A chart …". Not "Figure shows
+# that …" (a clause would be left) nor a Czech one: "Obrázek zobrazuje mapu" without its opening
+# would leave the accusative behind ("Mapu"); the prompt asks the model not to open so.
 _OPENERS = re.compile(
-    r"^(?:an?\s+|the\s+)?(?:image|picture|photo(?:graph)?|illustration|obrázek|snímek|fotografie)"
-    r"\s+(?:of|showing|depicting|zobrazuje|ukazuje|zachycuje)\s+(?!(?:that|že)\b)",
+    r"^(?:an?\s+|the\s+)?(?:image|picture|photo(?:graph)?|illustration)\s+(?:of|showing|depicting)\s+(?!that\b)",
     re.IGNORECASE,
 )
+_EMPTY_PARENS = re.compile(r"\s*\((?:\s*(?:see|viz|cf\.|srov\.)?[\s;,]*)\)", re.IGNORECASE)
 _QUOTE_PAIRS = {'"': '"', "“": "”", "„": "“", "'": "'"}
 
 
@@ -50,14 +51,17 @@ def strip_markers(text: str) -> str:
     references, on one line. An alt text must not carry them (the citation step would rewrite them
     inside the attribute), nor a paragraph shown to the model."""
     from engine.assemble.citations import find_citations  # noqa: PLC0415 - figures load first
-    from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE  # noqa: PLC0415
+    from engine.figures.markers import PLACEMENT_RE, remove_references  # noqa: PLC0415
 
-    text = str(text or "")
-    text = PLACEMENT_RE.sub("", text)
-    text = re.sub(r"\(\s*fig:[A-Za-z0-9_]+\s*\)", "", REFERENCE_RE.sub("", text))
+    original = " ".join(str(text or "").split())
+    text = PLACEMENT_RE.sub("", original)
+    text = remove_references(re.sub(r"\(\s*fig:([A-Za-z0-9_]+)\s*\)", r"([fig:\1])", text), frozenset())[0]
     for match in reversed(find_citations(text)):
         text = text[: match.start] + text[match.end :]
-    text = re.sub(r"\s+([.,;:!?])", r"\1", " ".join(text.split()))
+    text = " ".join(text.split())
+    if text != original:  # tidy only where a marker went: a person's own spacing stays as it is
+        text = _EMPTY_PARENS.sub("", text)
+        text = re.sub(r"\s+([.,;:!?])", r"\1", text)
     return text.strip()
 
 

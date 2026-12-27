@@ -39,7 +39,7 @@ def book_with_figures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def test_clean_alt() -> None:
     assert clean_alt('"Image of a bar chart: sales rise."') == "A bar chart: sales rise."
-    assert clean_alt("Obrázek zobrazuje tři kroky procesu.") == "Tři kroky procesu."
+    assert clean_alt("Obrázek zobrazuje mapu.") == "Obrázek zobrazuje mapu."  # "Mapu" would dangle
     assert len(clean_alt("word " * 200)) <= 401
 
 
@@ -109,6 +109,9 @@ def test_the_statement_sentence(language: str) -> None:
     ('Labels read "Yes"', 'Labels read "Yes"'),
     ("„Tři kroky procesu.“", "Tři kroky procesu."),
     ("Sales rise [kb_report_p2] in lanes (fig:fig_a) [fig:fig_b].", "Sales rise in lanes."),
+    ("Rates rise (see [kb_report_p2]).", "Rates rise."),
+    ("Rates rise ([kb_report_p2]; [web_x_1]) here.", "Rates rise here."),
+    ("Ratio 3 : 1 , as drawn", "Ratio 3 : 1 , as drawn"),  # a person's spacing is theirs
 ])
 def test_clean_alt_keeps_meaning(raw: str, clean: str) -> None:
     assert clean_alt(raw) == clean
