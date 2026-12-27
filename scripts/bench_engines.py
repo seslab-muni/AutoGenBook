@@ -694,7 +694,7 @@ def _ask_json(client: Any, model: str, prompt: str) -> dict[str, Any]:
 
 # The most of one section the judge reads (characters). The judges' contexts (128k tokens and more)
 # hold two whole sections and the prompt: the longest section of the December books was about
-# 17,000 characters, so nothing is cut at this limit; a longer one is cut, and the result counts it.
+# 19,000 characters, so nothing is cut at this limit; a longer one is cut, and the result counts it.
 JUDGE_MAX_CHARS = 60_000
 
 
