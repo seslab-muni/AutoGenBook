@@ -42,7 +42,7 @@ def _run(check: SupportCheck, fake: FakeLLM, times: int = 1):
 
 
 def _two_stage() -> SupportCheck:
-    return SupportCheck(reasoning_effort="low", second_model=STAGE2, second_effort=MODEL_DEFAULT_EFFORT)
+    return SupportCheck(reasoning_effort="low", second_model=STAGE2, second_effort=MODEL_DEFAULT_EFFORT, second_max_tokens=8000)
 
 
 def test_stage_two_decides_only_what_stage_one_calls_partial() -> None:
@@ -55,7 +55,7 @@ def test_stage_two_decides_only_what_stage_one_calls_partial() -> None:
     first, second = fake.chat_calls("CitationSupport")
     assert first.model == "main" and first.body.get("reasoning_effort") == "low"
     # Stage 2 reads only the partial pair, and sends no effort: the thinking model's own.
-    assert second.model == STAGE2 and "reasoning_effort" not in second.body
+    assert second.model == STAGE2 and "reasoning_effort" not in second.body and second.body.get("max_tokens") == 8000
     assert "Claim: The mill did the arithmetic in 1834." in second.messages[-1]["content"]
     assert "Claim: The store held numbers." not in second.messages[-1]["content"]
     issue = support_issue(finding, BODY, _index())
@@ -128,7 +128,7 @@ def _single_stage_partial() -> SupportCheck:
 
 def test_settings_default_to_the_two_stage_check_and_switch_back() -> None:
     assert citation_check_settings_from_env({}) == CitationCheckSettings(
-        effort="low", two_stage=True, second_model=STAGE2, second_effort=MODEL_DEFAULT_EFFORT,
+        effort="low", two_stage=True, second_model=STAGE2, second_effort=MODEL_DEFAULT_EFFORT, second_max_tokens=8000,
     )
     cheaper = citation_check_settings_from_env({"AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT": "none"})
     assert cheaper.effort == "none" and cheaper.two_stage

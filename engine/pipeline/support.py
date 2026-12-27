@@ -415,7 +415,7 @@ CITATION_SUPPORT_SECOND = Agent("book/citation_support", CitationSupport, "book.
 
 async def judge_support(
     llm: "LLMClient", pairs: list[CitedPair], *, model: str | None = None, reasoning_effort: str | None = None,
-    node_key: str | None = None, agent: Agent | None = None,
+    node_key: str | None = None, agent: Agent | None = None, max_tokens: int | None = None,
 ) -> list[SupportVerdict | None]:
     """The judge's verdict on each pair, aligned with `pairs` (None: it gave
     none for that pair). One request for all of them; nothing to judge, none.
@@ -425,6 +425,7 @@ async def judge_support(
     claims, listing, order = render_claims(pairs)
     out = await (agent or CITATION_SUPPORT).run(
         llm, {"claims": claims, "excerpts": listing}, node_key=node_key, model=model, reasoning_effort=reasoning_effort,
+        max_tokens=max_tokens,
     )
     verdicts: dict[tuple[int, str], SupportVerdict] = {}
     for verdict in out.verdicts:  # "E2", "[e2]", "Excerpt 2"; a repeated verdict: the first counts
@@ -495,12 +496,15 @@ class SupportCheck:
 
     def __init__(
         self, *, model: str | None = None, reasoning_effort: str | None = None, second_model: str | None = None,
-        second_effort: str | None = None,
+        second_effort: str | None = None, second_max_tokens: int | None = None,
     ) -> None:
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.second_model = second_model or None
         self.second_effort = second_effort
+        # A thinking model can run on: its whole answer (thinking included) is capped, and a capped
+        # answer is no verdict - the pair stays `partial`, unflagged, and is asked again next check.
+        self.second_max_tokens = second_max_tokens
         self._verdicts: dict[str, SupportVerdict] = {}
         self._second: dict[str, SupportVerdict] = {}
         # This process's requests, pairs judged, of them unsupported, pairs the judge gave no
@@ -517,7 +521,7 @@ class SupportCheck:
         """The check a run's `CitationCheckSettings` describe (`engine.config`)."""
         return cls(
             reasoning_effort=settings.effort, second_model=settings.second_model if settings.two_stage else None,
-            second_effort=settings.second_effort,
+            second_effort=settings.second_effort, second_max_tokens=settings.second_max_tokens,
         )
 
     @property
@@ -582,6 +586,7 @@ class SupportCheck:
             return
         verdicts = await judge_support(
             llm, todo, model=self.second_model, reasoning_effort=self.second_effort, node_key=node_key, agent=CITATION_SUPPORT_SECOND,
+            max_tokens=self.second_max_tokens,
         )
         self.stats["second_requests"] += 1
         self.stats["second_judged"] += len(todo)

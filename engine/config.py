@@ -29,6 +29,7 @@ MODEL_DEFAULT_EFFORT = "default"
 # main model, decides `supported` and `unsupported`; only its `partial` pairs go to stage 2.
 DEFAULT_CITATION_CHECK_EFFORT = "low"
 DEFAULT_CITATION_CHECK_SECOND_MODEL = "deepseek-v4.1-flash-thinking"
+DEFAULT_CITATION_CHECK_SECOND_MAX_TOKENS = 8000
 DEFAULT_TTS_MODEL = "openai/gpt-4o-mini-tts-2025-12-15"
 DEFAULT_CONCURRENCY = 4
 MODES = ("book", "paper", "presentation")
@@ -380,6 +381,9 @@ class CitationCheckSettings:
     two_stage: bool = True
     second_model: str = DEFAULT_CITATION_CHECK_SECOND_MODEL
     second_effort: str | None = MODEL_DEFAULT_EFFORT
+    # Stage 2's whole answer, thinking included (env `AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS`):
+    # on the bench books its longest was 4,500 tokens, and two requests ran on to the 300 s timeout.
+    second_max_tokens: int = DEFAULT_CITATION_CHECK_SECOND_MAX_TOKENS
 
 
 def citation_check_settings_from_env(env: Mapping[str, str]) -> CitationCheckSettings:
@@ -388,6 +392,7 @@ def citation_check_settings_from_env(env: Mapping[str, str]) -> CitationCheckSet
         two_stage=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK_TWO_STAGE", True),
         second_model=_env_str(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL", DEFAULT_CITATION_CHECK_SECOND_MODEL),
         second_effort=_effort(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT", MODEL_DEFAULT_EFFORT, model_default=True),
+        second_max_tokens=max(1000, _env_int(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS", DEFAULT_CITATION_CHECK_SECOND_MAX_TOKENS)),
     )
 
 

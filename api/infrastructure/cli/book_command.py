@@ -94,6 +94,7 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_CITATION_CHECK_TWO_STAGE",
     "AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL",
     "AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT",
+    "AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS",
     # A2b: the repair of unsupported citations before the reviser (on by default; `0` turns it off).
     "AUTOGENBOOK_CITATION_REPAIR",
     # ...and its opt-in second step, rewriting the sentence to its excerpt (off by default).
