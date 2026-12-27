@@ -344,6 +344,7 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     additionalRequirements: body.additionalRequirements ?? null,
     llmModel: body.llmModel ?? DEFAULT_MOCK_LLM_MODEL,
     extendedReviews: body.extendedReviews ?? false,
+    chapterDigests: body.chapterDigests ?? false,
     aiStatement: body.aiStatement ?? false,
     lastRunId: null,
     createdAt: now,
@@ -644,6 +645,7 @@ const projectHandlers = [
       maxOutlineLevels: body.maxOutlineLevels ?? row.maxOutlineLevels,
       llmModel: body.llmModel ?? row.llmModel,
       extendedReviews: body.extendedReviews ?? row.extendedReviews ?? false,
+      chapterDigests: body.chapterDigests ?? row.chapterDigests ?? false,
       aiStatement: body.aiStatement ?? row.aiStatement ?? false,
       updatedAt: db.now(),
     });
@@ -679,6 +681,7 @@ const projectHandlers = [
       maxOutlineLevels: source.maxOutlineLevels,
       llmModel: source.llmModel,
       extendedReviews: source.extendedReviews ?? false,
+      chapterDigests: source.chapterDigests ?? false,
       aiStatement: source.aiStatement ?? false,
       ...(source.additionalRequirements
         ? { additionalRequirements: source.additionalRequirements }
