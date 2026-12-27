@@ -469,7 +469,7 @@ class FakeLLM:
                 "object": "chat.completion.chunk",
                 "created": created,
                 "model": call.model,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "choices": [{"index": 0, "delta": {}, "finish_reason": call.finish_reason}],
             }
             chunks.append(f"data: {json.dumps(final)}\n\n".encode())
             if (call.body.get("stream_options") or {}).get("include_usage"):

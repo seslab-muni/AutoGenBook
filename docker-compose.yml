@@ -33,6 +33,11 @@ x-cli-env: &cli-env
   AUTOGENBOOK_REVIEWER_REASONING_EFFORT: ${AUTOGENBOOK_REVIEWER_REASONING_EFFORT:-}
   # The section writer's own reasoning effort (issue #475); empty = AUTOGENBOOK_LLM_REASONING_EFFORT.
   AUTOGENBOOK_WRITER_REASONING_EFFORT: ${AUTOGENBOOK_WRITER_REASONING_EFFORT:-}
+  # The structured-output guard (issue #475), on by default; empty = the engine's defaults.
+  AUTOGENBOOK_LLM_GUARD: ${AUTOGENBOOK_LLM_GUARD:-}
+  AUTOGENBOOK_LLM_GUARD_WHITESPACE_RUN: ${AUTOGENBOOK_LLM_GUARD_WHITESPACE_RUN:-}
+  AUTOGENBOOK_LLM_GUARD_MAX_TOKENS: ${AUTOGENBOOK_LLM_GUARD_MAX_TOKENS:-}
+  AUTOGENBOOK_LLM_GUARD_FALLBACK_EFFORT: ${AUTOGENBOOK_LLM_GUARD_FALLBACK_EFFORT:-}
   # How the review loop revises (issue #249): full (default) or targeted.
   AUTOGENBOOK_REVISION_MODE: ${AUTOGENBOOK_REVISION_MODE:-}
   # The citation check's rule (issue #461); empty = the engine's defaults (single stage, see .env.example).

@@ -40,6 +40,17 @@ class SchemaError(EngineError):
         self.detail = detail
 
 
+class OutputLimitError(SchemaError):
+    """A guarded structured reply (`LLMSettings.guard`) cut off at its output limit
+    (`finish_reason=length`): asked once more at the fallback effort instead of being repaired."""
+
+
+class WhitespaceRunError(OutputLimitError):
+    """A guarded structured reply aborted at a run of whitespace (issue #475): under grammar-guided
+    JSON a string closed early by an unescaped quote leaves the model emitting whitespace until its
+    output limit."""
+
+
 class LanguageMismatch(EngineError):
     """An agent kept writing document text in another language than the
     document's: after a sharpened retry and on the fallback model, when one is
