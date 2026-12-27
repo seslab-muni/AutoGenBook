@@ -110,9 +110,15 @@ def test_an_export_names_the_sections_whose_pictures_carry_only_their_caption(bo
     alts = {first: {"alt": "A person confirmed this one.", "state": "confirmed", "drafted": True, "source": "authors"}}
     alts |= {k: {"alt": "A draft nobody checked.", "state": "drafted", "drafted": True, "source": "authors"} for k in others}
     (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": alts}), encoding="utf-8")
-    # A figure placed again in the last section: printed (and counted) once, at its first placement.
-    last = files[sort_keys(files)[-1]]
-    last.write_text(last.read_text(encoding="utf-8") + f"\n\n![Again](fig:{others[0]})\n", encoding="utf-8")
+    # A drafted figure placed again in a later section that has no unconfirmed figure of its own:
+    # printed (and counted) once, at its first placement, so that section is not named.
+    unconfirmed_in = {where[k] for k in others}
+    order = sort_keys(files)
+    later = [k for k in order[order.index(next(k for k in order if section_number(k) == where[others[0]])) + 1 :]
+             if section_number(k) not in unconfirmed_in]
+    assert later, "the fixture needs a later section without an unconfirmed figure"
+    again = files[later[-1]]
+    again.write_text(again.read_text(encoding="utf-8") + f"\n\n![Again](fig:{others[0]})\n", encoding="utf-8")
 
     def warnings(export) -> list[str]:
         return [line for line in export.lines if "Alt text not confirmed" in line]
@@ -236,6 +242,7 @@ def test_an_unconfirmed_draft_is_not_printed_and_the_statement_counts_only_print
 
 @pytest.mark.parametrize(("captioned", "line"), [
     ([("2-2", "a")], "Alt text not confirmed in section 2.2 (1 figure): exported with its caption as the alternative text."),
+    ([("1-1", "a"), ("2-1", "b")], "Alt text not confirmed in sections 1.1 and 2.1 (2 figures): exported with their captions as the alternative text."),
     ([("2-2", "a"), ("2-2", "b")], "Alt text not confirmed in section 2.2 (2 figures): exported with their captions as the alternative text."),
     ([("1-2", "a"), ("2-1", "b"), ("3-4", "c")], "Alt text not confirmed in sections 1.2, 2.1 and 3.4 (3 figures): exported with their captions as the alternative text."),
     ([(str(i), f"f{i}") for i in range(1, 23)], "Alt text not confirmed in sections " + ", ".join(str(i) for i in range(1, 20)) + " and 3 more (22 figures): exported with their captions as the alternative text."),
