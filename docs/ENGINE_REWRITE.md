@@ -1960,7 +1960,7 @@ effort setting added to its requests. Each cell says which arm it comes from.
 |---|---|---|---|
 | wall time, old as shipped / old effort none / new | 929 s / - / 397 s | 3,703 s / 632 s / 465-502 s | 5.6 h / 53 min / 27-37 min |
 | sections within ±25 % of the page budget, old (both arms) / new | 12 % / 82 % | 0 and 2 of 16 / 15 of 15 | 14 and 15 of 38 / 35 of 38 |
-| blind judge, new wins of 24: vs old as shipped / vs old effort none | 23 (and 24, 24) / - | 19, 21 / 24 | 22, 23 / 24 |
+| blind judge, new wins: vs old as shipped / vs old effort none | 23 of 24 (and 24, 24; positional pairs, C.8) / - | ~~19, 21 / 24 of 24~~ re-judged on sections of the same topic: 7 of 12, 5 of 10 / 13 of 14 judgements (6, 5 / 7 pairs, C.9) | 22, 23 (the cut pair re-judged whole: still new) / 24 of 24 (re-judged whole, C.9) |
 | citations the sources support (two blind labellings, 25 per run): old as shipped / old effort none / new | not measured | 0.78 / 0.62 / 0.82 | 0.74 / 0.76 / 0.82 |
 | old-engine sections not in the book's language (as shipped / effort none) | - | 0 / 0 | 8 of 38 / 0 |
 | lookup recall@6 on Czech questions over English sources, old KB / hybrid + rerank | 0.51-0.57 / 1.00 | 0.59 / 1.00 | 0.51 / 1.00 |
@@ -2082,7 +2082,9 @@ carry no citations. 14 of the 38 writer drafts came back empty and were written 
 `scripts/bench_engines.py:judge`, judge `kimi-k3`: 12 section pairs, sampled with seed 7, each judged in both orders
 (24 judgements). The outlines differ, so English sections are paired by position in the book; the Czech outline
 comes from the spec, so Czech sections are paired by key. (The positional pairing and a 12,000-character cut were
-fixed after the snapshot; C.8 lists the numbers they could have touched.)
+fixed after the snapshot; C.8 lists the numbers they could have touched, and C.9 re-judges them: **the snapshot's
+three English rows below compared sections about different topics and are superseded by C.9; September's English
+rows were paired the same way and were not re-judged**; the Czech rows stand.)
 
 | pair | new wins | old wins | ties | new win rate (95 % CI) | grounding new:old:tie | language new:old:tie |
 |---|---:|---:|---:|---|---|---|
@@ -2102,7 +2104,7 @@ least 16 (run 1) and 17 (run 2) of the 18 judgements.
 Since September the harness added a fifth criterion, `language`, and it now counts a judgement without an answer
 apart instead of as a tie (none occurred here).
 
-**Why the old engine with effort none does worse at the judge (24:0) than as shipped (19:5, 21:3, 22:2, 23:1).** A
+**Why the old engine with effort none does worse at the judge (24:0) than as shipped (19:5, 21:3, 22:2, 23:1).** (The English figures here are positional and superseded by C.9; there the gap is larger, 13:1 against 7:5 and 5:5.) A
 saner opponent losing more often could point at a fault in the harness, so the comparison was checked
 (`arms_check`, `rejudge` and `blindread` in the raw data):
 
@@ -2277,11 +2279,15 @@ Interpretation, from the evidence above:
   not apportioned between those causes.
 - **Length**: the new engine kept 15/15 English sections and 35/38 Czech sections within ±25 % of budget, in both
   runs. The old engine overshoots in both arms (English median 1.50 and 1.73 times the budget).
-- **The judge** prefers the new engine in every comparison here: 19-24 of 24.
+- **The judge** (corrected in C.9): in Czech it prefers the new engine in every comparison, 22-24 of 24. In
+  English, on the few sections of the same topic, the old engine as shipped is not measurably behind the new one
+  (7 of 12 and 5 of 10 judgements to new), and the old engine at production's effort loses 13 of 14. The rest of this bullet
+  was written about the positional English pairs of C.3:
   - The old engine as shipped takes more judgements than it did in September (1-5 of 24 now, 0-1 then), mostly on
     grounding and pedagogy in English (grounding 6 and 7, pedagogy 8 and 8) and on grounding and language in Czech
     (grounding 9 and 8, language 9 and 10, pedagogy 0).
-  - With production's effort the old engine takes none (24:0 on both books). The checks in C.3 find the
+  - With production's effort the old engine takes none (24:0 on both books in C.3; 13:1 in English on the
+    same-topic pairs, C.9). The checks in C.3 find the
     comparison sound and the effort-none texts complete, but citing about a third as often per draft word. So the old engine's prose gains
     from the model's thinking, which is the same thinking that makes it slow and, on the Czech book, broken.
   - One run per arm cannot say more than that. The writer model, the judge's upstream (`kimi-k3` now routes to
@@ -2300,7 +2306,8 @@ Interpretation, from the evidence above:
   without any citation (C.2), which a per-citation share cannot see.
 - **Lookup** has not moved since September: hybrid with reranking has recall@6 of 1.00 on all four sets, the old KB
   0.51-0.59 on the Czech questions over English sources.
-- **What one run cannot carry**: the old engine ran once per book and arm; every judge row is 12 sampled pairs;
+- **What one run cannot carry**: the old engine ran once per book and arm; every C.3 judge row is 12 sampled pairs, C.9's English
+  rows 5-7;
   the citation samples are 25 per run.
 
 ### C.7 Raw data and how to repeat it
@@ -2371,3 +2378,57 @@ is which published numbers each one could have touched:
     the judged samples. One unsampled new-engine section has 12,400 characters. Whether September's texts were cut
     was not checked.
   - Appendix C publishes no language-audit numbers.
+
+### C.9 The judge re-run on sections of the same topic (issue #462)
+
+A script using the fixed harness's pairing, prompt and judge call (`rejudge_462.py`, kept with the raw data) was run
+on the snapshot's own work dirs, judge calls only, no new book runs: the same judge (`kimi-k3`; on 26 December it
+routed to `kimi-k3.1-pro`, C.1, not re-checked), the same prompt, both presentation orders, every text whole.
+English: every pair of sections on the same topic that the fixed pairing finds, for each of the snapshot's three
+English comparisons (September's were not re-run). Czech: the
+12 sampled pairs of new run 1 against the old engine at effort none, and the one as-shipped pair (2-2) whose old
+text had been cut, for both new runs. 64 judgements, all answered; each verdict is kept with its reason in the
+research directory (C.7, `rejudge-462.jsonl`).
+
+| comparison | published (C.3) | re-judged | new win rate (95 % CI) | pairs: new / old / split between the orders |
+|---|---|---|---|---|
+| English, new 1 vs old as shipped | 19:5 of 24 (12 positional pairs) | 7:5 of 12 | 0.58 (0.32-0.81) | 6 pairs: 3 / 2 / 1 |
+| English, new 2 vs old as shipped | 21:3 of 24 | 5:5 of 10 | 0.50 (0.24-0.76) | 5 pairs: 2 / 2 / 1 |
+| English, new 1 vs old effort none | 24:0 of 24 | 13:1 of 14 | 0.93 (0.69-0.99) | 7 pairs: 6 / 0 / 1 |
+| Czech, new 1 vs old effort none | 24:0 of 24 (8 judgements of a cut old text) | 24:0 of 24 | 1.00 (0.86-1.00) | 12 pairs: 12 / 0 / 0 |
+| Czech, new 1 and new 2 vs old as shipped, pair 2-2 (cut) | in 22:2 and 23:1 | 2:0 and 2:0 | - | to new in both (run 1 as in C.3's re-judge; run 2 was not judged pair by pair before) |
+
+By criterion (new : old : tie):
+
+| comparison | grounding | coherence | pedagogy | adherence | language |
+|---|---|---|---|---|---|
+| English, new 1 vs old as shipped | 7:4:1 | 10:2:0 | 4:8:0 | 7:4:1 | 6:2:4 |
+| English, new 2 vs old as shipped | 1:4:5 | 7:3:0 | 2:8:0 | 7:2:1 | 2:4:4 |
+| English, new 1 vs old effort none | 11:0:3 | 12:2:0 | 11:3:0 | 12:1:1 | 11:0:3 |
+| Czech, new 1 vs old effort none | 21:1:2 | 17:5:2 | 24:0:0 | 24:0:0 | 22:1:1 |
+
+What changed and what it rests on:
+- **English, against the old engine as shipped**: the published 19:5 and 21:3 came mostly from pairs of sections
+  about different topics, where the old text lost adherence and coherence for being off the brief: only 4 and 3 of
+  the 12 positional pairs were on the same topic, and adherence fell from 22:2 and 24:0 to 7:4:1 and 7:2:1. On the
+  6 and 5 pairs of the same topic the two engines are not measurably apart: 12 of 22 judgements to new, and the old
+  engine as shipped (with the model's default thinking) wins pedagogy 16 of 22 and splits grounding. (The two runs
+  share 4 of the old sections, so the 22 are not independent.)
+- **English, against the old engine at production's effort**: the new engine still wins clearly, 13 of 14.
+- **Czech**: nothing changes. Re-judged with whole texts, the 8 judgements that had read a cut old text go to the
+  new engine as before (C.3 had found 16 of 16 on the pairs not cut; section 8-2 was 12,002 characters, so only three
+  of the four lost real text). 22:2 and 23:1 still rest on the original judging apart from pair 2-2, which is sound:
+  the Czech pairing was by key.
+- **What so few pairs can carry**: the 6 and 5 pairs against the old engine as shipped (12 and 10 judgements, the
+  two orders of a pair not independent) cannot tell a win rate of 0.5 from one of about 0.75: both intervals span
+  about 0.25-0.8. Against effort none: 0.69-0.99 over 14 judgements, 0.56-0.99 over its 7 pairs (a split counted as
+  half), so a clear but modest win. The defensible English statement is "no measurable difference
+  against the old engine as shipped; a clear win against it at production's effort". A larger English comparison
+  needs books whose outlines share their sections (an outline in the spec, as the Czech book has), not more
+  sampling of these two.
+- **Order**: 3 of the 18 English same-topic pairs split between the two orders, each going to the text shown first;
+  the 13 Czech pairs were all consistent.
+- The pairing found 6, 5 and 7 English pairs of 15-16 sections: two outlines generated separately from the same spec
+  share a third to a half of their topics. A title-word pair can still differ in emphasis (for example "Leibniz's Stepped Drum
+  and Repeated Addition" against "... and the Principle of Finite Differences"), and the judge is given only the new
+  section's brief (C.3); both favour the new engine slightly, if at all.
