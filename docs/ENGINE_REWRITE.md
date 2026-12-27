@@ -1927,8 +1927,29 @@ saner opponent losing more often could point at a fault in the harness, so the c
   book's sample, the order randomised, citation markers normalised so that `\cite{}` gives nothing away. It would
   give the new engine's text to a student in all 6. It also judged the new text better in its own right in all 6
   (Czech: "an essay about a template rather than a template", a table collapsed onto one line, a filler opening;
-  English: repetition and a factual slip). That is 6 of 6 agreement with the judge's verdicts on those pairs.
-- *Order and reasons*: {REJUDGE}
+  English: repetition and a factual slip). That is 6 of 6 agreement with the judge's verdicts on those pairs. One of the six
+  (Czech 2-2) was cut at 12,000 characters for the reader as for the judge, and the reader names the cut; the other
+  five were whole.
+- *Order and reasons*: the judge (`kimi-k3`, the harness's prompt) was asked again, in both orders and with its stated reasons kept,
+  about pairs 0, 4 and 8 of each book's sample, for both arms: 12 pairs, 24 judgements.
+  - *Order*: all 12 pairs got the same winner in both orders.
+  - *Winners*: in the as-shipped arm the old engine won 2 of the 6 pairs. In the fair arm it won none.
+  - *Grounding*: in the as-shipped pairs the judge gave grounding to the old engine in 9 of 12 judgements. In the
+    fair-arm pairs it gave it 0 of 12 (new 10, tie 2).
+  - *Its reasons where the old engine won (as shipped)*:
+    - "its historical claims are more carefully qualified and its citations are distributed across the specific
+      claims they support" (English 2-2);
+    - "provides wording that can actually be reused in a syllabus ... Its citations are specific" (Czech appendix 9-3).
+  - *Its reasons against the effort-none old texts*:
+    - "excessively discursive", "describes a policy rather than supplying genuinely copy-ready syllabus wording";
+    - "disproportionately long and digressive, omits Consensus ... its Markdown table is malformed";
+    - in English, "discusses Ada Lovelace, Note G ... rather than the assigned Manchester Baby section. Its claims are
+      largely unsupported by its single citation". The off-topic part is the positional pairing again.
+  - *As shipped, where the new engine won*, the judge still credited the old text's sourcing ("somewhat stronger
+    source anchoring, and more idiomatic Czech, but it is excessively long, drifts").
+
+  So the order does not change the verdicts, and the reasons point the same way as the draft counts: with thinking
+  the old text is better sourced, and without it, it is thinly cited and discursive.
 
 Reading:
 - With production's effort, the old engine's writer produces drafts as long as before, with about half the
