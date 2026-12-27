@@ -57,6 +57,82 @@ def test_quality_metrics_language_findings(tmp_path) -> None:
     assert bench.quality_metrics(out)["language_findings_per_1k_words"] == 30.0
 
 
+def _book_run(root: Path, sections: list[tuple[str, str, str]]):
+    """A finished run directory with leaf `sections` (key, title, text) under `book`."""
+    out = root / "out"
+    (out / "sections").mkdir(parents=True)
+    nodes = {"book": {"title": "B"}, **{key: {"title": title, "summary": f"About {title}."} for key, title, _t in sections}}
+    graph = {"graph": {"target_readers": "students"}, "nodes": nodes, "edges": [["book", key] for key, _ti, _t in sections]}
+    (out / "structure_graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    for key, _title, text in sections:
+        (out / "sections" / f"{key}.md").write_text(text, encoding="utf-8")
+    return root
+
+
+def test_judge_pairs_sections_by_topic_never_by_position() -> None:
+    """Issue #462: two outlines generated from a TXT spec differ; a section is paired only with
+    one of the same topic (the same key and title, the same title, or titles sharing two content
+    words), one to one, and what has no counterpart is reported, not paired by position."""
+    bench = _load("bench_engines")
+
+    def s(key: str, title: str) -> dict:
+        return {"key": key, "title": title, "text": title, "pos": 0.0}
+
+    same = [s("1-1", "Co je AI?"), s("1-2", "Etické principy")]
+    pairs, info = bench._pair_sections(same, [s("1-1", "Co je AI?"), s("1-2", "Etické principy")])
+    assert [(a["key"], b["key"]) for a, b in pairs] == [("1-1", "1-1"), ("1-2", "1-2")]
+    assert info["paired_by"] == {"key": 2, "title": 0, "words": 0} and not info["unmatched_a"] and not info["unmatched_b"]
+
+    old = [s("1-1", "Pascal's Adding Machine and Automatic Carrying"), s("1-2", "Punched Cards as a Sequence of Instructions"),
+           s("2-1", "Finite Differences and Repeated Addition"), s("2-2", "Leibniz's Stepped Drum and Repeated Addition"),
+           s("3-1", "Summary")]
+    new = [s("1-1-1", "Pascal’s Adding Machine and the Problem of Carrying"), s("1-1-2", "The Mechanics of the Jacquard Loom"),
+           s("1-2-1", "Leibniz’s Stepped Drum and the Principle of Finite Differences"), s("2-1", "Mechanising Finite Differences"),
+           s("3", "summary")]
+    pairs, info = bench._pair_sections(old, new)
+    assert [(a["key"], b["key"]) for a, b in pairs] == [("1-1", "1-1-1"), ("2-1", "2-1"), ("2-2", "1-2-1"), ("3-1", "3")]
+    assert info["paired_by"] == {"key": 0, "title": 1, "words": 3}
+    assert info["unmatched_a"] == ["Punched Cards as a Sequence of Instructions"]
+    assert info["unmatched_b"] == ["The Mechanics of the Jacquard Loom"]
+    # Nothing in common: no pairs at all, never a positional guess.
+    pairs, info = bench._pair_sections([s("1", "Plate tectonics")], [s("1-1", "Karel IV.")])
+    assert pairs == [] and info["unmatched_a"] == ["Plate tectonics"] and info["unmatched_b"] == ["Karel IV."]
+
+
+def test_judge_reads_whole_sections_and_reports_pairing(tmp_path, monkeypatch) -> None:
+    """Issue #462: the judge reads each section whole (the December judge cut at 12,000
+    characters); only past `max_chars` is a text cut, and the judgement counts it."""
+    bench = _load("bench_engines")
+    long_old, long_new = "Stará verze. " * 1500, "Nová verze. " * 1600  # ~19,500 and ~19,200 characters
+    old_dir = _book_run(tmp_path / "old", [("1-1", "Co je AI?", long_old), ("1-2", "Etické principy", "krátký text")])
+    new_dir = _book_run(tmp_path / "new", [("1-1", "Co je AI?", long_new), ("2-9", "Úplně jiné téma", "jiný text")])
+    prompts: list[str] = []
+
+    class Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(*, model, messages, response_format):
+                    prompts.append(messages[0]["content"])
+                    content = json.dumps({"winner": "A", **{c: "A" for c in bench.CRITERIA}})
+                    return type("R", (), {"choices": [type("C", (), {"message": type("M", (), {"content": content})()})()]})()
+
+    monkeypatch.setattr(bench, "_judge_client", lambda: Client())
+    old = bench.RunRecord(engine="old", label="old", work_dir=str(old_dir), exit_code=0, wall_s=1.0)
+    new = bench.RunRecord(engine="new", label="new", work_dir=str(new_dir), exit_code=0, wall_s=1.0)
+    result = bench.judge(old, new, samples=12, model="judge-model")
+    assert result["pairs"] == 1 and result["judgements"] == 2 and result["texts_cut"] == 0
+    assert all(long_old.strip() in p and long_new.strip() in p for p in prompts)
+    assert result["unmatched_old"] == ["Etické principy"] and result["unmatched_new"] == ["Úplně jiné téma"]
+    report = bench.render_report([old, new], [result], [])
+    assert "without a counterpart, not judged: Etické principy" in report and "by key and title 1" in report
+
+    prompts.clear()
+    result = bench.judge(old, new, samples=12, model="judge-model", max_chars=5000)
+    assert result["texts_cut"] == 2 and all(long_old.strip() not in p for p in prompts)
+    assert "2 text(s) longer than 5000 characters, cut there" in bench.render_report([old, new], [result], [])
+
+
 def test_bench_retrieval_old_baseline_on_one_kb(tmp_path) -> None:
     bench = _load("bench_retrieval")
     code = bench.main(["--retriever", "old", "--kb", "input/bench/en_book", "--out", str(tmp_path)])

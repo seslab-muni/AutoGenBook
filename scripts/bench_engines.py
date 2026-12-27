@@ -599,17 +599,57 @@ def _section_samples(run: RunRecord) -> list[dict[str, Any]]:
     return samples
 
 
-def _pair_sections(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> list[tuple[dict, dict]]:
+_STEM = 6  # content words compared by their first letters: inflection (Czech) and plural/-ing forms
+_TITLE_WORD_RE = re.compile(r"\w+")
+
+
+def _title_words(title: str) -> set[str]:
+    """A title's content words (four letters or more, not numbers), cut to
+    their first `_STEM` letters (an apostrophe splits a word: a possessive's
+    `s` falls away)."""
+    return {w[:_STEM] for w in _TITLE_WORD_RE.findall(_norm_title(title)) if len(w) >= 4 and not w.isdigit()}
+
+
+def _pair_sections(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> tuple[list[tuple[dict, dict]], dict[str, Any]]:
+    """Section pairs of the same topic, one to one: the same key and title
+    (one outline, as the Czech benchmark book has), else the same title under
+    another key, else titles sharing at least two content words (the
+    highest overlap first). Never by position: two outlines generated from a
+    TXT spec differ, and a positional pair compares different topics. Returns
+    the pairs and how they were found, with the titles left without a
+    counterpart (reported, never judged)."""
+    pairs: list[tuple[dict, dict]] = []
+    how = {"key": 0, "title": 0, "words": 0}
+    left_a, left_b = list(a), list(b)
+
+    def take(x: dict, y: dict, kind: str) -> None:
+        pairs.append((x, y))
+        how[kind] += 1
+        left_a.remove(x)
+        left_b.remove(y)
+
     by_key = {s["key"]: s for s in b}
-    pairs = []
     for s in a:
         other = by_key.get(s["key"])
         if other is not None and _norm_title(other["title"]) == _norm_title(s["title"]):
-            pairs.append((s, other))
-    if len(pairs) >= max(1, min(len(a), len(b)) // 2):
-        return pairs
-    # Different outlines (TXT-generated): pair by relative position in the book.
-    return [(s, min(b, key=lambda o: abs(o["pos"] - s["pos"]))) for s in a] if b else []
+            take(s, other, "key")
+    for s in list(left_a):
+        other = next((o for o in left_b if _norm_title(o["title"]) == _norm_title(s["title"])), None)
+        if other is not None:
+            take(s, other, "title")
+    candidates = []
+    for s in left_a:
+        for o in left_b:
+            x, y = _title_words(s["title"]), _title_words(o["title"])
+            shared = len(x & y)
+            if shared >= 2:
+                candidates.append((shared / len(x | y), shared, s["key"], o["key"], s, o))
+    for _score, _shared, _ka, _kb, s, o in sorted(candidates, key=lambda c: (-c[0], -c[1], c[2], c[3])):
+        if s in left_a and o in left_b:
+            take(s, o, "words")
+    order = {s["key"]: i for i, s in enumerate(a)}
+    pairs.sort(key=lambda p: order[p[0]["key"]])
+    return pairs, {"paired_by": how, "unmatched_a": [s["title"] for s in left_a], "unmatched_b": [s["title"] for s in left_b]}
 
 
 def wilson(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -652,25 +692,42 @@ def _ask_json(client: Any, model: str, prompt: str) -> dict[str, Any]:
     return {}
 
 
-def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int = 7) -> dict[str, Any]:
+# The most of one section the judge reads (characters). The judges' contexts (128k tokens and more)
+# hold two whole sections and the prompt: the longest section of the December books was about
+# 17,000 characters, so nothing is cut at this limit; a longer one is cut, and the result counts it.
+JUDGE_MAX_CHARS = 60_000
+
+
+def _judged(text: str, limit: int) -> tuple[str, bool]:
+    """`text` as the judge reads it, and whether it was cut to `limit`."""
+    return (text, False) if len(text) <= limit else (text[:limit], True)
+
+
+def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int = 7,
+          max_chars: int = JUDGE_MAX_CHARS) -> dict[str, Any]:
     """Blind pairwise judgement, both orders per section pair. `old` is the
-    baseline (in a model sweep: the first model), `new` the candidate."""
+    baseline (in a model sweep: the first model), `new` the candidate. Only
+    sections of the same topic are paired (`_pair_sections`); the others are
+    reported, not judged. Each text is read whole up to `max_chars`."""
     client = _judge_client()
     graph = json.loads((Path(new.work_dir) / "out" / "structure_graph.json").read_text(encoding="utf-8"))
     book = (graph.get("nodes") or {}).get("book") or {}
     readers = (graph.get("graph") or {}).get("target_readers") or "-"
-    pairs = _pair_sections(_section_samples(old), _section_samples(new))
+    pairs, pairing = _pair_sections(_section_samples(old), _section_samples(new))
     random.Random(seed).shuffle(pairs)
     pairs = pairs[:samples]
-    wins = ties = losses = failed = 0
+    wins = ties = losses = failed = cut = 0
     criteria: dict[str, dict[str, int]] = {}
     for old_s, new_s in pairs:
+        old_text, old_cut = _judged(old_s["text"], max_chars)
+        new_text, new_cut = _judged(new_s["text"], max_chars)
+        cut += old_cut + new_cut
         for order in ("new_first", "old_first"):
-            a, b = (new_s, old_s) if order == "new_first" else (old_s, new_s)
+            a, b = (new_text, old_text) if order == "new_first" else (old_text, new_text)
             prompt = JUDGE_PROMPT.format(
                 book_title=book.get("title", "-"), readers=readers, title=new_s["title"],
                 summary=new_s["summary"][:1500], prev_title=new_s["prev"], next_title=new_s["next"],
-                a=a["text"][:12000], b=b["text"][:12000], schema=json.dumps(JUDGE_SCHEMA),
+                a=a, b=b, schema=json.dumps(JUDGE_SCHEMA),
             )
             verdict = _ask_json(client, model, prompt)
             if not verdict:  # no answer is not a tie: counted apart, out of the win rate
@@ -704,12 +761,19 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
         "new_win_rate": round(rate, 3) if rate is not None else None,
         "new_win_rate_ci95": wilson(rate, n) if rate is not None else None,
         "criteria": criteria,
+        "paired_by": pairing["paired_by"],
+        "unmatched_old": pairing["unmatched_a"],
+        "unmatched_new": pairing["unmatched_b"],
+        "texts_cut": cut,
+        "max_chars": max_chars,
     }
 
 
-def language_audit(run: RunRecord, *, samples: int, model: str, language: str, seed: int = 7) -> dict[str, Any]:
+def language_audit(run: RunRecord, *, samples: int, model: str, language: str, seed: int = 7,
+                   max_chars: int = JUDGE_MAX_CHARS) -> dict[str, Any]:
     """Language errors per 1,000 words and mean naturalness (1-5) over a
-    sample of sections, one judge call per section."""
+    sample of sections, one judge call per section (each read whole up to
+    `max_chars`; the words counted are the words judged)."""
     client = _judge_client()
     sections = _section_samples(run)
     random.Random(seed).shuffle(sections)
@@ -717,8 +781,10 @@ def language_audit(run: RunRecord, *, samples: int, model: str, language: str, s
     words = 0
     naturalness: list[int] = []
     examples: list[str] = []
+    cut = 0
     for s in sections[:samples]:
-        text = s["text"][:12000]
+        text, was_cut = _judged(s["text"], max_chars)
+        cut += was_cut
         audit = _ask_json(client, model, LANGUAGE_PROMPT.format(language=language, text=text, schema=json.dumps(LANGUAGE_SCHEMA)))
         if not audit:
             continue
@@ -744,6 +810,7 @@ def language_audit(run: RunRecord, *, samples: int, model: str, language: str, s
         "by_type": errors,
         "naturalness_mean": round(sum(naturalness) / len(naturalness), 2) if naturalness else None,
         "examples": examples,
+        "texts_cut": cut,
     }
 
 
@@ -787,6 +854,7 @@ def render_report(runs: list[RunRecord], judgements: list[dict[str, Any]], notes
             f"## Blind pairwise judge: {new} vs {old} ({j['judge_model']}, both orders)",
             "",
             f"- pairs: {j['pairs']}, judgements: {j['judgements']}, without an answer: {j.get('failed', 0)}",
+            *_pairing_lines(j, new, old),
             f"- {new} wins {j['new_wins']}, {old} wins {j['old_wins']}, ties {j['ties']}",
             f"- {new} win rate: {j['new_win_rate']} (95 % CI {j['new_win_rate_ci95']})",
             "",
@@ -803,7 +871,24 @@ def render_report(runs: list[RunRecord], judgements: list[dict[str, Any]], notes
             by_type = ", ".join(f"{k} {v}" for k, v in sorted(a["by_type"].items(), key=lambda kv: -kv[1]))
             lines.append(f"| {a['label']} | {a['judge_model']} | {a['sections']} | {a['words']} | {a['errors']} | "
                          f"{a['errors_per_1000_words']} | {a['naturalness_mean']} | {by_type or '-'} |")
+        cut = sum(a.get("texts_cut") or 0 for a in audits)
+        if cut:
+            lines += ["", f"{cut} audited section(s) were cut at the judge's character limit (the words counted are those judged)."]
     return "\n".join(lines) + "\n"
+
+
+def _pairing_lines(j: dict[str, Any], new: str, old: str) -> list[str]:
+    """How a judgement's sections were paired, what had no counterpart, what was cut."""
+    how = j.get("paired_by")
+    if how is None:  # a judgement recorded before sections were paired by topic
+        return []
+    lines = [f"- paired by key and title {how['key']}, by title {how['title']}, by shared title words {how['words']}"]
+    for label, titles in ((old, j.get("unmatched_old") or []), (new, j.get("unmatched_new") or [])):
+        if titles:
+            lines.append(f"- {label}: {len(titles)} section(s) without a counterpart, not judged: " + "; ".join(titles))
+    if j.get("texts_cut"):
+        lines.append(f"- {j['texts_cut']} text(s) longer than {j.get('max_chars')} characters, cut there")
+    return lines
 
 
 @contextlib.contextmanager
@@ -848,6 +933,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=["markdown", "latex", "pdf"], default=None)
     parser.add_argument("--judge", action="store_true", help="blind pairwise judge (needs an old and a new run)")
     parser.add_argument("--judge-samples", type=int, default=12)
+    parser.add_argument("--judge-max-chars", type=int, default=JUDGE_MAX_CHARS,
+                        help="the most of one section the judge reads (characters); a longer one is cut and counted")
     parser.add_argument("--judge-model", default=None, help="judge model id or a comma list, of which each judgement uses the first that wrote neither text "
                              "(env AUTOGENBOOK_JUDGE_MODEL; default: the mini model)")
     parser.add_argument("--fake-llm", action="store_true", help="serve tests/engine/fake_llm.py for the new engine")
@@ -920,7 +1007,8 @@ def main(argv: list[str] | None = None) -> int:
                 if finished and finished[0] is runs[0]:
                     for cand in finished[1:]:
                         judge_model = pick_judge(judges, {model_of(runs[0]), model_of(cand)})
-                        judgements.append(judge(runs[0], cand, samples=args.judge_samples, model=judge_model))
+                        judgements.append(judge(runs[0], cand, samples=args.judge_samples, model=judge_model,
+                                                          max_chars=args.judge_max_chars))
                 else:
                     notes.append("judge skipped: the baseline (first model) run failed")
             else:
@@ -932,7 +1020,8 @@ def main(argv: list[str] | None = None) -> int:
                     notes.append("judge ran new-vs-new (smoke): no old run available")
                 if old_runs and new_runs:
                     judge_model = pick_judge(judges, set())
-                    judgements.append(judge(old_runs[0], new_runs[-1], samples=args.judge_samples, model=judge_model))
+                    judgements.append(judge(old_runs[0], new_runs[-1], samples=args.judge_samples, model=judge_model,
+                                                 max_chars=args.judge_max_chars))
                 else:
                     notes.append("judge skipped: needs one old and one new run")
         audits: list[dict[str, Any]] = []
@@ -940,7 +1029,7 @@ def main(argv: list[str] | None = None) -> int:
             for r in runs:
                 if r.exit_code == 0:
                     audits.append(language_audit(r, samples=args.judge_samples, language=args.language_audit,
-                                                 model=pick_judge(judges, {model_of(r)})))
+                                                 model=pick_judge(judges, {model_of(r)}), max_chars=args.judge_max_chars))
 
     if args.sweep:
         notes.append("concurrency sweep: sections/min and error/429 counts per level are in the first table")

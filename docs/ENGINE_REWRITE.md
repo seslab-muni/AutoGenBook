@@ -1928,7 +1928,8 @@ carry no citations. 14 of the 38 writer drafts came back empty and were written 
 
 `scripts/bench_engines.py:judge`, judge `kimi-k3`: 12 section pairs, sampled with seed 7, each judged in both orders
 (24 judgements). The outlines differ, so English sections are paired by position in the book; the Czech outline
-comes from the spec, so Czech sections are paired by key.
+comes from the spec, so Czech sections are paired by key. (The positional pairing and a 12,000-character cut were
+fixed after the snapshot; C.8 lists the numbers they could have touched.)
 
 | pair | new wins | old wins | ties | new win rate (95 % CI) | grounding new:old:tie | language new:old:tie |
 |---|---:|---:|---:|---|---|---|
@@ -2186,3 +2187,28 @@ python scripts/bench_citation_support.py score en-new.jsonl --method judge --mod
 The old engine's pairs need its agent logs for the excerpts and its `\cite{}` markers rewritten (C.4). The small
 scripts that did that, the proxy and the judge-only call are kept with the raw data, not in the repository: the old
 engine is to be deleted (section 9).
+
+### C.8 Two harness weaknesses, fixed after the snapshot (issue #462)
+
+The snapshot was not re-run. Two weaknesses of `bench_engines.judge` described in C.3 were fixed afterwards. This
+is which published numbers each one could have touched:
+
+- **English sections paired by position.** The judge now pairs a section only with one on the same topic: the same
+  key and title, else the same title, else titles that share at least two content words, one to one. Sections
+  without a counterpart are listed in the report and not judged. It never pairs by position.
+  - Touched: every English row of the C.3 table (19:5, 21:3 and 24:0), the English judge cell of the headline, and
+    September's English rows, which were paired the same way.
+  - Not touched: the Czech rows. All 38 of 38 Czech sections pair by key and title in both arms, before and after
+    the fix.
+  - Under the fixed pairing, the snapshot's English work dirs give 6 pairs (as shipped; 10 old and 9 new sections
+    without a counterpart) and 7 pairs (effort none). So a 12-pair English sample of these books cannot be
+    repeated: two outlines generated separately share about half their topics.
+- **Texts cut at 12,000 characters.** The judge and the language audit now read each section whole, up to
+  `--judge-max-chars` (default 60,000 characters, within the judges' context). A longer text is cut and counted in
+  the report.
+  - Touched: only Czech judgements of long old-engine sections. In the effort-none arm, 8 of the 24 judgements
+    (sections 2-2, 3-1, 4-1 and 8-2). In the as-shipped arm, 2 of the 24 per new run (section 2-2). C.3 reports that
+    the new engine won all 16 judgements on the 8 effort-none pairs that were not cut.
+  - Not touched: the English rows (the longest English section has 6,431 characters) and every new-engine text in
+    the judged samples. One unsampled new-engine section has 12,400 characters.
+  - Appendix C publishes no language-audit numbers.
