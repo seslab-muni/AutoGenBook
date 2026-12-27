@@ -67,10 +67,10 @@ function DraftItem({
           {row.state === 'added' ? <Plus className="size-3.5 text-success" /> : null}
           {row.state === 'removed' ? <Minus className="size-3.5 text-destructive" /> : null}
           {row.state === 'matched' && row.renamedFrom ? (
-            <PenLine className="size-3.5 text-warning-foreground" />
+            <PenLine className="size-3.5 text-warning-text" />
           ) : null}
           {row.state === 'matched' && !row.renamedFrom && row.moved ? (
-            <MoveRight className="size-3.5 text-warning-foreground" />
+            <MoveRight className="size-3.5 text-warning-text" />
           ) : null}
         </span>
         <span

@@ -1,4 +1,5 @@
 import { CodePointIndex } from '@/features/editor/lib/anchors';
+import { findCitations } from '@/features/editor/lib/citation-keys';
 import type { Hunk } from '@/features/editor/lib/card-payloads';
 
 /** A run of text in a diff block: unchanged context, text the suggestion removes, or text it adds. */
@@ -144,4 +145,65 @@ export function buildHunkBlocks(hunks: readonly Hunk[], only?: readonly number[]
     });
   });
   return blocks;
+}
+
+/** What a citation marker may hold between its brackets (`[kb_a_page_3_1; web_b]`, `[@key]`). */
+const MARKER_INSIDE = /^[A-Za-z0-9_.:@;, -]*$/;
+
+/** The unclosed `[...` a text ends with, if it can be the start of a citation marker. */
+function openMarker(text: string): string {
+  const at = text.lastIndexOf('[');
+  if (at === -1 || text.indexOf(']', at) !== -1) return '';
+  return MARKER_INSIDE.test(text.slice(at + 1)) ? text.slice(at) : '';
+}
+
+/** The `...]` a text starts with, if it can be the end of a citation marker. */
+function closeMarker(text: string): string {
+  const at = text.indexOf(']');
+  if (at === -1 || text.lastIndexOf('[', at) !== -1) return '';
+  return MARKER_INSIDE.test(text.slice(0, at)) ? text.slice(0, at + 1) : '';
+}
+
+/**
+ * The segments with every citation marker whole inside one of them, so it can be shown as the
+ * citation it is: a change inside a marker (`[kb_a_page_3]` -> `[kb_a_page_4]`) becomes the whole
+ * old marker removed and the whole new one added, and a marker cut off at the edge of the shown
+ * context is left out. Text that only looks like a marker's edge is left alone.
+ */
+export function wholeCitations(block: DiffBlock): DiffSegment[] {
+  const segments = block.segments.map((segment) => ({ ...segment }));
+  for (let i = 0; i < segments.length; i += 1) {
+    if (segments[i]!.type === 'context') continue;
+    let end = i;
+    while (end + 1 < segments.length && segments[end + 1]!.type !== 'context') end += 1;
+    const before = i > 0 ? segments[i - 1]! : undefined;
+    const after = end + 1 < segments.length ? segments[end + 1]! : undefined;
+    const group = segments.slice(i, end + 1);
+    const removed = group.find((s) => s.type === 'removed')?.text ?? '';
+    const added = group.find((s) => s.type === 'added')?.text ?? '';
+    const tail = before ? openMarker(before.text) : '';
+    const head = after ? closeMarker(after.text) : '';
+    const cites = (text: string) => findCitations(text).length > 0;
+    if ((tail || head) && (cites(tail + removed + head) || cites(tail + added + head))) {
+      if (before) before.text = before.text.slice(0, before.text.length - tail.length);
+      if (after) after.text = after.text.slice(head.length);
+      const changed: DiffSegment[] = [];
+      if (tail + removed + head) changed.push({ type: 'removed', text: tail + removed + head });
+      if (tail + added + head) changed.push({ type: 'added', text: tail + added + head });
+      segments.splice(i, end - i + 1, ...changed);
+      end = i + changed.length - 1;
+    }
+    i = end;
+  }
+  // A fragment of a key (`kb_a_page_3]`) where the shown context was cut; not a word and a bracket.
+  const fragment = (text: string) => (/[_:]/.test(text) ? text : '');
+  const first = segments[0];
+  if (block.cutBefore && first?.type === 'context') {
+    first.text = first.text.slice(fragment(closeMarker(first.text)).length);
+  }
+  const last = segments.at(-1);
+  if (block.cutAfter && last?.type === 'context') {
+    last.text = last.text.slice(0, last.text.length - fragment(openMarker(last.text)).length);
+  }
+  return segments.filter((segment) => segment.text.length > 0);
 }

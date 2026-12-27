@@ -2,7 +2,13 @@ import { useMemo, useState } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { buildDiffBlocks, buildHunkBlocks, type DiffBlock } from '@/features/editor/lib/diff-view';
+import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
+import {
+  buildDiffBlocks,
+  buildHunkBlocks,
+  wholeCitations,
+  type DiffBlock,
+} from '@/features/editor/lib/diff-view';
 import type { SuggestionPayload } from '@/features/editor/lib/card-payloads';
 import { cn } from '@/lib/utils';
 
@@ -60,6 +66,10 @@ export function DiffBlockView({
 }) {
   const long = block.removedLength + block.addedLength > LONG_CHANGE;
   const [open, setOpen] = useState(!long);
+  // Citations as the text shows them (`CitationLabelContext`), each marker whole on its side of
+  // the change: a changed citation reads as the old one struck through and the new one added.
+  const cite = useCitationLabels();
+  const segments = useMemo(() => wholeCitations(block), [block]);
   const label = `${(block.kind && KIND_LABELS[block.kind]) || 'Change'} ${position} of ${total}`;
   return (
     <div
@@ -87,10 +97,10 @@ export function DiffBlockView({
         )}
       >
         {block.cutBefore ? <span className="text-muted-foreground">… </span> : null}
-        {block.segments.map((segment, i) =>
+        {segments.map((segment, i) =>
           segment.type === 'context' ? (
             <span key={i} className="text-muted-foreground">
-              {segment.text}
+              {cite(segment.text)}
             </span>
           ) : segment.type === 'removed' ? (
             <del
@@ -98,7 +108,7 @@ export function DiffBlockView({
               className="rounded-sm bg-destructive/15 text-foreground decoration-destructive decoration-1"
             >
               <span className="sr-only">{labels.removed}: </span>
-              {segment.text}
+              {cite(segment.text)}
             </del>
           ) : (
             <ins
@@ -106,7 +116,7 @@ export function DiffBlockView({
               className="rounded-sm bg-success/15 text-foreground decoration-success decoration-2 underline-offset-2"
             >
               <span className="sr-only">{labels.added}: </span>
-              {segment.text}
+              {cite(segment.text)}
             </ins>
           ),
         )}

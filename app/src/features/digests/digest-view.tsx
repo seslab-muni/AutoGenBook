@@ -369,13 +369,34 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                                 setTerm(term.key, { nodeId: value === NO_POINTER ? null : value })
                               }
                             >
-                              <SelectTrigger
-                                size="sm"
-                                aria-label={`Section of term ${index + 1}`}
-                                className="h-8 w-24 font-mono text-xs"
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
+                              {/* The number in the trigger, the title in its name and tooltip:
+                                  a cut title ("1.1 Arc") says nothing, even at 768 px. */}
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <SelectTrigger
+                                    size="sm"
+                                    aria-label={
+                                      pointed
+                                        ? `Section of term ${index + 1}: ${pointed.sectionNumber} ${pointed.title}`
+                                        : `Section of term ${index + 1}: none`
+                                    }
+                                    className="h-8 w-auto shrink-0 font-mono text-xs"
+                                  >
+                                    <SelectValue>
+                                      {pointed ? (
+                                        pointed.sectionNumber
+                                      ) : (
+                                        <span aria-hidden="true">–</span>
+                                      )}
+                                    </SelectValue>
+                                  </SelectTrigger>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {pointed
+                                    ? `${pointed.sectionNumber} ${pointed.title}`
+                                    : 'No section'}
+                                </TooltipContent>
+                              </Tooltip>
                               <SelectContent>
                                 <SelectItem value={NO_POINTER}>
                                   <span aria-hidden="true">–</span>

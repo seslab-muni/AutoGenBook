@@ -10,6 +10,8 @@ import { renderWithProviders } from '@/test/component-test-utils';
 
 import { ArtifactsList } from './artifacts-list';
 
+const PROJECT_ID = 'book-consensus-quantum-2026';
+
 const ARTIFACTS: RunArtifact[] = [
   {
     kind: 'markdown',
@@ -101,13 +103,13 @@ function mockFileContent(fileId: string, body: string, contentType: string) {
 
 describe('ArtifactsList', () => {
   it('shows an empty state with no artifacts', () => {
-    renderWithProviders(<ArtifactsList artifacts={[]} />);
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={[]} />);
     expect(screen.getByText('No artifacts yet')).toBeInTheDocument();
   });
 
   it('groups artifacts by kind with a download link per file', () => {
     seedFiles();
-    renderWithProviders(<ArtifactsList artifacts={ARTIFACTS} />);
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={ARTIFACTS} />);
 
     // Group headings appear in the fixed `ARTIFACT_KIND_ORDER`, not fixture insertion order.
     const headings = screen.getAllByRole('heading', { level: 4 }).map((el) => el.textContent);
@@ -123,7 +125,7 @@ describe('ArtifactsList', () => {
   it('summarizes llm_usage calls/tokens/cost from the JSONL content', async () => {
     seedFiles();
     mockFileContent('file-usage', LLM_USAGE_JSONL, 'application/jsonl');
-    renderWithProviders(<ArtifactsList artifacts={ARTIFACTS} />);
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={ARTIFACTS} />);
 
     expect(await screen.findByText(/2 calls/)).toBeInTheDocument();
     expect(screen.getByText(/1,200 tokens/)).toBeInTheDocument();
@@ -134,7 +136,7 @@ describe('ArtifactsList', () => {
     const user = userEvent.setup();
     seedFiles();
     mockFileContent('file-log', 'line one\nline two', 'text/plain');
-    renderWithProviders(<ArtifactsList artifacts={ARTIFACTS} />);
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={ARTIFACTS} />);
 
     expect(screen.queryByText('line one')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /view log/i }));
@@ -145,7 +147,7 @@ describe('ArtifactsList', () => {
     const user = userEvent.setup();
     seedFiles();
     mockFileContent('file-audit', AUDIT_REPORT_JSON, 'application/json');
-    renderWithProviders(<ArtifactsList artifacts={ARTIFACTS} />);
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={ARTIFACTS} />);
 
     await user.click(screen.getByRole('button', { name: /show findings/i }));
     expect(await screen.findByText('doc_kind')).toBeInTheDocument();
@@ -156,11 +158,32 @@ describe('ArtifactsList', () => {
     const user = userEvent.setup();
     seedFiles();
     mockFileContent('file-section-1-1', '## Chapter One\n\nGenerated body text.', 'text/markdown');
-    renderWithProviders(<ArtifactsList artifacts={ARTIFACTS} />);
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={ARTIFACTS} />);
 
     expect(screen.queryByText('Generated body text.')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^preview$/i }));
     expect(await screen.findByText('Generated body text.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Chapter One' })).toBeInTheDocument();
+  });
+
+  it("names a section's citations as the Write view does, never by their keys (#470)", async () => {
+    const user = userEvent.setup();
+    seedFiles();
+    const source = [...db.sources.values()].find((s) => s.projectId === PROJECT_ID)!;
+    const key = `kb_${source.kbSourceId}_page_3`;
+    mockFileContent('file-section-1-1', `Consensus needs a quorum [${key}].`, 'text/markdown');
+    renderWithProviders(<ArtifactsList projectId={PROJECT_ID} artifacts={ARTIFACTS} />);
+
+    await user.click(screen.getByRole('button', { name: /^preview$/i }));
+    await screen.findByText(/Consensus needs a quorum/);
+    const preview = screen.getByText(/Consensus needs a quorum/).closest('div')!;
+    await within(preview).findByText(
+      new RegExp(source.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    );
+    expect(preview.textContent).not.toContain('kb_');
+    // Neither shown nor read out: the chip's name is the citation too.
+    for (const element of preview.querySelectorAll('[aria-label]')) {
+      expect(element.getAttribute('aria-label')).not.toContain(key);
+    }
   });
 });

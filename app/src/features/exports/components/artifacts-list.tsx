@@ -4,7 +4,7 @@ import { ChevronRight, Download } from 'lucide-react';
 import type { RunArtifact } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/empty-state';
-import { LazyMarkdownView } from '@/features/editor/components/markdown-view-lazy';
+import { CitedMarkdown } from '@/features/exports/components/cited-markdown';
 import { JsonTree } from '@/features/exports/components/json-tree';
 import { useFileText } from '@/features/exports/hooks/use-file-text';
 import {
@@ -17,6 +17,8 @@ import { formatCost, formatTokens } from '@/features/runs/lib/run-format';
 import { cn } from '@/lib/utils';
 
 interface ArtifactsListProps {
+  /** The project the run belongs to: a section's preview names its citations as the text does. */
+  projectId: string;
   artifacts: readonly RunArtifact[];
   emptyMessage?: string;
   className?: string;
@@ -28,7 +30,12 @@ interface ArtifactsListProps {
  * `audit_report`/`llm_usage`/`log` get a small inline preview beneath the row, expanded on demand
  * so opening the list never eagerly fetches every artifact's bytes.
  */
-export function ArtifactsList({ artifacts, emptyMessage, className }: ArtifactsListProps) {
+export function ArtifactsList({
+  projectId,
+  artifacts,
+  emptyMessage,
+  className,
+}: ArtifactsListProps) {
   if (artifacts.length === 0) {
     return (
       <EmptyState title="No artifacts yet" description={emptyMessage ?? 'Nothing produced yet.'} />
@@ -46,7 +53,7 @@ export function ArtifactsList({ artifacts, emptyMessage, className }: ArtifactsL
           </h4>
           <ul className="divide-y rounded-lg border">
             {group.items.map((artifact) => (
-              <ArtifactRow key={artifact.fileId} artifact={artifact} />
+              <ArtifactRow key={artifact.fileId} artifact={artifact} projectId={projectId} />
             ))}
           </ul>
         </div>
@@ -55,7 +62,7 @@ export function ArtifactsList({ artifacts, emptyMessage, className }: ArtifactsL
   );
 }
 
-function ArtifactRow({ artifact }: { artifact: RunArtifact }) {
+function ArtifactRow({ artifact, projectId }: { artifact: RunArtifact; projectId: string }) {
   return (
     <li className="p-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
@@ -73,7 +80,9 @@ function ArtifactRow({ artifact }: { artifact: RunArtifact }) {
       {artifact.kind === 'audit_report' ? <AuditReportPreview artifact={artifact} /> : null}
       {artifact.kind === 'llm_usage' ? <LlmUsageSummary artifact={artifact} /> : null}
       {artifact.kind === 'log' ? <LogPreview artifact={artifact} /> : null}
-      {artifact.kind === 'section' ? <SectionMarkdownPreview artifact={artifact} /> : null}
+      {artifact.kind === 'section' ? (
+        <SectionMarkdownPreview artifact={artifact} projectId={projectId} />
+      ) : null}
     </li>
   );
 }
@@ -85,7 +94,13 @@ function ArtifactRow({ artifact }: { artifact: RunArtifact }) {
  * here (and can be read) while the run that's still generating the rest of
  * the book is still in progress.
  */
-function SectionMarkdownPreview({ artifact }: { artifact: RunArtifact }) {
+function SectionMarkdownPreview({
+  artifact,
+  projectId,
+}: {
+  artifact: RunArtifact;
+  projectId: string;
+}) {
   const { open, toggle } = usePreviewToggle();
   const textQuery = useFileText(artifact.fileId, { enabled: open });
 
@@ -104,7 +119,7 @@ function SectionMarkdownPreview({ artifact }: { artifact: RunArtifact }) {
           {textQuery.isPending ? (
             <p className="text-[11px] text-muted-foreground">Loading…</p>
           ) : (
-            <LazyMarkdownView markdown={textQuery.data ?? ''} />
+            <CitedMarkdown projectId={projectId} markdown={textQuery.data ?? ''} />
           )}
         </div>
       ) : null}

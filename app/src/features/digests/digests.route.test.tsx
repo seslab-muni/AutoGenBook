@@ -31,6 +31,10 @@ describe('chapter summaries and key terms (issue #449)', () => {
     expect(
       within(view).getByRole('img', { name: 'Drafted by the system from this chapter' }),
     ).toBeInTheDocument();
+    // A term's section: its number in the picker, number and title in its name (a cut title at
+    // 1000 px read "1.1 Arc").
+    const picker = within(view).getByRole('combobox', { name: /^Section of term 1: 1\.1 \S/ });
+    expect(picker).toHaveTextContent(/^1\.1$/);
 
     // A person's edit is saved as it is typed; the state says it is theirs.
     const summary = within(view).getByRole('textbox', { name: 'Summary' });

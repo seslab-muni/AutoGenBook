@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildDiffBlocks, buildHunkBlocks } from './diff-view';
+import { buildDiffBlocks, buildHunkBlocks, wholeCitations } from './diff-view';
 
 const text = (block: { segments: { type: string; text: string }[] }, type: string) =>
   block.segments
@@ -156,5 +156,65 @@ describe('buildDiffBlocks', () => {
       const [block] = buildHunkBlocks([{ start: 0, end: 4, removed: 'a\r\nb', added: 'c' }]);
       expect(block!.segments[0]!.text).toBe('a\nb');
     });
+  });
+});
+
+describe('wholeCitations', () => {
+  const hunk = (original: string, from: string, removed: string, added: string) => {
+    const start = original.indexOf(from);
+    return buildDiffBlocks(original, [{ start, end: start + removed.length, removed, added }], {
+      context: 80,
+    })[0]!;
+  };
+
+  it('turns a change inside a marker into the whole old marker removed and the new one added', () => {
+    const original = 'Queues form [kb_a_9ac8e74d_page_3] at peak hours.';
+    const block = hunk(original, '3]', '3', '4');
+    expect(wholeCitations(block)).toEqual([
+      { type: 'context', text: 'Queues form ' },
+      { type: 'removed', text: '[kb_a_9ac8e74d_page_3]' },
+      { type: 'added', text: '[kb_a_9ac8e74d_page_4]' },
+      { type: 'context', text: ' at peak hours.' },
+    ]);
+  });
+
+  it('shows a key added to a cluster as the old cluster replaced by the new one', () => {
+    const original = 'Queues form [kb_a_9ac8e74d_page_3] at peak hours.';
+    const at = original.indexOf(']');
+    const block = buildDiffBlocks(
+      original,
+      [{ start: at, end: at, removed: '', added: '; kb_b_1234abcd' }],
+      {
+        context: 80,
+      },
+    )[0]!;
+    const segments = wholeCitations(block);
+    expect(segments.filter((s) => s.type !== 'context').map((s) => s.text)).toEqual([
+      '[kb_a_9ac8e74d_page_3]',
+      '[kb_a_9ac8e74d_page_3; kb_b_1234abcd]',
+    ]);
+  });
+
+  it('leaves text that only looks like the edge of a marker, and whole markers, as they are', () => {
+    const original = 'See [kb_a_9ac8e74d] and [the note] here.';
+    const block = hunk(original, 'note', 'note', 'remark');
+    expect(wholeCitations(block)).toEqual(block.segments);
+  });
+
+  it('drops a key cut off at the edge of the shown context', () => {
+    const block = {
+      hunkIndex: 0,
+      segments: [
+        { type: 'context' as const, text: 'a_9ac8e74d_page_3] rises' },
+        { type: 'removed' as const, text: ' fast' },
+        { type: 'context' as const, text: ' and [kb_b_1234' },
+      ],
+      cutBefore: true,
+      cutAfter: true,
+      removedLength: 5,
+      addedLength: 0,
+      kind: null,
+    };
+    expect(wholeCitations(block).map((s) => s.text)).toEqual([' rises', ' fast', ' and ']);
   });
 });

@@ -81,7 +81,7 @@ export function OutlineComposer({ projectId, hasOutline }: OutlineComposerProps)
                   role="img"
                   tabIndex={0}
                   aria-label={WARNINGS[warning]}
-                  className="rounded text-warning-foreground outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50"
+                  className="rounded text-warning-text outline-none focus-visible:ring-[2px] focus-visible:ring-ring/50"
                 >
                   {warning === 'depth_clamped' ? (
                     <Layers className="size-4" />

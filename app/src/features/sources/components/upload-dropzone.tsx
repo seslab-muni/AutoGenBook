@@ -30,7 +30,7 @@ function uploadItemStatusMessage(item: UploadQueueItem): ReactNode {
   }
   if (item.status === 'done' && !item.eligible) {
     return (
-      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-warning">
+      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-warning-text">
         <AlertTriangle className="size-3" />
         Uploaded, but not eligible for RAG indexing — can&apos;t be attached as a source.
       </p>
