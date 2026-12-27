@@ -1614,8 +1614,8 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
   typography), or when it names a section outside the chapter. A term is also dropped when it does not
   occur in its section (a loose prefix test that allows Czech endings), or when the chapter already has it.
   Then the citation-support judge (A.8, ledger label `book.digest_support`) checks, in one request,
-  each sentence and each "term: definition" against the paragraph around its quote (widened to
-  400-1500 characters). Only `supported` is kept. `partial` is dropped too, with the judge's reason:
+  each "term: definition" against the paragraph around its quote (widened to 400-1500 characters)
+  and each summary sentence against its whole section (at most 6000 characters around the quote). Only `supported` is kept. `partial` is dropped too, with the judge's reason:
   a digest item has no other check, so "the item adds something its passage does not state" is not
   good enough. A duplicate term is dropped after the verdicts. With the check off
   (`AUTOGENBOOK_CITATION_CHECK=0`) no digest is drafted at all: `--draft-digests` fails and a run
@@ -1659,6 +1659,44 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
   klíčové pojmy n kapitol; lidé je u m z nich upravili. Slovník pojmů je sestaven z těchto klíčových
   pojmů." The engine counts only digests the export prints, and drops the glossary sentence when
   no printed digest has terms.
+
+**Measured (27 Dec 2026)** on the two bench books, using the texts the benchmark runs wrote
+(`--draft-digests` on copies; the English book has 3 chapters, the Czech one 10). Settings were prod's: writer
+`qwen3.8-flash-next` at effort none, the same model as judge, concurrency 1. Round 1 judged a summary sentence
+against the paragraph around its quote; round 2 (the current code) judges it against its whole section and asks
+for one section per sentence.
+
+| | en (3 chapters) | cs (10 chapters) |
+| --- | --- | --- |
+| key terms kept / drafted (round 2) | 15 / 16 (5.0 per chapter) | 52 / 61 (5.2 per chapter) |
+| summary sentences kept / drafted, round 1 | 0 / 10 | 16 / 42 |
+| summary sentences kept / drafted, round 2 | 13 / 14 (4.3 per chapter) | 40 / 40 (4.0 per chapter) |
+| requests, tokens, time (round 2) | 6, 26.9k, 27 s | 20, 194k, 131 s |
+| added to the book's run (its tokens, time) | +5.5 % (491k), +6 % (464 s) | +9.8 % (1.98M), +8 % (1638 s) |
+
+The higher share kept in round 2 could also mean a more lenient judge. To check that, two blind labellers (an Opus
+and a Sonnet agent, one after the other, neither seeing the round or the verdict) labelled 90 items against the
+section each rests on: supported / partly (adds something of substance) / not supported. They agreed on 86 of the
+90 labels, and on supported-or-not for 87.
+
+| items (sample) | supported by both labellers |
+| --- | --- |
+| round 2 summary sentences kept (32) | 30 (94 %) |
+| round 1 summary sentences kept (16) | 16 |
+| round 1 summary sentences dropped (14) | 12: the paragraph judge dropped sentences the section states |
+| key terms kept (20) | 18 (90 %) |
+| key terms dropped (8) | 3: the other 5 were rightly dropped as partly supported |
+
+What the author sees is about 9 in 10 supported, for summary sentences as for definitions. Round 1's 0 of 10 in
+English came from the judge, not from the book: the English sections develop a point across paragraphs. The items
+that were left wrong:
+- a summary sentence that drops the section's hedge ("often described as the first published program" became
+  "the first published program");
+- definitions that bring in a detail from another section (silicon for the transistor; "inclusive education",
+  which the section uses but does not define);
+- a definition generalised from one tool's features.
+The digest therefore stays a draft the author reads: the app marks it as drafted by the system until a person
+edits it.
 
 ## Appendix B. Contract notes from the implementation
 

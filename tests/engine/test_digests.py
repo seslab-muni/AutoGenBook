@@ -372,3 +372,14 @@ def test_a_full_run_keeps_and_prints_the_authors_digests_and_never_redrafts_an_e
     assert digests["1"]["summary"] == [{"text": "The person's summary."}] and "9" not in digests
     assert len(fake.chat_calls("ChapterDigest")) == len(chapters) - 1
     assert "The person's summary." in next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+
+
+def test_a_summary_sentence_is_judged_against_its_whole_section() -> None:
+    from engine.digest import SECTION_EXCERPT_MAX, _section_excerpt
+
+    short = "First paragraph.\n\nSecond paragraph with the quote.\n\nThird."
+    assert _section_excerpt(short, 20, 30) == short
+    long = "\n\n".join(f"Paragraph {i} " + "x" * 300 for i in range(60))
+    start = long.index("Paragraph 30")
+    excerpt = _section_excerpt(long, start, start + 12)
+    assert "Paragraph 30" in excerpt and len(excerpt) <= SECTION_EXCERPT_MAX and excerpt.startswith("Paragraph")
