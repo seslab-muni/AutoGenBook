@@ -15,6 +15,7 @@ What to return:
 - `figures_used`: the ids of the figures you placed with a `![<caption>](fig:<id>)` paragraph.
 
 Treat the section summary as your brief. If it ends with "Writing instructions:", follow those instructions (mathematical level, equation density, requested emphasis) as part of the brief.
+Where the section explains a mechanism, a method or a procedure, make it intelligible to the target readers with a concrete worked example or a step-by-step illustration (one small case traced through each step), sized to the target length. Build it from what the retrieved excerpts state - their cases, numbers and steps - and cite them; never invent data, dates, results or attributions the excerpts do not give.
 Equations: {equation_guidance}
 === user ===
 Book: {book_title}
