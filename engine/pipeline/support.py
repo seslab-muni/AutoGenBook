@@ -514,7 +514,10 @@ class SupportCheck:
         # or unsupported, and pairs it gave no verdict on.
         self.stats: dict[str, int] = {"requests": 0, "judged": 0, "unsupported": 0, "no_verdict": 0, "flagged": 0, "uncited": 0}
         if self.second_model:
-            self.stats.update({"second_requests": 0, "second_judged": 0, "second_detail": 0, "second_unsupported": 0, "second_no_verdict": 0})
+            self.stats.update({
+                "second_requests": 0, "second_judged": 0, "second_detail": 0, "second_unsupported": 0, "second_no_verdict": 0,
+                "second_failed": 0,  # requests that failed or were cut off: their pairs stay partial (run_meta shows it)
+            })
 
     @classmethod
     def from_settings(cls, settings: Any) -> "SupportCheck":
@@ -591,7 +594,7 @@ class SupportCheck:
                 agent=CITATION_SUPPORT_SECOND, max_tokens=self.second_max_tokens,
             )
         except Exception:  # noqa: BLE001 - a capped or failed stage 2 leaves its pairs partial, never the check failed
-            self.stats["second_failed"] = self.stats.get("second_failed", 0) + 1
+            self.stats["second_failed"] += 1
             self.stats["second_no_verdict"] += len(todo)
             return
         self.stats["second_judged"] += len(todo)
@@ -906,7 +909,8 @@ def reconcile_support(
         hit = next((i for i, f in enumerate(findings) if _overlaps(span, f.sentence)), None)
         if hit is None and span is None:
             hit = _reworded(issue, findings, index)
-        if hit is not None and issue.type == UNSUPPORTED_CITATION and issue.severity != _severity(findings[hit]):
+        own = issue.type == UNSUPPORTED_CITATION and issue.required_fix.startswith((REQUIRED_FIX, DETAIL_FIX))
+        if hit is not None and own and issue.severity in ("major", "minor") and issue.severity != _severity(findings[hit]):
             # Judged again as the other kind (a missing detail now, or now not stated at all): this card
             # is closed and the finding becomes a card of its own severity, so a detail never forces a
             # round and an unsupported sentence always does.
