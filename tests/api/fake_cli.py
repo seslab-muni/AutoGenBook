@@ -286,6 +286,37 @@ def _fake_digests(args: argparse.Namespace, out_dir: Path) -> int:
     return 0
 
 
+def _staged_figures(args: argparse.Namespace) -> dict[str, Path]:
+    """Figure id -> image of every kept figure the staged sources' sidecars hold
+    (`kb/<source>/.figures/figures.json`, `engine.figures.kb`): the only figures
+    the engine prints or describes - a figure no staged source has is left out."""
+    if not args.kb_dir:
+        return {}
+    found: dict[str, Path] = {}
+    for manifest in sorted(Path(args.kb_dir).expanduser().resolve().glob("*/.figures/figures.json")):
+        for entry in json.loads(manifest.read_text(encoding="utf-8")).get("figures") or []:
+            image = manifest.parent / str(entry.get("asset") or "")
+            if not entry.get("excluded") and image.is_file():
+                found[str(entry["id"])] = image
+    return found
+
+
+def _render_figures(text: str, figures: dict[str, Path], out_dir: Path) -> str:
+    """`![caption](fig:<id>)` as the engine prints it: the picture, copied to `out/figures/`, or
+    nothing (with the engine's warning) when no staged source has the figure."""
+    def one(match: re.Match[str]) -> str:
+        key = match.group(2)
+        image = figures.get(key)
+        if image is None:
+            print(f"[WARN] A section places figure {key}, which no source has; left out", flush=True)
+            return ""
+        (out_dir / "figures").mkdir(exist_ok=True)
+        (out_dir / "figures" / f"{key}{image.suffix}").write_bytes(image.read_bytes())
+        return f"![{match.group(1)}](figures/{key}{image.suffix})"
+
+    return re.sub(r"!\[([^\]]*)\]\(fig:([A-Za-z0-9_]+)\)", one, text)
+
+
 def _fake_alt_texts(args: argparse.Namespace, out_dir: Path) -> int:
     """`--draft-alt-texts` (issue #459): a drafted text alternative for each figure the sections
     place (`--figure-keys`, else every one), into `figure_alts.json`; nothing else."""
@@ -297,7 +328,11 @@ def _fake_alt_texts(args: argparse.Namespace, out_dir: Path) -> int:
     wanted = [k for k in (args.figure_keys or "").split(",") if k] or placed
     path = out_dir / "figure_alts.json"
     figures = (json.loads(path.read_text(encoding="utf-8")).get("figures") or {}) if path.exists() else {}
-    for number, key in enumerate([k for k in wanted if k in placed], start=1):
+    staged = _staged_figures(args)
+    skipped = [k for k in wanted if k in placed and k not in staged]
+    if skipped:
+        print(f"[WARN] Not drafted (a rebuilt table, excluded or without its picture): {', '.join(skipped)}", flush=True)
+    for number, key in enumerate([k for k in wanted if k in placed and k in staged], start=1):
         figures[key] = {"alt": f"Three boxes in a row for {key}.", "state": "drafted", "drafted": True}
         print(f"[INFO] {number}/{len(wanted)} Drafted the text alternative of figure {key}", flush=True)
         # The engine saves after every figure: a run that dies leaves its drafts so far behind.
@@ -566,6 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     print("[SUBDIVIDE] Trvani: 0.0s")
 
     total = len(leaf_keys)
+    staged_figures = _staged_figures(args)
     generated: list[str] = []
     md_parts = [f"# {title}\n"]
     for i, key in enumerate(leaf_keys, start=1):
@@ -591,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
         nodes[key]["content_file_path"] = str(section_path)
         save_graph()
         print(f"[GEN] {i}/{total} Generated section '{node_title}'")
-        md_parts.append(section_path.read_text(encoding="utf-8"))
+        md_parts.append(_render_figures(section_path.read_text(encoding="utf-8"), staged_figures, out_dir))
 
     if args.digests and generated:
         # Like the engine's `--digests`: a digest for each chapter this run wrote a section of. The

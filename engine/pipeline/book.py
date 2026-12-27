@@ -51,7 +51,7 @@ from engine.assemble.markdown import read_section, section_path, strip_writing_i
 from engine.polish.copyedit import PolishOutcome, copyedit
 from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.figures.describe import FigureDescriber
-from engine.figures.kb import collect_figures
+from engine.figures.kb import collect_figures, refresh_figures
 from engine.figures.markers import (
     PLACEMENT_RE, check_figures, clean_caption, place_after_references, placed_ids, placements, references,
     referring_paragraph,
@@ -61,7 +61,7 @@ from engine.figures.select import FigureSelector, Offer, describe_offers, figure
 from engine.graph.doc_graph import DocGraph
 from engine.retrieval.extract import scan_extractor
 from engine.retrieval.ids import parse_kb_key
-from engine.retrieval.kb import KnowledgeBase
+from engine.retrieval.kb import KnowledgeBase, add_unindexed_files
 from engine.graph.keys import ROOT, child_key
 from engine.assemble.styles import get_style
 from engine.llm.retry import status_of
@@ -306,6 +306,8 @@ class BookRun:
                     kb_tasks.append("kb.figures")
             elif cfg.retrieval.enable_web:
                 self.retrieval.enable_web_only()
+            if has_kb and not kb_tasks:
+                await self.absorb_late_sources()
             if todo or extra:
                 self._add_generation(statuses, kb_tasks)
             else:
@@ -758,6 +760,7 @@ class BookRun:
         describer = FigureDescriber(self.ctx.llm)
         if not describer.available:
             raise EngineError(f"text alternatives cannot be drafted: {describer.disabled_reason}")
+        await self.absorb_late_sources()
         run_figures = RunFigures.load(self.cfg.out_dir) if (self.cfg.out_dir / KB_FIGURES).is_file() else None
         wanted = set(cfg.draft_alt_texts.keys)
         todo: list[tuple[str, str, str]] = []  # (figure id, caption, paragraph) in book order
@@ -1014,6 +1017,38 @@ class BookRun:
                 self.index.add(ref)
             if previous:
                 self._persist_web_refs()
+
+    async def absorb_late_sources(self) -> None:
+        """For a run that keeps the knowledge base as the last full run built it
+        (an export, a text-alternative draft): KB files staged since (the web app
+        stages a source attached after that run) join `kb_sources.json`, so the
+        citations of them resolve and their records print, and every source's
+        figures are brought up to date with its sidecar (`refresh_figures`), so a
+        figure placed from them prints. Their text is not indexed: no passage of
+        them is retrieved or checked. Trouble here never fails the run."""
+        kb_dir = self.cfg.kb_dir
+        if kb_dir is None:
+            return
+        data = read_json(self.paths.kb_sources)
+        if isinstance(data, dict):
+            try:
+                added = await asyncio.to_thread(add_unindexed_files, data, kb_dir)
+            except Exception as exc:  # noqa: BLE001 - the export goes on with the index as it is
+                added = []
+                self.sink.emit("kb", f"Sources added since the last full run could not be read ({str(exc)[:200]})", level="warning")
+            if added:
+                atomic_write_json(self.paths.kb_sources, data)
+                self.index = CitationIndex.from_kb_sources(data)
+                self.sink.emit("kb", f"{len(added)} source(s) the last full run did not have: cited without indexing their text")
+        if not self.figures_enabled:
+            return
+        try:
+            await refresh_figures(
+                kb_dir, self.cfg.out_dir, options=MineOptions(cache_dir=self.cfg.retrieval.extract_cache_dir),
+                log=lambda m: self.sink.emit("kb", m), warn=lambda m: self.sink.emit("kb", m, level="warning"),
+            )
+        except Exception as exc:  # noqa: BLE001 - the figures stay as the last full run collected them
+            self.sink.emit("kb", f"Figures could not be brought up to date ({str(exc)[:200]})", level="warning")
 
     async def task_kb_embed(self) -> None:
         await self.retrieval.prepare_dense()

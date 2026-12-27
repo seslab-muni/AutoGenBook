@@ -20,6 +20,14 @@ Paths are relative to `out/` (the run's work directory holds both the KB and
 `out/`), so the file names no server paths and is only valid in its run.
 
 `credit` is false for figures of a source the user marked as their own work.
+`sources` (optional; files written before it have none) lists every source
+file the figures were collected from, relative to `out/`, including those
+without figures: `refresh_figures` mines only the others.
+
+A run that does not collect the figures itself (an export, a text-alternative
+draft) brings them up to date with the KB directory first (`refresh_figures`):
+the web app stages every source's sidecar again before such a run, and a
+source attached since the last full run in full.
 """
 
 from __future__ import annotations
@@ -83,6 +91,8 @@ class RunFigure:
 class RunFigures:
     figures: dict[str, RunFigure] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    # Every source file (resolved) the figures were collected from, with or without figures.
+    sources: set[Path] = field(default_factory=set)
 
     def get(self, figure_id: str) -> RunFigure | None:
         return self.figures.get(figure_id)
@@ -91,7 +101,10 @@ class RunFigures:
         return [f for f in self.figures.values() if f.offerable]
 
     def dump(self, out_dir: Path) -> None:
-        atomic_write_json(out_dir / KB_FIGURES, {"version": VERSION, "figures": [f.to_json(out_dir) for f in self.figures.values()]})
+        atomic_write_json(out_dir / KB_FIGURES, {
+            "version": VERSION, "figures": [f.to_json(out_dir) for f in self.figures.values()],
+            "sources": sorted(os.path.relpath(p, out_dir) for p in self.sources),
+        })
 
     @classmethod
     def load(cls, out_dir: Path) -> "RunFigures":
@@ -104,8 +117,14 @@ class RunFigures:
             # Files written before credits went through the source-marker seam stored chunk keys.
             record = figure.record
             record.credit_key = make_credit_key(record.source_id, record.locator, record.number)
+        listed = data.get("sources")
+        sources = (
+            {(out_dir / str(p)).resolve() for p in listed} if isinstance(listed, list)
+            else {f.source_path for f in figures}  # written before the list: the sources with figures
+        )
         # Only images inside the run's work directory, and only images, are ever copied out.
-        return cls({f.id: f for f in figures if f.asset_path.is_relative_to(work_dir) and f.asset_path.suffix.lower() in IMAGE_SUFFIXES})
+        kept = {f.id: f for f in figures if f.asset_path.is_relative_to(work_dir) and f.asset_path.suffix.lower() in IMAGE_SUFFIXES}
+        return cls(kept, sources=sources)
 
     def credited_sources(self) -> dict[str, str]:
         """KB source id -> path of every source a figure credit cites. The
@@ -170,10 +189,70 @@ async def collect_figures(
             continue
         for message in source.warnings:
             warn(f"{path.name}: {message}")
-        for record in source.figures:
-            record.credit_key = make_credit_key(source.source_id, record.locator, record.number)
-            run.figures[record.id] = RunFigure(record, (source.directory / record.asset).resolve(), path.resolve(), credit=not source.own_work)
+        _add_source(run, source, path)
     run.dump(out_dir)
     kept = sum(1 for f in run.figures.values() if not f.record.excluded)
     log(f"Figures: {len(run.figures)} found in {len({f.source_path for f in run.figures.values()})} source(s), {kept} usable")
+    return run
+
+
+def _add_source(run: RunFigures, source: SourceFigures, path: Path) -> None:
+    for record in source.figures:
+        record.credit_key = make_credit_key(source.source_id, record.locator, record.number)
+        run.figures[record.id] = RunFigure(record, (source.directory / record.asset).resolve(), path.resolve(), credit=not source.own_work)
+    run.sources.add(path.resolve())
+
+
+async def refresh_figures(
+    kb_dir: Path,
+    out_dir: Path,
+    *,
+    options: MineOptions,
+    log: Callable[[str], None] = lambda _m: None,
+    warn: Callable[[str], None] = lambda _m: None,
+) -> RunFigures:
+    """The run's figures (`kb_figures.json`) brought up to date with the KB
+    directory, for a run that does not collect them (an export, a text-
+    alternative draft): a source with a sidecar matching its file gets the
+    sidecar's figures (the web app stages them again before such a run, with
+    the exclusions and captions as they are now), keeping a description the
+    collecting run gave a figure the sidecar has none for; a source the
+    figures were never collected from (attached since the last full run, with
+    no sidecar) is mined. Nothing is described: no model is asked. Everything
+    else stays as the collecting run left it. Writes the file only when
+    something changed."""
+    kb_dir = kb_dir.expanduser().resolve()
+    run = RunFigures.load(out_dir) if (out_dir / KB_FIGURES).is_file() else RunFigures()
+    before = {f.id: f.to_json(out_dir) for f in run.figures.values()}, set(run.sources)
+    added: set[Path] = set()
+    for path in figure_sources(kb_dir):
+        resolved = path.resolve()
+        try:
+            source = _sidecar(path, kb_dir)
+            if source is None:
+                if resolved in run.sources:
+                    continue
+                target = out_dir / ".kb_cache" / "figures" / source_id_from_path(path, kb_dir)
+                source = await asyncio.to_thread(mine_source, path, kb_dir, target, options)
+        except Exception as exc:  # noqa: BLE001 - one unreadable file must not cost the run its figures
+            message = f"{path.name}: figures not mined ({type(exc).__name__}: {str(exc)[:200]})"
+            run.warnings.append(message)
+            warn(message)
+            continue
+        if resolved not in run.sources:
+            added.add(resolved)
+        previous = {fid: f for fid, f in run.figures.items() if f.source_path == resolved}
+        for fid in previous:
+            del run.figures[fid]
+        for record in source.figures:
+            old = previous.get(record.id)
+            if old is not None and not record.description and old.record.sha256 == record.sha256:
+                record.description = old.record.description
+        _add_source(run, source, path)
+    after = {f.id: f.to_json(out_dir) for f in run.figures.values()}, run.sources
+    if after != before:
+        run.dump(out_dir)
+    if added:
+        count = sum(1 for f in run.figures.values() if f.source_path in added and not f.record.excluded)
+        log(f"Figures: {count} usable added from {len(added)} source(s) the last full run did not have")
     return run

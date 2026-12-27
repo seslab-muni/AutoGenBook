@@ -98,7 +98,8 @@ async def test_regenerate_and_export_stage_the_records_as_they_are_now(
     tmp_path: Path,
 ) -> None:
     """Issue #175: both reuse the base run's kb/, so a record entered (or
-    cleared) after the base run must still reach `record.csl.json`."""
+    cleared) after the base run must still reach `record.csl.json`; and a
+    source attached since is staged there (issue #466)."""
     settings = _settings(tmp_path)
     app.dependency_overrides[get_settings] = lambda: settings
     project_id = (await _create_project(authed_client))["id"]
@@ -118,10 +119,18 @@ async def test_regenerate_and_export_stage_the_records_as_they_are_now(
         f"/api/v1/projects/{project_id}/sources/{source['id']}", json={"bibRecord": record}
     )
     assert patched.status_code == 200, patched.text
+    late_upload = await authed_client.post(
+        "/api/v1/files", files={"file": ("late.md", b"# Late\n\nAttached after the run.\n", "text/markdown")}
+    )
+    late = (await authed_client.post(
+        f"/api/v1/projects/{project_id}/sources", json={"fileId": late_upload.json()["id"]}
+    )).json()
     regen = await authed_client.post(f"/api/v1/projects/{project_id}/outline/{node['id']}/regenerate", json={})
     assert regen.status_code == 202, regen.text
     finished = await _drive_generation(regen.json()["id"], session_factory, file_storage, settings)
     assert finished.status.value == "succeeded", finished.error
+    late_file = Path(settings.runs_dir) / base_run["id"] / "kb" / late["id"] / "late.md"
+    assert late_file.read_bytes() == b"# Late\n\nAttached after the run.\n"
     staged = json.loads(sidecar.read_text(encoding="utf-8"))
     assert (staged["status"], staged["record"]["title"]) == ("manual", "Service-Dominant Logic")
 
