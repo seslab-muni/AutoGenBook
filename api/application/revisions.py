@@ -94,6 +94,7 @@ from engine.revision import (
     load_revision_retrieval,
 )
 
+from api.application.model_choice import model_unavailable_message
 from api.application.comment_anchors import ACCEPTED_LEVELS, resolve_anchor_level
 from api.application.section_history import record_text
 from api.application.reanchor import reanchor_node_cards
@@ -174,11 +175,6 @@ def _changes_nothing(payload: Mapping[str, Any]) -> bool:
         and "originalMarkdown" in payload
         and payload.get("replacementMarkdown") == payload.get("originalMarkdown")
     )
-
-
-def model_unavailable_message(model: str) -> str:
-    shown = model if len(model) <= 120 else model[:117] + "..."
-    return f'The model "{shown}" is not available on the LLM endpoint. Choose another model in the project settings.'
 
 
 # Codes of a failure the provider answered: their reason goes to the server log.
@@ -452,13 +448,15 @@ class RevisionRunner:
             return interactive_llm_settings(self._env, model=model, api_key=api_key)
 
     def proofread_settings(self, base: LLMSettings) -> tuple[LLMSettings, tuple[str, ...], str | None]:
-        """The proofread's LLM settings (`base`'s endpoint and key, the
-        deployment's proofread model - `AUTOGENBOOK_PROOFREAD_MODEL`, else the
-        project's model - a longer per-request timeout), its models and its
-        reasoning effort. A malformed environment value falls back to defaults."""
+        """The proofread's LLM settings (`base`'s endpoint, key and model - the
+        project's - with a longer per-request timeout), its models (the
+        deployment's `AUTOGENBOOK_PROOFREAD_MODEL`, else the project's) and its
+        reasoning effort. The project's model edits in place of a deployment
+        model the endpoint does not offer (issue #433), and the card says so. A
+        malformed environment value falls back to defaults."""
         polish = self.polish_settings()
         models = polish.proofread_models or (base.model,)
-        settings = dataclasses.replace(base, model=models[0], mini_model=models[0], timeout_s=max(base.timeout_s, 240.0))
+        settings = dataclasses.replace(base, timeout_s=max(base.timeout_s, 240.0))
         return settings, models, polish.proofread_reasoning_effort
 
     def polish_settings(self) -> PolishSettings:

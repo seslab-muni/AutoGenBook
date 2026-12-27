@@ -57,7 +57,7 @@ from api.domain.models import User
 from api.infrastructure.db.user_repository import SqlAlchemyUserRepository
 from api.infrastructure.storage.memory import InMemoryFileStorage
 from api.main import create_app
-from api.presentation.deps import get_file_storage, get_revision_runner
+from api.presentation.deps import get_file_storage, get_model_catalog, get_revision_runner
 
 # The engine's in-process fake LLM (no network): `FakeLLM.transport()` is handed
 # to the revision runner's client pool. `fake_llm.py` imports its `responders`
@@ -236,6 +236,13 @@ async def revision_runner(
         await runner.aclose()
 
 
+class UnreachableModelCatalog:
+    """A model list that cannot be read: the model choice then keeps the base run's model."""
+
+    async def list_models(self):  # noqa: ANN201
+        raise RuntimeError("no model list in tests")
+
+
 @pytest_asyncio.fixture
 async def app(
     session_factory: async_sessionmaker[AsyncSession],
@@ -252,6 +259,8 @@ async def app(
     application.dependency_overrides[get_sessionmaker] = lambda: session_factory
     application.dependency_overrides[get_file_storage] = lambda: file_storage
     application.dependency_overrides[get_revision_runner] = lambda: revision_runner
+    # Never the real endpoint's model list; a test that needs one overrides this again.
+    application.dependency_overrides[get_model_catalog] = lambda: UnreachableModelCatalog()
     try:
         yield application
     finally:

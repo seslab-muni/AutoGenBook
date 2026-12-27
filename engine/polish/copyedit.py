@@ -48,6 +48,8 @@ class PolishOutcome:
     failed_chunks: list[dict[str, Any]] = field(default_factory=list)
     errors: list[BaseException] = field(default_factory=list, repr=False)
     requests: int = 0
+    # Copy-editors the endpoint does not offer -> the model that edited in their place.
+    replaced: dict[str, str] = field(default_factory=dict)
 
     @property
     def all_failed(self) -> bool:
@@ -149,4 +151,7 @@ async def copyedit(
         else:
             edits += result
     plan = plan_edits(text, masked, edits)
-    return PolishOutcome(apply_plan(text, plan, index), plan, names, failed, errors, len(jobs))
+    # A copy-editor the endpoint does not offer was answered by the main model (`LLMClient.in_place_of`).
+    replaced = {name: used for name in names if (used := llm.in_place_of(name)) != name}
+    used_names = list(dict.fromkeys(replaced.get(name, name) for name in names))
+    return PolishOutcome(apply_plan(text, plan, index), plan, used_names, failed, errors, len(jobs), replaced)

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from engine.llm.provider_errors import names_unknown_model, scrub
 
-__all__ = ["RunFailure", "describe_cli_failure"]
+__all__ = ["RunFailure", "describe_cli_failure", "model_refused"]
 
 
 @dataclass(frozen=True)
@@ -61,11 +61,17 @@ _EXCEPTION_PREFIX_RE = re.compile(r"^(?:[A-Za-z_][\w.]*\.)?[A-Z]\w*(?:Error|Exce
 _MAX_ENDPOINT_MESSAGE_CHARS = 200
 
 
-def describe_cli_failure(raw_error: str | None, *, exit_code: int, llm_model: str) -> RunFailure:
+def describe_cli_failure(
+    raw_error: str | None, *, exit_code: int, llm_model: str, run_dialog: bool = True
+) -> RunFailure:
     """Map a failed run's raw error (the CLI's `run_meta.json` `error`, or
     `None` when it wrote none) to what `Run.error`/`Run.error_detail` should
     hold. `llm_model` is the model this run was actually launched with
-    (`RunOptions.llm_model`, already resolved to a concrete id)."""
+    (`RunOptions.llm_model`, already resolved to a concrete id). `run_dialog`:
+    the run's kind has a model choice in the run dialog (a full run); the others
+    (a regenerate, a citation check, an export, an outline proposal) take the
+    project's model when the endpoint no longer offers theirs (issue #433), so
+    only the project settings help."""
     raw = (raw_error or "").strip()
     if not raw:
         return RunFailure(message=f"CLI exited with code {exit_code}")
@@ -75,6 +81,10 @@ def describe_cli_failure(raw_error: str | None, *, exit_code: int, llm_model: st
         return RunFailure(message=raw)
 
     reason, hint = _explain(status, raw)
+    if not run_dialog and hint == _PICK_ANOTHER_MODEL:
+        # The next such run leaves a refused model out (`model_choice.refused_models`); any
+        # other rejection would come back with the same model, which only a full run changes.
+        hint = _PICK_ANOTHER_PROJECT_MODEL if model_refused(raw, llm_model) else _START_FULL_RUN
     return RunFailure(
         message=f'Generation with model "{llm_model}" failed: {reason}. {hint}.',
         detail=raw,
@@ -111,6 +121,25 @@ def _with_endpoint_message(status: int, raw: str) -> str:
 
 
 _PICK_ANOTHER_MODEL = "Pick a different model in the project settings or the run dialog and retry"
+_PICK_ANOTHER_PROJECT_MODEL = "Pick a different model in the project settings and retry"
+_START_FULL_RUN = "Start a full run with a different model"
+
+
+_NAMED_MODEL_RE = re.compile(r"\bmodel=([^\s,'\"]+)")
+
+
+def model_refused(raw_error: str | None, model: str | None = None) -> bool:
+    """The failure is the endpoint refusing the model itself: it does not offer
+    it (a retired or renamed model) or refuses it (a blocked model) - as the
+    endpoint's message says, not a 403/404 about anything else (moderation, a
+    data policy). A message naming another `model=` (an embedding model, say)
+    is not about `model`."""
+    raw = (raw_error or "").strip()
+    message = _endpoint_message(raw) or ""
+    if _http_status(raw) not in (400, 401, 403, 404, 422) or not names_unknown_model(message):
+        return False
+    named = _NAMED_MODEL_RE.search(message)
+    return model is None or named is None or named.group(1).rstrip(".") == model
 
 
 def _explain(status: int | None, raw: str) -> tuple[str, str]:

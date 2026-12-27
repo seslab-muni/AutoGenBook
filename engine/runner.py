@@ -112,6 +112,8 @@ async def run(
     finally:
         finished = datetime.now(timezone.utc)
         totals = ledger.totals()
+        # A model the endpoint did not offer is recorded as the one that answered in its place.
+        answered = ctx.llm.in_place_of if ctx.llm_started else (lambda model: model)
         meta = {
             "run_id": started.strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8],
             "engine": "engine",
@@ -128,10 +130,10 @@ async def run(
             "config": config.describe(),
             "models": {
                 "main": config.llm.resolve("main"),
-                "mini": config.llm.resolve("mini"),
+                "mini": answered(config.llm.resolve("mini")),
                 "embed": config.retrieval.embed_model,
                 "rerank": config.retrieval.rerank_model,
-                "polish": list(config.polish.models) or [config.llm.resolve("mini")],
+                "polish": list(dict.fromkeys(answered(m) for m in config.polish.models or [config.llm.resolve("mini")])),
             },
             "token_totals": totals["token_totals"],
             "cost_totals_usd": totals["cost_totals_usd"],

@@ -48,7 +48,8 @@ class ProofreadRequest:
     language: str | None = None  # a code or tag (`cs`, `en-US`); None = detected from the text
     glossary: str = ""
     llm: LLMSettings = field(default_factory=LLMSettings)
-    models: tuple[str, ...] = ()  # copy-editors; empty = the settings' main model
+    # Copy-editors; empty = the settings' main model, which also edits for one the endpoint does not offer.
+    models: tuple[str, ...] = ()
     reasoning_effort: str | None = None
     max_tokens: int = 6000
     chunk_words: int = 350
@@ -118,8 +119,10 @@ async def _proofread(request: ProofreadRequest, sink: EventSink, llm, ledger: Us
         models=request.models or (request.llm.resolve("main"),), glossary=request.glossary,
         reasoning_effort=request.reasoning_effort, max_tokens=request.max_tokens, chunk_words=request.chunk_words,
     )
-    warnings = [f"{f['model']}: paragraphs {f['paragraphs'][0]}-{f['paragraphs'][1]} were not proofread ({f['error'][:120]})"
-                for f in outcome.failed_chunks]
+    warnings = [f'The LLM endpoint does not offer the model "{name}"; proofread with "{used}"'
+                for name, used in outcome.replaced.items()]
+    warnings += [f"{f['model']}: paragraphs {f['paragraphs'][0]}-{f['paragraphs'][1]} were not proofread ({f['error'][:120]})"
+                 for f in outcome.failed_chunks]
     if outcome.errors and outcome.all_failed:
         raise outcome.errors[0]  # nothing was proofread: the call failed (typed by `proofread`)
     sink.emit("diff", "Computing the changes", payload={"phase": "start"})

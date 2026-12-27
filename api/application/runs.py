@@ -38,6 +38,14 @@ from api.application.book_spec import (
 )
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.application.run_errors import describe_cli_failure
+from api.application.model_choice import (
+    ModelChoice,
+    choose_model,
+    model_unavailable_message,
+    offered_models,
+    refused_models,
+    switch_message,
+)
 from engine.llm.provider_errors import scrub as scrub_provider_text
 from api.application.revision_apply import content_hash
 from api.core.secrets import LlmKeyCipher, LlmKeyDecryptError
@@ -66,6 +74,7 @@ from api.domain.ports import (
     CommentRepository,
     FileRepository,
     FileStorage,
+    ModelCatalog,
     OutlineRepository,
     ProjectRepository,
     RunArtifactRepository,
@@ -251,6 +260,7 @@ class RunService:
         outline_repository: OutlineRepository,
         settings: Settings,
         user_repository: UserRepository | None = None,
+        model_catalog: ModelCatalog | None = None,
     ) -> None:
         self._runs = run_repository
         self._events = run_event_repository
@@ -262,6 +272,48 @@ class RunService:
         # Only consulted under `LLM_KEY_POLICY=required` (per-user LLM key), to tell
         # whether the starting user has stored a key.
         self._users = user_repository
+        # What the endpoint offers, for the model of a run built on an earlier one (issue #433).
+        self._catalog = model_catalog
+
+    async def _derived_model(
+        self, base_run: Run, project: Project | None, *, required: bool
+    ) -> ModelChoice:
+        """The model of a run built on `base_run` (a regenerate, a citation check, an export, a
+        retry; issue #433): `base_run`'s while the endpoint offers it, else the project's, else
+        the deployment's (`api.application.model_choice`). `required`: refuse when the endpoint
+        offers none of them (409 `llm_model_unavailable`); otherwise (an export, which calls a
+        model only to write a section missing from the work directory) `base_run`'s is kept."""
+        deployment = default_llm_model(self._settings)
+        project_model = project.llm_model if project is not None else deployment
+        choice = choose_model(
+            [base_run.options.llm_model, project_model, deployment],
+            offered=await offered_models(self._catalog),
+            refused=refused_models(await self._runs.list_by_work_dir(base_run.work_dir)),
+        )
+        if choice.model is not None:
+            return choice
+        if required:
+            raise Conflict(model_unavailable_message(project_model), code="llm_model_unavailable")
+        return ModelChoice(model=base_run.options.llm_model or project_model)
+
+    async def _add_derived(self, run: Run, choice: ModelChoice) -> Run:
+        """Add `run`; a model switch is its first event, written with the run, so the run's
+        record says which model ran instead of which one it was based on."""
+        events: list[RunEvent] = []
+        if choice.replaced is not None and choice.model is not None:
+            message = switch_message(choice.replaced, choice.model)
+            logger.info("run %s (%s): %s", run.id, run.kind.value, message)
+            events.append(
+                RunEvent(
+                    seq=1,
+                    ts=datetime.now(timezone.utc),
+                    level="warning",
+                    stage="setup",
+                    message=message,
+                    payload={"llmModel": choice.model, "replacedModel": choice.replaced},
+                )
+            )
+        return await self._runs.add(run, events=events)
 
     async def _llm_key_missing(self, started_by: uuid.UUID | None) -> bool:
         """True when the policy is `required` and `started_by` has no stored key - the
@@ -835,6 +887,7 @@ class RunService:
                     "the outline has changed since the base run; start a full run"
                 )
 
+        choice = await self._derived_model(base_run, project, required=True)
         now = datetime.now(timezone.utc)
         options = dataclass_replace(
             base_run.options,
@@ -843,10 +896,7 @@ class RunService:
             prompt_modifier=prompt_modifier,
             check_citations=False,
             check_keys=[],
-            # `base_run.options.llm_model` is only ever `None` for a run that predates issue
-            # #128 - fall back to the project's current model rather than carrying `None`
-            # forward onto this new run's own persisted options.
-            llm_model=base_run.options.llm_model or project.llm_model,
+            llm_model=choice.model,
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             ai_statement=project.ai_statement,
@@ -873,7 +923,7 @@ class RunService:
             total_cost_usd=None,
             started_by=started_by,
         )
-        created = await self._runs.add(run)
+        created = await self._add_derived(run, choice)
         await self._outline.update(
             dataclass_replace(node, status=NodeStatus.DRAFTING, updated_at=now),
             fields=("status",),
@@ -911,9 +961,7 @@ class RunService:
             raise _admission_conflict(blocker)
 
         project = await self._projects.get(base_run.project_id)
-        fallback_llm_model = (
-            project.llm_model if project is not None else default_llm_model(self._settings)
-        )
+        choice = await self._derived_model(base_run, project, required=False)
         now = datetime.now(timezone.utc)
         options = dataclass_replace(
             base_run.options,
@@ -923,7 +971,7 @@ class RunService:
             prompt_modifier=None,
             check_citations=False,
             check_keys=[],
-            llm_model=base_run.options.llm_model or fallback_llm_model,
+            llm_model=choice.model,
             citation_style=project.citation_style if project is not None else base_run.options.citation_style,
             extended_reviews=project.extended_reviews if project is not None else base_run.options.extended_reviews,
             ai_statement=project.ai_statement if project is not None else base_run.options.ai_statement,
@@ -950,7 +998,7 @@ class RunService:
             total_cost_usd=None,
             started_by=started_by,
         )
-        return await self._runs.add(run)
+        return await self._add_derived(run, choice)
 
     async def check_citations(
         self,
@@ -1009,6 +1057,7 @@ class RunService:
         keys = _check_targets(flat, node_id)
         if not keys:
             raise Conflict("no section with text to check", code="nothing_to_check")
+        choice = await self._derived_model(base_run, project, required=True)
         now = datetime.now(timezone.utc)
         options = dataclass_replace(
             base_run.options,
@@ -1020,7 +1069,7 @@ class RunService:
             plan_node_key=None,
             plan_hint=None,
             plan_instruction=None,
-            llm_model=base_run.options.llm_model or project.llm_model,
+            llm_model=choice.model,
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             check_citations=True,
@@ -1050,7 +1099,7 @@ class RunService:
             total_cost_usd=None,
             started_by=started_by,
         )
-        return await self._runs.add(run)
+        return await self._add_derived(run, choice)
 
     async def retry(self, run_id: uuid.UUID, *, started_by: uuid.UUID | None = None) -> Run:
         """Resume a `failed`/`cancelled` `full` run from its own `work_dir`
@@ -1115,13 +1164,14 @@ class RunService:
                 "nothing to resume"
             )
 
+        choice = await self._derived_model(run, project, required=True)
         now = datetime.now(timezone.utc)
         options = dataclass_replace(
             run.options,
             resume=True,
             export_tex_only=False,
             prompt_modifier=None,
-            llm_model=run.options.llm_model or project.llm_model,
+            llm_model=choice.model,
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             ai_statement=project.ai_statement,
@@ -1148,7 +1198,7 @@ class RunService:
             total_cost_usd=None,
             started_by=started_by,
         )
-        created = await self._runs.add(new_run)
+        created = await self._add_derived(new_run, choice)
 
         # `last_run_id` is deliberately left untouched, same reasoning as
         # `create()` (issue #66): this run hasn't succeeded yet. Only the
@@ -2524,7 +2574,10 @@ class GenerationService:
                     run.options.llm_model or project.llm_model or default_llm_model(self._settings)
                 )
                 failure = describe_cli_failure(
-                    (run_meta or {}).get("error"), exit_code=exit_code, llm_model=llm_model
+                    (run_meta or {}).get("error"),
+                    exit_code=exit_code,
+                    llm_model=llm_model,
+                    run_dialog=run.kind == RunKind.full,
                 )
                 error, error_detail = failure.message, failure.detail
                 if failure.detail is not None:

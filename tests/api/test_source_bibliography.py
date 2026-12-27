@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
@@ -442,6 +444,35 @@ async def test_the_llm_step_uses_the_deployment_endpoint_when_configured(
     await _attach(authed_client, project_id)
     assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
     assert resolver.llm_given == [True]
+
+
+async def test_the_projects_model_reads_the_record_in_place_of_a_retired_mini_model(
+    authed_client: AsyncClient, session_factory, file_storage, caplog
+) -> None:
+    """Issue #433: the deployment's mini model first, the project's model when the endpoint
+    does not offer it - and the log names the deployment setting to fix."""
+    resolver = FakeResolver(_found())
+    seen: list[tuple[str, str]] = []
+
+    def factory(settings: BibSettings, llm: Any) -> FakeResolver:
+        seen.append((llm.settings.model, llm.settings.mini_model))
+        llm._unavailable["retired-mini"] = time.monotonic()  # what a refused request records
+        return resolver
+
+    env = {
+        "AUTOGENBOOK_LLM_BASE_URL": "http://llm.local/v1", "AUTOGENBOOK_LLM_API_KEY": "k",
+        "AUTOGENBOOK_LLM_MODEL": "deployment-main", "AUTOGENBOOK_LLM_MINI_MODEL": "retired-mini",
+    }
+    registry = SourceJobRegistry([BibliographyJob(resolver_factory=factory, env=env)])
+    response = await authed_client.post("/api/v1/projects", json={**PROJECT, "llmModel": "project-model"})
+    assert response.status_code == 201, response.text
+    await _attach(authed_client, response.json()["id"])
+    caplog.set_level(logging.WARNING, logger="api.application.bibliography")
+    assert await _runner(session_factory, file_storage, registry).run_next(asyncio.Event()) is True
+    assert seen == [("project-model", "retired-mini")]
+    assert any(
+        "AUTOGENBOOK_LLM_MINI_MODEL" in r.getMessage() and "project-model" in r.getMessage() for r in caplog.records
+    )
 
 
 def test_legacy_fields_leave_out_what_the_record_lacks() -> None:
