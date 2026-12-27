@@ -75,6 +75,18 @@ export function AppCommands() {
             } satisfies Command,
           ]
         : []),
+      // The studio registers its own (project-commands.tsx); the hub mounts the dialog too (#442).
+      ...(atHub
+        ? [
+            {
+              id: 'app.account',
+              title: 'Account settings',
+              group: 'App',
+              keywords: ['password', 'key'],
+              run: () => openModal('account'),
+            } satisfies Command,
+          ]
+        : []),
       { id: 'app.signOut', title: 'Sign out', group: 'App', keywords: ['log out'], run: signOut },
     ],
     [atHub, isAdmin, navigate, openModal, theme, setTheme],
