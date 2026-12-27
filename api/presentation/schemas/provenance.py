@@ -68,6 +68,10 @@ class AiUseFacts(BaseSchema):
     """Chapter summaries with key terms the system drafted, counted when the exports print them."""
     digests_edited: int = 0
     """Of those, the ones people changed after the system's draft."""
+    alts: int = 0
+    """Placed figures whose text alternative the system drafted."""
+    alts_confirmed: int = 0
+    """Of those, the ones people confirmed or corrected: the only ones exports print and declare."""
 
 
 class DigestProvenance(BaseSchema):

@@ -3,6 +3,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import Field
 
 from api.domain.models import SourceFigure as SourceFigureDomain
@@ -35,6 +37,9 @@ class SourceFigure(BaseSchema):
     exclude_reason: str | None = None
     updated_at: datetime
     table: list[list[str]] = []
+    # Issue #459: its text alternative in the book (`altState` none | drafted | confirmed).
+    alt_text: str | None = None
+    alt_state: Literal["none", "drafted", "confirmed"] = "none"
 
 
 class SourceFigureUpdate(BaseSchema):
@@ -45,7 +50,9 @@ class SourceFigureUpdate(BaseSchema):
     excluded: bool | None = None
 
 
-def figure_to_schema(figure: SourceFigureDomain) -> SourceFigure:
+def figure_to_schema(figure: SourceFigureDomain, *, author: bool = True) -> SourceFigure:
+    """`author`: the role may edit; anyone else gets a text alternative only once confirmed (what an
+    export prints, issue #459)."""
     return SourceFigure(
         id=figure.id,
         source_id=figure.source_id,
@@ -63,4 +70,6 @@ def figure_to_schema(figure: SourceFigureDomain) -> SourceFigure:
         exclude_reason=figure.exclude_reason,
         updated_at=figure.updated_at,
         table=figure.table_rows,
+        alt_text=figure.alt_text if author or figure.alt_state == "confirmed" else None,
+        alt_state=figure.alt_state,
     )

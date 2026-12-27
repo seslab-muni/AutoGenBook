@@ -7,6 +7,7 @@ from fastapi.security import APIKeyCookie
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.application.usage import UsageService
+from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.digest_repository import SqlAlchemyDigestRepository
 from api.infrastructure.db.usage_repository import SqlAlchemyUsageRepository
 from api.application.access_requests import AccessRequestService
@@ -197,6 +198,7 @@ def get_run_service(
         user_repository=SqlAlchemyUserRepository(session),
         model_catalog=catalog,
         digest_repository=SqlAlchemyDigestRepository(session),
+        figure_repository=SqlAlchemySourceFigureRepository(session),
     )
 
 

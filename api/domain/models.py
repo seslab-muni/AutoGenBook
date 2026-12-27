@@ -493,6 +493,13 @@ class SourceFigure:
     # and the check that confirmed every cell; empty when the picture is printed instead.
     table_rows: list[list[str]] = field(default_factory=list)
     table_check: str = ""
+    # Issue #459: the text alternative in the book and its state (`none` | `drafted` | `confirmed`);
+    # `alt_drafted`: the system drafted it; who confirmed or wrote it last, and when.
+    alt_text: str | None = None
+    alt_state: str = "none"
+    alt_drafted: bool = False
+    alt_by: uuid.UUID | None = None
+    alt_at: datetime | None = None
 
     @property
     def effective_caption(self) -> str:
@@ -800,11 +807,13 @@ class RunKind(str, enum.Enum):
     # Issue #449: the summary and key terms of chapters as their text now stands
     # (`--draft-digests`); writes back only those digests.
     digest = "digest"
+    # Issue #459: the text alternatives of the figures the book places (`--draft-alt-texts`).
+    alt_text = "alt_text"
 
 
 # Runs that take one request beside a key's budget for runs, one at a time per project, per
 # person and on the shared key (issue #386): they read the text as it stands and write little back.
-LIGHT_RUN_KINDS = (RunKind.citation_check, RunKind.digest)
+LIGHT_RUN_KINDS = (RunKind.citation_check, RunKind.digest, RunKind.alt_text)
 
 
 class RunStatus(str, enum.Enum):
@@ -885,6 +894,14 @@ class RunOptions:
     # Each requested chapter's digest hash when the run was queued ("" for none): the import
     # writes a draft only over a digest nobody changed since.
     digest_bases: dict[str, str] = field(default_factory=dict)
+    # Issue #459, `alt_text` runs: draft these figures' text alternatives (figure keys; empty = every
+    # placed figure without a confirmed one), and whether they were asked for one by one (then a
+    # confirmed one is redrafted too).
+    draft_alt_texts: bool = False
+    figure_keys: list[str] = field(default_factory=list)
+    alt_texts_asked: bool = False
+    # What each drafted figure's text alternative was when the run was queued (`alt_basis`).
+    alt_bases: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

@@ -91,6 +91,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--digests", action="store_true")
     p.add_argument("--draft-digests", action="store_true")
     p.add_argument("--digest-keys", default=None)
+    p.add_argument("--draft-alt-texts", action="store_true")
+    p.add_argument("--figure-keys", default=None)
 
     return p.parse_args(argv)
 
@@ -284,6 +286,36 @@ def _fake_digests(args: argparse.Namespace, out_dir: Path) -> int:
     return 0
 
 
+def _fake_alt_texts(args: argparse.Namespace, out_dir: Path) -> int:
+    """`--draft-alt-texts` (issue #459): a drafted text alternative for each figure the sections
+    place (`--figure-keys`, else every one), into `figure_alts.json`; nothing else."""
+    placed: list[str] = []
+    for path in sorted((out_dir / "sections").glob("*.md")):
+        for key in re.findall(r"\]\(fig:([A-Za-z0-9_]+)\)", path.read_text(encoding="utf-8")):
+            if key not in placed:
+                placed.append(key)
+    wanted = [k for k in (args.figure_keys or "").split(",") if k] or placed
+    path = out_dir / "figure_alts.json"
+    figures = (json.loads(path.read_text(encoding="utf-8")).get("figures") or {}) if path.exists() else {}
+    for number, key in enumerate([k for k in wanted if k in placed], start=1):
+        figures[key] = {"alt": f"Three boxes in a row for {key}.", "state": "drafted", "drafted": True}
+        print(f"[INFO] {number}/{len(wanted)} Drafted the text alternative of figure {key}", flush=True)
+        # The engine saves after every figure: a run that dies leaves its drafts so far behind.
+        path.write_text(json.dumps({"version": 1, "figures": figures}), encoding="utf-8")
+        if os.environ.get("FAKE_CLI_FAIL_ERROR"):
+            print(f"Chyba: {os.environ['FAKE_CLI_FAIL_ERROR']}", file=sys.stderr)
+            return 1
+        time.sleep(STEP_SLEEP_S)
+    path.write_text(json.dumps({"version": 1, "figures": figures}), encoding="utf-8")
+    (out_dir / "run_meta.json").write_text(
+        json.dumps({"status": "ok", "mode": "book", "run_kind": "alt_text", "finished_at": datetime.now(timezone.utc).isoformat(),
+                    "args": vars(args)}, default=str),
+        encoding="utf-8",
+    )
+    print("Hotovo.")
+    return 0
+
+
 def _write_review(out_dir: Path, key: str) -> None:
     """A review with one major and one minor issue, quoting the section's fabricated text."""
     review = out_dir / "section_reviews" / f"{key}.json"
@@ -327,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fake_check(args, out_dir)
     if args.draft_digests:
         return _fake_digests(args, out_dir)
+    if args.draft_alt_texts:
+        return _fake_alt_texts(args, out_dir)
     sections_dir = out_dir / "sections"
     sections_dir.mkdir(parents=True, exist_ok=True)
 

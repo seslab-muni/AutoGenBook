@@ -309,7 +309,11 @@ def build_command(
             argv += ["--check-keys", ",".join(options.check_keys)]
     if Path(str(settings.cli_entrypoint)).name != LEGACY_ENTRYPOINT:
         # Issue #449 (the new engine only): chapter summaries and key terms, a glossary.
-        if options.draft_digests:
+        if options.draft_alt_texts:
+            argv.append("--draft-alt-texts")
+            if options.figure_keys:
+                argv += ["--figure-keys", ",".join(options.figure_keys)]
+        elif options.draft_digests:
             argv.append("--draft-digests")
             if options.digest_keys:
                 argv += ["--digest-keys", ",".join(options.digest_keys)]
@@ -381,7 +385,7 @@ def build_command(
         env["AUTOGENBOOK_BOOK_AUTHOR"] = author.strip()
     if concurrency is not None:
         env["AUTOGENBOOK_CONCURRENCY"] = str(concurrency)
-    if options.check_citations or options.draft_digests:
+    if options.check_citations or options.draft_digests or options.draft_alt_texts:
         # One request at a time: beside a run on the same key (3 of the gateway's 4 parallel
         # requests per key) a whole-book check never takes more than the last one.
         env["AUTOGENBOOK_CONCURRENCY"] = "1"

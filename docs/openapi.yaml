@@ -1849,6 +1849,94 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:read
+  /api/v1/projects/{project_id}/figures/placed:
+    get:
+      tags:
+      - figures
+      summary: Placed Figures
+      description: 'Every figure the book places, in book order, with the sentence
+        that refers to it and its text
+
+        alternative; `unconfirmed` counts the pictures whose text alternative nobody
+        confirmed.'
+      operationId: figures-placed_figures
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacedFigures'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/figures/{figure_key}/alt:
+    put:
+      tags:
+      - figures
+      summary: Save Alt Text
+      description: 'A person''s word on a figure''s text alternative (needs `edit`,
+        as the text does): confirm the
+
+        draft, correct it, write one, or clear it. The figure as the list shows it;
+        404 for a figure the
+
+        book does not place.'
+      operationId: figures-save_alt_text
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: figure_key
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^fig_[A-Za-z0-9_\-]{1,256}$
+          title: Figure Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AltTextUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacedFigure'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
   /api/v1/projects/{project_id}/outline:
     get:
       tags:
@@ -3826,6 +3914,50 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:run
+  /api/v1/projects/{project_id}/alt-text-runs:
+    post:
+      tags:
+      - runs
+      summary: Draft Alt Texts
+      description: 'Draft the text alternatives of figures the book places (issue
+        #459): an `alt_text` run on the
+
+        starter''s key, one vision request per figure. 409 `vision_unavailable` without
+        a vision model.'
+      operationId: runs-draft_alt_texts
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AltTextRunRequestIn'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:run
   /api/v1/runs/{run_id}:
     get:
       tags:
@@ -5033,6 +5165,14 @@ components:
           type: integer
           title: Digestsedited
           default: 0
+        alts:
+          type: integer
+          title: Alts
+          default: 0
+        altsConfirmed:
+          type: integer
+          title: Altsconfirmed
+          default: 0
       type: object
       required:
       - sections
@@ -5053,6 +5193,42 @@ components:
         of sections, never
 
         shares of authorship).'
+    AltTextRunRequestIn:
+      properties:
+        figureKeys:
+          anyOf:
+          - items:
+              type: string
+            type: array
+            maxItems: 200
+          - type: 'null'
+          title: Figurekeys
+      additionalProperties: false
+      type: object
+      title: AltTextRunRequestIn
+      description: 'Request body of `POST /projects/{id}/alt-text-runs`: the figures
+        to draft (keys); omitted =
+
+        every placed figure without a confirmed text alternative.'
+    AltTextUpdate:
+      properties:
+        altText:
+          anyOf:
+          - type: string
+            maxLength: 600
+          - type: 'null'
+          title: Alttext
+        confirmed:
+          type: boolean
+          title: Confirmed
+          default: false
+      additionalProperties: false
+      type: object
+      title: AltTextUpdate
+      description: '`altText`: the text alternative (empty: none); `confirmed`: the
+        person confirms it. Changing
+
+        the words confirms them too.'
     ArtifactKind:
       type: string
       enum:
@@ -8621,6 +8797,101 @@ components:
       - limit
       - offset
       title: Page[Source]
+    PlacedFigure:
+      properties:
+        key:
+          type: string
+          title: Key
+        figureId:
+          type: string
+          format: uuid
+          title: Figureid
+        sourceId:
+          type: string
+          format: uuid
+          title: Sourceid
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        sectionNumber:
+          type: string
+          title: Sectionnumber
+        sectionTitle:
+          type: string
+          title: Sectiontitle
+        caption:
+          type: string
+          title: Caption
+        sentence:
+          type: string
+          title: Sentence
+        isTable:
+          type: boolean
+          title: Istable
+        altText:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Alttext
+        altState:
+          type: string
+          enum:
+          - none
+          - drafted
+          - confirmed
+          title: Altstate
+        altDrafted:
+          type: boolean
+          title: Altdrafted
+        altAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Altat
+      type: object
+      required:
+      - key
+      - figureId
+      - sourceId
+      - nodeId
+      - sectionNumber
+      - sectionTitle
+      - caption
+      - sentence
+      - isTable
+      - altState
+      - altDrafted
+      title: PlacedFigure
+      description: 'A figure the book places: its key (`/figures/{key}/image`), the
+        section that places it,
+
+        the caption that section prints, the sentence of the book that refers to it
+        (`▣` stands
+
+        for the reference), and its text alternative: `altState` `none`, `drafted`
+        (the system''s,
+
+        unconfirmed) or `confirmed` (a person confirmed, corrected or wrote it); `altDrafted`:
+        the
+
+        system drafted it.'
+    PlacedFigures:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/PlacedFigure'
+          type: array
+          title: Items
+        unconfirmed:
+          type: integer
+          title: Unconfirmed
+      type: object
+      required:
+      - items
+      - unconfirmed
+      title: PlacedFigures
     Project:
       properties:
         id:
@@ -9911,6 +10182,7 @@ components:
       - plan
       - citation_check
       - digest
+      - alt_text
       title: RunKind
     RunOptionsIn:
       properties:
@@ -10084,6 +10356,11 @@ components:
             type: string
           type: array
           title: Digestkeys
+        figureKeys:
+          items:
+            type: string
+          type: array
+          title: Figurekeys
       type: object
       required:
       - outline
@@ -10659,6 +10936,19 @@ components:
           type: array
           title: Table
           default: []
+        altText:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Alttext
+        altState:
+          type: string
+          enum:
+          - none
+          - drafted
+          - confirmed
+          title: Altstate
+          default: none
       type: object
       required:
       - id

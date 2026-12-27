@@ -112,6 +112,8 @@ class RunOptionsOut(BaseSchema):
     # (cli keys; empty = every chapter with text).
     digests: bool = False
     digest_keys: list[str] = Field(default_factory=list)
+    # Issue #459, `alt_text` runs: the figures drafted (keys).
+    figure_keys: list[str] = Field(default_factory=list)
 
 
 class Run(BaseSchema):

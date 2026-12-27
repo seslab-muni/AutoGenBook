@@ -484,6 +484,7 @@ class SourceFigureRecord(Base):
 
     __tablename__ = "source_figures"
     __table_args__ = (
+        sa.CheckConstraint("alt_state IN ('none', 'drafted', 'confirmed')", name="ck_source_figures_alt_state"),
         sa.Index(
             "uq_source_figures_source_key_active",
             "source_id",
@@ -531,6 +532,16 @@ class SourceFigureRecord(Base):
     miner: Mapped[str] = mapped_column(sa.Text, nullable=False)
     table_rows: Mapped[list] = mapped_column(_jsonb(), nullable=False, server_default=sa.text("'[]'"))
     table_check: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    # Issue #459: the figure's text alternative in the book: `none`, `drafted` (the vision model's,
+    # unconfirmed) or `confirmed` (a person confirmed or wrote it); `alt_drafted` - the system
+    # drafted it (for the statement of AI use); who confirmed it last, and when.
+    alt_text: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    alt_state: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="none")
+    alt_drafted: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.false())
+    alt_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    alt_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
