@@ -86,6 +86,20 @@ def test_an_export_prints_a_figure_and_a_citation_of_a_source_the_full_run_did_n
     assert again.exit_code == 0 and "did not have" not in again.text and f"figures/{figure}.png" in _markdown(out)
 
 
+def test_the_first_source_of_a_book_written_without_any_is_printed_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The full run had no sources, so no index: the export builds the knowledge base, and still
+    collects no figures by itself (nothing is drafted) - the figure placed since must print."""
+    fx.every_figure_fits(monkeypatch)
+    work = make_work_dir(tmp_path, with_kb=False)
+    run = _run(work)
+    assert run.exit_code == 0, run.text
+    _sid, figure = _stage(work, "first")
+    _place(run.out_dir, f"\n\n![The first chart](fig:{figure})\n")
+    export = _run(work, resume=True)
+    assert export.exit_code == 0, export.text
+    assert f"](figures/{figure}.png)" in _markdown(run.out_dir)
+
+
 def test_a_source_without_a_figure_sidecar_is_mined_once(book) -> None:
     work, out = book
     _sid, figure = _stage(work, "unmined", sidecar=False)

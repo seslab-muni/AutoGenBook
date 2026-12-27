@@ -53,7 +53,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
     headers: H,
     data: { title: 'Services in numbers', targetPages: 2 },
   });
-  const nodeId = ((await node.json()) as { id: string }).id;
+  expect(node.ok()).toBeTruthy();
   const started = await page.request.post(`/api/v1/projects/${projectId}/runs`, {
     headers: H,
     data: { outline: 'project' },
@@ -94,7 +94,13 @@ test('a figure of a source attached after the last run is exported; the Figures 
     )
     .not.toBe('');
 
-  // Placed as the editor's figure picker places it.
+  // Placed in the first section as the editor's figure picker places it (the real engine may
+  // have divided the chapter into sections).
+  const outline = (await (
+    await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+  ).json()) as { items: { id: string; parentId: string | null }[] };
+  const parents = new Set(outline.items.map((n) => n.parentId));
+  const nodeId = outline.items.find((n) => !parents.has(n.id))!.id;
   const current = await (
     await page.request.get(`/api/v1/projects/${projectId}/outline/${nodeId}`, { headers: H })
   ).json();
@@ -126,7 +132,10 @@ test('a figure of a source attached after the last run is exported; the Figures 
 
   // The Figures dialog, from the export dialog, with the figure in it.
   await exportDialog.getByRole('button', { name: 'Figures: 1 unconfirmed' }).click();
-  const figuresDialog = page.getByRole('dialog').last();
+  // The export dialog closes as the Figures dialog opens: scanned once it (and its fading
+  // overlay) is gone, or axe blends the two.
+  await expect(exportDialog).toBeHidden();
+  const figuresDialog = page.getByRole('dialog');
   await expect(figuresDialog.getByText('Growth of service employment').first()).toBeVisible();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });

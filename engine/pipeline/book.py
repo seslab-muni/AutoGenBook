@@ -306,7 +306,8 @@ class BookRun:
                     kb_tasks.append("kb.figures")
             elif cfg.retrieval.enable_web:
                 self.retrieval.enable_web_only()
-            if has_kb and not kb_tasks:
+            if has_kb and "kb.figures" not in kb_tasks:
+                # Before the scheduler: a KB this run builds (none saved yet) is complete anyway.
                 await self.absorb_late_sources()
             if todo or extra:
                 self._add_generation(statuses, kb_tasks)
