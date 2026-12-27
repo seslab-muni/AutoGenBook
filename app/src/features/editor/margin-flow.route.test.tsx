@@ -35,7 +35,8 @@ describe('Margin workspace (routed, MSW-backed) — comments in the Source view'
 
     await waitFor(() => expect(document.querySelector('.cm-content')).not.toBeNull(), LONG);
     expect(await screen.findByRole('complementary', { name: 'Margin' }, LONG)).toBeInTheDocument();
-    expect(screen.getByText('No comments')).toBeInTheDocument();
+    // The column is there before the section's margin is portalled into it (#414).
+    expect(await screen.findByText('No comments', {}, LONG)).toBeInTheDocument();
 
     // A selection in the editor shows the floating bar: Comment, then the copilot's Prompt… and chips.
     const doc = editorView().state.doc.toString();

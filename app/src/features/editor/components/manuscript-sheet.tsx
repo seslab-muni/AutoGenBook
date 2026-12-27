@@ -1670,7 +1670,6 @@ export function ManuscriptSheet({
           ? createPortal(
               <CitationLabelContext.Provider value={labelCluster}>
                 <MarginPanel
-                  landmark={false}
                   ctx={cardContext}
                   threads={section.threads}
                   visible={section.visible}

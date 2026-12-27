@@ -5,7 +5,7 @@ import { login } from './support/auth';
 import { settled } from './support/settled';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
-/** Markdown the Source view highlights in every way it can: heading, emphasis, link, code, quote, list, math, HTML comment. */
+/** Markdown of every kind the Source view colours (math and a citation stay plain text, as there). */
 const MARKUP = [
   '*Emphasis*, **strong**, ~~struck~~, `code`, [a link](https://example.org) and <https://example.org/x>.',
   '> A quotation.',
@@ -109,7 +109,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       // The section's review cards in the margin, and the dialogs around a project with a run that
       // the studio test (an empty project) cannot show.
       await page.getByRole('treeitem', { name: 'Known issues' }).click();
-      await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
+      // The column is the landmark; its filter shows the section's margin is in it (#414).
+      await expect(page.getByLabel('Filter margin cards')).toBeVisible();
       await expectNoSeriousViolations(page, 'section with review cards in the margin');
       const runDialogs: Array<{ label: string; open: () => Promise<void> }> = [
         {
@@ -196,7 +197,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       // A selected section, so axe also sees the editor header, the margin and its empty state (the
       // margin is where comments, review issues and the copilot's suggestions live).
       await page.getByRole('treeitem', { name: 'Keyboard' }).click();
-      await expect(page.getByRole('complementary', { name: 'Margin' })).toBeVisible();
+      // The column is the landmark; its filter shows the section's margin is in it (#414).
+      await expect(page.getByLabel('Filter margin cards')).toBeVisible();
       await expectNoSeriousViolations(page, 'studio with a section and its margin');
       // ...and the prompt window, the one new surface that opens from the header.
       await page.getByRole('button', { name: 'Copilot', exact: true }).click();

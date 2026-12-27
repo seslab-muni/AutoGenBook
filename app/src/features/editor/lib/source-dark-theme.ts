@@ -5,22 +5,23 @@ import { tags } from '@lezer/highlight';
 
 /**
  * The Source view's dark theme (#414): One Dark's look - its backgrounds and hues - with every token
- * colour lightened until it holds 4.5:1 on each background text is drawn on (the editor, the active
- * line, the selection, a search or selection match, a matching bracket), and those match backgrounds
- * kept no lighter than the selection. Plain text and comments differ in lightness and hue as well as
- * style, so no two token kinds share a colour. `@uiw/react-codemirror`'s built-in `'dark'` is One Dark
- * itself, whose coral, cyan, blue, violet and grey sit at 3-4.3:1; the light theme stays CodeMirror's.
+ * colour lightened until it holds 4.5:1 on each background text is drawn on: the editor, the active
+ * line, the selection and the active line over a selection. Search and selection matches and
+ * brackets are outlined rather than tinted, so no tint stacks on a selection under the text. Plain
+ * text and comments differ in lightness and hue as well as style. `@uiw/react-codemirror`'s built-in
+ * `'dark'` is One Dark itself, whose coral, cyan, blue, violet and grey sit at 3-4.3:1; the light
+ * theme stays CodeMirror's.
  */
 const color = {
-  text: '#d0d4dc',
-  comment: '#aab3c6',
+  text: '#e1e4e9',
+  comment: '#b0b8ca',
   chalky: '#e5c07b',
-  coral: '#ec9fa5',
-  cyan: '#6bbfc9',
-  malibu: '#76b9f1',
-  sage: '#98c379',
-  whiskey: '#dba87c',
-  violet: '#d69fe7',
+  coral: '#eda5ab',
+  cyan: '#76c4cd',
+  malibu: '#7fbef2',
+  sage: '#99c47b',
+  whiskey: '#deaf86',
+  violet: '#d9a5e9',
   invalid: '#ffffff',
   background: '#282c34',
   panel: '#21252b',
@@ -31,15 +32,16 @@ const color = {
   gutter: '#9ba3b4',
 } as const;
 
-/** Every background the content's text is drawn on (translucent ones over `color.background`). */
+/**
+ * Every background the content's text is drawn on (translucent ones over the colour named in
+ * `under`, the editor's by default). Search and selection matches and brackets are outlined, not
+ * tinted, so the only stack is the active line's tint over a selection.
+ */
 const backgrounds = {
-  editor: color.background,
-  activeLine: '#6699ff0b',
-  selection: color.selection,
-  searchMatch: '#72a1ff2e',
-  searchMatchSelected: '#6199ff2f',
-  selectionMatch: '#aafe6614',
-  matchingBracket: '#bad0f81f',
+  editor: { color: color.background },
+  activeLine: { color: '#6699ff0b' },
+  selection: { color: color.selection },
+  selectedActiveLine: { color: '#6699ff0b', under: color.selection },
 } as const;
 
 const chrome = EditorView.theme(
@@ -52,13 +54,12 @@ const chrome = EditorView.theme(
     '.cm-panels': { backgroundColor: color.panel, color: color.text },
     '.cm-panels.cm-panels-top': { borderBottom: '2px solid black' },
     '.cm-panels.cm-panels-bottom': { borderTop: '2px solid black' },
-    '.cm-searchMatch': { backgroundColor: backgrounds.searchMatch, outline: '1px solid #457dff' },
-    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: backgrounds.searchMatchSelected },
-    '.cm-activeLine': { backgroundColor: backgrounds.activeLine },
-    '.cm-selectionMatch': { backgroundColor: backgrounds.selectionMatch },
+    '.cm-searchMatch': { outline: '1px solid #6e9bff' },
+    '.cm-searchMatch.cm-searchMatch-selected': { outline: '2px solid #b3cdff' },
+    '.cm-activeLine': { backgroundColor: backgrounds.activeLine.color },
+    '.cm-selectionMatch': { outline: '1px dashed #8fbf6a' },
     '&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket': {
-      backgroundColor: backgrounds.matchingBracket,
-      outline: '1px solid #bad0f866',
+      outline: '1px solid #bad0f8aa',
     },
     '.cm-gutters': { backgroundColor: color.background, color: color.gutter, border: 'none' },
     '.cm-activeLineGutter': { backgroundColor: color.highlight },
@@ -112,8 +113,9 @@ const highlight = HighlightStyle.define([
     ],
     color: color.cyan,
   },
-  { tag: [tags.meta, tags.comment], color: color.comment },
-  { tag: tags.comment, fontStyle: 'italic' },
+  { tag: tags.meta, color: color.comment },
+  // One rule per tag: a second rule for the same tag would replace this one's colour.
+  { tag: tags.comment, color: color.comment, fontStyle: 'italic' },
   { tag: tags.strong, fontWeight: 'bold' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },

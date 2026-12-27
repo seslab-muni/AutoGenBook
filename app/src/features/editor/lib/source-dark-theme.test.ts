@@ -10,10 +10,10 @@ function parse(hex: string): { rgb: Rgb; alpha: number } {
   return { rgb, alpha: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
 }
 
-/** `hex` (possibly translucent) drawn over the editor's background. */
-function over(hex: string): Rgb {
+/** `hex` (possibly translucent) drawn over `under` (opaque). */
+function over(hex: string, under: string): Rgb {
   const { rgb, alpha } = parse(hex);
-  const base = parse(sourceDarkColors.background).rgb;
+  const base = parse(under).rgb;
   return rgb.map((c, i) => alpha * c + (1 - alpha) * base[i]!) as Rgb;
 }
 
@@ -58,7 +58,8 @@ describe('the dark Source view palette (#414)', () => {
   it('holds 4.5:1 for every token on every background text is drawn on', () => {
     for (const token of TOKENS) {
       for (const [name, background] of Object.entries(sourceDarkBackgrounds)) {
-        const ratio = contrast(parse(sourceDarkColors[token]).rgb, over(background));
+        const under = 'under' in background ? background.under : sourceDarkColors.background;
+        const ratio = contrast(parse(sourceDarkColors[token]).rgb, over(background.color, under));
         expect(ratio, `${token} on ${name}`).toBeGreaterThanOrEqual(4.5);
       }
     }
