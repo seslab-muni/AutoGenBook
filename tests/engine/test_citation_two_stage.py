@@ -126,14 +126,17 @@ def _single_stage_partial() -> SupportCheck:
     return check
 
 
-def test_settings_default_to_the_two_stage_check_and_switch_back() -> None:
+def test_settings_default_to_the_single_stage_check_and_switch_on() -> None:
+    # Today's single-stage check at the global effort, unless a deployment turns the two stages on.
     assert citation_check_settings_from_env({}) == CitationCheckSettings(
-        effort="low", two_stage=True, second_model=STAGE2, second_effort=MODEL_DEFAULT_EFFORT, second_max_tokens=8000,
+        effort=None, two_stage=False, second_model=STAGE2, second_effort=MODEL_DEFAULT_EFFORT, second_max_tokens=8000,
     )
-    cheaper = citation_check_settings_from_env({"AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT": "none"})
-    assert cheaper.effort == "none" and cheaper.two_stage
-    today = SupportCheck.from_settings(citation_check_settings_from_env({"AUTOGENBOOK_CITATION_CHECK_TWO_STAGE": "0"}))
-    assert today.second_model is None and today.reasoning_effort == "low"
+    today = SupportCheck.from_settings(citation_check_settings_from_env({}))
+    assert today.second_model is None and today.reasoning_effort is None
+    measured = citation_check_settings_from_env({"AUTOGENBOOK_CITATION_CHECK_TWO_STAGE": "1",
+                                                 "AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT": "low"})
+    two = SupportCheck.from_settings(measured)
+    assert two.second_model == STAGE2 and two.reasoning_effort == "low" and two.second_max_tokens == 8000
     other = citation_check_settings_from_env({"AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL": "glm-5.4",
                                               "AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT": "none"})
     assert other.second_model == "glm-5.4" and other.second_effort == "none"

@@ -33,7 +33,7 @@ x-cli-env: &cli-env
   AUTOGENBOOK_REVIEWER_REASONING_EFFORT: ${AUTOGENBOOK_REVIEWER_REASONING_EFFORT:-}
   # How the review loop revises (issue #249): full (default) or targeted.
   AUTOGENBOOK_REVISION_MODE: ${AUTOGENBOOK_REVISION_MODE:-}
-  # The citation check's rule (issue #461); empty = the engine's defaults (two stages, see .env.example).
+  # The citation check's rule (issue #461); empty = the engine's defaults (single stage, see .env.example).
   AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT: ${AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT:-}
   AUTOGENBOOK_CITATION_CHECK_TWO_STAGE: ${AUTOGENBOOK_CITATION_CHECK_TWO_STAGE:-}
   AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL: ${AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL:-}

@@ -89,8 +89,10 @@ is for.
 
 **The suite** (recorded baseline: `scripts/bench_data/model_check/baseline.json`):
 - **reviewer**: the citation check on its labelled regression set (`scripts/bench_data/citation_support`,
-  180 Czech and English pairs, about 34 requests), at the global reasoning effort as the engine's
-  citation check runs (prod: none). It reports flags flipped against the baseline, compared with
+  180 Czech and English pairs, about 34 requests), judged by the check's own settings as a run would
+  (`AUTOGENBOOK_CITATION_CHECK_*`, issue #461; prod: the single-stage check at the global effort, none).
+  A deployment that turns the two-stage check on must re-record the baseline (`record`): its verdicts
+  differ by design. It reports flags flipped against the baseline, compared with
   the flips between the two recording runs (the citation stream measured 1 of 23 flags flipping
   between two runs of the same model), and applies the rules of `bench_citation_support.py regress`. Also the serious issues the last review of the tiny
   book left open.

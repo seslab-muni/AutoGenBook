@@ -385,6 +385,8 @@ system's check judged the excerpt to state the sentence - on the labelled set 91
 truly are supported, nothing says a person verified it), a circle with one half shaded (**Auto-check
 found partial support**, issue #387: the
 judge's `partial`, the excerpt states part of the sentence - 30 % of such pairs are truly supported;
+on the finished bench books, by two blind labellers, 4 of 8 English and 0 of 7 Czech amber citations were truly
+supported (`docs/ENGINE_REWRITE.md` A.9, issue #461);
 an amber tint, border and label, the minor-issue colours, as the owner decided: at reading size the
 neutral chip was hard to tell from a passed one; information for the author, never a review card, an
 issue count or a revision round), a warning sign and a red tint, border and bold label, the

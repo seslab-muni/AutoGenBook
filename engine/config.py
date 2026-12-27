@@ -26,8 +26,8 @@ REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 # alias thinks), not the global effort.
 MODEL_DEFAULT_EFFORT = "default"
 # The citation check's two stages (issue #461, docs/ENGINE_REWRITE.md A.9): stage 1, the run's
-# main model, decides `supported` and `unsupported`; only its `partial` pairs go to stage 2.
-DEFAULT_CITATION_CHECK_EFFORT = "low"
+# main model, decides `supported` and `unsupported`; only its `partial` pairs go to stage 2. Off by
+# default: on the two bench books it did not raise the share of supported final citations.
 DEFAULT_CITATION_CHECK_SECOND_MODEL = "deepseek-v4.1-flash-thinking"
 DEFAULT_CITATION_CHECK_SECOND_MAX_TOKENS = 8000
 DEFAULT_TTS_MODEL = "openai/gpt-4o-mini-tts-2025-12-15"
@@ -369,16 +369,16 @@ def _effort(env: Mapping[str, str], name: str, default: str | None = None, *, mo
 @dataclass(frozen=True)
 class CitationCheckSettings:
     """How the citation check judges (issue #461). Stage 1 is the run's main model at `effort`
-    (env `AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT`, default `low`; empty value in a deployment:
-    set it to `none` for the cheaper variant). With `two_stage` (env
-    `AUTOGENBOOK_CITATION_CHECK_TWO_STAGE`, default on), only the pairs stage 1 calls `partial` go to
-    `second_model` (env `AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL`) at `second_effort` (env
-    `AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT`, default `default`: the model's own), and a
-    pair is flagged when stage 2 says `unsupported` or `partial`. Off: today's single-stage check,
-    which flags `unsupported` only. Measured on the labelled set: docs/ENGINE_REWRITE.md A.9."""
+    (env `AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT`; None: the global effort, as before). With
+    `two_stage` (env `AUTOGENBOOK_CITATION_CHECK_TWO_STAGE`, default off), only the pairs stage 1
+    calls `partial` go to `second_model` (env `AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL`) at
+    `second_effort` (env `AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT`, default `default`: the
+    model's own); stage 2's `unsupported` is flagged (a major card), its `partial` is a minor
+    missing-detail card. Off: the single-stage check, which flags `unsupported` only. Measured on
+    the labelled set and on the bench books: docs/ENGINE_REWRITE.md A.9."""
 
-    effort: str | None = DEFAULT_CITATION_CHECK_EFFORT
-    two_stage: bool = True
+    effort: str | None = None
+    two_stage: bool = False
     second_model: str = DEFAULT_CITATION_CHECK_SECOND_MODEL
     second_effort: str | None = MODEL_DEFAULT_EFFORT
     # Stage 2's whole answer, thinking included (env `AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS`):
@@ -388,8 +388,8 @@ class CitationCheckSettings:
 
 def citation_check_settings_from_env(env: Mapping[str, str]) -> CitationCheckSettings:
     return CitationCheckSettings(
-        effort=_effort(env, "AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT", DEFAULT_CITATION_CHECK_EFFORT),
-        two_stage=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK_TWO_STAGE", True),
+        effort=_effort(env, "AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT"),
+        two_stage=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK_TWO_STAGE", False),
         second_model=_env_str(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL", DEFAULT_CITATION_CHECK_SECOND_MODEL),
         second_effort=_effort(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT", MODEL_DEFAULT_EFFORT, model_default=True),
         second_max_tokens=max(1000, _env_int(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS", DEFAULT_CITATION_CHECK_SECOND_MAX_TOKENS)),

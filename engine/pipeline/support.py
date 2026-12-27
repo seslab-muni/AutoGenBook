@@ -16,15 +16,15 @@ needs: the sentence the marker is attached to and the excerpt it names.
 - `judge_support`: one request per section asks, per (sentence, excerpt),
   `supported` / `partial` / `unsupported`.
 
-The engine check (`SupportCheck`) judges in two stages by default (issue
-#461): the run's main model at effort low decides `supported` and
-`unsupported`, and only what it calls `partial` (about a quarter of the
-pairs) is asked again of a second model, whose `unsupported` or `partial` is
-flagged - on the labelled set of docs/ENGINE_REWRITE.md A.9 precision 0.95,
-recall 0.88, against 1.00 and 0.36 for the single-stage check, which flags
-`unsupported` only and leaves `partial` a status of its own with no card
-(issue #387: only 30 % of those pairs are supported). The single-stage check is
-one setting away (`AUTOGENBOOK_CITATION_CHECK_TWO_STAGE=0`). A flagged sentence is a
+The engine check (`SupportCheck`) flags `unsupported` only by default and
+leaves `partial` a status of its own with no card (issue #387: on the labelled
+set of docs/ENGINE_REWRITE.md A.9 only 30 % of those pairs are supported). The
+two-stage check (`AUTOGENBOOK_CITATION_CHECK_TWO_STAGE=1`, issue #461) asks
+the pairs stage 1 calls `partial` again of a second model, whose `unsupported`
+is flagged and whose `partial` is a minor missing-detail card: on the labelled
+drafts precision 0.95, recall 0.88 against 1.00 and 0.36, but on the two bench
+books it did not raise the share of supported final citations (A.9), so it is
+off by default. A flagged sentence is a
 major `unsupported_citation` review issue: the review pass adds it beside the
 reviewer's, the revision answers it (and retrieves with the sentence as a
 query), the re-check after each round decides whether it is fixed and finds

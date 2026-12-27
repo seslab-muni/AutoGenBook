@@ -124,11 +124,12 @@ def test_the_roles_follow_the_deployments_settings() -> None:
     })
     assert {r: roles[r]["model"] for r in roles} == {
         "writer": "qwen3.8-flash-next", "reviewer": "qwen3.8-flash-next", "judge": "kimi-k3.1-pro",
-        "embeddings": "qwen3-embedding-4b", "vision": "qwen4.0-35b", "citation_check_second": "deepseek-v4.1-flash-thinking",
+        "embeddings": "qwen3-embedding-4b", "vision": "qwen4.0-35b",
     }
     assert (roles["writer"]["effort"], roles["reviewer"]["effort"]) == ("none", "low")
-    assert roles["citation_check_second"]["effort"] == "default"  # the thinking alias decides
-    assert "citation_check_second" not in mc.role_models({"AUTOGENBOOK_CITATION_CHECK_TWO_STAGE": "0"})
+    # The two-stage citation check (issue #461, off by default) adds its stage 2 as a role of its own.
+    two = mc.role_models({"AUTOGENBOOK_CITATION_CHECK_TWO_STAGE": "1"})
+    assert two["citation_check_second"]["model"] == "deepseek-v4.1-flash-thinking" and two["citation_check_second"]["effort"] == "default"
     assert "api_key" not in json.dumps(roles)
 
 
