@@ -289,7 +289,9 @@ def _fake_digests(args: argparse.Namespace, out_dir: Path) -> int:
 def _staged_figures(args: argparse.Namespace) -> dict[str, Path]:
     """Figure id -> image of every kept figure the staged sources' sidecars hold
     (`kb/<source>/.figures/figures.json`, `engine.figures.kb`): the only figures
-    the engine prints or describes - a figure no staged source has is left out."""
+    the engine prints or describes - a figure no staged source has is left out. (The
+    engine also prints figures it mines itself from a source staged without a sidecar;
+    the fake does not mine.)"""
     if not args.kb_dir:
         return {}
     found: dict[str, Path] = {}

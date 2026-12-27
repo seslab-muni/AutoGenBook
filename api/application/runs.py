@@ -1697,6 +1697,14 @@ async def sweep_orphaned_work_dirs(run_repository: RunRepository, runs_dir: str)
     return removed
 
 
+def _staged_whole(path: Path, size_bytes: int) -> bool:
+    """A source file already staged in full (issue #466: a reused work directory keeps it)."""
+    try:
+        return path.stat().st_size == size_bytes
+    except OSError:
+        return False
+
+
 def _stage_bib_record(source_dir: Path, source: Source) -> None:
     """Issue #175: the source's bibliographic record as the engine's sidecar
     next to its staged file (`engine.bibliography.sidecar`); a stale one from
@@ -2725,7 +2733,7 @@ class GenerationService:
                 continue
             dest = kb_dir / book_command.staged_source_path(source.id, file.filename)
             dest_dir = dest.parent
-            if not (keep_files and await run_in_threadpool(dest.is_file)):
+            if not (keep_files and await run_in_threadpool(_staged_whole, dest, file.size_bytes)):
                 await self._write_source_sync(dest_dir, dest, file.storage_key)
             await run_in_threadpool(_stage_bib_record, dest_dir, source)
             if self._figures is not None:
@@ -2742,8 +2750,11 @@ class GenerationService:
         # multi-hundred-MB PDF, and holding the whole thing in a Python
         # list before ever writing a byte doubles peak memory for no
         # reason.
+        # Written beside it and renamed when complete (issue #466): a download cut off never
+        # leaves a partial file that a run reusing the work directory would keep.
         await run_in_threadpool(dest_dir.mkdir, parents=True, exist_ok=True)
-        handle = await run_in_threadpool(dest.open, "wb")
+        partial = dest.with_name(f"{dest.name}.part")
+        handle = await run_in_threadpool(partial.open, "wb")
         try:
             async for chunk in await self._storage.open(storage_key):
                 await run_in_threadpool(handle.write, chunk)
@@ -2753,8 +2764,12 @@ class GenerationService:
                 # this a real streaming write, not just a write that
                 # happens to be split into smaller in-memory pieces.
                 await run_in_threadpool(handle.flush)
-        finally:
+        except BaseException:
             await run_in_threadpool(handle.close)
+            await run_in_threadpool(partial.unlink, missing_ok=True)
+            raise
+        await run_in_threadpool(handle.close)
+        await run_in_threadpool(partial.replace, dest)
 
     async def _run_subprocess_and_drain(
         self,

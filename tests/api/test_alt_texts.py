@@ -387,9 +387,13 @@ async def test_a_figure_of_a_source_attached_after_the_last_full_run_is_exported
     [markdown] = [p for p in (Path(done.work_dir) / "out").glob("*.md")]
     assert "](figures/fig_late_page_1_1.png)" in markdown.read_text(encoding="utf-8")
 
+    # A file cut off on its way is fetched again, never kept as it is.
+    (staged / "late.pdf").write_bytes(b"%PDF")
     started = await authed_client.post(f"/api/v1/projects/{pid}/alt-text-runs", json={})
     assert started.status_code == 202, started.text
     drafted = await _drive(started.json()["id"], session_factory, file_storage, settings)
     assert drafted.status.value == "succeeded", drafted.error
+    assert (staged / "late.pdf").read_bytes() == b"%PDF-1.7 late"
+    assert not list(staged.glob("*.part"))
     [item] = (await _placed(authed_client, pid))["items"]
     assert (item["key"], item["altState"]) == ("fig_late_page_1_1", "drafted")

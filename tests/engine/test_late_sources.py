@@ -18,7 +18,7 @@ from engine.figures.kb import KB_FIGURES, SIDECAR_DIR, RunFigures, refresh_figur
 from engine.figures.mine import MANIFEST, MineOptions, mine_source
 from engine.retrieval.ids import source_id_from_path, source_marker
 from fake_llm import FakeLLM
-from helpers import api_argv, engine_env, make_work_dir, run_cli
+from helpers import api_argv, engine_env, make_work_dir, requires_pandoc, run_cli
 
 RECORD = {"type": "book", "title": "Charts of Services", "author": [{"family": "Novak", "given": "Jan"}],
           "issued": {"date-parts": [[2020]]}}
@@ -65,6 +65,7 @@ def book(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     return work, run.out_dir
 
 
+@requires_pandoc  # the record is printed through citeproc; without pandoc, by file name
 def test_an_export_prints_a_figure_and_a_citation_of_a_source_the_full_run_did_not_have(book) -> None:
     work, out = book
     sid, figure = _stage(work, "late")
@@ -135,6 +136,21 @@ def test_a_figure_excluded_since_the_full_run_is_not_printed(book) -> None:
     manifest.write_text(json.dumps(data), encoding="utf-8")
     assert _run(work, resume=True).exit_code == 0
     assert f"figures/{figure}" not in _markdown(out)
+
+
+def test_a_figure_whose_sidecar_is_gone_is_still_printed(book) -> None:
+    """A source the figures were collected from, its sidecar since gone with its pictures (not
+    staged again): mined again, so the figure the full run could print still prints."""
+    import shutil
+
+    work, out = book
+    _sid, figure = _stage(work, "late")
+    _place(out, f"\n\n![A late chart](fig:{figure})\n")
+    assert _run(work, resume=True).exit_code == 0 and f"figures/{figure}.png" in _markdown(out)
+    shutil.rmtree(work / "kb" / "late" / SIDECAR_DIR)
+    shutil.rmtree(out / "figures")
+    assert _run(work, resume=True).exit_code == 0
+    assert f"](figures/{figure}.png)" in _markdown(out)
 
 
 async def test_refresh_keeps_a_description_the_sidecar_has_none_for(tmp_path: Path) -> None:

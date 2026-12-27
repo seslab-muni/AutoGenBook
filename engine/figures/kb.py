@@ -219,7 +219,8 @@ async def refresh_figures(
     collecting run gave a figure the sidecar has none for; a source the
     figures were never collected from (attached since the last full run, with
     no sidecar) is mined. Nothing is described: no model is asked. Everything
-    else stays as the collecting run left it. Writes the file only when
+    else stays as the collecting run left it - unless pictures it points at
+    are gone, when the source is mined again. Writes the file only when
     something changed."""
     kb_dir = kb_dir.expanduser().resolve()
     run = RunFigures.load(out_dir) if (out_dir / KB_FIGURES).is_file() else RunFigures()
@@ -230,8 +231,9 @@ async def refresh_figures(
         try:
             source = _sidecar(path, kb_dir)
             if source is None:
-                if resolved in run.sources:
-                    continue
+                known = [f for f in run.figures.values() if f.source_path == resolved]
+                if resolved in run.sources and all(f.asset_path.is_file() for f in known if not f.record.excluded):
+                    continue  # as collected, pictures and all
                 target = out_dir / ".kb_cache" / "figures" / source_id_from_path(path, kb_dir)
                 source = await asyncio.to_thread(mine_source, path, kb_dir, target, options)
         except Exception as exc:  # noqa: BLE001 - one unreadable file must not cost the run its figures

@@ -206,14 +206,32 @@ async def test_figures_are_mined_at_upload_and_edited_by_users(
     manifest = json.loads((source_dir / ".figures" / "figures.json").read_text())
     assert manifest["miner"] == MINER_VERSION
 
-    # Mined by another miner version (ids may differ): no sidecar.
+    # Staged again over it (issue #466): mined by another miner version (ids may differ), or with
+    # images that cannot be fetched, the sidecar there stays as it was, its pictures with it.
+    before = (source_dir / ".figures" / "figures.json").read_text()
     stale = [replace(row, miner="figures-v0") for row in rows[uuid.UUID(source["id"])]]
     await stage_figures(source_dir, stale, own_work=False, storage=file_storage)
-    assert not (source_dir / ".figures").exists()
-    # Images that cannot be fetched: no sidecar, the engine mines the source.
     broken = [replace(rows[uuid.UUID(source["id"])][0], storage_key="figures/missing.png", user_excluded=False)]
     await stage_figures(source_dir, broken, own_work=False, storage=file_storage)
-    assert not (source_dir / ".figures").exists()
+    assert (source_dir / ".figures" / "figures.json").read_text() == before
+    assert all((staged.directory / r.asset).is_file() for r in staged_kept)
+    assert not (source_dir / ".figures.new").exists()
+    # Staged anew where there is none: no sidecar, the engine mines the source.
+    fresh_dir = tmp_path / "fresh"
+    fresh_dir.mkdir()
+    await stage_figures(fresh_dir, broken, own_work=False, storage=file_storage)
+    await stage_figures(fresh_dir, stale, own_work=False, storage=file_storage)
+    assert not (fresh_dir / ".figures").exists() and not (fresh_dir / ".figures.new").exists()
+    # An image already staged under its name is copied, not fetched again; an exclusion applies.
+    class NoFetch:
+        async def open(self, key: str):  # noqa: ANN202
+            raise AssertionError(f"fetched {key} again")
+
+    kept_rows = rows[uuid.UUID(source["id"])]
+    excluded = [replace(kept_rows[0], user_excluded=True), *kept_rows[1:]]
+    await stage_figures(source_dir, excluded, own_work=False, storage=NoFetch())  # type: ignore[arg-type]
+    again = _sidecar(source_dir / "report.pdf", kb)
+    assert again is not None and next(r for r in again.figures if r.id == kept_rows[0].figure_key).excluded
 
     # A source that is gone takes its figures along.
     assert (await authed_client.delete(base)).status_code == 204
