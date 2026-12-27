@@ -86,6 +86,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_DENSE",
     # The reviewer's own reasoning effort (review and verification, issue #249).
     "AUTOGENBOOK_REVIEWER_REASONING_EFFORT",
+    # The section writer's own reasoning effort (draft, revisions, length adjustment).
+    "AUTOGENBOOK_WRITER_REASONING_EFFORT",
     # How the review loop revises: whole rewrites (default) or targeted paragraph operations (opt-in).
     "AUTOGENBOOK_REVISION_MODE",
     # The citation check's rule (issue #461): stage 1's effort, the two-stage switch, stage 2's model

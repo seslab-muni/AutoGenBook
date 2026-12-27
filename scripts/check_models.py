@@ -11,8 +11,8 @@ never in CI.
     python scripts/check_models.py --fake-llm   # the harness against the deterministic fake, no key
 
 LLM settings come from the usual environment (`AUTOGENBOOK_LLM_*`, `AUTOGENBOOK_EMBED_*`,
-`AUTOGENBOOK_VISION_*`, `AUTOGENBOOK_JUDGE_MODEL`, `AUTOGENBOOK_REVIEWER_REASONING_EFFORT`): run
-it with the deployment's values (`k8s/configmap.yaml`) to check what prod runs.
+`AUTOGENBOOK_VISION_*`, `AUTOGENBOOK_JUDGE_MODEL`, `AUTOGENBOOK_REVIEWER_REASONING_EFFORT`,
+`AUTOGENBOOK_WRITER_REASONING_EFFORT`): run it with the deployment's values (`k8s/configmap.yaml`) to check what prod runs.
 
 **(a) What the gateway says it serves**, per configured name, compared with the baseline:
 - `GET /models` (any OpenAI-compatible endpoint): listed, `mode`, `max_input_tokens`,
@@ -152,11 +152,12 @@ def role_models(env: dict[str, str]) -> dict[str, dict[str, Any]]:
     llm = llm_settings_from_env(env)
     embed = embedding_endpoint(env, llm)
     effort = (env.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or "").strip() or llm.reasoning_effort
+    writer_effort = (env.get("AUTOGENBOOK_WRITER_REASONING_EFFORT") or "").strip().lower() or llm.reasoning_effort
     # An independent judge (another model family than the writer): bench_review.py's default.
     judge = (env.get("AUTOGENBOOK_JUDGE_MODEL") or "").strip() or DEFAULT_JUDGE
     check = citation_check_settings_from_env(env)
     roles: dict[str, dict[str, Any]] = {
-        "writer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": llm.reasoning_effort},
+        "writer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": writer_effort},
         "reviewer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": effort},
         "judge": {"model": judge, "kind": "chat", "base_url": llm.base_url},
         # The citation check's stage 2 (issue #461), when the two-stage check is on.

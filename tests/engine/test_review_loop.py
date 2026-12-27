@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 from engine.agents.models import IssueCheck, ReviewIssue, SectionReview, SectionVerification
 from fake_llm import FakeLLM
@@ -219,6 +220,31 @@ def test_the_reviewer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
     assert run.exit_code == 0, run.text
     assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionReview")} == {"none"}
     assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionDraft")} == {"low"}
+
+
+def test_the_writer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
+    """AUTOGENBOOK_WRITER_REASONING_EFFORT reaches every request that writes a section's text (draft,
+    revisions, length adjustment) and nothing else; unset, the writer keeps the global effort."""
+    argv, env = api_argv(make_work_dir(tmp_path, name="writer"), outline="generate")
+    env = {**env, **engine_env(tmp_path), "AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_REVIEWER_REASONING_EFFORT": "low"}
+    fake = FakeLLM()
+    run = run_cli(argv[2:], fake=fake, env={**env, "AUTOGENBOOK_WRITER_REASONING_EFFORT": "medium"})
+    assert run.exit_code == 0, run.text
+    writing = {"SectionDraft", "SectionRevision", "LengthAdjustment"}
+    efforts: dict[str, set[Any]] = {}
+    for call in fake.chat_calls():
+        efforts.setdefault(call.schema_name or "(text)", set()).add(call.body.get("reasoning_effort"))
+    assert {"SectionDraft", "SectionRevision"} <= set(efforts)
+    assert all(efforts[name] == {"medium"} for name in writing & set(efforts))
+    assert efforts["SectionReview"] == {"low"}
+    others = {name: values for name, values in efforts.items() if name not in writing | {"SectionReview", "SectionVerification"}}
+    assert others and all(values <= {"none", None} for values in others.values()), others
+    assert run.run_meta()["config"]["writer_reasoning_effort"] == "medium"
+    fake = FakeLLM()
+    run = run_cli(argv[2:], fake=fake, env=env)
+    assert run.exit_code == 0, run.text
+    assert {c.body.get("reasoning_effort") for c in fake.chat_calls("SectionDraft")} == {"none"}
+    assert run.run_meta()["config"]["writer_reasoning_effort"] is None
 
 
 def _targeted_run(tmp_path: Path, fake: FakeLLM, *, name: str = "targeted"):

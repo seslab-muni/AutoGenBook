@@ -281,7 +281,7 @@ class PresentationRun(BookRun):
             "slide_draft": str(node.get("slide_draft") or "") or "(none)",
             "retrieved_context": retrieved.text or "(none)",
         }
-        draft = await self.agents["writer"].run(self.ctx.llm, values, node_key=key)
+        draft = await self.agents["writer"].run(self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.writer_reasoning_effort)
         body = slide_body(clean_body(draft.body_markdown, title, graph, key, self.index, language=self.language, lead_ins=False))
         if self.pres.disable_general_knowledge_citation:
             body = _GENERAL_KNOWLEDGE_RE.sub("", body)
