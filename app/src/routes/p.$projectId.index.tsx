@@ -154,12 +154,16 @@ function StudioPage() {
   }
 
   // Issue #449: a chapter's summary and key terms, or the glossary, in place of a section.
+  // The outline's chapter icon and Glossary button toggle; the palette and the glossary's links open.
+  function handleToggleDigest(chapterId: string) {
+    if (digest === chapterId) handleCloseBackMatter();
+    else handleOpenDigest(chapterId);
+  }
+  function handleToggleGlossary() {
+    if (glossary) handleCloseBackMatter();
+    else handleOpenGlossary();
+  }
   function handleOpenDigest(chapterId: string) {
-    // The chapter's icon again closes it.
-    if (digest === chapterId) {
-      handleCloseBackMatter();
-      return;
-    }
     void navigate({
       search: (prev) => {
         const rest = { ...prev };
@@ -172,10 +176,6 @@ function StudioPage() {
     });
   }
   function handleOpenGlossary() {
-    if (glossary) {
-      handleCloseBackMatter();
-      return;
-    }
     void navigate({
       search: (prev) => {
         const rest = { ...prev };
@@ -290,8 +290,8 @@ function StudioPage() {
             chapterDigests={digestsOn}
             openDigestId={digestChapter?.id ?? null}
             glossaryOpen={glossaryOpen}
-            onOpenDigest={handleOpenDigest}
-            onOpenGlossary={handleOpenGlossary}
+            onOpenDigest={handleToggleDigest}
+            onOpenGlossary={handleToggleGlossary}
           />
         }
         editorPane={

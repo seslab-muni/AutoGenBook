@@ -115,11 +115,14 @@ const SAVE_ICONS: Record<
 function SaveStatus({
   state,
   error,
+  ready,
   onKeepMine,
   onTakeTheirs,
 }: {
   state: SaveState;
   error: string | null;
+  /** The other text has arrived: the conflict's ways out may be taken. */
+  ready: boolean;
   onKeepMine: () => void;
   onTakeTheirs: () => void;
 }) {
@@ -128,10 +131,20 @@ function SaveStatus({
       <span role="status" className="flex items-center gap-1">
         <span className="sr-only">Someone else changed the summary</span>
         <TriangleAlert aria-hidden="true" className="size-4 text-amber-600 dark:text-amber-400" />
-        <HeaderIconButton label="Keep mine" tooltip="Keep mine" onClick={onKeepMine}>
+        <HeaderIconButton
+          label="Keep mine"
+          tooltip="Keep mine"
+          disabled={!ready}
+          onClick={onKeepMine}
+        >
           <Save />
         </HeaderIconButton>
-        <HeaderIconButton label="Load theirs" tooltip="Load theirs" onClick={onTakeTheirs}>
+        <HeaderIconButton
+          label="Load theirs"
+          tooltip="Load theirs"
+          disabled={!ready}
+          onClick={onTakeTheirs}
+        >
           <RotateCcw />
         </HeaderIconButton>
       </span>
@@ -140,7 +153,11 @@ function SaveStatus({
   const { icon, label } = SAVE_ICONS[state];
   const text = state === 'error' && error ? `${label}: ${error}` : label;
   return (
-    <span role="status" className="inline-flex">
+    // Announced when it settles (saved, not saved), not at every pause while typing.
+    <span
+      role={state === 'saved' || state === 'error' ? 'status' : undefined}
+      className="inline-flex"
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <span
@@ -246,6 +263,7 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
             <SaveStatus
               state={form.state}
               error={form.error}
+              ready={form.theirsArrived}
               onKeepMine={form.keepMine}
               onTakeTheirs={form.takeTheirs}
             />
@@ -258,7 +276,9 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                 drafting
                   ? 'Drafting the summary'
                   : form.dirty || form.busy
-                    ? 'Not while an edit is being saved'
+                    ? form.incomplete
+                      ? 'A key term needs both the term and its definition'
+                      : 'Not while an edit is being saved'
                     : digest?.origin === 'person'
                       ? 'Draft again (replaces the edited text; it stays in the history)'
                       : digest

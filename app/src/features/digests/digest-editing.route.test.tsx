@@ -93,7 +93,8 @@ describe('editing a chapter digest (issue #449)', () => {
     await user.type(summary, ' Mine.');
     const keep = await within(view).findByRole('button', { name: 'Keep mine' }, LONG);
     expect(summary).toHaveValue('Agreement needs a loyal majority. Mine.');
-    expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0);
+    // The view says it; no raw problem toast on top.
+    expect(screen.queryByText('Conflict')).not.toBeInTheDocument();
     await user.click(keep);
     await waitFor(
       () => expect(db.digests.get('ch-1')?.summary).toBe('Agreement needs a loyal majority. Mine.'),

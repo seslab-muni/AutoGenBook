@@ -18,6 +18,7 @@ import { isOutlineBusy } from '@/features/outline/outline-activity';
 import { mergeSourceScope } from '@/features/outline/source-scope';
 
 import { COLLABORATION_POLL_MS } from './comments';
+import { digestKeys } from './digests';
 import { projectKeys } from './keys';
 
 export type OutlineFlatSnapshot = [readonly unknown[], Page<OutlineNode> | undefined][];
@@ -448,7 +449,7 @@ export function useUpdateOutlineNodeMutation(
         await queryClient.cancelQueries({ queryKey: projectKeys.outlineNode(projectId, nodeId) });
         // A chapter digest says when its chapter's text changed since it was drafted (issue #449).
         void queryClient.invalidateQueries({
-          queryKey: [...projectKeys.outline(projectId), 'digests', 'list'],
+          queryKey: digestKeys.list(projectId),
         });
       }
       // Merge only what this PATCH sent (plus what the server derives from it) over the cached

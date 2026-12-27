@@ -57,7 +57,9 @@ export const digests = {
 
 function useDigestWrite(projectId: string) {
   const queryClient = useQueryClient();
-  return (saved: ChapterDigest) => {
+  return async (saved: ChapterDigest) => {
+    // A list fetch that started before this write must not land after it with the older text.
+    await queryClient.cancelQueries({ queryKey: digestKeys.list(projectId) });
     queryClient.setQueryData<ChapterDigest[]>(digestKeys.list(projectId), (current) =>
       current === undefined
         ? current

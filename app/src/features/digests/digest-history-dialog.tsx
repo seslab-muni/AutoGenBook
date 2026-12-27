@@ -47,7 +47,7 @@ export function DigestHistoryDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (next) setSelected(null);
+        if (!next) setSelected(null);
         onOpenChange(next);
       }}
     >

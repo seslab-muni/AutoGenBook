@@ -7,6 +7,7 @@ import { problemResponse } from './problem';
 
 /** Issue #449, as the API answers, simplified: a save is a person's text, the hash a counter. */
 let saves = 0;
+const collapseText = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
 
 function digestsOf(projectId: string): ChapterDigest[] {
   const chapters = [...db.outlineNodes.values()]
@@ -37,6 +38,18 @@ export const digestHandlers = [
       db.digestSaveFailure = null;
       return problemResponse(failure, 'Validation Failed', path, 'the summary is too long');
     }
+    const same =
+      current &&
+      current.summary === body.summary.trim() &&
+      JSON.stringify(current.terms.map((t) => [t.term, t.definition, t.nodeId ?? null])) ===
+        JSON.stringify(
+          body.terms.map((t) => [
+            collapseText(t.term),
+            collapseText(t.definition),
+            t.nodeId ?? null,
+          ]),
+        );
+    if (same) return HttpResponse.json(current);
     saves += 1;
     // As the server stores it: the summary trimmed, terms with whitespace collapsed.
     const collapse = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
