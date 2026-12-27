@@ -442,6 +442,7 @@ describe('suggestion card: ready to review', () => {
         title: 'Conflict',
         status: 409,
         detail: 'This needs your own LLM API key. Add it in your account settings.',
+        instance: '/api/v1/projects/p/outline/n/revisions',
         code: 'llm_key_required',
       },
     });

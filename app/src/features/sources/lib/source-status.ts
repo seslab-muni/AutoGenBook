@@ -148,5 +148,5 @@ export function recordLabel(source: Pick<Source, 'bibStatus' | 'jobs'>): string 
 /** The figures job's note when its figures were left undescribed for want of an LLM key. */
 export function figuresNote(source: Pick<Source, 'jobs'>): string | null {
   const job = source.jobs.find((candidate) => candidate.kind === 'figures');
-  return job?.reason === NO_LLM_KEY ? job.note : null;
+  return job?.reason === NO_LLM_KEY ? (job.note ?? null) : null;
 }
