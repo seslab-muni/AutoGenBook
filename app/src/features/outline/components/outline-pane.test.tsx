@@ -431,11 +431,15 @@ describe('OutlinePane row layout: the status, the actions, two densities', () =>
         'any-pointer-coarse:flex',
       );
       expect(other.querySelector('[data-row-actions]')).not.toHaveClass('any-pointer-coarse:flex');
-      // A dense row's one slot: the status gives way to them.
+      // A dense row's one slot: the status gives way to them on screen, and is still read (the
+      // selected row is the one the keyboard and a screen reader are on).
       const status = selected.querySelector('[data-row-status]');
-      if (density === 'dense') expect(status).toHaveClass('any-pointer-coarse:hidden');
-      else expect(status).not.toHaveClass('any-pointer-coarse:hidden');
-      expect(other.querySelector('[data-row-status]')).not.toHaveClass('any-pointer-coarse:hidden');
+      if (density === 'dense') expect(status).toHaveClass('any-pointer-coarse:sr-only');
+      else expect(status).not.toHaveClass('any-pointer-coarse:sr-only');
+      expect(status!.className).not.toMatch(/any-pointer-coarse:hidden/);
+      expect(other.querySelector('[data-row-status]')).not.toHaveClass(
+        'any-pointer-coarse:sr-only',
+      );
       unmount();
     }
   });

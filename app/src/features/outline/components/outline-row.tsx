@@ -756,7 +756,8 @@ function OutlineRowComponent({
   // both, the actions in a place of their own. Only the pointer shows the actions: a keyboard user
   // on the row keeps hearing and seeing its status, and reaches the actions through its menu
   // (Shift+F10). A finger cannot hover: where one may be the input, the selected row (the one
-  // tapped) shows them, as it shows its drag handle.
+  // tapped) shows them, as it shows its drag handle; a dense row's status then gives way on screen
+  // only - still read, as the selected row is the one the keyboard and a screen reader are on.
   const touchShown = isSelected && showActions;
   const actionsShown = moreOpen
     ? 'flex'
@@ -765,7 +766,7 @@ function OutlineRowComponent({
     moreOpen && !twoLine
       ? 'hidden'
       : showActions && !twoLine
-        ? cn('flex group-hover:hidden', touchShown && 'any-pointer-coarse:hidden')
+        ? cn('flex group-hover:hidden', touchShown && 'any-pointer-coarse:sr-only')
         : 'flex';
 
   const expander = hasChildren ? (

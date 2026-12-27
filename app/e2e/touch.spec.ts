@@ -70,13 +70,14 @@ test('a tap on a citation opens its evidence alone, in the Write view and read-o
     await expect(on.getByRole('dialog')).toBeVisible();
     await on.waitForTimeout(PAST_THE_DELAY_MS);
     await expect(on.getByRole('dialog')).toHaveCount(1);
-    await expect(on.getByRole('tooltip')).toHaveCount(0);
+    // In the DOM at all: the open dialog hides the rest from the accessibility tree (`getByRole`).
+    await expect(on.locator('[role="tooltip"]')).toHaveCount(0);
   };
   const closeByTap = async (on: Page) => {
     await on.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
     await expect(on.getByRole('dialog')).toBeHidden();
     await on.waitForTimeout(PAST_THE_DELAY_MS);
-    await expect(on.getByRole('tooltip')).toHaveCount(0);
+    await expect(on.locator('[role="tooltip"]')).toHaveCount(0);
   };
 
   // The owner, in the editable Write view.

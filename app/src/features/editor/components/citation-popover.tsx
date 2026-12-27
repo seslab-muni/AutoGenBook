@@ -109,7 +109,8 @@ export function CitationPopover({
     };
     const onReach = (event: Event) => {
       const chip = chipOf(event.target);
-      // Only the keyboard's move: not a tap's or a click's, nor the dialog handing focus back.
+      // Only the keyboard's move: not a tap's or a click's, nor the dialog handing focus back after
+      // one (after Escape it is the keyboard's, and previews, as for any keyboard focus).
       if (chip && keyboardActedLast()) show(chip);
     };
     const onOut = (event: Event) => {

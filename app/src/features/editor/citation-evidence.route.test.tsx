@@ -1,4 +1,5 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { NodeSelection } from 'prosemirror-state';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -59,6 +60,28 @@ describe('the passage and check behind each citation, in the editable Write view
     expect(flagged!.className).toContain('bg-destructive/12');
     expect(flagged!.className).toContain('font-semibold');
     expect(handAdded!.className).toContain('border-dashed');
+
+    // The keyboard (issue #476): the selection moved onto the atom previews it; Space opens the
+    // dialog, and the preview closes with it - the atom stays selected underneath.
+    const { view: editorView } = editorInternals();
+    const atom = flagged!.closest('[data-md-kind="citation"]')!;
+    let atomPos = -1;
+    editorView.state.doc.descendants((_node, pos) => {
+      if (atomPos < 0 && editorView.nodeDOM(pos) === atom) atomPos = pos;
+    });
+    fireEvent.keyDown(editorView.dom, { key: 'ArrowRight' });
+    act(() => {
+      editorView.dispatch(
+        editorView.state.tr.setSelection(NodeSelection.create(editorView.state.doc, atomPos)),
+      );
+    });
+    expect(await screen.findByRole('tooltip', {}, LONG)).toHaveTextContent('p. 2');
+    fireEvent.keyDown(editorView.dom, { key: ' ' });
+    expect(await screen.findByRole('dialog', {}, LONG)).toBeInTheDocument();
+    // Gone, not only hidden from the accessibility tree as the dialog hides what is outside it.
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull(), LONG);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
 
     await user.click(flagged!);
     const dialog = await screen.findByRole('dialog', {}, LONG);
