@@ -2,6 +2,8 @@
 
 The data behind `docs/ENGINE_REWRITE.md` A.13.
 
+The prototype it measured was removed in #483 (no gain); its code can still be read in #419.
+
 - `runs.jsonl`: one line per real run of the bench books (`input/bench/cs_book`, `input/bench/en_book`) with
   prod's models. Each line has:
   - the draft's citation check: cited sentences, and the sentences the check found unsupported;
