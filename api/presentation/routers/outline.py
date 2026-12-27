@@ -206,7 +206,8 @@ async def list_outline_nodes(
     Issue #445: `fields=head` (flat only) leaves each row's heavy fields out and carries its
     `rev`; its `ETag` names the whole head list, and `If-None-Match` with it answers `304`
     while nothing in it changed. `ids` (flat only, at most 200) returns just those rows, in
-    the outline's order, with their positions in the whole outline."""
+    the outline's order, with their positions in the whole outline; `total` is always the whole
+    outline's."""
     if format == "tree" and (fields == "head" or ids):
         raise ValidationFailed("fields=head and ids need format=flat", code="outline_format")
     project = await service.project(project_id)
@@ -230,7 +231,7 @@ async def list_outline_nodes(
         return Response(content=body, media_type="application/json", headers=headers)
     response.headers["ETag"] = _etag(project.outline_version)
     flat_items = [to_schema(entry) for entry in windowed]
-    return Page[OutlineNode](items=flat_items, total=len(items) if ids else total, limit=limit, offset=offset)
+    return Page[OutlineNode](items=flat_items, total=total, limit=limit, offset=offset)
 
 
 @router.put("", response_model=Page[OutlineNode])

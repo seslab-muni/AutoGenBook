@@ -86,8 +86,19 @@ async function fetchFlat(
   return page as Page<OutlineNode>;
 }
 
-/** The head list's `ETag` each cached outline was last refreshed against, by query key. */
-const headEtags = new Map<string, string>();
+/**
+ * The head list's `ETag` each cached outline object was refreshed against. Keyed by the object, so
+ * an outline changed here since (a patch, a restore, a badge bump: each a new object) or a refresh
+ * whose result was thrown away never answers for the server's state: its next refresh is a 200.
+ */
+const headEtags = new WeakMap<Page<OutlineNode>, string>();
+
+/** The cached row unchanged when the head row says nothing new, so it keeps its identity. */
+function sameHead(kept: OutlineNode, row: OutlineNodeHead): boolean {
+  return (Object.keys(row) as (keyof OutlineNodeHead)[]).every(
+    (field) => JSON.stringify(kept[field]) === JSON.stringify(row[field]),
+  );
+}
 
 /**
  * Issue #445: refreshes an outline the cache holds whole from its head list - the rows without
@@ -101,9 +112,8 @@ async function refreshFlat(
   projectId: string,
   params: { limit?: number },
   previous: Page<OutlineNode>,
-  key: string,
 ): Promise<Page<OutlineNode>> {
-  const etag = headEtags.get(key);
+  const etag = headEtags.get(previous);
   const result = await apiClient.GET('/api/v1/projects/{project_id}/outline', {
     params: {
       path: { project_id: projectId },
@@ -114,8 +124,6 @@ async function refreshFlat(
   if (result.response.status === 304) return previous;
   const head = (await unwrap(Promise.resolve(result))) as unknown as Page<OutlineNodeHead>;
   const nextEtag = result.response.headers.get('ETag');
-  if (nextEtag) headEtags.set(key, nextEtag);
-  else headEtags.delete(key);
   const cached = new Map(previous.items.map((node) => [node.id, node]));
   const changed = head.items
     .filter((row) => !cached.get(row.id)?.rev || cached.get(row.id)?.rev !== row.rev)
@@ -133,9 +141,16 @@ async function refreshFlat(
     const kept = cached.get(row.id);
     // A changed row deleted between the two requests is simply not there any more.
     if (full) items.push(full);
-    else if (kept && kept.rev === row.rev) items.push({ ...kept, ...row });
+    else if (kept && kept.rev === row.rev)
+      items.push(sameHead(kept, row) ? kept : { ...kept, ...row });
   }
-  return { ...head, items };
+  const unchanged =
+    items.length === previous.items.length &&
+    head.total === previous.total &&
+    items.every((node, index) => node === previous.items[index]);
+  const page = unchanged ? previous : { ...head, items };
+  if (nextEtag) headEtags.set(page, nextEtag);
+  return page;
 }
 
 export const outline = {
@@ -147,13 +162,14 @@ export const outline = {
       // Not while this tab is editing the outline (`outline-activity.ts`). Paused in a hidden tab
       // (`refetchIntervalInBackground` is off).
       refetchInterval: () => (isOutlineBusy(projectId) ? false : COLLABORATION_POLL_MS),
+      // The refresh keeps unchanged rows (and an unchanged outline) as the very objects they were,
+      // and the ETag map is keyed by the cached object: structural sharing would swap it.
+      structuralSharing: false,
       queryFn: async ({ client, queryKey }) => {
-        const key = JSON.stringify(queryKey);
         const previous = client.getQueryData<Page<OutlineNode>>(queryKey);
         if (previous !== undefined && !params.offset && previous.items.length === previous.total) {
-          return refreshFlat(projectId, params, previous, key);
+          return refreshFlat(projectId, params, previous);
         }
-        headEtags.delete(key);
         return fetchFlat(projectId, params);
       },
     }),
@@ -375,7 +391,8 @@ export function useUpdateOutlineNodeMutation(
           // Its heavy fields are this client's now: the next refresh takes the row again (#445).
           ...(body.contentMarkdown !== undefined ||
           body.contentLatex !== undefined ||
-          body.subPrompt !== undefined
+          body.subPrompt !== undefined ||
+          body.reviewerNotes !== undefined
             ? { rev: null }
             : {}),
           parentId: body.parentId ?? current.parentId,

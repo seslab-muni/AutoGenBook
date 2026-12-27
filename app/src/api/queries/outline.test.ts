@@ -86,6 +86,76 @@ describe('outline queries', () => {
     }
   });
 
+  it('after a change made here (a badge bump, a patch), the next refresh is a 200, not a 304 (#445)', async () => {
+    const sent: (string | null)[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      if (new URL(request.url).searchParams.get('fields') === 'head')
+        sent.push(request.headers.get('If-None-Match'));
+    };
+    server.events.on('request:start', listen);
+    try {
+      const { result, queryClient } = renderWithQueryClient(() =>
+        useQuery(outline.flat(PROJECT_ID)),
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      await result.current.refetch(); // a head list: its ETag is now known for this outline
+      await result.current.refetch(); // so this one asks with it
+      expect(sent.at(-1)).toBeTruthy();
+
+      // A guessed badge count the server never confirmed (as the comment and revision writes do).
+      const node = result.current.data!.items[0]!;
+      queryClient.setQueryData(outline.flat(PROJECT_ID).queryKey, (page) =>
+        page
+          ? {
+              ...page,
+              items: page.items.map((item) =>
+                item.id === node.id ? { ...item, openCommentCount: 99 } : item,
+              ),
+            }
+          : page,
+      );
+      await result.current.refetch();
+      // No If-None-Match: the server's head list replaces the guess.
+      expect(sent.at(-1)).toBeNull();
+      expect(result.current.data?.items[0]?.openCommentCount).toBe(node.openCommentCount);
+    } finally {
+      server.events.removeListener('request:start', listen);
+    }
+  });
+
+  it('takes the whole outline again when many rows changed', async () => {
+    const requests: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/outline')) requests.push(url.search);
+    };
+    server.events.on('request:start', listen);
+    try {
+      const { result } = renderWithQueryClient(() => useQuery(outline.flat(PROJECT_ID)));
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      const rows = [...db.outlineNodes.values()].filter((row) => row.projectId === PROJECT_ID);
+      for (const row of rows)
+        db.outlineNodes.set(row.id, { ...row, contentMarkdown: `${row.contentMarkdown} more` });
+      requests.length = 0;
+      // Read `data` once: the hook re-renders only for the result fields it has read.
+      expect(result.current.data?.items.length).toBe(rows.length);
+      await result.current.refetch();
+      if (rows.length > 50) {
+        expect(requests.some((search) => search.includes('ids='))).toBe(false);
+        expect(requests.at(-1)).not.toContain('fields=head');
+      } else {
+        expect(requests.at(-1)).toContain('ids=');
+      }
+      await waitFor(() =>
+        expect(
+          result.current.data?.items.every((item) => item.contentMarkdown.endsWith(' more')),
+        ).toBe(true),
+      );
+    } finally {
+      server.events.removeListener('request:start', listen);
+    }
+  });
+
   it('creating a node invalidates both outline views, which refetch to include it', async () => {
     const { result } = renderWithQueryClient(() => ({
       flat: useQuery(outline.flat(PROJECT_ID)),

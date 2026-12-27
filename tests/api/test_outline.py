@@ -366,6 +366,11 @@ async def test_head_list_carries_rev_and_answers_304_until_something_changes(aut
 
     again = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
+    # A proxy may have made it weak, or a client may list several.
+    for header in (f"W/{etag}", f'"other", {etag}'):
+        listed = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": header})
+        assert listed.status_code == 304
+    assert (await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": '"h0"'})).status_code == 200
 
     patched = await authed_client.patch(f"{url}/{section['id']}", json={"contentMarkdown": "New text."})
     assert patched.status_code == 200, patched.text
@@ -399,6 +404,7 @@ async def test_ids_returns_just_those_full_rows_with_their_positions(authed_clie
     body = response.json()
     assert [row["id"] for row in body["items"]] == [second["id"]]
     assert body["items"][0]["sectionNumber"] == "2" and "contentMarkdown" in body["items"][0]
+    assert body["total"] == 2
     assert first["id"] not in {row["id"] for row in body["items"]}
 
     refused = await authed_client.get(url, params={"format": "tree", "fields": "head"})
