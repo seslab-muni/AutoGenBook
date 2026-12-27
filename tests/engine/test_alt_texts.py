@@ -11,6 +11,7 @@ import pytest
 
 import figure_fixtures as fx
 from engine.assemble.ai_statement import AiUse, statement_markdown
+from engine.assemble.figures import captioned_warning
 from engine.figures.alt import clean_alt, load_alts
 from engine.figures.markers import placed_ids
 from fake_llm import FakeLLM
@@ -91,6 +92,40 @@ def test_every_export_carries_the_alt_text_and_the_statement_counts_it(book_with
     assert 'descr="Sales rise from 2 to 9 &quot;units&quot;."' in xml
     # Only what began as the system's draft is declared; a person's own text is not.
     assert "People confirmed or corrected the text alternative of 1 figure that the system had drafted." in md
+
+
+def test_an_export_names_the_sections_whose_pictures_carry_only_their_caption(book_with_figures) -> None:
+    """Issue #480: a picture without a confirmed text alternative (a draft, or none) is printed with
+    its caption as the alternative text, and the export says so, naming its section."""
+    work, run = book_with_figures
+    where = {
+        f: p.stem.replace("-", ".")
+        for p in sorted((run.out_dir / "sections").glob("*.md")) for f in placed_ids(p.read_text(encoding="utf-8"))
+    }
+    assert len(where) > 1  # the fixture places more than one: a confirmed one and drafts
+    first, *others = sorted(where)
+    alts = {first: {"alt": "A person confirmed this one.", "state": "confirmed", "drafted": True, "source": "authors"}}
+    alts |= {k: {"alt": "A draft nobody checked.", "state": "drafted", "drafted": True, "source": "authors"} for k in others}
+    (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": alts}), encoding="utf-8")
+
+    def warnings(export) -> list[str]:
+        return [line for line in export.lines if "Alt text not confirmed" in line]
+
+    export = _run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown")
+    assert export.exit_code == 0, export.text
+    md = next(p for p in run.out_dir.glob("*.md") if p.name != "README.md").read_text(encoding="utf-8")
+    assert "A draft nobody checked." not in md and "![A person confirmed this one.](figures/" in md
+    (line,) = warnings(export)
+    assert f"({len(others)} figure" in line and all(where[k] in line for k in others), line
+
+    # Every one confirmed: no warning. None at all (a book never described): every one named.
+    for entry in alts.values():
+        entry["state"] = "confirmed"
+    (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": alts}), encoding="utf-8")
+    assert not warnings(_run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown"))
+    (run.out_dir / "figure_alts.json").unlink()
+    (line,) = warnings(_run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown"))
+    assert f"({len(where)} figure" in line and all(s in line for s in set(where.values())), line
 
 
 @pytest.mark.parametrize("language", ["en", "cs"])
@@ -186,3 +221,14 @@ def test_an_unconfirmed_draft_is_not_printed_and_the_statement_counts_only_print
     (run.out_dir / "figure_alts.json").write_text("[not json", encoding="utf-8")
     broken = _run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown")
     assert broken.exit_code == 0, broken.text
+
+
+@pytest.mark.parametrize(("captioned", "line"), [
+    ([("2-2", "a")], "Alt text not confirmed in section 2.2 (1 figure): exported with its caption as the alternative text."),
+    ([("2-2", "a"), ("2-2", "b")], "Alt text not confirmed in section 2.2 (2 figures): exported with their captions as the alternative text."),
+    ([("1-2", "a"), ("2-1", "b"), ("3-4", "c")], "Alt text not confirmed in sections 1.2, 2.1 and 3.4 (3 figures): exported with their captions as the alternative text."),
+    ([(str(i), f"f{i}") for i in range(1, 23)], "Alt text not confirmed in sections " + ", ".join(str(i) for i in range(1, 20)) + " and 3 more (22 figures): exported with their captions as the alternative text."),
+    ([], ""),
+])
+def test_captioned_warning(captioned: list[tuple[str, str]], line: str) -> None:
+    assert captioned_warning(captioned) == line
