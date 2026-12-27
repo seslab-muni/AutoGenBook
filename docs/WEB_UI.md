@@ -163,7 +163,9 @@ pane's status bar or the exported `toggleOutlineDensity`). **Normal** (the defau
 are two lines, 56 px: the number and title have the first line to themselves, and the second holds
 the status, the badges, the three actions in a place of their own (shown on hover, so the status
 never swaps out) and the page budget. **Dense** rows are today's single 28 px line whose right-hand
-slot swaps the status for the actions on hover. Both have 24 px actions and drag handle (a chevron's
+slot swaps the status for the actions on hover. A finger cannot hover: where one may be the input
+(`any-pointer-coarse`: a touch screen, a tablet with a trackpad, a touchscreen laptop) the selected
+row - the one tapped - shows its actions, as it shows its drag handle (#476). Both have 24 px actions and drag handle (a chevron's
 24 px box extends to the right, never under the handle); what yields when narrow and the drop zones
 follow the row size. A new row
 opens only on an explicit action (the toolbar "+" for a chapter, a row's "+" for a sub-section, Enter
@@ -359,15 +361,18 @@ bracket (`[a; b]`) or separated only by spaces on one line (`[a] [b]`) are one c
 view (`wysiwyg/parse.ts`). A chip reads as the cluster's rendered text (`[1, 2]`,
 `(Vargo & Akaka, 2009, p. 3)`); a cluster the rendering lacks (just typed) reads as its sources'
 names and pages until the rendering is asked for again, 1.2 s after the section's saved version
-changes. Resting the pointer on a chip for 200 ms,
-focusing it (the read-only view's chips are buttons; unresolved ones are `aria-disabled` but still
-focusable) or moving the Write view's selection onto a citation atom (the atom fires
-`citation-select`, `wysiwyg/citation-events.ts`) opens `CitationPopover`: a fixed-position
+changes. Resting a pointer that hovers (mouse, trackpad, a pen above the screen; not a finger,
+by each event's `pointerType`) on a chip for 200 ms, the keyboard focusing it (the read-only
+view's chips are buttons; unresolved ones are `aria-disabled` but still focusable) or the keyboard
+moving the Write view's selection onto a citation atom (the atom fires `citation-select`,
+`wysiwyg/citation-events.ts`) opens `CitationPopover` - not focus or a selection a tap or a click
+brought (`lib/input-modality.ts`, #476): a fixed-position
 `role="tooltip"` the chip is `aria-describedby`, with each cited work's entry in the style and the
 locator (in the book language's terms: `s. 5` in Czech, `p. 5` in English), status and passage
-of each key; it never takes focus and closes on
-Escape, scroll, or when the pointer/focus/selection leaves (it follows a chip a new rendering
-replaces).
+of each key; it never takes focus and closes on any press, Escape, scroll, when the
+pointer/focus/selection leaves, when focus leaves the text for another surface, and while the
+evidence dialog is open: a tap, a click or the keyboard on a chip opens the dialog alone (it
+follows a chip a new rendering replaces).
 
 **The passage and check behind each citation (issue #367).** The sheet reads
 `GET .../outline/{nodeId}/citation-evidence` (`citations.evidence`, under the section's outline key,
@@ -480,12 +485,12 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   dialog on click), the caption line `<label> <number>: <caption>.` with `<source word>` and the
   source's citation chip (file name; page or slide in its tooltip; nothing for own work), and
   references as `obr. 3.2` links that scroll to the figure, with the thumbnail in a hover card
-  (200 ms). A citation chip followed by a reference in parentheses reads as one parenthesis when
+  (200 ms; on a hovering pointer or the keyboard's focus, not on a tap's focus). A citation chip followed by a reference in parentheses reads as one parenthesis when
   the style prints the cluster in one, as the book does: `(` chip `9, s. 3` `; obr. 3.2)` (#337).
   The Write view keeps the citation atom and the reference as they are typed. An unknown or excluded figure is an image-off placeholder with an accessible name
   (`Missing figure: <caption>`); outside the provider (artifact previews) every figure is one.
 - *Write view.* A placement paragraph is a `figure` block atom drawn by the same renderer, with a
-  pencil button (on hover) opening a small caption form that rewrites the alt text in the
+  pencil button (on hover; always where a finger may be the input) opening a small caption form that rewrites the alt text in the
   placement (`FigureCaptionPopover`; a press elsewhere or a scroll cancels it, and a caption that
   prints the same writes nothing); Backspace/Delete remove it like any atom and the source
   round-trips exactly. Controls inside an atom (the caption button, a reference's link) get their
