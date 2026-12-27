@@ -25,9 +25,10 @@ import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Sequence
+from typing import Literal, Mapping, Sequence
 
 from engine.assemble.citeproc import ADJOIN_CLOSE, ADJOIN_OPEN
+from engine.figures.alt import attribute_value
 from engine.figures.kb import RunFigures
 from engine.figures.markers import (
     PLACEMENT_RE,
@@ -100,6 +101,10 @@ class FigureRenderer:
     numbers: dict[str, str] = field(default_factory=dict)  # figure id -> "3.2"
     missing: list[tuple[str, str]] = field(default_factory=list)  # (node key, figure id) placed but unknown
     printed: set[str] = field(default_factory=set)
+    # Figure id -> its text alternative (`engine.figures.alt`, `figure_alts.json`); a figure without
+    # one is described by its caption, as before.
+    alts: Mapping[str, str] = field(default_factory=dict)
+    alt_printed: set[str] = field(default_factory=set)  # printed with a text alternative of its own
 
     def number_sections(self, sections: Sequence[tuple[str, int, str]]) -> None:
         """`sections`: (node key, chapter number, body) in document order.
@@ -197,10 +202,17 @@ class FigureRenderer:
                     return f"\n\n{cells}\n\nTable: {title}{' ' + credit if credit else ''}\n\n"
                 return f"\n\n*{title}*" + (f" {credit}" if credit else "") + f"\n\n{cells}\n\n"
             path = f"{FIGURES_DIR}/{self.asset_name(figure_id)}"
+            alt = " ".join(str(self.alts.get(figure_id) or "").split())
+            if alt:
+                self.alt_printed.add(figure_id)
             if self.mode == "latex":
-                return f"![{title}{' ' + credit if credit else ''}]({path}){self._size(figure_id)}"
+                # The caption is the figure's caption; `alt` its text alternative (Word: the picture's
+                # description; LaTeX: `\includegraphics[alt=...]`, which only a tagged PDF passes on).
+                size = self._size(figure_id)
+                attrs = f'{size[:-1]} alt="{attribute_value(alt)}"}}' if alt else size
+                return f"![{title}{' ' + credit if credit else ''}]({path}){attrs}"
             line = f"*{title}*" + (f" {credit}" if credit else "")
-            return f"![{_alt((caption or label).rstrip('.'))}]({path})\n\n{line}"
+            return f"![{_alt(alt or (caption or label).rstrip('.'))}]({path})\n\n{line}"
 
         def reference(match: re.Match[str]) -> str:
             figure_id = match.group("id")

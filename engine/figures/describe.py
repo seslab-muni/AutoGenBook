@@ -108,6 +108,11 @@ class FigureDescriber:
         return not self._disabled
 
     @property
+    def disabled_reason(self) -> str:
+        """Why describing is off ("" while it is on)."""
+        return self._disabled
+
+    @property
     def api_key(self) -> str | None:
         return self._api_key
 

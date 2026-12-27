@@ -124,6 +124,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--draft-digests", action="store_true",
                    help="book: draft the summary and key terms of the chapters from their sections as they stand; generate nothing else")
     p.add_argument("--digest-keys", default=None, help="with --draft-digests: only these chapters, e.g. 1,3")
+    p.add_argument("--draft-alt-texts", action="store_true",
+                   help="book: draft the text alternatives of the figures the sections place (out/figure_alts.json); generate nothing else")
+    p.add_argument("--figure-keys", default=None, help="with --draft-alt-texts: only these figure ids")
     p.add_argument("--plan-node", default=None, help="with --plan-only: propose only this node's sections (its key, e.g. 2-1)")
     p.add_argument("--plan-hint", default=None, help="with --plan-only: a file with the author's draft or syllabus to build on")
     p.add_argument("--plan-instruction", default=None, help="with --plan-only: the author's instruction for this proposal")

@@ -53,6 +53,8 @@ class AssemblyStyle:
     # Chapter digests (`engine/digest.py`) by chapter key: each chapter closes with its summary and
     # key terms, the glossary precedes the reference list; None: neither.
     digests: Mapping[str, Mapping[str, Any]] | None = None
+    # Figure id -> its text alternative (`engine.figures.alt`): printed as the picture's alt text.
+    figure_alts: Mapping[str, str] = field(default_factory=dict)
     latex_vars: dict[str, str] = field(default_factory=dict)
     abstract: str | None = None
     toc: bool = True
@@ -200,7 +202,7 @@ async def assemble_outputs(
     def figure_renderer(mode: str) -> FigureRenderer | None:
         if run_figures is None:
             return None
-        return FigureRenderer(run_figures, language, mode=mode, per_chapter=style.top_level == "chapter")  # type: ignore[arg-type]
+        return FigureRenderer(run_figures, language, mode=mode, per_chapter=style.top_level == "chapter", alts=style.figure_alts)  # type: ignore[arg-type]
 
     # Records as the sidecars hold them now: one confirmed since the KB was built applies to an export.
     kb_data = refresh_records(read_json(ctx.paths.kb_sources))

@@ -405,6 +405,14 @@ class DigestSettings:
 
 
 @dataclass(frozen=True)
+class AltTextSettings:
+    """`--draft-alt-texts`: draft the text alternatives of the figures the sections place, as they
+    now stand (`out/figure_alts.json`); generate nothing else. `keys`: only these figure ids."""
+
+    keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PlanSettings:
     """`--plan-only` (issue #185): propose an outline instead of writing a
     book. Without `node_key` the whole outline (chapters, then each chapter's
@@ -494,6 +502,7 @@ class RunConfig:
     plan: PlanSettings | None = None
     check: CheckSettings | None = None
     draft_digests: DigestSettings | None = None
+    draft_alt_texts: AltTextSettings | None = None
     args: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -643,6 +652,15 @@ class RunConfig:
             if check is not None or plan is not None:
                 raise ConfigError("--draft-digests cannot be combined with --check-citations or --plan-only")
             draft_digests = DigestSettings(keys=tuple(k.strip() for k in (args.digest_keys or "").split(",") if k.strip()))
+        draft_alt_texts: AltTextSettings | None = None
+        if getattr(args, "draft_alt_texts", False):
+            if mode != "book":
+                raise ConfigError("--draft-alt-texts is a book-mode option")
+            if check is not None or plan is not None or draft_digests is not None:
+                raise ConfigError("--draft-alt-texts cannot be combined with another check or draft mode")
+            draft_alt_texts = AltTextSettings(keys=tuple(k.strip() for k in (args.figure_keys or "").split(",") if k.strip()))
+        if getattr(args, "figure_keys", None) and draft_alt_texts is None:
+            raise ConfigError("--figure-keys needs --draft-alt-texts")
         if getattr(args, "digest_keys", None) and draft_digests is None:
             raise ConfigError("--digest-keys needs --draft-digests")
         if getattr(args, "digests", False) and mode != "book":
@@ -697,6 +715,7 @@ class RunConfig:
             plan=plan,
             check=check,
             draft_digests=draft_digests,
+            draft_alt_texts=draft_alt_texts,
             args=serial,
         )
 
@@ -705,7 +724,7 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"plan", "check", "draft_digests"}:
+            if f.name in {"plan", "check", "draft_digests", "draft_alt_texts"}:
                 out[f.name] = None if value is None else {k.name: _json_safe(getattr(value, k.name)) for k in fields(value)}
             elif f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
                 out[f.name] = {
