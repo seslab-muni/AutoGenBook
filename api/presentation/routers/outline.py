@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-import uuid
-
+import hashlib
 import re
+import uuid
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
 from api.application.outline import OutlineService
 from api.application.outline_import import OutlineImportService
 from api.application.revision_apply import content_hash
-from api.core.errors import PreconditionFailed
+from api.core.errors import PreconditionFailed, ValidationFailed
 from api.domain.models import OutlineNode as OutlineNodeDomain
-from api.domain.outline import OutlineTree
+from api.domain.outline import OutlineTree, heavy_rev
 from api.application.runs import RunService
 from api.domain.models import User
 from api.application.access import AccessService, Capability, ProjectAccess
@@ -25,6 +25,7 @@ from api.presentation.schemas.outline import (
     OutlineDraftNode,
     OutlineNode,
     OutlineNodeCreate,
+    OutlineNodeHead,
     OutlineNodeTree,
     OutlineNodeUpdate,
     OutlineParseRequest,
@@ -82,6 +83,37 @@ def to_schema(node: OutlineNodeDomain) -> OutlineNode:
         pending_suggestion_count=node.pending_suggestion_count,
         open_major_issue_count=node.open_major_issue_count,
         open_minor_issue_count=node.open_minor_issue_count,
+        rev=heavy_rev(node),
+        created_at=node.created_at,
+        updated_at=node.updated_at,
+    )
+
+
+def head_schema(node: OutlineNodeDomain) -> OutlineNodeHead:
+    return OutlineNodeHead(
+        id=node.id,
+        parent_id=node.parent_id,
+        order_index=node.order_index,
+        cli_key=node.cli_key,
+        title=node.title,
+        summary=node.summary,
+        level=node.level,
+        section_number=node.section_number,
+        status=node.status,
+        target_pages=node.target_pages,
+        word_budget=node.word_budget,
+        actual_words=node.actual_words,
+        equation_density_level=node.equation_density_level,
+        math_level=node.math_level,
+        reviewer_score=node.reviewer_score,
+        content_locked=node.content_locked,
+        source_scope=node.source_scope,
+        source_ids=node.source_ids,
+        open_comment_count=node.open_comment_count,
+        pending_suggestion_count=node.pending_suggestion_count,
+        open_major_issue_count=node.open_major_issue_count,
+        open_minor_issue_count=node.open_minor_issue_count,
+        rev=heavy_rev(node),
         created_at=node.created_at,
         updated_at=node.updated_at,
     )
@@ -138,25 +170,66 @@ def draft_to_schema(node: MergedNode) -> OutlineDraftNode:
     )
 
 
-@router.get("", response_model=Page[OutlineNode] | Page[OutlineNodeTree])
+# Head lists are polled (issue #445): the browser revalidates them, and an unchanged one is a 304.
+_REVALIDATE = "private, no-cache"
+# The most rows `ids` may name: a client that needs more takes the whole outline.
+_MAX_IDS = 200
+
+
+def _none_match(if_none_match: str | None, etag: str) -> bool:
+    if if_none_match is None:
+        return False
+    tags = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+    return etag in tags or "*" in tags
+
+
+@router.get(
+    "",
+    response_model=Page[OutlineNode] | Page[OutlineNodeTree] | Page[OutlineNodeHead],
+    responses={304: {"description": "`fields=head`: the head list the `If-None-Match` ETag names is still current."}},
+)
 async def list_outline_nodes(
     project_id: uuid.UUID,
     response: Response,
     format: str = Query(default="flat", pattern="^(flat|tree)$"),
+    fields: str = Query(default="all", pattern="^(all|head)$"),
+    ids: list[uuid.UUID] | None = Query(default=None, max_length=_MAX_IDS),
     limit: int = Query(default=_DEFAULT_LIST_LIMIT, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
+    if_none_match: str | None = Header(default=None),
     service: OutlineService = Depends(get_outline_service),
     access: ProjectAccess = Depends(project_rule(Capability.read)),
-) -> Page[OutlineNode] | Page[OutlineNodeTree]:
-    """`ETag` is the outline's structural version: send it back as
-    `If-Match` on `PUT` to replace only the outline you loaded."""
+) -> Page[OutlineNode] | Page[OutlineNodeTree] | Page[OutlineNodeHead] | Response:
+    """`ETag` of a full list is the outline's structural version: send it back as
+    `If-Match` on `PUT` to replace only the outline you loaded.
+
+    Issue #445: `fields=head` (flat only) leaves each row's heavy fields out and carries its
+    `rev`; its `ETag` names the whole head list, and `If-None-Match` with it answers `304`
+    while nothing in it changed. `ids` (flat only, at most 200) returns just those rows, in
+    the outline's order, with their positions in the whole outline; `total` is always the whole
+    outline's."""
+    if format == "tree" and (fields == "head" or ids):
+        raise ValidationFailed("fields=head and ids need format=flat", code="outline_format")
     project = await service.project(project_id)
-    response.headers["ETag"] = _etag(project.outline_version)
     items, total = await service.list(project_id, format=format)
-    windowed = items[offset : offset + limit]
     if format == "tree":
-        tree_items = [tree_to_schema(entry) for entry in windowed]
+        response.headers["ETag"] = _etag(project.outline_version)
+        tree_items = [tree_to_schema(entry) for entry in items[offset : offset + limit]]
         return Page[OutlineNodeTree](items=tree_items, total=total, limit=limit, offset=offset)
+    if ids:
+        wanted = set(ids)
+        items = [entry for entry in items if entry.id in wanted]
+    windowed = items[offset : offset + limit]
+    if fields == "head":
+        body = Page[OutlineNodeHead](
+            items=[head_schema(entry) for entry in windowed], total=total, limit=limit, offset=offset
+        ).model_dump_json(by_alias=True)
+        etag = f'"h{hashlib.blake2b(body.encode("utf-8"), digest_size=12).hexdigest()}"'
+        headers = {"ETag": etag, "Cache-Control": _REVALIDATE}
+        if _none_match(if_none_match, etag):
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+        return Response(content=body, media_type="application/json", headers=headers)
+    response.headers["ETag"] = _etag(project.outline_version)
     flat_items = [to_schema(entry) for entry in windowed]
     return Page[OutlineNode](items=flat_items, total=total, limit=limit, offset=offset)
 

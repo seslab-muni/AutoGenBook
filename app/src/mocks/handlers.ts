@@ -1369,7 +1369,50 @@ const outlineHandlers = [
       const tree = db.outlineTreeForProject(projectId);
       return HttpResponse.json({ ...paginate(tree, url), total: flat.length });
     }
-    return HttpResponse.json(paginate(flat, url), {
+    // Issue #445: the heavy fields' digest, the head list and the rows by id, as the API does.
+    const withRev = flat.map((node) => ({
+      ...node,
+      rev: [
+        node.subPrompt ?? '',
+        node.contentMarkdown,
+        node.contentLatex,
+        JSON.stringify(node.ragCitations ?? []),
+        node.reviewerNotes ?? '',
+        JSON.stringify(node.reviewSummary ?? null),
+      ].join('\u0000'),
+    }));
+    const ids = url.searchParams.getAll('ids');
+    if (ids.length > 0) {
+      const rows = withRev.filter((node) => ids.includes(node.id));
+      return HttpResponse.json({ ...paginate(rows, url), total: rows.length });
+    }
+    if (url.searchParams.get('fields') === 'head') {
+      const heads = withRev.map((node) => {
+        const {
+          subPrompt: _a,
+          contentMarkdown: _b,
+          contentLatex: _c,
+          ragCitations: _d,
+          reviewerNotes: _e,
+          reviewSummary: _f,
+          ...head
+        } = node;
+        void [_a, _b, _c, _d, _e, _f];
+        return head;
+      });
+      const page = paginate(heads, url);
+      const json = JSON.stringify(page);
+      let hash = 0;
+      for (let i = 0; i < json.length; i += 1) hash = (hash * 31 + json.charCodeAt(i)) | 0;
+      const etag = `"h${(hash >>> 0).toString(16)}"`;
+      if (request.headers.get('If-None-Match') === etag) {
+        return new HttpResponse(null, { status: 304, headers: { ETag: etag } });
+      }
+      return HttpResponse.json(page, {
+        headers: { ETag: etag, 'Cache-Control': 'private, no-cache' },
+      });
+    }
+    return HttpResponse.json(paginate(withRev, url), {
       headers: { ETag: db.outlineEtag(projectId) },
     });
   }),

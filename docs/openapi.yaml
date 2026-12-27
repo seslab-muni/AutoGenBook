@@ -1854,9 +1854,25 @@ paths:
       tags:
       - outline
       summary: List Outline Nodes
-      description: '`ETag` is the outline''s structural version: send it back as
+      description: '`ETag` of a full list is the outline''s structural version: send
+        it back as
 
-        `If-Match` on `PUT` to replace only the outline you loaded.'
+        `If-Match` on `PUT` to replace only the outline you loaded.
+
+
+        Issue #445: `fields=head` (flat only) leaves each row''s heavy fields out
+        and carries its
+
+        `rev`; its `ETag` names the whole head list, and `If-None-Match` with it answers
+        `304`
+
+        while nothing in it changed. `ids` (flat only, at most 200) returns just those
+        rows, in
+
+        the outline''s order, with their positions in the whole outline; `total` is
+        always the whole
+
+        outline''s.'
       operationId: outline-list_outline_nodes
       security:
       - cookieAuth: []
@@ -1876,6 +1892,26 @@ paths:
           pattern: ^(flat|tree)$
           default: flat
           title: Format
+      - name: fields
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^(all|head)$
+          default: all
+          title: Fields
+      - name: ids
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: array
+            items:
+              type: string
+              format: uuid
+            maxItems: 200
+          - type: 'null'
+          title: Ids
       - name: limit
         in: query
         required: false
@@ -1893,6 +1929,14 @@ paths:
           minimum: 0
           default: 0
           title: Offset
+      - name: if-none-match
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: If-None-Match
       responses:
         '200':
           description: Successful Response
@@ -1902,7 +1946,11 @@ paths:
                 anyOf:
                 - $ref: '#/components/schemas/Page_OutlineNode_'
                 - $ref: '#/components/schemas/Page_OutlineNodeTree_'
+                - $ref: '#/components/schemas/Page_OutlineNodeHead_'
                 title: Response Outline-List Outline Nodes
+        '304':
+          description: '`fields=head`: the head list the `If-None-Match` ETag names
+            is still current.'
         '422':
           description: Validation Error
           content:
@@ -7015,6 +7063,11 @@ components:
           - type: string
           - type: 'null'
           title: Contenthash
+        rev:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Rev
         createdAt:
           type: string
           format: date-time
@@ -7118,6 +7171,131 @@ components:
       required:
       - title
       title: OutlineNodeCreate
+    OutlineNodeHead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        parentId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Parentid
+        orderIndex:
+          type: integer
+          title: Orderindex
+        cliKey:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Clikey
+        title:
+          type: string
+          title: Title
+        summary:
+          type: string
+          title: Summary
+        level:
+          type: integer
+          title: Level
+        sectionNumber:
+          type: string
+          title: Sectionnumber
+        status:
+          $ref: '#/components/schemas/NodeStatus'
+        targetPages:
+          type: number
+          title: Targetpages
+        wordBudget:
+          type: integer
+          title: Wordbudget
+        actualWords:
+          type: integer
+          title: Actualwords
+        equationDensityLevel:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Equationdensitylevel
+        mathLevel:
+          $ref: '#/components/schemas/MathLevel'
+        reviewerScore:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Reviewerscore
+        contentLocked:
+          type: boolean
+          title: Contentlocked
+        sourceScope:
+          $ref: '#/components/schemas/SourceScope'
+        sourceIds:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Sourceids
+        openCommentCount:
+          type: integer
+          title: Opencommentcount
+          default: 0
+        pendingSuggestionCount:
+          type: integer
+          title: Pendingsuggestioncount
+          default: 0
+        openMajorIssueCount:
+          type: integer
+          title: Openmajorissuecount
+          default: 0
+        openMinorIssueCount:
+          type: integer
+          title: Openminorissuecount
+          default: 0
+        rev:
+          type: string
+          title: Rev
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+      type: object
+      required:
+      - id
+      - parentId
+      - orderIndex
+      - title
+      - summary
+      - level
+      - sectionNumber
+      - status
+      - targetPages
+      - wordBudget
+      - actualWords
+      - equationDensityLevel
+      - mathLevel
+      - contentLocked
+      - sourceScope
+      - sourceIds
+      - rev
+      - createdAt
+      - updatedAt
+      title: OutlineNodeHead
+      description: '`OutlineNode` without its heavy fields (`subPrompt`, `contentMarkdown`,
+        `contentLatex`,
+
+        `ragCitations`, `reviewerNotes`, `reviewSummary`): `GET /outline?fields=head`
+        (issue #445). A
+
+        client that holds the full row whose `rev` equals this one''s keeps its heavy
+        fields and takes
+
+        the rest from here; for any other row it asks for the full rows (`?ids=`).'
     OutlineNodeTree:
       properties:
         id:
@@ -7232,6 +7410,11 @@ components:
           - type: string
           - type: 'null'
           title: Contenthash
+        rev:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Rev
         createdAt:
           type: string
           format: date-time
@@ -7576,6 +7759,29 @@ components:
       - limit
       - offset
       title: Page[File]
+    Page_OutlineNodeHead_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/OutlineNodeHead'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+        limit:
+          type: integer
+          title: Limit
+        offset:
+          type: integer
+          title: Offset
+      type: object
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      title: Page[OutlineNodeHead]
     Page_OutlineNodeTree_:
       properties:
         items:

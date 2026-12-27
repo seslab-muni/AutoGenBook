@@ -636,8 +636,12 @@ unsaved edits and then adopt the rewritten text.
 
 *Freshness.* The open section's threads and the outline's badge counts are fetched again
 every 15 s (`COLLABORATION_POLL_MS`; paused while the tab is hidden), so a second user's
-comment, reply or badge shows up without any action. A section's own content is not
-polled: another editor's change arrives with the next refetch of the node (focus, remount).
+comment, reply or badge shows up without any action. The outline is refreshed from its head
+list (`outline.flat`, issue #445): an unchanged outline is an empty `304` (the client sends
+`If-None-Match` itself; API requests bypass the browser cache), rows whose `rev` is unchanged keep
+their texts, and only changed rows are fetched again (`?ids=`), also after the studio's own saves
+invalidate the list. A section's own content is not polled: another editor's change arrives
+with the next refetch of the node (focus, remount).
 
 *Highlights.* Write view: `markdown-view.tsx` is memoised and its parsed element
 depends on the Markdown alone, with module-level component overrides reading chips'

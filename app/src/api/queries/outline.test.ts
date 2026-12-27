@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { comments } from './comments';
 import { problemResponse } from '@/mocks/problem';
+import { db } from '@/mocks/db';
 import { server } from '@/mocks/server';
 import { renderWithQueryClient, waitFor } from '@/test/query-test-utils';
 
@@ -29,6 +30,130 @@ describe('outline queries', () => {
     expect(result.current.flat.data?.total).toBe(result.current.tree.data?.total);
     expect(result.current.tree.data?.items[0]?.children?.length).toBeGreaterThan(0);
     expect(result.current.flat.data?.items.every((node) => !('children' in node))).toBe(true);
+  });
+
+  it('refreshes from the head list: only a changed row is fetched again, the others kept (#445)', async () => {
+    const requests: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/outline')) requests.push(url.search);
+    };
+    const statuses: number[] = [];
+    const answered = ({ response }: { response: Response }) => {
+      statuses.push(response.status);
+    };
+    server.events.on('request:start', listen);
+    server.events.on('response:mocked', answered);
+    try {
+      const { result } = renderWithQueryClient(() => useQuery(outline.flat(PROJECT_ID)));
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      const before = result.current.data!;
+      const [changed, kept] = before.items.filter((node) => node.parentId !== null);
+      expect(changed && kept).toBeTruthy();
+
+      // Someone else's save: only the database changes.
+      const row = db.outlineNodes.get(changed!.id)!;
+      db.outlineNodes.set(changed!.id, { ...row, contentMarkdown: 'Text written elsewhere.' });
+      requests.length = 0;
+      await result.current.refetch();
+
+      await waitFor(() =>
+        expect(
+          result.current.data?.items.find((node) => node.id === changed!.id)?.contentMarkdown,
+        ).toBe('Text written elsewhere.'),
+      );
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toContain('fields=head');
+      expect(requests[1]).toContain(`ids=${changed!.id}`);
+      // An unchanged row is the very object it was (nothing re-renders for it).
+      expect(result.current.data?.items.find((node) => node.id === kept!.id)).toBe(
+        before.items.find((node) => node.id === kept!.id),
+      );
+      expect(result.current.data?.items.map((node) => node.id)).toEqual(
+        before.items.map((node) => node.id),
+      );
+
+      // Nothing changed: one head request, answered 304, and the cached outline as it was.
+      const settled = result.current.data;
+      requests.length = 0;
+      await result.current.refetch();
+      expect(requests).toHaveLength(1);
+      expect(statuses.at(-1)).toBe(304);
+      expect(result.current.data).toBe(settled);
+    } finally {
+      server.events.removeListener('request:start', listen);
+      server.events.removeListener('response:mocked', answered);
+    }
+  });
+
+  it('after a change made here (a badge bump, a patch), the next refresh is a 200, not a 304 (#445)', async () => {
+    const sent: (string | null)[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      if (new URL(request.url).searchParams.get('fields') === 'head')
+        sent.push(request.headers.get('If-None-Match'));
+    };
+    server.events.on('request:start', listen);
+    try {
+      const { result, queryClient } = renderWithQueryClient(() =>
+        useQuery(outline.flat(PROJECT_ID)),
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      await result.current.refetch(); // a head list: its ETag is now known for this outline
+      await result.current.refetch(); // so this one asks with it
+      expect(sent.at(-1)).toBeTruthy();
+
+      // A guessed badge count the server never confirmed (as the comment and revision writes do).
+      const node = result.current.data!.items[0]!;
+      queryClient.setQueryData(outline.flat(PROJECT_ID).queryKey, (page) =>
+        page
+          ? {
+              ...page,
+              items: page.items.map((item) =>
+                item.id === node.id ? { ...item, openCommentCount: 99 } : item,
+              ),
+            }
+          : page,
+      );
+      await result.current.refetch();
+      // No If-None-Match: the server's head list replaces the guess.
+      expect(sent.at(-1)).toBeNull();
+      expect(result.current.data?.items[0]?.openCommentCount).toBe(node.openCommentCount);
+    } finally {
+      server.events.removeListener('request:start', listen);
+    }
+  });
+
+  it('takes the whole outline again when many rows changed', async () => {
+    const requests: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/outline')) requests.push(url.search);
+    };
+    server.events.on('request:start', listen);
+    try {
+      const { result } = renderWithQueryClient(() => useQuery(outline.flat(PROJECT_ID)));
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      const rows = [...db.outlineNodes.values()].filter((row) => row.projectId === PROJECT_ID);
+      for (const row of rows)
+        db.outlineNodes.set(row.id, { ...row, contentMarkdown: `${row.contentMarkdown} more` });
+      requests.length = 0;
+      // Read `data` once: the hook re-renders only for the result fields it has read.
+      expect(result.current.data?.items.length).toBe(rows.length);
+      await result.current.refetch();
+      if (rows.length > 50) {
+        expect(requests.some((search) => search.includes('ids='))).toBe(false);
+        expect(requests.at(-1)).not.toContain('fields=head');
+      } else {
+        expect(requests.at(-1)).toContain('ids=');
+      }
+      await waitFor(() =>
+        expect(
+          result.current.data?.items.every((item) => item.contentMarkdown.endsWith(' more')),
+        ).toBe(true),
+      );
+    } finally {
+      server.events.removeListener('request:start', listen);
+    }
   });
 
   it('creating a node invalidates both outline views, which refetch to include it', async () => {

@@ -4,6 +4,7 @@ import { apiClient, unwrap } from '@/api/client';
 import type {
   OutlineNode,
   OutlineNodeCreate,
+  OutlineNodeHead,
   OutlineNodeTree,
   OutlineNodeUpdate,
   Page,
@@ -68,23 +69,108 @@ function contentLockedAfter(
   return next && contentMarkdown.trim().length > 0;
 }
 
+/** More changed rows than this and a refresh takes the whole outline again (`ids` takes at most 200). */
+const MAX_CHANGED_ROWS = 50;
+
+async function fetchFlat(
+  projectId: string,
+  query: { limit?: number; offset?: number; fields?: 'head'; ids?: string[] },
+): Promise<Page<OutlineNode>> {
+  const page = await unwrap(
+    apiClient.GET('/api/v1/projects/{project_id}/outline', {
+      params: { path: { project_id: projectId }, query: { ...query, format: 'flat' } },
+    }),
+  );
+  // The spec types this endpoint's response as a union (`format` and `fields` are runtime query
+  // params TS can't narrow by); we asked for flat rows.
+  return page as Page<OutlineNode>;
+}
+
+/**
+ * The head list's `ETag` each cached outline object was refreshed against. Keyed by the object, so
+ * an outline changed here since (a patch, a restore, a badge bump: each a new object) or a refresh
+ * whose result was thrown away never answers for the server's state: its next refresh is a 200.
+ */
+const headEtags = new WeakMap<Page<OutlineNode>, string>();
+
+/** The cached row unchanged when the head row says nothing new, so it keeps its identity. */
+function sameHead(kept: OutlineNode, row: OutlineNodeHead): boolean {
+  return (Object.keys(row) as (keyof OutlineNodeHead)[]).every(
+    (field) => JSON.stringify(kept[field]) === JSON.stringify(row[field]),
+  );
+}
+
+/**
+ * Issue #445: refreshes an outline the cache holds whole from its head list - the rows without
+ * their texts, citations and review, a tenth of the book's size, and an empty `304` while nothing
+ * changed since the last refresh (the client sends `If-None-Match` itself: API requests never use
+ * the browser's cache, `client.ts`). A row whose `rev` still equals the cached one keeps its heavy
+ * fields; the others (changed, new, or patched here since: `rev` null) are fetched by id. Rows the
+ * head list no longer has are gone.
+ */
+async function refreshFlat(
+  projectId: string,
+  params: { limit?: number },
+  previous: Page<OutlineNode>,
+): Promise<Page<OutlineNode>> {
+  const etag = headEtags.get(previous);
+  const result = await apiClient.GET('/api/v1/projects/{project_id}/outline', {
+    params: {
+      path: { project_id: projectId },
+      query: { ...params, format: 'flat', fields: 'head' },
+    },
+    ...(etag ? { headers: { 'If-None-Match': etag } } : {}),
+  });
+  if (result.response.status === 304) return previous;
+  const head = (await unwrap(Promise.resolve(result))) as unknown as Page<OutlineNodeHead>;
+  const nextEtag = result.response.headers.get('ETag');
+  const cached = new Map(previous.items.map((node) => [node.id, node]));
+  const changed = head.items
+    .filter((row) => !cached.get(row.id)?.rev || cached.get(row.id)?.rev !== row.rev)
+    .map((row) => row.id);
+  if (changed.length > MAX_CHANGED_ROWS) return fetchFlat(projectId, params);
+  const fresh = new Map<string, OutlineNode>();
+  if (changed.length > 0) {
+    for (const node of (await fetchFlat(projectId, { ids: changed, limit: 5000 })).items) {
+      fresh.set(node.id, node);
+    }
+  }
+  const items: OutlineNode[] = [];
+  for (const row of head.items) {
+    const full = fresh.get(row.id);
+    const kept = cached.get(row.id);
+    // A changed row deleted between the two requests is simply not there any more.
+    if (full) items.push(full);
+    else if (kept && kept.rev === row.rev)
+      items.push(sameHead(kept, row) ? kept : { ...kept, ...row });
+  }
+  const unchanged =
+    items.length === previous.items.length &&
+    head.total === previous.total &&
+    items.every((node, index) => node === previous.items[index]);
+  const page = unchanged ? previous : { ...head, items };
+  if (nextEtag) headEtags.set(page, nextEtag);
+  return page;
+}
+
 export const outline = {
   /** `format=flat` — the canonical shape, one row per node addressed by `parentId`/`orderIndex`. */
   flat: (projectId: string, params: { limit?: number; offset?: number } = {}) =>
     queryOptions({
       queryKey: [...projectKeys.outlineList(projectId, 'flat'), params],
       // The row badges (open comments, pending suggestions) change when other people act.
-      // Not while this tab is editing the outline (`outline-activity.ts`).
+      // Not while this tab is editing the outline (`outline-activity.ts`). Paused in a hidden tab
+      // (`refetchIntervalInBackground` is off).
       refetchInterval: () => (isOutlineBusy(projectId) ? false : COLLABORATION_POLL_MS),
-      queryFn: async () => {
-        const page = await unwrap(
-          apiClient.GET('/api/v1/projects/{project_id}/outline', {
-            params: { path: { project_id: projectId }, query: { ...params, format: 'flat' } },
-          }),
-        );
-        // The spec types this endpoint's response as a `PageOfOutlineNode | PageOfOutlineNodeTree`
-        // union since `format` is a runtime query param TS can't narrow by; we just requested `flat`.
-        return page as Page<OutlineNode>;
+      // The refresh keeps unchanged rows (and an unchanged outline) as the very objects they were,
+      // and the ETag map is keyed by the cached object: structural sharing would swap it.
+      structuralSharing: false,
+      queryFn: async ({ client, queryKey }) => {
+        const previous = client.getQueryData<Page<OutlineNode>>(queryKey);
+        if (previous !== undefined && !params.offset && previous.items.length === previous.total) {
+          return refreshFlat(projectId, params, previous);
+        }
+        return fetchFlat(projectId, params);
       },
     }),
 
@@ -302,6 +388,13 @@ export function useUpdateOutlineNodeMutation(
           ...fields,
           // The list rows carry no hash; the one the server returns arrives with the response.
           ...(body.contentMarkdown !== undefined ? { contentHash: null } : {}),
+          // Its heavy fields are this client's now: the next refresh takes the row again (#445).
+          ...(body.contentMarkdown !== undefined ||
+          body.contentLatex !== undefined ||
+          body.subPrompt !== undefined ||
+          body.reviewerNotes !== undefined
+            ? { rev: null }
+            : {}),
           parentId: body.parentId ?? current.parentId,
           orderIndex: body.orderIndex ?? current.orderIndex,
           title: body.title ?? current.title,

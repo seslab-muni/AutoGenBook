@@ -345,6 +345,72 @@ async def test_get_and_list_flat_and_tree(authed_client: AsyncClient) -> None:
     assert root["children"][0]["id"] == section["id"]
 
 
+async def test_head_list_carries_rev_and_answers_304_until_something_changes(authed_client: AsyncClient) -> None:
+    """Issue #445: `fields=head` leaves the heavy fields out, each row's `rev` equals the full
+    row's, and the list's ETag makes an unchanged poll a 304; a text change elsewhere, a title
+    change and a new comment each make it a 200 again (the comment through the badge count)."""
+    project_id = (await _create_project(authed_client))["id"]
+    chapter = await _create_node(authed_client, project_id, title="Chapter 1")
+    section = await _create_node(authed_client, project_id, title="Section 1.1", parentId=chapter["id"])
+    url = f"/api/v1/projects/{project_id}/outline"
+
+    full = (await authed_client.get(url)).json()["items"]
+    head = await authed_client.get(url, params={"fields": "head"})
+    assert head.status_code == 200
+    assert head.headers["cache-control"] == "private, no-cache"
+    rows = head.json()["items"]
+    assert [row["id"] for row in rows] == [row["id"] for row in full]
+    assert all("contentMarkdown" not in row and "ragCitations" not in row for row in rows)
+    assert {row["id"]: row["rev"] for row in rows} == {row["id"]: row["rev"] for row in full}
+    etag = head.headers["etag"]
+
+    again = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": etag})
+    assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
+    # A proxy may have made it weak, or a client may list several.
+    for header in (f"W/{etag}", f'"other", {etag}'):
+        listed = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": header})
+        assert listed.status_code == 304
+    assert (await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": '"h0"'})).status_code == 200
+
+    patched = await authed_client.patch(f"{url}/{section['id']}", json={"contentMarkdown": "New text."})
+    assert patched.status_code == 200, patched.text
+    changed = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": etag})
+    assert changed.status_code == 200
+    revs = {row["id"]: row["rev"] for row in changed.json()["items"]}
+    assert revs[section["id"]] != {row["id"]: row["rev"] for row in rows}[section["id"]]
+    assert revs[chapter["id"]] == {row["id"]: row["rev"] for row in rows}[chapter["id"]]
+    assert revs[section["id"]] == patched.json()["rev"]
+
+    etag = changed.headers["etag"]
+    await authed_client.patch(f"{url}/{chapter['id']}", json={"title": "Chapter one"})
+    renamed = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": etag})
+    assert renamed.status_code == 200
+    etag = renamed.headers["etag"]
+    comment = await authed_client.post(f"{url}/{section['id']}/comments", json={"bodyMarkdown": "A note."})
+    assert comment.status_code == 201, comment.text
+    commented = await authed_client.get(url, params={"fields": "head"}, headers={"If-None-Match": etag})
+    assert commented.status_code == 200
+    assert {row["id"]: row["openCommentCount"] for row in commented.json()["items"]}[section["id"]] == 1
+
+
+async def test_ids_returns_just_those_full_rows_with_their_positions(authed_client: AsyncClient) -> None:
+    project_id = (await _create_project(authed_client))["id"]
+    first = await _create_node(authed_client, project_id, title="Chapter 1")
+    second = await _create_node(authed_client, project_id, title="Chapter 2")
+    url = f"/api/v1/projects/{project_id}/outline"
+
+    response = await authed_client.get(url, params={"ids": [second["id"]]})
+    assert response.status_code == 200
+    body = response.json()
+    assert [row["id"] for row in body["items"]] == [second["id"]]
+    assert body["items"][0]["sectionNumber"] == "2" and "contentMarkdown" in body["items"][0]
+    assert body["total"] == 2
+    assert first["id"] not in {row["id"] for row in body["items"]}
+
+    refused = await authed_client.get(url, params={"format": "tree", "fields": "head"})
+    assert refused.status_code == 422
+
+
 async def test_get_node_404_is_problem_json(authed_client: AsyncClient) -> None:
     project = await _create_project(authed_client)
 

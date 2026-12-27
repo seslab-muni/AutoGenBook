@@ -8,6 +8,8 @@ unit test the "1", "1-1", "1.2" positional-key math in isolation.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass, field, replace
 from typing import Sequence
@@ -18,6 +20,24 @@ from api.domain.models import OutlineNode
 # `word_budget` (`autogenbook` sizes sections in words but the wizard/UI
 # think in pages).
 WORDS_PER_PAGE = 350
+
+
+def heavy_rev(node: OutlineNode) -> str:
+    """A digest of the node's heavy fields (its brief, texts, citations and review): what a
+    client may keep from a full row while a `fields=head` row with the same `rev` says nothing
+    of them changed (issue #445). Any change to one of them changes it."""
+    digest = hashlib.blake2b(digest_size=12)
+    for part in (
+        node.sub_prompt or "",
+        node.content_markdown or "",
+        node.content_latex or "",
+        json.dumps(node.rag_citations, sort_keys=True, default=str),
+        node.reviewer_notes or "",
+        json.dumps(node.review_summary, sort_keys=True, default=str),
+    ):
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\x00")
+    return digest.hexdigest()
 
 
 def word_budget_for(target_pages: float) -> int:

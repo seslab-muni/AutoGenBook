@@ -819,8 +819,14 @@ export interface paths {
         };
         /**
          * List Outline Nodes
-         * @description `ETag` is the outline's structural version: send it back as
+         * @description `ETag` of a full list is the outline's structural version: send it back as
          *     `If-Match` on `PUT` to replace only the outline you loaded.
+         *
+         *     Issue #445: `fields=head` (flat only) leaves each row's heavy fields out and carries its
+         *     `rev`; its `ETag` names the whole head list, and `If-None-Match` with it answers `304`
+         *     while nothing in it changed. `ids` (flat only, at most 200) returns just those rows, in
+         *     the outline's order, with their positions in the whole outline; `total` is always the whole
+         *     outline's.
          */
         get: operations["outline-list_outline_nodes"];
         /** Replace Outline */
@@ -3248,6 +3254,8 @@ export interface components {
             openMinorIssueCount?: number;
             /** Contenthash */
             contentHash?: string | null;
+            /** Rev */
+            rev?: string | null;
             /**
              * Createdat
              * Format: date-time
@@ -3282,6 +3290,83 @@ export interface components {
             mathLevel?: components["schemas"]["MathLevel"];
             /** Equationdensitylevel */
             equationDensityLevel?: number | null;
+        };
+        /**
+         * OutlineNodeHead
+         * @description `OutlineNode` without its heavy fields (`subPrompt`, `contentMarkdown`, `contentLatex`,
+         *     `ragCitations`, `reviewerNotes`, `reviewSummary`): `GET /outline?fields=head` (issue #445). A
+         *     client that holds the full row whose `rev` equals this one's keeps its heavy fields and takes
+         *     the rest from here; for any other row it asks for the full rows (`?ids=`).
+         */
+        OutlineNodeHead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Parentid */
+            parentId: string | null;
+            /** Orderindex */
+            orderIndex: number;
+            /** Clikey */
+            cliKey?: string | null;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Level */
+            level: number;
+            /** Sectionnumber */
+            sectionNumber: string;
+            status: components["schemas"]["NodeStatus"];
+            /** Targetpages */
+            targetPages: number;
+            /** Wordbudget */
+            wordBudget: number;
+            /** Actualwords */
+            actualWords: number;
+            /** Equationdensitylevel */
+            equationDensityLevel: number;
+            mathLevel: components["schemas"]["MathLevel"];
+            /** Reviewerscore */
+            reviewerScore?: number | null;
+            /** Contentlocked */
+            contentLocked: boolean;
+            sourceScope: components["schemas"]["SourceScope"];
+            /** Sourceids */
+            sourceIds: string[];
+            /**
+             * Opencommentcount
+             * @default 0
+             */
+            openCommentCount?: number;
+            /**
+             * Pendingsuggestioncount
+             * @default 0
+             */
+            pendingSuggestionCount?: number;
+            /**
+             * Openmajorissuecount
+             * @default 0
+             */
+            openMajorIssueCount?: number;
+            /**
+             * Openminorissuecount
+             * @default 0
+             */
+            openMinorIssueCount?: number;
+            /** Rev */
+            rev: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
         };
         /**
          * OutlineNodeTree
@@ -3360,6 +3445,8 @@ export interface components {
             openMinorIssueCount?: number;
             /** Contenthash */
             contentHash?: string | null;
+            /** Rev */
+            rev?: string | null;
             /**
              * Createdat
              * Format: date-time
@@ -3512,6 +3599,17 @@ export interface components {
         Page_File_: {
             /** Items */
             items: components["schemas"]["File"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** Page[OutlineNodeHead] */
+        Page_OutlineNodeHead_: {
+            /** Items */
+            items: components["schemas"]["OutlineNodeHead"][];
             /** Total */
             total: number;
             /** Limit */
@@ -6773,10 +6871,14 @@ export interface operations {
         parameters: {
             query?: {
                 format?: string;
+                fields?: string;
+                ids?: string[] | null;
                 limit?: number;
                 offset?: number;
             };
-            header?: never;
+            header?: {
+                "if-none-match"?: string | null;
+            };
             path: {
                 project_id: string;
             };
@@ -6790,8 +6892,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_OutlineNode_"] | components["schemas"]["Page_OutlineNodeTree_"];
+                    "application/json": components["schemas"]["Page_OutlineNode_"] | components["schemas"]["Page_OutlineNodeTree_"] | components["schemas"]["Page_OutlineNodeHead_"];
                 };
+            };
+            /** @description `fields=head`: the head list the `If-None-Match` ETag names is still current. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
