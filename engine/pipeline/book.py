@@ -119,7 +119,9 @@ from engine.spec.models import graph_from_structure, normalize_structure
 from engine.assemble.ai_statement import AiUse, statement_markdown
 from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, printed_alts, save_alts
 from engine.figures.kb import KB_FIGURES, RunFigures
-from engine.digest import DIGESTS_FILE, Chapter, Section, defined_terms, draft_digest, load_digests, occurs_in, save_digests
+from engine.digest import (
+    DIGESTS_FILE, Chapter, Section, defined_terms, digests_source, draft_digest, load_digests, occurs_in, save_digests,
+)
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_text, read_json, sha256_file
 
@@ -685,7 +687,9 @@ class BookRun:
             self.graph.title(k) for k in self.graph.children.get(ROOT, [])
             if k not in out and self._chapter(k).sections
         ]
-        authors = any(entry.get("source") is not None for entry in out.values())
+        # The authors' file (the web app's, even with no digest in it yet: its outline shows the
+        # chapters without one) names none.
+        authors = digests_source(self.cfg.out_dir) is not None or any(entry.get("source") is not None for entry in out.values())
         if missing and not authors:
             # An export drafts nothing (an interrupted or failed digest step leaves a chapter without one).
             self.sink.emit(

@@ -71,8 +71,8 @@ class Project:
     extended_reviews: bool = False
     # Issue #384: exports close with a statement of how AI was used (`ai_use.json`, `--ai-use`).
     ai_statement: bool = False
-    # Issue #449: a summary and key terms close each chapter and a glossary the book.
-    chapter_digests: bool = False
+    # Issue #449: a summary and key terms close each chapter and a glossary the book; on by default (#484).
+    chapter_digests: bool = True
 
 
 @dataclass

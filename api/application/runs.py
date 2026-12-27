@@ -289,6 +289,10 @@ class RunService:
         # What the endpoint offers, for the model of a run built on an earlier one (issue #433).
         self._catalog = model_catalog
 
+    async def _has_digests(self, project_id: uuid.UUID) -> bool:
+        """Whether the project has a chapter digest (issue #484)."""
+        return self._digests is not None and bool(await self._digests.list(project_id))
+
     async def _derived_model(
         self, base_run: Run, project: Project | None, *, required: bool
     ) -> ModelChoice:
@@ -917,7 +921,10 @@ class RunService:
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             ai_statement=project.ai_statement,
-            digests=project.chapter_digests,
+            # Issue #484: digests come with a full run (or Draft). A regenerated section redrafts
+            # its chapter's digest - and the engine any other chapter's that is missing - only
+            # once the book has digests; before that a regeneration drafts none.
+            digests=project.chapter_digests and await self._has_digests(project_id),
             draft_digests=False,
             digest_keys=[],
         )

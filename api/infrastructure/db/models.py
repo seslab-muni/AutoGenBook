@@ -139,9 +139,9 @@ class ProjectRecord(Base):
     ai_statement: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=False, server_default=sa.false()
     )
-    # Issue #449: a summary and key terms close each chapter, a glossary the book.
+    # Issue #449: a summary and key terms close each chapter, a glossary the book; on by default (#484).
     chapter_digests: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+        sa.Boolean, nullable=False, default=True, server_default=sa.true()
     )
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False

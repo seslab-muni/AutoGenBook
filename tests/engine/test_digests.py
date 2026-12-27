@@ -355,6 +355,13 @@ def test_an_export_names_chapters_without_a_digest(tmp_path: Path) -> None:
     assert export.exit_code == 0 and not fake.chat_calls("ChapterDigest")
     assert "1 chapter(s) have no summary" in export.text and "--draft-digests" in export.text
 
+    # The web app's file names no chapter, even with no digest in it yet (issue #484: a project that
+    # just got the setting); its outline shows the chapters without one.
+    (run.out_dir / "digests.json").write_text(json.dumps({"source": "authors", "chapters": {}}), encoding="utf-8")
+    export = api_run(run.out_dir.parent, FakeLLM(), outline="generate", resume=True, extra=["--digests"])
+    assert export.exit_code == 0 and "have no summary" not in export.text
+    assert "### Summary" not in next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+
 
 def test_a_full_run_keeps_and_prints_the_authors_digests_and_never_redrafts_an_edited_one(tmp_path: Path) -> None:
     work = make_work_dir(tmp_path)

@@ -46,7 +46,7 @@ class ProjectService:
         citation_style: str | None = None,
         extended_reviews: bool = False,
         ai_statement: bool = False,
-        chapter_digests: bool = False,
+        chapter_digests: bool = True,
         owner_name: str | None = None,
     ) -> Project:
         now = datetime.now(timezone.utc)
