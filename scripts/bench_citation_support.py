@@ -53,6 +53,20 @@ Commands:
         records its requests, tokens and seconds.
         `--excerpt page`: the judge reads the whole cited page instead of the
         excerpt the key names.
+        `--prompt-root DIR`: the judge reads `DIR/book/citation_support.md`
+        instead of the engine's prompt (a variant measured without editing it).
+        The gateway's key is shared: the first 429 waits a minute and sends the
+        request once more, a second one stops the run and writes nothing.
+    compare items.jsonl --labels labels.jsonl --baseline today.jsonl --scores a.jsonl ... [--split holdout.json --part held|dev]
+        Judge configurations side by side, per language, flagging `unsupported`
+        and flagging `unsupported` or `partial`: precision and recall with
+        their intervals (recall also with whole sections resampled), how many
+        verdicts are `partial` and how many of those are truly supported,
+        tokens and seconds per pair, and McNemar tests against the baseline
+        flagging `unsupported` (catches gained/lost, false alarms added/removed).
+        `--split`: only the held-out pairs of a split file, or the others.
+    combine a.jsonl b.jsonl --out both.jsonl
+        Judges that must all pass a pair: the lowest score per pair.
     report items.jsonl --labels labels.jsonl [--scores a.jsonl ...]
         Label rates, and per detector the precision and recall of flagging
         a citation that does not support its sentence at each threshold; for
