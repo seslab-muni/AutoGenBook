@@ -21,8 +21,7 @@ on the model's word alone:
    With the citation check off (`AUTOGENBOOK_CITATION_CHECK=0`) there is no
    judge, and no digest is drafted.
 
-A key term points to the section of its quote: the one that defines it, or
-that first uses it. The candidate terms are those the run already collected
+A key term points to the section of its quote: the one that defines or explains it. The candidate terms are those the run already collected
 (the writer's `key_terms` per section, the planned glossary's terms that occur
 in the chapter), so terms are not extracted twice. Definitions written for
 other chapters go into the prompt, so a term keeps one definition across the
@@ -63,6 +62,10 @@ DIGEST_SUPPORT = Agent("book/citation_support", CitationSupport, "book.digest_su
 CHAPTER_CHARS = 60000
 EXCERPT_MIN = 400
 EXCERPT_MAX = 1500
+# A summary sentence sums up its section: the judge reads the whole section (at most this much,
+# around the quote), not one paragraph - measured on the bench books, against one paragraph 36 of
+# 52 sentences were dropped, 32 of them as `partial` (docs/ENGINE_REWRITE.md A.15).
+SECTION_EXCERPT_MAX = 6000
 _FIGURE_LINE_RE = re.compile(r"^\s*!\[[^\]]*\]\(fig:[^)]*\)\s*$", re.MULTILINE)
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
 
@@ -211,6 +214,22 @@ def _excerpt(text: str, start: int, end: int) -> str:
     return text[lo:hi].strip()
 
 
+def _section_excerpt(text: str, start: int, end: int) -> str:
+    """The section a summary sentence draws on: all of it, or `SECTION_EXCERPT_MAX` characters
+    around its quote, cut at paragraph breaks (never through the quote)."""
+    if len(text) <= SECTION_EXCERPT_MAX:
+        return text.strip()
+    middle = (start + end) // 2
+    lo = max(0, min(middle - SECTION_EXCERPT_MAX // 2, len(text) - SECTION_EXCERPT_MAX))
+    hi = lo + SECTION_EXCERPT_MAX
+    if lo:
+        brk = text.find("\n\n", lo - 2)
+        if 0 <= brk < start:
+            lo = brk + 2
+    cut = len(text) if hi >= len(text) else text.rfind("\n\n", end, hi)
+    return text[lo : cut if cut >= end else hi].strip()
+
+
 def _clean(text: str) -> str:
     return " ".join(plain_text(str(text or "")).split())
 
@@ -263,6 +282,8 @@ async def draft_digest(
         outcome.dropped.append({"kind": kind, "reason": reason, **item})
 
     def anchored(kind: str, item: dict[str, str], quote: str) -> str | None:
+        """The passage the judge reads for an item whose quote stands in its section: the whole
+        section for a summary sentence, the paragraph around the quote for a definition."""
         text = plain.get(item["section"])
         if text is None:
             drop(kind, item, "unknown_section")
@@ -271,7 +292,8 @@ async def draft_digest(
         if anchor.get("start") is None or anchor.get("end") is None:
             drop(kind, item, "quote_not_found")
             return None
-        return _excerpt(text, int(anchor["start"]), int(anchor["end"]))
+        start, end = int(anchor["start"]), int(anchor["end"])
+        return _section_excerpt(text, start, end) if kind == "summary" else _excerpt(text, start, end)
 
     for sentence in draft.summary:
         item = {"text": _clean(sentence.text), "section": section_of(sentence.section), "quote": _clean(sentence.quote)}
