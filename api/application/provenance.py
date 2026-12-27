@@ -18,7 +18,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from api.application.book_search import book_language
 from api.application.sources import SourceService
@@ -323,8 +323,11 @@ class ProvenanceService:
         outline: OutlineRepository,
         sources: SourceService,
         digests: "DigestRepository | None" = None,
+        figures: "Any | None" = None,
     ) -> None:
         self._digests = digests
+        # Issue #459: the figures' text alternatives, counted in the statement as exports print them.
+        self._figures = figures
         self._repo = repo
         self._projects = projects
         self._outline = outline
@@ -348,6 +351,16 @@ class ProvenanceService:
                 record.facts = replace(
                     record.facts, digests=len(drafted), digests_edited=sum(1 for d in drafted if d.origin == "people")
                 )
+        if self._figures is not None:
+            from api.application.alt_texts import placed_in  # noqa: PLC0415 - avoids an import cycle
+
+            drafted = confirmed = 0
+            for key, *_rest in placed_in(nodes):
+                figure = await self._figures.get_by_key(project_id, key)
+                if figure is not None and not figure.excluded and figure.alt_drafted and (figure.alt_text or "").strip() and not figure.table_rows:
+                    drafted += 1
+                    confirmed += figure.alt_state == "confirmed"
+            record.facts = replace(record.facts, alts=drafted, alts_confirmed=confirmed)
         language = book_language(project, nodes)
         return BookProvenance(
             record=record,

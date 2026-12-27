@@ -21,11 +21,12 @@ _COLUMNS = (
     "sha256", "phash", "confidence", "mined_excluded", "mined_exclude_reason", "user_excluded",
     "bbox", "storage_key", "thumb_storage_key", "source_sha256", "miner", "created_at",
     "updated_at", "deleted_at", "table_rows", "table_check",
+    "alt_text", "alt_state", "alt_drafted", "alt_by", "alt_at",
 )
 # The user's decisions. Re-mining (`save_many`) writes them only for new rows
 # and the user's edits (`update_user_fields`) write nothing else, so a PATCH
 # racing a re-mine of the same source is never lost and never undoes it.
-_USER_COLUMNS = ("caption", "user_excluded")
+_USER_COLUMNS = ("caption", "user_excluded", "alt_text", "alt_state", "alt_drafted", "alt_by", "alt_at")
 _MINER_COLUMNS = tuple(name for name in _COLUMNS if name not in _USER_COLUMNS)
 
 
@@ -44,7 +45,7 @@ def _aware(value: datetime | None) -> datetime | None:
 
 def _to_domain(record: SourceFigureRecord) -> SourceFigure:
     values = {name: getattr(record, name) for name in _COLUMNS}
-    for name in ("created_at", "updated_at", "deleted_at"):
+    for name in ("created_at", "updated_at", "deleted_at", "alt_at"):
         values[name] = _aware(values[name])
     return SourceFigure(id=record.id, **values)
 
@@ -187,9 +188,22 @@ class SqlAlchemySourceFigureRepository:
                 record = SourceFigureRecord(id=figure.id)
                 self._session.add(record)
                 columns = _COLUMNS
+            elif record.sha256 != figure.sha256 and record.alt_state == "confirmed":
+                # Issue #459: the picture changed under a confirmed text alternative - it
+                # describes the old picture until a person looks again.
+                record.alt_state = "drafted"
             for name in columns:
                 setattr(record, name, getattr(figure, name))
         await self._session.commit()
+
+    async def list_with_alt(self, project_id: uuid.UUID) -> list[SourceFigure]:
+        """The project's live figures that have a text alternative (issue #459)."""
+        records = await self._session.scalars(
+            self._active().where(
+                SourceFigureRecord.project_id == project_id, SourceFigureRecord.alt_text.is_not(None)
+            )
+        )
+        return [_to_domain(record) for record in records]
 
     async def update_user_fields(
         self, figure_id: uuid.UUID, changes: dict[str, Any], updated_at: datetime

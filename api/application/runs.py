@@ -8,6 +8,7 @@ never run in the same process.
 from __future__ import annotations
 
 import asyncio
+import os
 import hashlib
 import json
 import logging
@@ -69,6 +70,7 @@ from api.domain.models import (
     LIGHT_RUN_KINDS,
     attempts_left,
 )
+from api.application.alt_texts import alt_basis, import_alts, placed_in, printable, write_alts_file
 from api.application.digests import (
     DigestRepository, chapter_sections, digest_facts, digest_hash, digest_protected, import_digests,
     stale_protected, write_digests_file,
@@ -268,9 +270,12 @@ class RunService:
         user_repository: UserRepository | None = None,
         model_catalog: ModelCatalog | None = None,
         digest_repository: DigestRepository | None = None,
+        figure_repository: SourceFigureRepository | None = None,
     ) -> None:
         # Issue #449: a `digest` run records each chapter's digest as it is when it is queued.
         self._digests = digest_repository
+        # Issue #459: an `alt_text` run leaves out the figures whose text alternative is confirmed.
+        self._figures = figure_repository
         self._runs = run_repository
         self._events = run_event_repository
         self._projects = project_repository
@@ -1053,8 +1058,8 @@ class RunService:
             # request beside the key's budget (the gateway's fourth), so two at once on one key
             # would take a run's.
             raise Conflict(
-                "a citation check or a summary of chapters is already queued or running; wait "
-                "for it to finish or cancel it",
+                "a citation check, a summary of chapters or a drafting of text alternatives is "
+                "already queued or running; wait for it to finish or cancel it",
                 code="check_active",
             )
         base_run = await self._resolvable_base_run(project_id, project.last_run_id)
@@ -1141,6 +1146,94 @@ class RunService:
             options=options,
             base_run_id=base_run.id,
             target_node_id=node_id,
+            target_node_previous_status=None,
+            work_dir=base_run.work_dir,
+            exit_code=None,
+            error=None,
+            cancel_requested=False,
+            locked_by=None,
+            heartbeat_at=None,
+            queued_at=now,
+            started_at=None,
+            finished_at=None,
+            total_tokens=None,
+            total_cost_usd=None,
+            started_by=started_by,
+        )
+        return await self._add_derived(run, choice)
+
+    async def draft_alt_texts(
+        self,
+        project_id: uuid.UUID,
+        figure_keys: list[str] | None = None,
+        *,
+        started_by: uuid.UUID | None = None,
+    ) -> Run:
+        """Queue the drafting (issue #459) of the text alternatives of figures the book places: the
+        ones asked for (a confirmed one is redrafted too), or every placed picture without a
+        confirmed one. A vision model call per figure, on the starter's key, one at a time, in the
+        last run's work directory with the sections' current text; admitted like a citation check."""
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise NotFound(f"project {project_id} does not exist")
+        if Path(str(self._settings.cli_entrypoint)).name == book_command.LEGACY_ENTRYPOINT:
+            raise Conflict("this deployment's CLI does not draft text alternatives", code="alt_texts_unsupported")
+        vision_off = _vision_unavailable()
+        if vision_off:
+            raise Conflict(f"text alternatives cannot be drafted: {vision_off}", code="vision_unavailable")
+        project, base_run = await self._admit_light_run(project_id, started_by)
+        placed = placed_in(await self._outline.list(project_id))
+        keys = [key for key, *_rest in placed]
+        if figure_keys:
+            unknown = sorted(set(figure_keys) - set(keys))
+            if unknown:
+                raise NotFound(f"figure {unknown[0]} is not placed in the book")
+            keys = [k for k in keys if k in set(figure_keys)]
+        figures = {}
+        if self._figures is not None:
+            for key in keys:
+                figures[key] = await self._figures.get_by_key(project_id, key)
+            # Only pictures an export prints; for the whole book, not the confirmed ones.
+            keys = [
+                k for k in keys
+                if printable(figures[k]) and (figure_keys or figures[k].alt_state != "confirmed")  # type: ignore[union-attr]
+            ]
+        if not keys:
+            raise Conflict("no figure to describe", code="nothing_to_describe")
+        choice = await self._derived_model(base_run, project, required=True)
+        now = datetime.now(timezone.utc)
+        options = dataclass_replace(
+            base_run.options,
+            resume=True,
+            export_tex_only=False,
+            output_format="markdown",
+            prompt_modifier=None,
+            plan_only=False,
+            plan_node_key=None,
+            plan_hint=None,
+            plan_instruction=None,
+            llm_model=choice.model,
+            citation_style=project.citation_style,
+            extended_reviews=project.extended_reviews,
+            check_citations=False,
+            check_keys=[],
+            digests=False,
+            draft_digests=False,
+            digest_keys=[],
+            digest_bases={},
+            draft_alt_texts=True,
+            figure_keys=keys,
+            alt_texts_asked=bool(figure_keys),
+            alt_bases={k: alt_basis(figures.get(k)) for k in keys} if figures else {},
+        )
+        run = Run(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            kind=RunKind.alt_text,
+            status=RunStatus.queued,
+            options=options,
+            base_run_id=base_run.id,
+            target_node_id=None,
             target_node_previous_status=None,
             work_dir=base_run.work_dir,
             exit_code=None,
@@ -1507,6 +1600,19 @@ def _check_targets(nodes: list[OutlineNode], node_id: uuid.UUID | None) -> list[
     for root in roots:
         walk(root)
     return out
+
+
+def _vision_unavailable() -> str:
+    """Why the engine would refuse to draft text alternatives on this deployment ("" when it
+    would not): its own check (`engine.figures.describe._vision_key`) on the deployment's settings."""
+    from engine.config import llm_settings_from_env  # noqa: PLC0415
+    from engine.figures.describe import _vision_key  # noqa: PLC0415 - the engine's rule, not a copy
+
+    try:
+        settings = llm_settings_from_env(os.environ)
+    except Exception as exc:  # noqa: BLE001 - a deployment the engine cannot read cannot draft
+        return str(exc)[:200]
+    return _vision_key(settings)[1]
 
 
 def _write_section_texts(out_dir: Path, nodes: list[OutlineNode]) -> None:
@@ -1976,6 +2082,8 @@ class GenerationService:
             flat_nodes = await self._outline.list(run.project_id)
             outline_tree = build_tree(flat_nodes)
             await self._prepare_work_dir(run, project, outline_tree)
+            if run.options.outline == "project":
+                await self._write_alts(run, project)
             if run.options.digests and run.options.outline == "project":
                 # Keyed by the outline the run is built from: the engine keeps a person's digest as
                 # it is (prints it, never redrafts it) and drafts the others' chapters it writes.
@@ -2002,6 +2110,8 @@ class GenerationService:
             await self._prepare_citation_check(run, project)
         elif run.kind == RunKind.digest:
             await self._prepare_digest(run, project)
+        elif run.kind == RunKind.alt_text:
+            await self._prepare_alt_texts(run, project)
         else:  # pragma: no cover - exhaustive over RunKind
             raise ValueError(f"unknown run kind: {run.kind!r}")
         return user_llm_key
@@ -2231,6 +2341,9 @@ class GenerationService:
             raise RuntimeError("the outline changed since the base run; start a full run")
 
         flat_nodes = await self._outline.list(run.project_id)
+        project_now = await self._projects.get(run.project_id)
+        if project_now is not None:
+            await self._write_alts(run, project_now)  # issue #459: only the authors' current texts print
         positioned = {node.id: node for node in assign_positions(flat_nodes)}
         node = positioned.get(run.target_node_id) if run.target_node_id else None
         if node is None or not node.cli_key:
@@ -2327,6 +2440,7 @@ class GenerationService:
             await run_in_threadpool(_write_section_texts, out_dir, assign_positions(flat_nodes))
             if run.options.digests:
                 await self._write_digests(run, project, flat_nodes)
+            await self._write_alts(run, project)
             if run.options.ai_statement and self._provenance is not None:
                 if Path(str(self._settings.cli_entrypoint)).name == "main.py":
                     await self._emit_setup_warning(
@@ -2347,6 +2461,8 @@ class GenerationService:
                 "The outline changed since the base run (or a later run replaced it): "
                 "exported as the base run wrote it, without later edits. Start a full run to export them.",
             )
+            # Text alternatives belong to the figures, not to the outline: the current ones still apply.
+            await self._write_alts(run, project)
             if run.options.digests:
                 # The authors' digests cannot be matched to this text: none rather than the wrong ones.
                 run.options = dataclass_replace(run.options, digests=False)
@@ -2462,6 +2578,51 @@ class GenerationService:
             await self._write_digests(run, project)
         except Exception:  # noqa: BLE001 - an export writes them again before it prints them
             logger.exception("run %s: rewriting digests.json failed", run.id)
+
+    async def _write_alts(self, run: Run, project: Project) -> None:
+        """The figures' current text alternatives into the run's `out/figure_alts.json` (issue #459)."""
+        if self._figures is None:
+            return
+        figures = await self._figures.list_with_alt(run.project_id)
+        out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
+        await run_in_threadpool(lambda: write_alts_file(out_dir, figures))
+
+    async def _prepare_alt_texts(self, run: Run, project: Project) -> None:
+        """`alt_text`: the base run's work directory with every section's current text (the captions
+        and paragraphs the drafts are written from) and the figures' current text alternatives."""
+        work_dir = Path(run.work_dir)
+        out_dir = work_dir / book_command.OUT_DIRNAME
+        if not (out_dir / "structure_graph.json").is_file():
+            raise RuntimeError("work directory is missing its base run's outputs; start a full run")
+        if not await self._outline_unchanged_since_import(project, work_dir):
+            raise RuntimeError("the outline changed since the last run; start a full run")
+        flat = assign_positions(await self._outline.list(run.project_id))
+        await run_in_threadpool(_write_section_texts, out_dir, flat)
+        await self._write_alts(run, project)
+
+    async def _import_alt_texts(self, run: Run, project: Project) -> None:
+        """The drafts the run wrote into the figures; a confirmed one only when it was asked for
+        by itself. Best-effort, as the digests are."""
+        if self._figures is None:
+            return
+        out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
+        asked = list(run.options.figure_keys) if run.options.alt_texts_asked else []
+        try:
+            result = await import_alts(
+                run.project_id, out_dir, self._figures, asked=asked, bases=run.options.alt_bases
+            )
+        except Exception:  # noqa: BLE001 - the drafts are best-effort
+            logger.exception("run %s: importing the text alternatives failed", run.id)
+            await self._emit_setup_warning(run, "The text alternatives this run drafted could not be saved.")
+            return
+        if result.kept_confirmed:
+            await self._emit_setup_warning(
+                run, f"{len(result.kept_confirmed)} text alternative(s) a person confirmed or changed were kept as they are."
+            )
+        try:
+            await self._write_alts(run, project)
+        except Exception:  # noqa: BLE001 - an export writes them again before it prints them
+            logger.exception("run %s: rewriting figure_alts.json failed", run.id)
 
     async def _import_citation_check(self, run: Run, project: Project) -> None:
         out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
@@ -2828,10 +2989,18 @@ class GenerationService:
                 await self._import_citation_check(run, project)
             elif run.kind == RunKind.digest:
                 await self._import_digests(run, project, requested=True)
+            elif run.kind == RunKind.alt_text:
+                await self._import_alt_texts(run, project)
             # export: no section was regenerated, nothing to sync back.
         elif run.kind == RunKind.regenerate_section:
             await self._rollback_regenerate(run)
             await self._revert_node_status(run)
+        elif run.kind == RunKind.alt_text:
+            # The drafts the engine saved before it stopped were never imported: none of them prints.
+            try:
+                await self._write_alts(run, project)
+            except Exception:  # noqa: BLE001 - the next export writes them again
+                logger.exception("run %s: rewriting figure_alts.json failed", run.id)
 
         return await self._persist_terminal_outcome(run)
 

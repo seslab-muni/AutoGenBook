@@ -50,7 +50,7 @@ async def list_source_figures(
 ) -> list[SourceFigure]:
     """Every figure of the source, excluded ones included, in reading order."""
     figures = await service.list_for_source(project_id, source_id)
-    return [figure_to_schema(figure) for figure in figures]
+    return [figure_to_schema(figure, author=access.has(Capability.edit)) for figure in figures]
 
 
 @router.patch("/sources/{source_id}/figures/{figure_id}", response_model=SourceFigure)
@@ -65,7 +65,7 @@ async def update_source_figure(
     figure = await service.update(
         project_id, source_id, figure_id, body.model_dump(exclude_unset=True)
     )
-    return figure_to_schema(figure)
+    return figure_to_schema(figure, author=access.has(Capability.edit))
 
 
 @router.get("/figures", response_model=Page[SourceFigure])
@@ -82,7 +82,7 @@ async def search_figures(
         project_id, q, limit=params.limit, offset=params.offset
     )
     return Page[SourceFigure](
-        items=[figure_to_schema(figure) for figure in figures],
+        items=[figure_to_schema(figure, author=access.has(Capability.edit)) for figure in figures],
         total=total,
         limit=params.limit,
         offset=params.offset,

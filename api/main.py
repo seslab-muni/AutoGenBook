@@ -17,6 +17,7 @@ from api.presentation.routers.sources import get_lookup_resolver
 from engine.assemble.latex import pandoc_available
 from api.presentation.routers import (
     access_requests,
+    alt_texts,
     admin,
     auth,
     citations,
@@ -124,6 +125,7 @@ def create_app() -> FastAPI:
         library.router,
         citations.router,
         figures.router,
+        alt_texts.router,
         outline.router,
         provenance.router,
         digests.router,

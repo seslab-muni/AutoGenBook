@@ -810,6 +810,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/figures/placed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Placed Figures
+         * @description Every figure the book places, in book order, with the sentence that refers to it and its text
+         *     alternative; `unconfirmed` counts the pictures whose text alternative nobody confirmed.
+         */
+        get: operations["figures-placed_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures/{figure_key}/alt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Alt Text
+         * @description A person's word on a figure's text alternative (needs `edit`, as the text does): confirm the
+         *     draft, correct it, write one, or clear it. The figure as the list shows it; 404 for a figure the
+         *     book does not place.
+         */
+        put: operations["figures-save_alt_text"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outline": {
         parameters: {
             query?: never;
@@ -1570,6 +1613,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/alt-text-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Alt Texts
+         * @description Draft the text alternatives of figures the book places (issue #459): an `alt_text` run on the
+         *     starter's key, one vision request per figure. 409 `vision_unavailable` without a vision model.
+         */
+        post: operations["runs-draft_alt_texts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -2172,6 +2236,39 @@ export interface components {
              * @default 0
              */
             digestsEdited?: number;
+            /**
+             * Alts
+             * @default 0
+             */
+            alts?: number;
+            /**
+             * Altsconfirmed
+             * @default 0
+             */
+            altsConfirmed?: number;
+        };
+        /**
+         * AltTextRunRequestIn
+         * @description Request body of `POST /projects/{id}/alt-text-runs`: the figures to draft (keys); omitted =
+         *     every placed figure without a confirmed text alternative.
+         */
+        AltTextRunRequestIn: {
+            /** Figurekeys */
+            figureKeys?: string[] | null;
+        };
+        /**
+         * AltTextUpdate
+         * @description `altText`: the text alternative (empty: none); `confirmed`: the person confirms it. Changing
+         *     the words confirms them too.
+         */
+        AltTextUpdate: {
+            /** Alttext */
+            altText?: string | null;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed?: boolean;
         };
         /**
          * ArtifactKind
@@ -4064,6 +4161,61 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /**
+         * PlacedFigure
+         * @description A figure the book places: its key (`/figures/{key}/image`), the section that places it,
+         *     the caption that section prints, the sentence of the book that refers to it (`▣` stands
+         *     for the reference), and its text alternative: `altState` `none`, `drafted` (the system's,
+         *     unconfirmed) or `confirmed` (a person confirmed, corrected or wrote it); `altDrafted`: the
+         *     system drafted it.
+         */
+        PlacedFigure: {
+            /** Key */
+            key: string;
+            /**
+             * Figureid
+             * Format: uuid
+             */
+            figureId: string;
+            /**
+             * Sourceid
+             * Format: uuid
+             */
+            sourceId: string;
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /** Sectionnumber */
+            sectionNumber: string;
+            /** Sectiontitle */
+            sectionTitle: string;
+            /** Caption */
+            caption: string;
+            /** Sentence */
+            sentence: string;
+            /** Istable */
+            isTable: boolean;
+            /** Alttext */
+            altText?: string | null;
+            /**
+             * Altstate
+             * @enum {string}
+             */
+            altState: "none" | "drafted" | "confirmed";
+            /** Altdrafted */
+            altDrafted: boolean;
+            /** Altat */
+            altAt?: string | null;
+        };
+        /** PlacedFigures */
+        PlacedFigures: {
+            /** Items */
+            items: components["schemas"]["PlacedFigure"][];
+            /** Unconfirmed */
+            unconfirmed: number;
+        };
         /** Project */
         Project: {
             /**
@@ -4778,7 +4930,7 @@ export interface components {
          * RunKind
          * @enum {string}
          */
-        RunKind: "full" | "regenerate_section" | "export" | "plan" | "citation_check" | "digest";
+        RunKind: "full" | "regenerate_section" | "export" | "plan" | "citation_check" | "digest" | "alt_text";
         /**
          * RunOptionsIn
          * @description Request body of `POST /projects/{id}/runs`. `output_format` defaults
@@ -4904,6 +5056,8 @@ export interface components {
             digests?: boolean;
             /** Digestkeys */
             digestKeys?: string[];
+            /** Figurekeys */
+            figureKeys?: string[];
         };
         /** RunStarted */
         RunStarted: {
@@ -5226,6 +5380,14 @@ export interface components {
              * @default []
              */
             table?: string[][];
+            /** Alttext */
+            altText?: string | null;
+            /**
+             * Altstate
+             * @default none
+             * @enum {string}
+             */
+            altState?: "none" | "drafted" | "confirmed";
         };
         /**
          * SourceFigureUpdate
@@ -7256,6 +7418,80 @@ export interface operations {
             };
         };
     };
+    "figures-placed_figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacedFigures"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "figures-save_alt_text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                figure_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AltTextUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacedFigure"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     "outline-list_outline_nodes": {
         parameters: {
             query?: {
@@ -8854,6 +9090,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DigestRunRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "runs-draft_alt_texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AltTextRunRequestIn"];
             };
         };
         responses: {

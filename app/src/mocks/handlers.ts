@@ -1328,7 +1328,11 @@ async function startDigestRun(request: Request, projectId: string): Promise<Resp
     return problemResponse(409, 'No successful prior run to summarise from', path);
   }
   const lane = laneRunsFor(projectId);
-  if (lane.some((run) => run.kind === 'citation_check' || run.kind === 'digest')) {
+  if (
+    lane.some(
+      (run) => run.kind === 'citation_check' || run.kind === 'digest' || run.kind === 'alt_text',
+    )
+  ) {
     return problemResponse(409, 'a summary is already running', path, undefined, 'check_active');
   }
   const base = db.runs.get(project.lastRunId)!;

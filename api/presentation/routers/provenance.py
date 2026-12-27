@@ -13,6 +13,7 @@ from api.application.access import Capability, ProjectAccess
 from api.application.provenance import ProvenanceService, SectionRecord
 from api.application.sources import SourceService
 from api.core.db import get_session
+from api.infrastructure.db.figure_repository import SqlAlchemySourceFigureRepository
 from api.infrastructure.db.digest_repository import SqlAlchemyDigestRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.provenance_repository import SqlAlchemyProvenanceRepository
@@ -34,6 +35,7 @@ def get_provenance_service(
         SqlAlchemyOutlineRepository(session),
         sources,
         SqlAlchemyDigestRepository(session),
+        SqlAlchemySourceFigureRepository(session),
     )
 
 

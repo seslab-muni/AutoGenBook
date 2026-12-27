@@ -17,6 +17,7 @@ from api.application.access import Capability, ProjectAccess
 from api.presentation.access import StillAllowed, project_rule, run_rule, still_reads
 from api.presentation.deps import get_run_service
 from api.presentation.schemas.common import Page, PageParams
+from api.presentation.schemas.alt_texts import AltTextRunRequestIn
 from api.presentation.schemas.digests import DigestRunRequestIn
 from api.presentation.schemas.runs import (
     CitationCheckRequestIn,
@@ -145,6 +146,23 @@ async def draft_digests(
     text as it now stands (issue #449): a `digest` run on the starter's key. 409 `digests_off`
     while the project's chapter digests are off."""
     run = await service.draft_digests(project_id, body.node_id, started_by=access.user.id)
+    return await run_to_schema(run, queue_position=await service.queue_position(run))
+
+
+@router.post(
+    "/projects/{project_id}/alt-text-runs",
+    response_model=Run,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def draft_alt_texts(
+    project_id: uuid.UUID,
+    body: AltTextRunRequestIn,
+    service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(project_rule(Capability.run)),
+) -> Run:
+    """Draft the text alternatives of figures the book places (issue #459): an `alt_text` run on the
+    starter's key, one vision request per figure. 409 `vision_unavailable` without a vision model."""
+    run = await service.draft_alt_texts(project_id, body.figure_keys, started_by=access.user.id)
     return await run_to_schema(run, queue_position=await service.queue_position(run))
 
 
