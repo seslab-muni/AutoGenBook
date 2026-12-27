@@ -88,6 +88,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--plan-instruction", default=None)
     p.add_argument("--check-citations", action="store_true")
     p.add_argument("--check-keys", default=None)
+    p.add_argument("--digests", action="store_true")
+    p.add_argument("--draft-digests", action="store_true")
+    p.add_argument("--digest-keys", default=None)
 
     return p.parse_args(argv)
 
@@ -209,6 +212,78 @@ def _fake_check(args: argparse.Namespace, out_dir: Path) -> int:
     return 0
 
 
+def _basis(texts: list[str]) -> str:
+    """`engine.digest.basis_hash`, the same bytes (kept in step by `tests/api/test_digests.py`)."""
+    digest = hashlib.sha256()
+    for text in texts:
+        digest.update(text.replace("\r\n", "\n").strip().encode("utf-8"))
+        digest.update(b"\x1e")
+    return digest.hexdigest()[:32]
+
+
+def _digest_entry(title: str, sections: list[tuple[str, str]]) -> dict:
+    """A chapter digest shaped like `engine.digest.DigestOutcome.entry`: one summary sentence per
+    section and one key term (`fake term <chapter>`) pointing to the chapter's first section."""
+    chapter = sections[0][0].split("-")[0]
+    return {
+        "title": title,
+        "summary": [{"text": f"Summary of {key}.", "section": key, "support": "supported"} for key, _ in sections],
+        "terms": [{"term": f"fake term {chapter}", "definition": f"What chapter {chapter} calls its fake term.",
+                   "section": sections[0][0], "support": "supported"}],
+        "basis": _basis([body for _, body in sections]),
+        "dropped": [{"kind": "terms", "reason": "quote_not_found", "term": "invented term", "definition": "x", "section": sections[0][0]}],
+        "stats": {"summary": {"drafted": len(sections), "kept": len(sections)}, "terms": {"drafted": 2, "kept": 1, "quote_not_found": 1}},
+        "drafted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def _chapter_sections(nodes: dict, edges: list, sections_dir: Path, chapter: str) -> list[tuple[str, str]]:
+    children: dict[str, list[str]] = {}
+    for parent, child in edges:
+        children.setdefault(parent, []).append(child)
+    out, stack = [], [chapter]
+    while stack:
+        key = stack.pop(0)
+        if children.get(key):
+            stack = children[key] + stack
+            continue
+        path = sections_dir / f"{key}.md"
+        if path.exists() and path.read_text(encoding="utf-8").strip():
+            out.append((key, path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()))
+    return out
+
+
+def _save_digests(out_dir: Path, entries: dict, *, keep: bool) -> None:
+    path = out_dir / "digests.json"
+    chapters = (json.loads(path.read_text(encoding="utf-8")).get("chapters") or {}) if keep and path.exists() else {}
+    chapters.update(entries)
+    path.write_text(json.dumps({"version": 1, "language": "en", "chapters": chapters}), encoding="utf-8")
+
+
+def _fake_digests(args: argparse.Namespace, out_dir: Path) -> int:
+    """`--draft-digests` (issue #449): a digest per chapter (`--digest-keys`, else every chapter
+    with text) from the sections as they stand, into `digests.json`; nothing else."""
+    graph = json.loads((out_dir / "structure_graph.json").read_text(encoding="utf-8"))
+    nodes, edges = graph.get("nodes") or {}, graph.get("edges") or []
+    chapters = [child for parent, child in edges if parent == "book"]
+    wanted = [k for k in (args.digest_keys or "").split(",") if k] or chapters
+    entries = {}
+    for number, key in enumerate(wanted, start=1):
+        sections = _chapter_sections(nodes, edges, out_dir / "sections", key)
+        if key in chapters and sections:
+            entries[key] = _digest_entry(str(nodes[key].get("title") or key), sections)
+            print(f"[INFO] {number}/{len(wanted)} Summarised chapter '{key}'", flush=True)
+            time.sleep(STEP_SLEEP_S)
+    _save_digests(out_dir, entries, keep=True)
+    (out_dir / "run_meta.json").write_text(
+        json.dumps({"status": "ok", "mode": "book", "run_kind": "digest", "stats": {"drafted": sorted(entries)},
+                    "finished_at": datetime.now(timezone.utc).isoformat(), "args": vars(args)}, default=str),
+        encoding="utf-8",
+    )
+    print("Hotovo.")
+    return 0
+
+
 def _write_review(out_dir: Path, key: str) -> None:
     """A review with one major and one minor issue, quoting the section's fabricated text."""
     review = out_dir / "section_reviews" / f"{key}.json"
@@ -250,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fake_plan(args, out_dir)
     if args.check_citations:
         return _fake_check(args, out_dir)
+    if args.draft_digests:
+        return _fake_digests(args, out_dir)
     sections_dir = out_dir / "sections"
     sections_dir.mkdir(parents=True, exist_ok=True)
 
@@ -455,6 +532,7 @@ def main(argv: list[str] | None = None) -> int:
     print("[SUBDIVIDE] Trvani: 0.0s")
 
     total = len(leaf_keys)
+    generated: list[str] = []
     md_parts = [f"# {title}\n"]
     for i, key in enumerate(leaf_keys, start=1):
         node_title = nodes[key].get("title", key)
@@ -472,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
             if i == 1 and kb_chunks:
                 content += f"\nSee [{kb_chunks[0]['cite_key']}] for details.\n"
             section_path.write_text(content, encoding="utf-8")
+            generated.append(key)
             if re.search(r"\bissues\b", str(node_title), re.IGNORECASE):
                 _write_review(out_dir, key)
 
@@ -480,6 +559,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[GEN] {i}/{total} Generated section '{node_title}'")
         md_parts.append(section_path.read_text(encoding="utf-8"))
 
+    if args.digests and generated:
+        # Like the engine's `--digests`: a digest for each chapter this run wrote a section of. The
+        # authors' entries the API staged stay; one a person wrote or touched is never redrafted.
+        path = out_dir / "digests.json"
+        staged = (json.loads(path.read_text(encoding="utf-8")).get("chapters") or {}) if path.exists() else {}
+        if not resumed:
+            staged = {k: v for k, v in staged.items() if v.get("source")}
+            path.write_text(json.dumps({"version": 1, "language": "en", "chapters": staged}), encoding="utf-8")
+        entries = {}
+        for chapter in [child for parent, child in edges if parent == "book"]:
+            if (staged.get(chapter) or {}).get("edited"):
+                continue
+            sections = _chapter_sections(nodes, edges, sections_dir, chapter)
+            if any(key in generated for key, _ in sections):
+                entries[chapter] = _digest_entry(str(nodes[chapter].get("title") or chapter), sections)
+                print(f"[INFO] Summarising chapter '{nodes[chapter].get('title')}'")
+        _save_digests(out_dir, entries, keep=True)
+    if args.digests and (out_dir / "digests.json").exists():
+        chapters = json.loads((out_dir / "digests.json").read_text(encoding="utf-8")).get("chapters") or {}
+        for entry in chapters.values():
+            md_parts.append("### Summary\n\n" + " ".join(s.get("text", "") for s in entry.get("summary") or []) + "\n")
     print("[MD] Skladam finalni Markdown vystup")
     time.sleep(STEP_SLEEP_S)
     if not args.no_md:

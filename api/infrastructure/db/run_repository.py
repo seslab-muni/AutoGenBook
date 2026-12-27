@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import NotFound
-from api.domain.models import Run, RunEvent, RunKind, RunOptions, RunStatus
+from api.domain.models import LIGHT_RUN_KINDS, Run, RunEvent, RunKind, RunOptions, RunStatus
 from api.infrastructure.db.models import RunEventRecord, RunRecord, UserRecord
 
 _ACTIVE_STATUSES = (RunStatus.queued, RunStatus.running)
@@ -175,7 +175,7 @@ class SqlAlchemyRunRepository:
                 RunRecord.status == RunStatus.running,
                 RunRecord.id != exclude_run_id,
                 # Issue #386: a citation check takes one request beside the budget, never from it.
-                RunRecord.kind != RunKind.citation_check,
+                RunRecord.kind.notin_(LIGHT_RUN_KINDS),
             )
         )
         return int(count or 0)
@@ -187,7 +187,7 @@ class SqlAlchemyRunRepository:
             .where(
                 RunRecord.started_by == user_id,
                 RunRecord.status.in_(_ACTIVE_STATUSES),
-                RunRecord.kind == RunKind.citation_check,
+                RunRecord.kind.in_(LIGHT_RUN_KINDS),
             )
         )
         return bool(count)
@@ -196,7 +196,7 @@ class SqlAlchemyRunRepository:
         query = (
             select(func.count())
             .select_from(RunRecord)
-            .where(RunRecord.status.in_(_ACTIVE_STATUSES), RunRecord.kind == RunKind.citation_check)
+            .where(RunRecord.status.in_(_ACTIVE_STATUSES), RunRecord.kind.in_(LIGHT_RUN_KINDS))
         )
         if user_keys:
             query = query.outerjoin(UserRecord, UserRecord.id == RunRecord.started_by).where(
@@ -215,7 +215,7 @@ class SqlAlchemyRunRepository:
             .where(
                 RunRecord.status == RunStatus.running,
                 RunRecord.id != exclude_run_id,
-                RunRecord.kind != RunKind.citation_check,  # issue #386: beside the budget
+                RunRecord.kind.notin_(LIGHT_RUN_KINDS),  # issue #386: beside the budget
             )
         )
         if user_keys:

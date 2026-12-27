@@ -17,6 +17,7 @@ from api.application.access import Capability, ProjectAccess
 from api.presentation.access import StillAllowed, project_rule, run_rule, still_reads
 from api.presentation.deps import get_run_service
 from api.presentation.schemas.common import Page, PageParams
+from api.presentation.schemas.digests import DigestRunRequestIn
 from api.presentation.schemas.runs import (
     CitationCheckRequestIn,
     ExportRequestIn,
@@ -126,6 +127,24 @@ async def check_citations(
     """Check the citations of a section, a chapter or the whole book as they now stand (issue
     #386): a `citation_check` run on the starter's key."""
     run = await service.check_citations(project_id, body.node_id, started_by=access.user.id)
+    return await run_to_schema(run, queue_position=await service.queue_position(run))
+
+
+@router.post(
+    "/projects/{project_id}/digest-runs",
+    response_model=Run,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def draft_digests(
+    project_id: uuid.UUID,
+    body: DigestRunRequestIn,
+    service: RunService = Depends(get_run_service),
+    access: ProjectAccess = Depends(project_rule(Capability.run)),
+) -> Run:
+    """Draft the summary and key terms of a chapter, or of every chapter with text, from the
+    text as it now stands (issue #449): a `digest` run on the starter's key. 409 `digests_off`
+    while the project's chapter digests are off."""
+    run = await service.draft_digests(project_id, body.node_id, started_by=access.user.id)
     return await run_to_schema(run, queue_position=await service.queue_position(run))
 
 

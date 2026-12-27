@@ -13,12 +13,13 @@ from api.application.access import Capability, ProjectAccess
 from api.application.provenance import ProvenanceService, SectionRecord
 from api.application.sources import SourceService
 from api.core.db import get_session
+from api.infrastructure.db.digest_repository import SqlAlchemyDigestRepository
 from api.infrastructure.db.outline_repository import SqlAlchemyOutlineRepository
 from api.infrastructure.db.provenance_repository import SqlAlchemyProvenanceRepository
 from api.infrastructure.db.repositories import SqlAlchemyProjectRepository
 from api.presentation.access import project_rule
 from api.presentation.routers.sources import get_source_service
-from api.presentation.schemas.provenance import AiUseFacts, BookProvenance, SectionProvenance
+from api.presentation.schemas.provenance import AiUseFacts, BookProvenance, DigestProvenance, SectionProvenance
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["provenance"])
 
@@ -32,6 +33,7 @@ def get_provenance_service(
         SqlAlchemyProjectRepository(session),
         SqlAlchemyOutlineRepository(session),
         sources,
+        SqlAlchemyDigestRepository(session),
     )
 
 
@@ -52,6 +54,7 @@ async def book_provenance(
     book = await service.book(project_id)
     return BookProvenance(
         sections=[_section(s) for s in book.record.sections],
+        digests=[DigestProvenance.model_validate(asdict(d)) for d in book.record.digests],
         facts=AiUseFacts.model_validate(asdict(book.record.facts)),
         language=book.language,
         statement=book.statement,

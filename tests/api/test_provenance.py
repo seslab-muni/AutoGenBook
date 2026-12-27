@@ -92,7 +92,7 @@ async def test_the_book_record_and_its_statement(
     )
     assert body["facts"] == {
         "sections": 3, "drafted": 1, "revised": 1, "edited": 1, "byPeople": 1, "byAssistant": 0, "unknown": 1,
-        "suggestions": 0, "runs": 1, "web": False, "models": ["qwen3.8-flash-next"], "editors": 1, "commenters": 1,
+        "suggestions": 0, "runs": 1, "web": False, "models": ["qwen3.8-flash-next"], "editors": 1, "commenters": 1, "digests": 0, "digestsEdited": 0,
     }
     assert (body["language"], body["enabled"]) == ("cs", False)
     assert body["statement"][0] == "## Jak text vznikl {.unnumbered}"

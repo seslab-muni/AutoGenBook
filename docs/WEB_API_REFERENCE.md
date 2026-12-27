@@ -313,6 +313,8 @@ Shared fields (both `ProjectCreate`/`ProjectUpdate` and the `Project`/`ProjectSu
 
 `aiStatement` (issue #384) is a boolean, default `false`, like `extendedReviews` (optional on create/update, `null` leaves it, copied by duplicate, snapshotted into `Run.options.aiStatement`). On, an **export** run (`POST /runs/{id}/exports`) of the project's current text writes `ai_use.json` into its work directory from the project's record (`GET /projects/{id}/provenance`, `facts`) and the worker passes `--ai-use`: the Markdown, LaTeX/PDF and Word outputs close with an unnumbered "Jak text vznikl" / "How this text was prepared" section after the references (Czech for a Czech book, else English; `engine.assemble.ai_statement`). An export that falls back to the base run's text (the outline changed), a deployment on the legacy CLI (`main.py`), or facts that cannot be read leave it out with a warning event; the statement names no one. Its last paragraph is the authors' declaration, in every variant (also with no AI text, or a book from before the record): "Za obsah textu odpovídají jeho autoři." / "The authors are responsible for the content of this text." - switching the statement on is making that declaration, and the title page names the authors. Full, regenerate and plan runs never carry it.
 
+`chapterDigests` (issue #449) is a boolean, default `false`, like `aiStatement` (copied by duplicate - the digests themselves are not - and snapshotted into `Run.options.digests`): runs draft a summary and key terms for each chapter they write and exports print them with a glossary; see [Chapter summaries and the glossary](#chapter-summaries-and-the-glossary).
+
 #### `GET /api/v1/projects`
 
 Query: `limit` (default 50, max 200), `offset` (default 0). Returns a `Page<ProjectSummary>`, each row adding `sourcesCount`, `outlineNodeCount`, `lastRunId`, `lastRun` (that run's `status`, `queuedAt`, `startedAt`, `finishedAt` and `totalCostUsd`, or `null` without one - read in the page query, so the projects hub needs no request per card; issue #327), `createdAt`, `updatedAt`.
@@ -438,11 +440,72 @@ Issue #384. Built from what is stored already - section history, the runs and re
 
 #### `GET /api/v1/projects/{projectId}/provenance`
 
-Any member. `{sections: SectionProvenance[], facts, language, statement, enabled}` - every section an export prints (leaves with text) in outline order; `facts` the book summed (`sections`, `drafted`, `revised`, `edited`, `byPeople`, `byAssistant`, `unknown`, `suggestions`: counts of sections, never shares of authorship; `runs`: succeeded generation runs, also from before the record; `web`: a drafting run searched the web; `models`: the drafting runs' and the assistant's main models; `editors`, `commenters`: how many people); `statement` the statement as an export writes it (Markdown parts, the first an unnumbered heading) in `language` (the project's, else the one its text is written in); `enabled` the project's `aiStatement`.
+Any member. `{sections: SectionProvenance[], digests: DigestProvenance[], facts, language, statement, enabled}` - every section an export prints (leaves with text) in outline order; `facts` the book summed (`sections`, `drafted`, `revised`, `edited`, `byPeople`, `byAssistant`, `unknown`, `suggestions`: counts of sections, never shares of authorship; `runs`: succeeded generation runs, also from before the record; `web`: a drafting run searched the web; `models`: the drafting runs' and the assistant's main models; `editors`, `commenters`: how many people); `statement` the statement as an export writes it (Markdown parts, the first an unnumbered heading) in `language` (the project's, else the one its text is written in); `enabled` the project's `aiStatement`. `digests` (issue #449): every chapter digest with text, in book order: `nodeId`, `number`, `title`, `origin` (`system`: its text is a run's draft; `people`: a person's), `drafts` (the runs that drafted it: `runId`, `at`, `startedBy`, `model`), `editors` (who saved or restored a person's text since the newest draft). With `chapterDigests` on, `facts.digests` counts the printed digests the system drafted and `facts.digestsEdited` those of them people edited (a restored digest counts by the version restored), and the statement says so.
 
 #### `GET /api/v1/projects/{projectId}/outline/{nodeId}/provenance`
 
 Any member. The section's `SectionProvenance`, read for that section alone; `204` when it has no text or is not printed (an inner node); `404` for a node of another project.
+
+## Chapter summaries and the glossary
+
+Issue #449, the engine's `--digests` (`docs/ENGINE_REWRITE.md` A.15). With the project setting `chapterDigests` on, every chapter (a top-level outline node) can have a **digest**: a short summary and its key terms, each term with a one-sentence definition and a pointer to the section that defines it (else the one that first uses it). Runs draft them from the chapter's own text. Every summary sentence and every definition rests on a verbatim passage of a named section, and the citation-support judge must find it supported, or it is not written. Exports print them, and the book's glossary is built from the key terms.
+
+Digests are stored beside the outline (`chapter_digests`), not as outline nodes, so numbering, page budgets, cli keys and the outline's ETag never see them. `ChapterDigest`:
+- `nodeId`: the chapter.
+- `summary`.
+- `terms`: `{term, definition, nodeId, support}`; `nodeId` is the section the term points to, `support` the judge's verdict on a drafted definition (empty once a person wrote it).
+- `origin`: `system` while the text is a run's draft, `person` once someone saved a change, or restored a person's version.
+- `drafted`: a run drafted it at some point.
+- `stale`: the chapter's text changed since the draft (`engine.digest.basis_hash` of the chapter's sections with text).
+- `editedBy`, `editedAt`.
+- `runId`: the run that drafted it last.
+- `checks.stats`: per `summary` and `terms`, `drafted`, `kept` and a count per reason an item was dropped (`quote_not_found`, `unsupported`, `partial`, `no_verdict`, `term_not_in_section`, `duplicate`, `unknown_section`).
+- `contentHash`: the precondition of a save or a restore.
+- `updatedAt`.
+
+#### `GET /api/v1/projects/{projectId}/digests`
+Any member. `{items: ChapterDigest[]}` in book order. A chapter without a digest, a soft-deleted chapter, and a node that is no longer top-level are left out.
+
+#### `PUT /api/v1/projects/{projectId}/digests/{nodeId}`
+Needs `edit`. Body (`extra="forbid"`):
+- `summary` (at most 6000 characters).
+- `terms` (at most 40): `{term, definition, nodeId?}`. Both texts are required; `nodeId`, when given, must be the chapter or one of its sections (or a pointer the digest already had).
+- `expectedContentHash` (required): the `contentHash` the edit was based on, `""` for a chapter that had no digest.
+- `editSession`: saves of one editor instance within ten minutes form one version.
+
+The digest's `origin` becomes `person` and its `basis` the chapter's text as it is now (so `stale` clears). From then on a run never redrafts it; only a digest run someone starts for that chapter does. A term whose wording and pointer are unchanged keeps its `support`. Errors:
+- 409 `content_conflict` (with `currentContentHash`): `expectedContentHash` is not the stored hash (also when another save or a run created the digest meanwhile).
+- 409 `not_a_chapter`: the node is not top-level.
+- 422: a term is invalid, or it points outside the chapter.
+
+#### `GET /api/v1/projects/{projectId}/digests/{nodeId}/versions`
+Any member. `{items}`, newest first: `id`, `kind` (`run`, `edit`, `restore`), `origin`, `summary`, `terms`, `author` (whoever started the run, saved or restored), `runId`, `createdAt`, `updatedAt`.
+
+#### `POST /api/v1/projects/{projectId}/digests/{nodeId}/versions/{versionId}/restore`
+Needs `edit`. Body `{expectedContentHash}`. Makes the version's text the digest's again, with that version's `origin`: restoring a run's draft makes it the system's text again (the statement counts it so), with that draft's `basis`, checks and `runId`. A person chose it, though, so no run redrafts it unasked (`editedBy`, `editedAt` are the restorer and now). It is recorded as a `restore` version, and nothing is removed. A version of another chapter is 404.
+
+#### `GET /api/v1/projects/{projectId}/glossary`
+Any member. `{language, entries}`: every key term of every digest, in the book language's alphabetical order (Czech collation for a Czech book). Each entry is `{term, senses, conflict}`. A sense is `{definition, sections: [{nodeId, chapterId}], chapterIds}`. More than one sense means chapters define the term differently (`conflict`); the glossary shows that and never picks one.
+
+#### `POST /api/v1/projects/{projectId}/digest-runs`
+Needs `run`. Body `{nodeId?}`: one chapter, or every chapter with text when omitted.
+- It queues a `digest` run on the starter's LLM key. Whoever starts it pays, as for every run.
+- It runs in the work directory of the project's last full run, with every section's current text and the authors' current digests (whose definitions the new drafts keep).
+- The engine runs `--draft-digests --digest-keys ...`, one request at a time. Nothing is generated and no artifact is uploaded.
+- For the whole book, chapters whose digest a person wrote or touched are left out (`options.digestKeys` lists the others); asking for one chapter redrafts it whatever its origin, and a warning event says when a person's text was replaced (it stays in the history).
+- The import replaces each requested chapter's digest with the new draft. A digest someone changed after the run was queued is kept, and a draft of a text that changed meanwhile is not saved, each with a warning event. Afterwards the work directory's `digests.json` is the project's again.
+- Admission is the citation check's: one citation check or digest run at a time per project, per person and on the shared key (409 `check_active`), and the outline must be unchanged since the last run (409 `outline_changed`).
+- Other errors (the setting first, before any admission rule): 409 `digests_off` while the setting is off; 409 `digests_unsupported` on a deployment of the legacy CLI; 409 `not_a_chapter`; 409 `nothing_to_summarise`; 404 for an unknown node.
+- `options.digestKeys` lists the chapters' cli keys.
+- Events, cancel, usage, queueing and the starter's notification are those of any run.
+
+**In other runs.** `Run.options.digests` is the project's `chapterDigests` when the run was queued.
+- A full run on the project's outline and a regenerate run first write the authors' current digests into the work directory (each marked `"edited"` when a person wrote or touched it), and pass `--digests`: the engine prints a person's digest as it is and never redrafts it, and drafts a digest for each other chapter it wrote a section of, after the consistency pass (a regenerate also drafts chapters that have none yet; it works on the base run's text of the other sections, so its draft of a chapter whose other sections were edited since is refused as a draft of an older text).
+- The import (only after the run's graph was imported) writes those drafts, never over a digest a person wrote or touched and never a draft of a text that changed meanwhile (warning events count them, and also a person's digest whose chapter text changed since: the run's book prints it as it is).
+- An export of the current text writes the authors' digests to `out/digests.json` (marked `"source": "authors"`); an export of the base run's text (the outline changed) prints none. The engine prints each chapter's summary and key terms at the chapter's end, and the glossary before the references, in all four formats.
+- With `aiStatement` on, the statement counts the printed digests the system drafted and how many of them people edited (`AiUse.digests`, `digestsEdited`).
+- With the setting off, runs draft none and exports print none. The stored digests stay.
+- A duplicated project copies the setting, not the digests.
 
 ## Citations
 

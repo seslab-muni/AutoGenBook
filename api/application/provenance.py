@@ -18,19 +18,22 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from api.application.book_search import book_language
 from api.application.sources import SourceService
 from api.core.errors import NotFound
-from api.domain.models import OutlineNode, Source, VersionKind
-from api.domain.outline import outline_order
+from api.domain.models import DigestOrigin, DigestVersionKind, OutlineNode, Source, VersionKind
+from api.domain.outline import assign_positions, outline_order
 from api.domain.ports import OutlineRepository, ProjectRepository
 from api.domain.provenance import CommentRow, ReviewRow, RunRow, SuggestionRow, VersionRow
 from api.infrastructure.cli.book_command import kb_source_id
 from engine.assemble.ai_statement import AiUse, statement_markdown
 from engine.assemble.citations import cited_keys
 from engine.retrieval.ids import kb_source_of
+
+if TYPE_CHECKING:
+    from api.application.digests import DigestRepository
 
 Origin = Literal["system", "assistant", "people", "unknown"]
 _HUMAN = (VersionKind.EDIT, VersionKind.RESTORE, VersionKind.SUGGESTION)
@@ -95,6 +98,57 @@ class BookRecord:
     sections: list[SectionRecord]
     facts: AiUse
     web: bool = False
+    digests: list["DigestRecord"] = field(default_factory=list)
+
+
+@dataclass
+class DigestRecord:
+    """How a chapter's summary and key terms came to be (issue #449): drafted by the system
+    (the runs that drafted it), and the people who changed it since the newest draft.
+    `origin`: `system` while its text is a run's draft, `people` once a person's."""
+
+    node_id: uuid.UUID
+    number: str
+    title: str
+    origin: Literal["system", "people"]
+    drafts: list[Draft] = field(default_factory=list)
+    editors: list[str] = field(default_factory=list)
+
+
+async def digest_records(
+    repo: ProvenanceRepository, digests: "DigestRepository", project_id: uuid.UUID, nodes: list[OutlineNode]
+) -> list[DigestRecord]:
+    """Every chapter digest with text, in book order."""
+    from api.application.digests import chapters_of  # noqa: PLC0415 - digests imports provenance's neighbours
+
+    chapters = {c.id: c for c in chapters_of([n for n in nodes if n.deleted_at is None])}
+    live = [
+        d for d in await digests.list(project_id)
+        if d.node_id in chapters and (d.summary.strip() or any(t.get("term") for t in d.terms))
+    ]
+    versions = await digests.versions_of([d.id for d in live])
+    runs = await repo.runs({v.run_id for v in versions if v.kind == DigestVersionKind.RUN and v.run_id is not None})
+    out = []
+    for digest in live:
+        own = [v for v in versions if v.digest_id == digest.id]
+        drafts = [v for v in own if v.kind == DigestVersionKind.RUN]
+        last_draft = drafts[-1].created_at if drafts else None
+        chapter = chapters[digest.node_id]
+        out.append(DigestRecord(
+            node_id=digest.node_id, number=chapter.section_number, title=chapter.title,
+            origin="people" if digest.origin == DigestOrigin.PERSON else "system",
+            drafts=[
+                Draft(run_id=v.run_id, at=v.created_at, started_by=(runs[v.run_id].started_by_name if v.run_id in runs else v.author_name),
+                      model=runs[v.run_id].model if v.run_id in runs else None, review_rounds=0, revised_rounds=0, sources=[])
+                for v in drafts
+            ],
+            editors=_unique(
+                v.author_name for v in own
+                if v.kind != DigestVersionKind.RUN and v.origin == DigestOrigin.PERSON and (last_draft is None or v.created_at >= last_draft)
+            ),
+        ))
+    order = {c: i for i, c in enumerate(chapters)}
+    return sorted(out, key=lambda r: order[r.node_id])
 
 
 def _unique(names: Iterable[str | None]) -> list[str]:
@@ -268,7 +322,9 @@ class ProvenanceService:
         projects: ProjectRepository,
         outline: OutlineRepository,
         sources: SourceService,
+        digests: "DigestRepository | None" = None,
     ) -> None:
+        self._digests = digests
         self._repo = repo
         self._projects = projects
         self._outline = outline
@@ -284,6 +340,14 @@ class ProvenanceService:
         if project is None:
             raise NotFound(f"project {project_id} does not exist")
         record, nodes = await self._record(project_id)
+        if self._digests is not None:
+            record.digests = await digest_records(self._repo, self._digests, project_id, assign_positions(nodes))
+            if project.chapter_digests:
+                # Exports print them: the statement counts the drafted ones and those people edited.
+                drafted = [d for d in record.digests if d.drafts]
+                record.facts = replace(
+                    record.facts, digests=len(drafted), digests_edited=sum(1 for d in drafted if d.origin == "people")
+                )
         language = book_language(project, nodes)
         return BookProvenance(
             record=record,

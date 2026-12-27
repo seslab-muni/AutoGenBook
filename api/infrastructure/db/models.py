@@ -139,6 +139,10 @@ class ProjectRecord(Base):
     ai_statement: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=False, server_default=sa.false()
     )
+    # Issue #449: a summary and key terms close each chapter, a glossary the book.
+    chapter_digests: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
@@ -864,6 +868,96 @@ class SectionVersionRecord(Base):
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
     deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+
+
+class ChapterDigestRecord(Base):
+    """A chapter's summary and key terms (issue #449, `api.application.digests`): one
+    live row per chapter (a top-level outline node). `origin` says who wrote the text
+    as it stands: `system` (a run's draft, untouched) or `person`. Soft delete."""
+
+    __tablename__ = "chapter_digests"
+    __table_args__ = (
+        sa.CheckConstraint("origin IN ('system', 'person')", name="ck_chapter_digests_origin"),
+        sa.Index(
+            "uq_chapter_digests_node_live",
+            "node_id",
+            unique=True,
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+        sa.Index(
+            "ix_chapter_digests_project_live",
+            "project_id",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+            sqlite_where=sa.text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("outline_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    summary: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    # [{term, definition, nodeId|null, support?}]: `nodeId` the section the term points to.
+    terms: Mapped[list[dict]] = mapped_column(_jsonb(), nullable=False, default=list, server_default="[]")
+    origin: Mapped[str] = mapped_column(sa.Text, nullable=False, default="system", server_default="system")
+    edited_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    # `engine.digest.basis_hash` of the chapter's text the digest was drafted from.
+    basis: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    # The engine's record of the draft: per kind drafted/kept counts and why the rest was dropped.
+    checks: Mapped[dict] = mapped_column(_jsonb(), nullable=False, default=dict, server_default="{}")
+    run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), onupdate=sa.func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+
+
+class ChapterDigestVersionRecord(Base):
+    """One text a chapter digest held (issue #449): a run's draft (`run`), a person's
+    save (`edit`; the saves of one editing session update one row) or a `restore`."""
+
+    __tablename__ = "chapter_digest_versions"
+    __table_args__ = (
+        sa.CheckConstraint("kind IN ('run', 'edit', 'restore')", name="ck_chapter_digest_versions_kind"),
+        sa.CheckConstraint("origin IN ('system', 'person')", name="ck_chapter_digest_versions_origin"),
+        sa.Index("ix_chapter_digest_versions_digest_created", "digest_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    digest_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("chapter_digests.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    origin: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    summary: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    terms: Mapped[list[dict]] = mapped_column(_jsonb(), nullable=False, default=list, server_default="[]")
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    edit_session: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # A run's draft: what it was drafted from and what the engine kept (restored with it).
+    basis: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    checks: Mapped[dict] = mapped_column(_jsonb(), nullable=False, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
 
 
 class RevisionJobRecord(Base):

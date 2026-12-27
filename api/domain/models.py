@@ -71,6 +71,8 @@ class Project:
     extended_reviews: bool = False
     # Issue #384: exports close with a statement of how AI was used (`ai_use.json`, `--ai-use`).
     ai_statement: bool = False
+    # Issue #449: a summary and key terms close each chapter and a glossary the book.
+    chapter_digests: bool = False
 
 
 @dataclass
@@ -795,6 +797,14 @@ class RunKind(str, enum.Enum):
     # Issue #386 (A4): the citation check of sections as they now stand
     # (`--check-citations`); writes back only evidence and check cards.
     citation_check = "citation_check"
+    # Issue #449: the summary and key terms of chapters as their text now stands
+    # (`--draft-digests`); writes back only those digests.
+    digest = "digest"
+
+
+# Runs that take one request beside a key's budget for runs, one at a time per project, per
+# person and on the shared key (issue #386): they read the text as it stands and write little back.
+LIGHT_RUN_KINDS = (RunKind.citation_check, RunKind.digest)
 
 
 class RunStatus(str, enum.Enum):
@@ -866,6 +876,15 @@ class RunOptions:
     # sections (cli keys when the run was queued; empty = every section).
     check_citations: bool = False
     check_keys: list[str] = field(default_factory=list)
+    # Issue #449: copied from the project's `chapter_digests` at run creation: runs draft the
+    # chapters' digests they write (`--digests`), exports print the current ones. `digest` runs
+    # draft these chapters (cli keys when the run was queued; empty = every chapter with text).
+    digests: bool = False
+    draft_digests: bool = False
+    digest_keys: list[str] = field(default_factory=list)
+    # Each requested chapter's digest hash when the run was queued ("" for none): the import
+    # writes a draft only over a digest nobody changed since.
+    digest_bases: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -982,3 +1001,61 @@ class LlmModelInfo:
 
     id: str
     name: str | None = None
+
+
+class DigestOrigin(str, enum.Enum):
+    """Who wrote a chapter digest's text as it stands (issue #449)."""
+
+    SYSTEM = "system"
+    PERSON = "person"
+
+
+class DigestVersionKind(str, enum.Enum):
+    RUN = "run"
+    EDIT = "edit"
+    RESTORE = "restore"
+
+
+@dataclass
+class ChapterDigest:
+    """A chapter's summary and key terms (issue #449): `terms` are
+    `{term, definition, nodeId, support?}` dicts, `nodeId` the section the term points
+    to (None: nowhere). `basis` is `engine.digest.basis_hash` of the chapter text it
+    was drafted from; `checks` the engine's counts of what it drafted, kept and dropped."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    node_id: uuid.UUID
+    summary: str
+    terms: list[dict[str, Any]]
+    origin: DigestOrigin
+    edited_by: uuid.UUID | None
+    edited_at: datetime | None
+    basis: str
+    checks: dict[str, Any]
+    run_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None = None
+    # Derived, never persisted: `users.display_name` of `edited_by`.
+    edited_by_name: str | None = None
+
+
+@dataclass
+class ChapterDigestVersion:
+    id: uuid.UUID
+    digest_id: uuid.UUID
+    project_id: uuid.UUID
+    kind: DigestVersionKind
+    origin: DigestOrigin
+    summary: str
+    terms: list[dict[str, Any]]
+    author_id: uuid.UUID | None
+    run_id: uuid.UUID | None
+    edit_session: str | None
+    created_at: datetime
+    updated_at: datetime
+    author_name: str | None = None
+    # A run's draft: the basis and the engine's checks it came with.
+    basis: str = ""
+    checks: dict[str, Any] = field(default_factory=dict)
