@@ -1869,7 +1869,10 @@ paths:
         while nothing in it changed. `ids` (flat only, at most 200) returns just those
         rows, in
 
-        the outline''s order, with their positions in the whole outline.'
+        the outline''s order, with their positions in the whole outline; `total` is
+        always the whole
+
+        outline''s.'
       operationId: outline-list_outline_nodes
       security:
       - cookieAuth: []

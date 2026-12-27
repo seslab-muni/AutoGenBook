@@ -825,7 +825,8 @@ export interface paths {
          *     Issue #445: `fields=head` (flat only) leaves each row's heavy fields out and carries its
          *     `rev`; its `ETag` names the whole head list, and `If-None-Match` with it answers `304`
          *     while nothing in it changed. `ids` (flat only, at most 200) returns just those rows, in
-         *     the outline's order, with their positions in the whole outline.
+         *     the outline's order, with their positions in the whole outline; `total` is always the whole
+         *     outline's.
          */
         get: operations["outline-list_outline_nodes"];
         /** Replace Outline */
