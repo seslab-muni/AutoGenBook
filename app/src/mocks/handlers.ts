@@ -346,7 +346,7 @@ function createProjectRow(body: ProjectCreate): ProjectRow {
     additionalRequirements: body.additionalRequirements ?? null,
     llmModel: body.llmModel ?? DEFAULT_MOCK_LLM_MODEL,
     extendedReviews: body.extendedReviews ?? false,
-    chapterDigests: body.chapterDigests ?? false,
+    chapterDigests: body.chapterDigests ?? true,
     aiStatement: body.aiStatement ?? false,
     lastRunId: null,
     createdAt: now,
@@ -647,7 +647,7 @@ const projectHandlers = [
       maxOutlineLevels: body.maxOutlineLevels ?? row.maxOutlineLevels,
       llmModel: body.llmModel ?? row.llmModel,
       extendedReviews: body.extendedReviews ?? row.extendedReviews ?? false,
-      chapterDigests: body.chapterDigests ?? row.chapterDigests ?? false,
+      chapterDigests: body.chapterDigests ?? row.chapterDigests ?? true,
       aiStatement: body.aiStatement ?? row.aiStatement ?? false,
       updatedAt: db.now(),
     });
@@ -683,7 +683,7 @@ const projectHandlers = [
       maxOutlineLevels: source.maxOutlineLevels,
       llmModel: source.llmModel,
       extendedReviews: source.extendedReviews ?? false,
-      chapterDigests: source.chapterDigests ?? false,
+      chapterDigests: source.chapterDigests ?? true,
       aiStatement: source.aiStatement ?? false,
       ...(source.additionalRequirements
         ? { additionalRequirements: source.additionalRequirements }
@@ -1311,7 +1311,7 @@ async function startDigestRun(request: Request, projectId: string): Promise<Resp
   const project = db.projects.get(projectId);
   const path = new URL(request.url).pathname;
   if (!project) return notFound('Project', path);
-  if (!project.chapterDigests) {
+  if (project.chapterDigests === false) {
     return problemResponse(
       409,
       'chapter summaries are switched off',

@@ -1872,9 +1872,11 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
   text was cleared loses its entry. `run_meta.json`
   `stats.digests` gives per chapter how many items were drafted and kept, and why the others were dropped.
 - **Exports with `--digests`** print `out/digests.json` (the web app writes the authors' current
-  digests there, marked `"source": "authors"`; an export drafts nothing) through
+  digests there, the file and each entry marked `"source": "authors"`; an export drafts nothing) through
   `engine/assemble/glossary.py`. An engine-drafted entry whose `basis` no longer matches its chapter
-  is left out with a warning; the authors' entries are printed as they are. Terms are escaped as
+  is left out with a warning; the authors' entries are printed as they are. A chapter with text and no
+  digest is named in a warning, except in the authors' file (the web app's outline shows those chapters).
+  Terms are escaped as
   Markdown text, and definitions and summaries cannot open a list or carry raw HTML:
   - Each chapter ends with "Summary" / "Key terms" ("Shrnutí" / "Klíčové pojmy" in a Czech book).
     These headings are unnumbered and stay out of the table of contents (`.unnumbered .unlisted`;

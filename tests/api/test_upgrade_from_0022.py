@@ -218,6 +218,12 @@ def test_upgrade_from_0022_keeps_prod_shaped_rows(monkeypatch: pytest.MonkeyPatc
             assert uploaders[files["pdf"]] == users["owner"] and uploaders[files["txt"]] == users["colleague"]
             assert uploaders[files["gone"]] is None and uploaders[files["artifact"]] is None
             assert conn.execute(sa.text("SELECT count(*) FROM section_versions")).scalar() == 0
+            # Issue #484: chapter digests are on for every project, removed ones too; turning them on
+            # drafts nothing (no digest, no run: the runs are in the snapshot above).
+            assert dict(conn.execute(sa.text("SELECT title, chapter_digests FROM projects")).all()) == {
+                "book": True, "shared": True, "removed": True,
+            }
+            assert conn.execute(sa.text("SELECT count(*) FROM chapter_digests")).scalar() == 0
 
         # A second start (every api pod runs it) changes nothing.
         command.upgrade(config, "head")

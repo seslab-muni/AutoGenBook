@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
@@ -41,6 +42,8 @@ const AUDIT_MODE_LABELS: Record<AuditMode, string> = {
 };
 const AUDIT_MODE_OPTIONS = Object.keys(AUDIT_MODE_LABELS) as AuditMode[];
 const OUTPUT_FORMAT_OPTIONS = Object.keys(OUTPUT_FORMAT_LABELS) as OutputFormat[];
+// Issue #484: what drafting the chapter summaries adds to a full run (`docs/ENGINE_REWRITE.md` A.15).
+const DIGESTS_COST = 'Chapter summaries and key terms: about 6–10 % more tokens and time';
 
 interface StartRunDialogProps {
   project: Project;
@@ -181,6 +184,21 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
             <p>
               <span className="font-medium text-foreground">Estimated size:</span> {nodeCount}{' '}
               outline node{nodeCount === 1 ? '' : 's'} · ~{project.totalPagesBudget} pages
+              {(project.chapterDigests ?? true) ? (
+                <>
+                  {' · '}
+                  <span
+                    role="img"
+                    aria-label={DIGESTS_COST}
+                    title={DIGESTS_COST}
+                    data-testid="start-run-digests"
+                    className="inline-flex items-center gap-0.5 align-middle"
+                  >
+                    <ListChecks aria-hidden="true" className="size-3.5" />
+                    <span aria-hidden="true">+6–10 %</span>
+                  </span>
+                </>
+              ) : null}
             </p>
             {scoped.length > 0 ? (
               <p className="border-t pt-2 font-medium text-foreground">
