@@ -372,24 +372,27 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                               {/* The number in the trigger, the title in its name and tooltip:
                                   a cut title ("1.1 Arc") says nothing, even at 768 px. */}
                               <Tooltip>
+                                {/* On a wrapper: the trigger keeps its own state and name. */}
                                 <TooltipTrigger asChild>
-                                  <SelectTrigger
-                                    size="sm"
-                                    aria-label={
-                                      pointed
-                                        ? `Section of term ${index + 1}: ${pointed.sectionNumber} ${pointed.title}`
-                                        : `Section of term ${index + 1}: none`
-                                    }
-                                    className="h-8 w-auto shrink-0 font-mono text-xs"
-                                  >
-                                    <SelectValue>
-                                      {pointed ? (
-                                        pointed.sectionNumber
-                                      ) : (
-                                        <span aria-hidden="true">–</span>
-                                      )}
-                                    </SelectValue>
-                                  </SelectTrigger>
+                                  <span className="inline-flex shrink-0">
+                                    <SelectTrigger
+                                      size="sm"
+                                      aria-label={
+                                        pointed
+                                          ? `Section of term ${index + 1}: ${pointed.sectionNumber} ${pointed.title}`
+                                          : `Section of term ${index + 1}: none`
+                                      }
+                                      className="h-8 w-auto shrink-0 font-mono text-xs"
+                                    >
+                                      <SelectValue>
+                                        {pointed ? (
+                                          pointed.sectionNumber
+                                        ) : (
+                                          <span aria-hidden="true">–</span>
+                                        )}
+                                      </SelectValue>
+                                    </SelectTrigger>
+                                  </span>
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {pointed

@@ -211,7 +211,7 @@ function PickerBody({
 
       {unindexed.length > 0 ? (
         <div className="flex items-start gap-2 border-t bg-warning/10 px-5 py-2 text-[11px] text-foreground">
-          <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning" />
+          <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning-text" />
           <span>
             {unindexed.length === 1
               ? '1 selected source is not indexed yet. It will be searched from the next run on.'

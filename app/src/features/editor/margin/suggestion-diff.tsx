@@ -3,12 +3,7 @@ import { useMemo, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { useCitationLabels } from '@/features/editor/lib/citation-rendering';
-import {
-  buildDiffBlocks,
-  buildHunkBlocks,
-  wholeCitations,
-  type DiffBlock,
-} from '@/features/editor/lib/diff-view';
+import { buildDiffBlocks, buildHunkBlocks, type DiffBlock } from '@/features/editor/lib/diff-view';
 import type { SuggestionPayload } from '@/features/editor/lib/card-payloads';
 import { cn } from '@/lib/utils';
 
@@ -69,7 +64,23 @@ export function DiffBlockView({
   // Citations as the text shows them (`CitationLabelContext`), each marker whole on its side of
   // the change: a changed citation reads as the old one struck through and the new one added.
   const cite = useCitationLabels();
-  const segments = useMemo(() => wholeCitations(block), [block]);
+  // A removed and an added text that read the same once labelled (two passages of one page of a
+  // source) show as unchanged: the reader sees no change, so none is drawn.
+  const segments = useMemo(() => {
+    const labelled = block.segments.map((segment) => ({ ...segment, text: cite(segment.text) }));
+    const out: typeof labelled = [];
+    for (let i = 0; i < labelled.length; i += 1) {
+      const segment = labelled[i]!;
+      const next = labelled[i + 1];
+      if (segment.type === 'removed' && next?.type === 'added' && next.text === segment.text) {
+        out.push({ type: 'context', text: segment.text });
+        i += 1;
+      } else {
+        out.push(segment);
+      }
+    }
+    return out;
+  }, [block, cite]);
   const label = `${(block.kind && KIND_LABELS[block.kind]) || 'Change'} ${position} of ${total}`;
   return (
     <div
@@ -100,7 +111,7 @@ export function DiffBlockView({
         {segments.map((segment, i) =>
           segment.type === 'context' ? (
             <span key={i} className="text-muted-foreground">
-              {cite(segment.text)}
+              {segment.text}
             </span>
           ) : segment.type === 'removed' ? (
             <del
@@ -108,7 +119,7 @@ export function DiffBlockView({
               className="rounded-sm bg-destructive/15 text-foreground decoration-destructive decoration-1"
             >
               <span className="sr-only">{labels.removed}: </span>
-              {cite(segment.text)}
+              {segment.text}
             </del>
           ) : (
             <ins
@@ -116,7 +127,7 @@ export function DiffBlockView({
               className="rounded-sm bg-success/15 text-foreground decoration-success decoration-2 underline-offset-2"
             >
               <span className="sr-only">{labels.added}: </span>
-              {cite(segment.text)}
+              {segment.text}
             </ins>
           ),
         )}
@@ -161,7 +172,7 @@ export function SuggestionDiff({
           buildHunkBlocks(payload.hunks, only)
         : buildDiffBlocks(original, payload.hunks, {
             range: payload.scope === 'range' ? range : null,
-          }).filter((block) => !only || only.includes(block.hunkIndex)),
+          }).filter((block) => !only || block.hunkIndexes.some((i) => only.includes(i))),
     [original, payload.hunks, payload.scope, range, only],
   );
   if (blocks.length === 0) return null;
@@ -180,8 +191,8 @@ export function SuggestionDiff({
           block={block}
           position={i + 1}
           total={blocks.length}
-          checked={pickable ? selected?.has(block.hunkIndex) : undefined}
-          onToggle={pickable ? () => onToggle?.(block.hunkIndex) : undefined}
+          checked={pickable ? block.hunkIndexes.every((i) => selected?.has(i)) : undefined}
+          onToggle={pickable ? () => block.hunkIndexes.forEach((i) => onToggle?.(i)) : undefined}
         />
       ))}
       {blocks.length > COLLAPSED_CHANGES ? (
