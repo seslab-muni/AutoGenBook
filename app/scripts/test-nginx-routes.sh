@@ -21,12 +21,23 @@ cleanup() {
 trap cleanup EXIT
 
 docker network create "$name" >/dev/null
-cat >"$tmp/stub.conf" <<'EOF'
+# A body of 2 kB, above the compression threshold, for the stub's JSON and event-stream answers.
+big=$(printf 'abcdefghij%.0s' $(seq 200))
+cat >"$tmp/stub.conf" <<EOF
 server {
     listen 8000;
     location / {
         default_type text/plain;
-        return 200 "api $request_uri\n";
+        return 200 "api \$request_uri\n";
+    }
+    # Issue #446: what compression may and may not touch.
+    location ~ ^/api/v1/(projects/p/outline|files/f/content|admin/users|projects/p/invites)\$ {
+        default_type application/json;
+        return 200 '{"padding":"$big"}';
+    }
+    location ~ /events/stream\$ {
+        default_type text/event-stream;
+        return 200 "data: $big\n\n";
     }
 }
 EOF
@@ -118,6 +129,20 @@ check "a hashed asset is cached for good" "200  public, max-age=31536000, immuta
 check "a hashed asset does not sniff its content type" "nosniff" "$(get_header "/app/assets/$asset" x-content-type-options)"
 check "a missing asset is a 404, not the app's page" "404  " "$(get /app/assets/gone-0000.js)"
 check "the API is still proxied at /api" "200  " "$(get /api/v1/health)"
+
+# Issue #446: JSON compressed on request, event streams, files and token-bearing answers never.
+gz=(-H 'Accept-Encoding: gzip')
+check "a JSON answer is compressed when the client asks" "gzip" "$(get_header /api/v1/projects/p/outline content-encoding "${gz[@]}")"
+check "and varies by Accept-Encoding" "Accept-Encoding" "$(get_header /api/v1/projects/p/outline vary "${gz[@]}")"
+check "not when the client does not ask" "" "$(get_header /api/v1/projects/p/outline content-encoding)"
+check "an event stream is never compressed" "" "$(get_header /api/v1/runs/r/events/stream content-encoding "${gz[@]}")"
+check "a suggestion's event stream neither" "" "$(get_header /api/v1/suggestions/s/events/stream content-encoding "${gz[@]}")"
+check "a file's content is served as stored" "" "$(get_header /api/v1/files/f/content content-encoding "${gz[@]}")"
+check "the administrators' answers are not compressed" "" "$(get_header /api/v1/admin/users content-encoding "${gz[@]}")"
+check "invite links are not compressed" "" "$(get_header /api/v1/projects/p/invites content-encoding "${gz[@]}")"
+check "an upload to /api/v1/files reaches the API, no redirect" "200  " "$(get /api/v1/files -X POST -d x)"
+check "nor for the administrators' list root" "200  " "$(get /api/v1/admin -X POST -d x)"
+check "an asset is compressed when the client asks" "gzip" "$(get_header "/app/assets/$asset" content-encoding "${gz[@]}")"
 
 # Issue #355: the public request form's route.
 post() { # post <extra curl args...>: status and X-Rate-Limited of one POST to the form's route
