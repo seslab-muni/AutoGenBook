@@ -132,7 +132,9 @@ describe('chapter summaries and key terms (issue #449)', () => {
 
   it('is on for a project that does not say (the API default) and marks only chapters with text (issue #484)', async () => {
     const project = db.projects.get(PROJECT)!;
-    db.projects.set(PROJECT, { ...project, chapterDigests: undefined });
+    const unset = { ...project };
+    delete unset.chapterDigests;
+    db.projects.set(PROJECT, unset);
     const empty = () => {
       for (const [id, node] of db.outlineNodes)
         if (node.projectId === PROJECT) db.outlineNodes.set(id, { ...node, contentMarkdown: '' });
