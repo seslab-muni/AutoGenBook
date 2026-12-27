@@ -29,6 +29,11 @@
   "node": null,
   "schema": "Glossary"
  },
+ "186a4de6eb0c1b7091a7": {
+  "content": "{\"checks\": [{\"id\": 1, \"fixed\": false, \"quote\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 1: about connects and precise presented\", \"note\": \"The example is still missing.\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
+  "node": "3-1-1",
+  "schema": "SectionVerification"
+ },
  "1aa3e435ebefb5d83d02": {
   "content": "{\"edits\": []}",
   "node": null,
@@ -64,45 +69,50 @@
   "node": null,
   "schema": "CopyEdits"
  },
- "2837bc0a126b797217f4": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-2-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.2, part 2 (1-2-2), part 1: approach concept practice for\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "1-2-2",
-  "schema": "SectionReview"
+ "279938c2da3d07de0ce6": {
+  "content": "{\"findings\": [{\"type\": \"duplicated_coverage\", \"severity\": \"minor\", \"node_keys\": [\"1-1-1\", \"1-1-2\"], \"description\": \"Sections 1-1-1 and 1-1-2 both introduce the approach.\", \"required_fix\": \"Keep the introduction in 1-1-1 and refer back to it in 1-1-2.\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"node_keys\": [\"3-2-2\"], \"description\": \"Section 3-2-2 uses a synonym instead of the glossary term.\", \"required_fix\": \"Use 'fake term'.\"}], \"patches\": [{\"node_key\": \"1-1-1\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}, {\"node_key\": \"1-1-2\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}]}",
+  "node": null,
+  "schema": "ConsistencyReport"
  },
  "2ad1b27607e600bd4976": {
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
  },
+ "301cef5f7ae5a3e4d8cd": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 3-2-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 3.2, part 2 (3-2-2), part 1: account part about connects and\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "3-2-2",
+  "schema": "SectionReview"
+ },
  "3367dd84842fc2ea3225": {
   "content": "{\"body_markdown\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 1: about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 3.1, part 1 (3-1-1), part 2: and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 3.1, part 1 (3-1-1), part 3: precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented.\\n\\nFake generated content for Topic 3.1, part 1 (3-1-1), part 4: a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material.\\n\\nFake generated content for Topic 3.1, part 1 (3-1-1), part 5: accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this.\\n\\nFake generated content for Topic 3.1, part 1 (3-1-1), part 6: shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining.\\n\\nFake generated content for Topic 3.1, part 1 (3-1-1), part 7: relies and while readers.\", \"summary\": \"Section 3-1-1 explains Topic 3.1, part 1.\", \"key_terms\": [\"fake term\"], \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\"], \"figures_used\": []}",
   "node": "3-1-1",
   "schema": "SectionDraft"
- },
- "338b35b1031df096ae64": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2-2-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 2.2, part 2 (2-2-2), part 1: practice for accessible this\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "2-2-2",
-  "schema": "SectionReview"
  },
  "356e82dbe4b57a531550": {
   "content": "{\"body_markdown\": \"Fake generated content for Topic 3.2, part 1 (3-2-1), part 1: how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 3.2, part 1 (3-2-1), part 2: This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 3.2, part 1 (3-2-1), part 3: readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account.\\n\\nFake generated content for Topic 3.2, part 1 (3-2-1), part 4: the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each.\\n\\nFake generated content for Topic 3.2, part 1 (3-2-1), part 5: who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition..\\n\\nFake generated content for Topic 3.2, part 1 (3-2-1), part 6: material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers This sentence was rewritten to remove the repetition. the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies.\\n\\nFake generated content for Topic 3.2, part 1 (3-2-1), part 7: yet in careful how.\\n\\nFake generated content (revised) with the example the review asked for.\", \"summary\": \"Revised section.\", \"changes_made\": [\"added an example\"]}",
   "node": "3-2-1",
   "schema": "SectionRevision"
  },
+ "35e1cfb2319334d09718": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-1-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.1, part 1 (1-1-1), part 1: connects and precise presented on…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "1-1-1",
+  "schema": "SectionReview"
+ },
  "37e91664cff8c8abbcef": {
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
  },
- "3ca907e61f3ace76f63c": {
-  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 2-1-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 1: accessible this reasoning it…\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 2-1-2 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 7: to consequences yet in.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 2.1, part 2\"]}",
-  "node": "2-1-2",
-  "schema": "SectionReview"
- },
  "3e53719be9b3ccbeb7ed": {
   "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
   "node": null,
   "schema": "CitationSupport"
+ },
+ "3e9add072bce4df2612e": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 3-1-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"“Fake generated content for Topic 3.1, part 2 (3-1-2), part 1: explaining who of the each to”\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "3-1-2",
+  "schema": "SectionReview"
  },
  "3f51e393375d80cc6223": {
   "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
@@ -159,20 +169,10 @@
   "node": "2-1-1",
   "schema": "SectionDraft"
  },
- "52cb60a23b632afb25ce": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-1-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.1, part 1 (1-1-1), part 1: connects and precise presented on…\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "1-1-1",
-  "schema": "SectionReview"
- },
  "560ee6b6cdf9d0ce3631": {
   "content": "{\"body_markdown\": \"Fake generated content for Topic 1.1, part 2 (1-1-2), part 1: readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 1.1, part 2 (1-1-2), part 2: this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 1.1, part 2 (1-1-2), part 3: careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how.\\n\\nFake generated content for Topic 1.1, part 2 (1-1-2), part 4: each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to.\\n\\nFake generated content for Topic 1.1, part 2 (1-1-2), part 5: concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice.\\n\\nFake generated content for Topic 1.1, part 2 (1-1-2), part 6: and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise.\\n\\nFake generated content for Topic 1.1, part 2 (1-1-2), part 7: while readers account part.\", \"summary\": \"Section 1-1-2 explains Topic 1.1, part 2.\", \"key_terms\": [\"fake term\"], \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\"], \"figures_used\": []}",
   "node": "1-1-2",
   "schema": "SectionDraft"
- },
- "568eb51dbcbad02815d7": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 3-1-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"“Fake generated content for Topic 3.1, part 2 (3-1-2), part 1: explaining who of the each to”\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "3-1-2",
-  "schema": "SectionReview"
  },
  "57e1c1ba79d4eca4b3c5": {
   "content": "{\"edits\": []}",
@@ -183,16 +183,6 @@
   "content": "{\"body_markdown\": \"Fake generated content for Topic 1.2, part 1 (1-2-1), part 1: who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 1.2, part 1 (1-2-1), part 2: readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 1.2, part 1 (1-2-1), part 3: the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach.\\n\\nFake generated content for Topic 1.2, part 1 (1-2-1), part 4: careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how.\\n\\nFake generated content for Topic 1.2, part 1 (1-2-1), part 5: it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations.\\n\\nFake generated content for Topic 1.2, part 1 (1-2-1), part 6: on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows.\\n\\nFake generated content for Topic 1.2, part 1 (1-2-1), part 7: and precise presented on.\", \"summary\": \"Section 1-2-1 explains Topic 1.2, part 1.\", \"key_terms\": [\"fake term\"], \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\"], \"figures_used\": []}",
   "node": "1-2-1",
   "schema": "SectionDraft"
- },
- "5978daca1e69e9b58a2a": {
-  "content": "{\"findings\": [{\"type\": \"duplicated_coverage\", \"severity\": \"minor\", \"node_keys\": [\"1-1-1\", \"1-1-2\"], \"description\": \"Sections 1-1-1 and 1-1-2 both introduce the approach.\", \"required_fix\": \"Keep the introduction in 1-1-1 and refer back to it in 1-1-2.\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"node_keys\": [\"3-2-2\"], \"description\": \"Section 3-2-2 uses a synonym instead of the glossary term.\", \"required_fix\": \"Use 'fake term'.\"}], \"patches\": [{\"node_key\": \"1-1-1\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}, {\"node_key\": \"1-1-2\", \"instructions\": \"Refer back to the earlier introduction instead of repeating it.\"}]}",
-  "node": null,
-  "schema": "ConsistencyReport"
- },
- "5c4d911d79d421034493": {
-  "content": "{\"checks\": [{\"id\": 1, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}, {\"id\": 3, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
-  "node": "3-2-1",
-  "schema": "SectionVerification"
  },
  "63ba95e5b55ac68cd1f7": {
   "content": "{\"body_markdown\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 1: accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 2.1, part 2 (2-1-2), part 2: precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 2.1, part 2 (2-1-2), part 3: limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a.\\n\\nFake generated content for Topic 2.1, part 2 (2-1-2), part 4: material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies.\\n\\nFake generated content for Topic 2.1, part 2 (2-1-2), part 5: and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while.\\n\\nFake generated content for Topic 2.1, part 2 (2-1-2), part 6: on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows.\\n\\nFake generated content for Topic 2.1, part 2 (2-1-2), part 7: to consequences yet in.\", \"summary\": \"Section 2-1-2 explains Topic 2.1, part 2.\", \"key_terms\": [\"fake term\"], \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\"], \"figures_used\": []}",
@@ -214,9 +204,9 @@
   "node": null,
   "schema": "CopyEdits"
  },
- "70d1edae69667cc9247d": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 3-2-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 3.2, part 2 (3-2-2), part 1: account part about connects and\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "3-2-2",
+ "6fd075028bc171ef3ee3": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2-2-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 2.2, part 2 (2-2-2), part 1: practice for accessible this\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "2-2-2",
   "schema": "SectionReview"
  },
  "70dc1c2583107909f018": {
@@ -224,15 +214,15 @@
   "node": null,
   "schema": "CitationSupport"
  },
+ "718e9ae0076b8a3a0609": {
+  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 2-1-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 1: accessible this reasoning it…\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 2-1-2 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 7: to consequences yet in.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 2.1, part 2\"]}",
+  "node": "2-1-2",
+  "schema": "SectionReview"
+ },
  "71a509def0fd62f7e75c": {
   "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
   "node": null,
   "schema": "CitationSupport"
- },
- "7964d0c31d75b23ba063": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2-1-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 2.1, part 1 (2-1-1),  part 1: to consequences yet in careful how\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "2-1-1",
-  "schema": "SectionReview"
  },
  "7b2ec9543cb510b0b35b": {
   "content": "{\"body_markdown\": \"Fake generated content for Topic 1.2, part 2 (1-2-2), part 1: approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 1.2, part 2 (1-2-2), part 2: each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 1.2, part 2 (1-2-2), part 3: for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible.\\n\\nFake generated content for Topic 1.2, part 2 (1-2-2), part 4: material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies.\\n\\nFake generated content for Topic 1.2, part 2 (1-2-2), part 5: the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach.\\n\\nFake generated content for Topic 1.2, part 2 (1-2-2), part 6: connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and.\\n\\nFake generated content for Topic 1.2, part 2 (1-2-2), part 7: reasoning it limitations a.\", \"summary\": \"Section 1-2-2 explains Topic 1.2, part 2.\", \"key_terms\": [\"fake term\"], \"citations_used\": [\"kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7\", \"kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3\"], \"figures_used\": []}",
@@ -243,6 +233,11 @@
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
+ },
+ "7cd357ea8fc97da2ce1b": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-1-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.1, part 2 (1-1-2),  part 1: readers account part about connects\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "1-1-2",
+  "schema": "SectionReview"
  },
  "7f19549b928555be2e70": {
   "content": "{\"edits\": []}",
@@ -259,11 +254,6 @@
   "node": null,
   "schema": "SubdivisionPlan"
  },
- "895fbd495fcb1aa5d8ea": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-1-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.1, part 2 (1-1-2),  part 1: readers account part about connects\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "1-1-2",
-  "schema": "SectionReview"
- },
  "8d8d2fada10d097b5f4f": {
   "content": "{\"body_markdown\": \"Fake generated content for Topic 2.2, part 1 (2-2-1), part 1: approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept [kb_mechanical_computing_analytical_engine_md_9d57f337_chunk_7].\\n\\nFake generated content for Topic 2.2, part 1 (2-2-1), part 2: about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects [kb_electronic_computing_stored_program_pdf_9dd3310c_page_2_3].\\n\\nFake generated content for Topic 2.2, part 1 (2-2-1), part 3: on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows.\\n\\nFake generated content for Topic 2.2, part 1 (2-2-1), part 4: account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part.\\n\\nFake generated content for Topic 2.2, part 1 (2-2-1), part 5: to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences.\\n\\nFake generated content for Topic 2.2, part 1 (2-2-1), part 6: a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material relies and while readers account part about connects and precise presented on shows explaining who of the each to consequences yet in careful how assumptions want the approach concept practice for accessible this reasoning it limitations a material.\\n\\nFake generated content for Topic 2.2, part 1 (2-2-1), part 7: shows explaining who of.\\n\\nFake generated content (revised) with the example the review asked for.\", \"summary\": \"Revised section.\", \"changes_made\": [\"added an example\"]}",
   "node": "2-2-1",
@@ -274,19 +264,9 @@
   "node": null,
   "schema": "CitationSupport"
  },
- "91321e2afe7862bbeb98": {
+ "94d9d9eb210537427209": {
   "content": "{\"checks\": [{\"id\": 1, \"fixed\": false, \"quote\": \"Fake generated content for Topic 2.2, part 1 (2-2-1), part 1: approach concept practice for\", \"note\": \"The example is still missing.\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
   "node": "2-2-1",
-  "schema": "SectionVerification"
- },
- "91a4e5e31342caa7feaf": {
-  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 3-1-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 1: about connects and precise presented\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 3-1-1 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 7: relies and while readers.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 3.1, part 1\"]}",
-  "node": "3-1-1",
-  "schema": "SectionReview"
- },
- "930108aa6e57b6e477f8": {
-  "content": "{\"checks\": [{\"id\": 1, \"fixed\": false, \"quote\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 1: about connects and precise presented\", \"note\": \"The example is still missing.\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
-  "node": "3-1-1",
   "schema": "SectionVerification"
  },
  "95734fc37893be374ae1": {
@@ -299,9 +279,14 @@
   "node": null,
   "schema": "CopyEdits"
  },
- "a3ed9a94ab64d4bdf8c7": {
-  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-2-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.2, part 1 (1-2-1),  part 1: who of the each to consequences yet\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
-  "node": "1-2-1",
+ "9f49ac05f9fe9512ce8d": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-2-2 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.2, part 2 (1-2-2), part 1: approach concept practice for\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "1-2-2",
+  "schema": "SectionReview"
+ },
+ "9fdbb73a33f032619bad": {
+  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 3-2-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 3.2, part 1 (3-2-1), part 1: how assumptions want the approach\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 3-2-1 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 3.2, part 1 (3-2-1), part 7: yet in careful how.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}, {\"type\": \"redundancy\", \"severity\": \"minor\", \"description\": \"Section 3-2-1 repeats itself in its second paragraph.\", \"required_fix\": \"Delete the repeated paragraph.\", \"quote\": \"account part about connects and precise presented on shows explaining who of\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 3.2, part 1\"]}",
+  "node": "3-2-1",
   "schema": "SectionReview"
  },
  "a55a6367efc5baf2437f": {
@@ -334,6 +319,16 @@
   "node": "1-1-1",
   "schema": "SectionRevision"
  },
+ "c0d076e0e1d0f1e4219e": {
+  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 2-2-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"“Fake generated content for Topic 2.2, part 1 (2-2-1), part 1: approach concept practice for”\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 2-2-1 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 2.2, part 1 (2-2-1), part 7: shows explaining who of.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 2.2, part 1\"]}",
+  "node": "2-2-1",
+  "schema": "SectionReview"
+ },
+ "c7bafce9379c660b44bb": {
+  "content": "{\"checks\": [{\"id\": 1, \"fixed\": false, \"quote\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 1: accessible this reasoning it\", \"note\": \"The example is still missing.\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
+  "node": "2-1-2",
+  "schema": "SectionVerification"
+ },
  "c85848cbc188f3923113": {
   "content": "{\"edits\": []}",
   "node": null,
@@ -349,14 +344,9 @@
   "node": null,
   "schema": "CitationSupport"
  },
- "d3bd589be3b41e6db5a9": {
-  "content": "{\"checks\": [{\"id\": 1, \"fixed\": false, \"quote\": \"Fake generated content for Topic 2.1, part 2 (2-1-2), part 1: accessible this reasoning it\", \"note\": \"The example is still missing.\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
-  "node": "2-1-2",
-  "schema": "SectionVerification"
- },
- "d5f5bdb7750447148ab5": {
-  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 2-2-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"“Fake generated content for Topic 2.2, part 1 (2-2-1), part 1: approach concept practice for”\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 2-2-1 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 2.2, part 1 (2-2-1), part 7: shows explaining who of.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 2.2, part 1\"]}",
-  "node": "2-2-1",
+ "d762f66fbab432c796f2": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 2-1-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 2.1, part 1 (2-1-1),  part 1: to consequences yet in careful how\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "2-1-1",
   "schema": "SectionReview"
  },
  "da8d83e6292e0dbd6383": {
@@ -379,6 +369,11 @@
   "node": null,
   "schema": "SubdivisionPlan"
  },
+ "e69f1ad7978f53e23c85": {
+  "content": "{\"ok_to_keep\": true, \"issues\": [{\"type\": \"coverage\", \"severity\": \"minor\", \"description\": \"Section 1-2-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 1.2, part 1 (1-2-1),  part 1: who of the each to consequences yet\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": []}",
+  "node": "1-2-1",
+  "schema": "SectionReview"
+ },
  "ef30ee3a439d4f8898a5": {
   "content": "{\"edits\": []}",
   "node": null,
@@ -389,20 +384,25 @@
   "node": null,
   "schema": "CopyEdits"
  },
- "f4496f36cda427831ef8": {
-  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 3-2-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 3.2, part 1 (3-2-1), part 1: how assumptions want the approach\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 3-2-1 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 3.2, part 1 (3-2-1), part 7: yet in careful how.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}, {\"type\": \"redundancy\", \"severity\": \"minor\", \"description\": \"Section 3-2-1 repeats itself in its second paragraph.\", \"required_fix\": \"Delete the repeated paragraph.\", \"quote\": \"account part about connects and precise presented on shows explaining who of\", \"replace_from\": \"\", \"replace_to\": \"\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 3.2, part 1\"]}",
-  "node": "3-2-1",
-  "schema": "SectionReview"
- },
  "f4814b4f9c16cafe34cf": {
   "content": "{\"sections\": [{\"title\": \"Topic 2.1, part 1\", \"summary\": \"Part 1 of Topic 2.1.\", \"n_pages\": 1.0}, {\"title\": \"Topic 2.1, part 2\", \"summary\": \"Part 2 of Topic 2.1.\", \"n_pages\": 1.0}]}",
   "node": null,
   "schema": "SubdivisionPlan"
  },
+ "f5389e041ac85c976b22": {
+  "content": "{\"checks\": [{\"id\": 1, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}, {\"id\": 2, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}, {\"id\": 3, \"fixed\": true, \"quote\": \"\", \"note\": \"\"}], \"new_issues\": [], \"retrieval_queries\": []}",
+  "node": "3-2-1",
+  "schema": "SectionVerification"
+ },
  "f6d11d9dddd36d20a886": {
   "content": "{\"edits\": []}",
   "node": null,
   "schema": "CopyEdits"
+ },
+ "f73dd35d7df1fe7b84a8": {
+  "content": "{\"ok_to_keep\": false, \"issues\": [{\"type\": \"coverage\", \"severity\": \"major\", \"description\": \"Section 3-1-1 should give one more example.\", \"required_fix\": \"Add a concrete example.\", \"quote\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 1: about connects and precise presented\", \"replace_from\": \"\", \"replace_to\": \"\"}, {\"type\": \"terminology\", \"severity\": \"minor\", \"description\": \"Section 3-1-1 says 'generated' where the glossary has another term.\", \"required_fix\": \"Use the glossary term.\", \"quote\": \"Fake generated content for Topic 3.1, part 1 (3-1-1), part 7: relies and while readers.\", \"replace_from\": \"generated\", \"replace_to\": \"produced\"}], \"suggested_edits\": [], \"retrieval_queries\": [\"example for Topic 3.1, part 1\"]}",
+  "node": "3-1-1",
+  "schema": "SectionReview"
  },
  "ff9e6c44a7bfec756e66": {
   "content": "{\"verdicts\": [{\"claim\": 1, \"excerpt\": \"E1\", \"verdict\": \"supported\", \"reason\": \"\"}, {\"claim\": 2, \"excerpt\": \"E2\", \"verdict\": \"supported\", \"reason\": \"\"}]}",
