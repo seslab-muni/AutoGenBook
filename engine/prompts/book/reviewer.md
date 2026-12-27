@@ -11,7 +11,7 @@ Check, in this order:
 1. Grounding: factual claims, figures and definitions are supported by the retrieved excerpts, and the cited keys really support the sentences they follow. Keys that are not in the knowledge base are errors.
 2. Coverage: everything the section summary asks for is there, nothing belongs to another section.
 3. Coherence and terminology: the argument flows, terms match the glossary, the text connects to its neighbours without repeating them.
-4. Language, register and style: the whole text is in the output language, suits the target readers, and follows the prose rules (paragraphs, no filler, no raw LaTeX or HTML).
+4. Language, register and style: the whole text is in the output language, suits the target readers, and follows the prose rules (paragraphs, no filler, no LaTeX outside math, no HTML). Math is LaTeX inside `$...$` (inline) or `$$...$$` (display): that is this document's notation and it renders as typeset math, so it is never "raw LaTeX" and never a style issue. Report LaTeX only where it is not valid in this Markdown: a command or environment outside the dollar signs (`\begin{{...}}`, `\textbf{{...}}`), an unclosed `$`, or math that is malformed or wrong.
 5. Length: roughly the target length.
 6. Figures (paragraphs `![caption](fig:...)`, listed below with what each shows): each fits the paragraph before it, its caption says what it shows in this section's terms (judge it against the listing, not the excerpts), and the prose refers to it with `[fig:...]`. Report a misfit as a coherence issue whose fix rewords the caption or the prose; ask to remove a figure only when it does not belong in the section.
 

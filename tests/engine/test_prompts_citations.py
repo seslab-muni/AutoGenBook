@@ -196,3 +196,13 @@ def test_web_reference_formatting() -> None:
     ref = Reference(key="web_x", kind="web", title="A Paper", url="https://doi.org/10.1/x", authors=["Doe, J."], year="2024", doi="10.1/x")
     text = format_reference(ref, "web_x")
     assert "Doe, J." in text and "A Paper" in text and "doi:10.1/x" in text and "<https://doi.org/10.1/x>" in text
+
+
+@pytest.mark.parametrize("prompt_id", ["book/reviewer", "paper/reviewer", "book/verifier", "book/consistency"])
+def test_the_reviewers_know_dollar_math_is_the_notation(prompt_id: str) -> None:
+    """Issue #432: `$...$` and `$$...$$` render as math; only LaTeX outside them is a problem."""
+    prompt = load_prompt(prompt_id)
+    text = "\n".join(m["content"] for m in render(prompt_id, {name: "x" for name in prompt.required}))
+    assert "`$...$`" in text and "`$$...$$`" in text and 'never "raw LaTeX"' in text
+    assert "`\\begin{...}`" in text  # what still counts: LaTeX outside the dollar signs
+    assert "no raw LaTeX" not in text
