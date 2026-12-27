@@ -1270,6 +1270,64 @@ for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
+#### Judge configurations that catch more (issue #461)
+
+The December benchmark (C.4) found about 0.82 of the new engine's final citations supported, while its own check
+reported 0-1 unsupported per book: on this set the check finds about a third of what is unsupported (recall 0.36
+above). So the judge was measured again on the 180 pairs, one configuration at a time on the e-INFRA gateway
+(27 December 2026, at most 2 requests in flight), under two rules: flag `unsupported` (today's check) and flag
+`unsupported` or `partial`. Every score file is in `scores/`; the table is
+`bench_citation_support.py compare set.jsonl --labels labels.jsonl --baseline scores/judge_qwen_none.jsonl --scores ...`.
+"catches" and "false alarms" are paired McNemar tests against today's check on the same pairs (gained / lost, exact
+p); "partial" is how many pairs the judge called `partial` and, in brackets, how many of them are truly supported;
+tokens and seconds are per pair (seconds at 2 in flight unless marked, so they compare models, not runs).
+
+TABLE_SINGLE
+
+- **Reasoning effort alone does not move recall.** `qwen3.8-flash-next` at effort low (two runs) and medium flags
+  about as many `unsupported` as at none (recall 0.31-0.36); `high` was not run. At low its `partial` holds fewer
+  supported pairs (7 and 10 of 45-46, against 13 of 44), which is why its "or partial" row is more precise.
+- **Other models.** `deepseek-v4.1-flash-thinking` is the only judge whose `unsupported` catches clearly more with no
+  precision cost (12 more errors, p = 0.003, in its first run; its second run caught 10 more and lost 3, with one
+  false alarm). `kimi-k3.1-pro` judges like today's model; `glm-5.4` flags as few `unsupported`, but its `partial`
+  is almost always a real error: 1 of its 33 `partial` pairs is supported, and all 16 pairs that miss a single
+  specific fact are `partial` there. It is slow on this gateway (10 s per pair at 2 in flight, about 110 s per
+  section request). `gpt-oss-120b` (effort low) was dropped after the 30-pair probe: 15 s and 2,700 tokens per pair,
+  one section without a verdict. GLM53_NOTE
+- **Two judges that must both pass a pair** (`combine`): deepseek-thinking with any second judge adds at most one
+  catch over deepseek-thinking alone, at twice the cost. No judge exposes a confidence, so a stricter second question
+  for low-confidence `supported` verdicts could not be tried.
+- **A corrected prompt.** The misses have a visible prompt cause: the prompt defines `partial` as "states the main
+  point, but the sentence adds a specific fact ... or an additional cause or consequence", so a missing date, place or
+  name and an unstated conclusion land in `partial`, which the check does not act on (12 of the 15 single-detail
+  misses, 10 of the 16 `inference` misses). One corrected prompt (`prompt_strict/book/citation_support.md`: every
+  specific fact and every conclusion must be stated, `partial` only for a stated fact worded more strongly) was
+  written from the labelling guideline before it was scored, and a third of the pairs (`holdout.json`, 62 pairs, whole
+  excerpt clusters, per language) held out; the misses of all 180 had been read before the split. On the held-out pairs
+  it flags with precision 0.90 (0.74-0.96) and recall 0.90 (0.74-0.96), today's check 1.00 and 0.48, today's check
+  flagging `partial` too 0.85 and 0.97; on all 180, 0.84 and 0.84 against 0.81 and 0.84. So it moves the line between
+  `partial` and `unsupported` to where flagging `partial` already puts it, and judges no better: not adopted.
+
+**Two-stage checks** (`cascade`, computed from the stored verdicts, no new requests): stage 1 is the fast judge; its
+`unsupported` is flagged, its `supported` passes, and only its `partial` pairs (about a quarter) go to a slower
+judge, which flags them when it says `unsupported` or `partial`. The variants: stage 2 flags on `unsupported` only;
+stage 2 also sees the pairs stage 1 passes but `deepseek-v4.1-flash` (effort none) does not call `supported`.
+
+TABLE_CASCADE
+
+The cascade keeps most of the slow judge's accuracy at the cost of judging a quarter of the pairs twice. The rules
+were chosen on all 180 pairs, the held-out third included, so the held-out row is no independent test here (it was
+for the prompt); it is easier than the rest (most of its errors are `related`), and the other two thirds are the
+harder test:
+
+TABLE_HELD
+
+**What a run would pay.** In the December books the check sent 24 requests (English) and 85 (Czech), about 10 s each,
+16 % and 15 % of the run's LLM time. COST_NOTE
+
+**On the snapshot's finished books** (new engine, run 1; the citations C.4 sampled, with today's verdicts stored):
+SNAPSHOT_NOTE
+
 ### A.10 Checking the citations an author adds (issue #390, A4)
 
 `--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final
