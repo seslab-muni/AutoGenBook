@@ -1733,6 +1733,19 @@ production's models and settings. It also adds what the product now promises and
 whether the sources support the citations. Facts come first (C.1 to C.5), then interpretation (C.6). Raw reports,
 every work directory and the labelling sheets are not in the repository (C.7).
 
+**Headline.** The old engine was measured in two arms (C.1). "As shipped" is the old code against today's gateway,
+which leaves `qwen3.8-flash-next` thinking at its default effort. "Effort none" is the same code with production's
+effort setting added to its requests. Each cell says which arm it comes from.
+
+| | September (gpt-oss-120b, English only) | English book now | Czech book now |
+|---|---|---|---|
+| wall time, old as shipped / old effort none / new | 929 s / - / 397 s | 3,703 s / 632 s / 465-502 s | 5.6 h / 53 min / 27-37 min |
+| sections within ±25 % of the page budget, old (both arms) / new | 12 % / 82 % | 0 and 2 of 16 / 15 of 15 | 14 and 15 of 38 / 35 of 38 |
+| blind judge, new wins of 24: vs old as shipped / vs old effort none | 23 (and 24, 24) / - | 19, 21 / 24 | 22, 23 / 24 |
+| citations the sources support (two blind labellings, 25 per run): old as shipped / old effort none / new | not measured | 0.78 / 0.62 / 0.82 | 0.74 / 0.76 / 0.82 |
+| old-engine sections not in the book's language (as shipped / effort none) | - | 0 / 0 | 8 of 38 / 0 |
+| lookup recall@6 on Czech questions over English sources, old KB / hybrid + rerank | 0.51-0.57 / 1.00 | 0.59 / 1.00 | 0.51 / 1.00 |
+
 ### C.1 What was run
 
 - **Code**: `main` at `bc06586`. The old engine is `main.py` (the forked CLI); the new engine is
@@ -1745,7 +1758,8 @@ every work directory and the labelling sheets are not in the repository (C.7).
   `TAVILY_API_KEY` and `OPENAI_API_KEY` were unset. `MCP_GATEWAY_ENABLE=0` and `OPENROUTER_PRICING_DISABLE=1`
   were set. A guard in the benchmark's own virtualenv (an audit hook in its `sitecustomize`, outside the
   repository) refused to resolve `openrouter.ai`, `tavily.com`, `api.openai.com` and `api.anthropic.com`, and
-  logged every host any process resolved. Over all runs, the only hosts were the gateway and `127.0.0.1` (C.5).
+  logged every host any process resolved. It was installed after the gateway identity query below and before the
+  first run; from then on the only hosts were the gateway and `127.0.0.1` (C.5).
   From the code: the old book pipeline takes its base URL only from `AUTOGENBOOK_LLM_BASE_URL`; its OpenRouter
   price lookup runs only for an `openrouter.ai` base URL; and web retrieval needs `--enable-web-rag`, which the
   API never passes.
@@ -1789,7 +1803,10 @@ every work directory and the labelling sheets are not in the repository (C.7).
 - **Repeats**: each book got two new-engine runs. Each run was judged against the same old-engine run, as
   shipped: run 1 inside `bench_engines.py --compare`, run 2 by the same `judge()` over the finished work dirs. The
   second Czech run ran at the same time as the first run's judge (4 requests in flight), and the gateway answered
-  429 four times (retried).
+  429 four times (retried). The judges also ran next to other runs: the second English judge next to the Czech
+  as-shipped run, and the English effort-none judge and the second Czech judge next to the Czech effort-none run.
+  Each of those overlaps had 2-3 requests in flight. The old engine's wall times are therefore not idle-gateway
+  times.
 
 ### C.2 Books: speed, cost and the deterministic metrics
 
@@ -1800,10 +1817,10 @@ production's effort setting (C.1).
 
 | run | model | wall time | requests¹ | tokens² | completion tokens | leaves | 429 | within ±25 % of budget | mean abs. deviation | length / budget, median (max) | citations | wrong language³ |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
-| September, old | gpt-oss-120b | 929 s | 92 | 419k | 155k | 17 | 0 | 11.8 % | 0.94 | - | 48 | - |
+| September, old | gpt-oss-120b | 929 s | 92 | 429k | 155k | 17 | 0 | 11.8 % | 0.94 | - | 48 | - |
 | September, new @ c4 | gpt-oss-120b | 397 s | 140 | 317k | 101k | 11 | 2 | 81.8 % | 0.17 | - | 37 | - |
-| old, as shipped | qwen3.8-flash-next | 3,703 s | ≥ 87 | 981k | 434k | 16 | 0 | 0 of 16 | 0.65 | 1.50 (2.56) | 92 | 0 |
-| old, effort none | qwen3.8-flash-next | 632 s | 117 | 612k | 97k | 16 | 0 | 2 of 16 | 0.81 | 1.75 (2.80) | 46 | 0 |
+| old, as shipped | qwen3.8-flash-next | 3,703 s | ≥ 87 | 981k | ≥ 434k | 16 | 0 | 0 of 16 | 0.65 | 1.50 (2.56) | 92 | 0 |
+| old, effort none | qwen3.8-flash-next | 632 s | 117 | 612k | 97k | 16 | 0 | 2 of 16 | 0.81 | 1.73 (2.80) | 46 | 0 |
 | new, run 1 @ c3 | qwen3.8-flash-next | 465 s | 220 | 491k | 122k | 15 | 0 | 15 of 15 | 0.11 | 1.05 (1.19) | 90 | 0 |
 | new, run 2 @ c3 | qwen3.8-flash-next | 502 s | 218 | 491k | 128k | 15 | 0 | 15 of 15 | 0.13 | 1.09 (1.25) | 78 | 0 |
 
@@ -1811,8 +1828,8 @@ production's effort setting (C.1).
 
 | run | wall time | requests¹ | tokens² | completion tokens | leaves | 429 | within ±25 % of budget | mean abs. deviation | length / budget, median (max) | citations | wrong language³ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
-| old, as shipped | 20,004 s (5.6 h) | ≥ 204 | 5.89M | 2.74M | 38 | 0 | 14 of 38 | 0.40 | 1.46 (1.88) | 283 | **8** |
-| old, effort none | 3,167 s (53 min) | 258 | 2.97M | 461k | 38 | 0 | 15 of 38 | 0.43 | 1.38 (2.08) | 143 | 0 |
+| old, as shipped | 20,004 s (5.6 h) | ≥ 204 | 5.89M | ≥ 2.74M | 38 | 0 | 14 of 38 | 0.40 | 1.44 (1.88) | 283 | **8** |
+| old, effort none | 3,167 s (53 min) | 256 | 2.97M | 461k | 38 | 0 | 15 of 38 | 0.43 | 1.35 (2.08) | 143 | 0 |
 | new, run 1 @ c3 | 1,639 s (27 min) | 679 | 1.98M | 524k | 38 | 0 | 35 of 38 | 0.15 | 0.99 (1.75) | 285 | 0 |
 | new, run 2 @ c3 | 2,238 s (37 min)⁴ | 665 | 1.99M | 566k | 38 | 4 | 35 of 38 | 0.17 | 0.97 (2.73) | 290 | 0 |
 
@@ -1821,7 +1838,9 @@ match the outline (1.0). The new engine needed no schema repairs.
 
 ¹ The ledger's request count. The new engine's count includes embedding and rerank requests. The old engine's
 ledger keeps only the last call of each agent run, so its count is a lower bound. For the effort-none arm the proxy
-counted every chat request (English 117, as in the ledger; Czech 258, against 256 in the ledger).
+counted every chat request: English 117, as in the ledger; Czech 258, against 256 in the ledger. The old
+engine's completion tokens are the ledger's too, so they are a lower bound where the requests are (as shipped: the
+run_meta totals exceed the ledger by 224k tokens in English and 469k in Czech).
 ² `run_meta.json` totals. The new engine's include embeddings, deepseek (the polish pass: 37k English, 263k Czech)
 and the citation check. The old engine's "cost USD" in the raw reports comes from prices hard-coded in `main.py`.
 The gateway charges nothing, so cost is not reported here.
@@ -1829,13 +1848,15 @@ The gateway charges nothing, so cost is not reported here.
 graph records no language, so the count was computed separately.
 ⁴ It ran next to a judge, at 4 requests in flight, and was throttled 4 times.
 
-**What happened to the old engine as shipped on the Czech book.** 22 of its writer and revision calls ran until
-the gateway's 48,000-token completion cap and returned empty content. This is qwen3.8-flash-next's default thinking
-running away; it happened on none of the English book's calls. The old engine retried a writer call that came back
-empty. When a revision call came back empty, the section ended up as English filler from the length pass instead:
+**What happened to the old engine as shipped on the Czech book.** 22 of its calls (14 writer, 7 revision, 1 length
+pass) ran until the gateway's 48,000-token completion cap and returned empty content. This is qwen3.8-flash-next's default thinking
+running away; it happened on none of the English book's calls. Sections where only a writer call was capped
+were still written normally. When a revision call came back empty, the section ended up as English filler from the
+length pass instead:
 "1. This section has been expanded to provide a clearer and more complete explanation. 2. The original meaning has
-been preserved...". This happened to 8 of the 38 Czech sections; 7 of them had a capped revision call, and for the
-eighth the log keeps only the last call of each agent. Those 8 sections carry no citations.
+been preserved...". This happened to 8 of the 38 Czech sections. 7 of them had a capped revision call. In the eighth (2-4), the first
+length-pass call was capped, and a second length call, with a 123-token prompt, wrote the filler. Those 8 sections
+carry no citations. 14 of the 38 writer drafts came back empty and were written again.
 
 ### C.3 Books: the blind pairwise judge
 
@@ -1852,7 +1873,7 @@ comes from the spec, so Czech sections are paired by key.
 | English, new 1 vs old effort none | 24 | 0 | 0 | 1.00 (0.86-1.00) | 22:2:0 | 18:0:6 |
 | Czech, new 1 vs old as shipped⁵ | 22 | 2 | 0 | 0.92 (0.74-0.98) | 15:9:0 | 12:9:3 |
 | Czech, new 2 vs old as shipped⁵ | 23 | 1 | 0 | 0.96 (0.80-0.99) | 14:8:2 | 11:10:3 |
-| Czech, new 1 vs old effort none | {CS_NONE_J} |
+| Czech, new 1 vs old effort none | 24 | 0 | 0 | 1.00 (0.86-1.00) | 22:1:1 | 19:2:3 |
 
 ⁵ 3 of the 12 sampled Czech pairs (6 of the 24 judgements) are old-engine sections that were replaced by English
 filler (C.2). Both new runs were paired with the same old sections. So on the other 9 pairs the new engine won at
@@ -1860,6 +1881,63 @@ least 16 (run 1) and 17 (run 2) of the 18 judgements.
 
 Since September the harness added a fifth criterion, `language`, and it now counts a judgement without an answer
 apart instead of as a tie (none occurred here).
+
+**Why the old engine with effort none does worse at the judge (24:0) than as shipped (19:5, 21:3, 22:2, 23:1).** A
+saner opponent losing more often could point at a fault in the harness, so the comparison was checked
+(`arms_check`, `rejudge` and `blindread` in the raw data):
+
+- *The pairing and the prompt are the same for both arms.*
+  - Czech pairs by key and title: 38 of 38 titles match in both arms.
+  - English pairs by position, in both arms: each run generates its own outline, so 0 of 16 titles match.
+  - The judge sees "Version A" and "Version B", never an engine name, in both orders. It is given the new engine's
+    section title and summary.
+  - The old engine ran with the same argv in both arms. Its agent logs show the same agents and prompt inputs.
+  - The proxy adds only the effort field: it re-serialises the request JSON with that one key added and passes the
+    response through. Its log of 375 requests shows every one with the field added, status 200 and 0 reasoning
+    tokens (C.1). The log does not record the bodies.
+- *The effort-none texts are complete.* In the 24 sampled sections of the fair arm:
+  - every section is in the book's language and ends on a full sentence;
+  - none is filler;
+  - their length over the 12 sampled sections is like the as-shipped arm's in English (620 words per section
+    against 627; the new engine 374). In Czech it is 12 % longer (1,276 against 1,140; the new engine 892).
+  - The judge reads at most 12,000 characters of each text (`bench_engines.judge`). 4 of the 12 sampled Czech
+    effort-none sections are longer (2-2, 3-1, 4-1, 8-2), so 8 of the 24 Czech judgements saw the old text cut off.
+    The as-shipped sample has 1 such section (2-2), and no new-engine or English section is cut. On the 8 Czech
+    pairs not cut, the new engine still won all 16 judgements, so the cut does not make the 24:0.
+- *They cite half as much, from the first draft on.*
+
+  | old-engine run | writer drafts: citations / words | final sections: citation markers per page |
+  |---|---|---|
+  | English, as shipped | 90 / 7,198 | 7.7 |
+  | English, effort none | 38 / 10,052 | 3.8 |
+  | Czech, as shipped (24 drafts not empty) | 238 / 22,162 | 3.5 |
+  | Czech, effort none | 127 / 34,673 | 1.8 |
+  | (new engine, for comparison: English 7.5, Czech 3.6 per page) | | |
+
+  The effort-none reviewer also rejected more: it asked for a revision of every English section (16 revisions,
+  against 7 as shipped) and for 36 Czech revisions against 24. The grounding criterion moved accordingly: 22:2 and
+  22:1 for the new engine against the effort-none arm, against 12:6, 8:7, 15:9 and 14:8 against the as-shipped arm.
+- *The English positional pairing is a weakness of the harness that both arms share.*
+  - In a positional pair, the old text may be on another topic than the section title and summary the judge is
+    given. Then it loses adherence and coherence for reasons other than its quality.
+  - The blind reader below found this in 2 of the 3 English pairs it read.
+  - It affects every English row of the table above, in both arms (September's too). The Czech rows do not have
+    it.
+- *An independent reader agrees.* A separate Opus agent read 6 fair-arm pairs blind: indices 0, 4 and 8 of each
+  book's sample, the order randomised, citation markers normalised so that `\cite{}` gives nothing away. It would
+  give the new engine's text to a student in all 6. It also judged the new text better in its own right in all 6
+  (Czech: "an essay about a template rather than a template", a table collapsed onto one line, a filler opening;
+  English: repetition and a factual slip). That is 6 of 6 agreement with the judge's verdicts on those pairs.
+- *Order and reasons*: {REJUDGE}
+
+Reading:
+- With production's effort, the old engine's writer produces drafts as long as before, with about half the
+  citations per word. The grounding criterion swings against it.
+- With thinking on, the same prompts cite about twice as much per word. That is the most likely source of the
+  as-shipped arm's extra judgements. It cannot be confirmed pair by pair, because the original judging keeps only
+  totals.
+- The old engine's design leans on the model's thinking, which production's setting turns off. The new engine gets
+  its grounding from its loop (review, revision, the citation check) at effort none.
 
 ### C.4 Citation support: do the sources say what the sentences say?
 
@@ -1893,10 +1971,15 @@ and the same sentence splitter and citation index were used. Two measures:
 | Czech, old as shipped | 282 (in 29 of 38 sections) | 224 / 42 / 16 | 19 / 18 | 0.74 (18 of 25, CI 0.52-0.86) |
 | Czech, new run 1 | 285 | 233 / 52 / 0 | 20 / 21 | 0.82 (20 of 25, CI 0.61-0.91) |
 | Czech, new run 2 | 290 | 243 / 46 / 1 | - | - |
-| Czech, old effort none | 129 (in 33 of 38 sections) | 81 / 30 / 18 | 19 / 19 | 0.76 (19 of 25, CI 0.57-0.89) |
+| Czech, old effort none | 143 (in 35 of 38 sections)⁶ | 89 / 35 / 19 | 19 / 19 | 0.76 (19 of 25, CI 0.57-0.89) |
 
 Not supporting, by the labels: `related` (on the topic, a specific fact missing) and `inference` in both engines.
-There were two `neighbour` labels, both on Czech old-engine pairs, and no `unrelated`.
+There were 3 `neighbour` labels on 2 Czech old-engine pairs, and no `unrelated`.
+
+⁶ The first collection missed 14 Czech effort-none pairs whose `\cite{}` was glued to the preceding word
+(`semestru\cite{...}`). The check counts are over all 143. The labelled sample was drawn from the 129 found first,
+so those 14 could not be sampled. 3 of the 143 excerpts are the knowledge-base chunk, not what the writer was shown.
+In the Czech as-shipped arm 282 of 283 markers were paired.
 
 ### C.5 Lookup
 
@@ -1911,10 +1994,12 @@ request at a time (September's query times were at concurrency 4).
 | en_book / English | 0.977 | 0.977 | 1.000 | 1.000 | 1.000 | 1.000 (1.000) |
 | en_book / Czech | 0.568 | **0.591** | 0.636 | 1.000 | 1.000 | 1.000 (1.000) |
 
-All figures are recall@6. Every new-engine row equals September's to the third decimal, recall@1 and MRR included.
-The old KB moved by one question: en_book/Czech recall@6 went from 0.568 to 0.591, and en_book/English recall@1 from
-0.864 to 0.841. Its code (`rag_kb.py`) and the inputs are unchanged since September, except for a 3-line `auto`
-OCR-language mapping that does not touch text-layer PDFs (the same numbers came out with OCR off). The likely cause
+All figures are recall@6. Every new-engine row equals September's to the third decimal, recall@1 and MRR included,
+except one: dense on en_book/English has MRR@6 0.985 against 0.989.
+The old KB moved by one question in each of two sets. en_book/Czech: recall@1 went from 0.477 to 0.500, recall@3
+from 0.545 to 0.568, recall@6 from 0.568 to 0.591 and MRR from 0.508 to 0.531. en_book/English: recall@1 went from
+0.864 to 0.841 and MRR from 0.913 to 0.902. Its code (`rag_kb.py`) and the inputs are unchanged since September, except for a 3-line `auto`
+OCR-language mapping that does not touch text-layer PDFs (en_book gave the same numbers with OCR off). The likely cause
 is the dependency refresh (`pypdf` 7.3.1 now); this was not verified. Query latency with the reranker is 29-35 s
 per set (155 s for cs_book/Czech) at one request at a time, against 20-34 s in September at four.
 
@@ -1926,7 +2011,8 @@ No old-engine counterpart:
   recall 0.53, 8 % of the words with a háček or čárka right. These are the same figures as the script's recorded
   baseline. The Czech model (`ces+eng`, what `auto` uses for a Czech book) was not measured here.
 
-Hosts resolved by every process of the benchmark: `llm.ai.e-infra.cz` and `127.0.0.1` only (the guard's log).
+Hosts resolved by every process of the benchmark after the guard was installed: `llm.ai.e-infra.cz` and `127.0.0.1`
+only (the guard's log).
 
 ### C.6 What the numbers can and cannot carry
 
@@ -1938,8 +2024,8 @@ Interpretation, from the evidence above:
     thinking. English completion tokens went from 155k to 434k and wall time from 929 s to 3,703 s. On the Czech
     book that thinking ran away 22 times into the 48,000-token cap.
   - With production's effort, the same old code took 632 s on the English book, faster than in September. So
-    "27 min against 5.6 h" on the Czech book is mostly a property of the old engine meeting a thinking model it was
-    not built for. It is not a property of the rewrite alone. The fair speed comparison is the effort-none arm:
+    "27 min against 5.6 h" on the Czech book is mostly the cost of the model's default thinking, which the old
+    engine cannot switch off. It is not a property of the rewrite alone. The fair speed comparison is the effort-none arm:
     English 632 s against 465-502 s; Czech 3,167 s against 1,639 s.
 - **The new engine got slower than September on the English book** (397 s to 465-502 s; 140 to about 220
   requests; 317k to 491k tokens). In the same period it gained the review/revise loop with its gated second round,
@@ -1947,12 +2033,17 @@ Interpretation, from the evidence above:
   at concurrency 3 instead of 4. That is where the extra requests go (the ledger labels them); the extra time was
   not apportioned between those causes.
 - **Length**: the new engine kept 15/15 English sections and 35/38 Czech sections within ±25 % of budget, in both
-  runs. The old engine overshoots in both arms (English median 1.5 and 1.75 times the budget).
-- **The judge** prefers the new engine in every comparison here, 19-22 of 24. The old engine as shipped takes more
-  judgements than in September (3-5 of 24 against 0-1), mostly on grounding and pedagogy. One run cannot say why:
-  the writer model, the judge's upstream (`kimi-k3` now routes to `kimi-k3.1-pro`) and the fifth criterion all
-  changed. The two English new-engine runs differed by 2 judgements (19 against 21), which is the noise to read
-  every judge row against. {JUDGE_NONE_INTERP}
+  runs. The old engine overshoots in both arms (English median 1.50 and 1.73 times the budget).
+- **The judge** prefers the new engine in every comparison here: 19-24 of 24.
+  - The old engine as shipped takes more judgements than it did in September (1-5 of 24 now, 0-1 then), mostly on
+    grounding and pedagogy.
+  - With production's effort the old engine takes none (24:0 on both books). The checks in C.3 find the
+    comparison sound and the effort-none texts complete, but citing half as much. So the old engine's prose gains
+    from the model's thinking, which is the same thinking that makes it slow and, on the Czech book, broken.
+  - One run per arm cannot say more than that. The writer model, the judge's upstream (`kimi-k3` now routes to
+    `kimi-k3.1-pro`) and the fifth criterion all changed since September.
+  - Two new-engine runs judged against the same old run differed by 1-2 judgements (English 19 against 21, Czech
+    22 against 23). That is the noise to read every judge row against.
 - **Citation support** is the measure the product now promises. By the labels, the share of supported citations
   was:
   - English: new 0.82; old 0.78 as shipped and 0.62 with effort none.
@@ -1960,7 +2051,7 @@ Interpretation, from the evidence above:
 
   With 25 pairs per run the 95 % intervals overlap in every pair, so even the largest gap (0.82 against 0.62) is
   not significant at this size. What the new engine does show is a checked book: the automatic check left 0 and 1
-  citations it judged unsupported in the two Czech new-engine books, against 16 and 18 in the two old ones. The
+  citations it judged unsupported in the two Czech new-engine books, against 16 and 19 in the two old ones. The
   caveat in C.4 applies: the new engine revises against this checker. The old shipped Czech book also has 8 sections
   without any citation (C.2), which a per-citation share cannot see.
 - **Lookup** has not moved since September: hybrid with reranking has recall@6 of 1.00 on all four sets, the old KB
