@@ -1720,17 +1720,23 @@ ledger label `figures.alt`), one figure at a time. The model sees the picture, t
 prints under it and the paragraph of the book that refers to it. The rules: at most 40 words in
 the book's language, what the picture shows that the caption does not, for a chart the trend and
 the key values that can be read off it, nothing beyond what is visible, never "Image of …".
-`clean_alt` removes a leftover opening of that kind, quotes and line breaks. Nothing else is
+`clean_alt` removes a leftover English opening of that kind (not a Czech one, whose case ending would dangle), quotes around the whole text, the book's markers and line breaks. Nothing else is
 generated (`run_kind: "alt_text"`). Without a vision model the run fails; one figure's failure
 leaves that figure without a draft (a warning). The drafts go to `out/figure_alts.json`, one entry
 per figure id: `{alt, state, drafted}`. The web API writes the authors' current ones there before
 an export: `state` is `drafted` or `confirmed`, and `drafted` is false for one a person wrote.
 
-Exports print it in all formats:
+Exports print only a text alternative a person confirmed or wrote (`state: confirmed`,
+`engine.figures.alt.printed_alts`). A draft nobody checked is not printed: the figure keeps the
+caption as its alternative text, as one without any does. The reason is the measurement below. A
+blind reader cannot see that an alt text is wrong, and a product whose promise is checked text does
+not hand over unchecked descriptions. This is a decision the owner may reverse; the alternative is
+to export drafts too, marked nowhere.
+
+Where it prints:
 - Markdown: `![alt](figures/…)` with the caption line below.
 - Word: the picture's description (`descr`).
 - LaTeX: `![caption](…){width=… alt="…"}`, which pandoc turns into `\includegraphics[…,alt={…}]`.
-A figure without one keeps the caption, as before.
 
 What a screen reader gets from the PDF: nothing from `alt`. The book template does not declare
 `\DocumentMetadata`, so the PDF is not tagged, and LaTeX passes `alt` on only into a tagged PDF (the
@@ -1738,12 +1744,34 @@ LaTeX tagging project; LuaLaTeX with `\DocumentMetadata{tagging=on}`, still expe
 packages in TeX Live 2025). Tagging the PDF is a step of its own and is not promised here (no PDF/UA).
 The Word and Markdown exports carry the text alternative now.
 
-The statement of AI use counts the printed figures whose text alternative the system drafted
-(`AiUse.alts`), and of those the ones people confirmed or corrected (`alts_confirmed`). It counts
-from what the export prints, not from the facts file:
-- EN: "The system drafted the text alternatives of 4 figures; people confirmed or corrected 1 of
-  them."
-- CS: "Systém navrhl textové alternativy 4 obrázků; lidé z nich 1 potvrdili nebo opravili."
+The statement of AI use declares the confirmed text alternatives that began as the system's drafts
+(`AiUse.alts_confirmed`). It counts from what the export prints, not from the facts file, and does
+not count a text a person wrote (`drafted: false`):
+- EN: "People confirmed or corrected the text alternatives of 3 figures that the system had drafted."
+- CS: "Lidé potvrdili nebo opravili textové alternativy 3 obrázků, které navrhl systém."
+
+Measured on 2026-12-27 with production's vision model (`qwen4.0-35b`, concurrency 1).
+- The sample is small: 26 drafts of 9 distinct pictures, placed in 5 contexts of a Czech test book.
+  It has few charts, and the results are for Czech only; English was not measured.
+- 11 of the drafts had no sentence referring to the figure, so the model saw no paragraph.
+- The run took 26 requests, 31,933 tokens and about 22 s, with no rate limit hit.
+
+Two blind labellers (Opus, Sonnet) judged each draft against the picture. They agreed on accuracy for
+22 of 26:
+
+| | Opus | Sonnet |
+|---|---|---|
+| Accurate | 13 | 14 |
+| Minor slip | 11 | 9 |
+| Wrong | 2 | 3 |
+| Invented values | 2 | 2 |
+
+- Invented values: 2 of 26. Both were drafts of one levels diagram, each naming a label that is not
+  in the picture.
+- Every draft was in Czech. None repeated the caption or opened with "Image of". Drafts ran 17 to 33
+  words.
+- Would a blind student follow the referring paragraph with the draft? Taking the stricter of the two
+  labels: enough 4, partly 19, not enough 3. The labellers disagreed on this for 15 of 26.
 
 ## Appendix B. Contract notes from the implementation
 

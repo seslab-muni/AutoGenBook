@@ -89,17 +89,24 @@ def test_every_export_carries_the_alt_text_and_the_statement_counts_it(book_with
     assert "alt={Sales rise from 2 to 9" in tex
     xml = zipfile.ZipFile(next(run.out_dir.glob("*.docx"))).read("word/document.xml").decode("utf-8")
     assert 'descr="Sales rise from 2 to 9 &quot;units&quot;."' in xml
-    # Only the system's drafts are declared; a confirmed one counts as confirmed.
-    assert "The system drafted the text alternatives of 1 figure; people confirmed or corrected it." in md
+    # Only what began as the system's draft is declared; a person's own text is not.
+    assert "People confirmed or corrected the text alternative of 1 figure that the system had drafted." in md
 
 
 @pytest.mark.parametrize("language", ["en", "cs"])
 def test_the_statement_sentence(language: str) -> None:
-    text = " ".join(statement_markdown(AiUse.from_json({"sections": 2, "drafted": 2, "alts": 4, "alts_confirmed": 1}), language=language))
+    use = AiUse.from_json({"sections": 2, "drafted": 2, "alts": 4, "alts_confirmed": 3})
+    text = " ".join(statement_markdown(use, language=language))
+    one = " ".join(statement_markdown(AiUse.from_json({"sections": 2, "alts": 1, "alts_confirmed": 1}), language=language))
+    none = " ".join(statement_markdown(AiUse.from_json({"sections": 2, "drafted": 2, "alts": 4}), language=language))
     if language == "en":
-        assert "The system drafted the text alternatives of 4 figures; people confirmed or corrected 1 of them." in text
+        assert "People confirmed or corrected the text alternatives of 3 figures that the system had drafted." in text
+        assert "People confirmed or corrected the text alternative of 1 figure that the system had drafted." in one
+        assert "text alternative" not in none  # unconfirmed drafts are not printed, so not declared
     else:
-        assert "Systém navrhl textové alternativy 4 obrázků; lidé z nich 1 potvrdili nebo opravili." in text
+        assert "Lidé potvrdili nebo opravili textové alternativy 3 obrázků, které navrhl systém." in text
+        assert "Lidé potvrdili nebo opravili textovou alternativu 1 obrázku, kterou navrhl systém." in one
+        assert "textov" not in none
 
 
 @pytest.mark.parametrize(("raw", "clean"), [
@@ -157,19 +164,25 @@ def test_a_second_draft_keeps_people_s_words_and_a_fresh_run_drops_old_drafts(bo
     assert {k: v["alt"] for k, v in load_alts(run.out_dir).items()} == ({placed[-1]: "Authors'."} if placed[-1] != first else {})
 
 
-def test_the_statement_counts_only_printed_pictures(book_with_figures) -> None:
+def test_an_unconfirmed_draft_is_not_printed_and_the_statement_counts_only_printed_ones(book_with_figures) -> None:
     work, run = book_with_figures
     placed = sorted({f for p in (run.out_dir / "sections").glob("*.md") for f in placed_ids(p.read_text(encoding="utf-8"))})
-    alts = {k: {"alt": "A draft.", "state": "drafted", "drafted": True} for k in placed}
-    alts["fig_not_placed_anywhere"] = {"alt": "Nowhere.", "state": "drafted", "drafted": True}
+    alts = {k: {"alt": "A confirmed draft.", "state": "confirmed", "drafted": True} for k in placed}
+    alts[placed[0]] = {"alt": "An unchecked draft.", "state": "drafted", "drafted": True}
+    alts["fig_not_placed_anywhere"] = {"alt": "Nowhere.", "state": "confirmed", "drafted": True}
     (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": alts}), encoding="utf-8")
     facts = work / "ai_use.json"
     facts.write_text(json.dumps({"sections": 3, "drafted": 3}), encoding="utf-8")
     export = _run(work, FakeLLM(), "--ai-use", str(facts), outline="generate", resume=True, output_format="markdown")
     assert export.exit_code == 0, export.text
     md = next(p for p in run.out_dir.glob("*.md") if p.name != "README.md").read_text(encoding="utf-8")
-    n = len(placed)
-    assert f"The system drafted the text alternatives of {n} figure{'s' if n > 1 else ''}" in md
+    assert "An unchecked draft" not in md  # the caption stands in, as for a figure without one
+    n = len(placed) - 1
+    if n:
+        assert f"of {n} figure{'s' if n > 1 else ''} that the system had drafted." in md
+        assert "![A confirmed draft.](figures/" in md
+    else:
+        assert "that the system had drafted" not in md
     (run.out_dir / "figure_alts.json").write_text("[not json", encoding="utf-8")
     broken = _run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown")
     assert broken.exit_code == 0, broken.text

@@ -11,7 +11,8 @@ shows it as drafted until a person confirms or corrects it.
 `drafted` or `confirmed`; `drafted` whether the system drafted the text (false: a person wrote it;
 a missing one counts as drafted); `source` `"authors"` on the ones the web API writes (the authors'
 current ones), absent on the engine's own drafts, which a fresh run drops. Exports
-print it as the picture's alternative text: `alt` in Markdown, the picture's description in Word,
+print a confirmed one (`printed_alts`; a draft nobody checked is not printed) as the picture's
+alternative text: `alt` in Markdown, the picture's description in Word,
 `\\includegraphics[alt=...]` in LaTeX (a tagged PDF only would carry it to a screen reader; the
 book template does not tag the PDF).
 """
@@ -109,6 +110,19 @@ def load_alts(out_dir: Path) -> dict[str, dict[str, Any]]:
     data = read_json(out_dir / ALT_FILE)
     figures = data.get("figures") if isinstance(data, dict) else None
     return {str(k): v for k, v in figures.items() if isinstance(v, dict) and str(v.get("alt") or "").strip()} if isinstance(figures, dict) else {}
+
+
+def printed_alts(alts: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The text alternatives an export prints: only the ones a person confirmed or wrote
+    (`state: confirmed`). A draft nobody checked is not printed - the caption stands in, as for a
+    figure without one: measured, about one draft in ten was wrong and some named labels the
+    picture does not have, and a blind reader cannot tell (docs/ENGINE_REWRITE.md A.16)."""
+    out = {}
+    for key, entry in alts.items():
+        text = strip_markers(str(entry.get("alt") or ""))
+        if entry.get("state") == "confirmed" and text:
+            out[key] = text
+    return out
 
 
 def save_alts(out_dir: Path, figures: Mapping[str, Mapping[str, Any]]) -> Path:

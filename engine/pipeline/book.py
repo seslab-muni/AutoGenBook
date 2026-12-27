@@ -120,7 +120,7 @@ from engine.spec.book_txt import BookSpec, parse_book_txt
 from engine.spec.language import detect_language, english_variant, language_name, normalize_language
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.assemble.ai_statement import AiUse, statement_markdown
-from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, save_alts, strip_markers
+from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, printed_alts, save_alts
 from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.digest import DIGESTS_FILE, Chapter, Section, defined_terms, draft_digest, load_digests, occurs_in, save_digests
 from engine.util.anchors import resolve_quote
@@ -660,7 +660,7 @@ class BookRun:
         style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language),
                               citation_style=get_style(self.cfg.citation_style, self.language),
                               end_matter=self._ai_statement(digests, alts),
-                              digests=digests, figure_alts={k: str(v["alt"]) for k, v in alts.items()})
+                              digests=digests, figure_alts=printed_alts(alts))
         return await assemble_outputs(
             self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
             style=style, records=await self.cited_records(),
@@ -715,17 +715,15 @@ class BookRun:
         use = AiUse.from_json(data)
         printed = [d for d in (digests or {}).values() if d.get("summary") or d.get("terms")]
         drafted = min(use.digests, len(printed))
-        # Text alternatives: counted from what the export prints - placed figures with one the system
-        # drafted (`drafted` false: a person wrote it, nothing to declare), confirmed ones as people's.
+        # Text alternatives: counted from what the export prints - a confirmed one (only those
+        # print) the system drafted first (`drafted` false: a person wrote it, nothing to declare).
         placed = self._placed_figure_ids()
-        drafted_alts = [
-            v for k, v in (alts or {}).items()
-            if k in placed and v.get("drafted", True) and strip_markers(str(v.get("alt") or ""))
-        ]
+        printed_ids = set(printed_alts(alts or {}))
+        drafted_alts = [v for k, v in (alts or {}).items() if k in placed and k in printed_ids and v.get("drafted", True)]
         use = dataclasses.replace(
             use, digests=drafted, digests_edited=min(use.digests_edited, drafted),
             glossary=any(d.get("terms") for d in printed),
-            alts=len(drafted_alts), alts_confirmed=sum(1 for v in drafted_alts if v.get("state") == "confirmed"),
+            alts=len(drafted_alts), alts_confirmed=len(drafted_alts),
         )
         return statement_markdown(use, language=self.language)
 
