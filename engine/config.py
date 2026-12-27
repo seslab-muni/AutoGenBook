@@ -508,8 +508,14 @@ class RunConfig:
     digests: bool = False
     # The reviewer's own reasoning effort (its review and its verification of
     # a revision; env AUTOGENBOOK_REVIEWER_REASONING_EFFORT); None: the global
-    # AUTOGENBOOK_LLM_REASONING_EFFORT, which the writer and reviser keep.
+    # AUTOGENBOOK_LLM_REASONING_EFFORT.
     reviewer_reasoning_effort: str | None = None
+    # The section writer's own reasoning effort (env AUTOGENBOOK_WRITER_REASONING_EFFORT): every
+    # request of a run that writes a section's text - the draft, each revision (the review loop's and
+    # the consistency pass's) and the length adjustment. None: the global AUTOGENBOOK_LLM_REASONING_EFFORT,
+    # which planning, the glossary, the citation check and its repair, the consistency report, a
+    # paper's abstract and figure captions keep. The studio's copilot has its own settings.
+    writer_reasoning_effort: str | None = None
     # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "full"
     # rewrites the whole text (default); "targeted" (opt-in) asks for paragraph
     # operations the engine validates and applies, with a whole-text rewrite
@@ -743,6 +749,7 @@ class RunConfig:
             ai_use=Path(args.ai_use) if getattr(args, "ai_use", None) else None,
             digests=bool(getattr(args, "digests", False)),
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
+            writer_reasoning_effort=_effort(env, "AUTOGENBOOK_WRITER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
             citation_check_settings=citation_check_settings_from_env(env),

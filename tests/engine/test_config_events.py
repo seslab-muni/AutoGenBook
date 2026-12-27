@@ -155,6 +155,15 @@ def test_reviewer_reasoning_effort_env(tmp_path: Path) -> None:
         _cfg(base, {"AUTOGENBOOK_REVIEWER_REASONING_EFFORT": "tiny"})
 
 
+def test_writer_reasoning_effort_env(tmp_path: Path) -> None:
+    base = ["-i", "x", "-o", str(tmp_path)]
+    assert _cfg(base, {}).writer_reasoning_effort is None
+    assert _cfg(base, {"AUTOGENBOOK_WRITER_REASONING_EFFORT": ""}).writer_reasoning_effort is None
+    assert _cfg(base, {"AUTOGENBOOK_WRITER_REASONING_EFFORT": " Medium "}).writer_reasoning_effort == "medium"
+    with pytest.raises(ConfigError, match="AUTOGENBOOK_WRITER_REASONING_EFFORT"):
+        _cfg(base, {"AUTOGENBOOK_WRITER_REASONING_EFFORT": "tiny"})
+
+
 def test_empty_concurrency_and_reasoning_effort_mean_default(tmp_path: Path) -> None:
     # docker-compose passes `AUTOGENBOOK_CONCURRENCY=${AUTOGENBOOK_CONCURRENCY:-}` etc., so an
     # unset deployment variable reaches the engine as an empty string, not as an absent one.

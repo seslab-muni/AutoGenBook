@@ -1895,7 +1895,7 @@ class BookRun:
         if self.cfg.write_from_quotes and self.doc_type == "book":
             values = {**{k: v for k, v in values.items() if k != "retrieved_context"}, "quotes": await self._quotes(key, retrieved.text or "")}
             writer = "writer_quotes"
-        draft = await self.agents[writer].run(self.ctx.llm, values, node_key=key)
+        draft = await self.agents[writer].run(self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.writer_reasoning_effort)
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
         body = await self._place_referenced_figures(key, body, offered)
         body = self._check_figures(key, body, set(offered))
@@ -2146,7 +2146,10 @@ class BookRun:
             except MaskError:
                 masked = None
             if masked is not None:
-                out = await self.agents["reviser_targeted"].run(self.ctx.llm, {**values, "section_body": numbered(masked), "protected": legend(masked, self.index)}, node_key=key)
+                out = await self.agents["reviser_targeted"].run(
+                    self.ctx.llm, {**values, "section_body": numbered(masked), "protected": legend(masked, self.index)},
+                    node_key=key, reasoning_effort=self.cfg.writer_reasoning_effort,
+                )
                 plan = plan_operations(text.body, out.operations, self.index)
                 report = plan.report()
                 if plan.rejected:
@@ -2159,7 +2162,7 @@ class BookRun:
                 if plan.accepted and plan.changed_share <= FULL_REWRITE_SHARE:
                     return plan.text, out.summary, report
                 report["fallback"] = "full_rewrite" if plan.accepted else "nothing_applied"
-        revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
+        revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.writer_reasoning_effort)
         return revision.body_markdown, revision.summary, report
 
     async def _pass_length(self, key: str, text: LeafText) -> None:
@@ -2185,7 +2188,7 @@ class BookRun:
                 "heading_rule": heading_rule(self.graph, key, allow=self.cfg.body_headings),
                 "section_body": body,
             }
-            adjusted = await self.agents["length"].run(self.ctx.llm, values, node_key=key)
+            adjusted = await self.agents["length"].run(self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.writer_reasoning_effort)
             candidate = clean_body(adjusted.body_markdown, str(node.get("title", "")), self.graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
             candidate = self._check_figures(key, _keep_figures(body, candidate), set(placed_ids(body)))
             if not (abs(effective_lines(candidate) - target) < abs(actual - target) and text.offer(candidate)):
@@ -2550,7 +2553,7 @@ class BookRun:
             "figures": self._placed_figures(text.body),
             "section_body": text.body,
         }
-        revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key)
+        revision = await self.agents["reviser"].run(self.ctx.llm, values, node_key=key, reasoning_effort=self.cfg.writer_reasoning_effort)
         text.offer(
             self._check_figures(
                 key,

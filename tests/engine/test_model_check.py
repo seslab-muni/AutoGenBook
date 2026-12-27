@@ -127,6 +127,9 @@ def test_the_roles_follow_the_deployments_settings() -> None:
         "embeddings": "qwen3-embedding-4b", "vision": "qwen4.0-35b",
     }
     assert (roles["writer"]["effort"], roles["reviewer"]["effort"]) == ("none", "low")
+    # The writer's own effort (issue #475) wins over the global one, for the writer only.
+    own = mc.role_models({"AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_WRITER_REASONING_EFFORT": "Low"})
+    assert (own["writer"]["effort"], own["reviewer"]["effort"]) == ("low", "none")
     # The two-stage citation check (issue #461, off by default) adds its stage 2 as a role of its own.
     two = mc.role_models({"AUTOGENBOOK_CITATION_CHECK_TWO_STAGE": "1"})
     assert two["citation_check_second"]["model"] == "deepseek-v4.1-flash-thinking" and two["citation_check_second"]["effort"] == "default"
