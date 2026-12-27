@@ -451,6 +451,10 @@ class FakeLLM:
         cid = "chatcmpl-" + fingerprint
         if call.stream:
             chunks: list[bytes] = []
+            if call.reasoning:  # a reasoning parser's field, streamed before the content (as vLLM does)
+                head = {"id": cid, "object": "chat.completion.chunk", "created": created, "model": call.model,
+                        "choices": [{"index": 0, "delta": {"role": "assistant", "reasoning_content": call.reasoning}, "finish_reason": None}]}
+                chunks.append(f"data: {json.dumps(head, ensure_ascii=False)}\n\n".encode())
             pieces = _split_for_stream(content)
             for i, piece in enumerate(pieces):
                 delta: dict[str, Any] = {"content": piece}
