@@ -63,22 +63,22 @@ class ChapterDigestList(BaseSchema):
 
 
 class ChapterDigestUpdate(BaseSchema):
-    """`expectedContentHash`: the `contentHash` the edit was based on (omit only for a chapter
-    without a digest). `editSession`: the editor instance; saves of one session within ten
-    minutes are one version."""
+    """`expectedContentHash`: the `contentHash` the edit was based on, `""` for a chapter that had
+    no digest. `editSession`: the editor instance; saves of one session within ten minutes are
+    one version."""
 
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(max_length=6000)
     terms: list[DigestTermIn] = Field(max_length=40)
-    expected_content_hash: str | None = None
+    expected_content_hash: str = Field(max_length=128)
     edit_session: str | None = Field(default=None, max_length=100)
 
 
 class DigestRestore(BaseSchema):
     model_config = ConfigDict(extra="forbid")
 
-    expected_content_hash: str
+    expected_content_hash: str = Field(max_length=128)
 
 
 class ChapterDigestVersion(BaseSchema):

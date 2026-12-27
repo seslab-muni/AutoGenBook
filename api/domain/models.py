@@ -1056,3 +1056,6 @@ class ChapterDigestVersion:
     created_at: datetime
     updated_at: datetime
     author_name: str | None = None
+    # A run's draft: the basis and the engine's checks it came with.
+    basis: str = ""
+    checks: dict[str, Any] = field(default_factory=dict)

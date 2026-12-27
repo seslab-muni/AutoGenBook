@@ -560,14 +560,22 @@ def main(argv: list[str] | None = None) -> int:
         md_parts.append(section_path.read_text(encoding="utf-8"))
 
     if args.digests and generated:
-        # Like the engine's `--digests`: a digest for each chapter this run wrote a section of.
+        # Like the engine's `--digests`: a digest for each chapter this run wrote a section of. The
+        # authors' entries the API staged stay; one a person wrote or touched is never redrafted.
+        path = out_dir / "digests.json"
+        staged = (json.loads(path.read_text(encoding="utf-8")).get("chapters") or {}) if path.exists() else {}
+        if not resumed:
+            staged = {k: v for k, v in staged.items() if v.get("source")}
+            path.write_text(json.dumps({"version": 1, "language": "en", "chapters": staged}), encoding="utf-8")
         entries = {}
         for chapter in [child for parent, child in edges if parent == "book"]:
+            if (staged.get(chapter) or {}).get("edited"):
+                continue
             sections = _chapter_sections(nodes, edges, sections_dir, chapter)
             if any(key in generated for key, _ in sections):
                 entries[chapter] = _digest_entry(str(nodes[chapter].get("title") or chapter), sections)
                 print(f"[INFO] Summarising chapter '{nodes[chapter].get('title')}'")
-        _save_digests(out_dir, entries, keep=resumed)
+        _save_digests(out_dir, entries, keep=True)
     if args.digests and (out_dir / "digests.json").exists():
         chapters = json.loads((out_dir / "digests.json").read_text(encoding="utf-8")).get("chapters") or {}
         for entry in chapters.values():

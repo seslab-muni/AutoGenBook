@@ -55,6 +55,8 @@ def _version(record: ChapterDigestVersionRecord, name: str | None = None) -> Cha
         created_at=_aware(record.created_at),  # type: ignore[arg-type]
         updated_at=_aware(record.updated_at),  # type: ignore[arg-type]
         author_name=name,
+        basis=record.basis or "",
+        checks=dict(record.checks or {}),
     )
 
 
@@ -86,6 +88,16 @@ class SqlAlchemyDigestRepository:
             )
         ).first()
         return _digest(row[0], row[1]) if row is not None else None
+
+    async def get_by_node_for_update(self, node_id: uuid.UUID) -> ChapterDigest | None:
+        """The chapter's live digest, its row locked until the transaction ends (Postgres): a
+        check of its hash or origin and the write after it see the same row."""
+        record = await self._session.scalar(
+            select(ChapterDigestRecord)
+            .where(ChapterDigestRecord.node_id == node_id, ChapterDigestRecord.deleted_at.is_(None))
+            .with_for_update()
+        )
+        return _digest(record) if record is not None else None
 
     async def add(self, digest: ChapterDigest) -> ChapterDigest:
         self._session.add(
@@ -134,7 +146,7 @@ class SqlAlchemyDigestRepository:
             ChapterDigestVersionRecord(
                 id=version.id, digest_id=version.digest_id, project_id=version.project_id, kind=version.kind.value,
                 origin=version.origin.value, summary=version.summary, terms=version.terms, author_id=version.author_id,
-                run_id=version.run_id, edit_session=version.edit_session,
+                run_id=version.run_id, edit_session=version.edit_session, basis=version.basis, checks=version.checks,
                 created_at=version.created_at, updated_at=version.updated_at,
             )
         )

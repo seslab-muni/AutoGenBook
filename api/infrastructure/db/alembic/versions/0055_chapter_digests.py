@@ -86,6 +86,8 @@ def upgrade() -> None:
         sa.Column("author_id", sa.Uuid(), nullable=True),
         sa.Column("run_id", sa.Uuid(), nullable=True),
         sa.Column("edit_session", sa.Text(), nullable=True),
+        sa.Column("basis", sa.Text(), server_default="", nullable=False),
+        sa.Column("checks", _jsonb(), server_default="{}", nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint("kind IN ('run', 'edit', 'restore')", name="ck_chapter_digest_versions_kind"),

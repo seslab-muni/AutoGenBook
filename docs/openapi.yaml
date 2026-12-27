@@ -5560,9 +5560,8 @@ components:
           maxItems: 40
           title: Terms
         expectedContentHash:
-          anyOf:
-          - type: string
-          - type: 'null'
+          type: string
+          maxLength: 128
           title: Expectedcontenthash
         editSession:
           anyOf:
@@ -5575,14 +5574,15 @@ components:
       required:
       - summary
       - terms
+      - expectedContentHash
       title: ChapterDigestUpdate
-      description: '`expectedContentHash`: the `contentHash` the edit was based on
-        (omit only for a chapter
+      description: '`expectedContentHash`: the `contentHash` the edit was based on,
+        `""` for a chapter that had
 
-        without a digest). `editSession`: the editor instance; saves of one session
-        within ten
+        no digest. `editSession`: the editor instance; saves of one session within
+        ten minutes are
 
-        minutes are one version.'
+        one version.'
     ChapterDigestVersion:
       properties:
         id:
@@ -6503,6 +6503,7 @@ components:
       properties:
         expectedContentHash:
           type: string
+          maxLength: 128
           title: Expectedcontenthash
       additionalProperties: false
       type: object

@@ -70,7 +70,8 @@ from api.domain.models import (
     attempts_left,
 )
 from api.application.digests import (
-    DigestRepository, chapter_sections, digest_facts, digest_hash, import_digests, write_digests_file,
+    DIGESTS_FILE, DigestRepository, chapter_sections, digest_facts, digest_hash, digest_protected, import_digests,
+    write_digests_file,
 )
 from api.application.digests import language_of as digest_language
 from api.domain.outline import OutlineTree, assign_positions, build_tree
@@ -1078,9 +1079,14 @@ class RunService:
         citation check. The draft replaces the chapter's digest - the author asked for it; the
         one it replaces stays in its history - unless someone changed that digest while the run
         ran (`_import_digests`). Needs the project's chapter digests on."""
-        project, base_run = await self._admit_light_run(project_id, started_by)
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise NotFound(f"project {project_id} does not exist")
         if not project.chapter_digests:
             raise Conflict("chapter summaries are switched off for this project", code="digests_off")
+        if Path(str(self._settings.cli_entrypoint)).name == book_command.LEGACY_ENTRYPOINT:
+            raise Conflict("this deployment's CLI does not write chapter summaries", code="digests_unsupported")
+        project, base_run = await self._admit_light_run(project_id, started_by)
         flat = assign_positions(await self._outline.list(project_id))
         chapters = [n for n in flat if n.parent_id is None]
         if node_id is not None:
@@ -1090,14 +1096,21 @@ class RunService:
             if node.parent_id is not None:
                 raise Conflict("only a chapter has a summary", code="not_a_chapter")
             chapters = [node]
+        current = {d.node_id: d for d in await self._digests.list(project_id)} if self._digests else {}
+        if node_id is None:
+            # The whole book never replaces a digest a person wrote or touched: only asking for that
+            # one chapter does.
+            chapters = [c for c in chapters if not (c.id in current and digest_protected(current[c.id]))]
         keys = [c.cli_key for c in chapters if c.cli_key and chapter_sections(c, flat)]
         if not keys:
             raise Conflict("no chapter with text to summarise", code="nothing_to_summarise")
         # Each chapter's digest as the author asked for the redraft: one changed after that (in the
         # queue or while the run ran) keeps its text (`GenerationService._import_digests`).
         by_key = {c.cli_key: c.id for c in chapters}
-        current = {d.node_id: digest_hash(d.summary, d.terms) for d in await self._digests.list(project_id)} if self._digests else {}
-        bases = {key: current.get(by_key[key], "") for key in keys}
+        bases = {
+            key: digest_hash(current[by_key[key]].summary, current[by_key[key]].terms) if by_key[key] in current else ""
+            for key in keys
+        }
         choice = await self._derived_model(base_run, project, required=True)
         now = datetime.now(timezone.utc)
         options = dataclass_replace(
@@ -1963,6 +1976,10 @@ class GenerationService:
             flat_nodes = await self._outline.list(run.project_id)
             outline_tree = build_tree(flat_nodes)
             await self._prepare_work_dir(run, project, outline_tree)
+            if run.options.digests and run.options.outline == "project":
+                # Keyed by the outline the run is built from: the engine keeps a person's digest as
+                # it is (prints it, never redrafts it) and drafts the others' chapters it writes.
+                await self._write_digests(run, project, flat_nodes)
             if run.options.resume:
                 # `--resume` reads the previous attempt's
                 # `structure_graph.json`, not the `book_structure.json`
@@ -2330,6 +2347,9 @@ class GenerationService:
                 "The outline changed since the base run (or a later run replaced it): "
                 "exported as the base run wrote it, without later edits. Start a full run to export them.",
             )
+            if run.options.digests:
+                # The authors' digests cannot be matched to this text: none rather than the wrong ones.
+                await run_in_threadpool((out_dir / DIGESTS_FILE).unlink, missing_ok=True)
             if run.options.ai_statement:
                 await self._emit_setup_warning(
                     run, "The statement of AI use is left out: this export is not of the current text."
@@ -2402,9 +2422,10 @@ class GenerationService:
         await run_in_threadpool(_write_section_texts, out_dir, flat)
         await self._write_digests(run, project, flat)
 
-    async def _import_digests(self, run: Run, *, requested: bool = False) -> None:
+    async def _import_digests(self, run: Run, project: Project, *, requested: bool = False) -> None:
         """The digests the run drafted into the project (issue #449). Best-effort: a failure is
-        logged and said in a warning event; the run's other results stand."""
+        logged and said in a warning event; the run's other results stand. Afterwards the work
+        directory's `digests.json` is the project's again (what a later export of it prints)."""
         if self._digests is None:
             return
         out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
@@ -2414,25 +2435,26 @@ class GenerationService:
                 bases = {key: run.options.digest_bases.get(key, "") for key in run.options.digest_keys}
             result = await import_digests(
                 run.project_id, out_dir, self._outline, self._digests, run_id=run.id, author_id=run.started_by,
-                requested=bases,
+                requested=bases, replace_edited=requested and run.target_node_id is not None,
             )
         except Exception:  # noqa: BLE001 - the digests are best-effort
             logger.exception("run %s: importing the chapter digests failed", run.id)
             await self._digests.rollback()
             await self._emit_setup_warning(run, "The chapter summaries this run wrote could not be saved.")
             return
-        if result.kept_edited:
-            await self._emit_setup_warning(
-                run,
-                f"{len(result.kept_edited)} chapter summary(ies) edited by people were kept; "
-                "the run's new draft of them is not saved.",
-            )
-        if result.changed_meanwhile:
-            await self._emit_setup_warning(
-                run,
-                f"{len(result.changed_meanwhile)} chapter summary(ies) changed while they were being drafted "
-                "and were kept as they are. Summarise them again.",
-            )
+        warnings = [
+            (result.kept_edited, "edited by people were kept as they are; the run's draft of them is not saved"),
+            (result.changed_meanwhile, "changed while they were being drafted and were kept as they are"),
+            (result.stale_text, "were drafted from a text that has changed since and were not saved"),
+            (result.replaced_edited, "edited by people were replaced by the new draft, as asked (the edited text is in their history)"),
+        ]
+        for keys, what in warnings:
+            if keys:
+                await self._emit_setup_warning(run, f"{len(keys)} chapter summary(ies) {what}.")
+        try:
+            await self._write_digests(run, project)
+        except Exception:  # noqa: BLE001 - an export writes them again before it prints them
+            logger.exception("run %s: rewriting digests.json failed", run.id)
 
     async def _import_citation_check(self, run: Run, project: Project) -> None:
         out_dir = Path(run.work_dir) / book_command.OUT_DIRNAME
@@ -2788,17 +2810,17 @@ class GenerationService:
         await self._upload_artifacts(run, project)
         if status == RunStatus.succeeded:
             if run.kind == RunKind.full:
-                await self._import_graph(run, project)
-                if run.options.digests:
-                    await self._import_digests(run)
+                # The drafts are matched to chapters by the run's keys: only onto the outline its graph became.
+                if await self._import_graph(run, project) and run.options.digests:
+                    await self._import_digests(run, project)
             elif run.kind == RunKind.regenerate_section:
                 await self._import_target_node(run, project)
                 if run.options.digests:
-                    await self._import_digests(run)
+                    await self._import_digests(run, project)
             elif run.kind == RunKind.citation_check:
                 await self._import_citation_check(run, project)
             elif run.kind == RunKind.digest:
-                await self._import_digests(run, requested=True)
+                await self._import_digests(run, project, requested=True)
             # export: no section was regenerated, nothing to sync back.
         elif run.kind == RunKind.regenerate_section:
             await self._rollback_regenerate(run)
@@ -2934,7 +2956,8 @@ class GenerationService:
         except Exception:  # noqa: BLE001 - artifact upload is best-effort
             logger.exception("run %s: failed to upload artifacts", run.id)
 
-    async def _import_graph(self, run: Run, project: Project) -> None:
+    async def _import_graph(self, run: Run, project: Project) -> bool:
+        """The run's graph into the outline; False when it could not be imported (logged)."""
         try:
             await graph_import.import_graph(
                 project,
@@ -2951,10 +2974,10 @@ class GenerationService:
             await self._projects.update(project, fields=("last_run_id",))
         except Exception:  # noqa: BLE001 - graph sync-back is best-effort
             logger.exception("run %s: failed to import structure_graph.json", run.id)
-            return
+            return False
         await self._record_import(run, project)
         if run.options.outline != "project":
-            return
+            return True
         # Issue #237: what regenerate compares the outline against from now on (without it,
         # the spec the engine was given - so a regenerate after subdivision gets a 409).
         try:
@@ -2966,6 +2989,7 @@ class GenerationService:
             )
         except Exception:  # noqa: BLE001 - regenerate then falls back to the input hash
             logger.exception("run %s: failed to record the imported outline", run.id)
+        return True
 
     async def _record_import(self, run: Run, project: Project) -> None:
         """What later runs on this work directory compare the outline against (issue #236):

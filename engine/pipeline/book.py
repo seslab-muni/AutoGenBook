@@ -613,10 +613,19 @@ class BookRun:
         for stale in self.full_run_artifacts():
             if stale.exists():
                 stale.unlink()
+        # Chapter digests: the engine's own drafts go; the authors' (the web API stages them, by the
+        # outline the run is built from) stay, so a run never prints or replaces a person's text.
+        digests = load_digests(self.cfg.out_dir)
+        if digests:
+            kept = {k: v for k, v in digests.items() if v.get("source") is not None}
+            if kept:
+                save_digests(self.cfg.out_dir, kept, language=str(self.cfg.language or ""))
+            else:
+                (self.cfg.out_dir / DIGESTS_FILE).unlink(missing_ok=True)
 
     def full_run_artifacts(self) -> list[Path]:
         """Cached per-run artifacts a full run must regenerate, not reuse."""
-        return [self.paths.glossary, self.cfg.out_dir / "consistency_report.json", self.cfg.out_dir / DIGESTS_FILE]
+        return [self.paths.glossary, self.cfg.out_dir / "consistency_report.json"]
 
     def raise_if_fail_fast(self, exc: BaseException) -> None:
         """`--fail-fast-schema` inside passes that collect per-item failures."""
@@ -1270,6 +1279,8 @@ class BookRun:
             return []
         generated = set(plan.generated)
         digests = load_digests(self.cfg.out_dir)
+        # A digest a person wrote or touched (the web API stages it with `"edited": true`) is never redrafted.
+        protected = {k for k, v in digests.items() if v.get("source") is not None and v.get("edited")}
         for chapter in self.graph.children.get(ROOT, []):
             entry = digests.get(chapter)
             own = entry is None or entry.get("source") is None  # an entry the web API wrote is the authors'
@@ -1281,7 +1292,7 @@ class BookRun:
         tasks: list[TaskSpec] = []
         for order, chapter in enumerate(self.graph.children.get(ROOT, [])):
             leaves = set(self.graph.dfs(chapter))
-            if leaves & generated:
+            if leaves & generated and chapter not in protected:
                 deps = tuple(last) + ((tasks[-1].id,) if tasks else ())
                 tasks.append(TaskSpec(f"digest:{chapter}", "digest", deps, chapter, priority=4, order=len(self.leaf_order) + order))
         return tasks

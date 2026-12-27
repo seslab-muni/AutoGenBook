@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from api.application.book_search import book_language
+from sqlalchemy.exc import IntegrityError
+
 from api.core.errors import Conflict, NotFound, ValidationFailed
 from api.domain.models import (
     ChapterDigest,
@@ -64,6 +66,8 @@ class DigestRepository(Protocol):
     async def list(self, project_id: uuid.UUID) -> list[ChapterDigest]: ...
 
     async def get_by_node(self, node_id: uuid.UUID) -> ChapterDigest | None: ...
+
+    async def get_by_node_for_update(self, node_id: uuid.UUID) -> ChapterDigest | None: ...
 
     async def add(self, digest: ChapterDigest) -> ChapterDigest: ...
 
@@ -117,9 +121,25 @@ def digest_hash(summary: str, terms: Sequence[dict[str, Any]]) -> str:
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
-def _clean_terms(terms: Sequence[dict[str, Any]], allowed: set[str]) -> list[dict[str, Any]]:
+def digest_protected(digest: ChapterDigest) -> bool:
+    """A person wrote it, or touched it (an edit or a restore): a run never redrafts it unless
+    someone asks for that chapter's digest."""
+    return digest.origin == DigestOrigin.PERSON or digest.edited_at is not None
+
+
+def _clean_terms(
+    terms: Sequence[dict[str, Any]], allowed: set[str], existing: Sequence[dict[str, Any]] = ()
+) -> list[dict[str, Any]]:
+    """The terms of a save. A term may point to the chapter or one of its sections - or keep the
+    pointer it already had (its section may have lost its text since). A term whose wording and
+    pointer are unchanged keeps the judge's verdict on it."""
     if len(terms) > MAX_TERMS:
         raise ValidationFailed(f"at most {MAX_TERMS} key terms per chapter")
+    before = {
+        (" ".join(str(t.get("term") or "").split()), " ".join(str(t.get("definition") or "").split()), t.get("nodeId")): t
+        for t in existing
+    }
+    pointers = {" ".join(str(t.get("term") or "").split()).casefold(): t.get("nodeId") for t in existing}
     out = []
     for term in terms:
         name = " ".join(str(term.get("term") or "").split())
@@ -132,9 +152,11 @@ def _clean_terms(terms: Sequence[dict[str, Any]], allowed: set[str]) -> list[dic
             raise ValidationFailed("a key term or its definition is too long")
         node_id = term.get("nodeId")
         node_id = str(node_id) if node_id else None
-        if node_id is not None and node_id not in allowed:
+        if node_id is not None and node_id not in allowed and pointers.get(name.casefold()) != node_id:
             raise ValidationFailed("a key term may only point to a section of its chapter")
-        out.append({"term": name, "definition": definition, "nodeId": node_id})
+        kept = before.get((name, definition, node_id))
+        out.append({"term": name, "definition": definition, "nodeId": node_id,
+                    **({"support": kept["support"]} if kept and kept.get("support") else {})})
     return out
 
 
@@ -219,48 +241,57 @@ class DigestService:
         *,
         summary: str,
         terms: Sequence[dict[str, Any]],
-        expected_hash: str | None,
+        expected_hash: str,
         edit_session: str | None,
         author_id: uuid.UUID | None,
     ) -> DigestView:
-        """A person's text for the chapter's digest. `expected_hash` (the `contentHash` it was
-        based on) must match the stored digest, else 409 `content_conflict` - someone else, or a
-        run, changed it meanwhile. A chapter without a digest gets one."""
+        """A person's text for the chapter's digest. `expected_hash` is the `contentHash` it was
+        based on ("" for a chapter that had none); anything else than the stored one is 409
+        `content_conflict` - someone else, or a run, changed it meanwhile. A chapter without a
+        digest gets one. The text is now of the chapter as it stands (`basis`)."""
         await self._project(project_id)
         chapter, flat = await self._chapter(project_id, node_id)
         summary = (summary or "").strip()
         if len(summary) > MAX_SUMMARY_CHARS:
             raise ValidationFailed("the summary is too long")
         allowed = {str(n.id) for n in chapter_sections(chapter, flat)} | {str(chapter.id)}
-        # A section the term pointed to may have lost its text since: keep that pointer.
-        existing = await self._digests.get_by_node(chapter.id)
-        if existing is not None:
-            allowed |= {str(t.get("nodeId")) for t in existing.terms if t.get("nodeId")}
-            allowed &= {str(n.id) for n in flat}
-        cleaned = _clean_terms(terms, allowed)
+        existing = await self._digests.get_by_node_for_update(chapter.id)
+        current = digest_hash(existing.summary, existing.terms) if existing is not None else ""
+        if expected_hash != current:
+            await self._digests.rollback()
+            raise Conflict(
+                "the summary or key terms changed since you loaded them; reload them before saving",
+                code="content_conflict",
+                extensions={"currentContentHash": current},
+            )
+        cleaned = _clean_terms(terms, allowed, existing.terms if existing is not None else ())
         now = datetime.now(timezone.utc)
+        basis = chapter_basis(chapter, flat)
         if existing is not None:
-            current = digest_hash(existing.summary, existing.terms)
-            if expected_hash is not None and expected_hash != current:
-                raise Conflict(
-                    "the summary or key terms changed since you loaded them; reload them before saving",
-                    code="content_conflict",
-                    extensions={"currentContentHash": current},
-                )
             if digest_hash(summary, cleaned) == current:
+                await self._digests.rollback()
                 return await self._view(existing, flat)
             await self._digests.update(existing.id, {
                 "summary": summary, "terms": cleaned, "origin": DigestOrigin.PERSON, "edited_by": author_id,
-                "edited_at": now, "updated_at": now,
+                "edited_at": now, "basis": basis, "updated_at": now,
             })
             digest = replace(existing, summary=summary, terms=cleaned, origin=DigestOrigin.PERSON,
                              edited_by=author_id, edited_at=now, updated_at=now)
         else:
-            digest = await self._digests.add(ChapterDigest(
+            digest = ChapterDigest(
                 id=uuid.uuid4(), project_id=project_id, node_id=chapter.id, summary=summary, terms=cleaned,
-                origin=DigestOrigin.PERSON, edited_by=author_id, edited_at=now, basis="", checks={}, run_id=None,
+                origin=DigestOrigin.PERSON, edited_by=author_id, edited_at=now, basis=basis, checks={}, run_id=None,
                 created_at=now, updated_at=now,
-            ))
+            )
+            try:
+                await self._digests.add(digest)
+            except IntegrityError:
+                # Another save, or a run's import, created it first.
+                await self._digests.rollback()
+                raise Conflict(
+                    "the summary or key terms changed since you loaded them; reload them before saving",
+                    code="content_conflict",
+                ) from None
         await self._record_edit(digest, author_id, edit_session, now)
         await self._digests.commit()
         saved = await self._digests.get_by_node(chapter.id)
@@ -298,28 +329,37 @@ class DigestService:
         `restore` version, nothing removed. The same precondition as a save."""
         await self._project(project_id)
         chapter, flat = await self._chapter(project_id, node_id)
-        digest = await self._digests.get_by_node(chapter.id)
+        digest = await self._digests.get_by_node_for_update(chapter.id)
         version = next((v for v in (await self._digests.versions(digest.id) if digest else []) if v.id == version_id), None)
         if digest is None or version is None:
+            await self._digests.rollback()
             raise NotFound(f"version {version_id} of the summary of outline node {node_id} does not exist")
         current = digest_hash(digest.summary, digest.terms)
-        if expected_hash is not None and expected_hash != current:
+        if expected_hash != current:
+            await self._digests.rollback()
             raise Conflict(
                 "the summary or key terms changed since you loaded them; reload them before restoring",
                 code="content_conflict",
                 extensions={"currentContentHash": current},
             )
+        if digest_hash(version.summary, version.terms) == current and version.origin == digest.origin:
+            await self._digests.rollback()
+            return await self._view(digest, flat)
         now = datetime.now(timezone.utc)
-        person = version.origin == DigestOrigin.PERSON
-        await self._digests.update(digest.id, {
+        # The text and its origin are the version's (a run's draft restored is the system's text
+        # again, for the statement of AI use); a person touched it, so no run replaces it unasked.
+        values: dict[str, Any] = {
             "summary": version.summary, "terms": version.terms, "origin": version.origin,
-            "edited_by": version.author_id if person else None, "edited_at": version.updated_at if person else None,
-            "updated_at": now,
-        })
+            "edited_by": author_id, "edited_at": now, "updated_at": now,
+        }
+        if version.kind == DigestVersionKind.RUN:
+            values |= {"basis": version.basis, "checks": version.checks, "run_id": version.run_id}
+        await self._digests.update(digest.id, values)
         await self._digests.add_version(ChapterDigestVersion(
             id=uuid.uuid4(), digest_id=digest.id, project_id=project_id, kind=DigestVersionKind.RESTORE,
             origin=version.origin, summary=version.summary, terms=version.terms, author_id=author_id,
-            run_id=None, edit_session=None, created_at=now, updated_at=now,
+            run_id=version.run_id, edit_session=None, created_at=now, updated_at=now,
+            basis=version.basis, checks=version.checks,
         ))
         await self._digests.commit()
         saved = await self._digests.get_by_node(chapter.id)
@@ -370,6 +410,8 @@ def write_digests_file(out_dir: Path, flat: Sequence[OutlineNode], digests: Sequ
                           "section": node.cli_key if node is not None and node.cli_key else ""})
         chapters[chapter.cli_key] = {
             "source": AUTHORS_SOURCE,
+            # A person wrote or touched it: the engine never redrafts it (`BookRun._digest_tasks`).
+            "edited": digest_protected(digest),
             "title": chapter.title,
             "summary": [{"text": digest.summary}] if digest.summary.strip() else [],
             "terms": terms,
@@ -383,6 +425,8 @@ class DigestImport:
     written: list[str]
     kept_edited: list[str]
     changed_meanwhile: list[str]
+    stale_text: list[str]
+    replaced_edited: list[str]
 
 
 async def import_digests(
@@ -394,32 +438,43 @@ async def import_digests(
     run_id: uuid.UUID | None,
     author_id: uuid.UUID | None,
     requested: dict[str, str] | None = None,
+    replace_edited: bool = False,
 ) -> DigestImport:
     """The digests a run drafted (`out/digests.json` entries the API did not write) into the
-    chapters they belong to now. A run's draft never replaces a digest a person edited
-    (`kept_edited`). With `requested` (a `digest` run: chapter cli key -> the digest's hash
-    when the run was prepared, "" for none) only those chapters are written, and one whose
-    digest changed meanwhile is left alone (`changed_meanwhile`)."""
+    chapters they belong to now, one chapter at a time (each its own transaction, its row
+    locked while it is checked and written).
+
+    - A draft of a text that is not the chapter's text now is not written (`stale_text`).
+    - A run's draft never replaces a digest a person wrote or touched (`kept_edited`), unless
+      `replace_edited` (a `digest` run someone started for that one chapter: `replaced_edited`).
+    - With `requested` (a `digest` run: chapter cli key -> the digest's hash when the run was
+      queued, "" for none) only those chapters are written, and one whose digest changed since is
+      left alone (`changed_meanwhile`)."""
     drafted = {k: v for k, v in load_digests(out_dir).items() if v.get("source") != AUTHORS_SOURCE}
     flat = assign_positions(await outline.list(project_id))
     by_key = {n.cli_key: n for n in flat if n.cli_key}
-    written: list[str] = []
-    kept: list[str] = []
-    changed: list[str] = []
-    now = datetime.now(timezone.utc)
+    result = DigestImport([], [], [], [], [])
     for key, entry in drafted.items():
         chapter = by_key.get(key)
         if chapter is None or chapter.parent_id is not None or (requested is not None and key not in requested):
             continue
-        existing = await digests.get_by_node(chapter.id)
+        if str(entry.get("basis") or "") != chapter_basis(chapter, flat):
+            result.stale_text.append(key)
+            continue
+        existing = await digests.get_by_node_for_update(chapter.id)
+        replaced = False
         if requested is not None:
             current = digest_hash(existing.summary, existing.terms) if existing is not None else ""
             if current != requested[key]:
-                changed.append(key)
+                await digests.rollback()
+                result.changed_meanwhile.append(key)
                 continue
-        elif existing is not None and existing.origin == DigestOrigin.PERSON:
-            kept.append(key)
-            continue
+        if existing is not None and digest_protected(existing):
+            if not replace_edited:
+                await digests.rollback()
+                result.kept_edited.append(key)
+                continue
+            replaced = True
         summary = " ".join(" ".join(str(s.get("text") or "").split()) for s in entry.get("summary") or []).strip()
         terms = []
         for term in entry.get("terms") or []:
@@ -429,27 +484,34 @@ async def import_digests(
                 "nodeId": str(node.id) if node is not None else None, "support": str(term.get("support") or ""),
             })
         checks = {"stats": entry.get("stats") or {}, "dropped": entry.get("dropped") or []}
-        values = {
-            "summary": summary, "terms": terms, "origin": DigestOrigin.SYSTEM, "edited_by": None, "edited_at": None,
-            "basis": str(entry.get("basis") or ""), "checks": checks, "run_id": run_id, "updated_at": now,
-        }
-        if existing is None:
-            digest = await digests.add(ChapterDigest(
-                id=uuid.uuid4(), project_id=project_id, node_id=chapter.id, summary=summary, terms=terms,
-                origin=DigestOrigin.SYSTEM, edited_by=None, edited_at=None, basis=values["basis"], checks=checks,
-                run_id=run_id, created_at=now, updated_at=now,
+        basis = str(entry.get("basis") or "")
+        now = datetime.now(timezone.utc)
+        try:
+            if existing is None:
+                digest = await digests.add(ChapterDigest(
+                    id=uuid.uuid4(), project_id=project_id, node_id=chapter.id, summary=summary, terms=terms,
+                    origin=DigestOrigin.SYSTEM, edited_by=None, edited_at=None, basis=basis, checks=checks,
+                    run_id=run_id, created_at=now, updated_at=now,
+                ))
+            else:
+                await digests.update(existing.id, {
+                    "summary": summary, "terms": terms, "origin": DigestOrigin.SYSTEM, "edited_by": None,
+                    "edited_at": None, "basis": basis, "checks": checks, "run_id": run_id, "updated_at": now,
+                })
+                digest = existing
+            await digests.add_version(ChapterDigestVersion(
+                id=uuid.uuid4(), digest_id=digest.id, project_id=project_id, kind=DigestVersionKind.RUN,
+                origin=DigestOrigin.SYSTEM, summary=summary, terms=terms, author_id=author_id, run_id=run_id,
+                edit_session=None, created_at=now, updated_at=now, basis=basis, checks=checks,
             ))
-        else:
-            await digests.update(existing.id, values)
-            digest = existing
-        await digests.add_version(ChapterDigestVersion(
-            id=uuid.uuid4(), digest_id=digest.id, project_id=project_id, kind=DigestVersionKind.RUN,
-            origin=DigestOrigin.SYSTEM, summary=summary, terms=terms, author_id=author_id, run_id=run_id,
-            edit_session=None, created_at=now, updated_at=now,
-        ))
-        written.append(key)
-    await digests.commit()
-    return DigestImport(written, kept, changed)
+            await digests.commit()
+        except IntegrityError:
+            # A person created the chapter's digest while it was checked: theirs stays.
+            await digests.rollback()
+            result.changed_meanwhile.append(key)
+            continue
+        (result.replaced_edited if replaced else result.written).append(key)
+    return result
 
 
 async def digest_facts(digests: DigestRepository, project_id: uuid.UUID, flat: Sequence[OutlineNode]) -> tuple[int, int]:
@@ -472,5 +534,5 @@ def language_of(project: Project, flat: Sequence[OutlineNode]) -> str:
 
 __all__ = [
     "DIGESTS_FILE", "DigestImport", "DigestService", "DigestView", "GlossaryItem", "chapter_sections",
-    "digest_facts", "digest_hash", "import_digests", "write_digests_file",
+    "digest_facts", "digest_hash", "digest_protected", "import_digests", "write_digests_file",
 ]

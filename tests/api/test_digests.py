@@ -131,7 +131,11 @@ async def test_a_full_run_drafts_digests_and_a_person_owns_them_after_an_edit(
     after = await _digests(authed_client, pid)
     assert after[chapter_a["id"]]["summary"] == "My own summary, better."
     assert after[chapter_b["id"]]["runId"] == second.json()["id"]
-    assert any("edited by people were kept" in m for m in await _events(authed_client, second.json()["id"]))
+    # The engine was told it is the person's: it printed theirs and drafted no new one to throw away.
+    assert not any("edited by people were kept" in m for m in await _events(authed_client, second.json()["id"]))
+    staged = json.loads((Path(settings.runs_dir) / second.json()["id"] / "out" / "digests.json").read_text(encoding="utf-8"))
+    assert staged["chapters"]["1"]["summary"] == [{"text": "My own summary, better."}]  # what the run's book printed
+    assert staged["chapters"]["1"]["edited"] is True
 
     # Restoring the run's draft makes it the system's text again.
     restored = await authed_client.post(
@@ -140,6 +144,11 @@ async def test_a_full_run_drafts_digests_and_a_person_owns_them_after_an_edit(
     )
     assert restored.status_code == 200, restored.text
     assert (restored.json()["origin"], restored.json()["summary"]) == ("system", "Summary of 1-1. Summary of 1-2.")
+    # The run's text again (the statement counts it as the system's), but a person chose it: kept.
+    third = await authed_client.post(f"/api/v1/projects/{pid}/runs", json={"outline": "project"})
+    finished = await _drive(third.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    assert (await _digests(authed_client, pid))[chapter_a["id"]]["runId"] == run["id"]
 
     # The chapter's text changes: the digest says it was drafted from an older text.
     section = next(n for n in outline if n["title"] == "Section A.2")
@@ -166,11 +175,19 @@ async def test_digest_terms_are_checked_and_only_chapters_have_one(
         "summary": "x", "terms": [{"term": "t", "definition": " "}], "expectedContentHash": current,
     })
     assert half.status_code == 422
-    not_chapter = await authed_client.put(f"{url}/{section_a1['id']}", json={"summary": "x", "terms": []})
+    not_chapter = await authed_client.put(
+        f"{url}/{section_a1['id']}", json={"summary": "x", "terms": [], "expectedContentHash": ""}
+    )
     assert not_chapter.status_code == 409 and not_chapter.json()["code"] == "not_a_chapter"
-    missing = await authed_client.put(f"{url}/{uuid.uuid4()}", json={"summary": "x", "terms": []})
+    missing = await authed_client.put(f"{url}/{uuid.uuid4()}", json={"summary": "x", "terms": [], "expectedContentHash": ""})
     assert missing.status_code == 404
-    assert (await authed_client.put(f"{url}/{chapter_b['id']}", json={"summary": "x", "terms": [], "extra": 1})).status_code == 422
+    assert (await authed_client.put(f"{url}/{chapter_b['id']}", json={
+        "summary": "x", "terms": [], "expectedContentHash": current, "extra": 1})).status_code == 422
+    # The precondition is required: a save that never saw the run's draft cannot replace it.
+    blind = await authed_client.put(f"{url}/{chapter_b['id']}", json={"summary": "x", "terms": []})
+    assert blind.status_code == 422
+    as_new = await authed_client.put(f"{url}/{chapter_b['id']}", json={"summary": "x", "terms": [], "expectedContentHash": ""})
+    assert as_new.status_code == 409 and as_new.json()["code"] == "content_conflict"
 
 
 async def test_the_glossary_shows_conflicts_in_book_order_and_collation(
@@ -210,6 +227,12 @@ async def test_a_digest_run_redrafts_on_request_unless_the_digest_changed_meanwh
     })
     assert saved.status_code == 200
 
+    whole = await authed_client.post(f"/api/v1/projects/{pid}/digest-runs", json={})
+    assert whole.status_code == 202 and whole.json()["options"]["digestKeys"] == ["2"]  # the edited chapter is left out
+    finished = await _drive(whole.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    assert (await _digests(authed_client, pid))[chapter_a["id"]]["summary"] == "Mine."
+
     response = await authed_client.post(f"/api/v1/projects/{pid}/digest-runs", json={"nodeId": chapter_a["id"]})
     assert response.status_code == 202, response.text
     queued = response.json()
@@ -223,7 +246,8 @@ async def test_a_digest_run_redrafts_on_request_unless_the_digest_changed_meanwh
     assert finished.status.value == "succeeded", finished.error
     after = await _digests(authed_client, pid)
     assert (after[chapter_a["id"]]["origin"], after[chapter_a["id"]]["runId"]) == ("system", queued["id"])
-    assert after[chapter_b["id"]]["runId"] == base["id"]  # only the chapter asked for
+    assert after[chapter_b["id"]]["runId"] == whole.json()["id"]  # only the chapter asked for
+    assert any("were replaced by the new draft, as asked" in m for m in await _events(authed_client, queued["id"]))
     versions = (await authed_client.get(f"/api/v1/projects/{pid}/digests/{chapter_a['id']}/versions")).json()["items"]
     assert [v["kind"] for v in versions] == ["run", "edit", "run"] and versions[1]["summary"] == "Mine."
     artifacts = (await authed_client.get(f"/api/v1/runs/{queued['id']}/artifacts")).json()
@@ -231,7 +255,7 @@ async def test_a_digest_run_redrafts_on_request_unless_the_digest_changed_meanwh
 
     # Edited while the run ran: the draft is not saved over it.
     whole = await authed_client.post(f"/api/v1/projects/{pid}/digest-runs", json={})
-    assert whole.status_code == 202 and whole.json()["options"]["digestKeys"] == ["1", "2"]
+    assert whole.status_code == 202 and whole.json()["options"]["digestKeys"] == ["1", "2"], whole.text
     current = (await _digests(authed_client, pid))[chapter_b["id"]]["contentHash"]
     assert (await authed_client.put(f"/api/v1/projects/{pid}/digests/{chapter_b['id']}", json={
         "summary": "Typed while it ran.", "terms": [], "expectedContentHash": current,
@@ -307,7 +331,7 @@ async def test_an_export_prints_the_authors_digests_and_the_statement_counts_the
 # Every digest route, the capability it needs, and a body the route accepts.
 ROUTES = [
     ("get", "/digests", "read", None),
-    ("put", "/digests/{chapter}", "edit", {"summary": "s", "terms": []}),
+    ("put", "/digests/{chapter}", "edit", {"summary": "s", "terms": [], "expectedContentHash": "x"}),
     ("get", "/digests/{chapter}/versions", "read", None),
     ("post", "/digests/{chapter}/versions/{version}/restore", "edit", {"expectedContentHash": "x"}),
     ("get", "/glossary", "read", None),
@@ -350,3 +374,72 @@ async def test_every_digest_route_per_role(
             assert response.status_code < 400 or response.json().get("code") in {"content_conflict", "check_active"}, where
         else:
             assert (response.status_code, response.json()["code"]) == (403, "role_forbidden"), where
+
+
+async def test_the_import_keeps_people_s_digests_and_refuses_drafts_of_an_older_text(
+    app, authed_client: AsyncClient, session_factory, file_storage, tmp_path: Path,
+) -> None:
+    from api.application.digests import import_digests
+
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    pid, chapter_a, chapter_b, base = await _book(authed_client, session_factory, file_storage, settings)
+    digests = await _digests(authed_client, pid)
+    assert (await authed_client.put(f"/api/v1/projects/{pid}/digests/{chapter_a['id']}", json={
+        "summary": "Mine.", "terms": [], "expectedContentHash": digests[chapter_a["id"]]["contentHash"],
+    })).status_code == 200
+    out = Path(settings.runs_dir) / base["id"] / "out"
+    data = json.loads((out / "digests.json").read_text(encoding="utf-8"))
+    for entry in data["chapters"].values():
+        entry.pop("source", None)
+    outline = (await authed_client.get(f"/api/v1/projects/{pid}/outline")).json()["items"]
+    texts = [n["contentMarkdown"] for n in sorted(outline, key=lambda n: n["sectionNumber"]) if n["sectionNumber"].startswith("1.")]
+    data["chapters"]["1"]["basis"] = basis_hash(texts)
+    data["chapters"]["2"]["basis"] = "an-older-text"
+    (out / "digests.json").write_text(json.dumps(data), encoding="utf-8")
+    async with session_factory() as session:
+        repo, outline = SqlAlchemyDigestRepository(session), SqlAlchemyOutlineRepository(session)
+        result = await import_digests(uuid.UUID(pid), out, outline, repo, run_id=None, author_id=None)
+        assert (result.written, result.kept_edited, result.stale_text) == ([], ["1"], ["2"])
+        replaced = await import_digests(uuid.UUID(pid), out, outline, repo, run_id=None, author_id=None,
+                                        requested={"1": (await _digests(authed_client, pid))[chapter_a["id"]]["contentHash"]},
+                                        replace_edited=True)
+        assert replaced.replaced_edited == ["1"]
+    assert (await _digests(authed_client, pid))[chapter_a["id"]]["origin"] == "system"
+
+
+async def test_digest_runs_refuse_on_the_legacy_cli_and_before_admission_when_off(
+    app, authed_client: AsyncClient, session_factory, file_storage, tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    pid, _a, _b, _base = await _book(authed_client, session_factory, file_storage, settings)
+    legacy = _settings(tmp_path, cli_entrypoint="main.py")
+    app.dependency_overrides[get_settings] = lambda: legacy
+    refused = await authed_client.post(f"/api/v1/projects/{pid}/digest-runs", json={})
+    assert refused.status_code == 409 and refused.json()["code"] == "digests_unsupported"
+    app.dependency_overrides[get_settings] = lambda: settings
+    assert (await authed_client.patch(f"/api/v1/projects/{pid}", json={"chapterDigests": False})).status_code == 200
+    # Off is said first, whatever else would stop it.
+    assert (await authed_client.post(f"/api/v1/projects/{pid}/digest-runs", json={})).json()["code"] == "digests_off"
+
+
+async def test_a_restore_names_only_versions_of_its_own_chapter(
+    app, authed_client: AsyncClient, session_factory, file_storage, tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    pid, chapter_a, chapter_b, _base = await _book(authed_client, session_factory, file_storage, settings)
+    version_b = (await authed_client.get(f"/api/v1/projects/{pid}/digests/{chapter_b['id']}/versions")).json()["items"][0]
+    current = (await _digests(authed_client, pid))[chapter_a["id"]]["contentHash"]
+    elsewhere = await authed_client.post(
+        f"/api/v1/projects/{pid}/digests/{chapter_a['id']}/versions/{version_b['id']}/restore",
+        json={"expectedContentHash": current},
+    )
+    assert elsewhere.status_code == 404
+    version_a = (await authed_client.get(f"/api/v1/projects/{pid}/digests/{chapter_a['id']}/versions")).json()["items"][0]
+    stale = await authed_client.post(
+        f"/api/v1/projects/{pid}/digests/{chapter_a['id']}/versions/{version_a['id']}/restore",
+        json={"expectedContentHash": "not-it"},
+    )
+    assert stale.status_code == 409 and stale.json()["code"] == "content_conflict"

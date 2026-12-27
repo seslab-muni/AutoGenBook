@@ -949,6 +949,9 @@ class ChapterDigestVersionRecord(Base):
     )
     run_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
     edit_session: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # A run's draft: what it was drafted from and what the engine kept (restored with it).
+    basis: Mapped[str] = mapped_column(sa.Text, nullable=False, default="", server_default="")
+    checks: Mapped[dict] = mapped_column(_jsonb(), nullable=False, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )

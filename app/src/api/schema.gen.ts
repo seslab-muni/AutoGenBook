@@ -2440,9 +2440,9 @@ export interface components {
         };
         /**
          * ChapterDigestUpdate
-         * @description `expectedContentHash`: the `contentHash` the edit was based on (omit only for a chapter
-         *     without a digest). `editSession`: the editor instance; saves of one session within ten
-         *     minutes are one version.
+         * @description `expectedContentHash`: the `contentHash` the edit was based on, `""` for a chapter that had
+         *     no digest. `editSession`: the editor instance; saves of one session within ten minutes are
+         *     one version.
          */
         ChapterDigestUpdate: {
             /** Summary */
@@ -2450,7 +2450,7 @@ export interface components {
             /** Terms */
             terms: components["schemas"]["DigestTermIn"][];
             /** Expectedcontenthash */
-            expectedContentHash?: string | null;
+            expectedContentHash: string;
             /** Editsession */
             editSession?: string | null;
         };
