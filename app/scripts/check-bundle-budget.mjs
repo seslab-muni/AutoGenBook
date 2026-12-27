@@ -30,7 +30,9 @@
 // dialog's alt-text warning (issue #480, its words in the lazily loaded dialog) took the total to
 // 1320.8 kB in CI: 1328 kB. All are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
-// "adjust after the first measurement").
+// "adjust after the first measurement"). The formatting toolbar (issue #487: the toolbar, the Source
+// view's formatting commands, the Write view's formulas and tables, Radix Toolbar; all in the lazily
+// loaded editor chunks, the eager and studio loads unchanged) took the total to 1335.6 kB: 1344 kB.
 //
 // Reads two files `pnpm build` produces (see `vite.config.ts`):
 //   - dist/.vite/manifest.json  — Vite's manifest; `index.html`'s entry names the entry chunk file.
@@ -47,7 +49,7 @@ import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
 const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 320) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1328) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1344) * 1024;
 const STUDIO_BUDGET_BYTES = Number(process.env.BUNDLE_STUDIO_BUDGET_KB ?? 288) * 1024;
 // The studio's two route components (TanStack Router splits each route file by export).
 const STUDIO_ROUTES = /^src\/routes\/p\.\$projectId(\.index)?\.tsx\?tsr-split=component$/;
