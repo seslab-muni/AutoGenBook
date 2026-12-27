@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileText,
+  Images,
   Loader2,
   RefreshCw,
   ScrollText,
@@ -13,6 +14,7 @@ import {
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { altTexts } from '@/api/queries/alt-texts';
 import { runKeys } from '@/api/queries/keys';
 import { runs as runQueries, useExportRunMutation } from '@/api/queries/runs';
 import type { Project, Run, RunArtifact } from '@/api/types';
@@ -95,6 +97,10 @@ export function ExportDialog({ project }: ExportDialogProps) {
   const closeModal = useUiStore((state) => state.closeModal);
   const openModal = useUiStore((state) => state.openModal);
   const open = activeModal === 'export';
+  // Issue #459: the book's pictures whose text alternative nobody confirmed.
+  const { data: placed } = useQuery({ ...altTexts.placed(project.id), enabled: open });
+  const pictures = placed?.items.filter((f) => !f.isTable).length ?? 0;
+  const unconfirmed = placed?.unconfirmed ?? 0;
   // Opened on one format (the palette's Export): its card's first action takes the focus once the
   // cards are there.
   const exportFormat = useUiStore((state) => state.exportFormat);
@@ -444,6 +450,34 @@ export function ExportDialog({ project }: ExportDialogProps) {
       >
         <DialogHeader className="flex-row items-center justify-between gap-2 pr-8">
           <DialogTitle>Export</DialogTitle>
+          {pictures > 0 ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={
+                    unconfirmed > 0
+                      ? `Figures: ${unconfirmed} unconfirmed`
+                      : 'Figures: all confirmed'
+                  }
+                  onClick={() => openModal('figures')}
+                  className="ml-auto gap-1 px-2"
+                >
+                  <Images />
+                  {unconfirmed > 0 ? (
+                    <span className="rounded-full bg-warning/15 px-1.5 text-xs font-medium text-warning-text tabular-nums">
+                      {unconfirmed}
+                    </span>
+                  ) : (
+                    <Check className="text-success-text" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Text alternatives of the figures</TooltipContent>
+            </Tooltip>
+          ) : null}
           {/* Issue #384: how the text came to be, and the statement an export can close with. */}
           <Tooltip>
             <TooltipTrigger asChild>

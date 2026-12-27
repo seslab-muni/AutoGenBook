@@ -1,3 +1,4 @@
+import { setAlt } from './alt-texts';
 import { db } from './db';
 import type { Run, RunArtifact } from '@/api/types';
 
@@ -193,6 +194,33 @@ function buildTimeline(run: Run): TimelineEntry[] {
         delayMs: 0,
         status: 'succeeded',
         event: { name: 'done', stage: 'check', message: 'Citation check finished.' },
+      },
+    ];
+  }
+
+  if (run.kind === 'alt_text') {
+    // Issue #459: each figure asked for gets a drafted text alternative.
+    const keys = run.options.figureKeys ?? [];
+    return [
+      {
+        delayMs: 300,
+        status: 'running',
+        event: { name: 'stage', stage: 'alt', message: 'Drafting text alternatives.' },
+      },
+      ...keys.map((key, i) => ({
+        delayMs: 300,
+        event: {
+          name: 'log' as const,
+          stage: 'alt',
+          message: `${i + 1}/${keys.length} Drafted the text alternative of figure ${key}`,
+        },
+        onComplete: () =>
+          setAlt(run.projectId, key, `Three boxes in a row for ${key}.`, 'drafted', true),
+      })),
+      {
+        delayMs: 0,
+        status: 'succeeded',
+        event: { name: 'done', stage: 'alt', message: 'Text alternatives drafted.' },
       },
     ];
   }

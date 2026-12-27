@@ -1,3 +1,4 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound, Outlet } from '@tanstack/react-router';
 
@@ -7,20 +8,72 @@ import { ApiError } from '@/api/client';
 import { requireAuth } from '@/auth/require-auth';
 import { AppHeader } from '@/components/layout/app-header';
 import { NotFoundView } from '@/components/layout/not-found-view';
-import { MembersDialog } from '@/features/projects/components/members-dialog';
 import { ProjectAccessProvider } from '@/features/projects/project-access-provider';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ProjectSettingsDialog } from '@/features/projects/components/project-settings-dialog';
-import { ExportDialog } from '@/features/exports/components/export-dialog';
-import { ProvenanceDialog } from '@/features/provenance/provenance-dialog';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useSourceJobsWatch } from '@/features/sources/hooks/use-source-jobs-watch';
-import { RunsPanel } from '@/features/runs/components/runs-panel';
-import { AccountDialog } from '@/features/account/components/account-dialog';
 import { ProjectCommands } from '@/features/commands/project-commands';
-import { StartRunDialog } from '@/features/runs/components/start-run-dialog';
-import { SourcesDialog } from '@/features/sources/components/sources-dialog';
-import { ReviewOverviewDialog } from '@/features/review/components/review-overview-dialog';
+import { type ModalKind, useActiveModal } from '@/stores/ui-store';
+
+// The dialogs only a click opens: loaded the first time they open (kept mounted afterwards, so
+// they close with their animation and reopen at once), not with the studio; fetched while the
+// browser is idle once the studio is up, so the first click does not wait either.
+const dialogLoaders: (() => Promise<unknown>)[] = [];
+
+/** `lazy` for a named export, tolerant of a stale build's failed import (the reload handles it). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any dialog's props
+function lazyDialog<C extends React.ComponentType<any>>(
+  load: () => Promise<C | undefined>,
+): React.LazyExoticComponent<C> {
+  dialogLoaders.push(load);
+  // A failed import (a deploy replaced the chunk) renders nothing: the stale-build handler reloads.
+  return lazy(async () => ({
+    default: (await load().catch(() => undefined)) ?? ((() => null) as unknown as C),
+  }));
+}
+
+const ProjectSettingsDialog = lazyDialog(() =>
+  import('@/features/projects/components/project-settings-dialog').then(
+    (m) => m?.ProjectSettingsDialog,
+  ),
+);
+const SourcesDialog = lazyDialog(() =>
+  import('@/features/sources/components/sources-dialog').then((m) => m?.SourcesDialog),
+);
+const StartRunDialog = lazyDialog(() =>
+  import('@/features/runs/components/start-run-dialog').then((m) => m?.StartRunDialog),
+);
+const AccountDialog = lazyDialog(() =>
+  import('@/features/account/components/account-dialog').then((m) => m?.AccountDialog),
+);
+const MembersDialog = lazyDialog(() =>
+  import('@/features/projects/components/members-dialog').then((m) => m?.MembersDialog),
+);
+const ExportDialog = lazyDialog(() =>
+  import('@/features/exports/components/export-dialog').then((m) => m?.ExportDialog),
+);
+const ProvenanceDialog = lazyDialog(() =>
+  import('@/features/provenance/provenance-dialog').then((m) => m?.ProvenanceDialog),
+);
+const ReviewOverviewDialog = lazyDialog(() =>
+  import('@/features/review/components/review-overview-dialog').then(
+    (m) => m?.ReviewOverviewDialog,
+  ),
+);
+const RunsPanel = lazyDialog(() =>
+  import('@/features/runs/components/runs-panel').then((m) => m?.RunsPanel),
+);
+const FiguresDialog = lazyDialog(() =>
+  import('@/features/alt-texts/figures-dialog').then((m) => m?.FiguresDialog),
+);
+
+/** Mounts `children` once the modal `kind` has been opened, and keeps it mounted. */
+function WhenOpened({ kind, children }: { kind: ModalKind; children: React.ReactNode }) {
+  const active = useActiveModal();
+  const [opened, setOpened] = useState(false);
+  if (active === kind && !opened) setOpened(true);
+  return opened || active === kind ? <Suspense fallback={null}>{children}</Suspense> : null;
+}
 
 export interface ProjectSearch {
   node?: string;
@@ -94,6 +147,15 @@ function ProjectLayout() {
   // not just while a particular pane happens to be mounted.
   const { runningRun, queuedRuns } = useProjectRuns(projectId);
   useSourceJobsWatch(projectId, current.sourcesCount ?? 0);
+  useEffect(() => {
+    const prefetch = () => dialogLoaders.forEach((load) => void load().catch(() => undefined));
+    if (typeof window.requestIdleCallback !== 'function') {
+      const timer = window.setTimeout(prefetch, 2000); // Safari: no idle callback
+      return () => window.clearTimeout(timer);
+    }
+    const handle = window.requestIdleCallback(prefetch, { timeout: 5000 });
+    return () => window.cancelIdleCallback(handle);
+  }, []);
 
   // Removed from the project since it loaded (issue #341): its refetch answers 404.
   if (error instanceof ApiError && error.status === 404) {
@@ -110,15 +172,36 @@ function ProjectLayout() {
           queuedCount={queuedRuns.length}
         />
         <Outlet />
-        <ProjectSettingsDialog project={current} />
-        <SourcesDialog projectId={projectId} />
-        <StartRunDialog project={current} />
-        <AccountDialog />
-        <MembersDialog projectId={projectId} />
-        <ExportDialog project={current} />
-        <ProvenanceDialog projectId={projectId} />
-        <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
-        <RunsPanel projectId={projectId} />
+        <WhenOpened kind="settings">
+          <ProjectSettingsDialog project={current} />
+        </WhenOpened>
+        <WhenOpened kind="sources">
+          <SourcesDialog projectId={projectId} />
+        </WhenOpened>
+        <WhenOpened kind="start-run">
+          <StartRunDialog project={current} />
+        </WhenOpened>
+        <WhenOpened kind="account">
+          <AccountDialog />
+        </WhenOpened>
+        <WhenOpened kind="members">
+          <MembersDialog projectId={projectId} />
+        </WhenOpened>
+        <WhenOpened kind="export">
+          <ExportDialog project={current} />
+        </WhenOpened>
+        <WhenOpened kind="provenance">
+          <ProvenanceDialog projectId={projectId} />
+        </WhenOpened>
+        <WhenOpened kind="figures">
+          <FiguresDialog projectId={projectId} />
+        </WhenOpened>
+        <WhenOpened kind="review">
+          <ReviewOverviewDialog projectId={projectId} projectTitle={current.title} />
+        </WhenOpened>
+        <WhenOpened kind="run-history">
+          <RunsPanel projectId={projectId} />
+        </WhenOpened>
         <ProjectCommands project={current} running={runningRun !== undefined} />
       </div>
     </ProjectAccessProvider>

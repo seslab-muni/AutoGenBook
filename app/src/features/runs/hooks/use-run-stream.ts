@@ -134,6 +134,8 @@ function invalidateForDone(
     void queryClient.invalidateQueries({ queryKey: projectKeys.runs(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.sources(projectId) });
+    // The figures' text alternatives an `alt_text` run drafted (issue #459: the pictures' alt).
+    void queryClient.invalidateQueries({ queryKey: projectKeys.figures(projectId) });
     // The review cards and the citations of the new text; the project row on its own (`exact`), not
     // every query under it again (issue #255).
     void queryClient.invalidateQueries({ queryKey: projectKeys.comments(projectId) });
