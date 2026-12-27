@@ -36,15 +36,21 @@ interface StudioLayoutProps {
 }
 
 /**
+ * A 4 px handle is out of a finger's reach: where one may be the input, it is 12 px wide (the
+ * panes give the room; nothing is drawn, nothing overlaps them).
+ */
+const HANDLE_TOUCH_TARGET = 'any-pointer-coarse:w-3';
+
+/** Width of the side sheet (the right column below 1280px, which is not resizable). */
+const PANEL_WIDTH = DEFAULT_MARGIN_WIDTH;
+
+/**
  * The three-pane "Structured Architect" workspace: closeable outline and
  * margin panes flank a centre editor pane that always fills the remaining
  * width. Side panes fully unmount when closed and are restored from buttons
  * in the centre pane's toolbar. Only pane bodies scroll — this container
  * never does.
  */
-/** Width of the side sheet (the right column below 1280px, which is not resizable). */
-const PANEL_WIDTH = DEFAULT_MARGIN_WIDTH;
-
 export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayoutProps) {
   const outlineOpen = useOutlineOpen();
   const { wide, open: marginOpen, toggle: toggleRight, close: closeRight } = useRightColumn();
@@ -158,6 +164,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
               className={cn(
                 'w-1 shrink-0 cursor-col-resize touch-none bg-transparent',
                 'hover:bg-ring/50 focus-visible:bg-ring focus-visible:outline-none',
+                HANDLE_TOUCH_TARGET,
               )}
             />
           </div>
@@ -219,6 +226,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
               className={cn(
                 'w-1 shrink-0 cursor-col-resize touch-none bg-transparent',
                 'hover:bg-ring/50 focus-visible:bg-ring focus-visible:outline-none',
+                HANDLE_TOUCH_TARGET,
               )}
             />
           ) : null}

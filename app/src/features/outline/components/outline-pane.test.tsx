@@ -64,14 +64,17 @@ beforeEach(() => {
   mockedSubscribe.mockReturnValue(vi.fn());
 });
 
-function renderPane({ maxOutlineLevels = 3 }: { maxOutlineLevels?: number } = {}) {
+function renderPane({
+  maxOutlineLevels = 3,
+  selectedNodeId = null,
+}: { maxOutlineLevels?: number; selectedNodeId?: string | null } = {}) {
   return renderWithProviders(
     <OutlinePane
       projectId={PROJECT_ID}
       maxOutlineLevels={maxOutlineLevels}
       totalPagesBudget={350}
       equationFrequencyLevel={3}
-      selectedNodeId={null}
+      selectedNodeId={selectedNodeId}
       onSelectNode={() => {}}
       onEditBrief={() => {}}
     />,
@@ -412,6 +415,33 @@ describe('OutlinePane row layout: the status, the actions, two densities', () =>
     expect(status.className).not.toMatch(/focus/);
     expect(status).not.toHaveClass('hidden');
     expect(slot).not.toHaveAttribute('title');
+  });
+
+  it('where a finger may be the input, the selected (tapped) row shows its actions', async () => {
+    // A finger cannot hover (issue #476): `any-pointer-coarse` holds on a touch screen, a tablet
+    // with a trackpad and a touchscreen laptop; the mouse still hovers any row.
+    for (const density of ['dense', 'normal'] as const) {
+      useUiStore.getState().setOutlineDensity(density);
+      const { unmount } = renderPane({ selectedNodeId: 'sec-1-1' });
+      const selected = await findRow(LEAF);
+      const other = await findRow('Byzantine Quorum Intersection & Threshold Bounds');
+      expect(selected.querySelector('[data-row-actions]')).toHaveClass(
+        'hidden',
+        'group-hover:flex',
+        'any-pointer-coarse:flex',
+      );
+      expect(other.querySelector('[data-row-actions]')).not.toHaveClass('any-pointer-coarse:flex');
+      // A dense row's one slot: the status gives way to them on screen, and is still read (the
+      // selected row is the one the keyboard and a screen reader are on).
+      const status = selected.querySelector('[data-row-status]');
+      if (density === 'dense') expect(status).toHaveClass('any-pointer-coarse:sr-only');
+      else expect(status).not.toHaveClass('any-pointer-coarse:sr-only');
+      expect(status!.className).not.toMatch(/any-pointer-coarse:hidden/);
+      expect(other.querySelector('[data-row-status]')).not.toHaveClass(
+        'any-pointer-coarse:sr-only',
+      );
+      unmount();
+    }
   });
 
   it('"More" opens the row menu and keeps the actions shown while it is open', async () => {

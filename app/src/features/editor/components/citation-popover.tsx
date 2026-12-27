@@ -14,6 +14,7 @@ import {
   type CitationRendering,
 } from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { keyboardActedLast } from '@/lib/input-modality';
 import {
   CITATION_DESELECT_EVENT,
   CITATION_SELECT_EVENT,
@@ -32,6 +33,8 @@ interface CitationPopoverProps {
   rendering: CitationRendering;
   /** What the last run read for each key (issue #367): the excerpt shown instead of the snippet. */
   evidenceByKey?: ReadonlyMap<string, CitationEvidence>;
+  /** The citation's evidence dialog is open: nothing shows, and what showed closes. */
+  suppressed?: boolean;
 }
 
 const NO_EVIDENCE: ReadonlyMap<string, CitationEvidence> = new Map();
@@ -42,10 +45,16 @@ function chipOf(target: EventTarget | null): HTMLElement | null {
 
 /**
  * The full references of a citation chip, in the project's style, with the passages it points at:
- * shown after a short rest of the pointer on the chip, when a chip takes keyboard focus (the
- * read-only view's chips are buttons) or when the Write view's selection lands on a citation atom.
+ * shown after a short rest on the chip of a pointer that hovers (a mouse, a trackpad, a pen held
+ * above the screen), or when the keyboard brings a chip focus (the read-only view's chips are
+ * buttons) or the Write view's selection onto a citation atom. A finger cannot hover: a tap, as a
+ * click, opens the evidence dialog and no preview (the owner's iPad, 2026-12-27). Which input is in
+ * use is read from each event (`pointerType`, `keyboardActedLast`), not from the device's media
+ * features, so a tablet with a trackpad or a touchscreen laptop previews for the one and not the
+ * other.
  * A tooltip: it never takes focus, is described by the chip (`aria-describedby`), sits in a fixed
- * layer so nothing moves, and closes on Escape, on scroll and when the pointer or focus leaves.
+ * layer so nothing moves, and closes on any press, on Escape, on scroll, when the pointer or focus
+ * leaves, and while the evidence dialog is open (`suppressed`).
  */
 export function CitationPopover({
   root,
@@ -53,6 +62,7 @@ export function CitationPopover({
   sourceNames,
   rendering,
   evidenceByKey = NO_EVIDENCE,
+  suppressed = false,
 }: CitationPopoverProps) {
   const id = useId();
   const statuses = useContext(CitationStatusContext);
@@ -69,7 +79,7 @@ export function CitationPopover({
       : anchor;
 
   useEffect(() => {
-    if (!root) return undefined;
+    if (!root || suppressed) return undefined;
     let timer: number | undefined;
     let pending: HTMLElement | null = null;
     const show = (chip: HTMLElement) => {
@@ -85,9 +95,23 @@ export function CitationPopover({
       }
       setAnchor((current) => (current === chip ? null : current));
     };
-    const onOver = (event: Event) => {
+    const hideAll = () => {
+      window.clearTimeout(timer);
+      pending = null;
+      setAnchor(null);
+    };
+    // A press is not a hover: whatever showed or was about to closes (the dialog may open).
+    const onPress = hideAll;
+    const onHover = (event: Event) => {
+      if ((event as PointerEvent).pointerType === 'touch') return;
       const chip = chipOf(event.target);
       if (chip) show(chip);
+    };
+    const onReach = (event: Event) => {
+      const chip = chipOf(event.target);
+      // Only the keyboard's move: not a tap's or a click's, nor the dialog handing focus back after
+      // one (after Escape it is the keyboard's, and previews, as for any keyboard focus).
+      if (chip && keyboardActedLast()) show(chip);
     };
     const onOut = (event: Event) => {
       const chip = chipOf(event.target);
@@ -98,21 +122,30 @@ export function CitationPopover({
       const chip = chipOf(event.target);
       if (chip) hide(chip);
     };
+    const onFocusOut = (event: Event) => {
+      // Focus left the text for good (a dialog, the palette): no preview stays on top of it.
+      const next = (event as FocusEvent).relatedTarget;
+      if (!(next instanceof Node && root.contains(next))) hideAll();
+      else onLeave(event);
+    };
     const listeners: [string, (event: Event) => void][] = [
-      ['pointerover', onOver],
+      ['pointerover', onHover],
       ['pointerout', onOut],
-      ['focusin', onOver],
-      ['focusout', onLeave],
-      [CITATION_SELECT_EVENT, onOver],
+      ['focusin', onReach],
+      ['focusout', onFocusOut],
+      [CITATION_SELECT_EVENT, onReach],
       [CITATION_DESELECT_EVENT, onLeave],
     ];
     for (const [type, listener] of listeners) root.addEventListener(type, listener);
+    // Anywhere on the page, before anything acts on it.
+    document.addEventListener('pointerdown', onPress, true);
     return () => {
       window.clearTimeout(timer);
       for (const [type, listener] of listeners) root.removeEventListener(type, listener);
+      document.removeEventListener('pointerdown', onPress, true);
       setAnchor(null);
     };
-  }, [root]);
+  }, [root, suppressed]);
 
   useEffect(() => {
     if (!live) return undefined;

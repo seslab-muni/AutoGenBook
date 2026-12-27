@@ -755,10 +755,19 @@ function OutlineRowComponent({
   // `display: none` - neither hit-tested, nor read, nor showing a tooltip. Normal rows have room for
   // both, the actions in a place of their own. Only the pointer shows the actions: a keyboard user
   // on the row keeps hearing and seeing its status, and reaches the actions through its menu
-  // (Shift+F10).
-  const actionsShown = moreOpen ? 'flex' : 'hidden group-hover:flex';
+  // (Shift+F10). A finger cannot hover: where one may be the input, the selected row (the one
+  // tapped) shows them, as it shows its drag handle; a dense row's status then gives way on screen
+  // only - still read, as the selected row is the one the keyboard and a screen reader are on.
+  const touchShown = isSelected && showActions;
+  const actionsShown = moreOpen
+    ? 'flex'
+    : cn('hidden group-hover:flex', touchShown && 'any-pointer-coarse:flex');
   const statusShown =
-    moreOpen && !twoLine ? 'hidden' : showActions && !twoLine ? 'flex group-hover:hidden' : 'flex';
+    moreOpen && !twoLine
+      ? 'hidden'
+      : showActions && !twoLine
+        ? cn('flex group-hover:hidden', touchShown && 'any-pointer-coarse:sr-only')
+        : 'flex';
 
   const expander = hasChildren ? (
     <button

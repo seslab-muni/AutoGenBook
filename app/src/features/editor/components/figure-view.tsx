@@ -28,6 +28,7 @@ import {
 } from '@/features/editor/lib/figures';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { useProjectAccess } from '@/features/projects/access';
+import { keyboardActedLast } from '@/lib/input-modality';
 import { cn } from '@/lib/utils';
 
 /**
@@ -254,7 +255,8 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
           size="icon-xs"
           aria-label="Edit caption"
           title="Edit caption"
-          className="ml-1 align-middle opacity-0 group-hover/figure:opacity-100 focus-visible:opacity-100"
+          // Shown on hover; always where a finger may be the input (nothing hovers there).
+          className="ml-1 align-middle opacity-0 group-hover/figure:opacity-100 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
           onClick={(event) => edit.editCaption(event.currentTarget)}
         >
           <Pencil />
@@ -349,7 +351,7 @@ interface FigureRefProps {
   tags?: SourceTags;
 }
 
-/** `[fig:key]`: "obr. 3.2" linking to the figure, its picture on hover. */
+/** `[fig:key]`: "obr. 3.2" linking to the figure, its picture on hover or keyboard focus. */
 export function FigureRef({ figureKey, sentenceStart, form = 'keep', tags = {} }: FigureRefProps) {
   const environment = useContext(FiguresContext);
   const figure = environment?.figures.get(figureKey);
@@ -364,7 +366,14 @@ export function FigureRef({ figureKey, sentenceStart, form = 'keep', tags = {} }
   }
   const link = (
     <HoverCard openDelay={200} closeDelay={100}>
-      <HoverCardTrigger asChild>
+      <HoverCardTrigger
+        asChild
+        // Its picture on a hovering pointer (Radix leaves a finger out) or the keyboard's focus,
+        // not on the focus a tap gives the link (Chrome on a touch screen): the tap only jumps.
+        onFocus={(event) => {
+          if (!keyboardActedLast()) event.preventDefault();
+        }}
+      >
         <a
           {...dataTags}
           href={`#${figureElementId(figureKey)}`}

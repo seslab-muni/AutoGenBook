@@ -42,9 +42,10 @@ interface CitationChipProps {
 /**
  * Inline chip rendered for every citation cluster (`remarkCitations`), reading as the project's
  * style renders it (`describeCluster`); a cluster not rendered yet reads as its sources' names. Its
- * full references show in the `CitationPopover` on hover or focus (`data-cite-signature`). A
- * resolved chip hands its signature to `onClick` (the sources drawer's bibliography); an
- * unresolved one stays a muted chip so a stale or mistyped key is still visible.
+ * full references show in the `CitationPopover` on a hovering pointer's rest or on keyboard focus
+ * (`data-cite-signature`). A resolved chip hands its signature to `onClick` (the evidence dialog)
+ * on a click, a tap or the keyboard; an unresolved one stays a muted chip so a stale or mistyped
+ * key is still visible.
  */
 export function CitationChip({
   signature,

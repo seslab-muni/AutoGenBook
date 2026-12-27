@@ -1653,6 +1653,7 @@ export function ManuscriptSheet({
                   sourceNames={effectiveSources.sourceNames}
                   rendering={rendering}
                   evidenceByKey={evidenceByKey}
+                  suppressed={openCitation !== null}
                 />
                 <CitationEvidenceDialog
                   open={openCitation}
