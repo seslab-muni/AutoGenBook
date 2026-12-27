@@ -23,7 +23,9 @@ _ABBREVIATIONS = {
     "al", "approx", "jr", "sr", "st", "tzv", "např", "atd", "apod", "tj", "resp", "tzn", "př", "str", "obr", "tab", "kap",
     "doc", "ing", "mgr", "bc", "phd", "cca", "mj", "popř", "srov", "viz", "z.b", "usw", "bzw", "vgl",
 }
-_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])[\"'”’»)\]]*\s+(?=[\"'“„«(\[]?[A-ZÀ-ŽА-Я0-9])")
+# A sentence end: its punctuation, the closing quotes and brackets that belong to the sentence
+# (group 1, kept with it, #409), then the space before the next sentence.
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])([\"'”’»)\]]*)\s+(?=[\"'“„«(\[]?[A-ZÀ-ŽА-Я0-9])")
 
 
 def count_tokens(text: str) -> int:
@@ -32,7 +34,8 @@ def count_tokens(text: str) -> int:
 
 def sentence_spans(text: str) -> list[tuple[int, int]]:
     """`(start, end)` of every sentence of `text` (offsets into `text` itself,
-    surrounding whitespace excluded); abbreviations and decimals do not end one."""
+    surrounding whitespace excluded, closing quotes and brackets after its full
+    stop included); abbreviations and decimals do not end one."""
     spans: list[tuple[int, int]] = []
     start = 0
 
@@ -44,13 +47,14 @@ def sentence_spans(text: str) -> list[tuple[int, int]]:
             spans.append((begin + lead, begin + lead + len(stripped)))
 
     for match in _SENTENCE_END_RE.finditer(text):
-        candidate = text[start : match.start()].strip()
+        end = match.start() + len(match.group(1))
+        candidate = text[start:end].strip()
         last_word = re.findall(r"([\w.]+)[.!?…][\"'”’»)\]]*$", candidate)
         if last_word:
             word = last_word[0].rstrip(".").casefold()
             if word in _ABBREVIATIONS or (len(word) == 1 and word.isalpha()):
                 continue
-        add(start, match.start())
+        add(start, end)
         start = match.end()
     add(start, len(text))
     return spans

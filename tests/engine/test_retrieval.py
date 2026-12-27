@@ -83,6 +83,22 @@ def test_sentences_and_chunk_boundaries() -> None:
     assert chunks[0].index_text.startswith("doc › Chapter One\n")
 
 
+def test_a_split_paragraph_keeps_the_quotes_and_brackets_that_close_a_sentence() -> None:
+    """Issue #409: the closers after a full stop belong to the sentence, so a piece of an
+    over-long paragraph never loses them."""
+    assert split_sentences("He wrote the \u201cfirst page.\u201d Next (a note.) Then \u00bbquoted.\u00ab End.") == [
+        "He wrote the \u201cfirst page.\u201d", "Next (a note.)", "Then \u00bbquoted.\u00ab End.",
+    ]
+    sentence = 'The author calls it the "first page." [Or the cover.] Readers (mostly) agree.'
+    long_para = " ".join([sentence] * 30)
+    doc = ExtractedDoc(path="/kb/s/q.md", rel_path="s/q.md", blocks=[Block("paragraph", long_para)])
+    chunks = [c for c in chunk_document(doc, 0, Path("/kb"), budget=60) if c.kind == "text"]
+    assert len(chunks) > 3
+    for chunk in chunks:
+        assert chunk.text.count('"') % 2 == 0 and chunk.text.count("[") == chunk.text.count("]"), chunk.text
+        assert '"first page."' in chunk.text and "[Or the cover.]" in chunk.text
+
+
 def test_pdf_locs_restart_per_page() -> None:
     doc = ExtractedDoc(path="/kb/s/r.pdf", rel_path="s/r.pdf", blocks=[
         Block("paragraph", "Page one text.", page=1), Block("paragraph", "More page one.", page=1),
