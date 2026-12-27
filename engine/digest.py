@@ -21,8 +21,7 @@ on the model's word alone:
    With the citation check off (`AUTOGENBOOK_CITATION_CHECK=0`) there is no
    judge, and no digest is drafted.
 
-A key term points to the section of its quote: the one that defines it, or
-that first uses it. The candidate terms are those the run already collected
+A key term points to the section of its quote: the one that defines or explains it. The candidate terms are those the run already collected
 (the writer's `key_terms` per section, the planned glossary's terms that occur
 in the chapter), so terms are not extracted twice. Definitions written for
 other chapters go into the prompt, so a term keeps one definition across the

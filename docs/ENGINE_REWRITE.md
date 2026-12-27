@@ -1621,7 +1621,8 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
   (`AUTOGENBOOK_CITATION_CHECK=0`) no digest is drafted at all: `--draft-digests` fails and a run
   skips the step with a warning. The term test folds diacritics and allows the Czech alternations
   (`dům`/`domu`, `účet`/`účtu`). Section keys the model wraps in brackets are read anyway.
-- A key term points to the section of its quote: the one that defines it, or that first uses it.
+- A key term points to the section of its quote: the one that defines or explains it (the prompt asks for that
+  section and for the section's hedges to be kept).
 - **In a run**, the chapters the run wrote a section of are summarised after every section is final and
   after the consistency pass. The chapters are done one at a time, so each one sees the definitions
   the earlier ones settled (in book order). The task is optional: if it fails, that chapter has no

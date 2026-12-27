@@ -137,7 +137,7 @@ class DigestSentence(BaseModel):
 class DigestTerm(BaseModel):
     term: str = Field(description="The term in its dictionary form, as the chapter writes it")
     definition: str = Field(description="One sentence saying what the chapter says the term means")
-    section: str = Field(description="The key of the section that defines the term, else the one that first uses it")
+    section: str = Field(description="The key of the section that defines or explains the term")
     quote: str = Field(description="A short passage copied verbatim from that section that supports the definition")
 
 
