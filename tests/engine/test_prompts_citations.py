@@ -204,5 +204,6 @@ def test_the_reviewers_know_dollar_math_is_the_notation(prompt_id: str) -> None:
     prompt = load_prompt(prompt_id)
     text = "\n".join(m["content"] for m in render(prompt_id, {name: "x" for name in prompt.required}))
     assert "`$...$`" in text and "`$$...$$`" in text and 'never "raw LaTeX"' in text
-    assert "`\\begin{...}`" in text  # what still counts: LaTeX outside the dollar signs
+    if prompt_id.endswith("reviewer"):  # what still counts: LaTeX outside the dollar signs, broken math
+        assert "`\\begin{...}`" in text and "an unclosed `$`" in text
     assert "no raw LaTeX" not in text

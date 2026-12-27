@@ -12,20 +12,25 @@ are one command each.
     python scripts/bench_math_review.py --prompts /tmp/old/engine/prompts --repeats 3
     python scripts/bench_math_review.py --fake-llm                  # proves the script, no endpoint
 
-Requests: variants x repeats, one at a time (`--concurrency`). The endpoint and model are the
-engine's environment (`AUTOGENBOOK_LLM_BASE_URL`, `AUTOGENBOOK_LLM_API_KEY`, `AUTOGENBOOK_LLM_MODEL`).
+Requests: variants x repeats, strictly one at a time; a 429 is waited out once (`--wait`), a second
+one stops the run. The endpoint, model and reviewer effort are the engine's environment
+(`AUTOGENBOOK_LLM_BASE_URL`, `AUTOGENBOOK_LLM_API_KEY`, `AUTOGENBOOK_LLM_MODEL`,
+`AUTOGENBOOK_REVIEWER_REASONING_EFFORT`). Counted per review: whether it calls the correct math raw
+LaTeX, and (for a seeded defect) whether an issue names that defect.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import os
 import re
 import sys
-from collections import Counter
 from pathlib import Path
+
+import openai
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -64,29 +69,60 @@ VARIANTS: dict[str, tuple[str, bool]] = {
     ),
 }
 EXCERPTS = (
-    "[kb_1] Actors integrate operant resources (knowledge, skills) with those of other actors; value is "
-    "co-created and determined by the beneficiary.\n"
-    "[kb_2] In the goods-dominant view, value is embedded in the output by the producer alone."
+    '[kb_1#p1] kind=kb source="sdl.pdf" loc="p. 1" score=0.91 cite_key="kb_1"\n'
+    "Actors integrate operant resources (knowledge, skills) with those of other actors; value is co-created "
+    "and determined by the beneficiary. Formally, with a set of actors A, each actor i holding resources K_i and "
+    "obtaining outcomes O_i, the value realised by actor j is v_j = f(sum over i in A of w_ij K_i), where the "
+    "weight w_ij >= 0 states how strongly the resources of i reach j.\n\n"
+    '[kb_2#p4] kind=kb source="gdl.pdf" loc="p. 4" score=0.84 cite_key="kb_2"\n'
+    "In the goods-dominant view, value is embedded in the output by the producer alone: with no exchange "
+    "between actors (w_ij = 0 for all i != j), v_j depends on K_j only."
 )
-# An issue about the math: what it says (its description and fix), not the passage it quotes.
-MATH_RE = re.compile(r"(?i)latex|math|formula|equation|notation|dollar|delimiter|\\[a-z]+")
+# The reviewer calls correct `$...$` math raw or unrendered LaTeX (the false positive of #432).
+RAW_RE = re.compile(
+    r"(?i)\b(raw|unrendered|unformatted|plain)\b[^.]{0,40}\blatex\b|\blatex (markup|source|syntax|commands|code|notation)\b"
+    r"|render(ed)? (them |the symbols )?as (proper )?(mathematical )?notation|dollar"
+)
+# What each seeded defect looks like in an issue's quote, description or fix (caught = named).
+SEEDED = {
+    "environment outside math": re.compile(r"(?i)\\begin|\\end\{|environment"),
+    "command outside math": re.compile(r"(?i)\\textbf|textbf|bold"),
+    "unclosed dollar": re.compile(r"(?i)unclosed|unmatched|unbalanced|unterminated|missing (a |the )?(closing )?(\$|dollar|delimiter)|\$K_i and"),
+    "wrong formula": re.compile(r"(?i)w_\{?ij\}? ?= ?1|weight|contradict|inconsisten|incorrect|should be (0|zero)"),
+}
 
 
 def values(body: str) -> dict[str, str]:
+    """The reviewer's placeholders as the pipeline fills them (`BookRun.reviewer_values`)."""
     return {
         "book_title": "Service Science", "target_readers": "master's students", "glossary": "(none)",
         "neighbours": "(none)", "node_key": "2-1", "section_title": "Formalising the co-creation argument",
         "section_summary": "State the value co-creation argument formally and say what it predicts.",
-        "target_words": "180", "retrieved_context": EXCERPTS, "citation_check": "all cited keys exist",
+        "target_words": "180", "retrieved_context": EXCERPTS,
+        "citation_check": "2 distinct cited key(s), all present in the knowledge base",
         "figures": "(none)", "section_body": body, "language_name": "English",
     }
+
+
+def classify(name: str, issues: list) -> tuple[bool, bool]:
+    """(the review calls the math raw LaTeX, the review names this variant's seeded defect)."""
+    raw = any(RAW_RE.search(f"{i.description} {i.required_fix}") for i in issues)
+    pattern = SEEDED.get(name)
+    caught = pattern is not None and any(pattern.search(f"{i.quote} {i.description} {i.required_fix}") for i in issues)
+    return raw, caught
+
+
+class Stop(Exception):
+    """The endpoint throttled twice: stop and report, never a retry storm."""
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--prompts", default=str(PROMPTS_DIR), help="prompt pack root (default: this checkout's)")
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--concurrency", type=int, default=1)
+    parser.add_argument("--effort", default=os.environ.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or None,
+                        help="the reviewer's reasoning effort (default: AUTOGENBOOK_REVIEWER_REASONING_EFFORT)")
+    parser.add_argument("--wait", type=float, default=30.0, help="seconds to wait after a 429 before the one retry")
     parser.add_argument("--fake-llm", action="store_true")
     parser.add_argument("--out", default=None, help="write every review as JSON here")
     args = parser.parse_args()
@@ -99,30 +135,41 @@ async def main() -> None:
 
         transport = FakeLLM().transport()
         settings = settings.__class__(base_url="http://fake.local/v1", api_key="k", model="fake-model", mini_model="fake-model")
-    llm = LLMClient(settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=args.concurrency, transport=transport)
-    gate = asyncio.Semaphore(args.concurrency)
+    # One request at a time and no client retries: a 429 is waited out once here, a second stops the run.
+    settings = dataclasses.replace(settings, max_retries=0, retry_budget_s=0.0)
+    llm = LLMClient(settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=1, transport=transport)
     results: list[dict] = []
-
-    async def one(name: str, body: str, defect: bool, n: int) -> None:
-        async with gate:
-            messages = render("book/reviewer", values(body), root=args.prompts)
-            review = await llm.structured(messages, SectionReview, label="bench.math_review", temperature=0.1)
-        about_math = [i.model_dump() for i in review.issues if MATH_RE.search(f"{i.description} {i.required_fix}")]
-        results.append({"variant": name, "defect": defect, "repeat": n, "math_issues": about_math,
-                        "issues": len(review.issues)})
-
+    throttled = 0
     try:
-        await asyncio.gather(*(one(name, body, defect, n) for name, (body, defect) in VARIANTS.items()
-                               for n in range(args.repeats)))
+        for name, (body, defect) in VARIANTS.items():
+            for n in range(args.repeats):
+                messages = render("book/reviewer", values(body), root=args.prompts)
+                for attempt in (1, 2):
+                    try:
+                        review = await llm.structured(
+                            messages, SectionReview, label="bench.math_review", temperature=0.1, reasoning_effort=args.effort,
+                        )
+                        break
+                    except openai.RateLimitError:
+                        throttled += 1
+                        if attempt == 2:
+                            raise Stop(f"429 twice on {name} #{n}") from None
+                        await asyncio.sleep(args.wait)
+                raw, caught = classify(name, review.issues)
+                results.append({"variant": name, "defect": defect, "repeat": n, "raw_latex": raw, "caught": caught,
+                                "ok_to_keep": review.ok_to_keep, "issues": [i.model_dump() for i in review.issues]})
+    except Stop as stop:
+        print(f"STOPPED: {stop}")
     finally:
         await llm.aclose()
-    flagged = Counter(r["variant"] for r in results if r["math_issues"])
-    print(f"prompts: {args.prompts}\nmodel: {settings.model}\n")
-    print("| variant | real defect | reviews | reviews with a math issue |\n|---|---|---:|---:|")
+        if args.out:
+            Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"prompts: {args.prompts}\nmodel: {settings.model}, reviewer effort: {args.effort}, 429s: {throttled}\n")
+    print("| variant | real defect | reviews | calls the math raw LaTeX | names the seeded defect |\n|---|---|---:|---:|---:|")
     for name, (_body, defect) in VARIANTS.items():
-        print(f"| {name} | {'yes' if defect else 'no'} | {args.repeats} | {flagged[name]} |")
-    if args.out:
-        Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+        rows = [r for r in results if r["variant"] == name]
+        named = sum(r["caught"] for r in rows) if defect else "-"
+        print(f"| {name} | {'yes' if defect else 'no'} | {len(rows)} | {sum(r['raw_latex'] for r in rows)} | {named} |")
 
 
 if __name__ == "__main__":
