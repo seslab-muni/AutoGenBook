@@ -65,7 +65,7 @@ _EXCEPTION_LINE = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception))\b")
 _NATIVE_OUT_OF_MEMORY = "Memory allocation still failed"
 _STDOUT_KEEP_BYTES = 64 * 1024  # the summary is the last line
 # The job's `note` when the payer has no usable LLM key: a run describes the figures instead.
-NO_KEY_NOTE = "not described yet: no LLM API key; a run describes them"
+NO_KEY_NOTE = "not described yet: no usable LLM API key; a run describes them"
 
 
 @dataclass(frozen=True)

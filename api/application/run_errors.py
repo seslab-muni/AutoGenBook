@@ -130,7 +130,7 @@ _PICK_ANOTHER_MODEL = "Pick a different model in the project settings or the run
 _PICK_ANOTHER_PROJECT_MODEL = "Pick a different model in the project settings and retry"
 _START_FULL_RUN = "Start a full run with a different model"
 # Issue #481: the app offers the account settings on a failure that names them.
-OWN_KEY_HINT = "Check your key in your account settings and retry"
+OWN_KEY_HINT = "Check your key in your account settings and retry; if it is right, tell the administrator"
 
 
 _NAMED_MODEL_RE = re.compile(r"\bmodel=([^\s,'\"]+)")
@@ -163,7 +163,9 @@ def _explain(status: int | None, raw: str, *, own_key: bool = False) -> tuple[st
         # 401 "key not allowed to access model" for a model the key may not use).
         return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
     if status == 401 and own_key:
-        return (f"the LLM endpoint rejected your API key ({where})", OWN_KEY_HINT)
+        # Most likely the starter's own key; a dedicated embedding/rerank/vision key of the
+        # deployment would answer the same, hence "an API key".
+        return (f"the LLM endpoint rejected an API key ({where})", OWN_KEY_HINT)
     if status == 401:
         return (
             f"the LLM endpoint rejected the deployment's API key ({where})",

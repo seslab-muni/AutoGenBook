@@ -293,7 +293,7 @@ async def test_figures_left_undescribed_for_want_of_a_key_say_so(
     assert (job.result["figures"], job.result["reason"]) == (1, "no_llm_key")
     listed = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()
     [figures_job] = [j for j in listed["jobs"] if j["kind"] == "figures"]
-    assert figures_job["reason"] == "no_llm_key" and "no LLM API key" in figures_job["note"]
+    assert figures_job["reason"] == "no_llm_key" and "no usable LLM API key" in figures_job["note"]
     [figure] = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}/figures")).json()
     assert figure["description"] == ""
 

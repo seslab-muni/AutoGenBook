@@ -1939,6 +1939,8 @@ const outlineHandlers = [
     const projectId = params.projectId as string;
     const project = db.projects.get(projectId);
     if (!project) return notFound('Project', new URL(request.url).pathname);
+    const keyRequired = llmKeyRequiredProblem(request);
+    if (keyRequired) return keyRequired;
     const body = (await request.json()) as { nodeId?: string; hint?: string };
     const runId = db.nextId();
     const run: Run = {

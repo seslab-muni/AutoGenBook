@@ -102,6 +102,6 @@ RAW_401 = "Error code: 401 - {'error': {'message': 'Authentication Error, Invali
 
 def test_a_rejected_own_key_points_to_the_account_settings() -> None:
     own = describe_cli_failure(RAW_401, exit_code=1, llm_model="m", own_key=True)
-    assert "rejected your API key" in own.message and "account settings" in own.message
+    assert "rejected an API key" in own.message and "account settings" in own.message
     shared = describe_cli_failure(RAW_401, exit_code=1, llm_model="m")
     assert "deployment's API key" in shared.message and "account settings" not in shared.message

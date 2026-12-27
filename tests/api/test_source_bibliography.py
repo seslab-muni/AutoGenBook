@@ -669,7 +669,7 @@ async def test_no_key_under_required_skips_the_llm_step_and_says_so(
         assert (listed["bibStatus"], bib_job["reason"]) == ("verified", None)
     else:
         assert (listed["bibStatus"], bib_job["status"], bib_job["reason"]) == ("missing", "succeeded", "no_llm_key")
-        assert bib_job["note"] == "no LLM API key to read the file with"
+        assert bib_job["note"] == "no usable LLM API key to read the file with"
 
 
 def _doi_transport(responses: dict[str, httpx.Response]) -> httpx.MockTransport:

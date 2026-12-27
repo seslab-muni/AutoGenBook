@@ -112,7 +112,7 @@ function rememberSectionNode(queryClient: QueryClient, runId: string, event: Run
 export const FAILED_RUN_TOAST_HINT = 'Check the run details for the full error.';
 /** A failure the starter fixes in their account settings names them (`api/application/runs.py`'s
  * key messages, `run_errors.OWN_KEY_HINT`). */
-const ACCOUNT_SETTINGS = /\baccount settings\b/i;
+const ACCOUNT_SETTINGS = /\byour account settings\b[^()]*$/i;
 /** A failure message needs longer than sonner's 4 s default to actually be read. */
 const FAILED_RUN_TOAST_DURATION_MS = 12_000;
 

@@ -111,7 +111,7 @@ def legacy_fields(record: Mapping[str, Any]) -> dict[str, str]:
 
 UNANSWERED = "bibliographic services did not answer"
 # Issue #481: no usable LLM key for the person the job is for, so no model read the file.
-NO_KEY_NOTE = "no LLM API key to read the file with"
+NO_KEY_NOTE = "no usable LLM API key to read the file with"
 # Why a job that found no record left the source `missing`: the job result's `reason` (a code the
 # Sources dialog picks its icon by) and `note` (its wording). Scans (issue #401): what the reading of
 # the file's pages gave (`engine.bibliography.document.Reading`).

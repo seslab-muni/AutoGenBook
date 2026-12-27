@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/mocks/db';
 import { useOutlineDraftStore } from '@/stores/outline-draft-store';
+import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
 vi.mock('@/api/sse', async (importOriginal) => {
@@ -38,6 +39,26 @@ describe('outline proposals (issue #185)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
     await waitFor(() => expect(nodes(projectId)).toHaveLength(9), LONG);
     expect([...db.runs.values()].some((run) => run.kind === 'plan')).toBe(true);
+  }, 30000);
+
+  it('a person without their own key is told so, with the way to the account settings (issue #481)', async () => {
+    db.llmKeyPolicy = 'required';
+    const projectId = await createProject();
+    renderRouterApp(`/p/${projectId}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose an outline' }, LONG));
+    expect(
+      await screen.findByText(
+        'This needs your own LLM API key. Add it in your account settings.',
+        undefined,
+        LONG,
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Account settings' }));
+    expect(useUiStore.getState().activeModal).toBe('account');
+    expect(
+      [...db.runs.values()].some((run) => run.kind === 'plan' && run.projectId === projectId),
+    ).toBe(false);
+    useUiStore.setState({ activeModal: null });
   }, 30000);
 
   it('a finished proposal survives a reload until it is applied (issue #239)', async () => {

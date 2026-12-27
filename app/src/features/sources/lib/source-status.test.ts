@@ -34,7 +34,7 @@ describe('recordLabel', () => {
   });
 
   it('shows a file no model read for want of a key with a key and the reason', () => {
-    const note = 'no LLM API key to read the file with';
+    const note = 'no usable LLM API key to read the file with';
     const source = { bibStatus: 'missing' as const, jobs: [job({ reason: 'no_llm_key', note })] };
     expect(recordState(source)).toBe('nokey');
     expect(recordLabel(source)).toBe(`No record: ${note}`);
@@ -45,7 +45,7 @@ describe('recordLabel', () => {
   });
 
   it('says why figures were left undescribed', () => {
-    const note = 'not described yet: no LLM API key; a run describes them';
+    const note = 'not described yet: no usable LLM API key; a run describes them';
     expect(figuresNote({ jobs: [job({ kind: 'figures', reason: 'no_llm_key', note })] })).toBe(
       note,
     );
