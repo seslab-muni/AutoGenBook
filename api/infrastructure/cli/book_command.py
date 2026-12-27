@@ -88,6 +88,10 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_REVIEWER_REASONING_EFFORT",
     # The section writer's own reasoning effort (draft, revisions, length adjustment).
     "AUTOGENBOOK_WRITER_REASONING_EFFORT",
+    # ...and its output cap with the fallback effort for a reply cut off there (off by default).
+    "AUTOGENBOOK_WRITER_TOKEN_CAP_BASE",
+    "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD",
+    "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT",
     # How the review loop revises: whole rewrites (default) or targeted paragraph operations (opt-in).
     "AUTOGENBOOK_REVISION_MODE",
     # The citation check's rule (issue #461): stage 1's effort, the two-stage switch, stage 2's model

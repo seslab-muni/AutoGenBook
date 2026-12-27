@@ -164,6 +164,17 @@ def test_writer_reasoning_effort_env(tmp_path: Path) -> None:
         _cfg(base, {"AUTOGENBOOK_WRITER_REASONING_EFFORT": "tiny"})
 
 
+def test_writer_token_cap_env(tmp_path: Path) -> None:
+    base = ["-i", "x", "-o", str(tmp_path)]
+    cfg = _cfg(base, {})
+    assert (cfg.writer_token_cap_base, cfg.writer_token_cap_per_word, cfg.writer_length_fallback_effort) == (0, 6.0, "none")
+    cfg = _cfg(base, {"AUTOGENBOOK_WRITER_TOKEN_CAP_BASE": "12000", "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD": "4.5",
+                      "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT": "Minimal"})
+    assert (cfg.writer_token_cap_base, cfg.writer_token_cap_per_word, cfg.writer_length_fallback_effort) == (12000, 4.5, "minimal")
+    with pytest.raises(ConfigError, match="AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT"):
+        _cfg(base, {"AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT": "tiny"})
+
+
 def test_empty_concurrency_and_reasoning_effort_mean_default(tmp_path: Path) -> None:
     # docker-compose passes `AUTOGENBOOK_CONCURRENCY=${AUTOGENBOOK_CONCURRENCY:-}` etc., so an
     # unset deployment variable reaches the engine as an empty string, not as an absent one.

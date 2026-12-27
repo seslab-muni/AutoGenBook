@@ -516,6 +516,15 @@ class RunConfig:
     # which planning, the glossary, the citation check and its repair, the consistency report, a
     # paper's abstract and figure captions keep. The studio's copilot has its own settings.
     writer_reasoning_effort: str | None = None
+    # The writer's output cap (issue #475), off by default: with `writer_token_cap_base` > 0 (env
+    # AUTOGENBOOK_WRITER_TOKEN_CAP_BASE) every request that writes a section's text gets
+    # max_tokens = base + `writer_token_cap_per_word` (env AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD) x the
+    # section's target words, reasoning included. A reply cut off there is not repaired: the request
+    # is asked once more at `writer_length_fallback_effort` (env AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT),
+    # and fails the call if that is cut off too. Off: no max_tokens (the endpoint's own limit), as before.
+    writer_token_cap_base: int = 0
+    writer_token_cap_per_word: float = 6.0
+    writer_length_fallback_effort: str = "none"
     # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "full"
     # rewrites the whole text (default); "targeted" (opt-in) asks for paragraph
     # operations the engine validates and applies, with a whole-text rewrite
@@ -750,6 +759,9 @@ class RunConfig:
             digests=bool(getattr(args, "digests", False)),
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             writer_reasoning_effort=_effort(env, "AUTOGENBOOK_WRITER_REASONING_EFFORT"),
+            writer_token_cap_base=max(0, _env_int(env, "AUTOGENBOOK_WRITER_TOKEN_CAP_BASE", 0)),
+            writer_token_cap_per_word=max(0.0, _env_float(env, "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD", 6.0)),
+            writer_length_fallback_effort=_effort(env, "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT", "none") or "none",
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
             citation_check_settings=citation_check_settings_from_env(env),

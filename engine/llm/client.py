@@ -35,7 +35,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from engine.config import MODEL_DEFAULT_EFFORT, LLMSettings, is_openrouter
-from engine.errors import EngineError, SchemaError
+from engine.errors import EngineError, OutputLimitError, SchemaError
 from engine.events import EventSink
 from engine.llm.limiter import AdaptiveLimiter
 from engine.llm.pricing import Pricing
@@ -485,9 +485,13 @@ class LLMClient:
         api_key: str | None = None,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
+        raise_on_length: bool = False,
     ) -> M:
         """A reply validated against `output`. `max_tokens` caps each completion
-        (reasoning included); `reasoning_effort` overrides the settings' value."""
+        (reasoning included); `reasoning_effort` overrides the settings' value.
+        `raise_on_length`: a reply cut off at its output limit raises `OutputLimitError`
+        instead of being sent back for a repair (the repair of a reply that ran away
+        runs away again, at the same cost)."""
         name = output.__name__
         schema = json_schema_for(output)
         lock = self._probe_locks.setdefault(model, asyncio.Lock())
@@ -558,6 +562,8 @@ class LLMClient:
             if probing and lock.locked():
                 lock.release()
 
+        if raise_on_length and result.finish_reason == "length":
+            raise OutputLimitError(label, f"the reply reached its output limit ({max_tokens or 'the endpoint maximum'} tokens, finish_reason=length)")
         if not (result.text or "").strip() and result.finish_reason == "length":
             raise SchemaError(label, "the model returned no content before reaching its output limit (finish_reason=length)")
 

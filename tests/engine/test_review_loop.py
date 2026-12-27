@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.agents.models import IssueCheck, ReviewIssue, SectionReview, SectionVerification
-from fake_llm import FakeLLM
+from fake_llm import ChatReply, FakeLLM
 from helpers import api_argv, api_run, engine_env, make_work_dir, run_cli
 import responders
 from responders import node_key_of
@@ -266,6 +266,48 @@ def test_the_writer_has_its_own_reasoning_effort(tmp_path: Path) -> None:
     unset = _efforts(fake)
     assert unset["SectionDraft"] == unset["SectionRevision"] == {"none"}
     assert run.run_meta()["config"]["writer_reasoning_effort"] is None
+
+
+def _runaway_once(seen: set[str]):
+    """A SectionDraft responder whose first reply per section runs away (cut off at the cap, half a JSON)."""
+
+    def respond(call):  # noqa: ANN001, ANN202 - FakeCall
+        key = node_key_of(call.prompt) or ""
+        if key not in seen:
+            seen.add(key)
+            return ChatReply(content='{"body_markdown": "' + "opakuje se " * 50, finish_reason="length")
+        return responders.respond(call)
+
+    return respond
+
+
+def test_the_writer_cap_asks_a_cut_off_reply_again_at_the_fallback_effort(tmp_path: Path) -> None:
+    """AUTOGENBOOK_WRITER_TOKEN_CAP_BASE (issue #475): the writing requests get max_tokens from the
+    section's target words, and a reply cut off there is asked once more at the fallback effort - not
+    sent back for a JSON repair."""
+    argv, env = api_argv(make_work_dir(tmp_path, name="cap"), outline="generate")
+    env = {**env, **engine_env(tmp_path), "AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_WRITER_REASONING_EFFORT": "low",
+           "AUTOGENBOOK_WRITER_TOKEN_CAP_BASE": "1000", "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD": "2"}
+    seen: set[str] = set()
+    fake = FakeLLM(overrides={"SectionDraft": _runaway_once(seen)})
+    run = run_cli(argv[2:], fake=fake, env=env)
+    assert run.exit_code == 0, run.text
+    drafts = fake.chat_calls("SectionDraft")
+    assert seen and len(drafts) == 2 * len(seen)
+    assert [c.body.get("reasoning_effort") for c in drafts].count("none") == len(seen)
+    assert all(isinstance(c.body.get("max_tokens"), int) and c.body["max_tokens"] > 1000 for c in drafts)
+    assert all(c.body.get("max_tokens") for c in fake.chat_calls("SectionRevision"))
+    assert not fake.chat_calls("SectionReview") or all(not c.body.get("max_tokens") for c in fake.chat_calls("SectionReview"))
+    assert not any("cannot be used" in str(c.messages[-1].get("content")) for c in drafts), "a cut-off draft must not be repaired"
+    stats = run.run_meta()["stats"]["writer_cap"]
+    assert stats["capped"] == stats["fell_back"] == len(seen) and stats["failed"] == 0
+    # Off (the default): no max_tokens on the writer, and no writer_cap stats.
+    fake = FakeLLM()
+    argv, _ = api_argv(make_work_dir(tmp_path, name="cap-off"), outline="generate")
+    run = run_cli(argv[2:], fake=fake, env={k: v for k, v in env.items() if "TOKEN_CAP" not in k})
+    assert run.exit_code == 0, run.text
+    assert not any(c.body.get("max_tokens") for c in fake.chat_calls("SectionDraft"))
+    assert "writer_cap" not in run.run_meta()["stats"]
 
 
 def _targeted_run(tmp_path: Path, fake: FakeLLM, *, name: str = "targeted"):

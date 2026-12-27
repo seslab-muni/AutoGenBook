@@ -40,6 +40,11 @@ class SchemaError(EngineError):
         self.detail = detail
 
 
+class OutputLimitError(SchemaError):
+    """A reply cut off at its output limit (`finish_reason=length`), raised instead of repairing it
+    when the caller asked for that (the writer's output cap, `RunConfig.writer_token_cap_base`)."""
+
+
 class LanguageMismatch(EngineError):
     """An agent kept writing document text in another language than the
     document's: after a sharpened retry and on the fallback model, when one is

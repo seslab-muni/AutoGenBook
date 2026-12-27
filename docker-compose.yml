@@ -33,6 +33,10 @@ x-cli-env: &cli-env
   AUTOGENBOOK_REVIEWER_REASONING_EFFORT: ${AUTOGENBOOK_REVIEWER_REASONING_EFFORT:-}
   # The section writer's own reasoning effort (issue #475); empty = AUTOGENBOOK_LLM_REASONING_EFFORT.
   AUTOGENBOOK_WRITER_REASONING_EFFORT: ${AUTOGENBOOK_WRITER_REASONING_EFFORT:-}
+  # The writer's output cap (issue #475); empty base = no cap (the default).
+  AUTOGENBOOK_WRITER_TOKEN_CAP_BASE: ${AUTOGENBOOK_WRITER_TOKEN_CAP_BASE:-}
+  AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD: ${AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD:-}
+  AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT: ${AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT:-}
   # How the review loop revises (issue #249): full (default) or targeted.
   AUTOGENBOOK_REVISION_MODE: ${AUTOGENBOOK_REVISION_MODE:-}
   # The citation check's rule (issue #461); empty = the engine's defaults (single stage, see .env.example).
