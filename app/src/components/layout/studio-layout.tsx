@@ -55,7 +55,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
   const setMarginWidth = useUiStore((state) => state.setMarginWidth);
   const overlay = !wide && marginOpen;
   const density = useOutlineDensity();
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   const commands = useMemo<readonly Command[]>(
     () => [
@@ -199,8 +199,11 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
       </main>
 
       {marginOpen ? (
-        <div
+        // The column is the "Margin" landmark, its resize handle included (#414), as the outline
+        // column is the "Outline" one.
+        <aside
           ref={panelRef}
+          aria-label="Margin"
           className={cn(
             'flex shrink-0 overflow-hidden border-l bg-background',
             wide
@@ -220,7 +223,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
             />
           ) : null}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">{marginPane}</div>
-        </div>
+        </aside>
       ) : null}
     </div>
   );

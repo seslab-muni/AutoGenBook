@@ -41,6 +41,16 @@ describe('StudioLayout right column', () => {
     expect(column().className).not.toContain('absolute');
   });
 
+  it('is the one "Margin" landmark, its resize handle and its content inside it (#414)', () => {
+    setViewportWidth(1280);
+    renderLayout();
+    const [margin, ...others] = screen.getAllByRole('complementary', { name: 'Margin' });
+    expect(others).toHaveLength(0);
+    expect(margin).toBe(column());
+    expect(margin).toContainElement(screen.getByRole('separator', { name: 'Resize right pane' }));
+    expect(margin).toContainElement(screen.getByRole('button', { name: 'inside' }));
+  });
+
   it('is resized by the handle on its left edge, within bounds, and remembers the width', async () => {
     const user = userEvent.setup();
     setViewportWidth(1440);
