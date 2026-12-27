@@ -1707,6 +1707,72 @@ kept, and for a definition to rest on a section that defines or explains the ter
 measurement and are not measured. The digest therefore stays a draft the author reads: the app marks it as drafted
 by the system until a person edits it.
 
+### A.16 Text alternatives of figures (C2, first step)
+
+The vision model's `description` of a figure (written when it is mined, for the author, in English,
+from the source's caption) is not a text alternative. Until this step every export used the caption
+as the picture's alternative text: Markdown `![caption](…)`, Word's picture description
+("Figure 1.2: caption"), LaTeX `\includegraphics[alt={caption}]`.
+
+`--draft-alt-texts` (`--figure-keys a,b`, else every figure the sections place) drafts each placed
+figure's text alternative with the vision model (`engine/figures/alt.py`, prompt `figures/alt`,
+ledger label `figures.alt`), one figure at a time. The model sees the picture, the caption the book
+prints under it and the paragraph of the book that refers to it. The rules: at most 40 words in
+the book's language, what the picture shows that the caption does not, for a chart the trend and
+the key values that can be read off it, nothing beyond what is visible, never "Image of …".
+`clean_alt` removes a leftover English opening of that kind (not a Czech one, whose case ending would dangle), quotes around the whole text, the book's markers and line breaks. Nothing else is
+generated (`run_kind: "alt_text"`). Without a vision model the run fails; one figure's failure
+leaves that figure without a draft (a warning). The drafts go to `out/figure_alts.json`, one entry
+per figure id: `{alt, state, drafted}`. The web API writes the authors' current ones there before
+an export: `state` is `drafted` or `confirmed`, and `drafted` is false for one a person wrote.
+
+Exports print only a text alternative a person confirmed or wrote (`state: confirmed`,
+`engine.figures.alt.printed_alts`). A draft nobody checked is not printed: the figure keeps the
+caption as its alternative text, as one without any does. The reason is the measurement below. A
+blind reader cannot see that an alt text is wrong, and a product whose promise is checked text does
+not hand over unchecked descriptions. This is a decision the owner may reverse; the alternative is
+to export drafts too, marked nowhere.
+
+Where it prints:
+- Markdown: `![alt](figures/…)` with the caption line below.
+- Word: the picture's description (`descr`).
+- LaTeX: `![caption](…){width=… alt="…"}`, which pandoc turns into `\includegraphics[…,alt={…}]`.
+
+What a screen reader gets from the PDF: nothing from `alt`. The book template does not declare
+`\DocumentMetadata`, so the PDF is not tagged, and LaTeX passes `alt` on only into a tagged PDF (the
+LaTeX tagging project; LuaLaTeX with `\DocumentMetadata{tagging=on}`, still experimental for many
+packages in TeX Live 2025). Tagging the PDF is a step of its own and is not promised here (no PDF/UA).
+The Word and Markdown exports carry the text alternative now.
+
+The statement of AI use declares the confirmed text alternatives that began as the system's drafts
+(`AiUse.alts_confirmed`). It counts from what the export prints, not from the facts file, and does
+not count a text a person wrote (`drafted: false`):
+- EN: "People confirmed or corrected the text alternatives of 3 figures that the system had drafted."
+- CS: "Lidé potvrdili nebo opravili textové alternativy 3 obrázků, které navrhl systém."
+
+Measured on 2026-12-27 with production's vision model (`qwen4.0-35b`, concurrency 1).
+- The sample is small: 26 drafts of 9 distinct pictures, placed in 5 contexts of a Czech test book.
+  It has few charts, and the results are for Czech only; English was not measured.
+- 11 of the drafts had no sentence referring to the figure, so the model saw no paragraph.
+- The run took 26 requests, 31,933 tokens and about 22 s, with no rate limit hit.
+
+Two blind labellers (Opus, Sonnet) judged each draft against the picture. They agreed on accuracy for
+22 of 26:
+
+| | Opus | Sonnet |
+|---|---|---|
+| Accurate | 13 | 14 |
+| Minor slip | 11 | 9 |
+| Wrong | 2 | 3 |
+| Invented values | 2 | 2 |
+
+- Invented values: 2 of 26. Both were drafts of one levels diagram, each naming a label that is not
+  in the picture.
+- Every draft was in Czech. None repeated the caption or opened with "Image of". Drafts ran 17 to 33
+  words.
+- Would a blind student follow the referring paragraph with the draft? Taking the stricter of the two
+  labels: enough 4, partly 19, not enough 3. The labellers disagreed on this for 15 of 26.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

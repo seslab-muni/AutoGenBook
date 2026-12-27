@@ -663,6 +663,14 @@ def slide_narration(call: Any) -> dict:
     return {"narration": f"Fake narration for slide {index}, {title}. It explains the points in plain spoken words for the audience."}
 
 
+@register("AltText")
+def alt_text(call: Any) -> dict:
+    """A text alternative opening the way the prompt forbids ("Image of"), with a quote mark: the
+    engine cleans both away."""
+    caption = first_match(re.compile(r"Caption printed under the picture: (.+)"), call.user) or "it"
+    return {"alt": f'"Image of three boxes joined by arrows, left to right, beside {caption.strip().rstrip(".")}."'}
+
+
 @register("FigureDescription")
 def figure_description(call: Any) -> dict:
     caption = first_match(re.compile(r"Caption: (.+)"), call.user) or "a picture"

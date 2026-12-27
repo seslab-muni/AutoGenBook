@@ -65,6 +65,11 @@ class AiUse:
     """Of those, chapters whose summary or key terms people changed after the system's draft."""
     glossary: bool = True
     """The export prints a glossary of the digests' key terms (the engine sets it from what it prints)."""
+    alts: int = 0
+    """Placed figures whose text alternative the system drafted."""
+    alts_confirmed: int = 0
+    """Of those, the ones people confirmed or corrected: the only ones an export prints, so the only
+    ones the statement declares (the engine counts them from what it prints)."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "AiUse":
@@ -87,12 +92,16 @@ class AiUse:
             editors=count("editors"), commenters=count("commenters"),
             digests=count("digests"), digests_edited=min(count("digests_edited"), count("digests")),
             glossary=bool(data.get("glossary", True)),
+            alts=count("alts"), alts_confirmed=min(count("alts_confirmed"), count("alts")),
         )
 
     @property
     def ai_used(self) -> bool:
         """AI wrote text that is in the book."""
-        return self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0 or self.digests > 0
+        return (
+            self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0 or self.digests > 0
+            or self.alts_confirmed > 0
+        )
 
     @property
     def ai_maybe(self) -> bool:
@@ -161,6 +170,12 @@ def _english(use: AiUse) -> list[str]:
         sentences.append(f"The system drafted the summary and key terms of {n} {_en(n, 'chapter', 'chapters')}{edited}.")
         if use.glossary:
             sentences.append("The glossary is compiled from these key terms.")
+    if use.alts_confirmed:
+        n = use.alts_confirmed
+        sentences.append(
+            f"People confirmed or corrected the {_en(n, 'text alternative', 'text alternatives')} of {n} "
+            f"{_en(n, 'figure', 'figures')} that the system had drafted."
+        )
     if use.unknown:
         sentences.append(
             f"For {use.unknown} {_en(use.unknown, 'section', 'sections')}, the record does not show how the text came to be "
@@ -219,6 +234,13 @@ def _czech(use: AiUse) -> list[str]:
         sentences.append(f"Systém navrhl shrnutí a klíčové pojmy {n} {_cs(n, 'kapitoly', 'kapitol', 'kapitol')}{edited}.")
         if use.glossary:
             sentences.append("Slovník pojmů je sestaven z těchto klíčových pojmů.")
+    if use.alts_confirmed:
+        n = use.alts_confirmed
+        sentences.append(
+            f"Lidé potvrdili nebo opravili textovou alternativu {n} obrázku, kterou navrhl systém."
+            if n == 1
+            else f"Lidé potvrdili nebo opravili textové alternativy {n} obrázků, které navrhl systém."
+        )
     if use.unknown:
         which = "oddílu" if use.unknown == 1 else "oddílů"
         sentences.append(

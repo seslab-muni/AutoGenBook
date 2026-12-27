@@ -23,7 +23,7 @@ import time
 from functools import partial
 from pathlib import Path
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Mapping
 
 from engine.agents.base import Agent
 from engine.agents.models import (
@@ -53,7 +53,8 @@ from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, SchemaError
 from engine.figures.describe import FigureDescriber
 from engine.figures.kb import collect_figures
 from engine.figures.markers import (
-    check_figures, place_after_references, placed_ids, placements, references, referring_paragraph,
+    PLACEMENT_RE, check_figures, clean_caption, place_after_references, placed_ids, placements, references,
+    referring_paragraph,
 )
 from engine.figures.mine import MineOptions
 from engine.figures.select import FigureSelector, Offer, describe_offers, figure_ceiling, figure_limit, figures_for_pages
@@ -119,6 +120,8 @@ from engine.spec.book_txt import BookSpec, parse_book_txt
 from engine.spec.language import detect_language, english_variant, language_name, normalize_language
 from engine.spec.models import graph_from_structure, normalize_structure
 from engine.assemble.ai_statement import AiUse, statement_markdown
+from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, printed_alts, save_alts
+from engine.figures.kb import KB_FIGURES, RunFigures
 from engine.digest import DIGESTS_FILE, Chapter, Section, defined_terms, draft_digest, load_digests, occurs_in, save_digests
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_text, read_json, sha256_file
@@ -260,6 +263,8 @@ class BookRun:
             return await self.run_check()
         if cfg.draft_digests is not None:
             return await self.run_digests()
+        if cfg.draft_alt_texts is not None:
+            return await self.run_alt_texts()
         decision = decide_resume(cfg, self.input_sha, self.sink)
         has_kb = cfg.kb_dir is not None
         need_dense = has_kb and cfg.retrieval.dense != "none"
@@ -622,6 +627,14 @@ class BookRun:
                 save_digests(self.cfg.out_dir, kept, language=str(self.cfg.language or ""))
             else:
                 (self.cfg.out_dir / DIGESTS_FILE).unlink(missing_ok=True)
+        # Text alternatives likewise: the engine's drafts were written for the old captions and text.
+        alts = load_alts(self.cfg.out_dir)
+        if alts:
+            kept_alts = {k: v for k, v in alts.items() if v.get("source") is not None}
+            if kept_alts:
+                save_alts(self.cfg.out_dir, kept_alts)
+            else:
+                (self.cfg.out_dir / ALT_FILE).unlink(missing_ok=True)
 
     def full_run_artifacts(self) -> list[Path]:
         """Cached per-run artifacts a full run must regenerate, not reuse."""
@@ -641,12 +654,13 @@ class BookRun:
     async def assemble(self):  # noqa: ANN201 - AssemblyOutcome
         assert self.graph is not None
         digests = self._printed_digests() if self.cfg.digests else None
+        alts = load_alts(self.cfg.out_dir)
         # Citations are rendered in the chosen CSL style; without pandoc,
         # numbered per source (the page stays in the text, `[2, p. 3]`).
         style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language),
                               citation_style=get_style(self.cfg.citation_style, self.language),
-                              end_matter=self._ai_statement(digests),
-                              digests=digests)
+                              end_matter=self._ai_statement(digests, alts),
+                              digests=digests, figure_alts=printed_alts(alts))
         return await assemble_outputs(
             self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
             style=style, records=await self.cited_records(),
@@ -683,7 +697,9 @@ class BookRun:
             )
         return out
 
-    def _ai_statement(self, digests: dict[str, dict[str, Any]] | None = None) -> list[str]:
+    def _ai_statement(
+        self, digests: dict[str, dict[str, Any]] | None = None, alts: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> list[str]:
         """The statement of AI use closing the book (`--ai-use`), or nothing. An unreadable facts
         file is reported and leaves the statement out rather than failing the export. It counts
         chapter digests only as far as the export prints them."""
@@ -699,11 +715,101 @@ class BookRun:
         use = AiUse.from_json(data)
         printed = [d for d in (digests or {}).values() if d.get("summary") or d.get("terms")]
         drafted = min(use.digests, len(printed))
+        # Text alternatives: counted from what the export prints - a confirmed one (only those
+        # print) the system drafted first (`drafted` false: a person wrote it, nothing to declare).
+        placed = self._placed_figure_ids()
+        printed_ids = set(printed_alts(alts or {}))
+        drafted_alts = [v for k, v in (alts or {}).items() if k in placed and k in printed_ids and v.get("drafted", True)]
         use = dataclasses.replace(
             use, digests=drafted, digests_edited=min(use.digests_edited, drafted),
             glossary=any(d.get("terms") for d in printed),
+            alts=len(drafted_alts), alts_confirmed=len(drafted_alts),
         )
         return statement_markdown(use, language=self.language)
+
+    def _placed_figure_ids(self) -> set[str]:
+        """The figures the sections place (the ones an export prints, if their source has them)."""
+        assert self.graph is not None
+        run_figures = RunFigures.load(self.cfg.out_dir) if (self.cfg.out_dir / KB_FIGURES).is_file() else None
+        out: set[str] = set()
+        for key in self.graph.leaves():
+            path = section_path(self.cfg.out_dir, key, self.graph.nodes[key])
+            if path is None:
+                continue
+            for figure_id in placed_ids(read_section(path)):
+                figure = run_figures.get(figure_id) if run_figures is not None else None
+                # A rebuilt table prints as text, without a text alternative.
+                if figure is not None and not figure.record.excluded and not figure.is_table and figure.asset_path.is_file():
+                    out.add(figure_id)
+        return out
+
+    async def run_alt_texts(self) -> PipelineOutcome:
+        """`--draft-alt-texts`: the text alternative of each figure the sections (as they now stand)
+        place - or only `--figure-keys` - drafted by the vision model from the picture, the caption
+        the section gives it and the paragraph that refers to it, into `out/figure_alts.json`;
+        generates nothing else. One figure at a time; a figure the vision model fails on is left
+        without one (a warning), and no vision model at all fails the run."""
+        cfg = self.cfg
+        assert cfg.draft_alt_texts is not None
+        if not self.paths.graph.exists():
+            raise EngineError("no figures to describe: no saved structure in the output directory")
+        self.graph = DocGraph.load(self.paths.graph)
+        self._resolve_language_and_author()
+        describer = FigureDescriber(self.ctx.llm)
+        if not describer.available:
+            raise EngineError(f"text alternatives cannot be drafted: {describer.disabled_reason}")
+        run_figures = RunFigures.load(self.cfg.out_dir) if (self.cfg.out_dir / KB_FIGURES).is_file() else None
+        wanted = set(cfg.draft_alt_texts.keys)
+        todo: list[tuple[str, str, str]] = []  # (figure id, caption, paragraph) in book order
+        for key in self.graph.leaves():
+            path = section_path(self.cfg.out_dir, key, self.graph.nodes[key])
+            body = read_section(path) if path is not None else ""
+            for match in PLACEMENT_RE.finditer(body):
+                figure_id = match.group("id")
+                if (wanted and figure_id not in wanted) or any(t[0] == figure_id for t in todo):
+                    continue
+                todo.append((figure_id, clean_caption(match.group("caption")), referring_paragraph(body, figure_id)))
+        alts = load_alts(self.cfg.out_dir)
+        drafted: list[str] = []
+        failed: list[str] = []
+        skipped: list[str] = []
+        kept: list[str] = []
+        for number, (figure_id, caption, paragraph) in enumerate(todo, start=1):
+            figure = run_figures.get(figure_id) if run_figures is not None else None
+            if figure is None or figure.is_table or figure.record.excluded or not figure.asset_path.is_file():
+                # A rebuilt table is text already; an excluded figure or one no source has is not printed.
+                skipped.append(figure_id)
+                continue
+            current = alts.get(figure_id) or {}
+            if figure_id not in wanted and (current.get("state") == "confirmed" or current.get("drafted") is False):
+                kept.append(figure_id)  # a person's word stands unless this figure was asked for
+                continue
+            try:
+                alt = await draft_alt_text(
+                    self.ctx.llm, figure.asset_path, caption=caption or figure.record.caption,
+                    paragraph=paragraph, language_name=self.language_label(), api_key=describer.api_key,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - one figure's failure leaves it without one
+                failed.append(figure_id)
+                self.sink.emit("alt", f"No text alternative for figure {figure_id}: {str(exc)[:200]}", level="warning")
+                continue
+            if not alt:
+                failed.append(figure_id)
+                continue
+            alts[figure_id] = {"alt": alt, "state": "drafted", "drafted": True, "caption": caption}
+            save_alts(self.cfg.out_dir, alts)
+            drafted.append(figure_id)
+            self.sink.emit("alt", f"{number}/{len(todo)} Drafted the text alternative of figure {figure_id}")
+        if skipped:
+            self.sink.emit("alt", f"Not drafted (a rebuilt table, excluded or without its picture): {', '.join(skipped)}", level="warning")
+        if wanted - {t[0] for t in todo}:
+            self.sink.emit("alt", f"Not placed in the book: {', '.join(sorted(wanted - {t[0] for t in todo}))}", level="warning")
+        outcome = PipelineOutcome(run_kind="alt_text")
+        outcome.stats = {"drafted": drafted, "failed": failed, "skipped": skipped, "kept": kept}
+        outcome.outputs = [self.cfg.out_dir / ALT_FILE] if drafted else []
+        return outcome
 
     async def cited_records(self) -> dict[str, dict[str, Any]]:
         """Record entries for the cited KB sources the API did not stage (bare CLI runs)."""
