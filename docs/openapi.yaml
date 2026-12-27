@@ -2694,6 +2694,221 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
       x-access: project:read
+  /api/v1/projects/{project_id}/digests:
+    get:
+      tags:
+      - digests
+      summary: List Digests
+      description: Every chapter's summary and key terms, in book order (a chapter
+        without one is left out).
+      operationId: digests-list_digests
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterDigestList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/digests/{node_id}:
+    put:
+      tags:
+      - digests
+      summary: Save Digest
+      description: 'A person''s summary and key terms of a chapter (`nodeId`, a top-level
+        node): its origin
+
+        becomes `person`, a run never replaces it again (only a `digest` run someone
+        starts does).
+
+        409 `content_conflict` when `expectedContentHash` is not the stored one; 409
+        `not_a_chapter`.'
+      operationId: digests-save_digest
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChapterDigestUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterDigest'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
+  /api/v1/projects/{project_id}/digests/{node_id}/versions:
+    get:
+      tags:
+      - digests
+      summary: List Digest Versions
+      description: 'The chapter digest''s texts, newest first: drafted by runs, saved
+        by people, restored.'
+      operationId: digests-list_digest_versions
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterDigestVersions'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
+  /api/v1/projects/{project_id}/digests/{node_id}/versions/{version_id}/restore:
+    post:
+      tags:
+      - digests
+      summary: Restore Digest Version
+      description: Make an earlier text the digest's again, with the origin it had;
+        recorded as a `restore`.
+      operationId: digests-restore_digest_version
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Node Id
+      - name: version_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Version Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DigestRestore'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterDigest'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:edit
+  /api/v1/projects/{project_id}/glossary:
+    get:
+      tags:
+      - digests
+      summary: Glossary
+      description: 'The glossary an export prints, from every chapter''s key terms,
+        in the book language''s
+
+        alphabetical order. A term with more than one sense is defined differently
+        by chapters.'
+      operationId: digests-glossary
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Glossary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:read
   /api/v1/projects/{project_id}/comments:
     get:
       tags:
@@ -3548,6 +3763,52 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CitationCheckRequestIn'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '403':
+          description: 'The signed-in user''s role in the project does not allow this
+            (`code: role_forbidden`).'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-access: project:run
+  /api/v1/projects/{project_id}/digest-runs:
+    post:
+      tags:
+      - runs
+      summary: Draft Digests
+      description: 'Draft the summary and key terms of a chapter, or of every chapter
+        with text, from the
+
+        text as it now stands (issue #449): a `digest` run on the starter''s key.
+        409 `digests_off`
+
+        while the project''s chapter digests are off.'
+      operationId: runs-draft_digests
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DigestRunRequestIn'
       responses:
         '202':
           description: Successful Response
@@ -4764,6 +5025,14 @@ components:
         commenters:
           type: integer
           title: Commenters
+        digests:
+          type: integer
+          title: Digests
+          default: 0
+        digestsEdited:
+          type: integer
+          title: Digestsedited
+          default: 0
       type: object
       required:
       - sections
@@ -4944,6 +5213,12 @@ components:
             $ref: '#/components/schemas/SectionProvenance'
           type: array
           title: Sections
+        digests:
+          items:
+            $ref: '#/components/schemas/DigestProvenance'
+          type: array
+          title: Digests
+          default: []
         facts:
           $ref: '#/components/schemas/AiUseFacts'
         language:
@@ -5190,6 +5465,195 @@ components:
       - n_pages
       - needsSubdivision
       title: BookStructureNode
+    ChapterDigest:
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        summary:
+          type: string
+          title: Summary
+        terms:
+          items:
+            $ref: '#/components/schemas/DigestTerm'
+          type: array
+          title: Terms
+        origin:
+          type: string
+          enum:
+          - system
+          - person
+          title: Origin
+        drafted:
+          type: boolean
+          title: Drafted
+        stale:
+          type: boolean
+          title: Stale
+        editedBy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Editedby
+        editedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Editedat
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        checks:
+          $ref: '#/components/schemas/DigestChecks'
+        contentHash:
+          type: string
+          title: Contenthash
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+      type: object
+      required:
+      - nodeId
+      - summary
+      - terms
+      - origin
+      - drafted
+      - stale
+      - checks
+      - contentHash
+      - updatedAt
+      title: ChapterDigest
+      description: 'A chapter''s summary and key terms. `origin`: `system` (a run''s
+        draft, unchanged) or
+
+        `person`; `drafted`: a run drafted it at some point; `stale`: the chapter''s
+        text changed
+
+        since it was drafted. `contentHash` is a save''s or a restore''s precondition.'
+    ChapterDigestList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ChapterDigest'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ChapterDigestList
+    ChapterDigestUpdate:
+      properties:
+        summary:
+          type: string
+          maxLength: 6000
+          title: Summary
+        terms:
+          items:
+            $ref: '#/components/schemas/DigestTermIn'
+          type: array
+          maxItems: 40
+          title: Terms
+        expectedContentHash:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Expectedcontenthash
+        editSession:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Editsession
+      additionalProperties: false
+      type: object
+      required:
+      - summary
+      - terms
+      title: ChapterDigestUpdate
+      description: '`expectedContentHash`: the `contentHash` the edit was based on
+        (omit only for a chapter
+
+        without a digest). `editSession`: the editor instance; saves of one session
+        within ten
+
+        minutes are one version.'
+    ChapterDigestVersion:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          type: string
+          enum:
+          - run
+          - edit
+          - restore
+          title: Kind
+        origin:
+          type: string
+          enum:
+          - system
+          - person
+          title: Origin
+        summary:
+          type: string
+          title: Summary
+        terms:
+          items:
+            $ref: '#/components/schemas/DigestTerm'
+          type: array
+          title: Terms
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        runId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Runid
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+      type: object
+      required:
+      - id
+      - kind
+      - origin
+      - summary
+      - terms
+      - createdAt
+      - updatedAt
+      title: ChapterDigestVersion
+      description: 'One text the digest held: `run` (a run drafted it), `edit` (a
+        person saved it) or
+
+        `restore`; `origin` as on the digest.'
+    ChapterDigestVersions:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ChapterDigestVersion'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ChapterDigestVersions
     CitationCheck:
       properties:
         span:
@@ -5977,6 +6441,144 @@ components:
       type: object
       title: CslName
       description: A person (`family` + `given`) or an organisation (`literal`).
+    DigestChecks:
+      properties:
+        stats:
+          additionalProperties:
+            additionalProperties:
+              type: integer
+            type: object
+          type: object
+          title: Stats
+      type: object
+      title: DigestChecks
+      description: 'What the engine drafted and kept: per kind (`summary`, `terms`)
+        `drafted`, `kept` and a
+
+        count per reason an item was dropped (`quote_not_found`, `unsupported`, `no_verdict`,
+
+        `term_not_in_section`, `duplicate`, `unknown_section`).'
+    DigestProvenance:
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        number:
+          type: string
+          title: Number
+        title:
+          type: string
+          title: Title
+        origin:
+          type: string
+          enum:
+          - system
+          - people
+          title: Origin
+        drafts:
+          items:
+            $ref: '#/components/schemas/DraftOut'
+          type: array
+          title: Drafts
+        editors:
+          items:
+            type: string
+          type: array
+          title: Editors
+      type: object
+      required:
+      - nodeId
+      - number
+      - title
+      - origin
+      - drafts
+      - editors
+      title: DigestProvenance
+      description: 'How one chapter''s summary and key terms came to be (issue #449).
+        `origin`: `system` (a
+
+        run''s draft, unchanged) or `people` (a person''s text).'
+    DigestRestore:
+      properties:
+        expectedContentHash:
+          type: string
+          title: Expectedcontenthash
+      additionalProperties: false
+      type: object
+      required:
+      - expectedContentHash
+      title: DigestRestore
+    DigestRunRequestIn:
+      properties:
+        nodeId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Nodeid
+      additionalProperties: false
+      type: object
+      title: DigestRunRequestIn
+      description: 'Request body of `POST /projects/{id}/digest-runs`: the chapter
+        to summarise; null = every
+
+        chapter with text.'
+    DigestTerm:
+      properties:
+        term:
+          type: string
+          title: Term
+        definition:
+          type: string
+          title: Definition
+        nodeId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Nodeid
+        support:
+          type: string
+          title: Support
+          default: ''
+      type: object
+      required:
+      - term
+      - definition
+      title: DigestTerm
+      description: 'A key term: `nodeId` is the section it points to (the one that
+        defines it, else the one
+
+        that first uses it); null = nowhere. `support` is the citation-support judge''s
+        verdict on
+
+        the drafted definition against the chapter (`supported`, `partial`, `unchecked`);
+        empty once
+
+        a person wrote it.'
+    DigestTermIn:
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          title: Term
+        definition:
+          type: string
+          maxLength: 1200
+          title: Definition
+        nodeId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Nodeid
+      additionalProperties: false
+      type: object
+      required:
+      - term
+      - definition
+      title: DigestTermIn
     DraftOut:
       properties:
         runId:
@@ -6083,6 +6685,81 @@ components:
       - upload
       - artifact
       title: FileKind
+    Glossary:
+      properties:
+        language:
+          type: string
+          title: Language
+        entries:
+          items:
+            $ref: '#/components/schemas/GlossaryEntry'
+          type: array
+          title: Entries
+      type: object
+      required:
+      - language
+      - entries
+      title: Glossary
+    GlossaryEntry:
+      properties:
+        term:
+          type: string
+          title: Term
+        senses:
+          items:
+            $ref: '#/components/schemas/GlossarySense'
+          type: array
+          title: Senses
+        conflict:
+          type: boolean
+          title: Conflict
+      type: object
+      required:
+      - term
+      - senses
+      - conflict
+      title: GlossaryEntry
+      description: 'A term of the book. More than one sense: chapters define it differently
+        (`conflict`),
+
+        shown as it is, never resolved.'
+    GlossaryPointer:
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+          title: Nodeid
+        chapterId:
+          type: string
+          format: uuid
+          title: Chapterid
+      type: object
+      required:
+      - nodeId
+      - chapterId
+      title: GlossaryPointer
+    GlossarySense:
+      properties:
+        definition:
+          type: string
+          title: Definition
+        sections:
+          items:
+            $ref: '#/components/schemas/GlossaryPointer'
+          type: array
+          title: Sections
+        chapterIds:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Chapterids
+      type: object
+      required:
+      - definition
+      - sections
+      - chapterIds
+      title: GlossarySense
     HTTPValidationError:
       properties:
         detail:
@@ -8028,6 +8705,10 @@ components:
           type: boolean
           title: Aistatement
           default: false
+        chapterDigests:
+          type: boolean
+          title: Chapterdigests
+          default: false
         sourcesCount:
           type: integer
           title: Sourcescount
@@ -8197,6 +8878,10 @@ components:
         aiStatement:
           type: boolean
           title: Aistatement
+          default: false
+        chapterDigests:
+          type: boolean
+          title: Chapterdigests
           default: false
         sources:
           anyOf:
@@ -8494,6 +9179,11 @@ components:
           - type: boolean
           - type: 'null'
           title: Aistatement
+        chapterDigests:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Chapterdigests
       additionalProperties: false
       type: object
       title: ProjectUpdate
@@ -9219,6 +9909,7 @@ components:
       - export
       - plan
       - citation_check
+      - digest
       title: RunKind
     RunOptionsIn:
       properties:
@@ -9383,6 +10074,15 @@ components:
           type: boolean
           title: Aistatement
           default: false
+        digests:
+          type: boolean
+          title: Digests
+          default: false
+        digestKeys:
+          items:
+            type: string
+          type: array
+          title: Digestkeys
       type: object
       required:
       - outline

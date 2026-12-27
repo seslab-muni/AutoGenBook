@@ -1119,6 +1119,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/digests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Digests
+         * @description Every chapter's summary and key terms, in book order (a chapter without one is left out).
+         */
+        get: operations["digests-list_digests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/digests/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Digest
+         * @description A person's summary and key terms of a chapter (`nodeId`, a top-level node): its origin
+         *     becomes `person`, a run never replaces it again (only a `digest` run someone starts does).
+         *     409 `content_conflict` when `expectedContentHash` is not the stored one; 409 `not_a_chapter`.
+         */
+        put: operations["digests-save_digest"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/digests/{node_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Digest Versions
+         * @description The chapter digest's texts, newest first: drafted by runs, saved by people, restored.
+         */
+        get: operations["digests-list_digest_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/digests/{node_id}/versions/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Digest Version
+         * @description Make an earlier text the digest's again, with the origin it had; recorded as a `restore`.
+         */
+        post: operations["digests-restore_digest_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/glossary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Glossary
+         * @description The glossary an export prints, from every chapter's key terms, in the book language's
+         *     alphabetical order. A term with more than one sense is defined differently by chapters.
+         */
+        get: operations["digests-glossary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/comments": {
         parameters: {
             query?: never;
@@ -1439,6 +1542,28 @@ export interface paths {
          *     #386): a `citation_check` run on the starter's key.
          */
         post: operations["runs-check_citations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/digest-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Digests
+         * @description Draft the summary and key terms of a chapter, or of every chapter with text, from the
+         *     text as it now stands (issue #449): a `digest` run on the starter's key. 409 `digests_off`
+         *     while the project's chapter digests are off.
+         */
+        post: operations["runs-draft_digests"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2037,6 +2162,16 @@ export interface components {
             editors: number;
             /** Commenters */
             commenters: number;
+            /**
+             * Digests
+             * @default 0
+             */
+            digests?: number;
+            /**
+             * Digestsedited
+             * @default 0
+             */
+            digestsEdited?: number;
         };
         /**
          * ArtifactKind
@@ -2119,6 +2254,11 @@ export interface components {
         BookProvenance: {
             /** Sections */
             sections: components["schemas"]["SectionProvenance"][];
+            /**
+             * Digests
+             * @default []
+             */
+            digests?: components["schemas"]["DigestProvenance"][];
             facts: components["schemas"]["AiUseFacts"];
             /** Language */
             language: string;
@@ -2252,6 +2392,112 @@ export interface components {
             kb_scope?: ("all" | "selected") | null;
             /** Kb Sources */
             kb_sources?: string[] | null;
+        };
+        /**
+         * ChapterDigest
+         * @description A chapter's summary and key terms. `origin`: `system` (a run's draft, unchanged) or
+         *     `person`; `drafted`: a run drafted it at some point; `stale`: the chapter's text changed
+         *     since it was drafted. `contentHash` is a save's or a restore's precondition.
+         */
+        ChapterDigest: {
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /** Summary */
+            summary: string;
+            /** Terms */
+            terms: components["schemas"]["DigestTerm"][];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "system" | "person";
+            /** Drafted */
+            drafted: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Editedby */
+            editedBy?: string | null;
+            /** Editedat */
+            editedAt?: string | null;
+            /** Runid */
+            runId?: string | null;
+            checks: components["schemas"]["DigestChecks"];
+            /** Contenthash */
+            contentHash: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** ChapterDigestList */
+        ChapterDigestList: {
+            /** Items */
+            items: components["schemas"]["ChapterDigest"][];
+        };
+        /**
+         * ChapterDigestUpdate
+         * @description `expectedContentHash`: the `contentHash` the edit was based on (omit only for a chapter
+         *     without a digest). `editSession`: the editor instance; saves of one session within ten
+         *     minutes are one version.
+         */
+        ChapterDigestUpdate: {
+            /** Summary */
+            summary: string;
+            /** Terms */
+            terms: components["schemas"]["DigestTermIn"][];
+            /** Expectedcontenthash */
+            expectedContentHash?: string | null;
+            /** Editsession */
+            editSession?: string | null;
+        };
+        /**
+         * ChapterDigestVersion
+         * @description One text the digest held: `run` (a run drafted it), `edit` (a person saved it) or
+         *     `restore`; `origin` as on the digest.
+         */
+        ChapterDigestVersion: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "run" | "edit" | "restore";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "system" | "person";
+            /** Summary */
+            summary: string;
+            /** Terms */
+            terms: components["schemas"]["DigestTerm"][];
+            /** Author */
+            author?: string | null;
+            /** Runid */
+            runId?: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** ChapterDigestVersions */
+        ChapterDigestVersions: {
+            /** Items */
+            items: components["schemas"]["ChapterDigestVersion"][];
         };
         /**
          * CitationCheck
@@ -2622,6 +2868,88 @@ export interface components {
             "non-dropping-particle"?: string | null;
         };
         /**
+         * DigestChecks
+         * @description What the engine drafted and kept: per kind (`summary`, `terms`) `drafted`, `kept` and a
+         *     count per reason an item was dropped (`quote_not_found`, `unsupported`, `no_verdict`,
+         *     `term_not_in_section`, `duplicate`, `unknown_section`).
+         */
+        DigestChecks: {
+            /** Stats */
+            stats?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+        };
+        /**
+         * DigestProvenance
+         * @description How one chapter's summary and key terms came to be (issue #449). `origin`: `system` (a
+         *     run's draft, unchanged) or `people` (a person's text).
+         */
+        DigestProvenance: {
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /** Number */
+            number: string;
+            /** Title */
+            title: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "system" | "people";
+            /** Drafts */
+            drafts: components["schemas"]["DraftOut"][];
+            /** Editors */
+            editors: string[];
+        };
+        /** DigestRestore */
+        DigestRestore: {
+            /** Expectedcontenthash */
+            expectedContentHash: string;
+        };
+        /**
+         * DigestRunRequestIn
+         * @description Request body of `POST /projects/{id}/digest-runs`: the chapter to summarise; null = every
+         *     chapter with text.
+         */
+        DigestRunRequestIn: {
+            /** Nodeid */
+            nodeId?: string | null;
+        };
+        /**
+         * DigestTerm
+         * @description A key term: `nodeId` is the section it points to (the one that defines it, else the one
+         *     that first uses it); null = nowhere. `support` is the citation-support judge's verdict on
+         *     the drafted definition against the chapter (`supported`, `partial`, `unchecked`); empty once
+         *     a person wrote it.
+         */
+        DigestTerm: {
+            /** Term */
+            term: string;
+            /** Definition */
+            definition: string;
+            /** Nodeid */
+            nodeId?: string | null;
+            /**
+             * Support
+             * @default
+             */
+            support?: string;
+        };
+        /** DigestTermIn */
+        DigestTermIn: {
+            /** Term */
+            term: string;
+            /** Definition */
+            definition: string;
+            /** Nodeid */
+            nodeId?: string | null;
+        };
+        /**
          * DraftOut
          * @description A run that wrote the section: when, who started it, with which model, how many review
          *     rounds looked at it and how many of them changed it, and the sources its text cites (for
@@ -2692,6 +3020,48 @@ export interface components {
          * @enum {string}
          */
         FileKind: "upload" | "artifact";
+        /** Glossary */
+        Glossary: {
+            /** Language */
+            language: string;
+            /** Entries */
+            entries: components["schemas"]["GlossaryEntry"][];
+        };
+        /**
+         * GlossaryEntry
+         * @description A term of the book. More than one sense: chapters define it differently (`conflict`),
+         *     shown as it is, never resolved.
+         */
+        GlossaryEntry: {
+            /** Term */
+            term: string;
+            /** Senses */
+            senses: components["schemas"]["GlossarySense"][];
+            /** Conflict */
+            conflict: boolean;
+        };
+        /** GlossaryPointer */
+        GlossaryPointer: {
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /**
+             * Chapterid
+             * Format: uuid
+             */
+            chapterId: string;
+        };
+        /** GlossarySense */
+        GlossarySense: {
+            /** Definition */
+            definition: string;
+            /** Sections */
+            sections: components["schemas"]["GlossaryPointer"][];
+            /** Chapterids */
+            chapterIds: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3747,6 +4117,11 @@ export interface components {
              */
             aiStatement?: boolean;
             /**
+             * Chapterdigests
+             * @default false
+             */
+            chapterDigests?: boolean;
+            /**
              * Sourcescount
              * @default 0
              */
@@ -3840,6 +4215,11 @@ export interface components {
              * @default false
              */
             aiStatement?: boolean;
+            /**
+             * Chapterdigests
+             * @default false
+             */
+            chapterDigests?: boolean;
             /** Sources */
             sources?: components["schemas"]["SourceCreate"][] | null;
             /** Outline */
@@ -3971,6 +4351,8 @@ export interface components {
             extendedReviews?: boolean | null;
             /** Aistatement */
             aiStatement?: boolean | null;
+            /** Chapterdigests */
+            chapterDigests?: boolean | null;
         };
         /**
          * ProofreadStarted
@@ -4396,7 +4778,7 @@ export interface components {
          * RunKind
          * @enum {string}
          */
-        RunKind: "full" | "regenerate_section" | "export" | "plan" | "citation_check";
+        RunKind: "full" | "regenerate_section" | "export" | "plan" | "citation_check" | "digest";
         /**
          * RunOptionsIn
          * @description Request body of `POST /projects/{id}/runs`. `output_format` defaults
@@ -4515,6 +4897,13 @@ export interface components {
              * @default false
              */
             aiStatement?: boolean;
+            /**
+             * Digests
+             * @default false
+             */
+            digests?: boolean;
+            /** Digestkeys */
+            digestKeys?: string[];
         };
         /** RunStarted */
         RunStarted: {
@@ -7550,6 +7939,187 @@ export interface operations {
             };
         };
     };
+    "digests-list_digests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterDigestList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "digests-save_digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChapterDigestUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterDigest"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "digests-list_digest_versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterDigestVersions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "digests-restore_digest_version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                node_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DigestRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterDigest"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "digests-glossary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Glossary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     "comments-list_project_comments": {
         parameters: {
             query?: {
@@ -8242,6 +8812,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CitationCheckRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description The signed-in user's role in the project does not allow this (`code: role_forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "runs-draft_digests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DigestRunRequestIn"];
             };
         };
         responses: {
