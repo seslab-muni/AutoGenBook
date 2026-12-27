@@ -41,7 +41,7 @@ from engine.retrieval.scope import make_source_filter
 from engine.retrieval.types import Chunk, RetrievalItem
 from engine.util.fs import atomic_write_bytes, atomic_write_text
 
-INDEX_VERSION = 3  # 3: a sentence keeps the quotes and brackets that close it (#409); 2: acronym and surface-form guards in lemma_tokens; tokeniser changes: `TOKENS_VERSION`
+INDEX_VERSION = 2  # 2: acronym and surface-form guards in lemma_tokens; tokeniser changes: `TOKENS_VERSION`
 
 
 def _excerpt(raw: str, max_words: int = 12, max_chars: int = 120) -> str:

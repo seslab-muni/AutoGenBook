@@ -48,7 +48,7 @@ from engine.retrieval.rerank import Reranker
 
 # Bump when splitting or `Passage.text` changes: stored passages are rebuilt and, their digests
 # changing, embedded again. A tokeniser change (`lexical.TOKENS_VERSION`) rebuilds the words only.
-PASSAGE_VERSION = 2  # 2: a sentence keeps the quotes and brackets that close it (#409)
+PASSAGE_VERSION = 1
 PASSAGE_TOKENS = 220  # a paragraph longer than this is cut at sentence boundaries
 MIN_PASSAGE_TOKENS = 25  # a shorter block joins the next one
 SEARCH_CANDIDATES = 30
