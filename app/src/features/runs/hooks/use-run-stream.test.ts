@@ -7,6 +7,7 @@ import { subscribeRunEvents } from '@/api/sse';
 import type { RunEvent } from '@/api/types';
 import { db } from '@/mocks/db';
 import { renderWithQueryClient, waitFor } from '@/test/query-test-utils';
+import { useUiStore } from '@/stores/ui-store';
 import { DEFAULT_RUN_OPTIONS } from '@/test/run-options-fixture';
 
 import { FAILED_RUN_TOAST_HINT, SECTION_REFRESH_MS, useRunStream } from './use-run-stream';
@@ -290,5 +291,28 @@ describe('useRunStream', () => {
       description: FAILED_RUN_TOAST_HINT,
       duration: 12_000,
     });
+  });
+
+  it("a run refused or rejected for the starter's key offers the account settings", async () => {
+    seedRun('run-j', 'proj-j');
+    useUiStore.setState({ activeModal: null });
+
+    renderWithQueryClient(() => useRunStream('run-j', 'proj-j'));
+    const { onDone } = mockedSubscribe.mock.calls[0]![1];
+
+    db.runs.set('run-j', {
+      ...db.runs.get('run-j')!,
+      status: 'failed',
+      exitCode: 1,
+      error: 'This needs your own LLM API key. Add it in your account settings.',
+    });
+    onDone!(makeEvent(3, { stage: 'done', level: 'error', message: 'Run failed' }));
+
+    await waitFor(() => expect(mockedToast.error).toHaveBeenCalledTimes(1));
+    const [, options] = mockedToast.error.mock.calls[0]!;
+    const action = options?.action as { label: string; onClick: () => void };
+    expect(action.label).toBe('Account settings');
+    action.onClick();
+    expect(useUiStore.getState().activeModal).toBe('account');
   });
 });

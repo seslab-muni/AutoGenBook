@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SourceJob } from '@/api/types';
 
 import {
+  figuresNote,
   needsAttention,
   RECORD_STATE_PRESENTATION,
   recordLabel,
@@ -30,6 +31,26 @@ describe('recordLabel', () => {
     const note = 'bibliographic services did not answer';
     expect(recordLabel({ bibStatus: 'missing', jobs: [job({ note })] })).toBe(`No record: ${note}`);
     expect(recordLabel({ bibStatus: 'missing', jobs: [job({})] })).toBe('No record');
+  });
+
+  it('shows a file no model read for want of a key with a key and the reason', () => {
+    const note = 'no LLM API key to read the file with';
+    const source = { bibStatus: 'missing' as const, jobs: [job({ reason: 'no_llm_key', note })] };
+    expect(recordState(source)).toBe('nokey');
+    expect(recordLabel(source)).toBe(`No record: ${note}`);
+    expect(needsAttention('nokey')).toBe(true);
+    expect(RECORD_STATE_PRESENTATION.nokey.icon).not.toBe(RECORD_STATE_PRESENTATION.missing.icon);
+    // A record found without the model needs no explanation.
+    expect(recordState({ ...source, bibStatus: 'verified' })).toBe('verified');
+  });
+
+  it('says why figures were left undescribed', () => {
+    const note = 'not described yet: no LLM API key; a run describes them';
+    expect(figuresNote({ jobs: [job({ kind: 'figures', reason: 'no_llm_key', note })] })).toBe(
+      note,
+    );
+    expect(figuresNote({ jobs: [job({ kind: 'figures' })] })).toBeNull();
+    expect(figuresNote({ jobs: [job({ reason: 'no_llm_key', note })] })).toBeNull();
   });
 
   it('names a failed lookup with its error', () => {

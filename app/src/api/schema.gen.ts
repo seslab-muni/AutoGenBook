@@ -5422,7 +5422,7 @@ export interface components {
             /** Error */
             error?: string | null;
             /** Reason */
-            reason?: ("lookups_unanswered" | "scan" | "ocr_failed" | "ocr_language") | null;
+            reason?: ("lookups_unanswered" | "scan" | "ocr_failed" | "ocr_language" | "no_llm_key") | null;
             /** Note */
             note?: string | null;
             /**

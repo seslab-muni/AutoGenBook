@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
 import { useCitationCheckMutation } from '@/api/queries/runs';
 import { problemMessage } from '@/features/editor/margin/errors';
 import { trackRun } from '@/features/runs/hooks/use-run-stream';
@@ -12,7 +13,6 @@ const REFUSALS: Record<string, string> = {
   check_active: 'A citation check is already running.',
   outline_changed: 'The outline changed since the last run. Start a full run first.',
   nothing_to_check: 'There is no text to check here.',
-  llm_key_required: 'An LLM API key is required. Add yours in your account settings.',
 };
 
 function refusal(error: unknown): string {
@@ -42,7 +42,7 @@ export function useStartCitationCheck(projectId: string): {
             trackRun(run.id, queryClient, projectId);
           },
           onError: (error) => {
-            toast.error(refusal(error));
+            if (!handleLlmKeyRequired(error)) toast.error(refusal(error));
           },
         },
       );

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '@/api/client';
 import { projectKeys } from '@/api/queries/keys';
 import type { Comment, OutlineNode } from '@/api/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -428,6 +429,32 @@ describe('suggestion card: ready to review', () => {
     );
     await waitFor(() => expect(db.comments.get(row.id)?.status).toBe('rejected'));
   });
+
+  it('Ask again refused for want of a key says so on the card, with the way to the account settings', async () => {
+    const user = userEvent.setup();
+    useUiStore.setState({ activeModal: null });
+    const { row } = await pendingSuggestion({ instruction: 'Prove it.' });
+    const refused = new ApiError({
+      status: 409,
+      url: '/api/v1/projects/p/outline/n/revisions',
+      problem: {
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'This needs your own LLM API key. Add it in your account settings.',
+        code: 'llm_key_required',
+      },
+    });
+    const startRevision = vi.fn(() => Promise.reject(refused));
+    renderSuggestion(row, { ctx: { startRevision } });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Ask again as it was' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This needs your own LLM API key');
+    await user.click(within(alert).getByRole('button', { name: 'Account settings' }));
+    expect(useUiStore.getState().activeModal).toBe('account');
+    expect(db.comments.get(row.id)?.status).toBe('pending');
+  });
 });
 
 describe('suggestion card: accept', () => {
@@ -689,6 +716,32 @@ describe('suggestion card: finished', () => {
     expect(buttons.slice(-3)).toEqual(['Choose a model', 'Try again', 'Dismiss']);
     await user.click(within(card).getByRole('button', { name: 'Choose a model' }));
     expect(useUiStore.getState().activeModal).toBe('settings');
+  });
+
+  it('leads with the account settings when the provider rejected the key, for its author only', async () => {
+    const user = userEvent.setup();
+    useUiStore.setState({ activeModal: null });
+    const row = makeSuggestion({ status: 'failed' }, { error: { code: 'llm_auth', message: '' } });
+    db.comments.set(row.id, row);
+    renderSuggestion(row);
+    const card = screen.getByRole('region', { name: /^Suggestion/ });
+    expect(within(card).getByText(/rejected the API key/)).toBeInTheDocument();
+    const buttons = within(card)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(buttons.slice(-3)).toEqual(['Account settings', 'Try again', 'Dismiss']);
+    await user.click(within(card).getByRole('button', { name: 'Account settings' }));
+    expect(useUiStore.getState().activeModal).toBe('account');
+  });
+
+  it("offers no account settings on someone else's rejected key", () => {
+    const row = makeSuggestion(
+      { status: 'failed', authorId: 'u-2', authorName: 'Grace' },
+      { error: { code: 'llm_auth', message: '' } },
+    );
+    db.comments.set(row.id, row);
+    renderSuggestion(row);
+    expect(screen.queryByRole('button', { name: 'Account settings' })).not.toBeInTheDocument();
   });
 
   it('shows a cancelled suggestion with Try again and Dismiss, naming who stopped it', () => {

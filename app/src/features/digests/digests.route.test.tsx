@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { db } from '@/mocks/db';
+import { useUiStore } from '@/stores/ui-store';
 import { renderRouterApp } from '@/test/router-test-utils';
 
 const PROJECT = 'book-consensus-quantum-2026';
@@ -52,6 +53,33 @@ describe('chapter summaries and key terms (issue #449)', () => {
       () => expect(router.state.location.search).toMatchObject({ node: 'sec-1-1' }),
       LONG,
     );
+  }, 30000);
+
+  it('tells a person without their own key, once, and opens the account settings', async () => {
+    switchOn();
+    db.llmKeyPolicy = 'required';
+    const user = userEvent.setup();
+    renderRouterApp(`/p/${PROJECT}`);
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const [badge] = await within(tree).findAllByRole(
+      'button',
+      { name: 'Summary and key terms: none yet' },
+      LONG,
+    );
+    await user.click(badge!);
+    const view = await screen.findByTestId('digest-view', {}, LONG);
+    await user.click(within(view).getByRole('button', { name: 'Draft' }));
+    expect(
+      await screen.findByText(
+        'This needs your own LLM API key. Add it in your account settings.',
+        {},
+        LONG,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Account settings' }));
+    expect(await screen.findByRole('heading', { name: 'Account' }, LONG)).toBeInTheDocument();
+    expect([...db.runs.values()].some((run) => run.kind === 'digest')).toBe(false);
+    useUiStore.setState({ activeModal: null });
   }, 30000);
 
   it('shows a reader the digest without anything that changes it, and conflicts in the glossary', async () => {

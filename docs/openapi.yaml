@@ -11029,6 +11029,7 @@ components:
             - scan
             - ocr_failed
             - ocr_language
+            - no_llm_key
           - type: 'null'
           title: Reason
         note:

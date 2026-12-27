@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
 import { useDraftDigestsMutation } from '@/api/queries/digests';
 import { problemMessage } from '@/features/editor/margin/errors';
 import { trackRun } from '@/features/runs/hooks/use-run-stream';
@@ -13,7 +14,6 @@ const REFUSALS: Record<string, string> = {
   outline_changed: 'The outline changed since the last run. Start a full run first.',
   nothing_to_summarise: 'There is no text to summarise here.',
   digests_off: 'Chapter summaries are switched off in the project settings.',
-  llm_key_required: 'An LLM API key is required. Add yours in your account settings.',
 };
 
 function refusal(error: unknown): string {
@@ -39,7 +39,9 @@ export function useDraftDigests(projectId: string): {
         { nodeId },
         {
           onSuccess: (run) => trackRun(run.id, queryClient, projectId),
-          onError: (error) => toast.error(refusal(error)),
+          onError: (error) => {
+            if (!handleLlmKeyRequired(error)) toast.error(refusal(error));
+          },
         },
       );
     },

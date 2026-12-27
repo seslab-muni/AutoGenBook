@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { http, HttpResponse } from 'msw';
 
+import { db } from '@/mocks/db';
 import { server } from '@/mocks/server';
 import { useEditorStore } from '@/stores/editor-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -278,6 +279,30 @@ describe('command palette (routed, MSW-backed)', () => {
       expect((router.state.location.search as { node?: string }).node).toBe('sec-1-1'),
     );
     await waitFor(() => expect(useRevealStore.getState().request).toBeNull(), LONG);
+  }, 30000);
+
+  it('says once that meaning search needs your own key, and opens the account settings', async () => {
+    db.llmKeyPolicy = 'required';
+    server.use(
+      http.post('*/api/v1/projects/:projectId/search', () =>
+        HttpResponse.json({
+          results: [],
+          index: { state: 'unavailable', sections: 6, indexed: 6 },
+        }),
+      ),
+    );
+    const { user } = await studio();
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Search in the book' }, LONG);
+    await user.keyboard('rotated lattice');
+    await within(palette).findByRole('option', { name: /^2\.1 Surface Code/ }, LONG);
+    const way = await within(palette).findByRole(
+      'button',
+      { name: 'Search by meaning needs your LLM API key' },
+      LONG,
+    );
+    await user.click(way);
+    expect(await screen.findByRole('heading', { name: 'Account' }, LONG)).toBeInTheDocument();
   }, 30000);
 
   it("shows the server's weak matches only in the search mode, where nothing else was found", async () => {

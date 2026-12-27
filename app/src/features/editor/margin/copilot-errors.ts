@@ -18,8 +18,7 @@ const START_MESSAGES: Record<string, string> = {
   anchor_orphaned: 'The text you selected has changed or is gone. Select it again and ask again.',
   revision_in_progress:
     'A revision of this section is already running. Wait for it to finish or cancel it.',
-  llm_key_required:
-    'An LLM API key is required to use the copilot. Add yours in your account settings.',
+  llm_key_required: 'This needs your own LLM API key. Add it in your account settings.',
   llm_not_configured: 'No LLM key is configured for this deployment, so the copilot cannot run.',
   too_many_revisions:
     'You already have several revisions running. Wait for one to finish or cancel it.',
@@ -34,6 +33,9 @@ const PROOFREAD_START_MESSAGES: Record<string, string> = {
   section_empty: 'There is no section text to proofread here.',
   revision_in_progress: 'This section is being revised or proofread already.',
 };
+
+/** A failed suggestion whose key the provider rejected: only another key helps (issue #481). */
+export const LLM_AUTH = 'llm_auth';
 
 /** A failed suggestion whose model the endpoint does not offer: only another model helps (issue #431). */
 export const MODEL_UNAVAILABLE = 'llm_model_unavailable';

@@ -8,12 +8,14 @@ import {
   FileText,
   FolderOpen,
   Keyboard,
+  KeyRound,
   Sparkles,
   SquareChevronRight,
   TextSearch,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
+import { auth } from '@/api/queries/auth';
 import { outline } from '@/api/queries/outline';
 import { projectKeys } from '@/api/queries/keys';
 import { outlineTextVersion, search as searchQueries } from '@/api/queries/search';
@@ -32,6 +34,7 @@ import type { OutlineNode, ProjectSummary } from '@/api/types';
 import type { Range } from '@/lib/text-match';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
+import { useUiStore } from '@/stores/ui-store';
 
 import { isShortcutId, shortcutAria, shortcutLabel, shortcutLabels } from './bindings';
 import {
@@ -220,6 +223,11 @@ export default function CommandPalette() {
     if (typing && projectId)
       void queryClient.cancelQueries({ queryKey: projectKeys.search(projectId) });
   }, [typing, projectId, queryClient]);
+  // Issue #481: no meaning search without one's own key (policy `required`): said once, at the end
+  // of the hits, as the way to the account settings.
+  const { data: me } = useQuery(auth.me());
+  const needsKey =
+    found?.index.state === 'unavailable' && me?.llmKeyPolicy === 'required' && !me.llmKey;
   const bookHits = useMemo(
     () =>
       flat && found && !typing
@@ -710,6 +718,16 @@ export default function CommandPalette() {
                 </CommandGroup>
               ))}
           </CommandList>
+          {searchMode && needsKey && !typing ? (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              onClick={() => finish(() => useUiStore.getState().openModal('account'))}
+            >
+              <KeyRound className="size-3.5 shrink-0 text-warning-text" aria-hidden="true" />
+              Search by meaning needs your LLM API key
+            </button>
+          ) : null}
         </Command>
       </DialogContent>
     </Dialog>

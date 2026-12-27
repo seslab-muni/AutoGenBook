@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleDot,
   Circle,
+  KeyRound,
   CircleCheck,
   Loader2,
   Settings,
@@ -29,6 +30,7 @@ import type { MarginCardContext, MarginCardPartProps } from './card-registry';
 import {
   describeStartError,
   describeSuggestionFailure,
+  LLM_AUTH,
   MODEL_UNAVAILABLE,
   type CopilotFailure,
 } from './copilot-errors';
@@ -348,6 +350,8 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   // The model is gone from the endpoint: the way out is another model, set in the project settings.
   const chooseModel =
     status === 'failed' && payload.error?.code === MODEL_UNAVAILABLE && can.settings;
+  // The provider rejected the key it ran on: the author's own, fixed in their account settings.
+  const checkKey = status === 'failed' && payload.error?.code === LLM_AUTH && own;
 
   async function run(
     task: () => Promise<{ ok: true } | { ok: false; failure: CopilotFailure }>,
@@ -517,9 +521,20 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   );
 
   const failureNote = failure ? (
-    <p role="alert" className="text-xs text-destructive-text">
-      {failure.message}
-    </p>
+    <div role="alert" className="text-xs text-destructive-text">
+      <p>{failure.message}</p>
+      {failure.code === 'llm_key_required' ? (
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="h-auto p-0 text-xs text-foreground"
+          onClick={() => useUiStore.getState().openModal('account')}
+        >
+          Account settings
+        </Button>
+      ) : null}
+    </div>
   ) : null;
 
   return (
@@ -668,6 +683,16 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
               >
                 <Settings aria-hidden="true" />
                 Choose a model
+              </Button>
+            ) : null}
+            {checkKey ? (
+              <Button
+                type="button"
+                size="xs"
+                onClick={() => useUiStore.getState().openModal('account')}
+              >
+                <KeyRound aria-hidden="true" />
+                Account settings
               </Button>
             ) : null}
             {mayRetry ? tryAgain : null}

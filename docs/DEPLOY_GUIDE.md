@@ -229,9 +229,14 @@ file sets them, and one the env file leaves unset is removed from the live Secre
 to turn on "bring your own LLM key" (each user stores their own key in Account settings; it is
 Fernet-encrypted at rest with this value, and their runs then get their own per-key parallel-request
 budget at the gateway, `LLM_USER_KEY_CONCURRENCY` in `k8s/configmap.yaml`). Leave it out and the
-feature is disabled - everyone keeps using `OPENROUTER_API_KEY`. `LLM_KEY_POLICY` (ConfigMap,
-`optional` default) set to `required` refuses runs from users without a key, and needs the
-encryption key. **Back this value up**: if it is lost or changed, every stored user key becomes
+feature is disabled - everyone keeps using `OPENROUTER_API_KEY`. `LLM_KEY_POLICY` (ConfigMap)
+is `required` in `k8s/configmap.yaml`, so on both stages (issue #481, the owner's decision of
+2026-12-26: every person brings their own key): nothing a person starts runs on the deployment's
+key, and the API refuses to boot without `LLM_KEY_ENCRYPTION_KEY` - both stages' Secrets have it;
+a new stage needs it before its first deploy (or a stage override `LLM_KEY_POLICY = "optional"`).
+What a person without a stored key meets is listed in **Authentication and user management** in
+`docs/OPERATIONS.md`; `optional` (the code default, and Compose's) lets them run on the deployment
+key. **Back this value up**: if it is lost or changed, every stored user key becomes
 undecryptable and those users' runs fail with a clear error until they re-enter their key.
 
 **Optional - dedicated embedding/rerank key.** The e-INFRA gateway can issue a second API key that
@@ -1272,6 +1277,16 @@ differs from prod's. `deploy.py` also refuses any deploy or promotion whose core
 contain the stage's `CLI_ENTRYPOINT` (`run_engine.py` in `k8s/configmap.yaml` for both stages
 since October 2026 - the rewritten engine), so neither stage can run a commit from before the
 engine rewrite.
+
+**`LLM_KEY_POLICY=required` reaches a stage with `--bootstrap`** (issue #481): dev was switched by
+hand on 2026-12-26 and the repository now says the same, so a `--bootstrap` keeps it; prod gets it
+with the promotion's `--bootstrap`. From then on an account without a stored key (on prod 2 of 5 on
+2026-12-26) can still sign in, open and edit its projects and attach sources, but everything that
+would call a model on its behalf is refused with `409 llm_key_required` until it stores a key in
+Account settings; uploads it attaches get no model reading of the file and no figure descriptions
+(the source says why). Runs such an account queued before the switch fail when the worker claims
+them, with the same message. Tell those people before the promotion. Going back is a stage
+override `LLM_KEY_POLICY = "optional"` and a `--bootstrap`.
 
 Resources: with dev's two workers the dev stack is 7.5 CPU / 12.25 GiB at its limits, peaking at
 8.5 CPU / 14.25 GiB while api rolls out (`maxSurge`); prod with five workers is 13.5 CPU /

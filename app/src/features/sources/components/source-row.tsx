@@ -1,4 +1,4 @@
-import { Images, Sparkles } from 'lucide-react';
+import { Images, KeyRound, Sparkles } from 'lucide-react';
 
 import type { OutlineNode, Source } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -11,7 +11,7 @@ import {
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
 import { referenceSummary, referenceText } from '@/features/sources/lib/csl';
 import { formatBytes, formatDate } from '@/features/sources/lib/source-format';
-import { recordLabel } from '@/features/sources/lib/source-status';
+import { figuresNote, recordLabel } from '@/features/sources/lib/source-status';
 import { useProjectAccess } from '@/features/projects/access';
 
 /** Keeps the narrow "Used in" column to one line; the cell's `title` lists every node. */
@@ -42,7 +42,8 @@ export function SourceRow({
 }: SourceRowProps) {
   const summary = referenceSummary(source);
   const figures = source.figuresCount ?? 0;
-  const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}`;
+  const undescribed = figuresNote(source);
+  const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}${undescribed ? `: ${undescribed}` : ''}`;
   const { can } = useProjectAccess();
 
   return (
@@ -75,6 +76,9 @@ export function SourceRow({
             >
               <Images className="size-3" aria-hidden="true" />
               {figures}
+              {undescribed ? (
+                <KeyRound className="size-3 text-warning-text" aria-hidden="true" />
+              ) : null}
             </button>
           ) : null}
         </div>
