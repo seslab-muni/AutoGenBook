@@ -396,6 +396,15 @@ class CheckSettings:
 
 
 @dataclass(frozen=True)
+class DigestSettings:
+    """`--draft-digests`: draft the summary and key terms of chapters from their
+    sections as they now stand (`out/digests.json`); generate nothing else.
+    `keys`: only these chapters (empty: every chapter with text)."""
+
+    keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PlanSettings:
     """`--plan-only` (issue #185): propose an outline instead of writing a
     book. Without `node_key` the whole outline (chapters, then each chapter's
@@ -445,6 +454,9 @@ class RunConfig:
     # Issue #384: a JSON file of facts (`engine.assemble.ai_statement.AiUse`) from which a book
     # closes with a statement of how AI was used; None: no statement.
     ai_use: Path | None = None
+    # A summary and key terms closing each chapter, a glossary before the references (book mode,
+    # `--digests`): a run drafts them for the chapters it wrote, exports print `out/digests.json`.
+    digests: bool = False
     # The reviewer's own reasoning effort (its review and its verification of
     # a revision; env AUTOGENBOOK_REVIEWER_REASONING_EFFORT); None: the global
     # AUTOGENBOOK_LLM_REASONING_EFFORT, which the writer and reviser keep.
@@ -481,6 +493,7 @@ class RunConfig:
     bib: BibSettings = field(default_factory=BibSettings)
     plan: PlanSettings | None = None
     check: CheckSettings | None = None
+    draft_digests: DigestSettings | None = None
     args: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -623,6 +636,18 @@ class RunConfig:
                 raise ConfigError("--check-citations is a book-mode option")
             check = CheckSettings(keys=tuple(k.strip() for k in (args.check_keys or "").split(",") if k.strip()))
 
+        draft_digests: DigestSettings | None = None
+        if getattr(args, "draft_digests", False):
+            if mode != "book":
+                raise ConfigError("--draft-digests is a book-mode option")
+            if check is not None or plan is not None:
+                raise ConfigError("--draft-digests cannot be combined with --check-citations or --plan-only")
+            draft_digests = DigestSettings(keys=tuple(k.strip() for k in (args.digest_keys or "").split(",") if k.strip()))
+        if getattr(args, "digest_keys", None) and draft_digests is None:
+            raise ConfigError("--digest-keys needs --draft-digests")
+        if getattr(args, "digests", False) and mode != "book":
+            raise ConfigError("--digests is a book-mode option")
+
         language = (args.language or "").strip().lower() or None
         author = _env_str(env, "AUTOGENBOOK_BOOK_AUTHOR") or None
 
@@ -655,6 +680,7 @@ class RunConfig:
             max_consistency_patches=max(0, _env_int(env, "AUTOGENBOOK_CONSISTENCY_MAX_PATCHES", 3)),
             extended_reviews=bool(getattr(args, "extended_reviews", False)) or _env_bool(env, "AUTOGENBOOK_EXTENDED_REVIEWS", False),
             ai_use=Path(args.ai_use) if getattr(args, "ai_use", None) else None,
+            digests=bool(getattr(args, "digests", False)),
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
@@ -670,6 +696,7 @@ class RunConfig:
             bib=bib_settings_from_env(env, lookup=not getattr(args, "no_bib_lookup", False)),
             plan=plan,
             check=check,
+            draft_digests=draft_digests,
             args=serial,
         )
 
@@ -678,7 +705,7 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"plan", "check"}:
+            if f.name in {"plan", "check", "draft_digests"}:
                 out[f.name] = None if value is None else {k.name: _json_safe(getattr(value, k.name)) for k in fields(value)}
             elif f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
                 out[f.name] = {

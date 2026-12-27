@@ -4,7 +4,8 @@ The caller hands the facts over (`AiUse`, read from the JSON file `--ai-use` nam
 writes it from a project's section history before an export). The statement says only what
 those facts support: how many sections the system drafted, how many its automated review
 revised, how many people wrote or changed, how many the AI assistant drafted at someone's request,
-where people accepted the assistant's wording, how many people edited and commented. It names
+where people accepted the assistant's wording, how many people edited and commented, and how many chapter summaries with key terms the
+system drafted (and people then edited) when the export prints them. It names
 no one and never states a share of authorship: section counts are counts of sections, not of
 words or effort. A section whose text predates the record is said to be unknown, never claimed.
 It closes with the authors' declaration that they are responsible for the content
@@ -57,6 +58,13 @@ class AiUse:
     """People whose changes are in the text."""
     commenters: int = 0
     """People who commented."""
+    digests: int = 0
+    """Chapters whose summary and key terms the export prints and the system drafted (0: the export
+    prints none, or only ones people wrote)."""
+    digests_edited: int = 0
+    """Of those, chapters whose summary or key terms people changed after the system's draft."""
+    glossary: bool = True
+    """The export prints a glossary of the digests' key terms (the engine sets it from what it prints)."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "AiUse":
@@ -77,12 +85,14 @@ class AiUse:
             web=bool(data.get("web")),
             models=[str(m).strip() for m in models if str(m).strip()][:10] if isinstance(models, list) else [],
             editors=count("editors"), commenters=count("commenters"),
+            digests=count("digests"), digests_edited=min(count("digests_edited"), count("digests")),
+            glossary=bool(data.get("glossary", True)),
         )
 
     @property
     def ai_used(self) -> bool:
         """AI wrote text that is in the book."""
-        return self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0
+        return self.drafted > 0 or self.suggestions > 0 or self.by_assistant > 0 or self.digests > 0
 
     @property
     def ai_maybe(self) -> bool:
@@ -145,6 +155,12 @@ def _english(use: AiUse) -> list[str]:
         sentences.append(
             f"In {use.suggestions} {_en(use.suggestions, 'section', 'sections')}, people accepted wording suggested by the AI assistant."
         )
+    if use.digests:
+        n, m = use.digests, use.digests_edited
+        edited = "" if not m else f"; people edited {m} of them" if m < n else "; people then edited them" if n == 1 else "; people edited all of them"
+        sentences.append(f"The system drafted the summary and key terms of {n} {_en(n, 'chapter', 'chapters')}{edited}.")
+        if use.glossary:
+            sentences.append("The glossary is compiled from these key terms.")
     if use.unknown:
         sentences.append(
             f"For {use.unknown} {_en(use.unknown, 'section', 'sections')}, the record does not show how the text came to be "
@@ -197,6 +213,12 @@ def _czech(use: AiUse) -> list[str]:
     if use.suggestions:
         where = "oddílu" if use.suggestions == 1 else "oddílech"
         sentences.append(f"V {use.suggestions} {where} lidé přijali formulace navržené asistentem AI.")
+    if use.digests:
+        n, m = use.digests, use.digests_edited
+        edited = "" if not m else f"; lidé je u {m} z nich upravili" if m < n else "; lidé je poté upravili" if n == 1 else "; lidé je u všech upravili"
+        sentences.append(f"Systém navrhl shrnutí a klíčové pojmy {n} {_cs(n, 'kapitoly', 'kapitol', 'kapitol')}{edited}.")
+        if use.glossary:
+            sentences.append("Slovník pojmů je sestaven z těchto klíčových pojmů.")
     if use.unknown:
         which = "oddílu" if use.unknown == 1 else "oddílů"
         sentences.append(

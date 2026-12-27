@@ -556,6 +556,36 @@ def consistency_report(call: Any) -> dict:
     return {"findings": findings, "patches": patches}
 
 
+_DIGEST_SECTION_RE = re.compile(r"^\[(?P<key>[0-9]+(?:-[0-9]+)*)\] [^\n]*\n<<<\n(?P<text>.*?)\n>>>", re.MULTILINE | re.DOTALL)
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+DIGEST_INVENTED_TERM = "invented term"  # its quote stands in no section: the engine drops it
+
+
+@register("ChapterDigest")
+def chapter_digest(call: Any) -> dict:
+    """A summary sentence and a key term per section, each quoting the section's
+    first sentence verbatim; one more term whose quote no section has. The term
+    is a long word of that sentence; a term other chapters define keeps their
+    definition, as the prompt asks."""
+    defined_block = call.user.split("Terms other chapters already define:", 1)[-1].split("Sections of the chapter", 1)[0]
+    defined = dict(
+        line[2:].split(": ", 1) for line in defined_block.strip().splitlines() if line.startswith("- ") and ": " in line
+    )
+    summary, terms = [], []
+    for match in _DIGEST_SECTION_RE.finditer(call.user):
+        first = _SENTENCE_END_RE.split(match.group("text").strip(), maxsplit=1)[0]
+        summary.append({"text": f"In short: {first}", "section": match.group("key"), "quote": first})
+        words = [w.strip(".,;:()") for w in first.split() if len(w.strip(".,;:()")) >= 7 and w.isalpha()]
+        if words:
+            term = words[stable_int(match.group("key")) % len(words)].lower()
+            definition = defined.get(term) or f"What the section calls {term}: {first}"
+            terms.append({"term": term, "definition": definition, "section": match.group("key"), "quote": first})
+    if summary:
+        terms.append({"term": DIGEST_INVENTED_TERM, "definition": "Something the chapter never says.",
+                      "section": summary[0]["section"], "quote": "A sentence no section of this chapter contains at all."})
+    return {"summary": summary, "terms": terms}
+
+
 # ----------------------------------------------------------- paper responders
 @register("PaperOutline")
 def paper_outline(call: Any) -> dict:

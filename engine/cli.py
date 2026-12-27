@@ -93,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ai-use", default=None, metavar="JSON",
                    help="close the book with a statement of how AI was used, from the facts in this JSON file "
                         "(engine.assemble.ai_statement.AiUse; book mode)")
+    p.add_argument("--digests", action="store_true", default=False,
+                   help="book: close each chapter with a summary and key terms and the book with a glossary "
+                        "(drafted for the chapters a run writes; exports print out/digests.json)")
     p.add_argument("--language", default=None, help="output language code (default: detected from the spec)")
     # Paper.
     p.add_argument("--paper-input", default="paper_input.txt")
@@ -118,6 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--check-citations", action="store_true",
                    help="book: check the citations of the existing sections (records, review issues); generate nothing")
     p.add_argument("--check-keys", default=None, help="with --check-citations: only these sections, e.g. 1-1,2-3")
+    p.add_argument("--draft-digests", action="store_true",
+                   help="book: draft the summary and key terms of the chapters from their sections as they stand; generate nothing else")
+    p.add_argument("--digest-keys", default=None, help="with --draft-digests: only these chapters, e.g. 1,3")
     p.add_argument("--plan-node", default=None, help="with --plan-only: propose only this node's sections (its key, e.g. 2-1)")
     p.add_argument("--plan-hint", default=None, help="with --plan-only: a file with the author's draft or syllabus to build on")
     p.add_argument("--plan-instruction", default=None, help="with --plan-only: the author's instruction for this proposal")

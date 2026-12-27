@@ -1598,6 +1598,68 @@ nothing needs fixing. Both were counted first, on 14 real runs of the two bench 
 - Not covered: a reviewer's literal replacement (`replace_from`/`replace_to`) in an ordinary revision round
   carries the same risk and is not given this rule.
 
+### A.15 Chapter summaries, key terms and a glossary (issue #447)
+
+`--digests` closes each chapter with a short summary and its key terms (one-sentence definitions),
+and closes the book with a glossary built from those terms, just before the reference list. All of
+it is drafted only from the chapter's own text (`engine/digest.py`):
+
+- **One writer request per chapter** (`book/digest`, label `book.digest`). It returns summary sentences and
+  key terms. Each item names the section it rests on and quotes a short passage of that section
+  verbatim. The candidate terms are the ones the run already collected: the writer's `key_terms` of
+  the chapter's sections, plus the planned glossary's terms that occur in the chapter. Definitions
+  written for earlier chapters are listed in the prompt, and a term used in the same sense keeps that
+  wording.
+- **Checks.** An item is dropped when its quote is not in the named section (`resolve_quote`, tolerant of
+  typography), or when it names a section outside the chapter. A term is also dropped when it does not
+  occur in its section (a loose prefix test that allows Czech endings), or when the chapter already has it.
+  Then the citation-support judge (A.8, ledger label `book.digest_support`) checks, in one request,
+  each sentence and each "term: definition" against the paragraph around its quote (widened to
+  400-1500 characters). Only `supported` is kept. `partial` is dropped too, with the judge's reason:
+  a digest item has no other check, so "the item adds something its passage does not state" is not
+  good enough. A duplicate term is dropped after the verdicts. With the check off
+  (`AUTOGENBOOK_CITATION_CHECK=0`) no digest is drafted at all: `--draft-digests` fails and a run
+  skips the step with a warning. The term test folds diacritics and allows the Czech alternations
+  (`dům`/`domu`, `účet`/`účtu`). Section keys the model wraps in brackets are read anyway.
+- A key term points to the section of its quote: the one that defines it, or that first uses it.
+- **In a run**, the chapters the run wrote a section of are summarised after every section is final and
+  after the consistency pass. The chapters are done one at a time, so each one sees the definitions
+  the earlier ones settled (in book order). The task is optional: if it fails, that chapter has no
+  digest and the run still succeeds. A resumed run that writes sections also redrafts chapters whose
+  own digest is missing or was drafted from another text (an interrupted or failed digest step); a
+  resume with nothing to write is an export, which drafts nothing and names the chapters without a
+  digest (`--draft-digests` drafts them).
+- **`--draft-digests`** (`--digest-keys 1,3`, else every chapter with text) drafts digests from the
+  sections as they stand and generates nothing else (`run_kind: "digest"`).
+- **Output and stats.** Results go to `out/digests.json`, one entry per chapter key: `summary` and `terms`
+  (with `section`, the verbatim `quote` it rests on and `support`), `basis` (`basis_hash` of the
+  chapter's sections that have text), `dropped` (each dropped item with its reason, and the judge's
+  `judge` reason where it gave one) and `stats`. A full run deletes the file first; a chapter whose
+  text was cleared loses its entry. `run_meta.json`
+  `stats.digests` gives per chapter how many items were drafted and kept, and why the others were dropped.
+- **Exports with `--digests`** print `out/digests.json` (the web app writes the authors' current
+  digests there, marked `"source": "authors"`; an export drafts nothing) through
+  `engine/assemble/glossary.py`. An engine-drafted entry whose `basis` no longer matches its chapter
+  is left out with a warning; the authors' entries are printed as they are. Terms are escaped as
+  Markdown text, and definitions and summaries cannot open a list or carry raw HTML:
+  - Each chapter ends with "Summary" / "Key terms" ("Shrnutí" / "Klíčové pojmy" in a Czech book).
+    These headings are unnumbered and stay out of the table of contents (`.unnumbered .unlisted`;
+    Word's contents field still lists them).
+  - The glossary ("Glossary" / "Slovník pojmů") comes before the references, in alphabetical order.
+    A Czech book uses Czech collation: č, ř, š, ž and ch are letters of their own.
+  - A term that chapters define differently is printed with every definition and its sections. The
+    glossary shows the conflict; it never picks one.
+  - Each pointer links to its section's heading (`{#sec_<key>}`, no hyphen, which babel-czech makes
+    active in label names). In LaTeX/PDF that is `\hyperref`,
+    in Word a bookmark link, and in the Markdown file a link to the anchor that viewers derive from
+    the heading text.
+- **Statement of AI use.** When an export prints digests, the statement counts them
+  (`AiUse.digests`, `digests_edited`): "The system drafted the summary and key terms of n chapters;
+  people edited m of them. The glossary is compiled from these key terms." / "Systém navrhl shrnutí a
+  klíčové pojmy n kapitol; lidé je u m z nich upravili. Slovník pojmů je sestaven z těchto klíčových
+  pojmů." The engine counts only digests the export prints, and drops the glossary sentence when
+  no printed digest has terms.
+
 ## Appendix B. Contract notes from the implementation
 
 These are places where section 3 and the current API code disagree or are silent. Where they disagree, the engine follows the API code.

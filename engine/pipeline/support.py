@@ -411,14 +411,15 @@ CITATION_SUPPORT = Agent("book/citation_support", CitationSupport, "book.citatio
 
 async def judge_support(
     llm: "LLMClient", pairs: list[CitedPair], *, model: str | None = None, reasoning_effort: str | None = None,
-    node_key: str | None = None,
+    node_key: str | None = None, agent: Agent | None = None,
 ) -> list[SupportVerdict | None]:
     """The judge's verdict on each pair, aligned with `pairs` (None: it gave
-    none for that pair). One request for all of them; nothing to judge, none."""
+    none for that pair). One request for all of them; nothing to judge, none.
+    `agent`: the same judge under another ledger label (default: the citation check's)."""
     if not pairs:
         return []
     claims, listing, order = render_claims(pairs)
-    out = await CITATION_SUPPORT.run(
+    out = await (agent or CITATION_SUPPORT).run(
         llm, {"claims": claims, "excerpts": listing}, node_key=node_key, model=model, reasoning_effort=reasoning_effort,
     )
     verdicts: dict[tuple[int, str], SupportVerdict] = {}
