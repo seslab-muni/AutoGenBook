@@ -65,6 +65,9 @@ Commands:
         tokens and seconds per pair, and McNemar tests against the baseline
         flagging `unsupported` (catches gained/lost, false alarms added/removed).
         `--split`: only the held-out pairs of a split file, or the others.
+    holdout items.jsonl [--seed 461] --out holdout.json
+        The held-out third: per language, whole excerpt clusters of at most 10
+        pairs, shuffled with the seed, until the language has 30 pairs.
     combine a.jsonl b.jsonl --out both.jsonl
         Judges that must all pass a pair: the lowest score per pair.
     cascade stage1.jsonl stage2.jsonl [--stage2-flags unsupported] [--also-when c.jsonl] --out two-stage.jsonl
@@ -104,6 +107,7 @@ import random
 import sys
 import time
 from collections import Counter, defaultdict
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -128,6 +132,7 @@ from engine.retrieval.dense import RemoteEmbeddings  # noqa: E402
 from engine.retrieval.ids import parse_kb_key  # noqa: E402
 from engine.retrieval.kb import KnowledgeBase  # noqa: E402
 from engine.retrieval.rerank import RemoteReranker, RerankFailed, RerankUnavailable  # noqa: E402
+from engine.llm.retry import retry_after_seconds  # noqa: E402
 
 LABELS = ("supports", "related", "unrelated", "neighbour", "inference")
 # A citation the check should flag: its excerpt does not support the sentence it is attached to.
@@ -337,37 +342,56 @@ class Throttled(Exception):
 
 
 class ThrottleGuard(httpx.AsyncBaseTransport):
-    """The shared key's rule for a benchmark: the first 429 waits `wait_s` and
-    sends the request once more; any second 429 stops the run - every request
-    after it fails at once, and `score` exits. The client's own 429 retries
+    """The shared key's rule for a benchmark: a 429 pauses every request of the
+    run for `wait_s` (or the gateway's longer `Retry-After` / reset hint), then
+    the throttled request is sent once more; a second 429 - another episode, or
+    the retried request throttled again - stops the run: every request after it
+    fails at once, and `score` exits. 429s answered to requests sent before a
+    pause began count as that pause's episode. The client's own 429 retries
     would otherwise hammer a key other runs share."""
 
     def __init__(self, inner: httpx.AsyncBaseTransport, *, wait_s: float = 60.0) -> None:
         self.inner, self.wait_s = inner, wait_s
         self.throttled = 0
         self.stopped = False
+        self._open = asyncio.Event()
+        self._open.set()
+
+    def _stop(self) -> Throttled:
+        self.stopped = True
+        self._open.set()
+        return Throttled("a second 429")
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        if self.stopped:
-            raise Throttled("stopped after a second 429")
         await request.aread()
-        response = await self.inner.handle_async_request(request)
-        if response.status_code != 429:
-            return response
-        await response.aclose()
-        self.throttled += 1
-        if self.throttled >= 2:
-            self.stopped = True
-            raise Throttled("a second 429")
-        print(f"[citation bench] 429: waiting {self.wait_s:.0f} s, then retrying once", file=sys.stderr)
-        await asyncio.sleep(self.wait_s)
-        response = await self.inner.handle_async_request(request)
-        if response.status_code == 429:
+        retried = False
+        while True:
+            await self._open.wait()
+            if self.stopped:
+                raise Throttled("stopped after a second 429")
+            response = await self.inner.handle_async_request(request)
+            if response.status_code != 429:
+                return response
+            await response.aread()
+            hint = retry_after_seconds(response=response)
             await response.aclose()
+            if retried:
+                self.throttled += 1
+                raise self._stop()
+            retried = True
+            if not self._open.is_set():
+                continue  # another request is already pausing the run: wait for it, then retry once
             self.throttled += 1
-            self.stopped = True
-            raise Throttled("a second 429")
-        return response
+            if self.throttled >= 2:
+                raise self._stop()
+            wait = max(self.wait_s, hint or 0.0)
+            print(f"[citation bench] 429: pausing every request {wait:.0f} s, then retrying once", file=sys.stderr)
+            self._open.clear()
+            try:
+                await asyncio.sleep(wait)
+            finally:
+                if not self.stopped:
+                    self._open.set()
 
     async def aclose(self) -> None:
         await self.inner.aclose()
@@ -402,14 +426,17 @@ def judge_agent(prompt_root: str | None) -> Agent | None:
         return None
     root = str(Path(prompt_root).expanduser().resolve())
     load_prompt(CITATION_SUPPORT.prompt_id, root)  # fails now, not per section
-    return _JudgeFrom(CITATION_SUPPORT.prompt_id, CITATION_SUPPORT.output, CITATION_SUPPORT.label,
-                      temperature=CITATION_SUPPORT.temperature, root=root)
+    if CITATION_SUPPORT.text_fields:  # `messages` below renders the prompt only: no language closing
+        raise SystemExit("--prompt-root: the citation judge checks an output language now; extend _JudgeFrom first")
+    return _JudgeFrom(**{f.name: getattr(CITATION_SUPPORT, f.name) for f in dataclasses.fields(CITATION_SUPPORT)}, root=root)
 
 
 async def score(items: list[dict[str, Any]], method: str, *, model: str | None, effort: str | None, fake: bool,
                 concurrency: int, excerpt: str = "excerpt", prompt_root: str | None = None,
                 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     env = dict(os.environ)
+    # The shared key: a throttled or unavailable gateway is not retried for the client's default 10 minutes.
+    env.setdefault("AUTOGENBOOK_LLM_RETRY_BUDGET_S", "120")
     if fake:
         env.update(AUTOGENBOOK_LLM_BASE_URL="http://fake.local/v1", AUTOGENBOOK_LLM_API_KEY="fake")
     agent = judge_agent(prompt_root)
@@ -474,7 +501,7 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
     cost = {"method": method, "model": model or llm.settings.model, "effort": effort, "excerpt": excerpt,
             "pairs": len(items), "sections": len({i["section"] for i in items}),
             "requests": ledger.request_count, "total_tokens": totals.get("total_tokens", 0),
-            "seconds": round(time.perf_counter() - t0, 1)}
+            "seconds": round(time.perf_counter() - t0, 1), "concurrency": concurrency}
     if prompt_root:
         cost["prompt"] = str(Path(prompt_root).expanduser())
     if refused:
@@ -510,7 +537,7 @@ def wilson(hits: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     p = hits / n
     centre = (p + z * z / (2 * n)) / (1 + z * z / n)
     half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
-    return round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)
+    return round(max(0.0, centre - half), 6), round(min(1.0, centre + half), 6)  # rounded only when shown
 
 
 def judge_metrics(
@@ -531,11 +558,11 @@ def judge_metrics(
             of = [i for i in ids if labels[i] == label]
             if of:
                 n_flag = sum(1 for i in of if i in flagged)
-                per_label[label] = {"pairs": len(of), "flagged": n_flag, "rate": round(n_flag / len(of), 3), "ci": wilson(n_flag, len(of))}
+                per_label[label] = {"pairs": len(of), "flagged": n_flag, "rate": round(n_flag / len(of), 6), "ci": wilson(n_flag, len(of))}
         out[lang] = {
             "pairs": len(ids), "not_supporting": len(positives), "flagged": len(flagged), "true_flags": hit,
-            "precision": round(hit / len(flagged), 3) if flagged else None, "precision_ci": wilson(hit, len(flagged)),
-            "recall": round(hit / len(positives), 3) if positives else None, "recall_ci": wilson(hit, len(positives)),
+            "precision": round(hit / len(flagged), 6) if flagged else None, "precision_ci": wilson(hit, len(flagged)),
+            "recall": round(hit / len(positives), 6) if positives else None, "recall_ci": wilson(hit, len(positives)),
             "unscored": sum(1 for i in ids if scores.get(i) is None), "by_label": per_label,
         }
     return out
@@ -678,7 +705,7 @@ def mcnemar(a: set[str], b: set[str], ids: set[str]) -> tuple[int, int, float]:
     from math import comb  # noqa: PLC0415
 
     p = min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2**n)
-    return only_a, only_b, round(p, 3)
+    return only_a, only_b, round(p, 6)
 
 
 def section_bootstrap(
@@ -712,7 +739,7 @@ def section_bootstrap(
             if not values:
                 return None
             values.sort()
-            return round(values[int(0.025 * len(values))], 3), round(values[int(0.975 * len(values)) - 1], 3)
+            return round(values[int(0.025 * len(values))], 6), round(values[int(0.975 * len(values)) - 1], 6)
 
         out[lang] = {"precision": interval(precisions), "recall": interval(recalls)}
     return out
@@ -732,7 +759,7 @@ def read_scores(path: Path) -> tuple[dict[str, Any], dict[str, float | None], di
 def combine(files: list[Path]) -> list[dict[str, Any]]:
     """Judges that must all pass a pair: per pair the lowest score (a pair one
     of them did not score has none), the verdicts joined; the cost record sums
-    the judges' requests, tokens and seconds (they could run in parallel)."""
+    the judges' requests, tokens and seconds (they run one after the other)."""
     loaded = [read_scores(f) for f in files]
     metas = [m for m, _s, _v in loaded]
     ids = list(dict.fromkeys(i for _m, scores, _v in loaded for i in scores))
@@ -757,7 +784,8 @@ def cascade(stage1: Path, stage2: Path, *, flags2: frozenset[str], also_when: Pa
     `supported`) go to stage 2, which flags them when its verdict is in
     `flags2`. Scores are 0 (flagged) or 1. The cost record is stage 1's, plus
     the stage-2 share of stage 2's tokens and seconds (stage 2 judging only
-    that share, at its per-pair cost), plus the third judge's whole cost."""
+    that share, at its per-pair cost), plus the third judge's whole cost: an
+    estimate (`estimated`), not a measurement."""
     meta1, _s1, v1 = read_scores(stage1)
     meta2, _s2, v2 = read_scores(stage2)
     meta3, v3 = ({}, {}) if also_when is None else (lambda m, _s, v: (m, v))(*read_scores(also_when))
@@ -778,6 +806,9 @@ def cascade(stage1: Path, stage2: Path, *, flags2: frozenset[str], also_when: Pa
             "cascade": {"stage1": stage1.name, "stage2": stage2.name, "also_when": also_when.name if also_when else None,
                         "stage2_flags": sorted(flags2), "stage2_share": round(share, 3)},
             "pairs": meta1.get("pairs"), "sections": meta1.get("sections"), "requests": meta1.get("requests"),
+            # Not measured: stage 2's whole-set cost scaled by the share it would judge, and stage 1's requests
+            # only. A slow stage-2 model pays per request more than per pair, so this is a lower bound.
+            "estimated": True,
             **{k: round((meta1.get(k) or 0) + share * (meta2.get(k) or 0) + (meta3.get(k) or 0), 1) for k in ("total_tokens", "seconds")}}
     return [meta, *rows]
 
@@ -834,6 +865,31 @@ def compare(
     return "\n".join(lines) + "\n"
 
 
+def holdout(items: list[dict[str, Any]], *, seed: int = 461, per_lang: int = 30, max_cluster: int = 10, cap: int = 34) -> list[str]:
+    """The held-out pairs: per language, the excerpt clusters (the pairs that
+    cite the same excerpt text) of at most `max_cluster` pairs, shuffled with
+    the seed, taken while the language holds fewer than `per_lang` pairs (a
+    cluster that would pass `cap` is skipped). Whole clusters, so no excerpt
+    is both held out and seen."""
+    held: list[str] = []
+    for lang in sorted({i.get("lang", "") for i in items}):
+        clusters: dict[str, list[str]] = defaultdict(list)
+        for item in items:
+            if item.get("lang", "") == lang:
+                clusters[hashlib.sha256(item["excerpt"].encode()).hexdigest()[:16]].append(item["id"])
+        order = sorted(clusters)
+        random.Random(seed).shuffle(order)
+        taken: list[str] = []
+        for name in order:
+            if len(taken) >= per_lang:
+                break
+            if len(clusters[name]) > max_cluster or len(taken) + len(clusters[name]) > cap:
+                continue
+            taken += clusters[name]
+        held += taken
+    return sorted(held)
+
+
 def _p(value: float) -> str:
     return "<0.001" if value < 0.001 else f"{value:.3f}"
 
@@ -843,6 +899,9 @@ def select(items: list[dict[str, Any]], split: Path | None, part: str) -> list[d
     if split is None or part == "all":
         return items
     held = set(json.loads(split.read_text(encoding="utf-8"))["ids"])
+    missing = held - {i["id"] for i in items}
+    if missing:
+        print(f"[citation bench] {len(missing)} id(s) of {split.name} are not among the pairs", file=sys.stderr)
     return [i for i in items if (i["id"] in held) == (part == "held")]
 
 
@@ -900,6 +959,10 @@ def main(argv: list[str] | None = None) -> int:
     cs.add_argument("--stage2-flags", choices=("unsupported", "unsupported,partial"), default="unsupported,partial")
     cs.add_argument("--also-when", default=None, help="a third judge's scores: its non-`supported` pairs stage 1 passes go to stage 2 too")
     cs.add_argument("--out", required=True)
+    ho = sub.add_parser("holdout", help="the held-out third: whole excerpt clusters per language")
+    ho.add_argument("items")
+    ho.add_argument("--seed", type=int, default=461)
+    ho.add_argument("--out", required=True)
     cb = sub.add_parser("combine", help="judges that must all pass a pair: the lowest score per pair")
     cb.add_argument("scores", nargs="+")
     cb.add_argument("--out", required=True)
@@ -945,6 +1008,13 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(grouped_sheet(items) if args.grouped else sheet(items, args.window))
         return 0
+    if args.command == "holdout":
+        held = holdout(items, seed=args.seed)
+        method = ("per language: the excerpt clusters (pairs citing the same excerpt text) of at most 10 pairs, shuffled with "
+                  "the seed, taken while the language holds fewer than 30 pairs (a cluster that would pass 34 is skipped)")
+        Path(args.out).write_text(json.dumps({"seed": args.seed, "method": method, "ids": held}, indent=1) + "\n", encoding="utf-8")
+        print(f"[citation bench] {len(held)} held-out pair(s) -> {args.out}")
+        return 0
     if args.command == "agree":
         print(agreement(items, read_labels(Path(args.labels[0])), read_labels(Path(args.labels[1]))))
         return 0
@@ -956,6 +1026,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     labels = read_labels(Path(args.labels))
     if args.command == "compare":
+        if bool(args.split) != (args.part != "all"):
+            parser.error("compare: --split and --part held|dev go together")
         chosen = select(items, Path(args.split) if args.split else None, args.part)
         title = "" if args.part == "all" else f"the {'held-out' if args.part == 'held' else 'development'} pairs"
         print(compare(chosen, labels, Path(args.baseline), [Path(p) for p in args.scores], title=title))

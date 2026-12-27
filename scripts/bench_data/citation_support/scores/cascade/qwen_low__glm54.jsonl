@@ -1,4 +1,4 @@
-{"method": "judge", "model": "qwen3.8-flash-next -> glm-5.4", "effort": "low -> none", "cascade": {"stage1": "judge_qwen_low.jsonl", "stage2": "judge_glm54_none.jsonl", "also_when": null, "stage2_flags": ["partial", "unsupported"], "stage2_share": 0.25}, "pairs": 180, "sections": 32, "requests": 32, "total_tokens": 172432.5, "seconds": 685.9}
+{"method": "judge", "model": "qwen3.8-flash-next -> glm-5.4", "effort": "low -> none", "cascade": {"stage1": "judge_qwen_low.jsonl", "stage2": "judge_glm54_none.jsonl", "also_when": null, "stage2_flags": ["partial", "unsupported"], "stage2_share": 0.25}, "pairs": 180, "sections": 32, "requests": 32, "estimated": true, "total_tokens": 172432.5, "seconds": 685.9}
 {"id": "karel1-9250548883", "score": 1.0, "verdict": "supported", "stage": 1}
 {"id": "karel1-17657ed5cc", "score": 1.0, "verdict": "supported", "stage": 1}
 {"id": "karel1-ecda462999", "score": 1.0, "verdict": "supported", "stage": 2}

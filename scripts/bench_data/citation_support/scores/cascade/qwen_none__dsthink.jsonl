@@ -1,4 +1,4 @@
-{"method": "judge", "model": "qwen3.8-flash-next -> deepseek-v4.1-flash-thinking", "effort": "none -> None", "cascade": {"stage1": "judge_qwen_none.jsonl", "stage2": "judge_deepseek_thinking.jsonl", "also_when": null, "stage2_flags": ["partial", "unsupported"], "stage2_share": 0.244}, "pairs": 180, "sections": 32, "requests": 34, "total_tokens": 121060.6, "seconds": 252.3}
+{"method": "judge", "model": "qwen3.8-flash-next -> deepseek-v4.1-flash-thinking", "effort": "none -> None", "cascade": {"stage1": "judge_qwen_none.jsonl", "stage2": "judge_deepseek_thinking.jsonl", "also_when": null, "stage2_flags": ["partial", "unsupported"], "stage2_share": 0.244}, "pairs": 180, "sections": 32, "requests": 34, "estimated": true, "total_tokens": 121060.6, "seconds": 252.3}
 {"id": "karel1-9250548883", "score": 1.0, "verdict": "supported", "stage": 1}
 {"id": "karel1-17657ed5cc", "score": 1.0, "verdict": "supported", "stage": 1}
 {"id": "karel1-ecda462999", "score": 1.0, "verdict": "supported", "stage": 2}

@@ -410,7 +410,7 @@ def test_bench_citation_support_set_agreement_and_regression(tmp_path) -> None:
     assert "| all | 8 | 8 | 1.0 |" in text
 
     assert bench.kappa(["a", "b", "a", "b"], ["a", "b", "b", "b"]) == 0.5
-    assert bench.wilson(0, 0) is None and bench.wilson(9, 10) == (0.596, 0.982)
+    assert bench.wilson(0, 0) is None and bench.wilson(9, 10) == (0.595844, 0.982124)
 
     # Record the fake judge's verdicts; the same judge passes.
     expect = tmp_path / "expected.json"
@@ -601,3 +601,67 @@ def test_bench_citation_support_holdout_split_is_by_excerpt() -> None:
     held = set(json.loads((set_dir / "holdout.json").read_text(encoding="utf-8"))["ids"])
     assert held <= {i["id"] for i in items} and 50 <= len(held) <= 70
     assert not {i["excerpt"] for i in items if i["id"] in held} & {i["excerpt"] for i in items if i["id"] not in held}
+
+
+def test_bench_citation_support_throttle_guard_pauses_every_request_and_never_sends_after_a_stop() -> None:
+    """Two requests in flight both throttled count as one episode: both wait, then each is sent once
+    more with the same body; a request throttled again stops the run, and the request still waiting
+    fails without reaching the endpoint."""
+    import asyncio
+
+    import httpx
+
+    bench = _load("bench_citation_support")
+    bodies: list[bytes] = []
+    answers = iter([429, 429, 200, 429])
+
+    class Endpoint(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            bodies.append(request.content)
+            await asyncio.sleep(0)
+            return httpx.Response(next(answers))
+
+    async def scenario() -> list:
+        guard = bench.ThrottleGuard(Endpoint(), wait_s=0.01)
+        async with httpx.AsyncClient(transport=guard) as client:
+            results = await asyncio.gather(
+                client.post("http://gw/v1/chat/completions", content=b"first"),
+                client.post("http://gw/v1/chat/completions", content=b"second"),
+                return_exceptions=True,
+            )
+            assert guard.stopped and guard.throttled == 2
+            sent = len(bodies)
+            with pytest.raises(bench.Throttled):
+                await client.post("http://gw/v1/chat/completions", content=b"third")
+            assert len(bodies) == sent
+            return results
+
+    results = asyncio.run(scenario())
+    assert sorted(bodies[:2]) == [b"first", b"second"] and sorted(bodies[2:]) == [b"first", b"second"]
+    assert sum(isinstance(r, httpx.Response) and r.status_code == 200 for r in results) == 1
+    assert sum(isinstance(r, bench.Throttled) for r in results) == 1
+
+
+def test_bench_citation_support_committed_scores_reproduce(tmp_path) -> None:
+    """The committed two-stage files follow from their stage files, the held-out split from the set,
+    and a published cell of docs/ENGINE_REWRITE.md A.9 from the committed score files."""
+    bench = _load("bench_citation_support")
+    root = REPO_ROOT / "scripts" / "bench_data" / "citation_support"
+    items = bench.read_jsonl(root / "set.jsonl")
+    assert bench.holdout(items) == json.loads((root / "holdout.json").read_text(encoding="utf-8"))["ids"]
+    rows = bench.cascade(root / "scores" / "judge_qwen_low.jsonl", root / "scores" / "judge_deepseek_thinking.jsonl",
+                         flags2=frozenset({"unsupported", "partial"}))
+    committed = bench.read_jsonl(root / "scores" / "cascade" / "qwen_low__dsthink.jsonl")
+    assert [(r["id"], r["score"]) for r in rows[1:]] == [(r["id"], r["score"]) for r in committed[1:]]
+    labels = bench.read_labels(root / "labels.jsonl")
+    table = bench.compare(items, labels, root / "scores" / "judge_qwen_none.jsonl", [root / "scores" / "cascade" / "qwen_low__dsthink.jsonl"])
+    assert "| qwen_low__dsthink | unsupported | all | 59 | 0.95 (0.86-0.98) | 0.88 (0.77-0.94) |" in table
+    out = tmp_path / "c.jsonl"
+    assert bench.main(["cascade", str(root / "scores" / "judge_qwen_none.jsonl"), str(root / "scores" / "judge_glm54_none.jsonl"),
+                       "--stage2-flags", "unsupported", "--out", str(out)]) == 0
+    assert bench.read_jsonl(out)[0]["cascade"]["stage2_flags"] == ["unsupported"] and bench.read_jsonl(out)[0]["estimated"]
+    assert bench.main(["combine", str(root / "scores" / "judge_qwen_none.jsonl"), str(root / "scores" / "judge_deepseek_none.jsonl"),
+                       "--out", str(tmp_path / "b.jsonl")]) == 0
+    with pytest.raises(SystemExit):
+        bench.main(["compare", str(root / "set.jsonl"), "--labels", str(root / "labels.jsonl"),
+                    "--baseline", str(out), "--scores", str(out), "--part", "held"])
