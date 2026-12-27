@@ -56,6 +56,7 @@ import re
 import shutil
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -603,27 +604,43 @@ _STEM = 6  # content words compared by their first letters: inflection (Czech) a
 _TITLE_WORD_RE = re.compile(r"\w+")
 
 
+# Words of four letters or more that say nothing about a topic (English and Czech).
+_TITLE_STOPWORDS = frozenset(
+    "about after also among based before between beyond from into over that their them these they this those through "
+    "toward towards under using what when where which while with within without your "
+    "jako nebo mezi podle které který která kteří jejich jeho této tento tato proti před přes skrz když také"
+    .split()
+)
+
+
 def _title_words(title: str) -> set[str]:
-    """A title's content words (four letters or more, not numbers), cut to
-    their first `_STEM` letters (an apostrophe splits a word: a possessive's
-    `s` falls away)."""
-    return {w[:_STEM] for w in _TITLE_WORD_RE.findall(_norm_title(title)) if len(w) >= 4 and not w.isdigit()}
+    """A title's content words (four letters or more, not numbers, not in
+    `_TITLE_STOPWORDS`), cut to their first `_STEM` letters (an apostrophe
+    splits a word: a possessive's `s` falls away)."""
+    return {
+        w[:_STEM] for w in _TITLE_WORD_RE.findall(_norm_title(title))
+        if len(w) >= 4 and not w.isdigit() and w not in _TITLE_STOPWORDS
+    }
 
 
 def _pair_sections(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> tuple[list[tuple[dict, dict]], dict[str, Any]]:
     """Section pairs of the same topic, one to one: the same key and title
     (one outline, as the Czech benchmark book has), else the same title under
-    another key, else titles sharing at least two content words (the
+    another key (only a title that occurs once on each side: two "Summary"
+    leaves of different chapters are not one topic; an empty title never
+    pairs), else titles sharing at least two content words (greedily, the
     highest overlap first). Never by position: two outlines generated from a
     TXT spec differ, and a positional pair compares different topics. Returns
-    the pairs and how they were found, with the titles left without a
-    counterpart (reported, never judged)."""
+    the pairs and how they were found (`by`: per pair, in order), with the
+    titles left without a counterpart (reported, never judged)."""
     pairs: list[tuple[dict, dict]] = []
+    kinds: dict[int, str] = {}
     how = {"key": 0, "title": 0, "words": 0}
     left_a, left_b = list(a), list(b)
 
     def take(x: dict, y: dict, kind: str) -> None:
         pairs.append((x, y))
+        kinds[id(x)] = kind
         how[kind] += 1
         left_a.remove(x)
         left_b.remove(y)
@@ -633,10 +650,13 @@ def _pair_sections(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> tuple[li
         other = by_key.get(s["key"])
         if other is not None and _norm_title(other["title"]) == _norm_title(s["title"]):
             take(s, other, "key")
+    titles_a = Counter(_norm_title(s["title"]) for s in left_a)
+    titles_b = Counter(_norm_title(s["title"]) for s in left_b)
     for s in list(left_a):
-        other = next((o for o in left_b if _norm_title(o["title"]) == _norm_title(s["title"])), None)
-        if other is not None:
-            take(s, other, "title")
+        title = _norm_title(s["title"])
+        if not title or titles_a[title] != 1 or titles_b[title] != 1:
+            continue
+        take(s, next(o for o in left_b if _norm_title(o["title"]) == title), "title")
     candidates = []
     for s in left_a:
         for o in left_b:
@@ -649,7 +669,10 @@ def _pair_sections(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> tuple[li
             take(s, o, "words")
     order = {s["key"]: i for i, s in enumerate(a)}
     pairs.sort(key=lambda p: order[p[0]["key"]])
-    return pairs, {"paired_by": how, "unmatched_a": [s["title"] for s in left_a], "unmatched_b": [s["title"] for s in left_b]}
+    return pairs, {
+        "paired_by": how, "by": [kinds[id(x)] for x, _y in pairs],
+        "unmatched_a": [s["title"] for s in left_a], "unmatched_b": [s["title"] for s in left_b],
+    }
 
 
 def wilson(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -713,12 +736,13 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
     graph = json.loads((Path(new.work_dir) / "out" / "structure_graph.json").read_text(encoding="utf-8"))
     book = (graph.get("nodes") or {}).get("book") or {}
     readers = (graph.get("graph") or {}).get("target_readers") or "-"
-    pairs, pairing = _pair_sections(_section_samples(old), _section_samples(new))
+    found, pairing = _pair_sections(_section_samples(old), _section_samples(new))
+    pairs = [(x, y, by) for (x, y), by in zip(found, pairing["by"])]
     random.Random(seed).shuffle(pairs)
     pairs = pairs[:samples]
     wins = ties = losses = failed = cut = 0
     criteria: dict[str, dict[str, int]] = {}
-    for old_s, new_s in pairs:
+    for old_s, new_s, _by in pairs:
         old_text, old_cut = _judged(old_s["text"], max_chars)
         new_text, new_cut = _judged(new_s["text"], max_chars)
         cut += old_cut + new_cut
@@ -762,10 +786,12 @@ def judge(old: RunRecord, new: RunRecord, *, samples: int, model: str, seed: int
         "new_win_rate_ci95": wilson(rate, n) if rate is not None else None,
         "criteria": criteria,
         "paired_by": pairing["paired_by"],
+        "sampled": [{"old_key": x["key"], "new_key": y["key"], "by": by} for x, y, by in pairs],
         "unmatched_old": pairing["unmatched_a"],
         "unmatched_new": pairing["unmatched_b"],
         "texts_cut": cut,
         "max_chars": max_chars,
+        "samples": samples,
     }
 
 
@@ -784,10 +810,10 @@ def language_audit(run: RunRecord, *, samples: int, model: str, language: str, s
     cut = 0
     for s in sections[:samples]:
         text, was_cut = _judged(s["text"], max_chars)
-        cut += was_cut
         audit = _ask_json(client, model, LANGUAGE_PROMPT.format(language=language, text=text, schema=json.dumps(LANGUAGE_SCHEMA)))
         if not audit:
             continue
+        cut += was_cut
         words += len(_WORD_RE.findall(text))
         errs = audit.get("errors")
         for err in errs if isinstance(errs, list) else []:
@@ -883,6 +909,8 @@ def _pairing_lines(j: dict[str, Any], new: str, old: str) -> list[str]:
     if how is None:  # a judgement recorded before sections were paired by topic
         return []
     lines = [f"- paired by key and title {how['key']}, by title {how['title']}, by shared title words {how['words']}"]
+    if j.get("samples") and j["pairs"] < j["samples"]:
+        lines.append(f"- only {j['pairs']} pair(s) of the {j['samples']} asked for: the outlines share no more topics")
     for label, titles in ((old, j.get("unmatched_old") or []), (new, j.get("unmatched_new") or [])):
         if titles:
             lines.append(f"- {label}: {len(titles)} section(s) without a counterpart, not judged: " + "; ".join(titles))
@@ -948,6 +976,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="count language errors per section with the judge model, e.g. Czech")
     parser.add_argument("extra", nargs="*", help="extra argv appended to every run (after --)")
     args = parser.parse_args(argv)
+    if args.judge_max_chars <= 0:
+        parser.error("--judge-max-chars must be positive")
 
     template = Path(args.input) if Path(args.input).is_absolute() else REPO_ROOT / args.input
     out_root = Path(args.out) if args.out else REPO_ROOT / "output" / "bench" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

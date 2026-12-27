@@ -252,7 +252,8 @@ average almost double their budget, the new engine's are within 17%.
 
 ### 6.3 Blind pairwise judge
 
-Judge: gpt-oss-120b. Sections are paired by relative position in the book (the outlines differ),
+Judge: gpt-oss-120b. Sections are paired by relative position in the book (the outlines differ;
+the harness no longer does this, nor cuts at 12,000 characters: `docs/ENGINE_REWRITE.md` C.8),
 12 pairs sampled, each judged twice with the order swapped (24 judgements). The judge prompt
 (`scripts/bench_engines.py:JUDGE_PROMPT`) gives the book title and target readers, the section
 title and summary, the neighbouring section titles and both texts (up to 12,000 characters each),

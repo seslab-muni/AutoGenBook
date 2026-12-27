@@ -1955,7 +1955,7 @@ saner opponent losing more often could point at a fault in the harness, so the c
 
 - *The pairing and the prompt are the same for both arms.*
   - Czech pairs by key and title: 38 of 38 titles match in both arms.
-  - English pairs by position, in both arms: each run generates its own outline, so 0 of 16 titles match.
+  - English paired by position, in both arms: each run generates its own outline, so 0 of 16 titles match.
   - The judge sees "Version A" and "Version B", never an engine name, in both orders. It is given the new engine's
     section title and summary.
   - The old engine ran with the same argv in both arms. Its agent logs show the same agents and prompt inputs.
@@ -1967,7 +1967,7 @@ saner opponent losing more often could point at a fault in the harness, so the c
   - none is filler;
   - their length over the 12 sampled sections is like the as-shipped arm's in English (620 words per section
     against 627; the new engine 374). In Czech it is 12 % longer (1,276 against 1,140; the new engine 892).
-  - The judge reads at most 12,000 characters of each text (`bench_engines.judge`). 4 of the 12 sampled Czech
+  - The judge read at most 12,000 characters of each text (`bench_engines.judge` at the time; C.8). 4 of the 12 sampled Czech
     effort-none sections are longer (2-2, 3-1, 4-1, 8-2), so 8 of the 24 Czech judgements saw the old text cut off.
     The as-shipped sample has 1 such section (2-2), and no new-engine or English section is cut. On the 8 Czech
     pairs not cut, the new engine still won all 16 judgements, so the cut does not make the 24:0.
@@ -2196,19 +2196,25 @@ is which published numbers each one could have touched:
 - **English sections paired by position.** The judge now pairs a section only with one on the same topic: the same
   key and title, else the same title, else titles that share at least two content words, one to one. Sections
   without a counterpart are listed in the report and not judged. It never pairs by position.
-  - Touched: every English row of the C.3 table (19:5, 21:3 and 24:0), the English judge cell of the headline, and
+  - Touched: every English row of the C.3 table (19:5, 21:3 and 24:0), the English judge cell of the headline
+    ("19, 21 / 24"), the English pairs of C.3's re-judge ("Order and reasons") and of its blind reader, and
     September's English rows, which were paired the same way.
   - Not touched: the Czech rows. All 38 of 38 Czech sections pair by key and title in both arms, before and after
     the fix.
-  - Under the fixed pairing, the snapshot's English work dirs give 6 pairs (as shipped; 10 old and 9 new sections
-    without a counterpart) and 7 pairs (effort none). So a 12-pair English sample of these books cannot be
-    repeated: two outlines generated separately share about half their topics.
+  - Under the fixed pairing, the snapshot's English work dirs give 6 pairs (old as shipped against new run 1; 10
+    old and 9 new sections without a counterpart), 5 (against new run 2) and 7 (old effort none against new run 1).
+    So a 12-pair English sample of these books cannot be repeated: two outlines generated separately share about
+    half their topics. The report now says when it has fewer pairs than asked for, and records each sampled pair
+    with how it was paired.
 - **Texts cut at 12,000 characters.** The judge and the language audit now read each section whole, up to
   `--judge-max-chars` (default 60,000 characters, within the judges' context). A longer text is cut and counted in
   the report.
-  - Touched: only Czech judgements of long old-engine sections. In the effort-none arm, 8 of the 24 judgements
-    (sections 2-2, 3-1, 4-1 and 8-2). In the as-shipped arm, 2 of the 24 per new run (section 2-2). C.3 reports that
-    the new engine won all 16 judgements on the 8 effort-none pairs that were not cut.
+  - Touched: only Czech judgements of long old-engine sections. Czech, new 1 vs old effort none (24:0, and the
+    headline's "/ 24"): 8 of the 24 judgements (sections 2-2, 3-1, 4-1 and 8-2). Czech, new 1 and new 2 vs old as
+    shipped (22:2 and 23:1, the headline's "22, 23"): 2 of 24 each (section 2-2). Also pair 0 (Czech 2-2) of C.3's
+    re-judge and of its blind reader, who names the cut. C.3 reports that the new engine won all 16 judgements on
+    the 8 effort-none pairs that were not cut.
   - Not touched: the English rows (the longest English section has 6,431 characters) and every new-engine text in
-    the judged samples. One unsampled new-engine section has 12,400 characters.
+    the judged samples. One unsampled new-engine section has 12,400 characters. Whether September's texts were cut
+    was not checked.
   - Appendix C publishes no language-audit numbers.

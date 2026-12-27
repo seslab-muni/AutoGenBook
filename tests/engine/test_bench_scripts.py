@@ -94,9 +94,18 @@ def test_judge_pairs_sections_by_topic_never_by_position() -> None:
     assert info["paired_by"] == {"key": 0, "title": 1, "words": 3}
     assert info["unmatched_a"] == ["Punched Cards as a Sequence of Instructions"]
     assert info["unmatched_b"] == ["The Mechanics of the Jacquard Loom"]
+    assert info["by"] == ["words", "words", "words", "title"]
     # Nothing in common: no pairs at all, never a positional guess.
     pairs, info = bench._pair_sections([s("1", "Plate tectonics")], [s("1-1", "Karel IV.")])
     assert pairs == [] and info["unmatched_a"] == ["Plate tectonics"] and info["unmatched_b"] == ["Karel IV."]
+    assert bench._pair_sections([], [s("1", "A")])[0] == [] and bench._pair_sections([s("1", "A")], [])[0] == []
+    # A title that repeats (a "Summary" per chapter) or is empty is no topic: those are left unmatched.
+    pairs, info = bench._pair_sections([s("1-3", "Summary"), s("2-3", "Summary"), s("3-1", "")],
+                                       [s("2-4", "Summary"), s("3-4", "Summary"), s("4-1", "")])
+    assert pairs == [] and len(info["unmatched_a"]) == 3
+    # Function words do not make a shared topic.
+    pairs, _info = bench._pair_sections([s("1", "Learning from Data with Python")], [s("2", "Escaping from Prison with a Spoon")])
+    assert pairs == []
 
 
 def test_judge_reads_whole_sections_and_reports_pairing(tmp_path, monkeypatch) -> None:
@@ -127,10 +136,31 @@ def test_judge_reads_whole_sections_and_reports_pairing(tmp_path, monkeypatch) -
     report = bench.render_report([old, new], [result], [])
     assert "without a counterpart, not judged: Etické principy" in report and "by key and title 1" in report
 
+    assert result["sampled"] == [{"old_key": "1-1", "new_key": "1-1", "by": "key"}]
+    assert "only 1 pair(s) of the 12 asked for" in report
+
     prompts.clear()
     result = bench.judge(old, new, samples=12, model="judge-model", max_chars=5000)
     assert result["texts_cut"] == 2 and all(long_old.strip() not in p for p in prompts)
     assert "2 text(s) longer than 5000 characters, cut there" in bench.render_report([old, new], [result], [])
+
+    # The language audit reads whole sections too, and counts only the cut texts it audited.
+    class AuditClient:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(*, model, messages, response_format):
+                    prompts.append(messages[0]["content"])
+                    content = json.dumps({"errors": [], "naturalness": 4})
+                    return type("R", (), {"choices": [type("C", (), {"message": type("M", (), {"content": content})()})()]})()
+
+    monkeypatch.setattr(bench, "_judge_client", lambda: AuditClient())
+    prompts.clear()
+    audit = bench.language_audit(old, samples=12, model="judge-model", language="Czech")
+    assert audit["sections"] == 2 and audit["texts_cut"] == 0 and any(long_old.strip() in p for p in prompts)
+    audit = bench.language_audit(old, samples=12, model="judge-model", language="Czech", max_chars=5000)
+    assert audit["texts_cut"] == 1
+    assert "1 audited section(s) were cut" in bench.render_report([old], [], [], [audit])
 
 
 def test_bench_retrieval_old_baseline_on_one_kb(tmp_path) -> None:
