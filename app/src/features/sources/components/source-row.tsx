@@ -142,7 +142,7 @@ export function SourceRow({
       </td>
       <td className="py-1.5 pr-3 text-right text-[11px]" title="Linked citations">
         <span className="inline-flex items-center gap-1 text-muted-foreground">
-          <Sparkles className="size-3 text-warning" />
+          <Sparkles className="size-3 text-warning-text" />
           {citationCount}
         </span>
       </td>

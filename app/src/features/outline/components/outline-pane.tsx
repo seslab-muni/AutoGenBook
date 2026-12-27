@@ -902,7 +902,7 @@ export function OutlinePane({
       ) : null}
 
       {structuralEditsDisabled ? (
-        <div className="flex items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs font-medium text-warning-foreground">
+        <div className="flex items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs font-medium text-warning-text">
           <Lock className="size-3.5 shrink-0" />
           {STRUCTURE_LOCKED_MESSAGE}
         </div>
@@ -1040,10 +1040,7 @@ export function OutlinePane({
         ) : null}
         {flat.length > 0 ? (
           <span className="ml-auto flex items-center gap-1" data-testid="outline-pages">
-            <span
-              className={offBudget ? 'font-medium text-warning-foreground' : undefined}
-              title="Pages"
-            >
+            <span className={offBudget ? 'font-medium text-warning-text' : undefined} title="Pages">
               {total} / {totalPagesBudget}
             </span>
             {offBudget ? (

@@ -569,7 +569,7 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
               {payload.warnings.map((warning, i) => (
                 <li key={i} className="flex items-start gap-1 text-foreground">
                   <TriangleAlert
-                    className="mt-0.5 size-3 shrink-0 text-warning"
+                    className="mt-0.5 size-3 shrink-0 text-warning-text"
                     aria-hidden="true"
                   />
                   {warning}

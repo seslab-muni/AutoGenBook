@@ -318,6 +318,7 @@ function RunPage() {
             </div>
             <div className="p-3">
               <ArtifactsList
+                projectId={projectId}
                 artifacts={artifacts}
                 emptyMessage={
                   isRunning

@@ -158,3 +158,97 @@ describe('buildDiffBlocks', () => {
     });
   });
 });
+
+describe('citation markers in a diff (#470)', () => {
+  const at = (original: string, from: string, removed: string, added: string, offset = 0) => {
+    const start = original.indexOf(from) + offset;
+    return { start, end: start + removed.length, removed, added };
+  };
+  const changes = (block: { segments: { type: string; text: string }[] }) =>
+    block.segments.filter((s) => s.type !== 'context').map((s) => `${s.type}:${s.text}`);
+
+  it('takes the whole marker for a change inside it: the old citation removed, the new one added', () => {
+    const original = 'Queues form [kb_a_9ac8e74d_page_3] at peak hours.';
+    const [block] = buildDiffBlocks(original, [at(original, '3]', '3', '4')], { context: 80 });
+    expect(block!.segments).toEqual([
+      { type: 'context', text: 'Queues form ' },
+      { type: 'removed', text: '[kb_a_9ac8e74d_page_3]' },
+      { type: 'added', text: '[kb_a_9ac8e74d_page_4]' },
+      { type: 'context', text: ' at peak hours.' },
+    ]);
+  });
+
+  it('shows a key added to a cluster as the cluster before and after', () => {
+    const original = 'Queues form [kb_a_9ac8e74d_page_3] at peak hours.';
+    const end = original.indexOf(']');
+    const [block] = buildDiffBlocks(
+      original,
+      [{ start: end, end, removed: '', added: '; kb_b_1234abcd' }],
+      { context: 80 },
+    );
+    expect(changes(block!)).toEqual([
+      'removed:[kb_a_9ac8e74d_page_3]',
+      'added:[kb_a_9ac8e74d_page_3; kb_b_1234abcd]',
+    ]);
+  });
+
+  it('makes two changes in one cluster one change of both hunks', () => {
+    const original = 'Queues form [kb_a_page_3; kb_b_page_4; kb_c_page_5] at peak hours.';
+    const blocks = buildDiffBlocks(
+      original,
+      [
+        at(original, 'kb_a_page_3', 'kb_a_page_3', 'kb_x_page_1'),
+        at(original, 'kb_c_page_5', 'kb_c_page_5', 'kb_y_page_2'),
+      ],
+      { context: 80 },
+    );
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.hunkIndexes).toEqual([0, 1]);
+    expect(changes(blocks[0]!)).toEqual([
+      'removed:[kb_a_page_3; kb_b_page_4; kb_c_page_5]',
+      'added:[kb_x_page_1; kb_b_page_4; kb_y_page_2]',
+    ]);
+  });
+
+  it('never starts or ends the shown context inside a marker, a neighbouring change included', () => {
+    const original = 'Edit here and [kb_a_page_3; kb_b_page_4] then a long tail of words follows.';
+    const blocks = buildDiffBlocks(
+      original,
+      [
+        at(original, 'Edit', 'Edit', 'Change'),
+        at(original, 'kb_b_page_4', 'kb_b_page_4', 'kb_b_page_5'),
+      ],
+      { context: 12 },
+    );
+    for (const block of blocks)
+      for (const segment of block.segments.filter((s) => s.type === 'context'))
+        expect(segment.text).not.toMatch(/kb_/);
+    expect(changes(blocks.at(-1)!)).toEqual([
+      'removed:[kb_a_page_3; kb_b_page_4]',
+      'added:[kb_a_page_3; kb_b_page_5]',
+    ]);
+  });
+
+  it('leaves escaped brackets, links, glued words and other brackets as text', () => {
+    for (const original of [
+      'See \\[kb_a_page_3] here.',
+      'See [kb_a_page_3](https://example.org) here.',
+      'See word[kb_a_page_3] here.',
+      'See [Figure 1 and more text [kb_a] then] end.',
+    ]) {
+      const from = original.includes('Figure') ? 'more' : 'page_3';
+      const removed = original.includes('Figure') ? 'more' : 'page_3';
+      const [block] = buildDiffBlocks(original, [at(original, from, removed, 'other')], {
+        context: 80,
+      });
+      expect(changes(block!), original).toEqual([`removed:${removed}`, 'added:other']);
+    }
+  });
+
+  it('shows a bare changed key of a finished suggestion as a citation', () => {
+    const [block] = buildHunkBlocks([
+      { start: 0, end: 11, removed: 'kb_a_page_3', added: 'kb_a_page_4' },
+    ]);
+    expect(changes(block!)).toEqual(['removed:[kb_a_page_3]', 'added:[kb_a_page_4]']);
+  });
+});

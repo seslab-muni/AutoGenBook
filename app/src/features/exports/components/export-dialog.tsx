@@ -42,7 +42,7 @@ import { RunCostSummary } from '@/features/exports/components/run-cost-summary';
 import { findArtifact } from '@/features/exports/lib/artifacts';
 import { fileContentUrl } from '@/features/exports/lib/file-url';
 import { useFileText } from '@/features/exports/hooks/use-file-text';
-import { LazyMarkdownView } from '@/features/editor/components/markdown-view-lazy';
+import { CitedMarkdown } from '@/features/exports/components/cited-markdown';
 import { withFigureThumbnails } from '@/features/editor/lib/figures';
 import { useRunStream } from '@/features/runs/hooks/use-run-stream';
 import { RUN_KIND_LABELS } from '@/features/runs/lib/run-format';
@@ -369,7 +369,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
           </div>
           <RunCostSummary run={baseRun} className="rounded-lg border bg-muted/30 p-2" />
           {!baseRun.resumable ? (
-            <p className="flex items-center gap-1.5 text-[11px] text-warning">
+            <p className="flex items-center gap-1.5 text-[11px] text-warning-text">
               <AlertTriangle className="size-3" />
               This run's work directory is gone — building from it will fail; start a new run.
             </p>
@@ -434,6 +434,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
         <div>
           <h3 className="mb-2 text-xs font-semibold text-foreground">All files</h3>
           <ArtifactsList
+            projectId={project.id}
             artifacts={sourceArtifacts}
             emptyMessage="This run has no artifacts yet."
           />
@@ -619,7 +620,10 @@ function MarkdownCard({
         {previewQuery.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : (
-          <LazyMarkdownView markdown={withFigureThumbnails(previewQuery.data ?? '', projectId)} />
+          <CitedMarkdown
+            projectId={projectId}
+            markdown={withFigureThumbnails(previewQuery.data ?? '', projectId)}
+          />
         )}
       </div>
     </FormatCardShell>
