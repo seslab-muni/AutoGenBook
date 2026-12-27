@@ -350,3 +350,12 @@ def test_a_failing_check_never_fails_the_section(tmp_path: Path) -> None:
     assert (run.out_dir / "sections" / "1-2-1.md").exists()
     review = json.loads((run.out_dir / "section_reviews" / "1-2-1.json").read_text(encoding="utf-8"))
     assert all(i["type"] != UNSUPPORTED_CITATION for i in review["issues"])
+
+
+def test_a_cited_sentence_keeps_its_closing_quote() -> None:
+    """Issue #409: the closers after a full stop are the sentence's; a marker after them stays with it."""
+    body = f'The engine was called the "first difference engine." [{K1}] It was never finished [{K2}].\n'
+    first, second = cited_sentences(body, _index())
+    assert first.text == 'The engine was called the "first difference engine."'
+    assert first.keys == (K1,) and second.keys == (K2,)
+    assert body[first.start:first.end] == first.text  # its span ends after the closing quote

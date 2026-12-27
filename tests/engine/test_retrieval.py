@@ -86,8 +86,8 @@ def test_sentences_and_chunk_boundaries() -> None:
 def test_a_split_paragraph_keeps_the_quotes_and_brackets_that_close_a_sentence() -> None:
     """Issue #409: the closers after a full stop belong to the sentence, so a piece of an
     over-long paragraph never loses them."""
-    assert split_sentences("He wrote the \u201cfirst page.\u201d Next (a note.) Then \u00bbquoted.\u00ab End.") == [
-        "He wrote the \u201cfirst page.\u201d", "Next (a note.)", "Then \u00bbquoted.\u00ab End.",
+    assert split_sentences("He wrote the \u201cfirst page.\u201d Next (a note.) Then [this.] End.") == [
+        "He wrote the \u201cfirst page.\u201d", "Next (a note.)", "Then [this.]", "End.",
     ]
     sentence = 'The author calls it the "first page." [Or the cover.] Readers (mostly) agree.'
     long_para = " ".join([sentence] * 30)
