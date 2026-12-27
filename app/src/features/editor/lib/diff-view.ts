@@ -185,15 +185,15 @@ export function buildDiffBlocks(
   return blocks;
 }
 
+/** A citation key by itself (`kb_<source>_page_3_1`, `web_<id>`, `RID:...`): the engine's prefixes. */
+const BARE_KEY = /^(?:kb_|web_|RID:|ref_|doi:|rw_)[A-Za-z0-9_.:/-]+$/;
+
 /**
  * Blocks for changes whose original text is not at hand (the list endpoints leave `originalMarkdown`
  * out of a finished suggestion but keep its hunks): just the removed and the added text, with no
  * context. `only` limits it to some hunks (a partial accept's applied ones); `hunkIndex` still points
  * into the full array.
  */
-/** A citation key by itself (`kb_<source>_page_3_1`, `web_<id>`). */
-const BARE_KEY = /^(?:kb|web)_[A-Za-z0-9_.:-]+$/;
-
 export function buildHunkBlocks(hunks: readonly Hunk[], only?: readonly number[]): DiffBlock[] {
   const blocks: DiffBlock[] = [];
   hunks.forEach((hunk, hunkIndex) => {
