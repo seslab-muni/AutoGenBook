@@ -112,6 +112,7 @@ export type MathLevel = components['schemas']['MathLevel'];
 export type SourceScope = components['schemas']['SourceScope'];
 export type OutlineNode = components['schemas']['OutlineNode'];
 export type OutlineNodeTree = components['schemas']['OutlineNodeTree'];
+export type OutlineNodeHead = components['schemas']['OutlineNodeHead'];
 export type OutlineNodeCreate = components['schemas']['OutlineNodeCreate'];
 export type OutlineNodeUpdate = components['schemas']['OutlineNodeUpdate'];
 export type OutlineTreeReplaceNode = components['schemas']['OutlineTreeReplaceNode'];

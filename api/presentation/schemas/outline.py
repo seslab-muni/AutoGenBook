@@ -103,6 +103,40 @@ def _as_page(value: object) -> int | None:
     return None
 
 
+class OutlineNodeHead(BaseSchema):
+    """`OutlineNode` without its heavy fields (`subPrompt`, `contentMarkdown`, `contentLatex`,
+    `ragCitations`, `reviewerNotes`, `reviewSummary`): `GET /outline?fields=head` (issue #445). A
+    client that holds the full row whose `rev` equals this one's keeps its heavy fields and takes
+    the rest from here; for any other row it asks for the full rows (`?ids=`)."""
+
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    order_index: int
+    cli_key: str | None = None
+    title: str
+    summary: str
+    level: int
+    section_number: str
+    status: NodeStatus
+    target_pages: float
+    word_budget: int
+    actual_words: int
+    equation_density_level: int = Field(ge=1, le=5)
+    math_level: MathLevel
+    reviewer_score: float | None = None
+    content_locked: bool
+    source_scope: SourceScope
+    source_ids: list[uuid.UUID]
+    open_comment_count: int = 0
+    pending_suggestion_count: int = 0
+    open_major_issue_count: int = 0
+    open_minor_issue_count: int = 0
+    # A digest of the heavy fields; it changes whenever any of them does.
+    rev: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class OutlineNode(BaseSchema):
     """Flat shape - one row, addressed by `parentId` + `orderIndex`.
 
@@ -164,6 +198,9 @@ class OutlineNode(BaseSchema):
     # `baseContentHash`). Only on the single-node responses (GET/PATCH node,
     # accept); null in lists and trees. Send it back as `expectedContentHash`.
     content_hash: str | None = None
+    # Issue #445: a digest of the heavy fields (`subPrompt`, `contentMarkdown`, `contentLatex`,
+    # `ragCitations`, `reviewerNotes`, `reviewSummary`), the same as `OutlineNodeHead.rev`.
+    rev: str | None = None
     created_at: datetime
     updated_at: datetime
 
