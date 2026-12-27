@@ -398,7 +398,7 @@ class ThrottleGuard(httpx.AsyncBaseTransport):
 
 
 @contextlib.contextmanager
-def _transport(fake: bool):
+def _fake_llm(fake: bool):
     """The fake LLM's transport, or the real one behind the throttle guard."""
     if not fake:
         yield ThrottleGuard(httpx.AsyncHTTPTransport())
@@ -443,7 +443,7 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
     ledger = UsageLedger(None)
     rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
-    with _transport(fake) as transport:
+    with _fake_llm(fake) as transport:
         llm = LLMClient(llm_settings_from_env(env), ledger=ledger, sink=MemorySink(), concurrency=concurrency, transport=transport)
         try:
             if method == "judge":
