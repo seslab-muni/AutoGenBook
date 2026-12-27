@@ -128,6 +128,26 @@ class SectionDraft(BaseModel):
     figures_used: list[str] = Field(default_factory=list)
 
 
+class DigestSentence(BaseModel):
+    text: str = Field(description="One sentence of the chapter summary")
+    section: str = Field(description="The key of the section the sentence draws on, as listed")
+    quote: str = Field(description="A short passage copied verbatim from that section that states what the sentence says")
+
+
+class DigestTerm(BaseModel):
+    term: str = Field(description="The term in its dictionary form, as the chapter writes it")
+    definition: str = Field(description="One sentence saying what the chapter says the term means")
+    section: str = Field(description="The key of the section that defines the term, else the one that first uses it")
+    quote: str = Field(description="A short passage copied verbatim from that section that supports the definition")
+
+
+class ChapterDigest(BaseModel):
+    """End-of-chapter summary and key terms (engine/digest.py), each item with the passage it rests on."""
+
+    summary: list[DigestSentence] = Field(default_factory=list)
+    terms: list[DigestTerm] = Field(default_factory=list)
+
+
 class FigureCaption(BaseModel):
     id: str = Field(description="The figure id as listed, without `fig:`")
     caption: str = Field(description="One short sentence, at most 15 words, saying what the figure shows in this section's terms")

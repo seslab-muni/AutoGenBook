@@ -1,0 +1,249 @@
+"""Chapter digests (summary and key terms) and the glossary: drafted from the
+chapter's own text, every item resting on a passage of it, and rendered in
+every export."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from engine.assemble.ai_statement import AiUse, statement_markdown
+from engine.assemble.glossary import build_glossary, chapter_digest_markdown, glossary_markdown
+from engine.assemble.markdown import AssembledDocument, heading_slug, markdown_for_humans
+from engine.assemble.citations import Numbering, CitationIndex
+from engine.config import LLMSettings
+from engine.digest import Chapter, Section, basis_hash, conflicts, defined_terms, draft_digest, load_digests, occurs_in, plain_text
+from engine.events import MemorySink
+from engine.llm.client import LLMClient
+from engine.llm.usage import UsageLedger
+from fake_llm import FakeLLM
+from helpers import api_run, make_work_dir, requires_pandoc
+from responders import DIGEST_INVENTED_TERM, UNSUPPORTED_MARK
+
+BODY_1 = (
+    "Service-dominant logic treats service as the basis of all exchange [kb_vargo_ab12_page_3_1]. "
+    "Operant resources act on other resources.\n\n"
+    "Value co-creation means that value emerges when a beneficiary integrates resources."
+)
+BODY_2 = "A service system is a configuration of people, technology and shared information. It creates value with others."
+
+
+def _client(fake: FakeLLM) -> LLMClient:
+    settings = LLMSettings(base_url="http://fake.local/v1", api_key="k", model="main", mini_model="mini")
+    return LLMClient(settings, ledger=UsageLedger(None), sink=MemorySink(), concurrency=2, transport=fake.transport())
+
+
+def _chapter() -> Chapter:
+    return Chapter("1", "Foundations", (Section("1-1", "Logic", BODY_1), Section("1-2", "Systems", BODY_2)))
+
+
+def _draft(fake: FakeLLM, **kwargs):
+    async def go():
+        llm = _client(fake)
+        try:
+            return await draft_digest(llm, _chapter(), language_name="English", book_title="Service Science", **kwargs)
+        finally:
+            await llm.aclose()
+
+    return asyncio.run(go())
+
+
+def test_every_item_rests_on_a_quote_from_its_section_and_the_judge() -> None:
+    def answer(call):
+        return {
+            "summary": [
+                {"text": "Service is the basis of exchange.", "section": "1-1",
+                 "quote": "Service-dominant logic treats service as the basis of all exchange."},
+                {"text": "Value appears through integration.", "section": "1-2",  # the quote is in 1-1, not 1-2
+                 "quote": "value emerges when a beneficiary integrates resources"},
+                {"text": f"Firms {UNSUPPORTED_MARK} create value alone.", "section": "1-1",
+                 "quote": "Operant resources act on other resources."},
+            ],
+            "terms": [
+                {"term": "value co-creation", "definition": "Value emerges when a beneficiary integrates resources.",
+                 "section": "1-1", "quote": "Value co-creation means that value emerges when a beneficiary integrates resources."},
+                {"term": "Value co-creation", "definition": "The same again.", "section": "1-1", "quote": "Value co-creation means"},
+                {"term": "service system", "definition": "A configuration of people, technology and information.",
+                 "section": "1-2", "quote": "A service system is a configuration of people, technology and shared information."},
+                {"term": "resource liquefaction", "definition": "Separating information from its carrier.",
+                 "section": "1-2", "quote": "It creates value with others."},
+                {"term": "goods logic", "definition": "Invented.", "section": "9-9", "quote": "anything"},
+            ],
+        }
+
+    fake = FakeLLM(overrides={"ChapterDigest": answer})
+    outcome = _draft(fake, candidates=["value co-creation"], defined={"operant resource": "A resource that acts."})
+    assert [s["text"] for s in outcome.summary] == ["Service is the basis of exchange."]
+    assert [(t["term"], t["section"], t["support"]) for t in outcome.terms] == [
+        ("value co-creation", "1-1", "supported"), ("service system", "1-2", "supported"),
+    ]
+    reasons = {(d["kind"], d.get("term") or d.get("text")): d["reason"] for d in outcome.dropped}
+    assert reasons[("summary", "Value appears through integration.")] == "quote_not_found"
+    assert reasons[("summary", f"Firms {UNSUPPORTED_MARK} create value alone.")] == "unsupported"
+    assert reasons[("terms", "Value co-creation")] == "duplicate"
+    assert reasons[("terms", "resource liquefaction")] == "term_not_in_section"
+    assert reasons[("terms", "goods logic")] == "unknown_section"
+    assert outcome.stats["summary"] == {"drafted": 3, "kept": 1, "quote_not_found": 1, "unsupported": 1}
+    assert outcome.stats["terms"]["kept"] == 2 and outcome.stats["terms"]["drafted"] == 5
+    [call] = fake.chat_calls("ChapterDigest")
+    assert "kb_vargo" not in call.user  # the chapter is shown without citation markers
+    assert "- value co-creation" in call.user and "- operant resource: A resource that acts." in call.user
+    [judge] = fake.chat_calls("CitationSupport")
+    assert "service system: A configuration of people" in judge.prompt  # a term is judged with its definition
+    assert "Service-dominant logic treats service" in judge.prompt  # against the paragraph around its quote
+
+
+def test_a_pair_the_judge_skips_is_dropped_and_the_check_can_be_off() -> None:
+    fake = FakeLLM(overrides={"CitationSupport": lambda call: {"verdicts": []}})
+    outcome = _draft(fake)
+    assert not outcome.summary and not outcome.terms
+    assert {d["reason"] for d in outcome.dropped} >= {"no_verdict"}
+    unchecked = _draft(FakeLLM(), judge=False)
+    assert unchecked.summary and all(s["support"] == "unchecked" for s in unchecked.summary)
+    assert all(t["term"] != DIGEST_INVENTED_TERM for t in unchecked.terms)  # its quote is in no section
+
+
+def test_helpers() -> None:
+    assert occurs_in("služba", "Každá služba je ...") and occurs_in("služba", "se službou")
+    assert occurs_in("service system", "Service systems combine people") and not occurs_in("market", "Service systems")
+    assert plain_text("A claim [kb_a_b12_page_3_1]. More.\n\n![Fig](fig:abc)\n") == "A claim. More."
+    assert basis_hash(["a\r\n", "b"]) == basis_hash(["a", " b "]) != basis_hash(["b", "a"])
+    chapters = {
+        "1": {"terms": [{"term": "Service", "definition": "Applied competences."}]},
+        "2": {"terms": [{"term": "service", "definition": "Applied competences"}, {"term": "value", "definition": "x"}]},
+        "3": {"terms": [{"term": "SERVICE ", "definition": "Something else."}]},
+    }
+    assert defined_terms(chapters, besides="2") == {"Service": "Applied competences."}
+    assert conflicts(chapters) == 1
+
+
+def test_the_glossary_sorts_czech_and_shows_conflicts() -> None:
+    chapters = [
+        ("1", [{"term": "chování", "definition": "Jak se systém projevuje.", "section": "1-1"},
+               {"term": "hodnota", "definition": "Užitek pro příjemce.", "section": "1-2"}]),
+        ("2", [{"term": "Hodnota", "definition": "Cena na trhu.", "section": "2-1"},
+               {"term": "cena", "definition": "Částka.", "section": "2-1"},
+               {"term": "čas", "definition": "Doba.", "section": "2-2"},
+               {"term": "hodnota", "definition": "užitek pro příjemce", "section": "2-2"}]),
+    ]
+    entries = build_glossary(chapters, language="cs")
+    assert [e.term for e in entries] == ["cena", "čas", "hodnota", "chování"]  # ch after h, č after c
+    hodnota = entries[2]
+    assert hodnota.conflict and [s.sections for s in hodnota.senses] == [["1-2", "2-2"], ["2-1"]]
+    assert [e.term for e in build_glossary(chapters, language="en")] == ["čas", "cena", "chování", "hodnota"]
+    parts = glossary_markdown(entries, language="cs", level=2, link=lambda key: f"[S{key}](#sec-{key})")
+    assert parts[0] == "## Slovník pojmů {.unnumbered}"
+    assert parts[3] == ("**hodnota**: 1. Užitek pro příjemce. (viz [S1-2](#sec-1-2), [S2-2](#sec-2-2)) "
+                        "2. Cena na trhu. (viz [S2-1](#sec-2-1))")
+    closing = chapter_digest_markdown(
+        {"summary": [{"text": "Jedna věta"}], "terms": [{"term": "čas", "definition": "Doba", "section": "2-2"}]},
+        language="cs", level=3, link=lambda key: None,
+    )
+    assert closing == ["### Shrnutí {.unnumbered .unlisted}", "Jedna věta.", "### Klíčové pojmy {.unnumbered .unlisted}", "- **čas**: Doba."]
+
+
+def test_markdown_for_humans_links_to_the_viewer_anchor() -> None:
+    body = (
+        "## The Mill {#sec-1-1}\n\nText.\n\n### Summary {.unnumbered .unlisted}\n\nShort.\n\n"
+        "- **mill**: The arithmetic unit. (see [The Mill](#sec-1-1))\n"
+    )
+    doc = AssembledDocument("Book", "", "en", body, Numbering(CitationIndex()))
+    text = markdown_for_humans(doc)
+    assert "## The Mill\n" in text and "### Summary\n" in text and "](#the-mill)" in text
+    assert heading_slug("Value: co-creation!", {}) == "value-co-creation"
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_the_statement_counts_digests(language: str) -> None:
+    def text(**facts) -> str:
+        return " ".join(statement_markdown(AiUse.from_json({"sections": 4, "drafted": 4, **facts}), language=language))
+
+    assert "key terms" not in text() and "klíčové" not in text()
+    some = text(digests=3, digests_edited=1)
+    one = text(digests=1, digests_edited=1)
+    if language == "en":
+        assert "The system drafted the summary and key terms of 3 chapters; people edited 1 of them." in some
+        assert "The glossary is compiled from these key terms." in some
+        assert "of 1 chapter; people then edited them." in one
+    else:
+        assert "Systém navrhl shrnutí a klíčové pojmy 3 kapitol; lidé je u 1 z nich upravili." in some
+        assert "Slovník pojmů je sestaven z těchto klíčových pojmů." in some
+        assert "1 kapitoly; lidé je poté upravili." in one
+    assert AiUse.from_json({"digests": 2}).ai_used
+
+
+def test_a_run_with_digests_closes_chapters_and_the_book(tmp_path: Path) -> None:
+    fake = FakeLLM()
+    run = api_run(make_work_dir(tmp_path), fake, outline="generate", extra=["--digests"])
+    assert run.exit_code == 0, run.text
+    digests = load_digests(run.out_dir)
+    graph = run.graph()
+    chapters = [child for parent, child in graph["edges"] if parent == "book"]
+    assert sorted(digests) == sorted(chapters) and len(chapters) >= 2
+    for key, entry in digests.items():
+        assert entry["summary"] and entry["terms"] and entry["basis"]
+        assert all(t["term"] != DIGEST_INVENTED_TERM for t in entry["terms"])
+        assert any(d["reason"] == "quote_not_found" for d in entry["dropped"])
+        assert all(t["section"] == key or t["section"].startswith(f"{key}-") for t in entry["terms"])
+    # One chapter after the other: a later chapter is told the earlier ones' definitions.
+    calls = fake.chat_calls("ChapterDigest")
+    assert len(calls) == len(chapters) and "(none)" in calls[0].user.split("Terms other chapters already define:")[1][:20]
+    first_term = digests[chapters[0]]["terms"][0]["term"]
+    assert f"- {first_term}: " in calls[1].user
+    meta = run.run_meta()
+    assert set(meta["stats"]["digests"]) == set(chapters)
+    assert meta["usage"]["by_label"]["book.digest"]["requests"] == len(chapters)
+    md = next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    assert md.count("### Summary") == len(chapters) and md.count("### Key terms") == len(chapters)
+    glossary_at, references_at = md.index("## Glossary"), md.find("## References")
+    assert references_at == -1 or glossary_at < references_at
+    assert "{#sec-" not in md and "(see [" in md
+    # An export without --digests leaves them out; with it, the authors' digests.json is what prints.
+    entry = digests[chapters[0]]
+    entry["summary"] = [{"text": "The author's own summary."}]
+    (run.out_dir / "digests.json").write_text(json.dumps({"chapters": {chapters[0]: entry}}), encoding="utf-8")
+    plain = api_run(run.out_dir.parent, FakeLLM(), outline="generate", resume=True)
+    assert plain.exit_code == 0 and "## Glossary" not in next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    again = FakeLLM()
+    export = api_run(run.out_dir.parent, again, outline="generate", resume=True, extra=["--digests"])
+    assert export.exit_code == 0, export.text
+    md = next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    assert "The author's own summary." in md and md.count("### Summary") == 1
+    assert not again.chat_calls("ChapterDigest")  # an export drafts nothing
+
+
+def test_draft_digests_summarises_chapters_as_they_stand(tmp_path: Path) -> None:
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate")
+    assert run.exit_code == 0 and not (run.out_dir / "digests.json").exists()
+    chapters = [child for parent, child in run.graph()["edges"] if parent == "book"]
+    fake = FakeLLM()
+    drafted = api_run(run.out_dir.parent, fake, outline="generate", resume=True,
+                      extra=["--draft-digests", "--digest-keys", chapters[1]])
+    assert drafted.exit_code == 0, drafted.text
+    assert sorted(load_digests(run.out_dir)) == [chapters[1]]
+    assert len(fake.chat_calls("ChapterDigest")) == 1 and not fake.chat_calls("SectionDraft")
+    assert drafted.run_meta()["run_kind"] == "digest"
+
+
+@requires_pandoc
+def test_latex_and_word_keep_the_pointers_as_links(tmp_path: Path) -> None:
+    import zipfile
+
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate", extra=["--digests"])
+    assert run.exit_code == 0, run.text
+    export = api_run(run.out_dir.parent, FakeLLM(), outline="generate", resume=True, output_format="latex", extra=["--digests", "--export-docx"])
+    assert export.exit_code == 0, export.text
+    tex = next(run.out_dir.glob("*.tex")).read_text(encoding="utf-8")
+    assert "\\section*{Summary}" in tex and "\\section*{Key terms}" in tex and "\\chapter*{Glossary}" in tex
+    assert "\\addcontentsline{toc}{section}{Summary}" not in tex  # digests stay out of the contents
+    assert "\\hyperref[sec-" in tex and "\\label{sec-" in tex
+    docx = next(run.out_dir.glob("*.docx"))
+    xml = zipfile.ZipFile(docx).read("word/document.xml").decode("utf-8")
+    import re
+
+    anchors = set(re.findall(r'w:hyperlink w:anchor="([^"]+)"', xml))
+    bookmarks = set(re.findall(r'w:bookmarkStart w:id="\d+" w:name="([^"]+)"', xml))
+    assert anchors and anchors <= bookmarks and "Glossary" in xml  # every pointer lands on a heading

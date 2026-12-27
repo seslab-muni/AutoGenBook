@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from engine.assemble.citations import (
     CitationIndex,
@@ -22,6 +22,9 @@ from engine.assemble.citations import (
     resolve_numeric,
 )
 from engine.assemble.citeproc import BibliographyEntry, DocumentCitations, close_adjoined
+from engine.assemble.glossary import (
+    build_glossary, chapter_digest_markdown, digest_chapters, glossary_markdown, pointed_sections, section_anchor,
+)
 from engine.graph.doc_graph import DocGraph
 
 if TYPE_CHECKING:
@@ -447,6 +450,7 @@ def assemble_document(
     bibliography: "Callable[[Numbering, str], list[str]] | None" = bibliography_lines,
     figures: "FigureRenderer | None" = None,
     citeproc: "Callable[..., DocumentCitations] | None" = None,
+    digests: "Mapping[str, Mapping[str, Any]] | None" = None,
 ) -> AssembledDocument:
     """`figures` renders figure markers first, so figure credits are cited
     like any other source. `citeproc`, when given, then renders every
@@ -454,11 +458,21 @@ def assemble_document(
     citation style in one pass (`engine/assemble/citeproc.py`); otherwise
     `resolve` renders a section's markers (numbered by default) and
     `bibliography` the closing reference list (None: no list). `end_matter`
-    (Markdown parts, e.g. the statement of AI use) follows the reference list."""
+    (Markdown parts, e.g. the statement of AI use) follows the reference list.
+    `digests` (chapter key -> digest, `engine/digest.py`): each chapter closes with
+    its summary and key terms, and the glossary of all key terms precedes the
+    reference list (`engine/assemble/glossary.py`)."""
     numbering = numbering if numbering is not None else Numbering(index)
     title = str(graph.nodes.get(ROOT, {}).get("title") or graph.attrs.get("title") or "Book")
     doc = AssembledDocument(title=title, author=author, language=language, body_markdown="", numbering=numbering)
     chapters = {key: i for i, key in enumerate(graph.children.get(ROOT, []), start=1)}
+    digests = {k: v for k, v in (digests or {}).items() if k in chapters}
+    targets = pointed_sections(digests) & set(graph.nodes)
+
+    def link(key: str) -> str | None:
+        title = _heading_text(str(graph.nodes.get(key, {}).get("title") or "")) if key in targets else ""
+        return f"[{_link_text(title)}](#{section_anchor(key)})" if title else None
+
     entries: list[tuple[str, str, str | None]] = []  # (key, heading line, body or None for inner nodes)
     tex_keys: set[str] = set()  # sections read from legacy .tex files
     for key in graph.dfs():
@@ -468,6 +482,8 @@ def assemble_document(
         level = min(6, graph.depth(key) + 1)
         node_title = _heading_text(str(node.get("title") or ""))
         heading = f"{'#' * level} {node_title}" if node_title else ""
+        if heading and key in targets:
+            heading += f" {{#{section_anchor(key)}}}"
         if not graph.is_leaf(key):
             entries.append((key, heading, None))
             continue
@@ -504,17 +520,38 @@ def assemble_document(
     # Figure references no citation took in (`citeproc.ADJOIN_OPEN`) get their own parentheses back.
     rendered = {key: close_adjoined(text) for key, text in rendered.items()}
     parts: list[str] = list(front_matter or [])
+
+    def chapter_of(key: str) -> str:
+        return next((k for k in [key] + graph.ancestors(key) if k in chapters), "")
+
+    def close(chapter: str) -> None:
+        if chapter in digests:
+            parts.extend(chapter_digest_markdown(digests[chapter], language=language, level=graph.depth(chapter) + 2, link=link))
+
+    current = ""
     for key, heading, body in entries:
+        chapter = chapter_of(key)
+        if chapter != current:
+            close(current)
+            current = chapter
         if heading:
             parts.append(heading)
         if body:
             parts.append(rendered[key])
+    close(current)
+    if digests:
+        glossary = build_glossary(digest_chapters(digests, list(chapters)), language=language)
+        parts.extend(glossary_markdown(glossary, language=language, level=2, link=link))
     if references:
         parts.append(f"## {references_title(language)} {{.unnumbered}}")
         parts.extend(references)
     parts.extend(end_matter or [])
     doc.body_markdown = "\n\n".join(p for p in parts if p is not None) + "\n"
     return doc
+
+
+def _link_text(text: str) -> str:
+    return re.sub(r"([\\\[\]])", r"\\\1", text)
 
 
 def bibliography_entry(entry: BibliographyEntry) -> str:
@@ -529,6 +566,34 @@ def bibliography_entry(entry: BibliographyEntry) -> str:
     return re.sub(r"^(\(?)(\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])", r"\1\2\\\3", text)
 
 
+_HEADING_ATTRS_RE = re.compile(r"^(#{1,6} .*?) \{(?:[#.][\w-]+ ?)+\}$", re.MULTILINE)
+_SECTION_LINK_RE = re.compile(r"\]\(#(sec-[\w-]+)\)")
+_ATX_LINE_RE = re.compile(r"^#{1,6} (.*)$", re.MULTILINE)
+
+
+def heading_slug(text: str, taken: dict[str, int]) -> str:
+    """The anchor GitHub-style Markdown viewers give a heading: lower case, punctuation
+    dropped, spaces as hyphens, `-1`, `-2` ... for repeats (`taken` counts them)."""
+    slug = re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-")
+    count = taken.get(slug, 0)
+    taken[slug] = count + 1
+    return f"{slug}-{count}" if count else slug
+
+
 def markdown_for_humans(doc: AssembledDocument) -> str:
-    """The `.md` artifact: pandoc attributes (`{.unnumbered}`) are LaTeX-only."""
-    return doc.markdown.replace(" {.unnumbered}", "")
+    """The `.md` artifact: pandoc attributes (`{.unnumbered}`, `{#sec-1-2}`) are for
+    LaTeX and Word; a link to a section heading's id becomes a link to the anchor a
+    Markdown viewer derives from the heading's text."""
+    text = doc.markdown
+    taken: dict[str, int] = {}
+    anchors: dict[str, str] = {}
+    for match in _ATX_LINE_RE.finditer(text):
+        line = match.group(1)
+        ids = re.search(r" \{([^}]*)\}$", line)
+        title = line[: ids.start()] if ids else line
+        slug = heading_slug(title, taken)
+        for token in (ids.group(1).split() if ids else []):
+            if token.startswith("#"):
+                anchors[token[1:]] = slug
+    text = _HEADING_ATTRS_RE.sub(r"\1", text)
+    return _SECTION_LINK_RE.sub(lambda m: f"](#{anchors.get(m.group(1), m.group(1))})", text)
