@@ -1766,6 +1766,8 @@ outline, the latter to show how far two runs of the same setup differ. Data:
 
 The setting stays off. The code is small (`engine/pipeline/quotes.py`, two prompts) and can be removed in
 one change if the owner agrees; it is kept for now so the measurement can be repeated on other books.
+Removed in #483 (issue #482): the owner agreed with the recommendation, as the measurement found no gain;
+the code can still be read in #419, and the measurement's data stays in `scripts/bench_data/quote_writing/`.
 
 ### A.14 Cards with nothing to do, and a replaced term in the wrong case (issue #372)
 
