@@ -241,6 +241,51 @@ describe('ExportDialog', () => {
     );
   }, 15000);
 
+  it('names what the export it shows warned about, behind one icon (issue #466)', async () => {
+    server.use(
+      http.get('*/api/v1/runs/:runId/events', ({ params }) => {
+        const run = db.runs.get(params.runId as string);
+        if (run?.baseRunId !== RUN_ID) return;
+        const event = (seq: number, level: string, message: string) => ({
+          seq,
+          ts: db.now(),
+          level,
+          stage: 'markdown',
+          message,
+        });
+        return HttpResponse.json({
+          items: [
+            event(1, 'info', 'Markdown document written'),
+            event(
+              2,
+              'warning',
+              "Section 'Blueprints' (1-1) places figure fig_x, which no source has; left out",
+            ),
+          ],
+          total: 2,
+          limit: 1000,
+          afterSeq: 0,
+        });
+      }),
+    );
+    const user = await openExportDialog();
+    expect(screen.queryByRole('button', { name: /^Warnings of this export/ })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Build PDF' }));
+    const warnings = await screen.findByRole(
+      'button',
+      { name: 'Warnings of this export: 1' },
+      { timeout: 10000 },
+    );
+    await user.click(warnings);
+    const list = await screen.findByRole('list', { name: 'Warnings of this export' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(["Section 'Blueprints' (1-1) places figure fig_x, which no source has; left out"]);
+  }, 15000);
+
   it('shows 409 guidance (and no stuck spinner) when a build is requested while another run is active', async () => {
     db.runs.set('run-active-for-export', {
       id: 'run-active-for-export',
