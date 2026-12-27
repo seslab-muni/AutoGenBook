@@ -72,64 +72,66 @@ export const BINDINGS = {
     where: ['outline'],
   },
 
-  // The Write view (ProseMirror) and the Source view (CodeMirror).
+  // The Write view (ProseMirror) and the Source view (CodeMirror). The formatting keys run the same
+  // commands as the formatting toolbar in both views (`features/editor/format/`, issue #487); undo
+  // and redo are each editor's own history (CodeMirror binds its own keys for it).
   'editor.save': { title: 'Save now', keys: ['Mod+S'], where: ['write', 'source'] },
   'editor.undo': { title: 'Undo', keys: ['Mod+Z'], where: ['write'] },
   'editor.redo': { title: 'Redo', keys: ['Mod+Shift+Z', 'Mod+Y'], where: ['write'] },
-  'editor.bold': { title: 'Bold', keys: ['Mod+B'], where: ['write'] },
-  'editor.italic': { title: 'Italic', keys: ['Mod+I'], where: ['write'] },
-  'editor.code': { title: 'Inline code', keys: ['Mod+E'], where: ['write'] },
-  'editor.link': { title: 'Link', keys: ['Mod+K'], where: ['write'] },
+  'editor.bold': { title: 'Bold', keys: ['Mod+B'], where: ['write', 'source'] },
+  'editor.italic': { title: 'Italic', keys: ['Mod+I'], where: ['write', 'source'] },
+  'editor.code': { title: 'Inline code', keys: ['Mod+E'], where: ['write', 'source'] },
+  'editor.link': { title: 'Link', keys: ['Mod+K'], where: ['write', 'source'] },
   // B for bibliography: Ctrl+Shift+K deletes a line in the Source view and opens Firefox's console,
   // Ctrl+Shift+C is the browsers' element picker.
-  'editor.cite': { title: 'Insert citation', keys: ['Mod+Shift+B', 'Mod+Alt+K'], where: ['write'] },
+  'editor.cite': { title: 'Insert citation', keys: ['Mod+Shift+B', 'Mod+Alt+K'], where: ['write', 'source'] },
   // The digit row with Shift: paragraph and headings, then lists and quote. A Mac takes ⌘⇧3/4/5 for
   // screenshots: ⌘⌥ there.
   'editor.paragraph': {
     title: 'Paragraph',
     keys: ['Mod+Shift+0', 'Mod+Alt+0'],
     mac: ['Mod+Alt+0'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
   'editor.heading1': {
     title: 'Heading 1',
     keys: ['Mod+Shift+1', 'Mod+Alt+1'],
     mac: ['Mod+Alt+1'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
   'editor.heading2': {
     title: 'Heading 2',
     keys: ['Mod+Shift+2', 'Mod+Alt+2'],
     mac: ['Mod+Alt+2'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
   'editor.heading3': {
     title: 'Heading 3',
     keys: ['Mod+Shift+3', 'Mod+Alt+3'],
     mac: ['Mod+Alt+3'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
   'editor.heading4': {
     title: 'Heading 4',
     keys: ['Mod+Shift+4', 'Mod+Alt+4'],
     mac: ['Mod+Alt+4'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
   'editor.heading5': {
     title: 'Heading 5',
     keys: ['Mod+Shift+5', 'Mod+Alt+5'],
     mac: ['Mod+Alt+5'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
   'editor.heading6': {
     title: 'Heading 6',
     keys: ['Mod+Shift+6', 'Mod+Alt+6'],
     mac: ['Mod+Alt+6'],
-    where: ['write'],
+    where: ['write', 'source'],
   },
-  'editor.orderedList': { title: 'Numbered list', keys: ['Mod+Shift+7'], where: ['write'] },
-  'editor.bulletList': { title: 'Bullet list', keys: ['Mod+Shift+8'], where: ['write'] },
-  'editor.quote': { title: 'Quote', keys: ['Mod+Shift+9'], where: ['write'] },
+  'editor.orderedList': { title: 'Numbered list', keys: ['Mod+Shift+7'], where: ['write', 'source'] },
+  'editor.bulletList': { title: 'Bullet list', keys: ['Mod+Shift+8'], where: ['write', 'source'] },
+  'editor.quote': { title: 'Quote', keys: ['Mod+Shift+9'], where: ['write', 'source'] },
 
   // Around both editors: the selection's comment and copilot prompt. The old keys by the key's
   // place, so a Mac's Option (which types µ or π there) still takes them; on a Mac Ctrl+⌥ too

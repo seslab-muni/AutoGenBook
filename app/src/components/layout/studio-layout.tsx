@@ -2,7 +2,6 @@ import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { PaneToolbar } from '@/components/layout/pane-toolbar';
 import { usePaneResize } from '@/components/layout/use-pane-resize';
 import { useRightColumn } from '@/components/layout/use-right-pane';
 import { useRegisterCommands, type Command } from '@/features/commands/registry';
@@ -47,9 +46,10 @@ const PANEL_WIDTH = DEFAULT_MARGIN_WIDTH;
 /**
  * The three-pane "Structured Architect" workspace: closeable outline and
  * margin panes flank a centre editor pane that always fills the remaining
- * width. Side panes fully unmount when closed and are restored from buttons
- * in the centre pane's toolbar. Only pane bodies scroll — this container
- * never does.
+ * width. Side panes fully unmount when closed and leave a slim rail at their
+ * edge with the button that restores them, level with the panes' header rows
+ * (#487: the centre column has no strip of its own above whatever it shows).
+ * Only pane bodies scroll — this container never does.
  */
 export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayoutProps) {
   const outlineOpen = useOutlineOpen();
@@ -171,39 +171,21 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
         </nav>
       ) : null}
 
+      {!outlineOpen ? (
+        <PaneRail side="left" label="Show outline pane" onOpen={toggleOutline} />
+      ) : null}
+
       <main
         className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
         // Leave the side sheet's width free so the text being commented on is not covered by it.
         style={overlay ? { paddingRight: PANEL_WIDTH } : undefined}
       >
-        <PaneToolbar>
-          <div className="flex items-center gap-1">
-            {!outlineOpen ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Show outline pane"
-                onClick={toggleOutline}
-              >
-                <PanelLeftOpen />
-              </Button>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1">
-            {!marginOpen ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Show right pane"
-                onClick={toggleRight}
-              >
-                <PanelRightOpen />
-              </Button>
-            ) : null}
-          </div>
-        </PaneToolbar>
         <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">{editorPane}</div>
       </main>
+
+      {!marginOpen ? (
+        <PaneRail side="right" label="Show right pane" onOpen={toggleRight} />
+      ) : null}
 
       {marginOpen ? (
         // The column is the "Margin" landmark, its resize handle included (#414), as the outline
@@ -233,6 +215,43 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">{marginPane}</div>
         </aside>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * What a closed side pane leaves at its edge: its reopen button where the pane's header row was,
+ * so the centre column keeps no band of its own for it (#487). Where a finger may be the input the
+ * button is a 40 px target.
+ */
+function PaneRail({
+  side,
+  label,
+  onOpen,
+}: {
+  side: 'left' | 'right';
+  label: string;
+  onOpen: () => void;
+}) {
+  const Icon = side === 'left' ? PanelLeftOpen : PanelRightOpen;
+  return (
+    <div
+      data-pane-rail={side}
+      className={cn(
+        'flex w-11 shrink-0 flex-col items-center bg-background py-1.5 any-pointer-coarse:w-12',
+        side === 'left' ? 'border-r' : 'border-l',
+      )}
+    >
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        title={label}
+        className="any-pointer-coarse:size-10"
+        onClick={onOpen}
+      >
+        <Icon />
+      </Button>
     </div>
   );
 }

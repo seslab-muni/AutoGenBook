@@ -151,25 +151,34 @@ function linkRangeAt(doc: PMNode, pos: number): { from: number; to: number; href
   return found;
 }
 
-/** Ctrl/Cmd-K: set, change or remove (empty target) the link on the selection or on the link around the caret. */
+/**
+ * Ctrl/Cmd-K: set, change or remove (empty target) the link on the selection or on the link around
+ * the caret; with nothing selected outside a link, the address goes in as linked text.
+ */
 function linkCommand(callbacks: EditorCallbacks): Command {
   return (state, dispatch, view) => {
     const link = marks['link']!;
+    if (state.selection.$from.parent.type.spec.code) return false;
     let { from, to } = state.selection;
     const around = linkRangeAt(state.doc, from);
-    if (state.selection.empty) {
-      if (!around) return true;
-      ({ from, to } = around);
-    }
+    const insert = state.selection.empty && !around;
+    if (state.selection.empty && around) ({ from, to } = around);
     if (!dispatch || !view) return true;
     const doc = state.doc;
     const current = around?.href ?? null;
     void Promise.resolve(callbacks.requestLink(current)).then((href) => {
       if (href === null || view.isDestroyed || view.state.doc !== doc) return;
+      const target = href.trim();
       // (Only addresses the view will keep as links, whatever the prompt let through.)
-      if (href.trim() !== '' && !isSafeHref(href.trim())) return;
-      const tr = view.state.tr.removeMark(from, to, link);
-      if (href.trim() !== '') tr.addMark(from, to, link.create({ href: href.trim(), title: '' }));
+      if (target !== '' && !isSafeHref(target)) return;
+      const tr = view.state.tr;
+      if (insert) {
+        if (target === '') return;
+        tr.insert(from, schema.text(target, [link.create({ href: target, title: '' })]));
+      } else {
+        tr.removeMark(from, to, link);
+        if (target !== '') tr.addMark(from, to, link.create({ href: target, title: '' }));
+      }
       view.dispatch(tr);
       view.focus();
     });

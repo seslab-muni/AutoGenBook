@@ -1,0 +1,233 @@
+import { history, undo } from '@codemirror/commands';
+import { commonmarkLanguage } from '@codemirror/lang-markdown';
+import { LanguageSupport } from '@codemirror/language';
+import { EditorSelection, EditorState } from '@codemirror/state';
+import { describe, expect, it } from 'vitest';
+
+import type { FormatId } from './format-ids';
+import { citeAt, linkTo, sourceFormat, sourceFormatState, unlink } from './source-format';
+
+/**
+ * Documents are written with the selection in them: `‸` a caret, `«...»` a selection (anchor at
+ * `«`, head at `»`).
+ */
+function stateOf(marked: string): EditorState {
+  const caret = marked.indexOf('‸');
+  let doc = marked;
+  let selection: EditorSelection;
+  if (caret >= 0) {
+    doc = marked.replace('‸', '');
+    selection = EditorSelection.single(caret);
+  } else {
+    const from = marked.indexOf('«');
+    const to = marked.indexOf('»') - 1;
+    doc = marked.replace('«', '').replace('»', '');
+    selection = EditorSelection.single(from, to);
+  }
+  return EditorState.create({
+    doc,
+    selection,
+    extensions: [new LanguageSupport(commonmarkLanguage), history()],
+  });
+}
+
+function marked(state: EditorState): string {
+  const { from, to, empty } = state.selection.main;
+  const doc = state.doc.toString();
+  if (empty) return `${doc.slice(0, from)}‸${doc.slice(from)}`;
+  return `${doc.slice(0, from)}«${doc.slice(from, to)}»${doc.slice(to)}`;
+}
+
+const CTX = { firstHeadingLevel: 2 };
+
+function apply(doc: string, id: FormatId, ctx = CTX): string | null {
+  const state = stateOf(doc);
+  const spec = sourceFormat(state, id, ctx);
+  return spec ? marked(state.update(spec).state) : null;
+}
+
+const pressed = (doc: string, ctx = CTX) => [...sourceFormatState(stateOf(doc), ctx).active].sort();
+
+describe('Source view inline marks', () => {
+  it.each([
+    ['editor.bold', '**'],
+    ['editor.italic', '*'],
+    ['editor.code', '`'],
+  ] as const)('%s wraps the selection, and the selection inside takes it off again', (id, m) => {
+    const on = apply('Some «words» here.', id);
+    expect(on).toBe(`Some ${m}«words»${m} here.`);
+    expect(pressed(on!)).toContain(id);
+    expect(apply(on!, id)).toBe('Some «words» here.');
+  });
+
+  it('puts the markers in with the caret between them when nothing is selected', () => {
+    expect(apply('Some ‸ here.', 'editor.bold')).toBe('Some **‸** here.');
+    expect(apply('Some ‸ here.', 'editor.math')).toBe('Some $‸$ here.');
+  });
+
+  it('takes the markers off with the caret anywhere inside', () => {
+    expect(apply('A **bo‸ld** word', 'editor.bold')).toBe('A bo‸ld word');
+    expect(apply('A *it‸alic* word', 'editor.italic')).toBe('A it‸alic word');
+    expect(apply('A `co‸de` word', 'editor.code')).toBe('A co‸de word');
+  });
+
+  it('leaves the spaces at the ends of the selection outside the markers', () => {
+    expect(apply('Some« words »here.', 'editor.bold')).toBe('Some **«words»** here.');
+  });
+
+  it('wraps each line of a selection over several lines', () => {
+    expect(apply('«First line\nsecond line»', 'editor.italic')).toBe('*«First line*\n*second line»*');
+  });
+
+  it('does not format inside code', () => {
+    expect(apply('```\nco‸de\n```', 'editor.bold')).toBeNull();
+    expect(sourceFormatState(stateOf('```\nco‸de\n```'), CTX).can.has('editor.bold')).toBe(false);
+  });
+
+  it('shows bold and italic together when both are around the caret', () => {
+    expect(pressed('A ***bo‸th*** word')).toEqual(
+      expect.arrayContaining(['editor.bold', 'editor.italic']),
+    );
+  });
+});
+
+describe('Source view inline formula', () => {
+  it('wraps, and takes off from inside', () => {
+    const on = apply('Energy «E = mc^2» here.', 'editor.math');
+    expect(on).toBe('Energy $«E = mc^2»$ here.');
+    expect(pressed(on!)).toContain('editor.math');
+    expect(apply('Energy $E = m‸c^2$ here.', 'editor.math')).toBe('Energy E = m‸c^2 here.');
+  });
+
+  it('is not a formula over several lines (that is a display formula)', () => {
+    expect(apply('«a\nb»', 'editor.math')).toBeNull();
+  });
+
+  it('does not take a display formula for an inline one', () => {
+    expect(pressed('$$\nx‸\n$$')).not.toContain('editor.math');
+  });
+});
+
+describe('Source view display formula', () => {
+  it('puts the selected line between fences of their own', () => {
+    expect(apply('Before\n«x^2»\nAfter', 'editor.displayMath')).toBe('Before\n$$\n«x^2»\n$$\nAfter');
+  });
+
+  it('splits the line around a selection in its middle', () => {
+    expect(apply('so «x^2» holds', 'editor.displayMath')).toBe('so \n$$\n«x^2»\n$$\n holds');
+  });
+
+  it('inserts an empty formula with the caret in it', () => {
+    expect(apply('‸', 'editor.displayMath')).toBe('$$\n‸\n$$');
+  });
+
+  it('takes the fences off with the caret inside, and reads a one-line formula as one', () => {
+    expect(apply('a\n\n$$\nx‸^2\n$$\n\nb', 'editor.displayMath')).toBe('a\n\nx‸^2\n\nb');
+    expect(pressed('$$\nx‸\n$$')).toContain('editor.displayMath');
+    expect(apply('$$x‸^2$$', 'editor.displayMath')).toBe('«x^2»');
+  });
+});
+
+describe('Source view headings', () => {
+  // The section's heading 1 is `###` here (a section two levels down).
+  const ctx = { firstHeadingLevel: 3 };
+
+  it("sets the section's heading level, and the same heading again gives the paragraph back", () => {
+    const on = apply('Intro‸ text', 'editor.heading1', ctx);
+    expect(on).toBe('### Intro‸ text');
+    expect(sourceFormatState(stateOf(on!), ctx).heading).toBe(1);
+    expect(apply(on!, 'editor.heading1', ctx)).toBe('Intro‸ text');
+    expect(apply('#### Sub‸', 'editor.heading1', ctx)).toBe('### Sub‸');
+    expect(apply('#### Sub‸', 'editor.paragraph', ctx)).toBe('Sub‸');
+  });
+
+  it('offers no level the section cannot have', () => {
+    expect(apply('Text‸', 'editor.heading5', ctx)).toBe('###### Text‸');
+    expect(apply('Text‸', 'editor.heading1', { firstHeadingLevel: 7 })).toBeNull();
+  });
+
+  it('never puts a heading in a list or a quote', () => {
+    expect(apply('- item‸', 'editor.heading1', ctx)).toBeNull();
+    expect(apply('> quote‸', 'editor.heading1', ctx)).toBeNull();
+    expect(sourceFormatState(stateOf('- item‸'), ctx).heading).toBeNull();
+  });
+
+  it('makes every selected line a heading', () => {
+    expect(apply('«One\nTwo»', 'editor.heading2', ctx)).toBe('«#### One\n#### Two»');
+  });
+});
+
+describe('Source view lists and quotes', () => {
+  it('makes the selected lines a list, numbered from one, and takes it off again', () => {
+    const on = apply('«One\nTwo\nThree»', 'editor.orderedList');
+    expect(on).toBe('«1. One\n2. Two\n3. Three»');
+    expect(pressed(on!)).toContain('editor.orderedList');
+    expect(apply(on!, 'editor.orderedList')).toBe('«One\nTwo\nThree»');
+  });
+
+  it('turns one kind of list into the other', () => {
+    expect(apply('«- One\n- Two»', 'editor.orderedList')).toBe('«1. One\n2. Two»');
+  });
+
+  it('puts a marker on an empty line with the caret after it', () => {
+    expect(apply('‸', 'editor.bulletList')).toBe('- ‸');
+  });
+
+  it('never wraps a heading in a list or quote', () => {
+    expect(apply('## Title‸', 'editor.bulletList')).toBeNull();
+    expect(apply('## Title‸', 'editor.quote')).toBeNull();
+  });
+
+  it('quotes every line, blank ones too, so the quote stays one', () => {
+    const on = apply('«One\n\nTwo»', 'editor.quote');
+    expect(on).toBe('«> One\n>\n> Two»');
+    expect(pressed(on!)).toContain('editor.quote');
+    expect(apply(on!, 'editor.quote')).toBe('«One\n\nTwo»');
+  });
+
+  it('keeps a list inside a quote in the quote', () => {
+    expect(apply('> it‸em', 'editor.bulletList')).toBe('> - it‸em');
+  });
+});
+
+describe('Source view table, link and citation', () => {
+  it('puts a table after the paragraph with its first cell selected', () => {
+    expect(apply('Para‸graph\n\nNext', 'editor.table')).toBe(
+      'Paragraph\n\n| «Column» | Column |\n| --- | --- |\n|  |  |\n\nNext',
+    );
+    expect(apply('Text\n‸\nMore', 'editor.table')).toBe(
+      'Text\n\n| «Column» | Column |\n| --- | --- |\n|  |  |\n\nMore',
+    );
+  });
+
+  it('links the selection, puts the caret in the brackets without one, and unlinks', () => {
+    const state = stateOf('See «this» page');
+    const on = marked(state.update(linkTo(state, 'https://example.org')).state);
+    expect(on).toBe('See [«this»](https://example.org) page');
+    expect(pressed(on)).toContain('editor.link');
+    const off = stateOf(on);
+    expect(marked(off.update(unlink(off)!).state)).toBe('See «this» page');
+    const empty = stateOf('See ‸ page');
+    expect(marked(empty.update(linkTo(empty, 'https://example.org')).state)).toBe(
+      'See [‸](https://example.org) page',
+    );
+  });
+
+  it('cites after the selection with a space where the engine needs one', () => {
+    const state = stateOf('a claim‸(see)');
+    expect(marked(state.update(citeAt(state, '[kb_x]')).state)).toBe('a claim [kb_x]‸ (see)');
+  });
+});
+
+describe('Source view undo and redo', () => {
+  it('can undo once something was formatted', () => {
+    let state = stateOf('Some «words» here.');
+    expect(sourceFormatState(state, CTX).can.has('editor.undo')).toBe(false);
+    state = state.update(sourceFormat(state, 'editor.bold', CTX)!).state;
+    expect(sourceFormatState(state, CTX).can.has('editor.undo')).toBe(true);
+    let next = state;
+    undo({ state, dispatch: (tr) => (next = tr.state) });
+    expect(next.doc.toString()).toBe('Some words here.');
+    expect(sourceFormatState(next, CTX).can.has('editor.redo')).toBe(true);
+  });
+});

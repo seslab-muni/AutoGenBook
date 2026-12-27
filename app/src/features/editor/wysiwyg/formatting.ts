@@ -13,6 +13,8 @@ import type { Command, EditorState, Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { canJoin, findWrapping, liftTarget } from 'prosemirror-transform';
 
+import { headingLevel, type FirstHeadingLevel } from '@/features/editor/lib/heading-level';
+
 import { schema } from './schema';
 
 /**
@@ -28,14 +30,7 @@ import { schema } from './schema';
 
 const { nodes } = schema;
 
-/** The section's first heading level (7 or more: the section can have no headings). */
-export type FirstHeadingLevel = () => number;
-
-/** The document level of the section's heading `n` (1..6), or null when there is none. */
-export function headingLevel(firstLevel: FirstHeadingLevel, n: number): number | null {
-  const first = Math.max(1, Math.floor(firstLevel()));
-  return first > 6 ? null : Math.min(6, first + n - 1);
-}
+export { headingLevel, type FirstHeadingLevel };
 
 const isList = (node: PMNode) =>
   node.type === nodes['bullet_list'] || node.type === nodes['ordered_list'];

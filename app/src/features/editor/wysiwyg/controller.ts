@@ -59,6 +59,8 @@ import {
   type EditorCommandId,
 } from './plugins';
 import { schema } from './schema';
+import { writeFormatState, writeInsertCommands, type WriteInsertId } from './write-format';
+import type { FormatId, FormatState } from '@/features/editor/format/format-ids';
 
 export interface ControllerProps {
   /** The draft (LF text). The editor adopts it when it differs from what the editor itself last produced. */
@@ -266,7 +268,9 @@ export class EditorController {
   private destroyed = false;
   private readonly custom = supportsCustomHighlights();
   private readonly firstHeadingLevel = () => this.props.firstHeadingLevel;
-  private readonly commands: Record<EditorCommandId, Command>;
+  private readonly commands: Record<EditorCommandId | WriteInsertId, Command>;
+  /** The formatting toolbar's listeners (issue #487): told after every change of state. */
+  private readonly listeners = new Set<() => void>();
 
   constructor(container: HTMLElement, props: ControllerProps, host: AtomHost) {
     this.props = props;
@@ -285,7 +289,10 @@ export class EditorController {
       requestCitation: () => (this.props.readOnly ? undefined : this.props.requestCitation),
       firstHeadingLevel: this.firstHeadingLevel,
     };
-    this.commands = editorCommands(callbacks);
+    this.commands = {
+      ...editorCommands(callbacks),
+      ...writeInsertCommands((pos, from, to) => this.revealInSource(pos, from, to)),
+    };
     const plugins: Plugin[] = [
       ...buildPlugins(callbacks, props.placeholder),
       highlightDecorations(() => ({
@@ -445,8 +452,10 @@ export class EditorController {
         next.rendering,
       );
     }
-    if (next.readOnly !== previous.readOnly)
+    if (next.readOnly !== previous.readOnly) {
       this.view.setProps({ editable: () => !this.props.readOnly });
+      this.notify();
+    }
 
     if (next.value !== this.core.text) {
       if (this.pending.includes(next.value)) {
@@ -489,6 +498,45 @@ export class EditorController {
     if (this.props.readOnly && id !== 'editor.save') return false;
     this.view.focus();
     return this.commands[id](this.view.state, (tr) => this.view.dispatch(tr), this.view);
+  }
+
+  /**
+   * Runs the formatting command `id` (the toolbar's, the palette's and - for those with one - its
+   * key's) on the selection, with the focus in the text; false when it does nothing there.
+   */
+  format(id: FormatId): boolean {
+    if (this.props.readOnly) return false;
+    const command = this.commands[id];
+    this.view.focus();
+    return command(this.view.state, (tr) => this.view.dispatch(tr), this.view);
+  }
+
+  /** What the formatting toolbar shows for the selection now. */
+  formatState(): FormatState {
+    return writeFormatState(
+      this.view.state,
+      this.commands,
+      this.props.firstHeadingLevel,
+      this.props.readOnly,
+    );
+  }
+
+  /** Calls `listener` after every change of the editor's document or selection. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify() {
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Opens the Source view on `[from, to)` of the source of the atom at `pos` (a new formula's placeholder). */
+  private revealInSource(pos: number, from: number, to: number) {
+    const node = this.core.state.doc.nodeAt(pos);
+    if (!node || !node.isAtom) return;
+    const start = this.core.model.posToSrc(pos, 'start');
+    this.props.onEditInSource({ from: start + from, to: start + to });
   }
 
   /** Selects `[from, to)` of the source and scrolls it into view (the book search's hit). */
@@ -537,6 +585,7 @@ export class EditorController {
 
   destroy() {
     this.destroyed = true;
+    this.listeners.clear();
     if (this.paintFrame !== null) cancelAnimationFrame(this.paintFrame);
     if (this.selectionFrame !== null) cancelAnimationFrame(this.selectionFrame);
     this.stopRevealing?.();
@@ -557,6 +606,7 @@ export class EditorController {
       return;
     }
     this.view.updateState(applied.state);
+    this.notify();
     if (applied.docChanged) {
       if (applied.changes.length > 0 && this.tracked.length > 0)
         this.tracked = mapTracked(this.tracked, applied.changes);
@@ -591,6 +641,7 @@ export class EditorController {
     this.view.updateState(state);
     this.tracked = trackedFrom(this.props.highlights, value.length);
     this.placeSelection(from, to);
+    this.notify();
     this.schedulePaint();
     this.scheduleSelection();
   }
@@ -623,7 +674,10 @@ export class EditorController {
     }
     const tr = this.core.state.tr.setSelection(selection);
     const applied = this.core.apply(reveal ? tr.scrollIntoView() : tr);
-    if (applied.ok) this.view.updateState(applied.state);
+    if (applied.ok) {
+      this.view.updateState(applied.state);
+      this.notify();
+    }
   }
 
   private editInSource(pos: number) {
