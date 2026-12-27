@@ -640,8 +640,9 @@ def main(argv: list[str] | None = None) -> int:
             staged = {k: v for k, v in staged.items() if v.get("source")}
             path.write_text(json.dumps({"version": 1, "language": "en", "chapters": staged}), encoding="utf-8")
         entries = {}
+        only = {k for k in (args.digest_keys or "").split(",") if k}  # issue #484: a regenerate's chapter
         for chapter in [child for parent, child in edges if parent == "book"]:
-            if (staged.get(chapter) or {}).get("edited"):
+            if (staged.get(chapter) or {}).get("edited") or (only and chapter not in only):
                 continue
             sections = _chapter_sections(nodes, edges, sections_dir, chapter)
             if any(key in generated for key, _ in sections):

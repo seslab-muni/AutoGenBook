@@ -506,6 +506,9 @@ class RunConfig:
     # A summary and key terms closing each chapter, a glossary before the references (book mode,
     # `--digests`): a run drafts them for the chapters it wrote, exports print `out/digests.json`.
     digests: bool = False
+    # With `--digests`, `--digest-keys`: a run drafts the digests of these chapters only (issue #484:
+    # a regenerated section's chapter, not every chapter still without one); empty: as above.
+    digest_keys: tuple[str, ...] = ()
     # The reviewer's own reasoning effort (its review and its verification of
     # a revision; env AUTOGENBOOK_REVIEWER_REASONING_EFFORT); None: the global
     # AUTOGENBOOK_LLM_REASONING_EFFORT.
@@ -706,8 +709,8 @@ class RunConfig:
             draft_alt_texts = AltTextSettings(keys=tuple(k.strip() for k in (args.figure_keys or "").split(",") if k.strip()))
         if getattr(args, "figure_keys", None) and draft_alt_texts is None:
             raise ConfigError("--figure-keys needs --draft-alt-texts")
-        if getattr(args, "digest_keys", None) and draft_digests is None:
-            raise ConfigError("--digest-keys needs --draft-digests")
+        if getattr(args, "digest_keys", None) and draft_digests is None and not getattr(args, "digests", False):
+            raise ConfigError("--digest-keys needs --draft-digests or --digests")
         if getattr(args, "digests", False) and mode != "book":
             raise ConfigError("--digests is a book-mode option")
 
@@ -744,6 +747,9 @@ class RunConfig:
             extended_reviews=bool(getattr(args, "extended_reviews", False)) or _env_bool(env, "AUTOGENBOOK_EXTENDED_REVIEWS", False),
             ai_use=Path(args.ai_use) if getattr(args, "ai_use", None) else None,
             digests=bool(getattr(args, "digests", False)),
+            digest_keys=() if draft_digests is not None else tuple(
+                k.strip() for k in (getattr(args, "digest_keys", None) or "").split(",") if k.strip()
+            ),
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             writer_reasoning_effort=_effort(env, "AUTOGENBOOK_WRITER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),

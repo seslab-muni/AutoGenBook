@@ -1862,7 +1862,8 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
   digest and the run still succeeds. A resumed run that writes sections also redrafts chapters whose
   own digest is missing or was drafted from another text (an interrupted or failed digest step); a
   resume with nothing to write is an export, which drafts nothing and names the chapters without a
-  digest (`--draft-digests` drafts them).
+  digest (`--draft-digests` drafts them). `--digests --digest-keys 3` drafts the digests of those
+  chapters only (the web app's regenerate run names its section's chapter, issue #484).
 - **`--draft-digests`** (`--digest-keys 1,3`, else every chapter with text) drafts digests from the
   sections as they stand and generates nothing else (`run_kind: "digest"`).
 - **Output and stats.** Results go to `out/digests.json`, one entry per chapter key: `summary` and `terms`

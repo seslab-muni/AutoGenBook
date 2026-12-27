@@ -25,9 +25,11 @@ export function chapterSections(chapter: OutlineNode, flat: readonly OutlineNode
  */
 export function chaptersWithText(flat: readonly OutlineNode[]): Set<string> {
   const byId = new Map(flat.map((n) => [n.id, n]));
+  const parents = new Set(flat.map((n) => n.parentId).filter(Boolean));
   const out = new Set<string>();
   for (const node of flat) {
-    if (!node.contentMarkdown.trim()) continue;
+    // A digest is drafted from the sections' text (the leaves'), like the engine's `_chapter`.
+    if (parents.has(node.id) || !node.contentMarkdown.trim()) continue;
     let top = node;
     for (let parent = top.parentId ? byId.get(top.parentId) : undefined; parent;) {
       top = parent;

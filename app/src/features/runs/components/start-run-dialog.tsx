@@ -11,6 +11,7 @@ import { useCreateRunMutation } from '@/api/queries/runs';
 import type { AuditMode, OutputFormat, Project, RunOptionsIn } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ModelSelect } from '@/components/model-select';
 import {
   Dialog,
@@ -154,7 +155,15 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeModal()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        // The dialog itself takes the focus on opening, not the summaries' cost (whose tooltip
+        // would open and take the first Escape).
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Start a run</DialogTitle>
           <DialogDescription className="sr-only">
@@ -187,16 +196,20 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
               {(project.chapterDigests ?? true) ? (
                 <>
                   {' · '}
-                  <span
-                    role="img"
-                    aria-label={DIGESTS_COST}
-                    title={DIGESTS_COST}
-                    data-testid="start-run-digests"
-                    className="inline-flex items-center gap-0.5 align-middle"
-                  >
-                    <ListChecks aria-hidden="true" className="size-3.5" />
-                    <span aria-hidden="true">+6–10 %</span>
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={DIGESTS_COST}
+                        data-testid="start-run-digests"
+                        className="inline-flex items-center gap-0.5 rounded-sm align-middle outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        <ListChecks aria-hidden="true" className="size-3.5" />
+                        <span aria-hidden="true">+6–10 %</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-64">{DIGESTS_COST}</TooltipContent>
+                  </Tooltip>
                 </>
               ) : null}
             </p>

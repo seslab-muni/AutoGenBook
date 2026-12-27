@@ -328,6 +328,9 @@ def build_command(
                 argv += ["--digest-keys", ",".join(options.digest_keys)]
         elif options.digests:
             argv.append("--digests")
+            if options.digest_keys:
+                # Issue #484: a regenerate run drafts its own chapter's digest only.
+                argv += ["--digest-keys", ",".join(options.digest_keys)]
     if options.plan_only:
         # Issue #185: an outline proposal, not a book.
         argv.append("--plan-only")

@@ -205,7 +205,7 @@ describe('StartRunDialog', () => {
     await screen.findByRole('heading', { name: /Distributed Consensus/i });
     useUiStore.setState({ activeModal: 'start-run' });
     expect(
-      await screen.findByRole('img', {
+      await screen.findByRole('button', {
         name: 'Chapter summaries and key terms: about 6–10 % more tokens and time',
       }),
     ).toBeInTheDocument();

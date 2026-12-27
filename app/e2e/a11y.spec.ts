@@ -195,7 +195,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: 'Glossary', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: 'Run', exact: true }).click();
       await expect(
-        page.getByRole('img', {
+        page.getByRole('button', {
           name: 'Chapter summaries and key terms: about 6–10 % more tokens and time',
         }),
       ).toBeVisible();

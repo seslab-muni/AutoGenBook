@@ -504,4 +504,50 @@ async def test_a_regeneration_drafts_digests_only_once_the_book_has_some(
     assert chapter_a["id"] in await _digests(authed_client, pid)
     regen = await authed_client.post(f"/api/v1/projects/{pid}/outline/{section['id']}/regenerate", json={})
     assert regen.status_code == 202, regen.text
-    assert regen.json()["options"]["digests"] is True
+    # Its own chapter's digest only, not every chapter still without one.
+    assert (regen.json()["options"]["digests"], regen.json()["options"]["digestKeys"]) == (True, ["1"])
+    finished = await _drive(regen.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+
+
+async def test_one_drafted_chapter_does_not_make_a_regeneration_draft_the_others(
+    app, authed_client: AsyncClient, session_factory, file_storage, tmp_path: Path,
+) -> None:
+    """Issue #484: a person tries Draft on one chapter, then regenerates a section of another: the
+    run is told to draft that chapter's digest only (the engine would otherwise also draft every
+    chapter still without one)."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    pid, chapter_a, chapter_b, _base = await _book(authed_client, session_factory, file_storage, settings, digests=False)
+    assert (await authed_client.patch(f"/api/v1/projects/{pid}", json={"chapterDigests": True})).status_code == 200
+    draft = await authed_client.post(f"/api/v1/projects/{pid}/digest-runs", json={"nodeId": chapter_b["id"]})
+    assert draft.status_code == 202, draft.text
+    finished = await _drive(draft.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    assert set(await _digests(authed_client, pid)) == {chapter_b["id"]}
+    outline = (await authed_client.get(f"/api/v1/projects/{pid}/outline")).json()["items"]
+    section = next(n for n in outline if n["title"] == "Section A.1")
+    regen = await authed_client.post(f"/api/v1/projects/{pid}/outline/{section['id']}/regenerate", json={})
+    assert regen.status_code == 202, regen.text
+    assert (regen.json()["options"]["digests"], regen.json()["options"]["digestKeys"]) == (True, ["1"])
+    finished = await _drive(regen.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    assert set(await _digests(authed_client, pid)) == {chapter_a["id"], chapter_b["id"]}
+
+
+async def test_an_export_of_an_older_text_says_nothing_of_digests_there_are_none_of(
+    app, authed_client: AsyncClient, session_factory, file_storage, tmp_path: Path,
+) -> None:
+    """Issue #484: a project that just got the setting, its outline changed since the base run."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    pid, _a, _b, base = await _book(authed_client, session_factory, file_storage, settings, digests=False)
+    assert (await authed_client.patch(f"/api/v1/projects/{pid}", json={"chapterDigests": True})).status_code == 200
+    await _create_node(authed_client, pid, "Chapter C")
+    export = await authed_client.post(f"/api/v1/runs/{base['id']}/exports", json={"format": "latex"})
+    assert export.status_code == 202, export.text
+    finished = await _drive(export.json()["id"], session_factory, file_storage, settings)
+    assert finished.status.value == "succeeded", finished.error
+    messages = await _events(authed_client, export.json()["id"])
+    assert any("exported as the base run wrote it" in m for m in messages)
+    assert not any("left out of this export" in m for m in messages)
