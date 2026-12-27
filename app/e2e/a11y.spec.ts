@@ -5,6 +5,15 @@ import { login } from './support/auth';
 import { settled } from './support/settled';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
+/** Markdown the Source view highlights in every way it can: heading, emphasis, link, code, quote, list, math, HTML comment. */
+const MARKUP = [
+  '*Emphasis*, **strong**, ~~struck~~, `code`, [a link](https://example.org) and <https://example.org/x>.',
+  '> A quotation.',
+  '- A list item\n1. A numbered item',
+  'Inline math $a^2 + b^2 = c^2$ and a citation [kb_1].',
+  '<!-- a comment -->',
+  '```\nfenced code\n```',
+].join('\n\n');
 
 /**
  * Accessibility smoke (issue #23): `axe-core` over the login screen, the projects hub, the
@@ -144,7 +153,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${long.id}`, {
         headers: H,
         data: {
-          contentMarkdown: `## A long section\n\n${paragraphs.join('\n\n')}\n`,
+          // Markup of every kind the Source view colours, for its contrast (#414).
+          contentMarkdown: `## A long section\n\n${MARKUP}\n\n${paragraphs.join('\n\n')}\n`,
         },
       });
       expect(saved.ok()).toBeTruthy();
@@ -154,11 +164,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(scroller).toBeVisible();
       // The rule only looks at a region that scrolls: make sure this one does.
       expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-      await expectNoSeriousViolations(page, 'Source view of a long section', {
-        // CodeMirror's dark highlight palette (oneDark) is under 4.5:1 for several token colours
-        // (#414): until it is replaced, the dark run leaves the highlighted text out.
-        exclude: colorScheme === 'dark' ? ['.cm-content'] : [],
-      });
+      await expectNoSeriousViolations(page, 'Source view of a long section');
     });
 
     test('studio and its dialogs', async ({ page }) => {

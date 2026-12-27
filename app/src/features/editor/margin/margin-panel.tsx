@@ -61,6 +61,11 @@ interface MarginPanelProps {
   legacyNotes?: string | null | undefined;
   /** Shown under the header when anchored comments are unavailable for this section (LaTeX). */
   anchorNote?: string | undefined;
+  /**
+   * Its own "Margin" landmark (default). Off where the column around it is that landmark (the
+   * studio's right column, whose resize handle must sit inside it too, #414).
+   */
+  landmark?: boolean;
 }
 
 /** Fires `callback` once per animation frame at most, however often it is requested. */
@@ -127,6 +132,7 @@ export function MarginPanel({
   reviewerScore = null,
   legacyNotes = null,
   anchorNote,
+  landmark = true,
 }: MarginPanelProps) {
   const filter = useMarginStore((state) => state.filter);
   const { can } = useProjectAccess();
@@ -510,9 +516,13 @@ export function MarginPanel({
   }, [revealRequest, tops, focusedId, focus, revealCard]);
 
   const empty = !loading && !error && visible.length === 0 && !composer;
+  const Root = landmark ? 'aside' : 'div';
 
   return (
-    <aside aria-label="Margin" className="flex h-full min-h-0 flex-col bg-muted">
+    <Root
+      {...(landmark ? { 'aria-label': 'Margin' } : {})}
+      className="flex h-full min-h-0 flex-col bg-muted"
+    >
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
         <ToggleGroup
           aria-label="Filter margin cards"
@@ -647,6 +657,6 @@ export function MarginPanel({
           })}
         </div>
       </div>
-    </aside>
+    </Root>
   );
 }
