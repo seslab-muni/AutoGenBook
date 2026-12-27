@@ -16,7 +16,7 @@
 - Glossary: `GLOSSARY.md`
 
 Existing design notes:
-- Engine rewrite (new engine package, frozen API contract, phases): `ENGINE_REWRITE.md`
+- Engine rewrite (new engine package, frozen API contract, phases): `ENGINE_REWRITE.md`; its Appendix C is the benchmark snapshot of December 2026 (old vs new engine with production's models, citation support, lookup)
 - Old vs new engine: differences and measured results (retrieval and engine benchmarks on e-INFRA, September 2026): `ENGINE_COMPARISON.md`
 - Engine improvement research (literature review, code findings, hardened proposals and roadmap, September 2026): `ENGINE_RESEARCH.md`
 - Proposal mode repo analysis: `proposal_mode_repo_analysis.md`

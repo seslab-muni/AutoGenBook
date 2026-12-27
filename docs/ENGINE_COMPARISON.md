@@ -1,7 +1,8 @@
 # Old engine vs new engine: differences and measured results
 
 Status: measured on 27 September 2026 on branch `feat/158-engine-rewrite` (commit `4877035` plus the
-reranker fix described in section 5.3). Companion to `docs/ENGINE_REWRITE.md` (the design and plan);
+reranker fix described in section 5.3). A re-measurement with production's models of December 2026 (both bench books,
+both old-engine effort settings, citation support) is `docs/ENGINE_REWRITE.md` Appendix C. Companion to `docs/ENGINE_REWRITE.md` (the design and plan);
 this file records what is different and what was actually measured, so the numbers can be quoted.
 
 All LLM, embedding and reranking calls went to the e-INFRA CZ gateway
