@@ -102,6 +102,60 @@ describe('text alternatives of figures (issue #459)', () => {
     }
   }, 30000);
 
+  it('warns in the export dialog of the sections whose figures go out with their caption; Review opens the first (issue #480)', async () => {
+    place();
+    setAlt(PROJECT, A, 'Two generals send opposite orders.', 'confirmed', false);
+    const user = userEvent.setup();
+    renderRouterApp(`/p/${PROJECT}`);
+    await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    const exportDialog = await screen.findByRole('dialog', { name: 'Export' }, LONG);
+    const warning = await within(exportDialog).findByTestId('alt-text-warning', {}, LONG);
+    await waitFor(() =>
+      expect(warning).toHaveTextContent(
+        'Alt text not confirmed in section 1.1 “Formal Safety and Liveness Definitions” (1 figure). This figure is exported with its caption as the alternative text.',
+      ),
+    );
+    expect(warning).toHaveAttribute('role', 'status');
+    // The dialog says it as it opens, too.
+    expect(exportDialog).toHaveAccessibleDescription(/Alt text not confirmed in section 1\.1/);
+
+    await user.click(within(warning).getByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Figures' }, LONG);
+    const list = within(dialog).getByRole('listbox', { name: 'Figures' });
+    // On the unconfirmed figure, not the first one.
+    await waitFor(() =>
+      expect(within(list).getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true'),
+    );
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Text alternative' }),
+      'Loyal lieutenants in a row.',
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(altOf(B)?.altState).toBe('confirmed'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    const again = await screen.findByRole('dialog', { name: 'Export' }, LONG);
+    await within(again).findByRole('button', { name: 'Figures: all confirmed' }, LONG);
+    expect(within(again).getByTestId('alt-text-warning')).toBeEmptyDOMElement();
+  }, 30000);
+
+  it('shows a reader the warning without Review (issue #480)', async () => {
+    place();
+    setAlt(PROJECT, A, 'A draft nobody checked.', 'drafted', true);
+    db.setRole(PROJECT, 'reader');
+    const user = userEvent.setup();
+    renderRouterApp(`/p/${PROJECT}`);
+    await user.click(await screen.findByRole('button', { name: 'Export' }, LONG));
+    const exportDialog = await screen.findByRole('dialog', { name: 'Export' }, LONG);
+    const warning = await within(exportDialog).findByTestId('alt-text-warning', {}, LONG);
+    await waitFor(() => expect(warning).toHaveTextContent('section 1.1 “Formal Safety'));
+    expect(warning).toHaveTextContent('(2 figures)');
+    expect(within(warning).queryByRole('button')).not.toBeInTheDocument();
+  }, 30000);
+
   it('keeps the dialog open on Escape in the text and a failed save on its own figure', async () => {
     place();
     const user = userEvent.setup();

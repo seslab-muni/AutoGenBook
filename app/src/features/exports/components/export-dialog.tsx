@@ -37,6 +37,8 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { AltTextWarning } from '@/features/exports/components/alt-text-warning';
+import { altTextGap, altTextWarning } from '@/features/exports/lib/alt-text-gap';
 import { ArtifactsList } from '@/features/exports/components/artifacts-list';
 import { RunCostSummary } from '@/features/exports/components/run-cost-summary';
 import { findArtifact } from '@/features/exports/lib/artifacts';
@@ -97,11 +99,17 @@ export function ExportDialog({ project }: ExportDialogProps) {
   const activeModal = useUiStore((state) => state.activeModal);
   const closeModal = useUiStore((state) => state.closeModal);
   const openModal = useUiStore((state) => state.openModal);
+  const openFigure = useUiStore((state) => state.openFigure);
   const open = activeModal === 'export';
   // Issue #459: the book's pictures whose text alternative nobody confirmed.
-  const { data: placed } = useQuery({ ...altTexts.placed(project.id), enabled: open });
+  const { data: placed, isPending: placedPending } = useQuery({
+    ...altTexts.placed(project.id),
+    enabled: open,
+  });
   const pictures = placed?.items.filter((f) => !f.isTable).length ?? 0;
   const unconfirmed = placed?.unconfirmed ?? 0;
+  // Issue #480: the sections whose pictures an export prints with their caption as the alt text.
+  const altGap = useMemo(() => (placed ? altTextGap(placed.items) : null), [placed]);
   // Opened on one format (the palette's Export): its card's first action takes the focus once the
   // cards are there.
   const exportFormat = useUiStore((state) => state.exportFormat);
@@ -295,7 +303,8 @@ export function ExportDialog({ project }: ExportDialogProps) {
     (buildStillActive && (pendingRun === undefined || pendingRun.baseRunId === effectiveBaseRunId));
 
   let dialogBody: React.ReactNode;
-  if (runsPending) {
+  // Until the figures are read too: their warning (issue #480) must not push the body down later.
+  if (runsPending || placedPending) {
     dialogBody = (
       <div className="space-y-2">
         <Skeleton className="h-9 w-full" />
@@ -329,6 +338,8 @@ export function ExportDialog({ project }: ExportDialogProps) {
   } else {
     dialogBody = (
       <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        {/* Issue #480: only a person's alt text is exported. Review: a role that can confirm. */}
+        <AltTextWarning gap={altGap} onReview={can.edit ? openFigure : undefined} />
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-foreground" htmlFor="export-base-run">
             Base run
@@ -501,6 +512,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
           </Tooltip>
           <DialogDescription className="sr-only">
             Download the book's files or rebuild them with the current text.
+            {altGap && baseRun && !runsPending ? ` ${altTextWarning(altGap).full}` : null}
           </DialogDescription>
         </DialogHeader>
 

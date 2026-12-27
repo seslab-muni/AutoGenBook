@@ -144,7 +144,10 @@ function FiguresBody({
   const queryClient = useQueryClient();
   const { data, isPending, error } = useQuery(altTexts.placed(projectId));
   const pictures = useMemo(() => (data?.items ?? []).filter((f) => !f.isTable), [data]);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // Opened on one figure (the export dialog's warning: the first unconfirmed one), else the first.
+  const [selectedKey, setSelectedKey] = useState<string | null>(
+    () => useUiStore.getState().figureKey,
+  );
   const index = Math.max(
     0,
     pictures.findIndex((f) => f.key === selectedKey),

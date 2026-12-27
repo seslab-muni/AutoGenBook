@@ -501,7 +501,7 @@ Needs `run`. Body `{nodeId?}`: one chapter, or every chapter with text when omit
 
 ### Text alternatives of figures (issue #459)
 
-Each figure the book places has a text alternative: the text a screen reader says instead of the picture. Exports print only one a person confirmed or wrote (a draft nobody checked is not printed, and the caption stands in; see `docs/ENGINE_REWRITE.md` A.16 for why), as `alt` in Markdown, as the picture's description in Word, and as `\includegraphics[alt=…]` in LaTeX. The PDF is not tagged, so a screen reader gets nothing from it in the PDF (see `docs/ENGINE_REWRITE.md` A.16).
+Each figure the book places has a text alternative: the text a screen reader says instead of the picture. Exports print only one a person confirmed or wrote (a draft nobody checked is not printed, and the caption stands in; see `docs/ENGINE_REWRITE.md` A.16 for why), and the export's warnings name the sections whose pictures carry only their caption (issue #480), as `alt` in Markdown, as the picture's description in Word, and as `\includegraphics[alt=…]` in LaTeX. The PDF is not tagged, so a screen reader gets nothing from it in the PDF (see `docs/ENGINE_REWRITE.md` A.16).
 
 Its `altState` is one of:
 - `none`: there is none yet, and the caption stands in for it.

@@ -517,6 +517,26 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   base run's latest succeeded export, else the base run's own. Beside it, a warning icon with a count (issue #466;
   only when there are any) lists that export's warnings - a placed figure no source has, a cited source
   without a record, an outline changed since the base run - so nothing is missing from the files unsaid. Export runs are not offered as base runs. It is `aria-disabled` with its reason outside an editable Write view.
+- *Alt texts (issues #459, #480).* The export dialog's header has a figures icon (when the book places pictures)
+  with the number of pictures whose alt text nobody confirmed (a check once all are); it opens the **Figures**
+  dialog (`features/alt-texts/figures-dialog.tsx`): every placed picture in book order, its caption, the sentence
+  that refers to it and its alt text, which an editor confirms, corrects or writes and the vision model can draft.
+  An export carries only a confirmed alt text; any other picture gets its caption as the alternative text. So
+  when the current text places such pictures, the top of the dialog's body says so in words (the owner asked for
+  them here; `features/exports/components/alt-text-warning.tsx`, wording in `lib/alt-text-gap.ts`): "Alt text not
+  confirmed in sections 1.2, 2.1 and 3.4 (5 figures). These figures are exported with their captions as the
+  alternative text." (one section, one figure: "section 2.2 (1 figure). This figure is exported with its caption
+  …"). More than six sections: the first five and "and N more". The sections come from `GET …/figures/placed`
+  (`nodeId`, `sectionNumber`, `sectionTitle`; a figure placed twice is listed, and printed, once, at its first
+  placement; one in a deleted section is neither). The tooltip lists every section with its title, and a screen
+  reader gets that full text: the warning is a `status` region that is always there (so it is announced when it
+  appears) and is part of the dialog's description when the dialog opens with it. Its **Review** button (only
+  for a role that can edit) opens the Figures dialog on the first such picture (`ui-store.openFigure`); a reader
+  or reviewer sees the warning without it and can still look through the figures from the header icon. The
+  dialog shows its skeleton until the figures are read, so the warning never pushes the body down after it
+  rendered; once every picture is confirmed it is gone (the Figures dialog writes each save into the same
+  query). The export run itself names the same sections in its warnings (engine, see
+  `docs/ENGINE_REWRITE.md` A.16), so an older export says why its pictures carry only their captions.
 
 **Margin workspace: anchors, comments and highlights (issue #182, phase 2).**
 Human comments live in the margin, a `bg-muted` column (376px by default; on wide screens a
