@@ -604,12 +604,12 @@ describe('review cards in the margin (routed, MSW-backed)', () => {
 describe('the legacy right-pane drawer is gone (routed)', () => {
   it('an old ?tab= link still opens the studio on the margin, with no Copilot/Review switch', async () => {
     renderRouterApp(`${NODE_URL}&tab=review`);
-    await screen.findByRole('complementary', { name: 'Margin' }, LONG);
+    // The margin's own filter is the only Review control left (the column's "Margin" landmark is
+    // there before the section's margin is, #414).
+    expect(await screen.findByRole('radio', { name: 'Review' }, LONG)).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Copilot' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Review' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Copilot' })).not.toBeInTheDocument();
-    // The margin's own filter is the only Review control left.
-    expect(screen.getByRole('radio', { name: 'Review' })).toBeInTheDocument();
   }, 30000);
 });
 
