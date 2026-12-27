@@ -84,7 +84,8 @@ const inCode = (state: EditorState, range: SelectionRange) =>
 /** The lines `range` touches (a selection ending at a line's start does not touch that line). */
 function linesOf(state: EditorState, range: SelectionRange): Line[] {
   const first = state.doc.lineAt(range.from);
-  const endPos = range.to > range.from && state.doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
+  const endPos =
+    range.to > range.from && state.doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
   const last = state.doc.lineAt(Math.max(range.from, endPos));
   const lines: Line[] = [];
   for (let n = first.number; n <= last.number; n += 1) lines.push(state.doc.line(n));
@@ -190,7 +191,10 @@ function toggleInline(state: EditorState, id: InlineId): TransactionSpec | null 
     ]);
     return {
       changes,
-      selection: EditorSelection.range(changes.mapPos(main.anchor, 1), changes.mapPos(main.head, -1)),
+      selection: EditorSelection.range(
+        changes.mapPos(main.anchor, 1),
+        changes.mapPos(main.head, -1),
+      ),
     };
   }
   if (inCode(state, main)) return null;
@@ -209,7 +213,10 @@ function inlineMathSpans(text: string): { from: number; to: number }[] {
   return spans;
 }
 
-function inlineMathAt(state: EditorState, range: SelectionRange): { from: number; to: number } | null {
+function inlineMathAt(
+  state: EditorState,
+  range: SelectionRange,
+): { from: number; to: number } | null {
   const line = state.doc.lineAt(range.from);
   if (range.to > line.to) return null;
   for (const span of inlineMathSpans(line.text)) {
@@ -230,7 +237,10 @@ function toggleMath(state: EditorState): TransactionSpec | null {
     ]);
     return {
       changes,
-      selection: EditorSelection.range(changes.mapPos(main.anchor, 1), changes.mapPos(main.head, -1)),
+      selection: EditorSelection.range(
+        changes.mapPos(main.anchor, 1),
+        changes.mapPos(main.head, -1),
+      ),
     };
   }
   if (inCode(state, main)) return null;
@@ -284,7 +294,10 @@ function toggleDisplayMath(state: EditorState): TransactionSpec | null {
     ]);
     return {
       changes,
-      selection: EditorSelection.range(changes.mapPos(main.anchor, 1), changes.mapPos(main.head, -1)),
+      selection: EditorSelection.range(
+        changes.mapPos(main.anchor, 1),
+        changes.mapPos(main.head, -1),
+      ),
     };
   }
   if (inCode(state, main) || isCodeLine(state, headLine)) return null;
@@ -354,7 +367,11 @@ function blockSelection(state: EditorState, changes: readonly ChangeSpec[]): Edi
   );
 }
 
-function toggleHeading(state: EditorState, n: number, ctx: SourceFormatContext): TransactionSpec | null {
+function toggleHeading(
+  state: EditorState,
+  n: number,
+  ctx: SourceFormatContext,
+): TransactionSpec | null {
   const level = n === 0 ? null : headingLevel(() => ctx.firstHeadingLevel, n);
   if (n !== 0 && level === null) return null;
   const lines = linesOf(state, state.selection.main).filter((line) => !isBlank(line));
@@ -371,7 +388,11 @@ function toggleHeading(state: EditorState, n: number, ctx: SourceFormatContext):
     const target = off ? null : level;
     if (current === target) continue;
     const prefixEnd = line.from + (match ? match[0].length : 0);
-    changes.push({ from: line.from, to: prefixEnd, insert: target ? `${'#'.repeat(target)} ` : '' });
+    changes.push({
+      from: line.from,
+      to: prefixEnd,
+      insert: target ? `${'#'.repeat(target)} ` : '',
+    });
   }
   if (changes.length === 0) return null;
   return { changes, selection: blockSelection(state, changes) };
@@ -389,7 +410,9 @@ function toggleList(state: EditorState, kind: 'bullet' | 'ordered'): Transaction
       selection: EditorSelection.cursor(line.from + insert.length),
     };
   }
-  if (lines.some((line) => headingOf(unquoted(line.text).rest) !== null || isCodeLine(state, line))) {
+  if (
+    lines.some((line) => headingOf(unquoted(line.text).rest) !== null || isCodeLine(state, line))
+  ) {
     return null;
   }
   const off = lines.every((line) => listOf(line.text) === kind);
@@ -445,7 +468,10 @@ function linkAt(
   if (!node) return null;
   const open = node.firstChild;
   let close: SyntaxNode | null = open?.nextSibling ?? null;
-  while (close && !(close.name === 'LinkMark' && state.doc.sliceString(close.from, close.to) === ']')) {
+  while (
+    close &&
+    !(close.name === 'LinkMark' && state.doc.sliceString(close.from, close.to) === ']')
+  ) {
     close = close.nextSibling;
   }
   if (!open || !close || open.name !== 'LinkMark') return null;
@@ -548,10 +574,7 @@ export function sourceFormatState(state: EditorState, ctx: SourceFormatContext):
   if (linkAt(state, main)) active.add('editor.link');
   if (inlineMathAt(state, main)) active.add('editor.math');
   const headLine = state.doc.lineAt(main.head);
-  if (
-    ONE_LINE_DISPLAY.test(headLine.text) ||
-    displayMathAround(state, headLine.number) !== null
-  ) {
+  if (ONE_LINE_DISPLAY.test(headLine.text) || displayMathAround(state, headLine.number) !== null) {
     active.add('editor.displayMath');
   }
   const list = listOf(headLine.text);

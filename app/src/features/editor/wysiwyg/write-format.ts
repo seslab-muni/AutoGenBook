@@ -35,8 +35,11 @@ export type RevealInSource = (pos: number, from: number, to: number) => void;
 /** The formatting commands with no key of their own. */
 export type WriteInsertId = 'editor.math' | 'editor.displayMath' | 'editor.table';
 
-const isAtom = (node: PMNode | null | undefined, type: 'atom_inline' | 'atom_block', kind: string) =>
-  !!node && node.type === nodes[type] && node.attrs['kind'] === kind;
+const isAtom = (
+  node: PMNode | null | undefined,
+  type: 'atom_inline' | 'atom_block',
+  kind: string,
+) => !!node && node.type === nodes[type] && node.attrs['kind'] === kind;
 
 function selectedAtom(state: EditorState, type: 'atom_inline' | 'atom_block', kind: string) {
   const { selection } = state;

@@ -13,7 +13,7 @@ import { citeAt, linkTo, sourceFormat, sourceFormatState, unlink } from './sourc
  */
 function stateOf(marked: string): EditorState {
   const caret = marked.indexOf('‸');
-  let doc = marked;
+  let doc: string;
   let selection: EditorSelection;
   if (caret >= 0) {
     doc = marked.replace('‸', '');
@@ -76,7 +76,9 @@ describe('Source view inline marks', () => {
   });
 
   it('wraps each line of a selection over several lines', () => {
-    expect(apply('«First line\nsecond line»', 'editor.italic')).toBe('*«First line*\n*second line»*');
+    expect(apply('«First line\nsecond line»', 'editor.italic')).toBe(
+      '*«First line*\n*second line»*',
+    );
   });
 
   it('does not format inside code', () => {
@@ -110,7 +112,9 @@ describe('Source view inline formula', () => {
 
 describe('Source view display formula', () => {
   it('puts the selected line between fences of their own', () => {
-    expect(apply('Before\n«x^2»\nAfter', 'editor.displayMath')).toBe('Before\n$$\n«x^2»\n$$\nAfter');
+    expect(apply('Before\n«x^2»\nAfter', 'editor.displayMath')).toBe(
+      'Before\n$$\n«x^2»\n$$\nAfter',
+    );
   });
 
   it('splits the line around a selection in its middle', () => {

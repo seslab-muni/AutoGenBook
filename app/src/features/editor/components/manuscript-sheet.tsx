@@ -4,6 +4,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,7 +16,6 @@ import { useTheme } from 'next-themes';
 import {
   Copy,
   Download,
-  BookMarked,
   ExternalLink,
   GitCompareArrows,
   History,
@@ -47,12 +47,19 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { BINDINGS, shortcutLabel } from '@/features/commands/bindings';
-import type { EditorCommandId } from '@/features/commands/keys';
+import { formatPaletteCommands } from '@/features/editor/format/format-commands';
+import {
+  headingCount,
+  type FormatId,
+  type FormatTarget,
+} from '@/features/editor/format/format-ids';
+import { FormatToolbar } from '@/features/editor/format/format-toolbar';
+import { SourceAsks } from '@/features/editor/format/source-asks';
+import { SourceFormatBridge } from '@/features/editor/format/source-bridge';
 import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import {
   ChapterOptionsPopover,
@@ -249,7 +256,6 @@ export function ManuscriptSheet({
   const [cmView, setCmView] = useState<EditorView | null>(null);
   /** The editable Write view, once it exists (the read-only first paint has none). */
   const [editor, setEditor] = useState<MarkdownEditorHandle | null>(null);
-  const citeOnClose = useRef(false);
   /** Where the Source view puts its selection when it opens (from the Write view's selection or an atom). */
   const [sourceSelection, setSourceSelection] = useState<{
     from: number;
@@ -418,6 +424,29 @@ export function ManuscriptSheet({
     () => effectiveSources.sources.map(citableSource),
     [effectiveSources.sources],
   );
+  // The formatting toolbar's view of the open editor (issue #487): the Write view's handle, or the
+  // Source view's CodeMirror through its bridge (its keys, its listener, its prompts).
+  const [sourceBridge] = useState(() => new SourceFormatBridge());
+  useLayoutEffect(() => {
+    sourceBridge.configure({ firstHeadingLevel: node.level + 2 }, citableSources.length > 0);
+  }, [sourceBridge, node.level, citableSources.length]);
+  useEffect(() => {
+    sourceBridge.attach(view === 'source' ? cmView : null);
+  }, [sourceBridge, view, cmView]);
+  const writeTarget = useMemo<FormatTarget | null>(
+    () =>
+      editor
+        ? {
+            view: 'write',
+            state: editor.formatState,
+            run: editor.format,
+            subscribe: editor.subscribe,
+          }
+        : null,
+    [editor],
+  );
+  const formatTarget: FormatTarget | null =
+    view === 'source' ? (cmView ? sourceBridge.target : null) : writeTarget;
   // Issue #176: the citations in the project's style, rendered by the API.
   const citationsById = useMemo(
     () => new Map(citations.map((citation) => [citation.id, citation])),
@@ -1131,38 +1160,27 @@ export function ManuscriptSheet({
   // runs them. The palette gives the focus back to the text before a command runs, so the selection
   // they act on is the one the author left.
   const [figuresOpen, setFiguresOpen] = useState(false);
-  const notInWrite =
-    view !== 'write'
-      ? 'Only in the Write view.'
-      : readOnly
-        ? runWrites
-          ? 'Not while a run is writing this section.'
-          : notAllowed
-        : !writeEditable
-          ? 'This section is not edited in the Write view.'
-          : !editor
-            ? 'The editor is still loading.'
-            : undefined;
+  // The formatting commands (issue #487): the open view's, as its toolbar and keys run them.
+  const firstHeadingLevel = node.level + 2;
+  const formatBlocked = readOnly
+    ? runWrites
+      ? 'Not while a run is writing this section.'
+      : notAllowed
+    : useLatex
+      ? 'This section holds LaTeX: formatting is for Markdown.'
+      : view === 'write' && !writeEditable
+        ? 'This section is not edited in the Write view.'
+        : !formatTarget
+          ? 'The editor is still loading.'
+          : null;
+  const formatReasons: Partial<Record<FormatId, string>> =
+    citableSources.length === 0 ? { 'editor.cite': 'No source to cite here.' } : {};
   const figureReason =
     view === 'write' && editor
       ? null
       : !nodeIsLeaf
         ? 'Figures go into the text of a section; select a leaf section'
         : 'Figures are placed in the Write view of a Markdown section';
-  const writeCommand = (id: EditorCommandId, keywords: string[] = []): Command => ({
-    id,
-    title: BINDINGS[id].title,
-    group: 'Editor',
-    keywords,
-    disabledReason: notInWrite,
-    run: () => {
-      // A command that does nothing where the caret is (a heading in a list, a link with nothing
-      // selected) says so instead of closing the palette silently.
-      if (editor && !editor.run(id)) {
-        toast.message(`${BINDINGS[id].title} does not apply here.`);
-      }
-    },
-  });
   const sectionCommands: Command[] = [
     {
       id: 'editor.toggleView',
@@ -1179,27 +1197,12 @@ export function ManuscriptSheet({
       disabledReason: hasRounds ? undefined : 'The review did not revise this section.',
       run: () => showChanges(),
     },
-    writeCommand('editor.bold'),
-    writeCommand('editor.italic'),
-    writeCommand('editor.code'),
-    writeCommand('editor.link', ['url']),
-    writeCommand('editor.paragraph', ['text', 'normal']),
-    writeCommand('editor.heading1', ['title']),
-    writeCommand('editor.heading2', ['title']),
-    writeCommand('editor.heading3', ['title']),
-    writeCommand('editor.heading4', ['title']),
-    writeCommand('editor.heading5', ['title']),
-    writeCommand('editor.heading6', ['title']),
-    writeCommand('editor.bulletList'),
-    writeCommand('editor.orderedList'),
-    writeCommand('editor.quote', ['blockquote']),
-    writeCommand('editor.undo'),
-    writeCommand('editor.redo'),
-    {
-      ...writeCommand('editor.cite', ['reference', 'source', 'bibliography']),
-      disabledReason:
-        notInWrite ?? (citableSources.length === 0 ? 'No source to cite here.' : undefined),
-    },
+    ...formatPaletteCommands(
+      formatTarget,
+      formatBlocked ?? undefined,
+      headingCount(firstHeadingLevel),
+      formatReasons,
+    ),
     {
       id: 'editor.figure',
       title: 'Insert figure or figure reference',
@@ -1426,23 +1429,7 @@ export function ManuscriptSheet({
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                onCloseAutoFocus={(event) => {
-                  // "Insert citation": once the menu has closed, the picker takes the focus (not
-                  // the menu's button, which Radix would focus).
-                  if (!citeOnClose.current) return;
-                  citeOnClose.current = false;
-                  if (editor?.cite()) event.preventDefault();
-                }}
-              >
-                {writeEditable && view === 'write' && editor && citableSources.length > 0 ? (
-                  <DropdownMenuItem onSelect={() => (citeOnClose.current = true)}>
-                    <BookMarked />
-                    Insert citation
-                    <DropdownMenuShortcut>{shortcutLabel('editor.cite')}</DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                ) : null}
+              <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={handleCopy}>
                   <Copy />
                   Copy Markdown
@@ -1542,6 +1529,19 @@ export function ManuscriptSheet({
             again on your next edit or with {shortcutLabel('editor.save')}.
           </div>
         ) : null}
+        <FormatToolbar
+          target={formatTarget}
+          disabledReason={formatBlocked}
+          reasons={formatReasons}
+          headingCount={headingCount(firstHeadingLevel)}
+        />
+        {view === 'source' && !readOnly ? (
+          <SourceAsks
+            bridge={sourceBridge}
+            citableSources={citableSources}
+            citableSourcesLoading={effectiveSources.loading}
+          />
+        ) : null}
         <CitationRenderingContext.Provider value={rendering}>
           <CitationStatusContext.Provider value={statuses}>
             <CitationLabelContext.Provider value={labelCluster}>
@@ -1565,6 +1565,7 @@ export function ManuscriptSheet({
                       theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
                       onSelectionChange={setSelection}
                       onCreateEditor={setCmView}
+                      extensions={sourceBridge.extension}
                       onHighlightClick={handleHighlightClick}
                       onHighlightsMapped={handleHighlightsMapped}
                       initialSelection={sourceSelection}
@@ -1613,7 +1614,7 @@ export function ManuscriptSheet({
                               citableSourcesLoading: effectiveSources.loading,
                               initialSelection: initialWriteSelection,
                               // The section's heading is `#` x (level + 1) in the assembled document.
-                              firstHeadingLevel: node.level + 2,
+                              firstHeadingLevel,
                             }}
                           />
                         )}

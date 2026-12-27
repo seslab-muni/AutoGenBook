@@ -55,7 +55,13 @@ describe('Copilot in the editable Write view (routed)', () => {
     expect(editorInternals().core.text).toBe(accepted);
 
     // The toast's Undo is the way back: a content write guarded by the hash, adopted the same way.
-    await user.click(await screen.findByRole('button', { name: 'Undo' }, LONG));
+    // (The toast's, not the formatting toolbar's Undo, which is the editor's own history.)
+    const toast = await waitFor(() => {
+      const toaster = document.querySelector<HTMLElement>('[data-sonner-toaster]');
+      expect(toaster).not.toBeNull();
+      return toaster!;
+    }, LONG);
+    await user.click(await within(toast).findByRole('button', { name: 'Undo' }, LONG));
     await waitFor(() => expect(editorInternals().core.text).toBe(original), LONG);
     expect(db.outlineNodes.get('rl-sec-1-1')!.contentMarkdown).toBe(original);
   }, 60000);

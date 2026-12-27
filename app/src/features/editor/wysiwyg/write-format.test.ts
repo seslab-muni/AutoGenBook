@@ -16,7 +16,11 @@ afterEach(() => {
 function open(
   text: string,
   needle: string,
-  { caret = false, offset = 0, ...overrides }: Partial<ControllerProps> & { caret?: boolean; offset?: number } = {},
+  {
+    caret = false,
+    offset = 0,
+    ...overrides
+  }: Partial<ControllerProps> & { caret?: boolean; offset?: number } = {},
 ): Harness {
   harness = mount(text, overrides);
   const at = text.indexOf(needle);
