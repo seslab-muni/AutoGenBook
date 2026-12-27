@@ -208,10 +208,7 @@ _SENSITIVE_MESSAGE_RE = re.compile(r"https?://|/(?:[\w.\-]+/)+[\w.\-]*")
 # Per-user LLM key: shown verbatim to the user, both as the 409 on admission and (when the
 # policy changed after queueing) as the failed run's `error`. Contains no path/URL, so
 # `_sanitize_run_error` passes it through.
-LLM_KEY_REQUIRED_MESSAGE = (
-    "This deployment requires your own LLM API key to start runs; "
-    "set it in your account settings first"
-)
+LLM_KEY_REQUIRED_MESSAGE = "This needs your own LLM API key. Add it in your account settings."
 LLM_KEY_REQUIRED_CODE = "llm_key_required"
 LLM_KEY_UNDECRYPTABLE_MESSAGE = (
     "Your stored LLM API key could not be decrypted (the server's encryption key was "
@@ -571,6 +568,11 @@ class RunService:
                     f"outline node {node_id} holds content-locked sections; unlock them first"
                 )
             node_key = node.cli_key
+        # Refused before anything changes (issue #481): a person without the key the policy asks
+        # for must not cancel the proposal someone else is waiting for.
+        key_missing = await self._llm_key_missing(started_by)
+        if key_missing:
+            raise _admission_conflict(LLM_KEY_REQUIRED_MESSAGE)
         # Cancelling commits (and so releases the admission lock): take it again
         # and look again until no other proposal is left, so two requests at
         # once still leave exactly one proposal running.
@@ -592,7 +594,7 @@ class RunService:
             blocked_by_full_run=False,
             lane_runs=[],
             cap=self._settings.max_queued_runs_per_project,
-            llm_key_missing=await self._llm_key_missing(started_by),
+            llm_key_missing=key_missing,
         )
         if blocker is not None:
             raise _admission_conflict(blocker)
@@ -1975,7 +1977,9 @@ class GenerationService:
             if shutdown.is_set() or self._lease_lost.is_set():
                 # The CLI subprocess was already SIGTERM'd (via `should_cancel`).
                 raise _Interrupted
-            return await self._finalize(run, exit_code, project, timed_out=timed_out)
+            return await self._finalize(
+                run, exit_code, project, timed_out=timed_out, own_key=user_llm_key is not None
+            )
         except _Interrupted:
             # Outside the handlers below on purpose: a failed hand-back must not fail the run
             # (the worker logs it, and `requeue_stale` requeues the run).
@@ -2932,7 +2936,7 @@ class GenerationService:
         return exit_code, timed_out_event.is_set()
 
     async def _finalize(
-        self, run: Run, exit_code: int, project: Project, *, timed_out: bool = False
+        self, run: Run, exit_code: int, project: Project, *, timed_out: bool = False, own_key: bool = False
     ) -> Run:
         run_meta = await run_in_threadpool(_read_run_meta, run.work_dir)
         if not _run_meta_belongs_to_this_attempt(run_meta, run.started_at):
@@ -2977,6 +2981,7 @@ class GenerationService:
                     exit_code=exit_code,
                     llm_model=llm_model,
                     run_dialog=run.kind == RunKind.full,
+                    own_key=own_key,
                 )
                 error, error_detail = failure.message, failure.detail
                 if failure.detail is not None:

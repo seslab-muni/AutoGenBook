@@ -645,6 +645,33 @@ async def test_an_owner_key_that_does_not_decrypt_skips_the_llm_step(
     assert resolver.llm_given == [False]  # never the deployment key in its place
 
 
+@pytest.mark.parametrize("found", [False, True])
+async def test_no_key_under_required_skips_the_llm_step_and_says_so(
+    authed_client: AsyncClient, session_factory, file_storage, found: bool
+) -> None:
+    """Issue #481: an uploader without a key under `required` gets lookups but no model reading the
+    file, never the deployment key; a source left without a record says why."""
+    from cryptography.fernet import Fernet
+
+    outcome = _found() if found else (lambda _p, _id: ResolveResult(None, "missing"))
+    resolver = FakeResolver(outcome)
+    env = {"AUTOGENBOOK_LLM_BASE_URL": "http://llm.local/v1", "AUTOGENBOOK_LLM_API_KEY": "deployment"}
+    registry = SourceJobRegistry([BibliographyJob(resolver_factory=resolver.factory, env=env)])
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id)
+    settings = _settings(llm_key_encryption_key=Fernet.generate_key().decode(), llm_key_policy="required")
+    runner = SourceJobRunner(session_factory, file_storage, settings, registry, "worker-1")
+    assert await runner.run_next(asyncio.Event()) is True
+    assert resolver.llm_given == [False]
+    listed = await _source(authed_client, project_id, source["id"])
+    [bib_job] = [j for j in listed["jobs"] if j["kind"] == KIND]
+    if found:  # a lookup found it: nothing to explain
+        assert (listed["bibStatus"], bib_job["reason"]) == ("verified", None)
+    else:
+        assert (listed["bibStatus"], bib_job["status"], bib_job["reason"]) == ("missing", "succeeded", "no_llm_key")
+        assert bib_job["note"] == "no LLM API key to read the file with"
+
+
 def _doi_transport(responses: dict[str, httpx.Response]) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         return responses.get(unquote(str(request.url)), httpx.Response(404))

@@ -221,7 +221,9 @@ class SourceJobCreate(BaseSchema):
 # `lookups_unanswered`: the services did not answer on the record lookup's last attempt; the rest
 # (issue #401) say why a scan gave no text to look up: `scan` - no text layer and OCR is off,
 # `ocr_failed` - OCR failed on a page, `ocr_language` - read without a model for the book's language.
-SourceJobReason = Literal["lookups_unanswered", "scan", "ocr_failed", "ocr_language"]
+# `no_llm_key` (issue #481, `bibliography` and `figures`): the person the job is for has no usable
+# LLM key under `LLM_KEY_POLICY`, so no model read the file or described its figures.
+SourceJobReason = Literal["lookups_unanswered", "scan", "ocr_failed", "ocr_language", "no_llm_key"]
 _REASONS = frozenset(get_args(SourceJobReason))
 
 

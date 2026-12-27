@@ -166,7 +166,7 @@ function llmKeyRequiredProblem(request: Request) {
     409,
     'Conflict',
     new URL(request.url).pathname,
-    'This deployment requires your own LLM API key to start runs; set it in your account settings first',
+    'This needs your own LLM API key. Add it in your account settings.',
     'llm_key_required',
   );
 }
