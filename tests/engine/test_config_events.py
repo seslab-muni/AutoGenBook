@@ -171,6 +171,8 @@ def test_writer_token_cap_env(tmp_path: Path) -> None:
     cfg = _cfg(base, {"AUTOGENBOOK_WRITER_TOKEN_CAP_BASE": "12000", "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD": "4.5",
                       "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT": "Minimal"})
     assert (cfg.writer_token_cap_base, cfg.writer_token_cap_per_word, cfg.writer_length_fallback_effort) == (12000, 4.5, "minimal")
+    assert _cfg(base, {}).writer_whitespace_run == 0
+    assert _cfg(base, {"AUTOGENBOOK_WRITER_WHITESPACE_RUN": "64"}).writer_whitespace_run == 64
     with pytest.raises(ConfigError, match="AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT"):
         _cfg(base, {"AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT": "tiny"})
 

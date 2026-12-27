@@ -61,6 +61,7 @@ class Agent(Generic[Out]):
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         raise_on_length: bool = False,
+        abort_whitespace_run: int = 0,
     ) -> Out:
         messages = self.messages(values)
 
@@ -68,7 +69,7 @@ class Agent(Generic[Out]):
             return await llm.structured(
                 msgs, self.output, label=self.label, role=self.role, model=use_model,
                 node_key=node_key, temperature=self.temperature, max_tokens=max_tokens, reasoning_effort=reasoning_effort,
-                raise_on_length=raise_on_length,
+                raise_on_length=raise_on_length, abort_whitespace_run=abort_whitespace_run,
             )
 
         out = await call(messages, model)

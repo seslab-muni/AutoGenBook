@@ -49,7 +49,7 @@ from engine.agents.models import (
 from engine.assemble.citations import CitationIndex, Reference, cited_keys, document_group, resolve_numeric
 from engine.assemble.markdown import read_section, section_path, strip_writing_instructions
 from engine.polish.copyedit import PolishOutcome, copyedit
-from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, OutputLimitError, SchemaError
+from engine.errors import EXIT_AUDIT, EXIT_FAILURE, EngineError, OutputLimitError, SchemaError, WhitespaceRunError
 from engine.figures.describe import FigureDescriber
 from engine.figures.kb import collect_figures, refresh_figures
 from engine.figures.markers import (
@@ -238,7 +238,7 @@ class BookRun:
         self.patched: list[str] = []
         self.polish_stats: dict[str, int] = {"sections": 0, "applied": 0, "rejected": 0, "failed_chunks": 0}
         # The writer's output cap (issue #475): replies cut off at the cap, and how their second asking ended.
-        self.writer_cap_stats: dict[str, int] = {"capped": 0, "fell_back": 0, "failed": 0}
+        self.writer_cap_stats: dict[str, int] = {"capped": 0, "whitespace": 0, "fell_back": 0, "failed": 0}
         # Does each cited excerpt state its sentence (issue #354)? None: the check is off.
         self.support = SupportCheck.from_settings(self.cfg.citation_check_settings) if self.cfg.citation_check else None
         self.scheduler = Scheduler(
@@ -338,8 +338,9 @@ class BookRun:
             "skipped_tasks": sorted(result.skipped),
             "optional_failed": sorted(result.soft_failed),
             "polish": self.polish_stats,
-            **({"writer_cap": {**self.writer_cap_stats, "base": self.cfg.writer_token_cap_base, "per_word": self.cfg.writer_token_cap_per_word}}
-               if self.cfg.writer_token_cap_base > 0 else {}),
+            **({"writer_cap": {**self.writer_cap_stats, "base": self.cfg.writer_token_cap_base, "per_word": self.cfg.writer_token_cap_per_word,
+                               "whitespace_run": self.cfg.writer_whitespace_run}}
+               if self.cfg.writer_token_cap_base > 0 or self.cfg.writer_whitespace_run > 0 else {}),
             **({"citation_support": {**self.support.stats, "rule": self.support.rule}} if self.support is not None else {}),
             "passes_skipped": self._passes_skipped(),
             **({"digests": self.digest_stats} if self.digest_stats else {}),
@@ -1622,28 +1623,33 @@ class BookRun:
 
     async def _write(self, agent: str, values: Mapping[str, Any], key: str) -> Any:
         """One request that writes a section's text (draft, revision, length adjustment), at the
-        writer's reasoning effort. With the writer's output cap on (`writer_token_cap_base`), its
-        completion is capped by the section's target words, and a reply cut off there is asked once
-        more at `writer_length_fallback_effort` instead of being repaired (issue #475)."""
+        writer's reasoning effort. With the writer's guard on (issue #475) - an output cap
+        (`writer_token_cap_base` + `writer_token_cap_per_word` x the section's target words) and/or an
+        early stop at a run of whitespace (`writer_whitespace_run`) - a reply cut off or stopped there
+        is not repaired but asked once more at `writer_length_fallback_effort`."""
         run = self.agents[agent].run
         effort = self.cfg.writer_reasoning_effort
-        if self.cfg.writer_token_cap_base <= 0:
+        cfg = self.cfg
+        if cfg.writer_token_cap_base <= 0 and cfg.writer_whitespace_run <= 0:
             return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort)
-        words = int(values.get("target_words") or 0)
-        if not words and self.graph is not None:
-            words = lines_to_words(target_lines(float(self.graph.nodes[key].get("n_pages", 1.0))))
-        cap = self.cfg.writer_token_cap_base + int(round(self.cfg.writer_token_cap_per_word * words))
+        cap: int | None = None
+        if cfg.writer_token_cap_base > 0:
+            words = int(values.get("target_words") or 0)
+            if not words and self.graph is not None:
+                words = lines_to_words(target_lines(float(self.graph.nodes[key].get("n_pages", 1.0))))
+            cap = cfg.writer_token_cap_base + int(round(cfg.writer_token_cap_per_word * words))
+        guard = {"max_tokens": cap, "raise_on_length": True, "abort_whitespace_run": cfg.writer_whitespace_run}
         try:
-            return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort, max_tokens=cap, raise_on_length=True)
-        except OutputLimitError:
-            self.writer_cap_stats["capped"] += 1
-            fallback = self.cfg.writer_length_fallback_effort
-            self.sink.emit(
-                "generate", f"Section {key}: the {agent} reply reached its {cap}-token cap; asking once more at reasoning effort {fallback}",
-                level="warning", node_key=key,
-            )
+            return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort, **guard)
+        except OutputLimitError as exc:
+            kind = "whitespace" if isinstance(exc, WhitespaceRunError) else "capped"
+            self.writer_cap_stats[kind] += 1
+            fallback = cfg.writer_length_fallback_effort
+            what = "ran into a run of whitespace" if kind == "whitespace" else f"reached its {cap}-token cap"
+            self.sink.emit("generate", f"Section {key}: the {agent} reply {what}; asking once more at reasoning effort {fallback}",
+                           level="warning", node_key=key)
         try:
-            out = await run(self.ctx.llm, values, node_key=key, reasoning_effort=fallback, max_tokens=cap, raise_on_length=True)
+            out = await run(self.ctx.llm, values, node_key=key, reasoning_effort=fallback, **guard)
         except OutputLimitError:
             self.writer_cap_stats["failed"] += 1
             raise

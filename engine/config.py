@@ -525,6 +525,12 @@ class RunConfig:
     writer_token_cap_base: int = 0
     writer_token_cap_per_word: float = 6.0
     writer_length_fallback_effort: str = "none"
+    # ...and its early stop (env AUTOGENBOOK_WRITER_WHITESPACE_RUN, 0 = off): the writing requests are
+    # streamed and aborted at that many whitespace characters in a row, then asked once more at the
+    # fallback effort like a reply cut off at the cap. Measured on the Czech bench book (issue #475):
+    # at effort low an unescaped ASCII quote closes the JSON string early and the model then emits
+    # whitespace until its limit; at effort none it did not happen.
+    writer_whitespace_run: int = 0
     # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "full"
     # rewrites the whole text (default); "targeted" (opt-in) asks for paragraph
     # operations the engine validates and applies, with a whole-text rewrite
@@ -762,6 +768,7 @@ class RunConfig:
             writer_token_cap_base=max(0, _env_int(env, "AUTOGENBOOK_WRITER_TOKEN_CAP_BASE", 0)),
             writer_token_cap_per_word=max(0.0, _env_float(env, "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD", 6.0)),
             writer_length_fallback_effort=_effort(env, "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT", "none") or "none",
+            writer_whitespace_run=max(0, _env_int(env, "AUTOGENBOOK_WRITER_WHITESPACE_RUN", 0)),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
             citation_check_settings=citation_check_settings_from_env(env),

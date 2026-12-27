@@ -35,7 +35,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from engine.config import MODEL_DEFAULT_EFFORT, LLMSettings, is_openrouter
-from engine.errors import EngineError, OutputLimitError, SchemaError
+from engine.errors import EngineError, OutputLimitError, SchemaError, WhitespaceRunError
 from engine.events import EventSink
 from engine.llm.limiter import AdaptiveLimiter
 from engine.llm.pricing import Pricing
@@ -76,6 +76,22 @@ class _StreamOutcome:
     text: str
     usage: Any
     finish_reason: str | None
+
+
+def _whitespace_watch(label: str, run: int) -> dict[str, Any]:
+    """`_complete_text` arguments that stream a reply and abort it at `run` whitespace characters
+    in a row (none when `run` is 0)."""
+    if run <= 0:
+        return {}
+    state = {"trailing": 0}
+
+    def on_delta(delta: str) -> None:
+        stripped = delta.rstrip()
+        state["trailing"] = state["trailing"] + len(delta) if not stripped else len(delta) - len(stripped)
+        if state["trailing"] >= run:
+            raise WhitespaceRunError(label, f"the reply ran into {run} whitespace characters in a row (a JSON string closed early)")
+
+    return {"stream": True, "on_delta": on_delta}
 
 
 def _usage_numbers(usage: Any) -> tuple[int, int, int, Any]:
@@ -431,16 +447,22 @@ class LLMClient:
         parts: list[str] = []
         usage = None
         finish = None
-        async for chunk in stream:
-            if chunk.choices:
-                delta = chunk.choices[0].delta.content or ""
-                if delta:
-                    parts.append(delta)
-                    if on_delta is not None:
-                        on_delta(delta)
-                finish = chunk.choices[0].finish_reason or finish
-            if getattr(chunk, "usage", None) is not None:
-                usage = chunk.usage
+        try:
+            async for chunk in stream:
+                if chunk.choices:
+                    delta = chunk.choices[0].delta.content or ""
+                    if delta:
+                        parts.append(delta)
+                        if on_delta is not None:
+                            on_delta(delta)
+                    finish = chunk.choices[0].finish_reason or finish
+                if getattr(chunk, "usage", None) is not None:
+                    usage = chunk.usage
+        except BaseException:
+            # The consumer gave up (e.g. `on_delta` saw a runaway): close the connection, so the
+            # endpoint stops generating instead of running on to its limit.
+            await stream.close()
+            raise
         return _StreamOutcome("".join(parts), usage, finish)
 
     # ------------------------------------------------------------ structured
@@ -486,12 +508,15 @@ class LLMClient:
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         raise_on_length: bool = False,
+        abort_whitespace_run: int = 0,
     ) -> M:
         """A reply validated against `output`. `max_tokens` caps each completion
         (reasoning included); `reasoning_effort` overrides the settings' value.
         `raise_on_length`: a reply cut off at its output limit raises `OutputLimitError`
         instead of being sent back for a repair (the repair of a reply that ran away
-        runs away again, at the same cost)."""
+        runs away again, at the same cost). `abort_whitespace_run` > 0 streams the reply and
+        aborts it (`WhitespaceRunError`) once that many whitespace characters arrive in a row: the
+        sign of a JSON string closed early under grammar-guided decoding (issue #475)."""
         name = output.__name__
         schema = json_schema_for(output)
         lock = self._probe_locks.setdefault(model, asyncio.Lock())
@@ -518,6 +543,7 @@ class LLMClient:
                         msgs, label=label, model=model, node_key=node_key, temperature=temperature,
                         response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
                         max_tokens=max_tokens, reasoning_effort=reasoning_effort,
+                        **_whitespace_watch(label, abort_whitespace_run),
                     )
                     break
                 except (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError) as exc:

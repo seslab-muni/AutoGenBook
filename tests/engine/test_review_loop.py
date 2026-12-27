@@ -310,6 +310,34 @@ def test_the_writer_cap_asks_a_cut_off_reply_again_at_the_fallback_effort(tmp_pa
     assert "writer_cap" not in run.run_meta()["stats"]
 
 
+def test_the_writer_stops_a_whitespace_run_and_asks_again(tmp_path: Path) -> None:
+    """AUTOGENBOOK_WRITER_WHITESPACE_RUN (issue #475): the writing requests are streamed, a reply that
+    turns into a run of whitespace (a JSON string closed early) is aborted there and asked once more at
+    the fallback effort; the other requests are not streamed."""
+    seen: set[str] = set()
+
+    def respond(call):  # noqa: ANN001, ANN202 - FakeCall
+        key = node_key_of(call.prompt) or ""
+        if key not in seen:
+            seen.add(key)
+            return '{"body_markdown": "Text \u201eKvantov\u00e1 mechanika." ' + "\t" * 400 + ',' + "\t" * 400
+        return responders.respond(call)
+
+    argv, env = api_argv(make_work_dir(tmp_path, name="ws"), outline="generate")
+    env = {**env, **engine_env(tmp_path), "AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_WRITER_REASONING_EFFORT": "low",
+           "AUTOGENBOOK_WRITER_WHITESPACE_RUN": "64"}
+    fake = FakeLLM(overrides={"SectionDraft": respond})
+    run = run_cli(argv[2:], fake=fake, env=env)
+    assert run.exit_code == 0, run.text
+    drafts = fake.chat_calls("SectionDraft")
+    assert seen and len(drafts) == 2 * len(seen) and all(c.stream for c in drafts)
+    assert [c.body.get("reasoning_effort") for c in drafts].count("none") == len(seen)
+    assert not any(c.body.get("max_tokens") for c in drafts)  # no cap asked for
+    assert not any(c.stream for c in fake.chat_calls("SectionReview"))
+    stats = run.run_meta()["stats"]["writer_cap"]
+    assert stats["whitespace"] == stats["fell_back"] == len(seen) and stats["capped"] == stats["failed"] == 0
+
+
 def _targeted_run(tmp_path: Path, fake: FakeLLM, *, name: str = "targeted"):
     """A run with the opt-in targeted revision (AUTOGENBOOK_REVISION_MODE=targeted)."""
     argv, env = api_argv(make_work_dir(tmp_path, name=name), outline="generate")

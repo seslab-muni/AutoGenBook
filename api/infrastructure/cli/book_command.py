@@ -92,6 +92,7 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_WRITER_TOKEN_CAP_BASE",
     "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD",
     "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT",
+    "AUTOGENBOOK_WRITER_WHITESPACE_RUN",
     # How the review loop revises: whole rewrites (default) or targeted paragraph operations (opt-in).
     "AUTOGENBOOK_REVISION_MODE",
     # The citation check's rule (issue #461): stage 1's effort, the two-stage switch, stage 2's model

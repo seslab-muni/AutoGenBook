@@ -45,6 +45,11 @@ class OutputLimitError(SchemaError):
     when the caller asked for that (the writer's output cap, `RunConfig.writer_token_cap_base`)."""
 
 
+class WhitespaceRunError(OutputLimitError):
+    """A streamed reply aborted at a run of whitespace (issue #475): under grammar-guided JSON a string
+    closed too early by an unescaped quote leaves the model emitting whitespace until its output limit."""
+
+
 class LanguageMismatch(EngineError):
     """An agent kept writing document text in another language than the
     document's: after a sharpened retry and on the fallback model, when one is
