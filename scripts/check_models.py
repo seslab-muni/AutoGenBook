@@ -283,12 +283,15 @@ def min_cosine(now: list[list[float]], before: list[list[float]]) -> float | Non
 
 
 # ------------------------------------------------------------------- (b) the suite
-def citation_check(env: dict[str, str], transport: Any, model: str, effort: str | None) -> dict[str, Any]:
-    """The citation check on the regression set, as the gateway serves it now."""
+def citation_check(env: dict[str, str], transport: Any, model: str) -> dict[str, Any]:
+    """The citation check on the regression set, as the gateway serves it now and as a run judges:
+    the check's own settings (`CitationCheckSettings`: stage 1's effort, the two-stage switch, stage 2)."""
     bcs = _load("bench_citation_support")
     items = bcs.read_jsonl(CITATION_SET / "set.jsonl")
+    check = citation_check_settings_from_env(env)
+    second = {"model": check.second_model, "effort": check.second_effort, "max_tokens": check.second_max_tokens} if check.two_stage else None
     with _environ(env), _transport_patch(bcs, transport):
-        rows, cost = asyncio.run(bcs.score(items, "judge", model=model, effort=effort, fake=False, concurrency=1))
+        rows, cost = asyncio.run(bcs.score(items, "judge", model=model, effort=check.effort, fake=False, concurrency=1, second=second))
     return {"verdicts": {r["id"]: r.get("score") for r in rows}, "requests": cost.get("requests"),
             "tokens": cost.get("total_tokens"), "seconds": cost.get("seconds")}
 
@@ -472,9 +475,9 @@ def run_suite(env: dict[str, str], transport_factory: Any, work: Path, roles: di
     if _stopped(transport_factory):
         return result
     if "citation" not in skip:
-        # The engine's citation check (`SupportCheck()`) runs at the global reasoning effort, not the
-        # reviewer's: so does this (prod: none, as the set's recorded verdicts were).
-        result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"], roles["writer"]["effort"])
+        # The engine's citation check judges by its own settings (issue #461: two stages, stage 1 at
+        # effort low by default), not the reviewer's or the global effort: so does this.
+        result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"])
     if _stopped(transport_factory):
         return result
     if "book" not in skip:

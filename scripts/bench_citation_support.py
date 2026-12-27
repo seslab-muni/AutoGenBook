@@ -125,7 +125,10 @@ from engine.config import llm_settings_from_env  # noqa: E402
 from engine.events import MemorySink  # noqa: E402
 from engine.llm.client import LLMClient  # noqa: E402
 from engine.llm.usage import UsageLedger  # noqa: E402
-from engine.pipeline.support import CITATION_SUPPORT, CitedPair, CitedSentence, Excerpts, cited_pairs, judge_support  # noqa: E402
+from engine.config import citation_check_settings_from_env  # noqa: E402
+from engine.pipeline.support import (  # noqa: E402
+    CITATION_SUPPORT, CitedPair, CitedSentence, Excerpts, SupportCheck, cited_pairs, judge_support,
+)
 from engine.prompts import load_prompt, render  # noqa: E402
 from engine.retrieval.context import best_window  # noqa: E402
 from engine.retrieval.dense import RemoteEmbeddings  # noqa: E402
@@ -433,7 +436,12 @@ def judge_agent(prompt_root: str | None) -> Agent | None:
 
 async def score(items: list[dict[str, Any]], method: str, *, model: str | None, effort: str | None, fake: bool,
                 concurrency: int, excerpt: str = "excerpt", prompt_root: str | None = None,
+                second: dict[str, Any] | None = None,
                 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Scores per pair and the run's cost record. `second`: the engine's two-stage check (issue #461),
+    `{"model", "effort", "max_tokens"}` of stage 2, which judges the pairs stage 1 calls `partial`; a
+    row's verdict is then the check's (`SupportCheck.verdict`), with stage 1's in `first` and `detail`
+    for a flagged missing detail."""
     env = dict(os.environ)
     # The shared key: a throttled or unavailable gateway is not retried for the client's default 10 minutes.
     env.setdefault("AUTOGENBOOK_LLM_RETRY_BUDGET_S", "120")
@@ -453,18 +461,28 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
                 gate = asyncio.Semaphore(concurrency)
 
                 async def one(section: str, group: list[dict[str, Any]]) -> None:
+                    pairs = [_pair(i, excerpt) for i in group]
+                    check = None
                     async with gate:
                         try:
-                            verdicts = await judge_support(
-                                llm, [_pair(i, excerpt) for i in group], model=model, reasoning_effort=effort, node_key=section,
-                                agent=agent,
-                            )
+                            if second is not None:
+                                if agent is not None:
+                                    raise SystemExit("--prompt-root and the two-stage check do not combine")
+                                check = SupportCheck(model=model, reasoning_effort=effort, second_model=second["model"],
+                                                     second_effort=second.get("effort"), second_max_tokens=second.get("max_tokens"))
+                                verdicts = await check.judge_pairs(llm, pairs, node_key=section)
+                            else:
+                                verdicts = await judge_support(llm, pairs, model=model, reasoning_effort=effort, node_key=section, agent=agent)
                         except Exception as exc:  # noqa: BLE001 - one failed section is a row of misses, not a lost run
                             print(f"[citation bench] section {section}: {type(exc).__name__}: {exc}", file=sys.stderr)
                             verdicts = [None] * len(group)
-                    for item, verdict in zip(group, verdicts):
-                        rows.append({"id": item["id"], "score": JUDGE_SCORES[verdict.verdict] if verdict else None,
-                                     "verdict": verdict.verdict if verdict else None, "reason": verdict.reason if verdict else ""})
+                    for item, pair, verdict in zip(group, pairs, verdicts):
+                        row = {"id": item["id"], "score": JUDGE_SCORES[verdict.verdict] if verdict else None,
+                               "verdict": verdict.verdict if verdict else None, "reason": verdict.reason if verdict else ""}
+                        if check is not None:
+                            first = check.first_verdict(pair)
+                            row.update(first=first.verdict if first else None, detail=check.missing_detail(pair))
+                        rows.append(row)
 
                 await asyncio.gather(*(one(s, g) for s, g in by_section.items()))
             elif method == "rerank":
@@ -504,6 +522,8 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
             "seconds": round(time.perf_counter() - t0, 1), "concurrency": concurrency}
     if prompt_root:
         cost["prompt"] = str(Path(prompt_root).expanduser())
+    if second is not None:
+        cost["second"] = dict(second)
     if refused:
         cost["effort_refused"] = refused
         print(f"[citation bench] the endpoint refused reasoning effort {', '.join(refused)}: sent without it", file=sys.stderr)
@@ -905,6 +925,17 @@ def select(items: list[dict[str, Any]], split: Path | None, part: str) -> list[d
     return [i for i in items if (i["id"] in held) == (part == "held")]
 
 
+def rule_of(args: argparse.Namespace) -> tuple[str | None, str | None, dict[str, Any] | None]:
+    """(stage-1 model, its effort, stage 2) of `--rule`: `engine` reads the check's settings as a run
+    would (`engine.config.CitationCheckSettings`), `single` is one stage at `--model`/`--effort`."""
+    if getattr(args, "rule", "single") != "engine":
+        return args.model, args.effort, None
+    settings = citation_check_settings_from_env(os.environ)
+    second = ({"model": settings.second_model, "effort": settings.second_effort, "max_tokens": settings.second_max_tokens}
+              if settings.two_stage else None)
+    return args.model, args.effort or settings.effort, second
+
+
 # -------------------------------------------------------------------- main
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -941,6 +972,8 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--fake-llm", action="store_true", help="smoke-test the harness against the fake LLM")
     sc.add_argument("--excerpt", choices=("excerpt", "page"), default="excerpt", help="what the judge reads: the excerpt or the whole page")
     sc.add_argument("--prompt-root", default=None, help="a prompt pack root with a variant book/citation_support.md for the judge")
+    sc.add_argument("--rule", choices=("single", "engine"), default="single",
+                    help="judge: one stage at --effort (default), or the engine's check as configured (AUTOGENBOOK_CITATION_CHECK_*)")
     sc.add_argument("--out", required=True)
     r = sub.add_parser("report", help="label rates and detector precision/recall")
     r.add_argument("items")
@@ -972,7 +1005,9 @@ def main(argv: list[str] | None = None) -> int:
     rg.add_argument("--expect", required=True)
     rg.add_argument("--record", action="store_true", help="write the numbers as the expected ones")
     rg.add_argument("--model", default=None)
-    rg.add_argument("--effort", default=None)
+    rg.add_argument("--effort", default=None, help="with --rule single: the judge's effort")
+    rg.add_argument("--rule", choices=("single", "engine"), default="engine",
+                    help="the engine's check as configured (default), or one stage at --effort")
     rg.add_argument("--concurrency", type=int, default=2)
     rg.add_argument("--fake-llm", action="store_true")
     args = parser.parse_args(argv)
@@ -1019,7 +1054,8 @@ def main(argv: list[str] | None = None) -> int:
         print(agreement(items, read_labels(Path(args.labels[0])), read_labels(Path(args.labels[1]))))
         return 0
     if args.command == "score":
-        rows, cost = asyncio.run(score(items, args.method, model=args.model, effort=args.effort, fake=args.fake_llm,
+        model, effort, second = rule_of(args)
+        rows, cost = asyncio.run(score(items, args.method, model=model, effort=effort, fake=args.fake_llm, second=second,
                                        concurrency=args.concurrency, excerpt=args.excerpt, prompt_root=args.prompt_root))
         write_jsonl(Path(args.out), [cost, *rows])
         print(f"[citation bench] {json.dumps(cost)}")
@@ -1033,7 +1069,9 @@ def main(argv: list[str] | None = None) -> int:
         print(compare(chosen, labels, Path(args.baseline), [Path(p) for p in args.scores], title=title))
         return 0
     if args.command == "regress":
-        rows, cost = asyncio.run(score(items, "judge", model=args.model, effort=args.effort, fake=args.fake_llm, concurrency=args.concurrency))
+        model, effort, second = rule_of(args)
+        rows, cost = asyncio.run(score(items, "judge", model=model, effort=effort, fake=args.fake_llm, concurrency=args.concurrency,
+                                       second=second))
         now = {r["id"]: r.get("score") for r in rows}
         metrics = judge_metrics(items, labels, now)
         print("\n".join(metrics_tables(metrics)))
