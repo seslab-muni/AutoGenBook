@@ -156,3 +156,15 @@ describe('useUiStore', () => {
     expect(useUiStore.getState().outlineWidth).toBe(400);
   });
 });
+
+describe('the figure the Figures dialog opens on (issue #480)', () => {
+  it('is set by openFigure and cleared by any other way of opening or closing it', () => {
+    useUiStore.getState().openFigure('fig_a');
+    expect(useUiStore.getState()).toMatchObject({ activeModal: 'figures', figureKey: 'fig_a' });
+    useUiStore.getState().openModal('figures'); // the header icon: from the first figure
+    expect(useUiStore.getState()).toMatchObject({ activeModal: 'figures', figureKey: null });
+    useUiStore.getState().openFigure('fig_b');
+    useUiStore.getState().closeModal();
+    expect(useUiStore.getState()).toMatchObject({ activeModal: null, figureKey: null });
+  });
+});

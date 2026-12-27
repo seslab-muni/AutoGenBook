@@ -37,7 +37,10 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AltTextWarning } from '@/features/exports/components/alt-text-warning';
+import {
+  AltTextAnnouncement,
+  AltTextWarning,
+} from '@/features/exports/components/alt-text-warning';
 import { altTextGap, altTextWarning } from '@/features/exports/lib/alt-text-gap';
 import { ArtifactsList } from '@/features/exports/components/artifacts-list';
 import { RunCostSummary } from '@/features/exports/components/run-cost-summary';
@@ -105,6 +108,8 @@ export function ExportDialog({ project }: ExportDialogProps) {
   const { data: placed, isPending: placedPending } = useQuery({
     ...altTexts.placed(project.id),
     enabled: open,
+    // Without them the dialog still exports: no warning rather than the error view.
+    throwOnError: false,
   });
   const pictures = placed?.items.filter((f) => !f.isTable).length ?? 0;
   const unconfirmed = placed?.unconfirmed ?? 0;
@@ -512,10 +517,15 @@ export function ExportDialog({ project }: ExportDialogProps) {
           </Tooltip>
           <DialogDescription className="sr-only">
             Download the book's files or rebuild them with the current text.
-            {altGap && baseRun && !runsPending ? ` ${altTextWarning(altGap).full}` : null}
           </DialogDescription>
         </DialogHeader>
 
+        {/* Issue #480: the warning below, announced; mounted with the dialog, filled once shown. */}
+        <AltTextAnnouncement
+          text={
+            altGap && baseRun && !runsPending && !placedPending ? altTextWarning(altGap).full : ''
+          }
+        />
         {dialogBody}
       </DialogContent>
     </Dialog>
@@ -628,7 +638,13 @@ function MarkdownCard({
           Download
         </a>
       </Button>
-      <div className="custom-scrollbar max-h-40 overflow-auto rounded-md border bg-muted/30 p-2 text-[11px]">
+      {/* A scrolling region: keyboard users reach and scroll it too (axe: scrollable-region-focusable). */}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Markdown preview"
+        className="custom-scrollbar max-h-40 overflow-auto rounded-md border bg-muted/30 p-2 text-[11px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
         {previewQuery.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : (

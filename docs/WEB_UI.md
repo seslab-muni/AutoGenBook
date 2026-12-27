@@ -528,15 +528,19 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   alternative text." (one section, one figure: "section 2.2 (1 figure). This figure is exported with its caption
   …"). More than six sections: the first five and "and N more". The sections come from `GET …/figures/placed`
   (`nodeId`, `sectionNumber`, `sectionTitle`; a figure placed twice is listed, and printed, once, at its first
-  placement; one in a deleted section is neither). The tooltip lists every section with its title, and a screen
-  reader gets that full text: the warning is a `status` region that is always there (so it is announced when it
-  appears) and is part of the dialog's description when the dialog opens with it. Its **Review** button (only
+  placement; one in a deleted section is neither). The text takes the keyboard focus; its tooltip lists every
+  section with its title, and a screen reader reads that full text. A `status` region mounted with the dialog
+  (`AltTextAnnouncement`) is filled a moment after the warning shows, so it is announced on opening and whenever
+  it appears. Its **Review** button (only
   for a role that can edit) opens the Figures dialog on the first such picture (`ui-store.openFigure`); a reader
   or reviewer sees the warning without it and can still look through the figures from the header icon. The
   dialog shows its skeleton until the figures are read, so the warning never pushes the body down after it
   rendered; once every picture is confirmed it is gone (the Figures dialog writes each save into the same
   query). The export run itself names the same sections in its warnings (engine, see
-  `docs/ENGINE_REWRITE.md` A.16), so an older export says why its pictures carry only their captions.
+  `docs/ENGINE_REWRITE.md` A.16), so an older export says why its pictures carry only their captions. The two
+  can differ: the dialog speaks of the current text, the run's warning of what that export printed (an export
+  of an outline changed since its base run prints the base run's text; a figure whose picture file is missing is
+  left out of the export, so its warning does not name it).
 
 **Margin workspace: anchors, comments and highlights (issue #182, phase 2).**
 Human comments live in the margin, a `bg-muted` column (376px by default; on wide screens a

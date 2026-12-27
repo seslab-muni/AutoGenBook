@@ -116,9 +116,12 @@ describe('text alternatives of figures (issue #459)', () => {
         'Alt text not confirmed in section 1.1 “Formal Safety and Liveness Definitions” (1 figure). This figure is exported with its caption as the alternative text.',
       ),
     );
-    expect(warning).toHaveAttribute('role', 'status');
-    // The dialog says it as it opens, too.
-    expect(exportDialog).toHaveAccessibleDescription(/Alt text not confirmed in section 1\.1/);
+    // Announced: a status region there from the dialog's start, filled once the warning shows.
+    const announcement = within(exportDialog).getByTestId('alt-text-announcement');
+    expect(announcement).toHaveAttribute('role', 'status');
+    await waitFor(() =>
+      expect(announcement).toHaveTextContent(/^Alt text not confirmed in section 1\.1 “Formal/),
+    );
 
     await user.click(within(warning).getByRole('button', { name: 'Review' }));
     const dialog = await screen.findByRole('dialog', { name: 'Figures' }, LONG);
@@ -139,7 +142,8 @@ describe('text alternatives of figures (issue #459)', () => {
     await user.click(screen.getByRole('button', { name: 'Export' }));
     const again = await screen.findByRole('dialog', { name: 'Export' }, LONG);
     await within(again).findByRole('button', { name: 'Figures: all confirmed' }, LONG);
-    expect(within(again).getByTestId('alt-text-warning')).toBeEmptyDOMElement();
+    expect(within(again).queryByTestId('alt-text-warning')).not.toBeInTheDocument();
+    expect(within(again).getByTestId('alt-text-announcement')).toBeEmptyDOMElement();
   }, 30000);
 
   it('shows a reader the warning without Review (issue #480)', async () => {

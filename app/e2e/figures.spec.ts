@@ -137,7 +137,9 @@ test('a figure of a source attached after the last run is exported; the Figures 
   await expect(warning).toContainText(
     `Alt text not confirmed in section ${sectionNumber} (1 figure). This figure is exported with its caption as the alternative text.`,
   );
-  await expect(warning).toHaveAttribute('role', 'status');
+  await expect(exportDialog.getByTestId('alt-text-announcement')).toContainText(
+    `Alt text not confirmed in section ${sectionNumber}`,
+  );
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(page.locator('html')).toHaveClass(
@@ -189,5 +191,5 @@ test('a figure of a source attached after the last run is exported; the Figures 
   await expect(figuresDialog).toBeHidden();
   await page.getByRole('button', { name: /Export/ }).click();
   await expect(exportDialog.getByRole('button', { name: 'Figures: all confirmed' })).toBeVisible();
-  await expect(exportDialog.getByTestId('alt-text-warning')).toBeEmpty();
+  await expect(exportDialog.getByTestId('alt-text-warning')).toHaveCount(0);
 });
