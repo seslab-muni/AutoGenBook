@@ -98,6 +98,9 @@ def _whitespace_watch(label: str, run: int) -> dict[str, Any]:
     # text, and raw newlines or tabs cannot be in one; the runaway is whitespace between tokens.
     state = {"started": False, "in_string": False, "escaped": False, "run": 0}
 
+    def reset() -> None:  # a new stream (a retry, a re-send) starts from the top
+        state.update(started=False, in_string=False, escaped=False, run=0)
+
     def on_delta(delta: str) -> None:
         for ch in delta:
             if not state["started"]:
@@ -120,6 +123,7 @@ def _whitespace_watch(label: str, run: int) -> dict[str, Any]:
             else:
                 state["run"] = 0
 
+    on_delta.reset = reset  # type: ignore[attr-defined]
     return {"stream": True, "on_delta": on_delta}
 
 
@@ -480,6 +484,9 @@ class LLMClient:
         if model not in self._no_stream_options:
             extra["stream_options"] = {"include_usage": True}
         stream = await client.chat.completions.create(**kwargs, **extra)
+        reset = getattr(on_delta, "reset", None)
+        if reset is not None:
+            reset()
         parts: list[str] = []
         thinking: list[str] = []
         usage = None
@@ -494,8 +501,8 @@ class LLMClient:
                         if on_delta is not None:
                             on_delta(delta)
                     elif not parts:  # a reasoning parser may file a finished answer there (see `chat`)
-                        extra = delta_obj.model_dump() if hasattr(delta_obj, "model_dump") else {}
-                        thinking.append(str(extra.get("reasoning_content") or extra.get("reasoning") or ""))
+                        fields = delta_obj.model_dump() if hasattr(delta_obj, "model_dump") else {}
+                        thinking.append(str(fields.get("reasoning_content") or fields.get("reasoning") or ""))
                     finish = chunk.choices[0].finish_reason or finish
                 if getattr(chunk, "usage", None) is not None:
                     usage = chunk.usage

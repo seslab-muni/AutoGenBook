@@ -102,6 +102,11 @@ def test_the_whitespace_watch_counts_only_whitespace_outside_strings() -> None:
     with pytest.raises(WhitespaceRunError):
         watch("\n")
     assert _whitespace_watch("x", 0) == {}
+    # A retried stream starts from the top: a break inside a string does not flip the next reply's strings.
+    watch = _whitespace_watch("x", 64)["on_delta"]
+    watch('{"title": "half a str')
+    watch.reset()
+    watch('{"cell": "a' + " " * 70 + 'b"}')
 
 
 def test_a_fallback_cut_off_again_fails_the_request(tmp_path: Path) -> None:
