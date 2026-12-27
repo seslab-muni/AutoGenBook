@@ -32,7 +32,8 @@ function keyStatusText(llmKey: { last4: string; updatedAt: string } | null | und
 /**
  * Per-user LLM key (`PUT|DELETE /auth/me/llm-key`): lets the signed-in user store their own
  * API key so their runs get their own parallel-request budget at the gateway instead of sharing
- * the deployment key's. Mounted in the project layout; `AppHeader`'s account menu opens it. The
+ * the deployment key's. Mounted on the projects hub and in the project layout; `AccountMenu` (both headers) and the
+ * palette open it. The
  * key lives only in this component's state until it is submitted (cleared right after) and is
  * never read back from the API — the status line shows its last four characters at most.
  */
