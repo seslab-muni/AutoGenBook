@@ -511,9 +511,10 @@ class RunConfig:
     # AUTOGENBOOK_LLM_REASONING_EFFORT.
     reviewer_reasoning_effort: str | None = None
     # The section writer's own reasoning effort (env AUTOGENBOOK_WRITER_REASONING_EFFORT): every
-    # request that writes a section's text - the draft, each revision (the review loop's and the
-    # consistency pass's) and the length adjustment. None: the global AUTOGENBOOK_LLM_REASONING_EFFORT,
-    # which planning, the glossary, the citation check, the consistency report and captions keep.
+    # request of a run that writes a section's text - the draft, each revision (the review loop's and
+    # the consistency pass's) and the length adjustment. None: the global AUTOGENBOOK_LLM_REASONING_EFFORT,
+    # which planning, the glossary, the citation check and its repair, the consistency report, a
+    # paper's abstract and figure captions keep. The studio's copilot has its own settings.
     writer_reasoning_effort: str | None = None
     # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "full"
     # rewrites the whole text (default); "targeted" (opt-in) asks for paragraph

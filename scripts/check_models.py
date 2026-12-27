@@ -151,7 +151,7 @@ def role_models(env: dict[str, str]) -> dict[str, dict[str, Any]]:
     """The model each role uses, and where it is served (base URLs only, never keys)."""
     llm = llm_settings_from_env(env)
     embed = embedding_endpoint(env, llm)
-    effort = (env.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or "").strip() or llm.reasoning_effort
+    effort = (env.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or "").strip().lower() or llm.reasoning_effort
     writer_effort = (env.get("AUTOGENBOOK_WRITER_REASONING_EFFORT") or "").strip().lower() or llm.reasoning_effort
     # An independent judge (another model family than the writer): bench_review.py's default.
     judge = (env.get("AUTOGENBOOK_JUDGE_MODEL") or "").strip() or DEFAULT_JUDGE
