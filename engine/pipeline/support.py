@@ -584,11 +584,16 @@ class SupportCheck:
         }.values())
         if not todo:
             return
-        verdicts = await judge_support(
-            llm, todo, model=self.second_model, reasoning_effort=self.second_effort, node_key=node_key, agent=CITATION_SUPPORT_SECOND,
-            max_tokens=self.second_max_tokens,
-        )
         self.stats["second_requests"] += 1
+        try:
+            verdicts = await judge_support(
+                llm, todo, model=self.second_model, reasoning_effort=self.second_effort, node_key=node_key,
+                agent=CITATION_SUPPORT_SECOND, max_tokens=self.second_max_tokens,
+            )
+        except Exception:  # noqa: BLE001 - a capped or failed stage 2 leaves its pairs partial, never the check failed
+            self.stats["second_failed"] = self.stats.get("second_failed", 0) + 1
+            self.stats["second_no_verdict"] += len(todo)
+            return
         self.stats["second_judged"] += len(todo)
         self.stats["second_detail"] += sum(1 for v in verdicts if v is not None and v.verdict == "partial")
         self.stats["second_unsupported"] += sum(1 for v in verdicts if v is not None and v.verdict == "unsupported")
@@ -644,10 +649,12 @@ class SupportCheck:
                 if pair_id not in self._verdicts:
                     reason = key.get("reason") if isinstance(key.get("reason"), str) else ""
                     verdict = SupportVerdict(claim=0, excerpt="E0", verdict=key["verdict"], reason=reason)
-                    if key.get("missing_detail") is True and key["verdict"] == "unsupported" and self.second_model:
-                        # The two-stage check's missing detail: stage 1 said partial, stage 2 partial.
+                    if key.get("missing_detail") is True and key["verdict"] == "unsupported":
+                        # The two-stage check's missing detail: stage 1 said partial, stage 2 partial. A
+                        # single-stage check reads it as the partial it is, not as unsupported.
                         self._verdicts[pair_id] = verdict.model_copy(update={"verdict": "partial"})
-                        self._second[pair_id] = verdict.model_copy(update={"verdict": "partial"})
+                        if self.second_model:
+                            self._second[pair_id] = verdict.model_copy(update={"verdict": "partial"})
                     else:
                         # A single-stage record's `partial` goes to stage 2 at this check, once.
                         self._verdicts[pair_id] = verdict
@@ -732,20 +739,26 @@ def _where(key: str, index: CitationIndex) -> str:
     return f"{ref.file_name or ref.title or key}{', ' + loc if loc else ''}"
 
 
+def _severity(finding: Finding) -> str:
+    """A check card's severity: a missing detail is minor (no round of its own), the rest major."""
+    return "minor" if finding.detail else "major"
+
+
 def support_issue(finding: Finding, body: str, index: CitationIndex) -> ReviewIssue:
     """The review issue for one sentence: its quote is the sentence as `body` has it."""
     sources = "; ".join(_where(k, index) for k in finding.keys)
     noun = "excerpt" if len(finding.keys) == 1 else "excerpts"
     reason = " ".join(finding.reasons)
     quote = body[finding.sentence.start : finding.sentence.end]
-    if finding.detail and reason:
+    if finding.detail:
         # A missing detail is the author's card, minor: it never forces a revision round, and a round
         # that runs anyway shows it to the reviser (on the English bench book a second round meant for
         # it settled it once in two, docs/ENGINE_REWRITE.md A.9, issue #461).
         verb = "states" if len(finding.keys) == 1 else "state"
+        missing = reason or "one specific detail of it (the check gave no reason)."
         return ReviewIssue(
-            type=UNSUPPORTED_CITATION, severity="minor",
-            description=f"The cited {noun} ({sources}) {verb} the rest of this sentence, but not: {reason}",
+            type=UNSUPPORTED_CITATION, severity=_severity(finding),
+            description=f"The cited {noun} ({sources}) {verb} the rest of this sentence, but not: {missing}",
             required_fix=DETAIL_FIX, quote=quote,
         )
     return ReviewIssue(
@@ -893,6 +906,12 @@ def reconcile_support(
         hit = next((i for i, f in enumerate(findings) if _overlaps(span, f.sentence)), None)
         if hit is None and span is None:
             hit = _reworded(issue, findings, index)
+        if hit is not None and issue.type == UNSUPPORTED_CITATION and issue.severity != _severity(findings[hit]):
+            # Judged again as the other kind (a missing detail now, or now not stated at all): this card
+            # is closed and the finding becomes a card of its own severity, so a detail never forces a
+            # round and an unsupported sentence always does.
+            checks[number] = IssueCheck(id=number, fixed=True, note="The check judged this sentence again; see its new card.")
+            continue
         if hit is not None:
             covered.add(hit)
             finding = findings[hit]

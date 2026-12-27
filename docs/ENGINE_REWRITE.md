@@ -1437,12 +1437,16 @@ benchmark's new run 1 (C.1), its second run the noise reference; the code differ
 |---|---|---|---|---|---|---|
 | wall time | 464 / 500 s | 621 s | 562 s | 1,638 / 2,237 s | 2,768 s | 2,522 s |
 | tokens | 491k / 491k | 644k | 605k | 1.98M / 1.99M | 2.53M | 2.32M |
-| check requests, stage 1 / stage 2 | 24 / - | 35 / 15 | 30 / 20 | 85 / - | 106 / 52 | 92 / 49 |
+| check requests, stage 1 / stage 2 | 24 / - | 35 / 15 | 30 / 20 | 85 / - | 106 / 49 (and 3 timed out¹) | 92 / 49 |
 | sections at the round limit (2 rounds), with a serious issue still open | 1 (0) / 2 (0) of 15 | 4 (4) of 15 | 4 (2) of 14 | 8 (7) / 6 (5) of 38 | 20 (9) | 12 (9) |
-| final check verdicts: supported / partial / unsupported (of them missing detail) | 77 / 13 / 0 | 81 / 0 / 4 (2) | 90 / 0 / 7 (6) | 229 / 56 / 0 | 315 / 0 / 5 (4) | 287 / 0 / 35 (31) |
+| final check verdicts: supported / partial / unsupported (of them missing detail) | 77 / 13 / 0 | 81 / 0 / 4 (2) | 90 / 0 / 7 (6) | 229 / 56 / 0 | 315 / 0 / 5 (4); 4 not judged (table rows) | 287 / 0 / 35 (31) |
 | check cards left for the author | - | 2 major | 1 major, 4 minor | - | 5 major | 4 major, 30 minor |
 | `unsupported_claim` cards (a citation the revision removed) | 3 / 3 | 5 | 3 | 6 / 14 | 6 | 17 |
 | words; sections within ±25 % of the page budget | 5,689; 15 of 15 | 5,710; 13 of 15 | 5,972; 14 of 14 | 32,273; 35 of 38 | 32,112; 35 of 38 | 31,576; 36 of 38 |
+
+¹ The detail-major arms ran before stage 2's answer was capped (`AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS`, added
+for the minor arms): three Czech stage-2 attempts ran into the client's 300 s timeout and were retried, which adds to
+that arm's wall time.
 
 **Do the sources support the final citations?** 60 final citations per arm and book (seed 461; all three arms of a book
 mixed in one blind sheet of 180, the method of C.4), labelled by two fresh language-model agents; agreement on supports /
@@ -1466,8 +1470,8 @@ before.) What the check's final verdict means on these samples, against the agre
 | Czech, detail minor | 53 of 58 (5 not) | - | 2 of 2 |
 
 What this shows:
-- **The labelled set's gain does not reach the finished book.** On drafts, the two-stage check's recall was about
-  0.87 against 0.36 (the table above). On the finished books the share of supported citations is 0.87 to 0.89 in
+- **The labelled set's gain does not reach the finished book.** On drafts, the two-stage check's recall was 0.88
+  against 0.36 (the table above). On the finished books the share of supported citations is 0.87 to 0.89 in
   English and 0.86 to 0.88 in Czech: not distinguishable at 60 per arm. The labelled set is made of *draft*
   citations, before the review loop; precision and recall measured there do not predict what is left in a finished
   book, where the loop has already removed most of what any check finds, and what is left is what neither rule sees.
@@ -1486,7 +1490,7 @@ What this shows:
   what strengthens or follows from it ("... in line with the goal of building AI literacy" against an excerpt that
   only defines AI literacy, cited 3 times in Czech), a table cited for a generalisation ("the standard switching
   technology of the era"), a causal link ("paved the way"), or a missing descriptor ("special-purpose"). Few contain
-  numbers (2 of 13 in English, none in Czech); they are 18-33 words long and cluster on a few excerpts (five Czech
+  numbers (2 of 13 in English, none in Czech); they are 14-33 words long and cluster on a few excerpts (five Czech
   ones on `genai_teaching_guide.md` chunks 20-21; four English ones on the table on page 2 of `stored_program.pdf`). A
   check aimed at them would be an `inference` question, not a stricter `partial`.
 

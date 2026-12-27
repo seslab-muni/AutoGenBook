@@ -100,7 +100,7 @@ RETRIEVAL_BENCHES = (REPO_ROOT / "input" / "bench" / "cs_book", REPO_ROOT / "inp
 RETRIEVAL_K = 6
 DEFAULT_BASELINE = DATA / "baseline.json"
 DEFAULT_OUT = Path.home() / ".cache" / "autogenbook" / "model-check"
-ROLES = ("writer", "reviewer", "judge", "embeddings", "vision")
+ROLES = ("writer", "reviewer", "judge", "embeddings", "vision", "citation_check_second")
 VERDICTS = ("unchanged", "changed, within noise", "regressed")
 JUDGE_SEED = 20261226
 DEFAULT_JUDGE = "kimi-k3.1-pro"
@@ -475,8 +475,8 @@ def run_suite(env: dict[str, str], transport_factory: Any, work: Path, roles: di
     if _stopped(transport_factory):
         return result
     if "citation" not in skip:
-        # The engine's citation check judges by its own settings (issue #461: two stages, stage 1 at
-        # effort low by default), not the reviewer's or the global effort: so does this.
+        # The engine's citation check judges by its own settings (issue #461; by default the single
+        # stage at the global effort, as before), not the reviewer's effort: so does this.
         result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"])
     if _stopped(transport_factory):
         return result
@@ -681,6 +681,8 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
             findings.append(_num(before_facts, now_facts, band(noise, "vision_facts", 1), higher_is_better=True,
                                  measure=f"chart facts named (of {len(CHART_FACTS)})"))
         out["vision"] = findings
+    if "citation_check_second" in roles:  # the two-stage check's stage 2: what the gateway serves under its name
+        out["citation_check_second"] = served("citation_check_second")
     return {
         role: {
             "model": roles[role]["model"], "verdict": verdict(out[role]), "summary": summary(out[role]),

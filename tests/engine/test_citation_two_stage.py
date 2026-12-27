@@ -167,3 +167,61 @@ def test_a_missing_detail_is_a_card_that_forces_no_round() -> None:
     from engine.pipeline.support import Checked
     final, still_open, _ = replace_support_issues({"ok_to_keep": True, "issues": []}, Checked([detail], []), BODY, _index())
     assert final["ok_to_keep"] is True and still_open == 1
+
+
+def test_a_capped_or_failed_stage_two_leaves_its_pairs_partial_and_keeps_the_check() -> None:
+    """A thinking model cut off at its token cap (or any stage-2 failure) gives no verdict: its pairs
+    stay `partial`, unflagged, and stage 1's findings of the same check still stand."""
+    from fake_llm import ChatReply
+
+    stage1 = _verdicts((1, "partial", "?"), (2, "unsupported", "Not about the store."))
+    calls = iter([ChatReply("", finish_reason="length"), _verdicts((1, "partial", "Not the year."))])
+    fake = FakeLLM(overrides={"CitationSupport": lambda call: next(calls) if call.model == STAGE2 else stage1})
+    check = _two_stage()
+    first, second = _run(check, fake, times=2)
+    assert [f.keys for f in first.findings] == [(K2,)]  # stage 1's unsupported, despite stage 2 failing
+    assert check.stats["second_failed"] >= 1 and check.stats["second_no_verdict"] >= 1
+    [mill, _store] = citation_records(BODY, CONTEXT, _index(), None, check)
+    assert [sorted(f.keys) for f in second.findings] == [[K1], [K2]]  # asked again at the next check: a detail now
+    assert mill["keys"][0]["missing_detail"] is True
+
+
+def test_a_card_judged_again_as_the_other_kind_takes_that_kind() -> None:
+    """Issue #461: across a round, a sentence that was unsupported and is now a missing detail gets a
+    minor card (no second round for it); one that was a detail and is now unsupported, a major one."""
+    from engine.agents.models import IssueCheck, SectionVerification
+    from engine.pipeline.support import Checked, Finding, reconcile_support
+    from test_citation_check import _finding
+
+    unsupported = _finding(BODY, 0, K1)
+    detail = Finding(unsupported.sentence, unsupported.keys, ("Not the year.",), detail=True)
+    verdict = SectionVerification(checks=[IssueCheck(id=1, fixed=True)])
+    was_major = with_support_issues(SectionReview(), [unsupported], BODY, _index())
+    out = reconcile_support(was_major, verdict, Checked([detail], []), BODY, _index())
+    review = out.to_review(was_major, BODY)
+    assert not review.must_fix  # the old major card is closed; the detail is the author's minor card
+    assert [c.fixed for c in out.checks] == [True]
+    final, _open, _u = replace_support_issues(review.model_dump(), Checked([detail], []), BODY, _index())
+    assert [(i["type"], i["severity"]) for i in final["issues"]] == [("unsupported_citation", "minor")]
+    was_minor = with_support_issues(SectionReview(ok_to_keep=False), [detail], BODY, _index())
+    out = reconcile_support(was_minor, verdict, Checked([unsupported], []), BODY, _index())
+    assert [(i.severity, i.type) for i in out.new_issues] == [("major", "unsupported_citation")]
+    assert out.to_review(was_minor, BODY).must_fix
+
+
+def test_a_detail_without_a_reason_is_still_a_minor_card_and_a_single_stage_check_reads_it_as_partial() -> None:
+    from test_citation_check import _finding
+
+    plain = _finding(BODY, 0, K1)
+    detail = type(plain)(plain.sentence, plain.keys, (), detail=True)
+    issue = support_issue(detail, BODY, _index())
+    assert issue.severity == "minor" and "one specific detail" in issue.description
+    stage1 = _verdicts((1, "partial", "?"), (2, "supported", ""))
+    check = _two_stage()
+    _run(check, _fake(stage1, [_verdicts((1, "partial", "Not the year."))]))
+    record = {"citations": citation_records(BODY, CONTEXT, _index(), None, check)}
+    single = SupportCheck()
+    single.remember(record, _index())
+    fake = FakeLLM()
+    [checked] = _run(single, fake)
+    assert checked.findings == [] and fake.chat_calls("CitationSupport") == []  # partial again, no card, no request

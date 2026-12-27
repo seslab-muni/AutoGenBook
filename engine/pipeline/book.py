@@ -2045,7 +2045,7 @@ class BookRun:
             return review, []
         if not any(issue.type == UNSUPPORTED_CITATION for issue in review.issues):
             return review, []
-        checked = await self._unsupported(key, text.body, text.context)  # the verdicts are cached: no request
+        checked = await self._unsupported(key, text.body, text.context)  # cached verdicts: no request (stage 2 may re-ask an unanswered pair)
         if checked is None or not checked.findings:
             return review, []
         # Only the sentences the review raised as unsupported citations: a finding a reviewer's own
