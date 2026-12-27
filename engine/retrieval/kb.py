@@ -52,6 +52,55 @@ def _excerpt(raw: str, max_words: int = 12, max_chars: int = 120) -> str:
     return excerpt[:max_chars].rstrip()
 
 
+def source_entries(root: Path, only: set[str] | None = None) -> dict[str, dict[str, Any]]:
+    """`kb_sources.json:sources` entries of the KB files under `root` (all, or
+    the source ids in `only`): the path, how many pages or slides the file has,
+    and, for a file alone in its directory with a bibliographic-record sidecar
+    (`engine.bibliography.sidecar`), `csl` (`id` = its `source_id`) and
+    `bib_status`."""
+    sources: dict[str, dict[str, Any]] = {}
+    files = list_kb_files(root) if root.is_dir() else []
+    files_per_dir: dict[Path, int] = {}
+    for path in files:
+        files_per_dir[path.parent] = files_per_dir.get(path.parent, 0) + 1
+    for path in files:
+        source_id = source_id_from_path(path, root)
+        if only is not None and source_id not in only:
+            continue
+        entry: dict[str, Any] = {"source_path": str(path)}
+        extent = locator_extent(path)
+        if extent is not None:
+            entry[f"{extent[0]}s"] = extent[1]
+        if files_per_dir[path.parent] == 1:
+            sidecar = read_sidecar(path.parent / SIDECAR_NAME, id=source_id)
+            if sidecar is not None:
+                entry["csl"] = sidecar.csl
+                if sidecar.status is not None:
+                    entry["bib_status"] = sidecar.status
+        sources[source_id] = entry
+    return sources
+
+
+def add_unindexed_files(data: dict[str, Any], kb_dir: Path) -> list[str]:
+    """Give `kb_sources.json` data a `sources` entry for every KB file it lacks:
+    one staged after the index was built (the web app stages a source attached
+    since the last full run for an export or a text-alternative draft). Its
+    source-level markers (`ids.source_marker`, what the editor inserts) then
+    resolve and its record prints, without rebuilding the index; its text is
+    not indexed (it has no chunk keys). Returns the source ids added."""
+    root = kb_dir.expanduser().resolve()
+    sources = data.get("sources")
+    if not isinstance(sources, dict):
+        sources = data["sources"] = {}
+    files = list_kb_files(root) if root.is_dir() else []
+    missing = {sid for path in files if (sid := source_id_from_path(path, root)) not in sources}
+    if not missing:
+        return []
+    added = source_entries(root, only=missing)
+    sources.update(added)
+    return sorted(added)
+
+
 @dataclass
 class KnowledgeBase:
     root: Path
@@ -208,24 +257,7 @@ class KnowledgeBase:
         can be checked. A file that is alone in its directory with a
         bibliographic-record sidecar (`engine.bibliography.sidecar`) also gets
         `csl` (the CSL-JSON item, `id` = its `source_id`) and `bib_status`."""
-        sources: dict[str, dict[str, Any]] = {}
-        files = list_kb_files(self.root) if self.root.is_dir() else []
-        files_per_dir: dict[Path, int] = {}
-        for path in files:
-            files_per_dir[path.parent] = files_per_dir.get(path.parent, 0) + 1
-        for path in files:
-            source_id = source_id_from_path(path, self.root)
-            entry: dict[str, Any] = {"source_path": str(path)}
-            extent = locator_extent(path)
-            if extent is not None:
-                entry[f"{extent[0]}s"] = extent[1]
-            if files_per_dir[path.parent] == 1:
-                sidecar = read_sidecar(path.parent / SIDECAR_NAME, id=source_id)
-                if sidecar is not None:
-                    entry["csl"] = sidecar.csl
-                    if sidecar.status is not None:
-                        entry["bib_status"] = sidecar.status
-            sources[source_id] = entry
+        sources = source_entries(self.root)
         for chunk in self.chunks:  # a file gone from disk since the index was built
             sources.setdefault(chunk.source_id, {"source_path": chunk.source_path})
         return sources

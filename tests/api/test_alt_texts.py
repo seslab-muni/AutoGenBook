@@ -349,3 +349,51 @@ async def test_a_reader_gets_a_text_alternative_only_once_confirmed(
     figures = (await reader.get(f"/api/v1/projects/{pid}/figures")).json()
     listed = {f["key"]: f for f in (figures["items"] if isinstance(figures, dict) else figures)}
     assert listed[KEY_A]["altText"] is None and listed[KEY_B]["altText"] == "Checked."
+
+
+async def test_a_figure_of_a_source_attached_after_the_last_full_run_is_exported_and_drafted(
+    app, authed_client: AsyncClient, session_factory, file_storage, tmp_path: Path, vision,
+) -> None:
+    """Issue #466: the export and the drafting run reuse the full run's work directory; the source
+    attached since is staged there (its file and its figures' sidecar) for both, so the figure the
+    editor shows is printed and drafted without a new full run."""
+    settings = _settings(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    project = await _create_project(authed_client)
+    pid = project["id"]
+    node = await _create_node(authed_client, pid, "Blueprints")
+    response = await authed_client.post(f"/api/v1/projects/{pid}/runs", json={"outline": "project"})
+    base = await _drive(response.json()["id"], session_factory, file_storage, settings)
+    assert base.status.value == "succeeded", base.error
+
+    source = await _attach(authed_client, pid, "late.pdf", b"%PDF-1.7 late")
+    figure = _row("fig_late_page_1_1", project_id=uuid.UUID(pid), source_id=uuid.UUID(source["id"]),
+                  storage_key="figures/late.png", thumb_storage_key="figures/late.thumb.jpg")
+    await file_storage.put(figure.storage_key, io.BytesIO(fx.logo_png()), "image/png")
+    async with session_factory() as session:
+        await SqlAlchemySourceFigureRepository(session).save_many([figure])
+    text = "A late chart [fig:fig_late_page_1_1] rises.\n\n![A late chart](fig:fig_late_page_1_1)\n"
+    patched = await authed_client.patch(f"/api/v1/projects/{pid}/outline/{node['id']}", json={"contentMarkdown": text})
+    assert patched.status_code == 200, patched.text
+
+    export = await authed_client.post(f"/api/v1/runs/{base.id}/exports", json={"format": "latex"})
+    assert export.status_code == 202, export.text
+    done = await _drive(export.json()["id"], session_factory, file_storage, settings)
+    assert done.status.value == "succeeded", done.error
+    staged = Path(done.work_dir) / "kb" / source["id"]
+    assert (staged / "late.pdf").read_bytes() == b"%PDF-1.7 late"
+    manifest = json.loads((staged / ".figures" / "figures.json").read_text(encoding="utf-8"))
+    assert [f["id"] for f in manifest["figures"]] == ["fig_late_page_1_1"]
+    [markdown] = [p for p in (Path(done.work_dir) / "out").glob("*.md")]
+    assert "](figures/fig_late_page_1_1.png)" in markdown.read_text(encoding="utf-8")
+
+    # A file cut off on its way is fetched again, never kept as it is.
+    (staged / "late.pdf").write_bytes(b"%PDF")
+    started = await authed_client.post(f"/api/v1/projects/{pid}/alt-text-runs", json={})
+    assert started.status_code == 202, started.text
+    drafted = await _drive(started.json()["id"], session_factory, file_storage, settings)
+    assert drafted.status.value == "succeeded", drafted.error
+    assert (staged / "late.pdf").read_bytes() == b"%PDF-1.7 late"
+    assert not list(staged.glob("*.part"))
+    [item] = (await _placed(authed_client, pid))["items"]
+    assert (item["key"], item["altState"]) == ("fig_late_page_1_1", "drafted")

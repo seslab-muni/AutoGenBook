@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ArtifactsList } from '@/features/exports/components/artifacts-list';
@@ -283,6 +284,9 @@ export function ExportDialog({ project }: ExportDialogProps) {
     return { runId: pendingBuild.runId, run: pendingRun };
   }
 
+  // The export whose files are shown: a build finished while the dialog is open, else the latest.
+  const shownExportId = builtNow.length > 0 ? pendingRun?.id : latestExport?.id;
+
   const markdownArtifact = artifactOf('markdown');
   const markdownBundle = artifactOf('markdown_bundle');
   const bibArtifact = artifactOf('bib');
@@ -361,6 +365,7 @@ export function ExportDialog({ project }: ExportDialogProps) {
                 <TooltipContent>Rebuild with the current text</TooltipContent>
               </Tooltip>
             ) : null}
+            {shownExportId ? <ExportWarnings runId={shownExportId} /> : null}
           </div>
           <RunCostSummary run={baseRun} className="rounded-lg border bg-muted/30 p-2" />
           {!baseRun.resumable ? (
@@ -501,6 +506,51 @@ export function ExportDialog({ project }: ExportDialogProps) {
         {dialogBody}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Issue #466: what the shown export said it left out or could not do (a figure no source has, a
+ * source without a record, an outline changed since the base run...): its warnings, behind one
+ * icon, so nothing is missing from the files without the author being told where they export.
+ */
+function ExportWarnings({ runId }: { runId: string }) {
+  const { data } = useQuery(runQueries.events(runId, { limit: 1000 }));
+  const warnings = (data?.items ?? []).filter((event) => event.level === 'warning');
+  if (warnings.length === 0) return null;
+  const label = `Warnings of this export: ${warnings.length}`;
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={label}
+              className="gap-1 px-2 text-warning-text"
+            >
+              <AlertTriangle />
+              <span className="tabular-nums">{warnings.length}</span>
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end" className="w-96 p-0">
+        <ul
+          aria-label="Warnings of this export"
+          className="custom-scrollbar max-h-72 divide-y overflow-y-auto text-xs"
+        >
+          {warnings.map((event) => (
+            <li key={event.seq} className="px-3 py-2">
+              {event.message}
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
   );
 }
 

@@ -196,22 +196,38 @@ async def stage_figures(
     `source_dir/<file name>`: `.figures/figures.json` (every figure, excluded
     ones with their reason, user captions applied) plus the images of the
     kept ones. The engine trusts it only while its `sha256` matches the file;
-    a source with no figures yet gets no sidecar, and neither does one mined
-    by another miner version (ids may differ) or whose images cannot be
-    fetched: the engine then mines the source itself."""
+    a source with no figures gets no sidecar. A run that reuses a work
+    directory stages again over the sidecar there (issue #466): the new one
+    is written beside it and replaces it only when it is complete, so figures
+    of another miner version or images that cannot be fetched leave the
+    sidecar as it was (the engine then keeps the figures it had, or mines the
+    source itself) - an image already there under the same name (images are
+    named by their hash) is copied, not fetched again."""
     directory = source_dir / SIDECAR_DIR
-    await asyncio.to_thread(shutil.rmtree, directory, True)
-    if not figures or any(figure.miner != MINER_VERSION for figure in figures):
-        return
-    try:
-        await _write_sidecar(directory, figures, own_work=own_work, storage=storage)
-    except Exception:  # noqa: BLE001 - a sidecar only saves the engine mining again
-        logger.exception("figures of %s could not be staged; the engine mines them", source_dir.name)
+    if not figures:
         await asyncio.to_thread(shutil.rmtree, directory, True)
+        return
+    if any(figure.miner != MINER_VERSION for figure in figures):
+        return
+    fresh = source_dir / f"{SIDECAR_DIR}.new"
+    await asyncio.to_thread(shutil.rmtree, fresh, True)
+    try:
+        await _write_sidecar(fresh, figures, own_work=own_work, storage=storage, reuse=directory)
+    except Exception:  # noqa: BLE001 - a sidecar only saves the engine mining again
+        logger.exception("figures of %s could not be staged; the sidecar there is kept", source_dir.name)
+        await asyncio.to_thread(shutil.rmtree, fresh, True)
+        return
+
+    def swap() -> None:
+        shutil.rmtree(directory, True)
+        fresh.rename(directory)
+
+    await asyncio.to_thread(swap)
 
 
 async def _write_sidecar(
-    directory: Path, figures: Sequence[SourceFigure], *, own_work: bool, storage: FileStorage
+    directory: Path, figures: Sequence[SourceFigure], *, own_work: bool, storage: FileStorage,
+    reuse: Path | None = None,
 ) -> None:
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     records: list[FigureRecord] = []
@@ -243,7 +259,11 @@ async def _write_sidecar(
             table_check=figure.table_check,
         ))
         if not figure.excluded:
-            await _download(storage, figure.storage_key, directory / asset)
+            staged = reuse / asset if reuse is not None else None
+            if staged is not None and await asyncio.to_thread(staged.is_file):
+                await asyncio.to_thread(shutil.copyfile, staged, directory / asset)
+            else:
+                await _download(storage, figure.storage_key, directory / asset)
     manifest = SourceFigures(
         source_id="", rel_path="", sha256=figures[0].source_sha256, figures=records,
         directory=directory, own_work=own_work,

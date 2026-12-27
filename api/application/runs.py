@@ -1697,6 +1697,14 @@ async def sweep_orphaned_work_dirs(run_repository: RunRepository, runs_dir: str)
     return removed
 
 
+def _staged_whole(path: Path, size_bytes: int) -> bool:
+    """A source file already staged in full (issue #466: a reused work directory keeps it)."""
+    try:
+        return path.stat().st_size == size_bytes
+    except OSError:
+        return False
+
+
 def _stage_bib_record(source_dir: Path, source: Source) -> None:
     """Issue #175: the source's bibliographic record as the engine's sidecar
     next to its staged file (`engine.bibliography.sidecar`); a stale one from
@@ -2407,11 +2415,7 @@ class GenerationService:
         if graph_changed:
             await run_in_threadpool(self._write_json_sync, graph_path, graph_data)
 
-        kb_dir = work_dir / book_command.KB_DIRNAME
-        if not kb_dir.is_dir():
-            await self._download_sources(run)
-        else:
-            await self._stage_bib_records(run)
+        await self._download_sources(run, keep_files=True)
 
     async def _prepare_export(self, run: Run) -> None:
         """`export`: reuse the base run's work directory - no section is
@@ -2426,8 +2430,8 @@ class GenerationService:
             raise RuntimeError(
                 "work directory is missing its base run's outputs; start a full run"
             )
-        # The references are assembled again: with the records as they are now.
-        await self._stage_bib_records(run)
+        # The references and figures are assembled again: with the sources as they are now.
+        await self._download_sources(run, keep_files=True)
         # And the sections with their text as it is now: the base run's files are only its
         # first draft of what users have edited since (issue #236) - when the outline still
         # maps onto the base run's graph node for node.
@@ -2599,6 +2603,8 @@ class GenerationService:
         flat = assign_positions(await self._outline.list(run.project_id))
         await run_in_threadpool(_write_section_texts, out_dir, flat)
         await self._write_alts(run, project)
+        # The pictures: a figure placed from a source attached since the base run is drafted too.
+        await self._download_sources(run, keep_files=True)
 
     async def _import_alt_texts(self, run: Run, project: Project) -> None:
         """The drafts the run wrote into the figures; a confirmed one only when it was asked for
@@ -2704,7 +2710,14 @@ class GenerationService:
     def _write_json_sync(path: Path, data: dict[str, Any]) -> None:
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    async def _download_sources(self, run: Run) -> None:
+    async def _download_sources(self, run: Run, *, keep_files: bool = False) -> None:
+        """Stage every live source under `kb/<source id>/`: its file, its bibliographic-record
+        sidecar and its figures' sidecar. `keep_files`: for a run that reuses its base run's
+        work directory (a regenerate, an export, a text-alternative draft; issue #466) - a file
+        already staged is kept, so only a source attached since is downloaded, and every
+        source's sidecars are written again (its record, exclusions and captions as they are
+        now). The engine adds such a source to what it keeps of the base run's knowledge base
+        (`BookPipeline.absorb_late_sources`); a regenerate builds the knowledge base again."""
         sources = await self._sources.list_all(run.project_id)
         if not sources:
             return
@@ -2720,7 +2733,8 @@ class GenerationService:
                 continue
             dest = kb_dir / book_command.staged_source_path(source.id, file.filename)
             dest_dir = dest.parent
-            await self._write_source_sync(dest_dir, dest, file.storage_key)
+            if not (keep_files and await run_in_threadpool(_staged_whole, dest, file.size_bytes)):
+                await self._write_source_sync(dest_dir, dest, file.storage_key)
             await run_in_threadpool(_stage_bib_record, dest_dir, source)
             if self._figures is not None:
                 await stage_figures(
@@ -2730,25 +2744,17 @@ class GenerationService:
                     storage=self._storage,
                 )
 
-    async def _stage_bib_records(self, run: Run) -> None:
-        """Re-stage every live source's record sidecar in a reused work dir
-        (regenerate/export), so a record entered, confirmed or re-resolved
-        after the base run reaches the engine. Only sources already staged
-        there: the base run's KB is not changed otherwise."""
-        kb_dir = Path(run.work_dir) / book_command.KB_DIRNAME
-        for source in await self._sources.list_all(run.project_id):
-            source_dir = kb_dir / str(source.id)
-            if await run_in_threadpool(source_dir.is_dir):
-                await run_in_threadpool(_stage_bib_record, source_dir, source)
-
     async def _write_source_sync(self, dest_dir: Path, dest: Path, storage_key: str) -> None:
         # Streamed straight to disk chunk-by-chunk rather than buffered
         # fully in memory first (issue #55) - a KB source can be a
         # multi-hundred-MB PDF, and holding the whole thing in a Python
         # list before ever writing a byte doubles peak memory for no
         # reason.
+        # Written beside it and renamed when complete (issue #466): a download cut off never
+        # leaves a partial file that a run reusing the work directory would keep.
         await run_in_threadpool(dest_dir.mkdir, parents=True, exist_ok=True)
-        handle = await run_in_threadpool(dest.open, "wb")
+        partial = dest.with_name(f"{dest.name}.part")
+        handle = await run_in_threadpool(partial.open, "wb")
         try:
             async for chunk in await self._storage.open(storage_key):
                 await run_in_threadpool(handle.write, chunk)
@@ -2758,8 +2764,12 @@ class GenerationService:
                 # this a real streaming write, not just a write that
                 # happens to be split into smaller in-memory pieces.
                 await run_in_threadpool(handle.flush)
-        finally:
+        except BaseException:
             await run_in_threadpool(handle.close)
+            await run_in_threadpool(partial.unlink, missing_ok=True)
+            raise
+        await run_in_threadpool(handle.close)
+        await run_in_threadpool(partial.replace, dest)
 
     async def _run_subprocess_and_drain(
         self,

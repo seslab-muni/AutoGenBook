@@ -453,14 +453,18 @@ async def test_write_source_sync_streams_chunks_incrementally(tmp_path: Path) ->
         GenerationService._write_source_sync(fake_service, dest_dir, dest, "irrelevant-key")
     )
 
+    # Written beside the destination and renamed once complete (issue #466): the file being
+    # written grows; the destination itself never holds part of the source.
+    partial = dest.with_name(f"{dest.name}.part")
     observed_sizes: set[int] = set()
     while not write_task.done():
-        if dest.exists():
-            observed_sizes.add(dest.stat().st_size)
+        if partial.exists():
+            observed_sizes.add(partial.stat().st_size)
+        assert not dest.exists() or dest.stat().st_size == len(full_content)
         await asyncio.sleep(0.01)
     await write_task
 
-    assert dest.read_bytes() == full_content
+    assert dest.read_bytes() == full_content and not partial.exists()
     # A partial size (neither 0 nor the final length) proves the file grew
     # incrementally as chunks arrived, rather than only becoming visible
     # once everything had already been buffered and written in one shot.
