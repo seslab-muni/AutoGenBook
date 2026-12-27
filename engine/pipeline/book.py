@@ -661,6 +661,17 @@ class BookRun:
                 "markdown", f"{len(stale)} chapter summary(ies) left out: drafted from an earlier text ({', '.join(stale[:5])})",
                 level="warning",
             )
+        missing = [
+            self.graph.title(k) for k in self.graph.children.get(ROOT, [])
+            if k not in out and self._chapter(k).sections
+        ]
+        authors = any(entry.get("source") is not None for entry in out.values())
+        if missing and not authors:
+            # An export drafts nothing (an interrupted or failed digest step leaves a chapter without one).
+            self.sink.emit(
+                "markdown", f"{len(missing)} chapter(s) have no summary ({', '.join(missing[:5])}); draft them with --draft-digests",
+                level="warning",
+            )
         return out
 
     def _ai_statement(self, digests: dict[str, dict[str, Any]] | None = None) -> list[str]:

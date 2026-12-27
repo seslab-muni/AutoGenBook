@@ -160,8 +160,11 @@ def inline_text(text: str) -> str:
 
 
 def term_text(term: str) -> str:
-    """A term inside `**...**`: every character Markdown would read as markup escaped."""
-    return re.sub(r"([\\`*_{}\[\]()#+!|<>~])", r"\\\1", " ".join(str(term or "").split()))
+    """A term inside `**...**`: what Markdown would read as markup escaped. Brackets become
+    character references and parentheses stay: with `tex_math_single_backslash` on (both
+    readers), `\\(...\\)` and `\\[...\\]` would be math."""
+    text = re.sub(r"([\\`*_{}#+!|<>~])", r"\\\1", " ".join(str(term or "").split()))
+    return text.replace("[", "&#91;").replace("]", "&#93;")
 
 
 def _sentence(text: str) -> str:

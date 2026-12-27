@@ -551,7 +551,9 @@ def assemble_document(
 
 
 def _link_text(text: str) -> str:
-    return re.sub(r"([\\\[\]])", r"\\\1", text)
+    """A heading as a link's text: brackets as character references (an escaped `\\[` would be
+    math under `tex_math_single_backslash`)."""
+    return text.replace("[", "&#91;").replace("]", "&#93;")
 
 
 def bibliography_entry(entry: BibliographyEntry) -> str:

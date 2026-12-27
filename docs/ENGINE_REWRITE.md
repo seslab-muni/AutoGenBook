@@ -1625,8 +1625,10 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
 - **In a run**, the chapters the run wrote a section of are summarised after every section is final and
   after the consistency pass. The chapters are done one at a time, so each one sees the definitions
   the earlier ones settled (in book order). The task is optional: if it fails, that chapter has no
-  digest and the run still succeeds. A resumed run also redrafts chapters whose own digest is missing
-  or was drafted from another text (an interrupted or failed digest step).
+  digest and the run still succeeds. A resumed run that writes sections also redrafts chapters whose
+  own digest is missing or was drafted from another text (an interrupted or failed digest step); a
+  resume with nothing to write is an export, which drafts nothing and names the chapters without a
+  digest (`--draft-digests` drafts them).
 - **`--draft-digests`** (`--digest-keys 1,3`, else every chapter with text) drafts digests from the
   sections as they stand and generates nothing else (`run_kind: "digest"`).
 - **Output and stats.** Results go to `out/digests.json`, one entry per chapter key: `summary` and `terms`

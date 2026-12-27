@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -272,6 +274,15 @@ def test_partial_is_dropped_with_the_judges_reason_and_terms_are_escaped() -> No
         language="en", level=3, link=lambda key: None,
     )
     assert parts[1] == "1\\. \\<b\\>Bold\\</b\\> claim." and parts[3] == "- **C\\*-algebra**: \\# An algebra."
+    assert ['- **Return on investment (ROI) &#91;i&#93;**: Profit.'] == chapter_digest_markdown(
+        {"terms": [{"term": "Return on investment (ROI) [i]", "definition": "Profit"}]}, language="en", level=3, link=lambda k: None,
+    )[1:]
+    if shutil.which("pandoc"):
+        from engine.assemble.docx import READER
+
+        native = subprocess.run(["pandoc", f"--from={READER}", "--to=native"], input="**Return on investment (ROI) &#91;i&#93;**",
+                                capture_output=True, text=True, check=True).stdout
+        assert "Math" not in native and '"(ROI)"' in native and '"[i]"' in native
 
 
 def test_the_statement_counts_only_printed_digests() -> None:
@@ -331,3 +342,15 @@ def test_without_the_flag_nothing_changes(tmp_path: Path) -> None:
     run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate")
     md = next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
     assert "Summary" not in md and "Glossary" not in md and "{#" not in md and not (run.out_dir / "digests.json").exists()
+
+
+def test_an_export_names_chapters_without_a_digest(tmp_path: Path) -> None:
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate", extra=["--digests"])
+    chapters = [child for parent, child in run.graph()["edges"] if parent == "book"]
+    digests = load_digests(run.out_dir)
+    digests.pop(chapters[0])  # as if its digest step failed
+    (run.out_dir / "digests.json").write_text(json.dumps({"chapters": digests}), encoding="utf-8")
+    fake = FakeLLM()
+    export = api_run(run.out_dir.parent, fake, outline="generate", resume=True, extra=["--digests"])
+    assert export.exit_code == 0 and not fake.chat_calls("ChapterDigest")
+    assert "1 chapter(s) have no summary" in export.text and "--draft-digests" in export.text
