@@ -1952,11 +1952,12 @@ saner opponent losing more often could point at a fault in the harness, so the c
   the old text is better sourced, and without it, it is thinly cited and discursive.
 
 Reading:
-- With production's effort, the old engine's writer produces drafts as long as before, with about half the
-  citations per word. The grounding criterion swings against it.
-- With thinking on, the same prompts cite about twice as much per word. That is the most likely source of the
-  as-shipped arm's extra judgements. It cannot be confirmed pair by pair, because the original judging keeps only
-  totals.
+- With production's effort, the old engine's writer cites about a third as often per word: 3.8 and 3.7 citations
+  per 1,000 draft words, against 12.5 and 10.7 as shipped. Its drafts are as long in Czech (912 against 923 words per
+  non-empty draft) and 40 % longer in English (628 against 450). The grounding criterion swings against it.
+- With thinking on, the same prompts cite about three times as often per word. That is the most likely source of
+  the as-shipped arm's extra judgements. The original judging keeps only totals, so this cannot be confirmed pair by
+  pair. The re-judged pairs point the same way.
 - The old engine's design leans on the model's thinking, which production's setting turns off. The new engine gets
   its grounding from its loop (review, revision, the citation check) at effort none.
 
@@ -1999,7 +2000,8 @@ There were 3 `neighbour` labels on 2 Czech old-engine pairs, and no `unrelated`.
 
 ⁶ The first collection missed 14 Czech effort-none pairs whose `\cite{}` was glued to the preceding word
 (`semestru\cite{...}`). The check counts are over all 143. The labelled sample was drawn from the 129 found first,
-so those 14 could not be sampled. 3 of the 143 excerpts are the knowledge-base chunk, not what the writer was shown.
+so those 14 could not be sampled. The 143 were scored afresh; on the 129 scored both times, 5 verdicts changed
+(the check's own run-to-run noise, about 4 %). 3 of the 143 excerpts are the knowledge-base chunk, not what the writer was shown.
 In the Czech as-shipped arm 282 of 283 markers were paired.
 
 ### C.5 Lookup
@@ -2057,9 +2059,10 @@ Interpretation, from the evidence above:
   runs. The old engine overshoots in both arms (English median 1.50 and 1.73 times the budget).
 - **The judge** prefers the new engine in every comparison here: 19-24 of 24.
   - The old engine as shipped takes more judgements than it did in September (1-5 of 24 now, 0-1 then), mostly on
-    grounding and pedagogy.
+    grounding and pedagogy in English (grounding 6 and 7, pedagogy 8 and 8) and on grounding and language in Czech
+    (grounding 9 and 8, language 9 and 10, pedagogy 0).
   - With production's effort the old engine takes none (24:0 on both books). The checks in C.3 find the
-    comparison sound and the effort-none texts complete, but citing half as much. So the old engine's prose gains
+    comparison sound and the effort-none texts complete, but citing about a third as often per draft word. So the old engine's prose gains
     from the model's thinking, which is the same thinking that makes it slow and, on the Czech book, broken.
   - One run per arm cannot say more than that. The writer model, the judge's upstream (`kimi-k3` now routes to
     `kimi-k3.1-pro`) and the fifth criterion all changed since September.
