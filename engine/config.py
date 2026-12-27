@@ -643,6 +643,8 @@ class RunConfig:
             if check is not None or plan is not None:
                 raise ConfigError("--draft-digests cannot be combined with --check-citations or --plan-only")
             draft_digests = DigestSettings(keys=tuple(k.strip() for k in (args.digest_keys or "").split(",") if k.strip()))
+        if getattr(args, "digest_keys", None) and draft_digests is None:
+            raise ConfigError("--digest-keys needs --draft-digests")
         if getattr(args, "digests", False) and mode != "book":
             raise ConfigError("--digests is a book-mode option")
 

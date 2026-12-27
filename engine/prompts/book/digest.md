@@ -18,7 +18,7 @@ A term the chapter only mentions without explaining it is not a key term. Fewer 
 
 Terms other chapters already define are listed below with their definitions. If this chapter uses one in the same sense, leave it out or give exactly that definition, word for word; never a second wording of the same meaning. If this chapter uses it in a different sense, define it as this chapter does.
 
-Copy quotes exactly, with the chapter's spelling, punctuation and citation markers left out; never join pieces of different sentences into one quote.
+Copy each quote exactly as the chapter writes it, keeping its spelling and punctuation; never join pieces of different sentences into one quote.
 === user ===
 {document_kind}: {book_title}
 Chapter: {chapter_title}

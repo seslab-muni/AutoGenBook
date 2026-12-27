@@ -566,9 +566,11 @@ def bibliography_entry(entry: BibliographyEntry) -> str:
     return re.sub(r"^(\(?)(\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])", r"\1\2\\\3", text)
 
 
-_HEADING_ATTRS_RE = re.compile(r"^(#{1,6} .*?) \{(?:[#.][\w-]+ ?)+\}$", re.MULTILINE)
-_SECTION_LINK_RE = re.compile(r"\]\(#(sec-[\w-]+)\)")
-_ATX_LINE_RE = re.compile(r"^#{1,6} (.*)$", re.MULTILINE)
+# The attributes the assembly writes on headings (`{.unnumbered}`, `{.unnumbered .unlisted}`, a
+# section's `{#sec_1_2}`): pandoc's, not Markdown's. Anything else an author wrote stays.
+_HEADING_ATTRS_RE = re.compile(r" \{(?:(?:#sec_[\w]+|\.unnumbered|\.unlisted) ?)+\}$")
+_SECTION_LINK_RE = re.compile(r"\]\(#(sec_[\w]+)\)")
+_ATX_LINE_RE = re.compile(r"^#{1,6} (.*)$")
 
 
 def heading_slug(text: str, taken: dict[str, int]) -> str:
@@ -581,19 +583,27 @@ def heading_slug(text: str, taken: dict[str, int]) -> str:
 
 
 def markdown_for_humans(doc: AssembledDocument) -> str:
-    """The `.md` artifact: pandoc attributes (`{.unnumbered}`, `{#sec-1-2}`) are for
-    LaTeX and Word; a link to a section heading's id becomes a link to the anchor a
-    Markdown viewer derives from the heading's text."""
-    text = doc.markdown
+    """The `.md` artifact: the pandoc attributes the assembly put on headings are for LaTeX
+    and Word; a link to a section heading's id becomes a link to the anchor a Markdown viewer
+    derives from the heading's text. Fenced code is left alone."""
     taken: dict[str, int] = {}
     anchors: dict[str, str] = {}
-    for match in _ATX_LINE_RE.finditer(text):
-        line = match.group(1)
-        ids = re.search(r" \{([^}]*)\}$", line)
-        title = line[: ids.start()] if ids else line
+    lines = doc.markdown.split("\n")
+    in_fence = False
+    for i, line in enumerate(lines):
+        if line.strip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        match = None if in_fence else _ATX_LINE_RE.match(line)
+        if not match:
+            continue
+        attrs = _HEADING_ATTRS_RE.search(match.group(1))
+        title = match.group(1)[: attrs.start()] if attrs else match.group(1)
         slug = heading_slug(title, taken)
-        for token in (ids.group(1).split() if ids else []):
-            if token.startswith("#"):
-                anchors[token[1:]] = slug
-    text = _HEADING_ATTRS_RE.sub(r"\1", text)
+        if attrs:
+            for token in attrs.group(0).strip(" {}").split():
+                if token.startswith("#"):
+                    anchors[token[1:]] = slug
+            lines[i] = line[: len(line) - len(attrs.group(0))]
+    text = "\n".join(lines)
     return _SECTION_LINK_RE.sub(lambda m: f"](#{anchors.get(m.group(1), m.group(1))})", text)

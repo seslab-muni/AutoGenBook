@@ -15,7 +15,7 @@ from engine.assemble.glossary import build_glossary, chapter_digest_markdown, gl
 from engine.assemble.markdown import AssembledDocument, heading_slug, markdown_for_humans
 from engine.assemble.citations import Numbering, CitationIndex
 from engine.config import LLMSettings
-from engine.digest import Chapter, Section, basis_hash, conflicts, defined_terms, draft_digest, load_digests, occurs_in, plain_text
+from engine.digest import Chapter, Section, basis_hash, defined_terms, draft_digest, load_digests, occurs_in, plain_text
 from engine.events import MemorySink
 from engine.llm.client import LLMClient
 from engine.llm.usage import UsageLedger
@@ -108,6 +108,9 @@ def test_a_pair_the_judge_skips_is_dropped_and_the_check_can_be_off() -> None:
 
 def test_helpers() -> None:
     assert occurs_in("služba", "Každá služba je ...") and occurs_in("služba", "se službou")
+    for term, text in (("cena", "Ceny rostou a ceně se"), ("síť", "sítě"), ("daň", "daně"), ("dům", "domu"),
+                       ("účet", "účtu"), ("role", "rolí"), ("otec", "otce")):
+        assert occurs_in(term, text), (term, text)
     assert occurs_in("service system", "Service systems combine people") and not occurs_in("market", "Service systems")
     assert plain_text("A claim [kb_a_b12_page_3_1]. More.\n\n![Fig](fig:abc)\n") == "A claim. More."
     assert basis_hash(["a\r\n", "b"]) == basis_hash(["a", " b "]) != basis_hash(["b", "a"])
@@ -117,7 +120,7 @@ def test_helpers() -> None:
         "3": {"terms": [{"term": "SERVICE ", "definition": "Something else."}]},
     }
     assert defined_terms(chapters, besides="2") == {"Service": "Applied competences."}
-    assert conflicts(chapters) == 1
+    assert defined_terms(chapters, besides="2", order=["3", "1"]) == {"SERVICE": "Something else."}
 
 
 def test_the_glossary_sorts_czech_and_shows_conflicts() -> None:
@@ -147,12 +150,14 @@ def test_the_glossary_sorts_czech_and_shows_conflicts() -> None:
 
 def test_markdown_for_humans_links_to_the_viewer_anchor() -> None:
     body = (
-        "## The Mill {#sec-1-1}\n\nText.\n\n### Summary {.unnumbered .unlisted}\n\nShort.\n\n"
-        "- **mill**: The arithmetic unit. (see [The Mill](#sec-1-1))\n"
+        "## The Mill {#sec_1_1}\n\nText.\n\n### Summary {.unnumbered .unlisted}\n\nShort.\n\n"
+        "- **mill**: The arithmetic unit. (see [The Mill](#sec_1_1))\n\n"
+        "## Author's own {#mine}\n\n```\n# not a heading {.unnumbered}\n```\n"
     )
     doc = AssembledDocument("Book", "", "en", body, Numbering(CitationIndex()))
     text = markdown_for_humans(doc)
     assert "## The Mill\n" in text and "### Summary\n" in text and "](#the-mill)" in text
+    assert "## Author's own {#mine}" in text and "# not a heading {.unnumbered}" in text  # only the assembly's own attributes go
     assert heading_slug("Value: co-creation!", {}) == "value-co-creation"
 
 
@@ -239,7 +244,7 @@ def test_latex_and_word_keep_the_pointers_as_links(tmp_path: Path) -> None:
     tex = next(run.out_dir.glob("*.tex")).read_text(encoding="utf-8")
     assert "\\section*{Summary}" in tex and "\\section*{Key terms}" in tex and "\\chapter*{Glossary}" in tex
     assert "\\addcontentsline{toc}{section}{Summary}" not in tex  # digests stay out of the contents
-    assert "\\hyperref[sec-" in tex and "\\label{sec-" in tex
+    assert "\\hyperref[sec_" in tex and "\\label{sec_" in tex
     docx = next(run.out_dir.glob("*.docx"))
     xml = zipfile.ZipFile(docx).read("word/document.xml").decode("utf-8")
     import re
@@ -247,3 +252,82 @@ def test_latex_and_word_keep_the_pointers_as_links(tmp_path: Path) -> None:
     anchors = set(re.findall(r'w:hyperlink w:anchor="([^"]+)"', xml))
     bookmarks = set(re.findall(r'w:bookmarkStart w:id="\d+" w:name="([^"]+)"', xml))
     assert anchors and anchors <= bookmarks and "Glossary" in xml  # every pointer lands on a heading
+
+
+def test_partial_is_dropped_with_the_judges_reason_and_terms_are_escaped() -> None:
+    def judge(call):
+        return {"verdicts": [{"claim": 1, "excerpt": "E1", "verdict": "partial", "reason": "The year is not in the excerpt."}]}
+
+    def answer(call):
+        return {"summary": [{"text": "Service is the basis of exchange since 2004.", "section": "[1-1]",
+                             "quote": "Service-dominant logic treats service as the basis of all exchange."}], "terms": []}
+
+    outcome = _draft(FakeLLM(overrides={"ChapterDigest": answer, "CitationSupport": judge}))
+    assert not outcome.summary
+    [dropped] = outcome.dropped
+    assert (dropped["reason"], dropped["judge"], dropped["section"]) == ("partial", "The year is not in the excerpt.", "1-1")
+    assert dropped["quote"].startswith("Service-dominant logic")
+    parts = chapter_digest_markdown(
+        {"summary": [{"text": "1. <b>Bold</b> claim"}], "terms": [{"term": "C*-algebra", "definition": "# An algebra"}]},
+        language="en", level=3, link=lambda key: None,
+    )
+    assert parts[1] == "1\\. \\<b\\>Bold\\</b\\> claim." and parts[3] == "- **C\\*-algebra**: \\# An algebra."
+
+
+def test_the_statement_counts_only_printed_digests() -> None:
+    from engine.assemble.ai_statement import AiUse
+
+    text = " ".join(statement_markdown(AiUse.from_json({"sections": 2, "drafted": 2, "digests": 2, "glossary": False}), language="en"))
+    assert "of 2 chapters." in text and "glossary" not in text
+
+
+def test_draft_digests_refuses_without_the_judge_and_handles_leaf_and_cleared_chapters(tmp_path: Path) -> None:
+    from helpers import api_argv, engine_env, run_cli
+
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate", extra=["--digests"])
+    assert run.exit_code == 0, run.text
+    chapters = [child for parent, child in run.graph()["edges"] if parent == "book"]
+    argv, env = api_argv(run.out_dir.parent, outline="generate", resume=True)
+    off = run_cli(argv[2:] + ["--draft-digests"], fake=FakeLLM(), env={**env, **engine_env(tmp_path), "AUTOGENBOOK_CITATION_CHECK": "0"})
+    assert off.exit_code != 0 and "citation check is off" in off.text
+    # A chapter whose text was cleared loses its digest, with a warning.
+    for path in (run.out_dir / "sections").glob(f"{chapters[0]}-*.md"):
+        path.write_text("", encoding="utf-8")
+    cleared = api_run(run.out_dir.parent, FakeLLM(), outline="generate", resume=True,
+                      extra=["--draft-digests", "--digest-keys", chapters[0]])
+    assert cleared.exit_code == 0, cleared.text
+    assert chapters[0] not in load_digests(run.out_dir) and "has no text: no summary" in cleared.text
+
+
+def test_an_export_leaves_out_a_digest_of_an_earlier_text(tmp_path: Path) -> None:
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate", extra=["--digests"])
+    chapters = [child for parent, child in run.graph()["edges"] if parent == "book"]
+    section = sorted((run.out_dir / "sections").glob(f"{chapters[0]}-*.md"))[0]
+    section.write_text(section.read_text(encoding="utf-8") + "\n\nA paragraph the author added.\n", encoding="utf-8")
+    export = api_run(run.out_dir.parent, FakeLLM(), outline="generate", resume=True, extra=["--digests"])
+    assert export.exit_code == 0, export.text
+    md = next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    assert md.count("### Summary") == len(chapters) - 1 and "drafted from an earlier text" in export.text
+
+
+def test_a_czech_book_with_a_single_leaf_chapter(tmp_path: Path) -> None:
+    from helpers import project_structure, write_project
+
+    structure = project_structure()
+    structure["childs"].append({"title": "Závěr", "summary": "Shrnutí knihy.", "n_pages": 1.0, "needsSubdivision": False})
+    work = make_work_dir(tmp_path, bench="cs_book")
+    write_project(work, structure)
+    fake = FakeLLM()
+    run = api_run(work, fake, outline="project", extra=["--digests", "--language", "cs"])
+    assert run.exit_code == 0, run.text
+    digests = load_digests(run.out_dir)
+    assert "3" in digests and all(t["section"] == "3" for t in digests["3"]["terms"])  # the chapter is its own section
+    md = next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    assert "### Shrnutí" in md and "### Klíčové pojmy" in md and "## Slovník pojmů" in md and "(viz [" in md
+    assert run.run_meta()["usage"]["by_label"]["book.digest_support"]["requests"] == len(digests)
+
+
+def test_without_the_flag_nothing_changes(tmp_path: Path) -> None:
+    run = api_run(make_work_dir(tmp_path), FakeLLM(), outline="generate")
+    md = next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+    assert "Summary" not in md and "Glossary" not in md and "{#" not in md and not (run.out_dir / "digests.json").exists()

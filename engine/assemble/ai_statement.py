@@ -63,6 +63,8 @@ class AiUse:
     prints none, or only ones people wrote)."""
     digests_edited: int = 0
     """Of those, chapters whose summary or key terms people changed after the system's draft."""
+    glossary: bool = True
+    """The export prints a glossary of the digests' key terms (the engine sets it from what it prints)."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "AiUse":
@@ -84,6 +86,7 @@ class AiUse:
             models=[str(m).strip() for m in models if str(m).strip()][:10] if isinstance(models, list) else [],
             editors=count("editors"), commenters=count("commenters"),
             digests=count("digests"), digests_edited=min(count("digests_edited"), count("digests")),
+            glossary=bool(data.get("glossary", True)),
         )
 
     @property
@@ -156,7 +159,8 @@ def _english(use: AiUse) -> list[str]:
         n, m = use.digests, use.digests_edited
         edited = "" if not m else f"; people edited {m} of them" if m < n else "; people then edited them" if n == 1 else "; people edited all of them"
         sentences.append(f"The system drafted the summary and key terms of {n} {_en(n, 'chapter', 'chapters')}{edited}.")
-        sentences.append("The glossary is compiled from these key terms.")
+        if use.glossary:
+            sentences.append("The glossary is compiled from these key terms.")
     if use.unknown:
         sentences.append(
             f"For {use.unknown} {_en(use.unknown, 'section', 'sections')}, the record does not show how the text came to be "
@@ -213,7 +217,8 @@ def _czech(use: AiUse) -> list[str]:
         n, m = use.digests, use.digests_edited
         edited = "" if not m else f"; lidé je u {m} z nich upravili" if m < n else "; lidé je poté upravili" if n == 1 else "; lidé je u všech upravili"
         sentences.append(f"Systém navrhl shrnutí a klíčové pojmy {n} {_cs(n, 'kapitoly', 'kapitol', 'kapitol')}{edited}.")
-        sentences.append("Slovník pojmů je sestaven z těchto klíčových pojmů.")
+        if use.glossary:
+            sentences.append("Slovník pojmů je sestaven z těchto klíčových pojmů.")
     if use.unknown:
         which = "oddílu" if use.unknown == 1 else "oddílů"
         sentences.append(

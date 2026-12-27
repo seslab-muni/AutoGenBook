@@ -8,15 +8,18 @@ on the model's word alone:
 1. The quote must stand in the named section of this chapter
    (`engine.util.anchors.resolve_quote`, tolerant of typographic changes). If it
    does not, the item is dropped (`quote_not_found`). A key term must also occur
-   in its section (`term_not_in_section`). A term the chapter already lists is
-   dropped as a `duplicate`.
+   in its section (`term_not_in_section`).
 2. The citation-support judge (`engine.pipeline.support.judge_support`, issue
    #354) then checks each sentence and each "term: definition" against the
-   paragraph around its quote, all in one request. `unsupported` is dropped.
-   An item the judge gave no verdict is dropped too (`no_verdict`): better no
-   entry than an unchecked one. `partial` is kept, as the citation check keeps
-   it. With the citation check off (`AUTOGENBOOK_CITATION_CHECK=0`) only step 1
-   runs, and the kept items say `unchecked`.
+   paragraph around its quote, all in one request (ledger label
+   `book.digest_support`). Only `supported` is kept: `partial` means the item
+   adds something its passage does not state, and unlike a cited sentence a
+   digest item has no other check, so it is dropped (with the judge's reason),
+   as is `unsupported` and an item the judge gave no verdict (`no_verdict`):
+   better no entry than an unchecked one. A term the chapter already lists is
+   dropped as a `duplicate` after the verdicts (the first kept copy stays).
+   With the citation check off (`AUTOGENBOOK_CITATION_CHECK=0`) there is no
+   judge, and no digest is drafted.
 
 A key term points to the section of its quote: the one that defines it, or
 that first uses it. The candidate terms are those the run already collected
@@ -35,15 +38,16 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from engine.agents.base import Agent
-from engine.agents.models import ChapterDigest
+from engine.agents.models import ChapterDigest, CitationSupport
 from engine.assemble.citations import find_citations
-from engine.assemble.glossary import definition_key, term_key
+from engine.assemble.glossary import term_key
 from engine.pipeline.support import CitedPair, CitedSentence, judge_support
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_json, read_json
@@ -53,6 +57,8 @@ if TYPE_CHECKING:
 
 DIGESTS_FILE = "digests.json"
 DIGEST = Agent("book/digest", ChapterDigest, "book.digest", temperature=0.1, text_fields=("text", "definition"))
+# The citation-support judge under a label of its own, so a run's ledger tells digest costs apart.
+DIGEST_SUPPORT = Agent("book/citation_support", CitationSupport, "book.digest_support", temperature=0.0)
 # The chapter text the writer is shown: longer chapters show each section's beginning.
 CHAPTER_CHARS = 60000
 EXCERPT_MIN = 400
@@ -81,8 +87,10 @@ class Chapter:
 
 def basis_hash(texts: Iterable[str]) -> str:
     """What a digest was drafted from: the hash of its chapter's section texts in
-    order (as stored: line ends normalised, outer whitespace trimmed). The web API
-    computes the same over its sections to show that a chapter changed since."""
+    order (as stored: line ends normalised, outer whitespace trimmed), of the sections
+    that have text only - a chapter's sections without text are left out, as the digest
+    reads them (`BookRun._chapter`). The web API computes the same over its sections to
+    show that a chapter changed since."""
     digest = hashlib.sha256()
     for text in texts:
         digest.update(str(text or "").replace("\r\n", "\n").strip().encode("utf-8"))
@@ -154,16 +162,32 @@ def _bullets(items: Iterable[str]) -> str:
     return "\n".join(lines) or "(none)"
 
 
-def _stems(text: str) -> list[str]:
-    return [w[: max(4, len(w) - 2)] if len(w) > 4 else w for w in _WORD_RE.findall(text.casefold())]
+def _fold(text: str) -> str:
+    """Lower case without diacritics (Czech `síť` and `sítě` share `sit`)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+
+
+def _stem(word: str) -> str:
+    if len(word) <= 2:
+        return word
+    return word[: len(word) - 1] if len(word) <= 4 else word[: max(3, len(word) - 2)]
 
 
 def occurs_in(term: str, text: str) -> bool:
-    """Every word of `term` starts a word of `text`, allowing for inflected endings
-    (Czech `služba` in `službou`): a loose test that the section uses the term."""
-    words = set(_WORD_RE.findall(text.casefold()))
-    stems = _stems(term)
-    return bool(stems) and all(any(w.startswith(stem) for w in words) for stem in stems)
+    """Every word of `term` starts a word of `text` once an inflected ending is allowed for
+    (Czech `služba` in `službou`, `cena` in `ceně`, `dům` in `domu`): a loose test that the
+    section uses the term."""
+    words = set(_WORD_RE.findall(_fold(text)))
+    found = _WORD_RE.findall(term.casefold())
+    return bool(found) and all(any(w.startswith(stem) for w in words for stem in _stems_of(word)) for word in found)
+
+
+def _stems_of(word: str) -> set[str]:
+    """A term word's stems, with the Czech alternations of inflection: `ů` -> `o` (`dům`,
+    `domu`) and a dropped `e` before the last consonant (`účet`, `účtu`; `otec`, `otce`)."""
+    forms = {word, word.replace("ů", "o")}
+    forms |= {re.sub(r"e(\w)$", r"\1", f) for f in forms if len(f) > 3}
+    return {_stem(_fold(f)) for f in forms}
 
 
 def _excerpt(text: str, start: int, end: int) -> str:
@@ -228,6 +252,11 @@ async def draft_digest(
     counts = {kind: {"drafted": 0, "kept": 0} for kind in ("summary", "terms")}
     # (kind, item, excerpt) of everything that passed the deterministic checks.
     candidates_kept: list[tuple[str, dict[str, str], str]] = []
+    keys = {s.key for s in chapter.sections}
+
+    def section_of(raw: str) -> str:
+        key = raw.strip(" []`")
+        return key if key in keys or not key else key.split()[0].strip("[]")
 
     def drop(kind: str, item: dict[str, str], reason: str) -> None:
         counts[kind][reason] = counts[kind].get(reason, 0) + 1
@@ -245,32 +274,28 @@ async def draft_digest(
         return _excerpt(text, int(anchor["start"]), int(anchor["end"]))
 
     for sentence in draft.summary:
-        item = {"text": _clean(sentence.text), "section": sentence.section.strip()}
+        item = {"text": _clean(sentence.text), "section": section_of(sentence.section), "quote": _clean(sentence.quote)}
         if not item["text"]:
             continue
         counts["summary"]["drafted"] += 1
         excerpt = anchored("summary", item, sentence.quote)
         if excerpt is not None:
             candidates_kept.append(("summary", item, excerpt))
-    seen: set[str] = set()
     for term in draft.terms:
-        item = {"term": _clean(term.term).strip(" .:;"), "definition": _clean(term.definition), "section": term.section.strip()}
+        item = {"term": _clean(term.term).strip(" .:;"), "definition": _clean(term.definition),
+                "section": section_of(term.section), "quote": _clean(term.quote)}
         if not item["term"] or not item["definition"]:
             continue
         counts["terms"]["drafted"] += 1
-        if term_key(item["term"]) in seen:
-            drop("terms", item, "duplicate")
-            continue
         excerpt = anchored("terms", item, term.quote)
         if excerpt is None:
             continue
         if not occurs_in(item["term"], plain[item["section"]]):
             drop("terms", item, "term_not_in_section")
             continue
-        seen.add(term_key(item["term"]))
         candidates_kept.append(("terms", item, excerpt))
 
-    verdicts: list[str] = ["unchecked"] * len(candidates_kept)
+    verdicts: list[tuple[str, str]] = [("unchecked", "")] * len(candidates_kept)
     if judge and candidates_kept:
         pairs = [
             CitedPair(
@@ -280,12 +305,20 @@ async def draft_digest(
             )
             for i, (kind, item, excerpt) in enumerate(candidates_kept)
         ]
-        judged = await judge_support(llm, pairs, model=model, reasoning_effort=reasoning_effort, node_key=chapter.key)
-        verdicts = [v.verdict if v is not None else "no_verdict" for v in judged]
-    for (kind, item, _excerpt_text), verdict in zip(candidates_kept, verdicts):
-        if verdict in {"unsupported", "no_verdict"}:
-            drop(kind, item, verdict)
+        judged = await judge_support(
+            llm, pairs, model=model, reasoning_effort=reasoning_effort, node_key=chapter.key, agent=DIGEST_SUPPORT,
+        )
+        verdicts = [(v.verdict, v.reason or "") if v is not None else ("no_verdict", "") for v in judged]
+    seen: set[str] = set()
+    for (kind, item, _excerpt_text), (verdict, reason) in zip(candidates_kept, verdicts):
+        if judge and verdict != "supported":
+            drop(kind, {**item, "judge": reason} if reason else item, verdict)
             continue
+        if kind == "terms":
+            if term_key(item["term"]) in seen:
+                drop(kind, item, "duplicate")
+                continue
+            seen.add(term_key(item["term"]))
         counts[kind]["kept"] += 1
         (outcome.summary if kind == "summary" else outcome.terms).append({**item, "support": verdict})
     outcome.stats = counts
@@ -306,12 +339,14 @@ def save_digests(out_dir: Path, chapters: Mapping[str, Mapping[str, Any]], *, la
     return path
 
 
-def defined_terms(chapters: Mapping[str, Mapping[str, Any]], *, besides: str) -> dict[str, str]:
-    """Term -> definition of every other chapter's digest (the first chapter's wording of a term wins)."""
+def defined_terms(chapters: Mapping[str, Mapping[str, Any]], *, besides: str, order: Sequence[str] = ()) -> dict[str, str]:
+    """Term -> definition of every other chapter's digest; the first chapter in `order` (the
+    book's chapter keys; the file's order after them) to define a term gives its wording."""
     out: dict[str, str] = {}
     keys: set[str] = set()
-    for key, entry in chapters.items():
-        if key == besides:
+    for key in list(dict.fromkeys([*order, *chapters])):
+        entry = chapters.get(key)
+        if key == besides or entry is None:
             continue
         for term in entry.get("terms") or []:
             name, definition = str(term.get("term") or "").strip(), str(term.get("definition") or "").strip()
@@ -319,14 +354,3 @@ def defined_terms(chapters: Mapping[str, Mapping[str, Any]], *, besides: str) ->
                 keys.add(term_key(name))
                 out[name] = definition
     return out
-
-
-def conflicts(chapters: Mapping[str, Mapping[str, Any]]) -> int:
-    """How many terms have more than one definition across the chapters."""
-    seen: dict[str, set[str]] = {}
-    for entry in chapters.values():
-        for term in entry.get("terms") or []:
-            name, definition = str(term.get("term") or ""), str(term.get("definition") or "")
-            if name.strip() and definition.strip():
-                seen.setdefault(term_key(name), set()).add(definition_key(definition))
-    return sum(1 for defs in seen.values() if len(defs) > 1)

@@ -10,7 +10,7 @@ its section: the glossary shows the conflict, never picks one.
 
 Headings are unnumbered and stay out of the table of contents (pandoc's
 `.unnumbered .unlisted`). A pointer is a link to the section heading
-(`#sec-<key>`), which LaTeX/PDF and Word keep as a working link; the
+(`#sec_<key>`), which LaTeX/PDF and Word keep as a working link; the
 Markdown file rewrites it to the anchor Markdown viewers derive from the
 heading (`markdown.markdown_for_humans`).
 """
@@ -33,8 +33,9 @@ def headings(language: str) -> dict[str, str]:
 
 
 def section_anchor(key: str) -> str:
-    """The heading id a pointer to section `key` links to."""
-    return f"sec-{key}"
+    """The heading id a pointer to section `key` links to: no hyphen, which babel-czech makes
+    active in LaTeX label names (`engine/assemble/latex.py`)."""
+    return "sec_" + key.replace("-", "_")
 
 
 def term_key(term: str) -> str:
@@ -61,17 +62,21 @@ def _czech_key(text: str) -> tuple[Any, ...]:
     while i < len(folded):
         ch = folded[i]
         if ch == "c" and folded[i + 1 : i + 2] == "h":
-            primary.append((0, f"{_CZECH_RANK['ch']:03d}"))
+            primary.append((1, f"{_CZECH_RANK['ch']:03d}"))
             secondary.append(0)
             i += 2
             continue
         base = _CZECH_SECONDARY.get(ch, ch)
-        if base in _CZECH_RANK:
-            primary.append((0, f"{_CZECH_RANK[base]:03d}"))
+        if base not in _CZECH_RANK:
+            # A letter with an accent Czech does not use (ö, ü, ä): its base letter's place.
+            stripped = unicodedata.normalize("NFKD", ch)[0]
+            base = stripped if stripped in _CZECH_RANK else base
+        if ch.isdigit():
+            primary.append((0, ch))  # digits before letters, as CLDR orders them
+        elif base in _CZECH_RANK:
+            primary.append((1, f"{_CZECH_RANK[base]:03d}"))
         elif ch.isalnum():
-            # Digits and letters outside the Czech alphabet: after it, by their base letter.
-            decomposed = unicodedata.normalize("NFKD", ch)[0]
-            primary.append((1, decomposed))
+            primary.append((2, ch))  # other scripts after the Czech alphabet
         else:
             i += 1
             continue  # spaces and punctuation are ignored at the first level
@@ -139,9 +144,29 @@ def digest_chapters(digests: Mapping[str, Mapping[str, Any]], order: Sequence[st
     return [(key, list(digests[key].get("terms") or [])) for key in order if key in digests]
 
 
-def _sentence(text: str) -> str:
+# A line that would start a Markdown block (heading, list item, quote, table row) if a paragraph began with it.
+_BLOCK_START_RE = re.compile(r"^(\s*)(?:([#>|+*-])|(\d+)([.)]))(?=\s|$)")
+
+
+def inline_text(text: str) -> str:
+    """A definition or summary as one paragraph of Markdown: whitespace collapsed, angle
+    brackets escaped (no raw HTML), and an opening block marker escaped (it stays text, not a
+    list or a heading). Emphasis and math the author wrote are kept."""
     text = " ".join(str(text or "").split())
-    return text if not text or text[-1] in ".!?…" else f"{text}."
+    text = re.sub(r"([<>])", r"\\\1", text)
+    return _BLOCK_START_RE.sub(
+        lambda m: m.group(1) + (f"\\{m.group(2)}" if m.group(2) else f"{m.group(3)}\\{m.group(4)}"), text, count=1
+    )
+
+
+def term_text(term: str) -> str:
+    """A term inside `**...**`: every character Markdown would read as markup escaped."""
+    return re.sub(r"([\\`*_{}\[\]()#+!|<>~])", r"\\\1", " ".join(str(term or "").split()))
+
+
+def _sentence(text: str) -> str:
+    text = inline_text(text)
+    return text if not text or text[-1] in ".!?…:;" else f"{text}."
 
 
 Link = Callable[[str], "str | None"]
@@ -165,7 +190,7 @@ def chapter_digest_markdown(entry: Mapping[str, Any], *, language: str, level: i
         name, definition = " ".join(str(term.get("term") or "").split()), str(term.get("definition") or "")
         if name and definition.strip():
             section = str(term.get("section") or "").strip()
-            items.append(f"- **{name}**: {_sentence(definition)}{_pointer([section] if section else [], link, names['see'])}")
+            items.append(f"- **{term_text(name)}**: {_sentence(definition)}{_pointer([section] if section else [], link, names['see'])}")
     if items:
         parts += [f"{hashes} {names['terms']} {{.unnumbered .unlisted}}", "\n".join(items)]
     return parts
@@ -185,7 +210,7 @@ def glossary_markdown(entries: Sequence[GlossaryEntry], *, language: str, level:
             text = " ".join(
                 f"{n}. {_sentence(s.definition)}{_pointer(s.sections, link, names['see'])}" for n, s in enumerate(entry.senses, start=1)
             )
-        parts.append(f"**{entry.term}**: {text}")
+        parts.append(f"**{term_text(entry.term)}**: {text}")
     return parts
 
 

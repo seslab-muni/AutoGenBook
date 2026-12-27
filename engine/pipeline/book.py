@@ -425,6 +425,9 @@ class BookRun:
         assert cfg.draft_digests is not None
         if not self.paths.graph.exists():
             raise EngineError("nothing to summarise: no saved structure in the output directory")
+        if self.support is None:
+            # Every item of a digest is judged against the chapter: without the judge there is none.
+            raise EngineError("the citation check is off (AUTOGENBOOK_CITATION_CHECK=0): chapter summaries cannot be checked")
         self.graph = DocGraph.load(self.paths.graph)
         self._resolve_language_and_author()
         chapters = list(self.graph.children.get(ROOT, []))
@@ -432,10 +435,11 @@ class BookRun:
         unknown = sorted(wanted - set(chapters))
         if unknown:
             self.sink.emit("digest", f"No chapter {', '.join(unknown)}: not summarised", level="warning")
-        keys = [k for k in chapters if (not wanted or k in wanted) and self._chapter(k).sections]
+        keys = [k for k in chapters if not wanted or k in wanted]
         drafted: list[str] = []
         for number, key in enumerate(keys, start=1):
-            await self.task_digest(key, strict=True)
+            if not await self.task_digest(key):
+                continue
             drafted.append(key)
             self.sink.emit("digest", f"{number}/{len(keys)} Summarised chapter '{self.graph.title(key)}'", node_key=key)
         outcome = PipelineOutcome(run_kind="digest")
@@ -627,20 +631,42 @@ class BookRun:
 
     async def assemble(self):  # noqa: ANN201 - AssemblyOutcome
         assert self.graph is not None
+        digests = self._printed_digests() if self.cfg.digests else None
         # Citations are rendered in the chosen CSL style; without pandoc,
         # numbered per source (the page stays in the text, `[2, p. 3]`).
         style = AssemblyStyle(group=document_group, md_resolve=partial(resolve_numeric, language=self.language),
                               citation_style=get_style(self.cfg.citation_style, self.language),
-                              end_matter=self._ai_statement(),
-                              digests=load_digests(self.cfg.out_dir) if self.cfg.digests else None)
+                              end_matter=self._ai_statement(digests),
+                              digests=digests)
         return await assemble_outputs(
             self.ctx, self.graph, language=self.language, author=self.author, extra_refs=list(self.web_refs.values()),
             style=style, records=await self.cited_records(),
         )
 
-    def _ai_statement(self) -> list[str]:
+    def _printed_digests(self) -> dict[str, dict[str, Any]]:
+        """The chapter digests an export prints: the authors' (written by the web API) as they
+        are, the engine's own only while their chapter's text is the one they were drafted from."""
+        assert self.graph is not None
+        out: dict[str, dict[str, Any]] = {}
+        stale: list[str] = []
+        for key, entry in load_digests(self.cfg.out_dir).items():
+            if key not in self.graph.nodes:
+                continue
+            if entry.get("source") is None and entry.get("basis") != self._chapter(key).basis:
+                stale.append(self.graph.title(key))
+                continue
+            out[key] = entry
+        if stale:
+            self.sink.emit(
+                "markdown", f"{len(stale)} chapter summary(ies) left out: drafted from an earlier text ({', '.join(stale[:5])})",
+                level="warning",
+            )
+        return out
+
+    def _ai_statement(self, digests: dict[str, dict[str, Any]] | None = None) -> list[str]:
         """The statement of AI use closing the book (`--ai-use`), or nothing. An unreadable facts
-        file is reported and leaves the statement out rather than failing the export."""
+        file is reported and leaves the statement out rather than failing the export. It counts
+        chapter digests only as far as the export prints them."""
         if self.cfg.ai_use is None:
             return []
         try:
@@ -650,7 +676,14 @@ class BookRun:
         if not isinstance(data, dict):
             self.sink.emit("markdown", f"AI-use facts unreadable ({self.cfg.ai_use.name}); no statement added", level="warning")
             return []
-        return statement_markdown(AiUse.from_json(data), language=self.language)
+        use = AiUse.from_json(data)
+        printed = [d for d in (digests or {}).values() if d.get("summary") or d.get("terms")]
+        drafted = min(use.digests, len(printed))
+        use = dataclasses.replace(
+            use, digests=drafted, digests_edited=min(use.digests_edited, drafted),
+            glossary=any(d.get("terms") for d in printed),
+        )
+        return statement_markdown(use, language=self.language)
 
     async def cited_records(self) -> dict[str, dict[str, Any]]:
         """Record entries for the cited KB sources the API did not stage (bare CLI runs)."""
@@ -1215,11 +1248,22 @@ class BookRun:
             self._add(spec)
 
     def _digest_tasks(self, plan: GenerationPlan) -> list[TaskSpec]:
-        """`--digests`: a digest for each chapter this run writes a section of, after
-        every section is final (and the consistency pass), one chapter after the other."""
+        """`--digests`: a digest for each chapter this run writes a section of - and, in a
+        resumed run, each chapter whose digest is missing or was drafted from another text
+        (an interrupted or failed digest) - after every section is final (and the
+        consistency pass), one chapter after the other."""
         if not (self.cfg.digests and self.graph is not None and plan.generated):
             return []
+        if self.support is None:
+            self.sink.emit("digest", "The citation check is off: no chapter summaries are drafted (they cannot be checked)", level="warning")
+            return []
         generated = set(plan.generated)
+        digests = load_digests(self.cfg.out_dir)
+        for chapter in self.graph.children.get(ROOT, []):
+            entry = digests.get(chapter)
+            own = entry is None or entry.get("source") is None  # an entry the web API wrote is the authors'
+            if self.resumed and own and (entry is None or entry.get("basis") != self._chapter(chapter).basis):
+                generated |= set(self.graph.dfs(chapter))
         last = [t.id for t in plan.tasks if t.kind == "consistency"] or [
             t.id for t in plan.tasks if t.node_key in generated and t.kind == STAGES[-1]
         ]
@@ -1261,21 +1305,25 @@ class BookRun:
         out += [t.term for t in (glossary.terms if glossary is not None else []) if t.term and occurs_in(t.term, text)]
         return list(dict.fromkeys(t.strip() for t in out if t.strip()))[:40]
 
-    async def task_digest(self, key: str, *, strict: bool = False) -> None:
-        """One chapter's summary and key terms into `out/digests.json` (`engine/digest.py`).
-        In a run it is optional (a failure leaves the chapter without a digest); `strict`
-        (`--draft-digests`) fails the request's run."""
+    async def task_digest(self, key: str) -> bool:
+        """One chapter's summary and key terms into `out/digests.json` (`engine/digest.py`);
+        False for a chapter without text (whose earlier digest is removed). In a run the task
+        is optional (a failure leaves the chapter without a new digest); with `--draft-digests`
+        a failure fails the run."""
         assert self.graph is not None
         chapter = self._chapter(key)
+        digests = load_digests(self.cfg.out_dir)
         if not chapter.sections:
             self.sink.emit("digest", f"Chapter '{chapter.title}' has no text: no summary", level="warning", node_key=key)
-            return
-        digests = load_digests(self.cfg.out_dir)
+            if digests.pop(key, None) is not None:
+                save_digests(self.cfg.out_dir, digests, language=self.language)
+            return False
         self.sink.emit("digest", f"Summarising chapter '{chapter.title}'", node_key=key)
         outcome = await draft_digest(
             self.ctx.llm, chapter, language_name=self.language_label(), document_kind=self.doc_type,
             book_title=str(self.graph.nodes[ROOT].get("title", "")), candidates=self._digest_candidates(chapter),
-            defined=defined_terms(digests, besides=key), judge=self.support is not None,
+            defined=defined_terms(digests, besides=key, order=list(self.graph.children.get(ROOT, []))),
+            judge=self.support is not None,
         )
         digests[key] = outcome.entry(chapter)
         save_digests(self.cfg.out_dir, digests, language=self.language)
@@ -1287,6 +1335,7 @@ class BookRun:
             f"{terms['kept']} of {terms['drafted']} key term(s) kept; the rest were not supported by the chapter",
             node_key=key,
         )
+        return True
 
     def extend_plan(self, plan: GenerationPlan) -> list[TaskSpec]:
         """Hook for document types to add tasks/dependencies to the generation plan."""
