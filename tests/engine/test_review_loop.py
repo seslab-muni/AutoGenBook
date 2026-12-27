@@ -338,6 +338,28 @@ def test_the_writer_stops_a_whitespace_run_and_asks_again(tmp_path: Path) -> Non
     assert stats["whitespace"] == stats["fell_back"] == len(seen) and stats["capped"] == stats["failed"] == 0
 
 
+def test_the_writer_plan_is_written_in_plain_text_and_given_to_the_draft(tmp_path: Path) -> None:
+    """AUTOGENBOOK_WRITER_PLAN (issue #475, a prototype): one plain-text request per draft at the plan's
+    effort, no JSON schema; its text ends the draft request's brief. Off: no such request."""
+    argv, env = api_argv(make_work_dir(tmp_path, name="plan"), outline="generate")
+    env = {**env, **engine_env(tmp_path), "AUTOGENBOOK_LLM_REASONING_EFFORT": "none", "AUTOGENBOOK_WRITER_PLAN": "1"}
+    fake = FakeLLM(overrides={"(text)": lambda call: "1. Point one [kb_x]. 2. Worked example: 9 + 1 carries one."})
+    run = run_cli(argv[2:], fake=fake, env=env)
+    assert run.exit_code == 0, run.text
+    plans = [c for c in fake.chat_calls() if c.schema_name is None and "Do not write the section" in c.system]
+    drafts = fake.chat_calls("SectionDraft")
+    assert plans and len(plans) == len(drafts)
+    assert {c.body.get("reasoning_effort") for c in plans} == {"low"} and not any(c.response_format for c in plans)
+    assert {c.body.get("reasoning_effort") for c in drafts} == {"none"}
+    assert all("Your plan for this section" in str(c.messages[-1]["content"]) and "9 + 1 carries one" in str(c.messages[-1]["content"]) for c in drafts)
+    fake = FakeLLM()
+    argv, _ = api_argv(make_work_dir(tmp_path, name="plan-off"), outline="generate")
+    run = run_cli(argv[2:], fake=fake, env={k: v for k, v in env.items() if k != "AUTOGENBOOK_WRITER_PLAN"})
+    assert run.exit_code == 0, run.text
+    assert not any("Do not write the section" in c.system for c in fake.chat_calls())
+    assert not any("Your plan for this section" in str(c.messages[-1]["content"]) for c in fake.chat_calls("SectionDraft"))
+
+
 def _targeted_run(tmp_path: Path, fake: FakeLLM, *, name: str = "targeted"):
     """A run with the opt-in targeted revision (AUTOGENBOOK_REVISION_MODE=targeted)."""
     argv, env = api_argv(make_work_dir(tmp_path, name=name), outline="generate")

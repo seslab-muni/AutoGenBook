@@ -531,6 +531,13 @@ class RunConfig:
     # at effort low an unescaped ASCII quote closes the JSON string early and the model then emits
     # whitespace until its limit; at effort none it did not happen.
     writer_whitespace_run: int = 0
+    # The writer's plan (env AUTOGENBOOK_WRITER_PLAN, off by default; issue #475, a prototype): before
+    # each draft, one request at `writer_plan_effort` (env AUTOGENBOOK_WRITER_PLAN_REASONING_EFFORT,
+    # default low) plans the section in plain text (points, a worked example from the excerpts, what
+    # to leave to the neighbours); the draft request then gets that plan. The thinking happens where no
+    # JSON is written, so a quote cannot break a JSON string under it.
+    writer_plan: bool = False
+    writer_plan_effort: str = "low"
     # How the review loop revises (env AUTOGENBOOK_REVISION_MODE): "full"
     # rewrites the whole text (default); "targeted" (opt-in) asks for paragraph
     # operations the engine validates and applies, with a whole-text rewrite
@@ -769,6 +776,8 @@ class RunConfig:
             writer_token_cap_per_word=max(0.0, _env_float(env, "AUTOGENBOOK_WRITER_TOKEN_CAP_PER_WORD", 6.0)),
             writer_length_fallback_effort=_effort(env, "AUTOGENBOOK_WRITER_LENGTH_FALLBACK_EFFORT", "none") or "none",
             writer_whitespace_run=max(0, _env_int(env, "AUTOGENBOOK_WRITER_WHITESPACE_RUN", 0)),
+            writer_plan=_env_bool(env, "AUTOGENBOOK_WRITER_PLAN", False),
+            writer_plan_effort=_effort(env, "AUTOGENBOOK_WRITER_PLAN_REASONING_EFFORT", "low", model_default=True) or "low",
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
             citation_check_settings=citation_check_settings_from_env(env),

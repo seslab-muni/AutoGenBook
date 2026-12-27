@@ -92,7 +92,7 @@ from engine.pipeline.support import (
 )
 from engine.pipeline.repair import Candidate, Repair, repair_findings
 from engine.pipeline.quotes import check_quotes, format_quotes
-from engine.prompts import load_prompt
+from engine.prompts import load_prompt, render
 from engine.pipeline.text import (
     LENGTH_TOLERANCE,
     clean_body,
@@ -186,6 +186,10 @@ _SECTION_WORD_RE = re.compile(
     r"(?i)(?:section|sekc|oddíl|kapitol|chapter|§)\w*\s*"
     r"(?:\[?\d+(?:[-–.]\d+)*\]?\s*(?:,|and|or|a|nebo|&)\s*)*$"
 )
+
+
+# The writer's plan: its whole answer, thinking included (issue #475).
+PLAN_MAX_TOKENS = 8000
 
 
 class BookRun:
@@ -1621,7 +1625,7 @@ class BookRun:
             return "(outline not provided)"
         return outline_text(self.graph, focus=key)
 
-    async def _write(self, agent: str, values: Mapping[str, Any], key: str) -> Any:
+    async def _write(self, agent: str, values: Mapping[str, Any], key: str, addendum: str | None = None) -> Any:
         """One request that writes a section's text (draft, revision, length adjustment), at the
         writer's reasoning effort. With the writer's guard on (issue #475) - an output cap
         (`writer_token_cap_base` + `writer_token_cap_per_word` x the section's target words) and/or an
@@ -1631,7 +1635,7 @@ class BookRun:
         effort = self.cfg.writer_reasoning_effort
         cfg = self.cfg
         if cfg.writer_token_cap_base <= 0 and cfg.writer_whitespace_run <= 0:
-            return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort)
+            return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort, addendum=addendum)
         cap: int | None = None
         if cfg.writer_token_cap_base > 0:
             words = int(values.get("target_words") or 0)
@@ -1640,7 +1644,7 @@ class BookRun:
             cap = cfg.writer_token_cap_base + int(round(cfg.writer_token_cap_per_word * words))
         guard = {"max_tokens": cap, "raise_on_length": True, "abort_whitespace_run": cfg.writer_whitespace_run}
         try:
-            return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort, **guard)
+            return await run(self.ctx.llm, values, node_key=key, reasoning_effort=effort, addendum=addendum, **guard)
         except OutputLimitError as exc:
             kind = "whitespace" if isinstance(exc, WhitespaceRunError) else "capped"
             self.writer_cap_stats[kind] += 1
@@ -1649,12 +1653,35 @@ class BookRun:
             self.sink.emit("generate", f"Section {key}: the {agent} reply {what}; asking once more at reasoning effort {fallback}",
                            level="warning", node_key=key)
         try:
-            out = await run(self.ctx.llm, values, node_key=key, reasoning_effort=fallback, **guard)
+            out = await run(self.ctx.llm, values, node_key=key, reasoning_effort=fallback, addendum=addendum, **guard)
         except OutputLimitError:
             self.writer_cap_stats["failed"] += 1
             raise
         self.writer_cap_stats["fell_back"] += 1
         return out
+
+    async def _section_plan(self, key: str, values: Mapping[str, Any]) -> str | None:
+        """The writer's plan for `key` (`writer_plan`): plain text, at `writer_plan_effort`; None when
+        the request fails or is cut off (the draft is then written without one)."""
+        names = ("language_name", "book_title", "target_readers", "additional_requirements", "outline", "neighbours",
+                 "node_key", "section_title", "section_summary", "target_words", "retrieved_context")
+        messages = render("book/section_plan", {n: values[n] for n in names})
+        try:
+            result = await self.ctx.llm.complete_text(
+                messages, label="book.section_plan", node_key=key, max_tokens=PLAN_MAX_TOKENS,
+                reasoning_effort=self.cfg.writer_plan_effort,
+            )
+        except Exception as exc:  # noqa: BLE001 - the plan is an aid: the draft goes ahead without it
+            self.sink.emit("generate", f"Section {key}: no plan ({type(exc).__name__}); drafting without one", level="warning", node_key=key)
+            return None
+        text = (result.text or "").strip()
+        if not text or result.finish_reason == "length":
+            self.sink.emit("generate", f"Section {key}: the plan was empty or cut off; drafting without one", level="warning", node_key=key)
+            return None
+        plans = self.paths.work / "plans"
+        plans.mkdir(parents=True, exist_ok=True)
+        (plans / f"{key}.txt").write_text(text, encoding="utf-8")
+        return text
 
     def _common(self, key: str) -> dict[str, Any]:
         assert self.graph is not None
@@ -1935,7 +1962,9 @@ class BookRun:
         if self.cfg.write_from_quotes and self.doc_type == "book":
             values = {**{k: v for k, v in values.items() if k != "retrieved_context"}, "quotes": await self._quotes(key, retrieved.text or "")}
             writer = "writer_quotes"
-        draft = await self._write(writer, values, key)
+        plan = await self._section_plan(key, values) if self.cfg.writer_plan and writer == "writer" else None
+        addendum = f"Your plan for this section (follow it; cite as it says):\n{plan}" if plan else None
+        draft = await self._write(writer, values, key, addendum=addendum)
         body = clean_body(draft.body_markdown, str(node.get("title", "")), graph, key, self.index, language=self.language, allow_headings=self.cfg.body_headings)
         body = await self._place_referenced_figures(key, body, offered)
         body = self._check_figures(key, body, set(offered))

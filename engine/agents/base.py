@@ -38,8 +38,12 @@ class Agent(Generic[Out]):
     # may ask for a translation): the answer is only checked, a mismatch is a warning.
     enforce_language: bool = True
 
-    def messages(self, values: Mapping[str, Any]) -> list[dict[str, str]]:
+    def messages(self, values: Mapping[str, Any], addendum: str | None = None) -> list[dict[str, str]]:
+        """The prompt's messages; `addendum` (e.g. the writer's own plan) ends the user message,
+        before the output-language line."""
         messages = render(self.prompt_id, values)
+        if addendum and messages[-1]["role"] == "user":
+            messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n{addendum}"}
         if self.text_fields and self.enforce_language and self._language(values) and messages[-1]["role"] == "user":
             # The output language restated as the brief's last line: with an English brief
             # and English excerpts right before the answer, a rule only at the top of the
@@ -62,8 +66,9 @@ class Agent(Generic[Out]):
         reasoning_effort: str | None = None,
         raise_on_length: bool = False,
         abort_whitespace_run: int = 0,
+        addendum: str | None = None,
     ) -> Out:
-        messages = self.messages(values)
+        messages = self.messages(values, addendum)
 
         async def call(msgs: list[dict[str, str]], use_model: str | None) -> Out:
             return await llm.structured(
