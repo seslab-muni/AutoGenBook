@@ -85,6 +85,7 @@ import random
 import sys
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -92,14 +93,17 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import httpx  # noqa: E402
 import numpy as np  # noqa: E402
 
+from engine.agents.base import Agent  # noqa: E402
 from engine.assemble.citations import CitationIndex  # noqa: E402
 from engine.config import llm_settings_from_env  # noqa: E402
 from engine.events import MemorySink  # noqa: E402
 from engine.llm.client import LLMClient  # noqa: E402
 from engine.llm.usage import UsageLedger  # noqa: E402
-from engine.pipeline.support import CitedPair, CitedSentence, Excerpts, cited_pairs, judge_support  # noqa: E402
+from engine.pipeline.support import CITATION_SUPPORT, CitedPair, CitedSentence, Excerpts, cited_pairs, judge_support  # noqa: E402
+from engine.prompts import load_prompt, render  # noqa: E402
 from engine.retrieval.context import best_window  # noqa: E402
 from engine.retrieval.dense import RemoteEmbeddings  # noqa: E402
 from engine.retrieval.ids import parse_kb_key  # noqa: E402
@@ -309,10 +313,52 @@ def _pair(item: dict[str, Any], excerpt: str = "excerpt") -> CitedPair:
     return CitedPair(sentence, item["key"], text)
 
 
+class Throttled(Exception):
+    """The gateway answered 429 a second time: the run stops (the key is shared)."""
+
+
+class ThrottleGuard(httpx.AsyncBaseTransport):
+    """The shared key's rule for a benchmark: the first 429 waits `wait_s` and
+    sends the request once more; any second 429 stops the run - every request
+    after it fails at once, and `score` exits. The client's own 429 retries
+    would otherwise hammer a key other runs share."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport, *, wait_s: float = 60.0) -> None:
+        self.inner, self.wait_s = inner, wait_s
+        self.throttled = 0
+        self.stopped = False
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self.stopped:
+            raise Throttled("stopped after a second 429")
+        await request.aread()
+        response = await self.inner.handle_async_request(request)
+        if response.status_code != 429:
+            return response
+        await response.aclose()
+        self.throttled += 1
+        if self.throttled >= 2:
+            self.stopped = True
+            raise Throttled("a second 429")
+        print(f"[citation bench] 429: waiting {self.wait_s:.0f} s, then retrying once", file=sys.stderr)
+        await asyncio.sleep(self.wait_s)
+        response = await self.inner.handle_async_request(request)
+        if response.status_code == 429:
+            await response.aclose()
+            self.throttled += 1
+            self.stopped = True
+            raise Throttled("a second 429")
+        return response
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
 @contextlib.contextmanager
-def _fake_llm(enabled: bool):
-    if not enabled:
-        yield None
+def _transport(fake: bool):
+    """The fake LLM's transport, or the real one behind the throttle guard."""
+    if not fake:
+        yield ThrottleGuard(httpx.AsyncHTTPTransport())
         return
     sys.path.insert(0, str(REPO_ROOT / "tests" / "engine"))
     from fake_llm import FakeLLM  # noqa: PLC0415
@@ -320,15 +366,38 @@ def _fake_llm(enabled: bool):
     yield FakeLLM().transport()
 
 
+@dataclass(frozen=True)
+class _JudgeFrom(Agent):
+    """The citation check's judge with its prompt read from another pack root
+    (`<root>/book/citation_support.md`): a prompt variant measured without
+    editing the engine's."""
+
+    root: str = ""
+
+    def messages(self, values: Any) -> list[dict[str, str]]:
+        return render(self.prompt_id, values, root=self.root)
+
+
+def judge_agent(prompt_root: str | None) -> Agent | None:
+    if not prompt_root:
+        return None
+    root = str(Path(prompt_root).expanduser().resolve())
+    load_prompt(CITATION_SUPPORT.prompt_id, root)  # fails now, not per section
+    return _JudgeFrom(CITATION_SUPPORT.prompt_id, CITATION_SUPPORT.output, CITATION_SUPPORT.label,
+                      temperature=CITATION_SUPPORT.temperature, root=root)
+
+
 async def score(items: list[dict[str, Any]], method: str, *, model: str | None, effort: str | None, fake: bool,
-                concurrency: int, excerpt: str = "excerpt") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                concurrency: int, excerpt: str = "excerpt", prompt_root: str | None = None,
+                ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     env = dict(os.environ)
     if fake:
         env.update(AUTOGENBOOK_LLM_BASE_URL="http://fake.local/v1", AUTOGENBOOK_LLM_API_KEY="fake")
+    agent = judge_agent(prompt_root)
     ledger = UsageLedger(None)
     rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
-    with _fake_llm(fake) as transport:
+    with _transport(fake) as transport:
         llm = LLMClient(llm_settings_from_env(env), ledger=ledger, sink=MemorySink(), concurrency=concurrency, transport=transport)
         try:
             if method == "judge":
@@ -342,6 +411,7 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
                         try:
                             verdicts = await judge_support(
                                 llm, [_pair(i, excerpt) for i in group], model=model, reasoning_effort=effort, node_key=section,
+                                agent=agent,
                             )
                         except Exception as exc:  # noqa: BLE001 - one failed section is a row of misses, not a lost run
                             print(f"[citation bench] section {section}: {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -377,11 +447,22 @@ async def score(items: list[dict[str, Any]], method: str, *, model: str | None, 
                 raise SystemExit(f"unknown method {method}")
         finally:
             await llm.aclose()
+    # An effort the endpoint refused is dropped by the client: the run then measured no effort at all.
+    refused = sorted(e for _m, e in llm._no_reasoning_effort)
+    if isinstance(transport, ThrottleGuard) and transport.stopped:
+        raise SystemExit("[citation bench] the gateway answered 429 twice: stopped (the key is shared); nothing written")
     totals = ledger.totals()
     cost = {"method": method, "model": model or llm.settings.model, "effort": effort, "excerpt": excerpt,
             "pairs": len(items), "sections": len({i["section"] for i in items}),
             "requests": ledger.request_count, "total_tokens": totals.get("total_tokens", 0),
             "seconds": round(time.perf_counter() - t0, 1)}
+    if prompt_root:
+        cost["prompt"] = str(Path(prompt_root).expanduser())
+    if refused:
+        cost["effort_refused"] = refused
+        print(f"[citation bench] the endpoint refused reasoning effort {', '.join(refused)}: sent without it", file=sys.stderr)
+    if isinstance(transport, ThrottleGuard) and transport.throttled:
+        cost["throttled"] = transport.throttled
     return rows, cost
 
 
@@ -413,15 +494,17 @@ def wilson(hits: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     return round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)
 
 
-def judge_metrics(items: list[dict[str, Any]], labels: dict[str, str], scores: dict[str, float | None]) -> dict[str, Any]:
-    """Per language (and `all`): pairs, flagged (score below `JUDGE_FLAG`),
+def judge_metrics(
+    items: list[dict[str, Any]], labels: dict[str, str], scores: dict[str, float | None], *, flag_below: float = JUDGE_FLAG,
+) -> dict[str, Any]:
+    """Per language (and `all`): pairs, flagged (score below `flag_below`: `JUDGE_FLAG` the engine check),
     precision and recall of flagging a pair that does not support its
     sentence, each with its 95 % Wilson interval, and per label how many of
     its pairs were flagged. A pair without a score is not flagged."""
     out: dict[str, Any] = {}
     for lang in ["all", *sorted({i.get("lang", "") for i in items if i["id"] in labels})]:
         ids = [i["id"] for i in items if i["id"] in labels and (lang == "all" or i.get("lang", "") == lang)]
-        flagged = {i for i in ids if scores.get(i) is not None and scores[i] < JUDGE_FLAG}
+        flagged = {i for i in ids if scores.get(i) is not None and scores[i] < flag_below}
         positives = {i for i in ids if labels[i] in NOT_SUPPORTING}
         hit = len(flagged & positives)
         per_label = {}
@@ -536,8 +619,8 @@ def report(items: list[dict[str, Any]], labels: dict[str, str], score_files: lis
 MAX_LOST_FLAGS = 3  # two runs of the same judge differed by one flag (docs/ENGINE_REWRITE.md A.9)
 
 
-def flags(scores: dict[str, float | None]) -> set[str]:
-    return {i for i, s in scores.items() if s is not None and s < JUDGE_FLAG}
+def flags(scores: dict[str, float | None], below: float = JUDGE_FLAG) -> set[str]:
+    return {i for i, s in scores.items() if s is not None and s < below}
 
 
 def regressions(
@@ -581,12 +664,13 @@ def mcnemar(a: set[str], b: set[str], ids: set[str]) -> tuple[int, int, float]:
 
 def section_bootstrap(
     items: list[dict[str, Any]], labels: dict[str, str], scores: dict[str, float | None], *, rounds: int = 2000, seed: int = 371,
+    flag_below: float = JUDGE_FLAG,
 ) -> dict[str, dict[str, tuple[float, float] | None]]:
     """95 % percentile intervals of precision and recall per language when whole
     sections are resampled: pairs of one section share excerpts and a judge
     request, so they are not independent (the Wilson interval assumes they are)."""
     rng = random.Random(seed)
-    flagged = flags(scores)
+    flagged = flags(scores, flag_below)
     out: dict[str, dict[str, tuple[float, float] | None]] = {}
     for lang in ["all", *sorted({i.get("lang", "") for i in items})]:
         by_section: dict[str, list[str]] = defaultdict(list)
@@ -613,6 +697,102 @@ def section_bootstrap(
 
         out[lang] = {"precision": interval(precisions), "recall": interval(recalls)}
     return out
+
+
+# ----------------------------------------------------------------- compare
+RULES = {"unsupported": JUDGE_FLAG, "unsupported or partial": 0.75}
+
+
+def read_scores(path: Path) -> tuple[dict[str, Any], dict[str, float | None], dict[str, str | None]]:
+    """A score file's cost record, its scores and its verdicts by pair id."""
+    rows = read_jsonl(path)
+    meta = rows[0] if rows and "method" in rows[0] else {}
+    return meta, {r["id"]: r.get("score") for r in rows if "id" in r}, {r["id"]: r.get("verdict") for r in rows if "id" in r}
+
+
+def combine(files: list[Path]) -> list[dict[str, Any]]:
+    """Judges that must all pass a pair: per pair the lowest score (a pair one
+    of them did not score has none), the verdicts joined; the cost record sums
+    the judges' requests, tokens and seconds (they could run in parallel)."""
+    loaded = [read_scores(f) for f in files]
+    metas = [m for m, _s, _v in loaded]
+    ids = list(dict.fromkeys(i for _m, scores, _v in loaded for i in scores))
+    meta = {"method": "judge", "model": " & ".join(str(m.get("model")) for m in metas),
+            "effort": " & ".join(str(m.get("effort")) for m in metas), "combined": [f.name for f in files],
+            "pairs": metas[0].get("pairs"), "sections": metas[0].get("sections"),
+            **{k: sum(m.get(k) or 0 for m in metas) for k in ("requests", "total_tokens", "seconds")}}
+    rows = [meta]
+    for i in ids:
+        values = [scores.get(i) for _m, scores, _v in loaded]
+        verdicts = [verdicts.get(i) for _m, _s, verdicts in loaded]
+        low = None if any(v is None for v in values) else min(values)
+        verdict = next((v for v, s in zip(verdicts, values) if s == low), None) if low is not None else None
+        rows.append({"id": i, "score": low, "verdict": verdict, "verdicts": verdicts})
+    return rows
+
+
+def compare(
+    items: list[dict[str, Any]], labels: dict[str, str], baseline: Path, score_files: list[Path], *, title: str = "",
+) -> str:
+    """Judge configurations side by side, per language and flagging rule:
+    flagged, precision and recall (95 % Wilson; recall also with whole
+    sections resampled), the share of `partial` verdicts and how many of them
+    are truly supported, tokens and seconds per pair, and paired McNemar tests
+    against `baseline` flagging `unsupported` (today's check): correct flags
+    gained / lost on the pairs that do not support their sentence, and false
+    alarms added / removed on the supported ones."""
+    _bmeta, base_scores, _bv = read_scores(baseline)
+    base_flags = flags(base_scores)
+    ids_all = [i["id"] for i in items if i["id"] in labels]
+    langs = ["all", *sorted({i.get("lang", "") for i in items if i["id"] in labels})]
+    lines = [f"# Judge configurations on the labelled set{': ' + title if title else ''}", "",
+             f"{len(ids_all)} labelled pairs; baseline for the paired tests: {baseline.name}, flagging `unsupported`.", ""]
+    head = ("| configuration | rule | language | flagged | precision (95 % CI) | recall (95 % CI) | recall, sections resampled "
+            "| partial (truly supported) | tokens/pair | s/pair | catches +/- (p) | false alarms +/- (p) |")
+    lines += [head, "|---|---|---|---:|---|---|---|---|---:|---:|---|---|"]
+    for path in score_files:
+        meta, scores, verdicts = read_scores(path)
+        pairs = meta.get("pairs") or len(scores) or 1
+        name = path.stem
+        per_pair = (f"{(meta.get('total_tokens') or 0) / pairs:.0f}", f"{(meta.get('seconds') or 0) / pairs:.2f}")
+        for rule, below in RULES.items():
+            metrics = judge_metrics(items, labels, scores, flag_below=below)
+            boot = section_bootstrap(items, labels, scores, flag_below=below)
+            now = flags(scores, below)
+            for lang in langs:
+                m = metrics.get(lang)
+                if m is None:
+                    continue
+                ids = {i["id"] for i in items if i["id"] in labels and (lang == "all" or i.get("lang", "") == lang)}
+                positives = {i for i in ids if labels[i] in NOT_SUPPORTING}
+                supports = ids - positives
+                gained, lost, p_catch = mcnemar(now, base_flags, positives)
+                added, removed, p_alarm = mcnemar(now, base_flags, supports)
+                partial = [i for i in ids if verdicts.get(i) == "partial"]
+                true_partial = sum(1 for i in partial if labels[i] == "supports")
+                r_boot = boot.get(lang, {}).get("recall")
+                lines.append(
+                    f"| {name} | {rule} | {lang} | {m['flagged']} | {_ci(m['precision'], m['precision_ci'])} | "
+                    f"{_ci(m['recall'], m['recall_ci'])} | {'n/a' if r_boot is None else f'{r_boot[0]:.2f}-{r_boot[1]:.2f}'} | "
+                    f"{len(partial)}/{len(ids)} ({true_partial}) | {per_pair[0]} | {per_pair[1]} | "
+                    f"+{gained} -{lost} ({_p(p_catch)}) | +{added} -{removed} ({_p(p_alarm)}) |"
+                )
+        unscored = sum(1 for i in ids_all if scores.get(i) is None)
+        if unscored:
+            lines.append(f"| {name} | | | {unscored} pair(s) without a verdict (not flagged) | | | | | | | | |")
+    return "\n".join(lines) + "\n"
+
+
+def _p(value: float) -> str:
+    return "<0.001" if value < 0.001 else f"{value:.3f}"
+
+
+def select(items: list[dict[str, Any]], split: Path | None, part: str) -> list[dict[str, Any]]:
+    """The pairs of a split file's `ids` (`held`), the others (`dev`) or all."""
+    if split is None or part == "all":
+        return items
+    held = set(json.loads(split.read_text(encoding="utf-8"))["ids"])
+    return [i for i in items if (i["id"] in held) == (part == "held")]
 
 
 # -------------------------------------------------------------------- main
@@ -647,14 +827,25 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--method", choices=("judge", "rerank", "embed"), required=True)
     sc.add_argument("--model", default=None)
     sc.add_argument("--effort", default=None, help="the judge's reasoning effort")
-    sc.add_argument("--concurrency", type=int, default=3, help="parallel requests (the e-INFRA key allows ~4 in total)")
+    sc.add_argument("--concurrency", type=int, default=2, help="parallel requests (the shared e-INFRA key allows 4 in total)")
     sc.add_argument("--fake-llm", action="store_true", help="smoke-test the harness against the fake LLM")
     sc.add_argument("--excerpt", choices=("excerpt", "page"), default="excerpt", help="what the judge reads: the excerpt or the whole page")
+    sc.add_argument("--prompt-root", default=None, help="a prompt pack root with a variant book/citation_support.md for the judge")
     sc.add_argument("--out", required=True)
     r = sub.add_parser("report", help="label rates and detector precision/recall")
     r.add_argument("items")
     r.add_argument("--labels", required=True)
     r.add_argument("--scores", nargs="*", default=[])
+    cp = sub.add_parser("compare", help="judge configurations side by side, with paired tests against a baseline")
+    cp.add_argument("items")
+    cp.add_argument("--labels", required=True)
+    cp.add_argument("--baseline", required=True, help="the score file of today's check")
+    cp.add_argument("--scores", nargs="+", required=True)
+    cp.add_argument("--split", default=None, help="a split file (`ids`: the held-out pairs)")
+    cp.add_argument("--part", choices=("all", "held", "dev"), default="all")
+    cb = sub.add_parser("combine", help="judges that must all pass a pair: the lowest score per pair")
+    cb.add_argument("scores", nargs="+")
+    cb.add_argument("--out", required=True)
     rg = sub.add_parser("regress", help="fail when the judge's numbers on the labelled set moved")
     rg.add_argument("items")
     rg.add_argument("--labels", required=True)
@@ -662,7 +853,7 @@ def main(argv: list[str] | None = None) -> int:
     rg.add_argument("--record", action="store_true", help="write the numbers as the expected ones")
     rg.add_argument("--model", default=None)
     rg.add_argument("--effort", default=None)
-    rg.add_argument("--concurrency", type=int, default=3)
+    rg.add_argument("--concurrency", type=int, default=2)
     rg.add_argument("--fake-llm", action="store_true")
     args = parser.parse_args(argv)
 
@@ -678,6 +869,11 @@ def main(argv: list[str] | None = None) -> int:
         write_jsonl(Path(args.out), chosen)
         print(f"[citation bench] {len(chosen)} pair(s): {dict(Counter(i.get('lang', '') for i in chosen))} -> {args.out}")
         return 0
+    if args.command == "combine":
+        rows = combine([Path(p) for p in args.scores])
+        write_jsonl(Path(args.out), rows)
+        print(f"[citation bench] {len(rows) - 1} pair(s), the lowest of {len(args.scores)} judges -> {args.out}")
+        return 0
     items = read_jsonl(Path(args.items))
     if args.command == "sheet":
         if args.csv:
@@ -691,11 +887,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "score":
         rows, cost = asyncio.run(score(items, args.method, model=args.model, effort=args.effort, fake=args.fake_llm,
-                                       concurrency=args.concurrency, excerpt=args.excerpt))
+                                       concurrency=args.concurrency, excerpt=args.excerpt, prompt_root=args.prompt_root))
         write_jsonl(Path(args.out), [cost, *rows])
         print(f"[citation bench] {json.dumps(cost)}")
         return 0
     labels = read_labels(Path(args.labels))
+    if args.command == "compare":
+        chosen = select(items, Path(args.split) if args.split else None, args.part)
+        title = "" if args.part == "all" else f"the {'held-out' if args.part == 'held' else 'development'} pairs"
+        print(compare(chosen, labels, Path(args.baseline), [Path(p) for p in args.scores], title=title))
+        return 0
     if args.command == "regress":
         rows, cost = asyncio.run(score(items, "judge", model=args.model, effort=args.effort, fake=args.fake_llm, concurrency=args.concurrency))
         now = {r["id"]: r.get("score") for r in rows}
