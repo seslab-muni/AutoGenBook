@@ -467,7 +467,7 @@ def run_cost(out: Path) -> dict[str, Any]:
     }
 
 
-LOOP_ROLES = ("book.reviewer", "book.reviser", "book.verifier", "book.citation_support")
+LOOP_ROLES = ("book.reviewer", "book.reviser", "book.verifier", "book.citation_support", "book.citation_support_second")
 SERIOUS = ("major", "critical")
 
 

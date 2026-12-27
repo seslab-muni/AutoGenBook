@@ -665,3 +665,23 @@ def test_bench_citation_support_committed_scores_reproduce(tmp_path) -> None:
     with pytest.raises(SystemExit):
         bench.main(["compare", str(root / "set.jsonl"), "--labels", str(root / "labels.jsonl"),
                     "--baseline", str(out), "--scores", str(out), "--part", "held"])
+
+
+def test_bench_citation_support_scores_the_engines_two_stage_check(tmp_path, monkeypatch) -> None:
+    """Issue #461: `--rule engine` scores the check as a run configures it - two stages when they are
+    switched on, each row with stage 1's verdict - and the single stage by default."""
+    bench = _load("bench_citation_support")
+    root = REPO_ROOT / "scripts" / "bench_data" / "citation_support"
+    items = bench.read_jsonl(root / "set.jsonl")[:12]
+    items_path, out = tmp_path / "items.jsonl", tmp_path / "s.jsonl"
+    bench.write_jsonl(items_path, items)
+    monkeypatch.setenv("AUTOGENBOOK_CITATION_CHECK_TWO_STAGE", "1")
+    monkeypatch.setenv("AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT", "low")
+    assert bench.main(["score", str(items_path), "--method", "judge", "--rule", "engine", "--fake-llm", "--out", str(out)]) == 0
+    cost, *rows = bench.read_jsonl(out)
+    assert cost["effort"] == "low" and cost["second"]["model"] == "deepseek-v4.1-flash-thinking" and cost["second"]["max_tokens"] == 8000
+    assert all("first" in r and "detail" in r for r in rows)
+    monkeypatch.delenv("AUTOGENBOOK_CITATION_CHECK_TWO_STAGE")  # the default: today's single stage
+    assert bench.main(["score", str(items_path), "--method", "judge", "--rule", "engine", "--fake-llm", "--out", str(out)]) == 0
+    cost, *rows = bench.read_jsonl(out)
+    assert "second" not in cost and all("first" not in r for r in rows)

@@ -88,7 +88,7 @@ if str(REPO_ROOT) not in sys.path:
 
 import httpx  # noqa: E402
 
-from engine.config import embedding_endpoint, llm_settings_from_env  # noqa: E402
+from engine.config import citation_check_settings_from_env, embedding_endpoint, llm_settings_from_env  # noqa: E402
 from engine.events import MemorySink  # noqa: E402
 from engine.llm.client import LLMClient  # noqa: E402
 from engine.llm.usage import UsageLedger  # noqa: E402
@@ -100,7 +100,7 @@ RETRIEVAL_BENCHES = (REPO_ROOT / "input" / "bench" / "cs_book", REPO_ROOT / "inp
 RETRIEVAL_K = 6
 DEFAULT_BASELINE = DATA / "baseline.json"
 DEFAULT_OUT = Path.home() / ".cache" / "autogenbook" / "model-check"
-ROLES = ("writer", "reviewer", "judge", "embeddings", "vision")
+ROLES = ("writer", "reviewer", "judge", "embeddings", "vision", "citation_check_second")
 VERDICTS = ("unchanged", "changed, within noise", "regressed")
 JUDGE_SEED = 20261226
 DEFAULT_JUDGE = "kimi-k3.1-pro"
@@ -154,10 +154,14 @@ def role_models(env: dict[str, str]) -> dict[str, dict[str, Any]]:
     effort = (env.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or "").strip() or llm.reasoning_effort
     # An independent judge (another model family than the writer): bench_review.py's default.
     judge = (env.get("AUTOGENBOOK_JUDGE_MODEL") or "").strip() or DEFAULT_JUDGE
+    check = citation_check_settings_from_env(env)
     roles: dict[str, dict[str, Any]] = {
         "writer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": llm.reasoning_effort},
         "reviewer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": effort},
         "judge": {"model": judge, "kind": "chat", "base_url": llm.base_url},
+        # The citation check's stage 2 (issue #461), when the two-stage check is on.
+        **({"citation_check_second": {"model": check.second_model, "kind": "chat", "base_url": llm.base_url, "effort": check.second_effort}}
+           if check.two_stage else {}),
         "embeddings": {"model": embed.model, "kind": "embedding", "base_url": embed.base_url},
     }
     if llm.vision_model:
@@ -279,12 +283,15 @@ def min_cosine(now: list[list[float]], before: list[list[float]]) -> float | Non
 
 
 # ------------------------------------------------------------------- (b) the suite
-def citation_check(env: dict[str, str], transport: Any, model: str, effort: str | None) -> dict[str, Any]:
-    """The citation check on the regression set, as the gateway serves it now."""
+def citation_check(env: dict[str, str], transport: Any, model: str) -> dict[str, Any]:
+    """The citation check on the regression set, as the gateway serves it now and as a run judges:
+    the check's own settings (`CitationCheckSettings`: stage 1's effort, the two-stage switch, stage 2)."""
     bcs = _load("bench_citation_support")
     items = bcs.read_jsonl(CITATION_SET / "set.jsonl")
+    check = citation_check_settings_from_env(env)
+    second = {"model": check.second_model, "effort": check.second_effort, "max_tokens": check.second_max_tokens} if check.two_stage else None
     with _environ(env), _transport_patch(bcs, transport):
-        rows, cost = asyncio.run(bcs.score(items, "judge", model=model, effort=effort, fake=False, concurrency=1))
+        rows, cost = asyncio.run(bcs.score(items, "judge", model=model, effort=check.effort, fake=False, concurrency=1, second=second))
     return {"verdicts": {r["id"]: r.get("score") for r in rows}, "requests": cost.get("requests"),
             "tokens": cost.get("total_tokens"), "seconds": cost.get("seconds")}
 
@@ -468,9 +475,9 @@ def run_suite(env: dict[str, str], transport_factory: Any, work: Path, roles: di
     if _stopped(transport_factory):
         return result
     if "citation" not in skip:
-        # The engine's citation check (`SupportCheck()`) runs at the global reasoning effort, not the
-        # reviewer's: so does this (prod: none, as the set's recorded verdicts were).
-        result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"], roles["writer"]["effort"])
+        # The engine's citation check judges by its own settings (issue #461; by default the single
+        # stage at the global effort, as before), not the reviewer's effort: so does this.
+        result["citation"] = citation_check(env, transport_factory(), roles["reviewer"]["model"])
     if _stopped(transport_factory):
         return result
     if "book" not in skip:
@@ -674,6 +681,8 @@ def compare(baseline: dict[str, Any], now: dict[str, Any], env: dict[str, str], 
             findings.append(_num(before_facts, now_facts, band(noise, "vision_facts", 1), higher_is_better=True,
                                  measure=f"chart facts named (of {len(CHART_FACTS)})"))
         out["vision"] = findings
+    if "citation_check_second" in roles:  # the two-stage check's stage 2: what the gateway serves under its name
+        out["citation_check_second"] = served("citation_check_second")
     return {
         role: {
             "model": roles[role]["model"], "verdict": verdict(out[role]), "summary": summary(out[role]),

@@ -238,7 +238,7 @@ class BookRun:
         self.patched: list[str] = []
         self.polish_stats: dict[str, int] = {"sections": 0, "applied": 0, "rejected": 0, "failed_chunks": 0}
         # Does each cited excerpt state its sentence (issue #354)? None: the check is off.
-        self.support = SupportCheck() if self.cfg.citation_check else None
+        self.support = SupportCheck.from_settings(self.cfg.citation_check_settings) if self.cfg.citation_check else None
         self.scheduler = Scheduler(
             workers=self.cfg.concurrency,
             fail_fast=self._fails_fast,
@@ -336,7 +336,7 @@ class BookRun:
             "skipped_tasks": sorted(result.skipped),
             "optional_failed": sorted(result.soft_failed),
             "polish": self.polish_stats,
-            **({"citation_support": self.support.stats} if self.support is not None else {}),
+            **({"citation_support": {**self.support.stats, "rule": self.support.rule}} if self.support is not None else {}),
             "passes_skipped": self._passes_skipped(),
             **({"digests": self.digest_stats} if self.digest_stats else {}),
             **self.extra_stats(),
@@ -420,7 +420,7 @@ class BookRun:
             checked.append(key)
             self.sink.emit("check", f"{number}/{len(keys)} Checked the citations of section '{self.graph.title(key)}'", node_key=key)
         outcome = PipelineOutcome(run_kind="check")
-        outcome.stats = {"checked": checked, "citation_support": self.support.stats}
+        outcome.stats = {"checked": checked, "citation_support": {**self.support.stats, "rule": self.support.rule}}
         return outcome
 
     async def run_digests(self) -> PipelineOutcome:
@@ -2045,7 +2045,7 @@ class BookRun:
             return review, []
         if not any(issue.type == UNSUPPORTED_CITATION for issue in review.issues):
             return review, []
-        checked = await self._unsupported(key, text.body, text.context)  # the verdicts are cached: no request
+        checked = await self._unsupported(key, text.body, text.context)  # cached verdicts: no request (stage 2 may re-ask an unanswered pair)
         if checked is None or not checked.findings:
             return review, []
         # Only the sentences the review raised as unsupported citations: a finding a reviewer's own

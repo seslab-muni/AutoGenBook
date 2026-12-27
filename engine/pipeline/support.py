@@ -16,13 +16,15 @@ needs: the sentence the marker is attached to and the excerpt it names.
 - `judge_support`: one request per section asks, per (sentence, excerpt),
   `supported` / `partial` / `unsupported`.
 
-The engine check (`SupportCheck`, issue #354) flags `unsupported` only: on
-hand-labelled pairs of three book runs it was right 9 times in 10 and found
-56-69 % of the citations whose excerpt does not state the sentence; `partial`
-looked mostly like the writer's own framing of a supported point and would put
-a card on every fourth citation (docs/ENGINE_REWRITE.md A.8) - on A.9's
-stricter labels only 30 % of `partial` pairs are supported, and the app shows
-it as a status of its own, with no card (issue #387). A flagged sentence is a
+The engine check (`SupportCheck`) flags `unsupported` only by default and
+leaves `partial` a status of its own with no card (issue #387: on the labelled
+set of docs/ENGINE_REWRITE.md A.9 only 30 % of those pairs are supported). The
+two-stage check (`AUTOGENBOOK_CITATION_CHECK_TWO_STAGE=1`, issue #461) asks
+the pairs stage 1 calls `partial` again of a second model, whose `unsupported`
+is flagged and whose `partial` is a minor missing-detail card: on the labelled
+drafts precision 0.95, recall 0.88 against 1.00 and 0.36, but on the two bench
+books it did not raise the share of supported final citations (A.9), so it is
+off by default. A flagged sentence is a
 major `unsupported_citation` review issue: the review pass adds it beside the
 reviewer's, the revision answers it (and retrieves with the sentence as a
 query), the re-check after each round decides whether it is fixed and finds
@@ -407,11 +409,13 @@ def render_claims(pairs: list[CitedPair]) -> tuple[str, str, list[tuple[int, str
 
 
 CITATION_SUPPORT = Agent("book/citation_support", CitationSupport, "book.citation_support", temperature=0.0)
+# Stage 2 of the two-stage check (issue #461): the same question, its own ledger label.
+CITATION_SUPPORT_SECOND = Agent("book/citation_support", CitationSupport, "book.citation_support_second", temperature=0.0)
 
 
 async def judge_support(
     llm: "LLMClient", pairs: list[CitedPair], *, model: str | None = None, reasoning_effort: str | None = None,
-    node_key: str | None = None, agent: Agent | None = None,
+    node_key: str | None = None, agent: Agent | None = None, max_tokens: int | None = None,
 ) -> list[SupportVerdict | None]:
     """The judge's verdict on each pair, aligned with `pairs` (None: it gave
     none for that pair). One request for all of them; nothing to judge, none.
@@ -421,6 +425,7 @@ async def judge_support(
     claims, listing, order = render_claims(pairs)
     out = await (agent or CITATION_SUPPORT).run(
         llm, {"claims": claims, "excerpts": listing}, node_key=node_key, model=model, reasoning_effort=reasoning_effort,
+        max_tokens=max_tokens,
     )
     verdicts: dict[tuple[int, str], SupportVerdict] = {}
     for verdict in out.verdicts:  # "E2", "[e2]", "Excerpt 2"; a repeated verdict: the first counts
@@ -436,6 +441,9 @@ REQUIRED_FIX = (
     "Cite an excerpt that states this, or remove the citation and keep the sentence only as uncited general context, "
     "or remove or soften the claim. Do not keep the claim and its citation and only change a number, date or name to fit."
 )
+# A citation stage 2 found to state all of its sentence but one specific fact (issue #461): the fix is
+# one step, and the judge's reason names the fact.
+DETAIL_FIX = "Cite an excerpt that states this detail, or remove the detail from the sentence."
 # Read by the author and, when another round runs, by the reviser.
 CLAIM_FIX = (
     "Cite an excerpt that states this sentence, or soften or remove the claim. "
@@ -459,11 +467,14 @@ class Checked:
 
 @dataclass(frozen=True)
 class Finding:
-    """A sentence of a section with the cited keys whose excerpt does not state it."""
+    """A sentence of a section with the cited keys whose excerpt does not state it. `detail`:
+    every one of those keys states the sentence but one specific fact (the two-stage check's
+    stage 2 said `partial`, issue #461)."""
 
     sentence: CitedSentence
     keys: tuple[str, ...]
     reasons: tuple[str, ...]
+    detail: bool = False
 
 
 def _pair_id(pair: CitedPair) -> str:
@@ -472,16 +483,57 @@ def _pair_id(pair: CitedPair) -> str:
 
 class SupportCheck:
     """A run's citation check: each (sentence, key, excerpt) is judged once,
-    so a later check of the same section only asks about what changed."""
+    so a later check of the same section only asks about what changed.
 
-    def __init__(self, *, model: str | None = None, reasoning_effort: str | None = None) -> None:
+    Stage 1 (`model`, `reasoning_effort`; None: the run's main model and
+    global effort) judges every pair. With `second_model` (the two-stage
+    check, issue #461) the pairs stage 1 calls `partial` are asked again of
+    that model, and its verdict decides: `supported` passes, `unsupported`
+    is flagged, `partial` is flagged as a missing detail. Without it, today's
+    single-stage check: only `unsupported` is flagged and `partial` stays a
+    status of its own. A pair a stage gives no verdict is asked again at the
+    next check (stage 2's leaves it `partial`, not flagged, until then)."""
+
+    def __init__(
+        self, *, model: str | None = None, reasoning_effort: str | None = None, second_model: str | None = None,
+        second_effort: str | None = None, second_max_tokens: int | None = None,
+    ) -> None:
         self.model = model
         self.reasoning_effort = reasoning_effort
+        self.second_model = second_model or None
+        self.second_effort = second_effort
+        # A thinking model can run on: its whole answer (thinking included) is capped, and a capped
+        # answer is no verdict - the pair stays `partial`, unflagged, and is asked again next check.
+        self.second_max_tokens = second_max_tokens
         self._verdicts: dict[str, SupportVerdict] = {}
+        self._second: dict[str, SupportVerdict] = {}
         # This process's requests, pairs judged, of them unsupported, pairs the judge gave no
         # verdict on (asked again at the next check), sentences left flagged in finished sections,
         # and flagged sentences a revision left without a citation (`unsupported_claim` issues).
+        # The two-stage check adds its stage 2: requests, pairs, of them flagged as a missing detail
+        # or unsupported, and pairs it gave no verdict on.
         self.stats: dict[str, int] = {"requests": 0, "judged": 0, "unsupported": 0, "no_verdict": 0, "flagged": 0, "uncited": 0}
+        if self.second_model:
+            self.stats.update({
+                "second_requests": 0, "second_judged": 0, "second_detail": 0, "second_unsupported": 0, "second_no_verdict": 0,
+                "second_failed": 0,  # requests that failed or were cut off: their pairs stay partial (run_meta shows it)
+            })
+
+    @classmethod
+    def from_settings(cls, settings: Any) -> "SupportCheck":
+        """The check a run's `CitationCheckSettings` describe (`engine.config`)."""
+        return cls(
+            reasoning_effort=settings.effort, second_model=settings.second_model if settings.two_stage else None,
+            second_effort=settings.second_effort, second_max_tokens=settings.second_max_tokens,
+        )
+
+    @property
+    def rule(self) -> dict[str, Any]:
+        """The rule this check judges by, for the run's record (`run_meta.json`)."""
+        rule: dict[str, Any] = {"model": self.model, "effort": self.reasoning_effort}
+        if self.second_model:
+            rule["second"] = {"model": self.second_model, "effort": self.second_effort}
+        return rule
 
     async def unsupported(
         self, body: str, context: str, index: CitationIndex, kb: "KnowledgeBase | None", *, llm: "LLMClient", node_key: str | None = None,
@@ -491,6 +543,24 @@ class SupportCheck:
         them, in order. A pair the judge gives no verdict on is not flagged
         now and is asked about again at the next check. `known`: see `Excerpts`."""
         pairs, unchecked = cited_pairs(body, index, Excerpts(context, kb, known or {}))
+        await self.judge_pairs(llm, pairs, node_key=node_key)
+        by_sentence: dict[tuple[int, int], tuple[CitedSentence, list[str], list[str], list[bool]]] = {}
+        for pair in pairs:
+            verdict = self.verdict(pair)
+            if verdict is None or verdict.verdict != "unsupported":
+                continue
+            _s, keys, reasons, details = by_sentence.setdefault((pair.sentence.start, pair.sentence.end), (pair.sentence, [], [], []))
+            keys.append(pair.key)
+            details.append(self.missing_detail(pair))
+            if verdict.reason.strip() and verdict.reason.strip() not in reasons:
+                reasons.append(verdict.reason.strip())
+        findings = [Finding(s, tuple(keys), tuple(reasons), detail=all(details)) for s, keys, reasons, details in by_sentence.values()]
+        return Checked(findings, list(dict.fromkeys(s for s, _key in unchecked)))
+
+    async def judge_pairs(self, llm: "LLMClient", pairs: list[CitedPair], *, node_key: str | None = None) -> list[SupportVerdict | None]:
+        """The check's verdict on each pair (see `verdict`), asking only what this check has not
+        judged yet: one stage-1 request for the new pairs, one stage-2 request for the new
+        `partial` ones."""
         todo = list({_pair_id(p): p for p in pairs if _pair_id(p) not in self._verdicts}.values())
         if todo:
             verdicts = await judge_support(llm, todo, model=self.model, reasoning_effort=self.reasoning_effort, node_key=node_key)
@@ -501,21 +571,59 @@ class SupportCheck:
             for pair, verdict in zip(todo, verdicts):
                 if verdict is not None:
                     self._verdicts[_pair_id(pair)] = verdict
-        by_sentence: dict[tuple[int, int], tuple[CitedSentence, list[str], list[str]]] = {}
-        for pair in pairs:
-            verdict = self._verdicts.get(_pair_id(pair))
-            if verdict is None or verdict.verdict != "unsupported":
-                continue
-            _s, keys, reasons = by_sentence.setdefault((pair.sentence.start, pair.sentence.end), (pair.sentence, [], []))
-            keys.append(pair.key)
-            if verdict.reason.strip() and verdict.reason.strip() not in reasons:
-                reasons.append(verdict.reason.strip())
-        findings = [Finding(s, tuple(keys), tuple(reasons)) for s, keys, reasons in by_sentence.values()]
-        return Checked(findings, list(dict.fromkeys(s for s, _key in unchecked)))
+        if self.second_model:
+            await self._second_stage(pairs, llm=llm, node_key=node_key)
+        return [self.verdict(p) for p in pairs]
+
+    def first_verdict(self, pair: CitedPair) -> SupportVerdict | None:
+        """Stage 1's verdict on `pair`, if it gave one."""
+        return self._verdicts.get(_pair_id(pair))
+
+    async def _second_stage(self, pairs: list[CitedPair], *, llm: "LLMClient", node_key: str | None) -> None:
+        """Stage 2 for the pairs stage 1 called `partial` and stage 2 has not judged yet: one request."""
+        todo = list({
+            _pair_id(p): p for p in pairs
+            if _pair_id(p) not in self._second and (v := self._verdicts.get(_pair_id(p))) is not None and v.verdict == "partial"
+        }.values())
+        if not todo:
+            return
+        self.stats["second_requests"] += 1
+        try:
+            verdicts = await judge_support(
+                llm, todo, model=self.second_model, reasoning_effort=self.second_effort, node_key=node_key,
+                agent=CITATION_SUPPORT_SECOND, max_tokens=self.second_max_tokens,
+            )
+        except Exception:  # noqa: BLE001 - a capped or failed stage 2 leaves its pairs partial, never the check failed
+            self.stats["second_failed"] += 1
+            self.stats["second_no_verdict"] += len(todo)
+            return
+        self.stats["second_judged"] += len(todo)
+        self.stats["second_detail"] += sum(1 for v in verdicts if v is not None and v.verdict == "partial")
+        self.stats["second_unsupported"] += sum(1 for v in verdicts if v is not None and v.verdict == "unsupported")
+        self.stats["second_no_verdict"] += sum(1 for v in verdicts if v is None)
+        for pair, verdict in zip(todo, verdicts):
+            if verdict is not None:
+                self._second[_pair_id(pair)] = verdict
 
     def verdict(self, pair: CitedPair) -> SupportVerdict | None:
-        """The judge's verdict on `pair` in this run, if it gave one."""
-        return self._verdicts.get(_pair_id(pair))
+        """The check's verdict on `pair` in this run, if it gave one: stage 1's, or for a pair it
+        called `partial`, stage 2's decision - `supported`, or `unsupported` (a stage-2 `partial`,
+        a missing detail, is flagged too: `missing_detail`)."""
+        first = self._verdicts.get(_pair_id(pair))
+        if first is None or not self.second_model or first.verdict != "partial":
+            return first
+        second = self._second.get(_pair_id(pair))
+        if second is None:
+            return first  # stage 2 has not answered: partial, not flagged, asked again at the next check
+        if second.verdict == "supported":
+            return second.model_copy(update={"reason": ""})
+        return second.model_copy(update={"verdict": "unsupported"})
+
+    def missing_detail(self, pair: CitedPair) -> bool:
+        """Flagged because stage 2 found the excerpt to state all of the sentence but one specific fact."""
+        second = self._second.get(_pair_id(pair)) if self.second_model else None
+        first = self._verdicts.get(_pair_id(pair))
+        return second is not None and second.verdict == "partial" and first is not None and first.verdict == "partial"
 
     def remember_verdict(self, pair: CitedPair, verdict: SupportVerdict) -> None:
         """A verdict the judge gave outside `unsupported` (A2b's repair), kept like its own: a later
@@ -543,7 +651,16 @@ class SupportCheck:
                 ).hexdigest()
                 if pair_id not in self._verdicts:
                     reason = key.get("reason") if isinstance(key.get("reason"), str) else ""
-                    self._verdicts[pair_id] = SupportVerdict(claim=0, excerpt="E0", verdict=key["verdict"], reason=reason)
+                    verdict = SupportVerdict(claim=0, excerpt="E0", verdict=key["verdict"], reason=reason)
+                    if key.get("missing_detail") is True and key["verdict"] == "unsupported":
+                        # The two-stage check's missing detail: stage 1 said partial, stage 2 partial. A
+                        # single-stage check reads it as the partial it is, not as unsupported.
+                        self._verdicts[pair_id] = verdict.model_copy(update={"verdict": "partial"})
+                        if self.second_model:
+                            self._second[pair_id] = verdict.model_copy(update={"verdict": "partial"})
+                    else:
+                        # A single-stage record's `partial` goes to stage 2 at this check, once.
+                        self._verdicts[pair_id] = verdict
                     taken += 1
         return taken
 
@@ -577,11 +694,15 @@ def citation_records(
             for token in written:
                 key = index.canonical(token)
                 text = (excerpts.get(key, sentence.text) or "").strip()
-                verdict = check.verdict(CitedPair(sentence, key, text)) if check is not None and text and prose else None
-                keys.append({
+                pair = CitedPair(sentence, key, text)
+                verdict = check.verdict(pair) if check is not None and text and prose else None
+                entry = {
                     "key": token, "excerpt": text, "verdict": verdict.verdict if verdict is not None else None,
                     "reason": verdict.reason.strip() if verdict is not None and verdict.verdict != "supported" else "",
-                })
+                }
+                if verdict is not None and check is not None and check.missing_detail(pair):
+                    entry["missing_detail"] = True  # flagged: every fact but one stated (issue #461)
+                keys.append(entry)
             out.append({
                 "start": start, "end": end, "sentence": sentence.text, "span": body[a:b], "at": start - a, "keys": keys,
             })
@@ -621,15 +742,32 @@ def _where(key: str, index: CitationIndex) -> str:
     return f"{ref.file_name or ref.title or key}{', ' + loc if loc else ''}"
 
 
+def _severity(finding: Finding) -> str:
+    """A check card's severity: a missing detail is minor (no round of its own), the rest major."""
+    return "minor" if finding.detail else "major"
+
+
 def support_issue(finding: Finding, body: str, index: CitationIndex) -> ReviewIssue:
     """The review issue for one sentence: its quote is the sentence as `body` has it."""
     sources = "; ".join(_where(k, index) for k in finding.keys)
     noun = "excerpt" if len(finding.keys) == 1 else "excerpts"
     reason = " ".join(finding.reasons)
+    quote = body[finding.sentence.start : finding.sentence.end]
+    if finding.detail:
+        # A missing detail is the author's card, minor: it never forces a revision round, and a round
+        # that runs anyway shows it to the reviser (on the English bench book a second round meant for
+        # it settled it once in two, docs/ENGINE_REWRITE.md A.9, issue #461).
+        verb = "states" if len(finding.keys) == 1 else "state"
+        missing = reason or "one specific detail of it (the check gave no reason)."
+        return ReviewIssue(
+            type=UNSUPPORTED_CITATION, severity=_severity(finding),
+            description=f"The cited {noun} ({sources}) {verb} the rest of this sentence, but not: {missing}",
+            required_fix=DETAIL_FIX, quote=quote,
+        )
     return ReviewIssue(
         type=UNSUPPORTED_CITATION, severity="major",
         description=f"The cited {noun} ({sources}) does not state this sentence.{' ' + reason if reason else ''}",
-        required_fix=REQUIRED_FIX, quote=body[finding.sentence.start : finding.sentence.end],
+        required_fix=REQUIRED_FIX, quote=quote,
     )
 
 
@@ -699,7 +837,9 @@ def with_support_issues(review: SectionReview, findings: list[Finding], body: st
     added = _new_issues(findings, body, index, review.issues)
     if not added:
         return review
-    queries = list(dict.fromkeys([f.sentence.text for f in findings][:MAX_QUERIES] + review.retrieval_queries))[:3]
+    if not any(i.severity in SERIOUS for i in added):  # only missing details: cards, no round of their own
+        return review.model_copy(update={"issues": [*review.issues, *added]})
+    queries = list(dict.fromkeys([f.sentence.text for f in findings if not f.detail][:MAX_QUERIES] + review.retrieval_queries))[:3]
     return review.model_copy(update={"ok_to_keep": False, "issues": [*review.issues, *added], "retrieval_queries": queries})
 
 
@@ -769,6 +909,13 @@ def reconcile_support(
         hit = next((i for i, f in enumerate(findings) if _overlaps(span, f.sentence)), None)
         if hit is None and span is None:
             hit = _reworded(issue, findings, index)
+        own = issue.type == UNSUPPORTED_CITATION and issue.required_fix.startswith((REQUIRED_FIX, DETAIL_FIX))
+        if hit is not None and own and issue.severity in ("major", "minor") and issue.severity != _severity(findings[hit]):
+            # Judged again as the other kind (a missing detail now, or now not stated at all): this card
+            # is closed and the finding becomes a card of its own severity, so a detail never forces a
+            # round and an unsupported sentence always does.
+            checks[number] = IssueCheck(id=number, fixed=True, note="The check judged this sentence again; see its new card.")
+            continue
         if hit is not None:
             covered.add(hit)
             finding = findings[hit]
@@ -834,7 +981,7 @@ def replace_support_issues(
     others = [ReviewIssue.model_validate(i) for i in kept if isinstance(i, dict)]
     added = _new_issues(findings, body, index, others)
     updated = {**review, "issues": [*kept, *[i.model_dump() for i in added]]}
-    if added:
+    if any(i.severity in SERIOUS for i in added):
         updated["ok_to_keep"] = False
     elif "revision_rounds" in review and len(kept) < len(issues) and not any(i.severity in SERIOUS for i in others):
         # A revised review's verdict is "nothing serious open" (`to_review`): with the check's issues

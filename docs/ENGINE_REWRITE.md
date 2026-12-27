@@ -1420,8 +1420,86 @@ issue #461 measures it. Stage 2's reason names what is missing (deepseek-thinkin
 coronation date 5 April 1355, but it does not say the coronation took place in Rome or that it was the peak of
 Karel's career"), so a card for a stage-2 `partial` can say what to fix in one step.
 
-The owner chose the two-stage check with stage 1 at effort low; it becomes the default only if end-to-end runs of both
-bench books hold up (issue #461, Part 2). Until then the check is unchanged.
+The owner chose the two-stage check with stage 1 at effort low, to become the default only if end-to-end runs of both
+bench books held up (issue #461, Part 2). They did not; see the next subsection.
+
+#### The two-stage check on finished books: no measurable gain (issue #461, Part 2)
+
+The two-stage check (`AUTOGENBOOK_CITATION_CHECK_TWO_STAGE=1`; stage 1 the main model at effort low, stage 2
+`deepseek-v4.1-flash-thinking` on stage 1's `partial` pairs) was run end to end on both bench books on 27 December
+2026: production's models and the environment of C.7, engine concurrency 3, one run at a time, no 429 that was not
+retried. Two variants: a stage-2 `partial` (a missing detail) as a **major** card, which forces a revision round like
+any citation issue, and as a **minor** card, which never forces a round (an `unsupported` stays major). "Before" is the
+benchmark's new run 1 (C.1), its second run the noise reference; the code differs from theirs by the merges since
+`bc06586`.
+
+| | English: before (run 1 / run 2) | detail major | detail minor | Czech: before (run 1 / run 2) | detail major | detail minor |
+|---|---|---|---|---|---|---|
+| wall time | 464 / 500 s | 621 s | 562 s | 1,638 / 2,237 s | 2,768 s | 2,522 s |
+| tokens | 491k / 491k | 644k | 605k | 1.98M / 1.99M | 2.53M | 2.32M |
+| check requests, stage 1 / stage 2 | 24 / - | 35 / 15 | 30 / 20 | 85 / - | 106 / 49 (and 3 timed out¹) | 92 / 49 |
+| sections at the round limit (2 rounds), with a serious issue still open | 1 (0) / 2 (0) of 15 | 4 (4) of 15 | 4 (2) of 14 | 8 (7) / 6 (5) of 38 | 20 (9) | 12 (9) |
+| final check verdicts: supported / partial / unsupported (of them missing detail) | 77 / 13 / 0 | 81 / 0 / 4 (2) | 90 / 0 / 7 (6) | 229 / 56 / 0 | 315 / 0 / 5 (4); 4 not judged (table rows) | 287 / 0 / 35 (31) |
+| check cards left for the author | - | 2 major | 1 major, 4 minor | - | 5 major | 4 major, 30 minor |
+| `unsupported_claim` cards (a citation the revision removed) | 3 / 3 | 5 | 3 | 6 / 14 | 6 | 17 |
+| words; sections within ±25 % of the page budget | 5,689; 15 of 15 | 5,710; 13 of 15 | 5,972; 14 of 14 | 32,273; 35 of 38 | 32,112; 35 of 38 | 31,576; 36 of 38 |
+
+¹ The detail-major arms ran before stage 2's answer was capped (`AUTOGENBOOK_CITATION_CHECK_SECOND_MAX_TOKENS`, added
+for the minor arms): three Czech stage-2 attempts ran into the client's 300 s timeout and were retried, which adds to
+that arm's wall time.
+
+**Do the sources support the final citations?** 60 final citations per arm and book (seed 461; all three arms of a book
+mixed in one blind sheet of 180, the method of C.4), labelled by two fresh language-model agents; agreement on supports /
+not 172 and 177 of 180:
+
+| book | before | detail major | detail minor |
+|---|---|---|---|
+| English: supported by both labellers, of 60 (95 % CI) | 51, 0.85 (0.74-0.92) | 52 (0.76-0.93), p 0.79 | 52 (0.76-0.93), p 0.79 |
+| Czech | 51, 0.85 (0.74-0.92) | 52 (0.76-0.93), p 0.79 | 53 (0.78-0.94), p 0.59 |
+
+(Mean of the two labellings: English 0.87 / 0.89 / 0.89, Czech 0.86 / 0.88 / 0.88; p of a two-proportion test against
+before.) What the check's final verdict means on these samples, against the agreed labels:
+
+| book, arm | passed: truly supported | partial (amber, no card) | flagged: truly not supported |
+|---|---|---|---|
+| English, before | 48 of 52 (3 not, 1 split) | 3 of 8 supported (4 not, 1 split) | - |
+| English, detail major | 52 of 57 (3 not, 2 split) | - | 2 of 3 (1 split) |
+| English, detail minor | 51 of 55 (2 not, 2 split) | - | 3 of 5 (1 supported, 1 split) |
+| Czech, before | 51 of 53 (1 not, 1 split) | 0 of 7 supported (7 not) | - |
+| Czech, detail major | 52 of 59 (5 not, 2 split) | - | 1 of 1 |
+| Czech, detail minor | 53 of 58 (5 not) | - | 2 of 2 |
+
+What this shows:
+- **The labelled set's gain does not reach the finished book.** On drafts, the two-stage check's recall was 0.88
+  against 0.36 (the table above). On the finished books the share of supported citations is 0.87 to 0.89 in
+  English and 0.86 to 0.88 in Czech: not distinguishable at 60 per arm. The labelled set is made of *draft*
+  citations, before the review loop; precision and recall measured there do not predict what is left in a finished
+  book, where the loop has already removed most of what any check finds, and what is left is what neither rule sees.
+- **It costs.** English +62-98 s and +23 % tokens with detail cards minor; Czech +5 to +15 min and +17 %. With detail
+  cards major, 11 of the 20 Czech sections at the round limit got their second round only for missing-detail cards,
+  which the round then often failed to settle (English 3-1-2: the same detail flagged before and after it); with
+  them minor, the limit hits come from reviewer grounding issues and from new `unsupported` flags on what a round
+  rewrote (English 4 of 14, against 1-2 before; Czech 12, against 6-8).
+- **The amber `partial` status does real work on finished text.** All 7 Czech and 4 of the 8 English amber citations
+  of the before samples are truly unsupported (one more split). The two-stage check resolves those pairs, and in Czech
+  it passes some that were truly unsupported: "passed" fell from 51 of 53 truly supported to 53 of 58. On these
+  samples a minor card on every amber citation, at no model cost, would have been right 4-5 of 8 times in English
+  and 7 of 7 in Czech.
+- **What neither rule finds**: the citations that pass and are truly unsupported (English 2-3 of 52-57 by both
+  labellers and 1-2 more by one, Czech 1-5 of 53-59 and up to 2 more by one) are mostly a sentence that applies or generalises a short excerpt: a definition cited for a claim about
+  what strengthens or follows from it ("... in line with the goal of building AI literacy" against an excerpt that
+  only defines AI literacy, cited 3 times in Czech), a table cited for a generalisation ("the standard switching
+  technology of the era"), a causal link ("paved the way"), or a missing descriptor ("special-purpose"). Few contain
+  numbers (2 of 13 in English, none in Czech); they are 14-33 words long and cluster on a few excerpts (five Czech
+  ones on `genai_teaching_guide.md` chunks 20-21; four English ones on the table on page 2 of `stored_program.pdf`). A
+  check aimed at them would be an `inference` question, not a stricter `partial`.
+
+So the check stays single-stage by default (issue #461): `AUTOGENBOOK_CITATION_CHECK_TWO_STAGE` and the stage
+settings are in place (docs/CONFIGURATION.md) and default to today's rule, the app's figures are unchanged, and
+the bench (`bench_citation_support.py score|regress --rule engine`) and `scripts/check_models.py` judge by whatever
+rule a deployment sets. The on-demand citation check (#391) uses the run's check and so follows the setting; the
+chapter-summary judge (#447) keeps today's single-stage judge, with which it was measured. The score files, sheets
+and labels of these runs are kept with the raw data (C.7), not in the repository.
 
 ### A.10 Checking the citations an author adds (issue #390, A4)
 
