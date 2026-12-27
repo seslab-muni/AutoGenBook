@@ -7,12 +7,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import type { SectionProvenance } from '@/api/types';
+import type { DigestProvenance, SectionProvenance } from '@/api/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { ORIGINS } from './origins';
 
-function Fact({
+export function Fact({
   icon: Icon,
   label,
   children,
@@ -94,6 +94,32 @@ export function SectionRecordFacts({ record }: { record: SectionProvenance }) {
       {record.commenters.length > 0 ? (
         <Fact icon={MessageSquare} label="Commented on by">
           {record.commenters.join(', ')}
+        </Fact>
+      ) : null}
+    </ul>
+  );
+}
+
+/** A chapter's summary and key terms (issue #449): drafted by the system, or a person's text since. */
+export function DigestRecordFacts({ record }: { record: DigestProvenance }) {
+  const draft = record.drafts.at(-1);
+  const system = record.origin === 'system';
+  return (
+    <ul
+      className="flex flex-col gap-1 text-xs"
+      aria-label={`Record of the summary of ${record.title}`}
+    >
+      {draft ? (
+        <Fact icon={ORIGINS.system.icon} label={ORIGINS.system.label}>
+          {ORIGINS.system.label}
+          {draft.model ? ` · ${draft.model}` : ''}
+          {draft.startedBy ? ` · ${draft.startedBy}` : ''}
+          {draft.at ? ` · ${new Date(draft.at).toLocaleDateString()}` : ''}
+        </Fact>
+      ) : null}
+      {!system || record.editors.length > 0 ? (
+        <Fact icon={Pencil} label={draft ? 'Changed after the draft by' : 'Written by'}>
+          {record.editors.join(', ') || ORIGINS.people.label}
         </Fact>
       ) : null}
     </ul>

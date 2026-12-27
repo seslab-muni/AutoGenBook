@@ -1,0 +1,126 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { db } from '@/mocks/db';
+import { renderRouterApp } from '@/test/router-test-utils';
+
+const PROJECT = 'book-consensus-quantum-2026';
+const LONG = { timeout: 10000 };
+
+function switchOn(): void {
+  const project = db.projects.get(PROJECT)!;
+  db.projects.set(PROJECT, { ...project, chapterDigests: true });
+}
+
+describe('chapter summaries and key terms (issue #449)', () => {
+  it('drafts a chapter digest, edits it, follows a term to its section and lists the glossary', async () => {
+    switchOn();
+    const user = userEvent.setup();
+    const { router } = renderRouterApp(`/p/${PROJECT}`);
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const [badge] = await within(tree).findAllByRole(
+      'button',
+      { name: 'Summary and key terms: none yet' },
+      LONG,
+    );
+    await user.click(badge!);
+    const view = await screen.findByTestId('digest-view', {}, LONG);
+    await user.click(within(view).getByRole('button', { name: 'Draft' }));
+    expect(await within(view).findByDisplayValue(/in two sentences/, {}, LONG)).toBeInTheDocument();
+    expect(
+      within(view).getByRole('img', { name: 'Drafted by the system from this chapter' }),
+    ).toBeInTheDocument();
+
+    // A person's edit is saved as it is typed; the state says it is theirs.
+    const summary = within(view).getByRole('textbox', { name: 'Summary' });
+    await user.type(summary, ' Edited.');
+    await waitFor(() => expect(db.digests.get('ch-1')?.origin).toBe('person'), LONG);
+    expect(db.digests.get('ch-1')?.summary).toMatch(/Edited\.$/);
+    expect(await within(view).findByRole('img', { name: /^Edited by/ }, LONG)).toBeInTheDocument();
+
+    // The glossary lists the term; its pointer opens the section it points to.
+    await user.click(screen.getByRole('button', { name: 'Glossary' }));
+    const glossary = await screen.findByTestId('glossary-view', {}, LONG);
+    const [entry] = await within(glossary).findAllByTestId('glossary-entry', {}, LONG);
+    await user.click(within(entry!).getByRole('button', { name: /^Open section 1\.1 / }));
+    await waitFor(
+      () => expect(router.state.location.search).toMatchObject({ node: 'sec-1-1' }),
+      LONG,
+    );
+  }, 30000);
+
+  it('shows a reader the digest without anything that changes it, and conflicts in the glossary', async () => {
+    switchOn();
+    db.setRole(PROJECT, 'reader');
+    const now = new Date().toISOString();
+    const base = {
+      origin: 'system' as const,
+      drafted: true,
+      stale: true,
+      checks: { stats: {} },
+      updatedAt: now,
+    };
+    db.digests.set('ch-1', {
+      ...base,
+      nodeId: 'ch-1',
+      summary: 'Agreement needs a loyal majority.',
+      terms: [
+        {
+          term: 'quorum',
+          definition: 'A majority of nodes.',
+          nodeId: 'sec-1-1',
+          support: 'supported',
+        },
+      ],
+      contentHash: 'h1',
+    });
+    db.digests.set('ch-2', {
+      ...base,
+      stale: false,
+      nodeId: 'ch-2',
+      summary: 'Signatures help.',
+      terms: [
+        {
+          term: 'Quorum',
+          definition: 'Two thirds of the replicas.',
+          nodeId: null,
+          support: 'supported',
+        },
+      ],
+      contentHash: 'h2',
+    });
+    const user = userEvent.setup();
+    renderRouterApp(`/p/${PROJECT}?digest=ch-1`);
+    const view = await screen.findByTestId('digest-view', {}, LONG);
+    expect(
+      await within(view).findByText('Agreement needs a loyal majority.', {}, LONG),
+    ).toBeInTheDocument();
+    expect(within(view).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(view).queryByRole('button', { name: /Draft/ })).not.toBeInTheDocument();
+    expect(
+      within(view).getByRole('img', { name: 'The chapter changed since this was drafted' }),
+    ).toBeInTheDocument();
+    expect(within(view).getByRole('button', { name: /^Open section 1\.1 / })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Glossary' }));
+    const glossary = await screen.findByTestId('glossary-view', {}, LONG);
+    expect(
+      await within(glossary).findByRole(
+        'img',
+        { name: 'Chapters define this term differently' },
+        LONG,
+      ),
+    ).toBeInTheDocument();
+  }, 30000);
+
+  it('shows nothing of it while the setting is off', async () => {
+    renderRouterApp(`/p/${PROJECT}?digest=ch-1`);
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    expect(
+      within(tree).queryByRole('button', { name: /Summary and key terms/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Glossary' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('digest-view')).not.toBeInTheDocument();
+  }, 30000);
+});

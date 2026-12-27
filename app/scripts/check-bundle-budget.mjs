@@ -18,7 +18,9 @@
 // comparison and the section history (issue #364, the history dialog lazily loaded) took it to
 // 1264.4 kB in CI: 1280 kB. The notification bell (issue #383) and the reference-library import
 // with its "no file yet" list (issue #375) took it to 1281.9 kB: 1296 kB; the citation check on
-// demand (issue #390: the header button, its palette commands) adds about 1.5 kB. Both are overridable
+// demand (issue #390: the header button, its palette commands) adds about 1.5 kB. Chapter summaries,
+// key terms and the glossary (issue #449: their two views, lazily loaded, the history dialog, the
+// outline's chapter icons) took it to 1300.0 kB: 1312 kB. Both are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
@@ -37,7 +39,7 @@ import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
 const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 336) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1296) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1312) * 1024;
 
 function sumLeafGzip(node, nodeParts) {
   if (node.uid !== undefined) {

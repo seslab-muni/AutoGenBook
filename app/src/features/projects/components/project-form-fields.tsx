@@ -17,6 +17,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import {
   AUDIENCE_LABELS,
+  CHAPTER_DIGESTS_HINT,
   EXTENDED_REVIEWS_HINT,
   OUTPUT_FORMAT_LABELS,
 } from '@/features/projects/lib/labels';
@@ -289,6 +290,36 @@ export function ProjectGenerationFields({ values, onChange, idPrefix }: ProjectF
             </button>
           </TooltipTrigger>
           <TooltipContent className="max-w-64">{EXTENDED_REVIEWS_HINT}</TooltipContent>
+        </Tooltip>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Switch
+          id={`${idPrefix}-chapter-digests`}
+          checked={values.chapterDigests}
+          onCheckedChange={(checked) => onChange({ chapterDigests: checked })}
+          aria-describedby={`${idPrefix}-chapter-digests-hint`}
+        />
+        <span id={`${idPrefix}-chapter-digests-hint`} className="sr-only">
+          {CHAPTER_DIGESTS_HINT}
+        </span>
+        <label
+          htmlFor={`${idPrefix}-chapter-digests`}
+          className="text-xs font-semibold text-foreground"
+        >
+          Chapter summaries and glossary
+        </label>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="About chapter summaries"
+              className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <Info className="size-3.5" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-64">{CHAPTER_DIGESTS_HINT}</TooltipContent>
         </Tooltip>
       </div>
     </div>

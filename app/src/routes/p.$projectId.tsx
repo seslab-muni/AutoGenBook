@@ -32,6 +32,10 @@ export interface ProjectSearch {
   options?: 'brief';
   /** `changes`: open the section with what the review changed over it (the overview's Fixed cell). */
   review?: 'changes';
+  /** Issue #449: the chapter whose summary and key terms fill the centre. */
+  digest?: string;
+  /** Issue #449: the book's glossary fills the centre. */
+  glossary?: true;
 }
 
 // Old links may still carry `?tab=copilot|review|citations|settings` from when the right pane had
@@ -47,6 +51,10 @@ function validateSearch(search: Record<string, unknown>): ProjectSearch {
   }
   if (search.options === 'brief') result.options = 'brief';
   if (search.review === 'changes') result.review = 'changes';
+  if (typeof search.digest === 'string') result.digest = search.digest;
+  else if (search.glossary === true || search.glossary === 'true' || search.glossary === 1) {
+    result.glossary = true;
+  }
   return result;
 }
 

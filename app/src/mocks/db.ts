@@ -7,6 +7,7 @@ import type {
   LibraryEntry,
   LibraryPreview,
   BookProvenance,
+  ChapterDigest,
   FileDto,
   Invite,
   InviteDomain,
@@ -180,6 +181,8 @@ class MockDatabase {
   libraryEntries: LibraryEntry[] = [];
   /** Issue #384: what the book's record answers, when a test sets it. */
   provenance: BookProvenance | null = null;
+  /** Issue #449: chapter digests by chapter id. */
+  digests = new Map<string, ChapterDigest>();
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -219,6 +222,7 @@ class MockDatabase {
     this.libraryImports = [];
     this.libraryEntries = [];
     this.provenance = null;
+    this.digests.clear();
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

@@ -197,6 +197,38 @@ function buildTimeline(run: Run): TimelineEntry[] {
     ];
   }
 
+  if (run.kind === 'digest') {
+    // Issue #449: each chapter asked for gets a drafted summary and one key term pointing to its first section.
+    const chapters = (run.options.digestKeys ?? [])
+      .map((key) =>
+        [...db.outlineNodes.values()].find(
+          (n) => n.projectId === run.projectId && !n.parentId && n.cliKey === key,
+        ),
+      )
+      .filter((n): n is NonNullable<typeof n> => Boolean(n));
+    return [
+      {
+        delayMs: 300,
+        status: 'running',
+        event: { name: 'stage', stage: 'digest', message: 'Summarising chapters.' },
+      },
+      ...chapters.map((chapter, i) => ({
+        delayMs: 300,
+        event: {
+          name: 'log' as const,
+          stage: 'digest',
+          message: `${i + 1}/${chapters.length} Summarised chapter '${chapter.title}'`,
+        },
+        onComplete: () => draftDigest(chapter.id),
+      })),
+      {
+        delayMs: 0,
+        status: 'succeeded',
+        event: { name: 'done', stage: 'digest', message: 'Summaries drafted.' },
+      },
+    ];
+  }
+
   if (run.kind === 'export') {
     // Shorter than the other timelines below (still two visibly distinct steps for anyone
     // driving this by hand against the mocks in `pnpm dev`) - `export-dialog.test.tsx`'s own
@@ -374,4 +406,32 @@ function recordEvidence(nodeId: string): void {
     }
   }
   db.citationEvidence.set(nodeId, [...byKey.values()]);
+}
+
+/** What the fake `digest` run drafts for a chapter (issue #449). */
+function draftDigest(chapterId: string): void {
+  const chapter = db.outlineNodes.get(chapterId);
+  if (!chapter) return;
+  const first = [...db.outlineNodes.values()]
+    .filter((n) => n.parentId === chapterId)
+    .sort((a, b) => a.orderIndex - b.orderIndex)[0];
+  const now = db.now();
+  db.digests.set(chapterId, {
+    nodeId: chapterId,
+    summary: `${chapter.title} in two sentences. It rests on the chapter's own text.`,
+    terms: [
+      {
+        term: `${chapter.title.split(' ')[0]?.toLowerCase() ?? 'term'} model`,
+        definition: 'What the chapter calls it.',
+        nodeId: first?.id ?? chapterId,
+        support: 'supported',
+      },
+    ],
+    origin: 'system',
+    drafted: true,
+    stale: false,
+    checks: { stats: { summary: { drafted: 2, kept: 2 }, terms: { drafted: 2, kept: 1 } } },
+    contentHash: `drafted-${chapterId}-${now}`,
+    updatedAt: now,
+  });
 }

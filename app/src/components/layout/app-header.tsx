@@ -183,19 +183,30 @@ export function AppHeader({ project, runningRun, queuedCount }: AppHeaderProps) 
           </Button>
         )}
 
-        <Button variant="outline" size="sm" onClick={() => openModal('export')}>
+        {/* Named also where the word is hidden (a narrow window: the icon alone). */}
+        <Button variant="outline" size="sm" aria-label="Export" onClick={() => openModal('export')}>
           <Download />
           <span className="hidden md:inline">Export</span>
         </Button>
 
         {can.settings ? (
-          <Button variant="outline" size="sm" onClick={() => openModal('settings')}>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Settings"
+            onClick={() => openModal('settings')}
+          >
             <Settings />
             <span className="hidden lg:inline">Settings</span>
           </Button>
         ) : null}
 
-        <Button variant="secondary" size="sm" onClick={() => openModal('new-project')}>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label="New Project"
+          onClick={() => openModal('new-project')}
+        >
           <Plus />
           <span className="hidden md:inline">New Project</span>
         </Button>

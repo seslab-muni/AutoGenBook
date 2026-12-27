@@ -15,6 +15,7 @@ import { accountHandlers } from './accounts';
 import { notificationHandlers } from './notifications';
 import { libraryHandlers } from './library';
 import { provenanceHandlers } from './provenance';
+import { digestHandlers } from './digests';
 import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
 import type {
@@ -1304,6 +1305,63 @@ async function startCitationCheck(request: Request, projectId: string): Promise<
   return HttpResponse.json(withQueuePosition(run), { status: 202 });
 }
 
+/** `POST .../digest-runs` (issue #449): queues a `digest` run of a chapter or of every chapter. */
+async function startDigestRun(request: Request, projectId: string): Promise<Response> {
+  const project = db.projects.get(projectId);
+  const path = new URL(request.url).pathname;
+  if (!project) return notFound('Project', path);
+  if (!project.chapterDigests) {
+    return problemResponse(
+      409,
+      'chapter summaries are switched off',
+      path,
+      undefined,
+      'digests_off',
+    );
+  }
+  const body = (await request.json().catch(() => ({}))) as { nodeId?: string | null };
+  const nodeId = body.nodeId ?? null;
+  const chapters = db
+    .outlineFlatForProject(projectId)
+    .filter((n) => !n.parentId && (nodeId === null || n.id === nodeId));
+  if (!project.lastRunId || !db.runs.get(project.lastRunId)?.resumable) {
+    return problemResponse(409, 'No successful prior run to summarise from', path);
+  }
+  const lane = laneRunsFor(projectId);
+  if (lane.some((run) => run.kind === 'citation_check' || run.kind === 'digest')) {
+    return problemResponse(409, 'a summary is already running', path, undefined, 'check_active');
+  }
+  const base = db.runs.get(project.lastRunId)!;
+  const runId = db.nextId();
+  const run: Run = {
+    ...base,
+    id: runId,
+    kind: 'digest',
+    status: 'queued',
+    options: {
+      ...base.options,
+      resume: true,
+      digests: true,
+      digestKeys: chapters.map((c) => c.cliKey ?? ''),
+    },
+    baseRunId: base.id,
+    targetNodeId: nodeId,
+    exitCode: null,
+    error: null,
+    totalTokens: null,
+    totalCostUsd: null,
+    resumable: true,
+    retryable: false,
+    queuedAt: db.now(),
+    startedAt: null,
+    finishedAt: null,
+    startedById: MOCK_USER.id,
+  };
+  db.runs.set(runId, run);
+  driveFakeRun(runId);
+  return HttpResponse.json(withQueuePosition(run), { status: 202 });
+}
+
 /** The review overview's citation counts (A3b): each leaf's chips by status, and open unsupported claims. */
 function citationCountsFor(projectId: string, open: Comment[]) {
   const counts = { checked: 0, partial: 0, flagged: 0, unchecked: 0 };
@@ -1969,6 +2027,10 @@ const outlineHandlers = [
 
   http.post('*/api/v1/projects/:projectId/citation-checks', ({ params, request }) =>
     startCitationCheck(request, params.projectId as string),
+  ),
+
+  http.post('*/api/v1/projects/:projectId/digest-runs', ({ params, request }) =>
+    startDigestRun(request, params.projectId as string),
   ),
 
   http.post(
@@ -3374,6 +3436,7 @@ export const handlers = [
   ...notificationHandlers,
   ...libraryHandlers,
   ...provenanceHandlers,
+  ...digestHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,
