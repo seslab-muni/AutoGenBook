@@ -15,6 +15,9 @@ import {
   FileText,
   GripVertical,
   ListChecks,
+  ListPlus,
+  ListRestart,
+  ListTodo,
   Loader2,
   Lock,
   MoreHorizontal,
@@ -144,6 +147,11 @@ export interface DigestBadge {
   onOpen: () => void;
 }
 
+function DigestIcon({ state }: { state: DigestBadge['state'] }) {
+  const Icon = DIGEST_ICONS[state];
+  return <Icon aria-hidden="true" className="size-3.5" />;
+}
+
 const DIGEST_LABELS: Record<DigestBadge['state'], string> = {
   none: 'Summary and key terms: none yet',
   system: 'Summary and key terms: drafted by the system',
@@ -152,10 +160,18 @@ const DIGEST_LABELS: Record<DigestBadge['state'], string> = {
 };
 
 const DIGEST_TONES: Record<DigestBadge['state'], string> = {
-  none: 'text-muted-foreground/50',
+  none: 'text-muted-foreground',
   system: 'text-muted-foreground',
   person: 'text-primary',
-  stale: 'text-amber-600 dark:text-amber-400',
+  stale: 'text-amber-700 dark:text-amber-400',
+};
+
+// Each state its own shape too, not only its colour.
+const DIGEST_ICONS: Record<DigestBadge['state'], typeof ListChecks> = {
+  none: ListPlus,
+  system: ListChecks,
+  person: ListTodo,
+  stale: ListRestart,
 };
 
 /**
@@ -813,7 +829,7 @@ function OutlineRowComponent({
           tabIndex={-1}
           title={DIGEST_LABELS[digest.state]}
           aria-label={DIGEST_LABELS[digest.state]}
-          aria-pressed={digest.selected}
+          aria-current={digest.selected || undefined}
           data-digest-badge={digest.state}
           className={cn(
             'inline-flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-muted',
@@ -826,7 +842,7 @@ function OutlineRowComponent({
           }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <ListChecks aria-hidden="true" className="size-3.5" />
+          <DigestIcon state={digest.state} />
         </button>
       ) : null}
       <SourceScopePill node={node} flat={flat} className={yieldsPages} />

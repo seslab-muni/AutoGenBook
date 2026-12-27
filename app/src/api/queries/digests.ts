@@ -75,6 +75,8 @@ function useDigestWrite(projectId: string) {
 export function useSaveDigestMutation(projectId: string, nodeId: string) {
   const written = useDigestWrite(projectId);
   return useMutation({
+    // The callers show their own failures (the save state, a conflict, a refused run).
+    meta: { handlesErrors: true },
     mutationFn: (body: ChapterDigestUpdate) =>
       unwrap(
         apiClient.PUT('/api/v1/projects/{project_id}/digests/{node_id}', {
@@ -90,6 +92,8 @@ export function useSaveDigestMutation(projectId: string, nodeId: string) {
 export function useRestoreDigestMutation(projectId: string, nodeId: string) {
   const written = useDigestWrite(projectId);
   return useMutation({
+    // The callers show their own failures (the save state, a conflict, a refused run).
+    meta: { handlesErrors: true },
     mutationFn: ({
       versionId,
       expectedContentHash,
@@ -114,6 +118,8 @@ export function useRestoreDigestMutation(projectId: string, nodeId: string) {
 export function useDraftDigestsMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // The callers show their own failures (the save state, a conflict, a refused run).
+    meta: { handlesErrors: true },
     mutationFn: (body: DigestRunRequest) =>
       unwrap(
         apiClient.POST('/api/v1/projects/{project_id}/digest-runs', {

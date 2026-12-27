@@ -1,23 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Bot,
   Check,
+  CircleAlert,
+  CircleDashed,
   CornerDownRight,
   History,
   ListChecks,
   LoaderCircle,
   Plus,
+  RotateCcw,
+  Save,
   Sparkles,
   Trash2,
   TriangleAlert,
   UserPen,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
 
-import { ApiError } from '@/api/client';
-import { digestKeys, digests, useSaveDigestMutation } from '@/api/queries/digests';
+import { digests } from '@/api/queries/digests';
 import type { ChapterDigest, OutlineNode } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,15 +33,15 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { HeaderIconButton } from '@/features/editor/components/header-icon-button';
-import { problemMessage } from '@/features/editor/margin/errors';
 import { useProjectAccess } from '@/features/projects/access';
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { DigestHistoryDialog } from '@/features/digests/digest-history-dialog';
 import { chapterSections, draftKey, type DraftTerm } from '@/features/digests/model';
+import { useDigestDraft, type SaveState } from '@/features/digests/use-digest-draft';
 import { useDraftDigests } from '@/features/digests/use-draft-digests';
 
-const SAVE_DELAY_MS = 800;
 const NO_POINTER = '__none__';
+const MAX_TERMS = 40;
 
 interface DigestViewProps {
   projectId: string;
@@ -48,30 +50,6 @@ interface DigestViewProps {
   /** Open a section (a key term's pointer). */
   onSelectNode: (nodeId: string) => void;
   onClose: () => void;
-}
-
-function toDraft(digest: ChapterDigest | undefined): { summary: string; terms: DraftTerm[] } {
-  return {
-    summary: digest?.summary ?? '',
-    terms: (digest?.terms ?? []).map((t) => ({
-      key: draftKey(),
-      term: t.term,
-      definition: t.definition,
-      nodeId: t.nodeId ?? null,
-    })),
-  };
-}
-
-function sameAsSaved(
-  draft: { summary: string; terms: DraftTerm[] },
-  digest: ChapterDigest | undefined,
-): boolean {
-  const saved = toDraft(digest);
-  return (
-    draft.summary.trim() === saved.summary.trim() &&
-    JSON.stringify(draft.terms.map((t) => [t.term.trim(), t.definition.trim(), t.nodeId])) ===
-      JSON.stringify(saved.terms.map((t) => [t.term, t.definition, t.nodeId]))
-  );
 }
 
 /** Who wrote the digest as it stands, and whether the chapter moved on since: one icon each. */
@@ -119,6 +97,67 @@ function DigestState({ digest }: { digest: ChapterDigest }) {
   );
 }
 
+const SAVE_ICONS: Record<
+  Exclude<SaveState, 'conflict'>,
+  { icon: React.ReactNode; label: string }
+> = {
+  saved: { icon: <Check className="size-4" />, label: 'Saved' },
+  saving: { icon: <LoaderCircle className="size-4 animate-spin" />, label: 'Saving' },
+  pending: { icon: <LoaderCircle className="size-4" />, label: 'Not saved yet' },
+  incomplete: {
+    icon: <CircleDashed className="size-4" />,
+    label: 'A key term needs both the term and its definition',
+  },
+  error: { icon: <CircleAlert className="size-4 text-destructive" />, label: 'Not saved' },
+};
+
+/** Where the edit stands, said by one icon (a live region); a conflict offers its two ways out. */
+function SaveStatus({
+  state,
+  error,
+  onKeepMine,
+  onTakeTheirs,
+}: {
+  state: SaveState;
+  error: string | null;
+  onKeepMine: () => void;
+  onTakeTheirs: () => void;
+}) {
+  if (state === 'conflict') {
+    return (
+      <span role="status" className="flex items-center gap-1">
+        <span className="sr-only">Someone else changed the summary</span>
+        <TriangleAlert aria-hidden="true" className="size-4 text-amber-600 dark:text-amber-400" />
+        <HeaderIconButton label="Keep mine" tooltip="Keep mine" onClick={onKeepMine}>
+          <Save />
+        </HeaderIconButton>
+        <HeaderIconButton label="Load theirs" tooltip="Load theirs" onClick={onTakeTheirs}>
+          <RotateCcw />
+        </HeaderIconButton>
+      </span>
+    );
+  }
+  const { icon, label } = SAVE_ICONS[state];
+  const text = state === 'error' && error ? `${label}: ${error}` : label;
+  return (
+    <span role="status" className="inline-flex">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            tabIndex={0}
+            data-save-state={state}
+            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {icon}
+            <span className="sr-only">{text}</span>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{text}</TooltipContent>
+      </Tooltip>
+    </span>
+  );
+}
+
 /** A key term's pointer: the section number, one click from the section itself. */
 function PointerButton({
   node,
@@ -157,86 +196,33 @@ function PointerButton({
  */
 export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: DigestViewProps) {
   const { can } = useProjectAccess();
-  const queryClient = useQueryClient();
   const { data: list, isLoading } = useQuery(digests.list(projectId));
   const digest = list?.find((d) => d.nodeId === chapter.id);
   const sections = useMemo(() => chapterSections(chapter, flat), [chapter, flat]);
   const byId = useMemo(() => new Map(flat.map((n) => [n.id, n])), [flat]);
-  const [draft, setDraft] = useState(() => toDraft(digest));
   const [historyOpen, setHistoryOpen] = useState(false);
-  const save = useSaveDigestMutation(projectId, chapter.id);
-  const [editSession] = useState(() => `digest-${Math.random().toString(36).slice(2)}`);
-  const savedHash = useRef<string | null>(digest?.contentHash ?? null);
-  // Typed and not saved yet; `edits` counts changes, so a save that returns after more typing
-  // leaves the form dirty.
-  const [dirty, setDirty] = useState(false);
-  const edits = useRef(0);
   const { activeRuns } = useProjectRuns(projectId);
   const drafting = activeRuns.some(
     (run) =>
       run.kind === 'digest' && (run.targetNodeId === chapter.id || run.targetNodeId === null),
   );
   const { start: startDraft, pending: draftPending } = useDraftDigests(projectId);
-
-  // The server's text replaces the form whenever nothing typed is waiting to be saved (a run, a
-  // restore or another editor changed it): adjusted while rendering, when its hash moves.
-  const serverHash = digest?.contentHash ?? null;
-  const [shownHash, setShownHash] = useState(serverHash);
-  if (serverHash !== shownHash) {
-    setShownHash(serverHash);
-    if (!dirty) setDraft(toDraft(digest));
-  }
-  useEffect(() => {
-    savedHash.current = serverHash;
-  }, [serverHash]);
-
-  useEffect(() => {
-    if (!can.edit || !dirty) return undefined;
-    const timer = setTimeout(() => {
-      if (sameAsSaved(draft, digest)) {
-        setDirty(false);
-        return;
-      }
-      const sent = edits.current;
-      const terms = draft.terms
-        .filter((t) => t.term.trim() || t.definition.trim())
-        .map((t) => ({ term: t.term, definition: t.definition, nodeId: t.nodeId }));
-      if (terms.some((t) => !t.term.trim() || !t.definition.trim())) return; // half a term: wait
-      save.mutate(
-        {
-          summary: draft.summary,
-          terms,
-          expectedContentHash: savedHash.current ?? '',
-          editSession,
-        },
-        {
-          onSuccess: (saved) => {
-            savedHash.current = saved.contentHash;
-            if (edits.current === sent) setDirty(false);
-          },
-          onError: (error) => {
-            setDirty(false);
-            const code = error instanceof ApiError ? error.problem?.['code'] : undefined;
-            toast.error(
-              code === 'content_conflict'
-                ? 'Someone else changed the summary; it was reloaded.'
-                : problemMessage(error),
-            );
-            void queryClient.invalidateQueries({ queryKey: digestKeys.list(projectId) });
-          },
-        },
-      );
-    }, SAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-    // `save` and `digest` change identity with every render/fetch; the draft is what schedules a save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, dirty, can.edit]);
+  const editable = can.edit && !drafting;
+  const form = useDigestDraft(projectId, chapter.id, digest, editable);
+  const { draft } = form;
+  const addRef = useRef<HTMLButtonElement>(null);
+  const focusKey = useRef<string | null>(null);
 
   function change(next: { summary: string; terms: DraftTerm[] }) {
-    edits.current += 1;
-    setDirty(true);
-    setDraft(next);
+    form.change(next);
   }
+
+  // A term added or one next to a removed term takes the cursor once it is on the page.
+  useEffect(() => {
+    if (!focusKey.current) return;
+    document.querySelector<HTMLInputElement>(`input[data-term-key="${focusKey.current}"]`)?.focus();
+    focusKey.current = null;
+  }, [draft.terms]);
 
   function setTerm(key: string, patch: Partial<DraftTerm>) {
     change({
@@ -245,7 +231,6 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
     });
   }
 
-  const editable = can.edit && !drafting;
   const title = `${chapter.sectionNumber} ${chapter.title}`;
 
   return (
@@ -257,10 +242,13 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
             <span className="sr-only">Summary and key terms: </span>
             {title}
           </h1>
-          {save.isPending ? (
-            <LoaderCircle role="img" aria-label="Saving" className="size-4 animate-spin" />
-          ) : digest && !dirty && can.edit ? (
-            <Check role="img" aria-label="Saved" className="size-4 text-muted-foreground" />
+          {can.edit ? (
+            <SaveStatus
+              state={form.state}
+              error={form.error}
+              onKeepMine={form.keepMine}
+              onTakeTheirs={form.takeTheirs}
+            />
           ) : null}
           {digest ? <DigestState digest={digest} /> : null}
           {can.run ? (
@@ -269,13 +257,15 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
               tooltip={
                 drafting
                   ? 'Drafting the summary'
-                  : digest?.origin === 'person'
-                    ? 'Draft again (replaces the edited text; it stays in the history)'
-                    : digest
-                      ? 'Draft again'
-                      : 'Draft'
+                  : form.dirty || form.busy
+                    ? 'Not while an edit is being saved'
+                    : digest?.origin === 'person'
+                      ? 'Draft again (replaces the edited text; it stays in the history)'
+                      : digest
+                        ? 'Draft again'
+                        : 'Draft'
               }
-              disabled={drafting || draftPending}
+              disabled={drafting || draftPending || form.dirty || form.busy}
               onClick={() => startDraft(chapter.id)}
             >
               {drafting ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
@@ -296,9 +286,9 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
         </div>
 
         {isLoading ? null : !digest && !can.edit ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-muted-foreground">
+          <div role="status" className="flex justify-center py-16 text-muted-foreground">
             <ListChecks aria-hidden="true" className="size-8" />
-            <p className="text-sm">No summary yet</p>
+            <span className="sr-only">No summary yet</span>
           </div>
         ) : (
           <div className="space-y-6 pt-4">
@@ -313,6 +303,7 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                 <Textarea
                   aria-labelledby={`digest-summary-${chapter.id}`}
                   value={draft.summary}
+                  maxLength={6000}
                   rows={5}
                   onChange={(event) => change({ ...draft, summary: event.target.value })}
                   className="font-serif text-base leading-relaxed"
@@ -346,6 +337,9 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                             <Input
                               aria-label={`Term ${index + 1}`}
                               value={term.term}
+                              maxLength={200}
+                              data-term-key={term.key}
+                              aria-invalid={!term.term.trim() && Boolean(term.definition.trim())}
                               onChange={(event) => setTerm(term.key, { term: event.target.value })}
                               className="h-8 flex-1 font-semibold"
                             />
@@ -363,7 +357,10 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value={NO_POINTER}>–</SelectItem>
+                                <SelectItem value={NO_POINTER}>
+                                  <span aria-hidden="true">–</span>
+                                  <span className="sr-only">No section</span>
+                                </SelectItem>
                                 {sections.map((node) => (
                                   <SelectItem key={node.id} value={node.id}>
                                     {node.sectionNumber} {node.title}
@@ -374,24 +371,35 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                             {pointed ? (
                               <PointerButton node={pointed} onSelectNode={onSelectNode} />
                             ) : null}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Remove term ${index + 1}`}
-                              onClick={() =>
-                                change({
-                                  ...draft,
-                                  terms: draft.terms.filter((t) => t.key !== term.key),
-                                })
-                              }
-                            >
-                              <Trash2 />
-                            </Button>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Remove term ${index + 1}`}
+                                  onClick={() => {
+                                    const next = draft.terms[index + 1] ?? draft.terms[index - 1];
+                                    change({
+                                      ...draft,
+                                      terms: draft.terms.filter((t) => t.key !== term.key),
+                                    });
+                                    // Focus goes to the next term (or back to Add), never to the page.
+                                    if (next) focusKey.current = next.key;
+                                    else addRef.current?.focus();
+                                  }}
+                                >
+                                  <Trash2 />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>Remove</TooltipContent>
+                            </Tooltip>
                           </div>
                           <Textarea
                             aria-label={`Definition ${index + 1}`}
                             value={term.definition}
+                            maxLength={1200}
+                            aria-invalid={!term.definition.trim() && Boolean(term.term.trim())}
                             rows={2}
                             onChange={(event) =>
                               setTerm(term.key, { definition: event.target.value })
@@ -414,23 +422,30 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
                 })}
               </ul>
               {editable ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Add a key term"
-                  onClick={() =>
-                    change({
-                      ...draft,
-                      terms: [
-                        ...draft.terms,
-                        { key: draftKey(), term: '', definition: '', nodeId: null },
-                      ],
-                    })
-                  }
-                >
-                  <Plus />
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      ref={addRef}
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Add a key term"
+                      aria-disabled={draft.terms.length >= MAX_TERMS || undefined}
+                      onClick={() => {
+                        if (draft.terms.length >= MAX_TERMS) return;
+                        const key = draftKey();
+                        focusKey.current = key;
+                        change({
+                          ...draft,
+                          terms: [...draft.terms, { key, term: '', definition: '', nodeId: null }],
+                        });
+                      }}
+                    >
+                      <Plus />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Add a key term</TooltipContent>
+                </Tooltip>
               ) : null}
             </section>
           </div>
@@ -441,7 +456,7 @@ export function DigestView({ projectId, chapter, flat, onSelectNode, onClose }: 
           projectId={projectId}
           chapterId={chapter.id}
           contentHash={digest.contentHash}
-          canRestore={can.edit}
+          canRestore={editable && !form.dirty && !form.busy}
           open={historyOpen}
           onOpenChange={setHistoryOpen}
         />

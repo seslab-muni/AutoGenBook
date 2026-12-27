@@ -6,7 +6,13 @@ import { toast } from 'sonner';
 import { digests, useRestoreDigestMutation } from '@/api/queries/digests';
 import type { ChapterDigestVersion } from '@/api/types';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { problemMessage } from '@/features/editor/margin/errors';
 import { formatRelativeTime } from '@/features/runs/lib/run-format';
 import { cn } from '@/lib/utils';
@@ -38,10 +44,19 @@ export function DigestHistoryDialog({
   const shown: ChapterDigestVersion | undefined =
     versions?.find((v) => v.id === selected) ?? versions?.[0];
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setSelected(null);
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>History</DialogTitle>
+          <DialogDescription className="sr-only">
+            The texts of the chapter's summary and key terms, newest first.
+          </DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[60vh] grid-cols-[14rem_1fr] gap-4">
           <ul className="custom-scrollbar space-y-1 overflow-auto" aria-label="Versions">
@@ -51,7 +66,7 @@ export function DigestHistoryDialog({
                 <li key={version.id}>
                   <button
                     type="button"
-                    aria-current={shown?.id === version.id || undefined}
+                    aria-pressed={shown?.id === version.id}
                     onClick={() => setSelected(version.id)}
                     className={cn(
                       'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted',

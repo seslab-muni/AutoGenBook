@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import type { ChapterDigest, ChapterDigestUpdate, Glossary } from '@/api/types';
 
 import { db } from './db';
+import { problemResponse } from './problem';
 
 /** Issue #449, as the API answers, simplified: a save is a person's text, the hash a counter. */
 let saves = 0;
@@ -25,17 +26,29 @@ export const digestHandlers = [
     const body = (await request.json()) as ChapterDigestUpdate;
     const nodeId = params.nodeId as string;
     const current = db.digests.get(nodeId);
+    const path = new URL(request.url).pathname;
     if ((current?.contentHash ?? '') !== body.expectedContentHash) {
-      return HttpResponse.json(
-        { type: 'about:blank', title: 'Conflict', status: 409, code: 'content_conflict' },
-        { status: 409 },
-      );
+      return problemResponse(409, 'Conflict', path, 'the summary changed', 'content_conflict', {
+        currentContentHash: current?.contentHash ?? '',
+      });
+    }
+    if (db.digestSaveFailure) {
+      const failure = db.digestSaveFailure;
+      db.digestSaveFailure = null;
+      return problemResponse(failure, 'Validation Failed', path, 'the summary is too long');
     }
     saves += 1;
+    // As the server stores it: the summary trimmed, terms with whitespace collapsed.
+    const collapse = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
     const saved: ChapterDigest = {
       nodeId,
-      summary: body.summary,
-      terms: body.terms.map((t) => ({ ...t, support: '' })),
+      summary: body.summary.trim(),
+      terms: body.terms.map((t) => ({
+        term: collapse(t.term),
+        definition: collapse(t.definition),
+        nodeId: t.nodeId ?? null,
+        support: '',
+      })),
       origin: 'person',
       drafted: current?.drafted ?? false,
       stale: false,

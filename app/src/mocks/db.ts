@@ -183,6 +183,8 @@ class MockDatabase {
   provenance: BookProvenance | null = null;
   /** Issue #449: chapter digests by chapter id. */
   digests = new Map<string, ChapterDigest>();
+  /** The next digest save fails with this status (a test sets it). */
+  digestSaveFailure: number | null = null;
   invites = new Map<string, Invite[]>();
   links = new Map<string, MockLink>();
   createdAccounts: Account[] = [];
@@ -223,6 +225,7 @@ class MockDatabase {
     this.libraryEntries = [];
     this.provenance = null;
     this.digests.clear();
+    this.digestSaveFailure = null;
     this.invites.clear();
     this.links.clear();
     this.createdAccounts = [];

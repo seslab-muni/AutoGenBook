@@ -27,9 +27,20 @@ import { recordSection } from '@/features/commands/recents';
 
 import { Route as ProjectRoute } from './p.$projectId';
 import { useProjectAccess } from '@/features/projects/access';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /** How long a section stays selected before it counts as visited. */
 const VISIT_MS = 1500;
+
+/** While a back-matter view's chunk loads: the shape of its header, as the editor pane shows. */
+function BackMatterLoading() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6">
+      <Skeleton className="h-8 w-2/3" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
+}
 
 export const Route = createFileRoute('/p/$projectId/')({
   component: StudioPage,
@@ -144,6 +155,11 @@ function StudioPage() {
 
   // Issue #449: a chapter's summary and key terms, or the glossary, in place of a section.
   function handleOpenDigest(chapterId: string) {
+    // The chapter's icon again closes it.
+    if (digest === chapterId) {
+      handleCloseBackMatter();
+      return;
+    }
     void navigate({
       search: (prev) => {
         const rest = { ...prev };
@@ -156,6 +172,10 @@ function StudioPage() {
     });
   }
   function handleOpenGlossary() {
+    if (glossary) {
+      handleCloseBackMatter();
+      return;
+    }
     void navigate({
       search: (prev) => {
         const rest = { ...prev };
@@ -183,8 +203,27 @@ function StudioPage() {
   // navigation, so a section with unsaved edits that blocks leaving blocks both.
   function handleEditBrief(nodeId: string) {
     void navigate({
-      search: (prev) => ({ ...prev, node: nodeId, options: 'brief' as const }),
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.digest;
+        delete rest.glossary;
+        return { ...rest, node: nodeId, options: 'brief' as const };
+      },
       replace: true,
+    });
+  }
+
+  // A pointer from a key term or the glossary to its section: a step Back returns from.
+  function handleOpenSection(nodeId: string) {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.digest;
+        delete rest.glossary;
+        delete rest.options;
+        delete rest.review;
+        return { ...rest, node: nodeId };
+      },
     });
   }
 
@@ -259,22 +298,22 @@ function StudioPage() {
           composing ? (
             <OutlineComposer projectId={projectId} hasOutline={flatNodes.length > 0} />
           ) : digestChapter ? (
-            <Suspense fallback={null}>
+            <Suspense fallback={<BackMatterLoading />}>
               <DigestView
                 key={digestChapter.id}
                 projectId={projectId}
                 chapter={digestChapter}
                 flat={flatNodes}
-                onSelectNode={handleSelectNode}
+                onSelectNode={handleOpenSection}
                 onClose={handleCloseBackMatter}
               />
             </Suspense>
           ) : glossaryOpen ? (
-            <Suspense fallback={null}>
+            <Suspense fallback={<BackMatterLoading />}>
               <GlossaryView
                 projectId={projectId}
                 flat={flatNodes}
-                onSelectNode={handleSelectNode}
+                onSelectNode={handleOpenSection}
                 onSelectDigest={handleOpenDigest}
                 onClose={handleCloseBackMatter}
               />

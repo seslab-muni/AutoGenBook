@@ -47,8 +47,9 @@ export function GlossaryView({
           </HeaderIconButton>
         </div>
         {data && entries.length === 0 ? (
-          <div className="flex justify-center py-16 text-muted-foreground">
+          <div role="status" className="flex justify-center py-16 text-muted-foreground">
             <BookA aria-hidden="true" className="size-8" />
+            <span className="sr-only">No key terms yet</span>
           </div>
         ) : (
           <dl className="divide-y">
