@@ -79,6 +79,8 @@ import {
  *   its tooltip names the reason on focus and hover; a click, a tap or Enter on it shows that tooltip
  *   too, which is how a finger (which never hovers) gets the reason.
  * - `role="toolbar"`: one tab stop, arrow keys, Home and End (Radix Toolbar).
+ * - Tooltips open below the row, into the text, and close as the pointer leaves the control: never
+ *   over the header's Write/Source switch on the way up to it.
  */
 
 const ICONS: Partial<Record<FormatId, LucideIcon>> = {
@@ -209,7 +211,7 @@ function ToolButton({
   const title = formatTitle(id);
   const shortcut = formatShortcut(id);
   return (
-    <Tooltip open={tip.open} onOpenChange={tip.setOpen}>
+    <Tooltip open={tip.open} onOpenChange={tip.setOpen} disableHoverableContent>
       <TooltipTrigger asChild>
         <Toolbar.Button asChild>
           <Button
@@ -235,7 +237,7 @@ function ToolButton({
           </Button>
         </Toolbar.Button>
       </TooltipTrigger>
-      <TooltipContent>
+      <TooltipContent side="bottom">
         <TipText title={title} shortcut={shortcut} reason={reason} />
       </TooltipContent>
     </Tooltip>
@@ -348,13 +350,13 @@ function HeadingMenu({
   );
   return (
     <DropdownMenu modal={false}>
-      <Tooltip open={tip.open} onOpenChange={tip.setOpen}>
+      <Tooltip open={tip.open} onOpenChange={tip.setOpen} disableHoverableContent>
         <TooltipTrigger asChild>
           <Toolbar.Button asChild>
             <DropdownMenuTrigger asChild>{control}</DropdownMenuTrigger>
           </Toolbar.Button>
         </TooltipTrigger>
-        <TooltipContent>
+        <TooltipContent side="bottom">
           <TipText title="Heading" reason={reason} />
         </TooltipContent>
       </Tooltip>
@@ -496,7 +498,7 @@ function MoreMenu({
   const tip = useExplainingTooltip();
   return (
     <DropdownMenu modal={false}>
-      <Tooltip open={tip.open} onOpenChange={tip.setOpen}>
+      <Tooltip open={tip.open} onOpenChange={tip.setOpen} disableHoverableContent>
         <TooltipTrigger asChild>
           <Toolbar.Button asChild>
             <DropdownMenuTrigger asChild>
@@ -528,7 +530,7 @@ function MoreMenu({
             </DropdownMenuTrigger>
           </Toolbar.Button>
         </TooltipTrigger>
-        <TooltipContent>
+        <TooltipContent side="bottom">
           <TipText title="More formatting" reason={disabledReason} />
         </TooltipContent>
       </Tooltip>

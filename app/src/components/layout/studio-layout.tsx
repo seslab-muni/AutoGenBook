@@ -183,9 +183,7 @@ export function StudioLayout({ outlinePane, editorPane, marginPane }: StudioLayo
         <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">{editorPane}</div>
       </main>
 
-      {!marginOpen ? (
-        <PaneRail side="right" label="Show right pane" onOpen={toggleRight} />
-      ) : null}
+      {!marginOpen ? <PaneRail side="right" label="Show right pane" onOpen={toggleRight} /> : null}
 
       {marginOpen ? (
         // The column is the "Margin" landmark, its resize handle included (#414), as the outline

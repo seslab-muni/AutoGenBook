@@ -267,6 +267,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoSeriousViolations(page, 'studio with the prompt window open');
       await page.keyboard.press('Escape');
 
+      // The formatting toolbar (#487) with its "More" menu open: a narrow window moves controls
+      // there (the toolbar itself is in every scan of a section above).
+      await page.setViewportSize({ width: 820, height: 800 });
+      const moreFormatting = page
+        .getByRole('toolbar', { name: 'Formatting' })
+        .getByRole('button', { name: 'More formatting' });
+      await expect(moreFormatting).toBeVisible();
+      await moreFormatting.click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await settled(page.getByRole('menu'));
+      await expectNoSeriousViolations(page, 'formatting toolbar with its More menu open');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toBeHidden();
+      await page.setViewportSize({ width: 1280, height: 720 });
+
       const dialogs: Array<{ label: string; open: () => Promise<void> }> = [
         {
           label: 'Sources dialog',

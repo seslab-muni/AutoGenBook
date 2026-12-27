@@ -261,6 +261,8 @@ export function ManuscriptSheet({
     from: number;
     to: number;
     reveal: boolean;
+    /** The text takes the focus (an atom opened from the Write view, a formula just inserted). */
+    focus?: boolean;
   } | null>(null);
   /** Where the Write view puts its selection when it opens (the Source view's), consumed once. */
   const writeSelectionRef = useRef<{ from: number; to: number; reveal: boolean } | null>(null);
@@ -798,7 +800,7 @@ export function ManuscriptSheet({
   /** An atom (math, a table, a callout...) is edited in Source: switch there with its source selected. */
   const handleEditInSource = useCallback(
     (range: { from: number; to: number }) => {
-      setSourceSelection({ ...range, reveal: true });
+      setSourceSelection({ ...range, reveal: true, focus: true });
       setView('source');
     },
     [setView],

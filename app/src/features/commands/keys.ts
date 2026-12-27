@@ -84,7 +84,11 @@ export const BINDINGS = {
   'editor.link': { title: 'Link', keys: ['Mod+K'], where: ['write', 'source'] },
   // B for bibliography: Ctrl+Shift+K deletes a line in the Source view and opens Firefox's console,
   // Ctrl+Shift+C is the browsers' element picker.
-  'editor.cite': { title: 'Insert citation', keys: ['Mod+Shift+B', 'Mod+Alt+K'], where: ['write', 'source'] },
+  'editor.cite': {
+    title: 'Insert citation',
+    keys: ['Mod+Shift+B', 'Mod+Alt+K'],
+    where: ['write', 'source'],
+  },
   // The digit row with Shift: paragraph and headings, then lists and quote. A Mac takes ⌘⇧3/4/5 for
   // screenshots: ⌘⌥ there.
   'editor.paragraph': {
@@ -129,7 +133,11 @@ export const BINDINGS = {
     mac: ['Mod+Alt+6'],
     where: ['write', 'source'],
   },
-  'editor.orderedList': { title: 'Numbered list', keys: ['Mod+Shift+7'], where: ['write', 'source'] },
+  'editor.orderedList': {
+    title: 'Numbered list',
+    keys: ['Mod+Shift+7'],
+    where: ['write', 'source'],
+  },
   'editor.bulletList': { title: 'Bullet list', keys: ['Mod+Shift+8'], where: ['write', 'source'] },
   'editor.quote': { title: 'Quote', keys: ['Mod+Shift+9'], where: ['write', 'source'] },
 

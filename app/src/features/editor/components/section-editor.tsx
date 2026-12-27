@@ -46,7 +46,7 @@ interface SectionEditorProps {
   /** Hands the CodeMirror view to the caller (highlights, selection toolbar) once it exists. */
   onCreateEditor?: (view: EditorView) => void;
   /** Selects this range (UTF-16 offsets) and scrolls it into view when the editor is created. */
-  initialSelection?: { from: number; to: number; reveal?: boolean } | null;
+  initialSelection?: { from: number; to: number; reveal?: boolean; focus?: boolean } | null;
   /** Fired once the initial selection has been applied (so the owner can forget it). */
   onInitialSelectionApplied?: () => void;
   /** Fired with the anchor ids under a click on a highlighted range (innermost first). Identity may change freely. */
@@ -158,6 +158,7 @@ export function SectionEditor({
           ? {}
           : { effects: EditorView.scrollIntoView(anchor, { y: 'center' }) }),
       });
+      if (initialSelection.focus) view.focus();
       onInitialSelectionApplied?.();
     }
     onSelectionChange?.(selectionOf(view.state));
