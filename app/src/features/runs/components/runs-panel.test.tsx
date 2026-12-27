@@ -58,6 +58,8 @@ describe('RunsPanel "Started by" column', () => {
     await user.click(screen.getByRole('button', { name: /run history/i }));
     const dialog = await screen.findByRole('dialog', { name: /run history/i });
 
+    // Loaded when it first opens: its runs arrive after the dialog does.
+    await within(dialog).findAllByText('Full run');
     const rows = within(dialog)
       .getAllByText('Full run')
       .map((link) => link.closest('tr') as HTMLElement);

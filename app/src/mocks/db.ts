@@ -183,6 +183,10 @@ class MockDatabase {
   provenance: BookProvenance | null = null;
   /** Issue #449: chapter digests by chapter id. */
   digests = new Map<string, ChapterDigest>();
+  /** Issue #459: whether the system drafted a figure's text alternative, by figure key. */
+  altDrafted = new Map<string, boolean>();
+  /** A status the next text-alternative save fails with (tests), then cleared. */
+  altSaveFailure: number | null = null;
   /** The next digest save fails with this status (a test sets it). */
   digestSaveFailure: number | null = null;
   invites = new Map<string, Invite[]>();
@@ -225,6 +229,8 @@ class MockDatabase {
     this.libraryEntries = [];
     this.provenance = null;
     this.digests.clear();
+    this.altDrafted.clear();
+    this.altSaveFailure = null;
     this.digestSaveFailure = null;
     this.invites.clear();
     this.links.clear();

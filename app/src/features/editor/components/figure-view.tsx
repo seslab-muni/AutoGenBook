@@ -27,6 +27,7 @@ import {
   type ReferenceForm,
 } from '@/features/editor/lib/figures';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { useProjectAccess } from '@/features/projects/access';
 import { cn } from '@/lib/utils';
 
 /**
@@ -124,7 +125,17 @@ interface FigureBlockProps {
 }
 
 /** A placed figure: the picture, "<label> <number>: <caption>." and the source credit. */
+/**
+ * Issue #459: the picture's text alternative as an export prints it - a confirmed one only; the
+ * authors (who check the drafts) see a draft too. Empty: the caption stands in.
+ */
+function altFor(figure: SourceFigure, author: boolean): string {
+  const text = figure.altText?.trim() ?? '';
+  return figure.altState === 'confirmed' || author ? text : '';
+}
+
 export function FigureBlock({ figureKey, caption, repeated = false, tags }: FigureBlockProps) {
+  const { can } = useProjectAccess();
   const environment = useContext(FiguresContext);
   const edit = useContext(FigureEditContext);
   const [zoomed, setZoomed] = useState(false);
@@ -171,6 +182,7 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
 
   const { words, projectId } = environment;
   const text = captionText(caption, figure);
+  const alt = altFor(figure, can.edit) || text;
   const table = isRebuiltTable(figure);
   const title = `${table ? words.tableLabel : words.label} ${number}`;
 
@@ -217,7 +229,7 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
   const picture = (
     <img
       src={figureImageUrl(projectId, figureKey, 'thumb')}
-      alt={text}
+      alt={alt}
       loading="lazy"
       className="max-h-80 max-w-full rounded-md border bg-white object-contain"
     />
@@ -292,7 +304,7 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
             </DialogHeader>
             <img
               src={figureImageUrl(projectId, figureKey, 'full')}
-              alt={text}
+              alt={alt}
               className="mx-auto max-h-[75vh] max-w-full rounded-md bg-white object-contain"
             />
           </DialogContent>
@@ -304,6 +316,7 @@ export function FigureBlock({ figureKey, caption, repeated = false, tags }: Figu
 
 /** A `fig:` image inside a line of text (not a placement of its own): the picture, small. */
 export function FigureInline({ figureKey, caption }: { figureKey: string; caption: string }) {
+  const { can } = useProjectAccess();
   const environment = useContext(FiguresContext);
   const figure = environment?.figures.get(figureKey);
   if (!environment || !figure) {
@@ -312,7 +325,7 @@ export function FigureInline({ figureKey, caption }: { figureKey: string; captio
   return (
     <img
       src={figureImageUrl(environment.projectId, figureKey, 'thumb')}
-      alt={captionText(caption, figure)}
+      alt={altFor(figure, can.edit) || captionText(caption, figure)}
       loading="lazy"
       className="inline-block max-h-24 rounded border bg-white align-middle"
     />

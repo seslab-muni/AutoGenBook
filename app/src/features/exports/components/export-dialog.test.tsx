@@ -40,6 +40,8 @@ async function openExportDialog() {
   await screen.findByRole('heading', { name: /Distributed Consensus & Quantum Fault/i });
   await user.click(screen.getByRole('button', { name: /^export$/i }));
   await screen.findByRole('heading', { name: 'Export', level: 2 });
+  // Loaded when it first opens: its runs arrive after the dialog does.
+  await screen.findByTestId('export-card-markdown', {}, { timeout: 5000 });
   return user;
 }
 
@@ -52,7 +54,7 @@ describe('ExportDialog', () => {
     await openExportDialog();
 
     const markdownCard = cardFor('markdown');
-    const markdownLink = within(markdownCard).getByRole('link', { name: /download/i });
+    const markdownLink = await within(markdownCard).findByRole('link', { name: /download/i });
     expect(markdownLink).toHaveAttribute(
       'href',
       expect.stringContaining(`/api/v1/files/${RUN_ID}-artifact-md/content`),

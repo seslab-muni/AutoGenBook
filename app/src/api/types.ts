@@ -194,3 +194,9 @@ export type Glossary = components['schemas']['Glossary'];
 export type GlossaryEntry = components['schemas']['GlossaryEntry'];
 export type DigestRunRequest = components['schemas']['DigestRunRequestIn'];
 export type DigestProvenance = components['schemas']['DigestProvenance'];
+
+/** Issue #459: the figures the book places and their text alternatives. */
+export type PlacedFigure = components['schemas']['PlacedFigure'];
+export type PlacedFigures = components['schemas']['PlacedFigures'];
+export type AltTextUpdate = components['schemas']['AltTextUpdate'];
+export type AltTextRunRequest = components['schemas']['AltTextRunRequestIn'];

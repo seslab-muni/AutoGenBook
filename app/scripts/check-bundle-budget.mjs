@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforces the bundle-size budgets from issue #23: the eagerly loaded JS (the entry chunk plus
 // every chunk it imports statically, which the browser fetches before first render) must stay
-// under 336 kB gzipped, and the whole JS+CSS bundle (every chunk `rollup-plugin-visualizer`
+// under 320 kB gzipped (336 kB until issue #459), and the whole JS+CSS bundle (every chunk `rollup-plugin-visualizer`
 // reports — lazy route chunks included, static assets like fonts excluded, since those are
 // never bundled through Rollup) under 1152 kB gzipped (1 MB until the editable Write view, issue
 // #182 phase 5, added its editor as one lazily loaded chunk: 1012.9 kB before; the review fixes
@@ -20,7 +20,13 @@
 // with its "no file yet" list (issue #375) took it to 1281.9 kB: 1296 kB; the citation check on
 // demand (issue #390: the header button, its palette commands) adds about 1.5 kB. Chapter summaries,
 // key terms and the glossary (issue #449: their two views, lazily loaded, the history dialog, the
-// outline's chapter icons) took it to 1300.0 kB: 1312 kB. Both are overridable
+// outline's chapter icons) took it to 1300.0 kB: 1312 kB. Text alternatives of figures (issue #459)
+// came with loading every dialog that only a click opens (settings, sources, run, account, members,
+// export, record, figures, review overview, run history) when it first opens: the studio's first
+// load (the third budget: the entry, the two studio route chunks and their static imports, each
+// file gzipped whole) fell from 328.1 kB before the chapter summaries to 272.9 kB, while the total
+// is 1312.1 kB (chunk overhead): the total budget is that rounded up to the next 8 kB, 1320 kB,
+// the eager one is lowered to 320 kB (312.3 kB measured), the studio's set to 288 kB. All are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
@@ -38,8 +44,33 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
-const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 336) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1312) * 1024;
+const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 320) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1320) * 1024;
+const STUDIO_BUDGET_BYTES = Number(process.env.BUNDLE_STUDIO_BUDGET_KB ?? 288) * 1024;
+// The studio's two route components (TanStack Router splits each route file by export).
+const STUDIO_ROUTES = /^src\/routes\/p\.\$projectId(\.index)?\.tsx\?tsr-split=component$/;
+
+/**
+ * What opening a project's studio (/p/:id) fetches before the first click: the entry, the studio's
+ * two route chunks and every chunk they import statically, CSS included - each file gzipped whole.
+ */
+async function studioFirstLoad(manifest) {
+  const routes = Object.keys(manifest).filter((key) => STUDIO_ROUTES.test(key));
+  const roots = [...Object.keys(manifest).filter((key) => manifest[key].isEntry), ...routes];
+  const seen = new Set();
+  const files = new Set();
+  const walk = (key) => {
+    if (seen.has(key) || !manifest[key]) return;
+    seen.add(key);
+    files.add(manifest[key].file);
+    for (const css of manifest[key].css ?? []) files.add(css);
+    for (const target of manifest[key].imports ?? []) walk(target);
+  };
+  roots.forEach(walk);
+  let bytes = 0;
+  for (const file of files) bytes += gzipSync(await readFile(path.join(DIST_DIR, file))).length;
+  return { bytes, routes: routes.length };
+}
 
 function sumLeafGzip(node, nodeParts) {
   if (node.uid !== undefined) {
@@ -124,6 +155,8 @@ async function main() {
   console.log('---------------------');
   console.log(`Eager:       ${formatKb(eagerBytes)} (budget ${formatKb(EAGER_BUDGET_BYTES)})`);
   console.log(`Total:       ${formatKb(totalBytes)} (budget ${formatKb(TOTAL_BUDGET_BYTES)})`);
+  const studio = await studioFirstLoad(manifest);
+  console.log(`Studio:      ${formatKb(studio.bytes)} (budget ${formatKb(STUDIO_BUDGET_BYTES)})`);
 
   const failures = [];
   const names = moduleNames(stats.tree);
@@ -161,6 +194,13 @@ async function main() {
   }
   if (totalBytes > TOTAL_BUDGET_BYTES) {
     failures.push(`total ${formatKb(totalBytes)} exceeds budget ${formatKb(TOTAL_BUDGET_BYTES)}`);
+  }
+  if (studio.routes !== 2) {
+    failures.push('the studio route chunks are not in the manifest: update STUDIO_ROUTES');
+  } else if (studio.bytes > STUDIO_BUDGET_BYTES) {
+    failures.push(
+      `studio first load ${formatKb(studio.bytes)} exceeds budget ${formatKb(STUDIO_BUDGET_BYTES)}`,
+    );
   }
 
   if (failures.length > 0) {

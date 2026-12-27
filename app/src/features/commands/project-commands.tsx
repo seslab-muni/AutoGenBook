@@ -65,6 +65,14 @@ export function ProjectCommands({ project, running }: { project: Project; runnin
         run: () => openModal('members'),
       },
       {
+        // Issue #459: every picture of the book and its text alternative.
+        id: 'project.figures',
+        title: 'Text alternatives of figures',
+        group: 'Project',
+        keywords: ['alt text', 'text alternative', 'images', 'pictures', 'accessibility'],
+        run: () => openModal('figures'),
+      },
+      {
         id: 'project.sources',
         title: 'Sources',
         group: 'Project',

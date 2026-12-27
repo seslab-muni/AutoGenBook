@@ -9,6 +9,8 @@ interface HeaderIconButtonProps {
   /** Marks the button the prompt window returns keyboard focus to when it closes. */
   copilotTrigger?: boolean | undefined;
   onClick?: (() => void) | undefined;
+  /** E.g. `preventDefault` so a click does not take the focus from a field (issue #459). */
+  onMouseDown?: ((event: React.MouseEvent) => void) | undefined;
   children: React.ReactNode;
 }
 
@@ -24,6 +26,7 @@ export function HeaderIconButton({
   pressed,
   copilotTrigger,
   onClick,
+  onMouseDown,
   children,
 }: HeaderIconButtonProps) {
   return (
@@ -39,6 +42,7 @@ export function HeaderIconButton({
           data-copilot-trigger={copilotTrigger || undefined}
           className={disabled ? 'cursor-not-allowed opacity-50' : undefined}
           onClick={disabled ? undefined : onClick}
+          onMouseDown={onMouseDown}
         >
           {children}
         </Button>

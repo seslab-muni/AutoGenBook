@@ -25,7 +25,9 @@ export type ModalKind =
   // Issue #341: the project's owner and members.
   | 'members'
   // Issue #384: how the book's text came to be.
-  | 'provenance';
+  | 'provenance'
+  // Issue #459: the figures of the book and their text alternatives.
+  | 'figures';
 
 /** Default width (px) of the outline pane — matches the old fixed `lg:w-80`. */
 export const DEFAULT_OUTLINE_WIDTH = 320;

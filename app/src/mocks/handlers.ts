@@ -15,6 +15,7 @@ import { accountHandlers } from './accounts';
 import { notificationHandlers } from './notifications';
 import { libraryHandlers } from './library';
 import { provenanceHandlers } from './provenance';
+import { altTextHandlers, placedFigures } from './alt-texts';
 import { digestHandlers } from './digests';
 import { memberHandlers } from './members';
 import { notFound, problemResponse } from './problem';
@@ -1366,6 +1367,58 @@ async function startDigestRun(request: Request, projectId: string): Promise<Resp
   return HttpResponse.json(withQueuePosition(run), { status: 202 });
 }
 
+/** Issue #459: an `alt_text` run drafting the figures asked for, or every unconfirmed picture. */
+async function startAltTextRun(request: Request, projectId: string): Promise<Response> {
+  const project = db.projects.get(projectId);
+  const path = new URL(request.url).pathname;
+  if (!project) return notFound('Project', path);
+  const body = (await request.json().catch(() => ({}))) as { figureKeys?: string[] | null };
+  const placed = placedFigures(projectId).filter((f) => !f.isTable);
+  const unknown = (body.figureKeys ?? []).filter((key) => !placed.some((f) => f.key === key));
+  if (unknown.length) return notFound('Figure', path);
+  const keys = body.figureKeys?.length
+    ? placed.filter((f) => body.figureKeys!.includes(f.key)).map((f) => f.key)
+    : placed.filter((f) => f.altState !== 'confirmed').map((f) => f.key);
+  if (keys.length === 0) {
+    return problemResponse(409, 'no figure to describe', path, undefined, 'nothing_to_describe');
+  }
+  if (!project.lastRunId || !db.runs.get(project.lastRunId)?.resumable) {
+    return problemResponse(409, 'No successful prior run to describe from', path);
+  }
+  const lane = laneRunsFor(projectId);
+  if (
+    lane.some(
+      (run) => run.kind === 'citation_check' || run.kind === 'digest' || run.kind === 'alt_text',
+    )
+  ) {
+    return problemResponse(409, 'a check is already running', path, undefined, 'check_active');
+  }
+  const base = db.runs.get(project.lastRunId)!;
+  const runId = db.nextId();
+  const run: Run = {
+    ...base,
+    id: runId,
+    kind: 'alt_text',
+    status: 'queued',
+    options: { ...base.options, resume: true, figureKeys: keys },
+    baseRunId: base.id,
+    targetNodeId: null,
+    exitCode: null,
+    error: null,
+    totalTokens: null,
+    totalCostUsd: null,
+    resumable: true,
+    retryable: false,
+    queuedAt: db.now(),
+    startedAt: null,
+    finishedAt: null,
+    startedById: MOCK_USER.id,
+  };
+  db.runs.set(runId, run);
+  driveFakeRun(runId);
+  return HttpResponse.json(withQueuePosition(run), { status: 202 });
+}
+
 /** The review overview's citation counts (A3b): each leaf's chips by status, and open unsupported claims. */
 function citationCountsFor(projectId: string, open: Comment[]) {
   const counts = { checked: 0, partial: 0, flagged: 0, unchecked: 0 };
@@ -2035,6 +2088,10 @@ const outlineHandlers = [
 
   http.post('*/api/v1/projects/:projectId/digest-runs', ({ params, request }) =>
     startDigestRun(request, params.projectId as string),
+  ),
+
+  http.post('*/api/v1/projects/:projectId/alt-text-runs', ({ params, request }) =>
+    startAltTextRun(request, params.projectId as string),
   ),
 
   http.post(
@@ -3441,6 +3498,7 @@ export const handlers = [
   ...libraryHandlers,
   ...provenanceHandlers,
   ...digestHandlers,
+  ...altTextHandlers,
   ...sourceHandlers,
   ...figureHandlers,
   ...outlineHandlers,
