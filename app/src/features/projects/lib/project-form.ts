@@ -24,6 +24,8 @@ export interface ProjectFormValues {
   language: LanguageCode | null;
   /** Issue #249: a second revision round for every major issue still open after the first. */
   extendedReviews: boolean;
+  /** Issue #449: a summary and key terms close each chapter, a glossary the book. */
+  chapterDigests: boolean;
 }
 
 export function projectToFormValues(project: Project): ProjectFormValues {
@@ -42,6 +44,7 @@ export function projectToFormValues(project: Project): ProjectFormValues {
     llmModel: project.llmModel,
     language: project.language ?? null,
     extendedReviews: project.extendedReviews ?? false,
+    chapterDigests: project.chapterDigests ?? false,
   };
 }
 
@@ -78,6 +81,7 @@ function sharedFields(values: ProjectFormValues) {
     ...(values.llmModel.trim() ? { llmModel: values.llmModel.trim() } : {}),
     ...(values.language ? { language: values.language } : {}),
     extendedReviews: values.extendedReviews,
+    chapterDigests: values.chapterDigests,
   };
 }
 

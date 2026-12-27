@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BookA,
   ChevronsDownUp,
   ChevronsUpDown,
   CircleAlert,
@@ -30,6 +31,7 @@ import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
 import { projectKeys } from '@/api/queries/keys';
+import { digests } from '@/api/queries/digests';
 import { outline, useUnlockAllOutlineMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -61,6 +63,7 @@ import {
   OutlineRow,
   STRUCTURE_LOCKED_MESSAGE,
   type CommitIntent,
+  type DigestBadge,
   type OutlineRowActions,
   type StructuralCommand,
 } from '@/features/outline/components/outline-row';
@@ -111,6 +114,13 @@ interface OutlinePaneProps {
   onSelectNode: (nodeId: string | null) => void;
   /** Select a section and open its Chapter options on the brief (the editor header's popover). */
   onEditBrief: (nodeId: string) => void;
+  /** Issue #449: the project's chapter summaries are on - chapter rows show theirs, the glossary opens. */
+  chapterDigests?: boolean;
+  /** The chapter whose summary is open, or the glossary. */
+  openDigestId?: string | null;
+  glossaryOpen?: boolean;
+  onOpenDigest?: (chapterId: string) => void;
+  onOpenGlossary?: () => void;
 }
 
 /** A new row being named: it exists on the server only once its title is committed. */
@@ -125,12 +135,14 @@ function ToolbarIcon({
   tooltip = label,
   onClick,
   disabled,
+  pressed,
   children,
 }: {
   label: string;
   tooltip?: string;
   onClick: () => void;
   disabled?: boolean;
+  pressed?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -142,6 +154,7 @@ function ToolbarIcon({
           size="icon-sm"
           aria-label={label}
           aria-disabled={disabled || undefined}
+          aria-pressed={pressed}
           onClick={() => {
             if (!disabled) onClick();
           }}
@@ -171,9 +184,21 @@ export function OutlinePane({
   selectedNodeId,
   onSelectNode,
   onEditBrief,
+  chapterDigests = false,
+  openDigestId = null,
+  glossaryOpen = false,
+  onOpenDigest,
+  onOpenGlossary,
 }: OutlinePaneProps) {
   const { data } = useQuery(outline.flat(projectId));
   const flat = useMemo(() => data?.items ?? [], [data]);
+  const { data: digestList } = useQuery({ ...digests.list(projectId), enabled: chapterDigests });
+  const digestState = useMemo(() => {
+    const map = new Map<string, DigestBadge['state']>();
+    for (const d of digestList ?? [])
+      map.set(d.nodeId, d.stale ? 'stale' : d.origin === 'person' ? 'person' : 'system');
+    return map;
+  }, [digestList]);
 
   const [pending, setPending] = useState<PendingRow | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -766,6 +791,11 @@ export function OutlinePane({
               </ToolbarIcon>
             </>
           ) : null}
+          {chapterDigests && tree.length > 0 && onOpenGlossary ? (
+            <ToolbarIcon label="Glossary" onClick={onOpenGlossary} pressed={glossaryOpen}>
+              <BookA className="size-3.5" />
+            </ToolbarIcon>
+          ) : null}
           {tree.length > 0 ? (
             <>
               <ToolbarIcon label="Expand all" onClick={() => expandAllAction(projectId)}>
@@ -949,6 +979,15 @@ export function OutlinePane({
                 filtered={isFiltering}
                 structuralEditsDisabled={structuralEditsDisabled}
                 actions={actions}
+                {...(chapterDigests && onOpenDigest
+                  ? {
+                      digest: {
+                        state: digestState.get(entry.node.id) ?? 'none',
+                        selected: openDigestId === entry.node.id,
+                        onOpen: () => onOpenDigest(entry.node.id),
+                      },
+                    }
+                  : {})}
               />
             ))
           )}

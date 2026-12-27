@@ -184,3 +184,13 @@ export type LlmKeyInfo = components['schemas']['LlmKeyOut'];
 /** `POST /projects/{id}/search` (issue #292): passages of the book found by words and by meaning. */
 export type BookSearchResponse = components['schemas']['BookSearchResponse'];
 export type BookSearchResult = components['schemas']['BookSearchResult'];
+
+/** Issue #449: a chapter's summary and key terms, their history, the book's glossary. */
+export type ChapterDigest = components['schemas']['ChapterDigest'];
+export type DigestTerm = components['schemas']['DigestTerm'];
+export type ChapterDigestUpdate = components['schemas']['ChapterDigestUpdate'];
+export type ChapterDigestVersion = components['schemas']['ChapterDigestVersion'];
+export type Glossary = components['schemas']['Glossary'];
+export type GlossaryEntry = components['schemas']['GlossaryEntry'];
+export type DigestRunRequest = components['schemas']['DigestRunRequestIn'];
+export type DigestProvenance = components['schemas']['DigestProvenance'];

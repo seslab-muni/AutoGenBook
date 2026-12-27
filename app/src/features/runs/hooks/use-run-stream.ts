@@ -138,6 +138,8 @@ function invalidateForDone(
     // every query under it again (issue #255).
     void queryClient.invalidateQueries({ queryKey: projectKeys.comments(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.citations(projectId) });
+    // How the text came to be: what the run drafted (sections, chapter digests).
+    void queryClient.invalidateQueries({ queryKey: projectKeys.provenance(projectId) });
     void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
   }
 }

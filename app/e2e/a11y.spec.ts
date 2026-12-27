@@ -168,6 +168,57 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoSeriousViolations(page, 'Source view of a long section');
     });
 
+    test('chapter summaries, key terms and the glossary', async ({ page }) => {
+      // Issue #449: the fake CLI drafts a digest for each chapter a run with the setting writes.
+      await login(page);
+      await page.getByRole('button', { name: 'New Project', exact: true }).click();
+      await page.getByLabel('Title', { exact: true }).fill(`E2E A11y digests ${Date.now()}`);
+      await page.getByLabel('Topic').fill('Checking chapter summaries.');
+      await page.getByRole('button', { name: 'Create project' }).click();
+      await expect(page).toHaveURL(/\/p\/[^/]+$/);
+      await expect(page.getByRole('dialog')).toBeHidden();
+      const projectId = new URL(page.url()).pathname.split('/').pop()!;
+      const switched = await page.request.patch(`/api/v1/projects/${projectId}`, {
+        headers: H,
+        data: { chapterDigests: true },
+      });
+      expect(switched.ok()).toBeTruthy();
+      await page.reload();
+      await page
+        .getByRole('textbox', { name: 'Outline', exact: true })
+        .fill('1. Foundations\n  1.1 Terms\n  1.2 Models\n2. Practice');
+      await page.getByRole('button', { name: /^Apply/ }).click();
+      await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
+      await page.getByRole('button', { name: 'Run', exact: true }).click();
+      await page.getByRole('button', { name: 'Start run' }).click();
+      await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await page.goto(`/app/p/${projectId}`);
+      const badge = page
+        .getByRole('tree', { name: 'Outline' })
+        .getByRole('button', { name: 'Summary and key terms: drafted by the system' })
+        .first();
+      await expect(badge).toBeVisible();
+      await expectNoSeriousViolations(page, 'outline with chapter summary icons');
+      await badge.click();
+      await expect(page.getByTestId('digest-view')).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Summary' })).not.toBeEmpty();
+      await expectNoSeriousViolations(page, 'a chapter summary and its key terms');
+      await page.getByRole('button', { name: 'History', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'History' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'chapter summary history', { inDialog: true });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await page.getByRole('button', { name: 'Glossary', exact: true }).click();
+      await expect(page.getByTestId('glossary-view')).toBeVisible();
+      await expectNoSeriousViolations(page, 'glossary');
+      // At 1000 px the outline, the glossary and its pointers still fit.
+      await page.setViewportSize({ width: 1000, height: 800 });
+      await expectNoSeriousViolations(page, 'glossary at 1000 px');
+      await page.setViewportSize({ width: 1280, height: 720 });
+    });
+
     test('studio and its dialogs', async ({ page }) => {
       await login(page);
 

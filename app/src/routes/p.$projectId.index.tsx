@@ -4,13 +4,22 @@ import { createFileRoute, useNavigate, useRouter, useRouterState } from '@tansta
 import { outline } from '@/api/queries/outline';
 import { projects } from '@/api/queries/projects';
 import { StudioLayout } from '@/components/layout/studio-layout';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { MarginHostContext } from '@/features/editor/margin/margin-host';
 import { RightColumn } from '@/features/editor/margin/right-pane';
 import { EditorPane } from '@/features/editor/components/editor-pane';
 import { OutlineComposer } from '@/features/outline/components/outline-composer';
 import { OutlinePane } from '@/features/outline/components/outline-pane';
+// Issue #449: loaded once a chapter's summary or the glossary is opened.
+const DigestView = lazy(() =>
+  import('@/features/digests/digest-view').then((m) => ({ default: m.DigestView })),
+);
+const GlossaryView = lazy(() =>
+  import('@/features/digests/glossary-view').then((m) => ({ default: m.GlossaryView })),
+);
+import { chaptersOf } from '@/features/digests/model';
+import { useRegisterCommands, type Command } from '@/features/commands/registry';
 import { useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineOpen, useUiStore } from '@/stores/ui-store';
 import { useDocumentTitle } from '@/lib/use-document-title';
@@ -18,9 +27,20 @@ import { recordSection } from '@/features/commands/recents';
 
 import { Route as ProjectRoute } from './p.$projectId';
 import { useProjectAccess } from '@/features/projects/access';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /** How long a section stays selected before it counts as visited. */
 const VISIT_MS = 1500;
+
+/** While a back-matter view's chunk loads: the shape of its header, as the editor pane shows. */
+function BackMatterLoading() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6">
+      <Skeleton className="h-8 w-2/3" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
+}
 
 export const Route = createFileRoute('/p/$projectId/')({
   component: StudioPage,
@@ -28,7 +48,8 @@ export const Route = createFileRoute('/p/$projectId/')({
 
 function StudioPage() {
   const { projectId } = Route.useParams();
-  const { node, copilot, instruction, options, review } = ProjectRoute.useSearch();
+  const { node, copilot, instruction, options, review, digest, glossary } =
+    ProjectRoute.useSearch();
   const { project: loaderProject } = ProjectRoute.useLoaderData();
   // Re-subscribe (rather than relying on the loader snapshot alone) so a run finishing — which
   // sets/updates `lastRunId` — is reflected here without a full route reload; see `p.$projectId.tsx`.
@@ -123,9 +144,57 @@ function StudioPage() {
         // A brief request nobody consumed (its section never opened) must not follow to this one.
         delete rest.options;
         delete rest.review;
+        delete rest.digest;
+        delete rest.glossary;
         return nodeId ? { ...rest, node: nodeId } : rest;
       },
       // Walking the outline with the arrow keys must not fill the browser history.
+      replace: true,
+    });
+  }
+
+  // Issue #449: a chapter's summary and key terms, or the glossary, in place of a section.
+  // The outline's chapter icon and Glossary button toggle; the palette and the glossary's links open.
+  function handleToggleDigest(chapterId: string) {
+    if (digest === chapterId) handleCloseBackMatter();
+    else handleOpenDigest(chapterId);
+  }
+  function handleToggleGlossary() {
+    if (glossary) handleCloseBackMatter();
+    else handleOpenGlossary();
+  }
+  function handleOpenDigest(chapterId: string) {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.node;
+        delete rest.options;
+        delete rest.review;
+        delete rest.glossary;
+        return { ...rest, digest: chapterId };
+      },
+    });
+  }
+  function handleOpenGlossary() {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.node;
+        delete rest.options;
+        delete rest.review;
+        delete rest.digest;
+        return { ...rest, glossary: true as const };
+      },
+    });
+  }
+  function handleCloseBackMatter() {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.digest;
+        delete rest.glossary;
+        return rest;
+      },
       replace: true,
     });
   }
@@ -134,12 +203,70 @@ function StudioPage() {
   // navigation, so a section with unsaved edits that blocks leaving blocks both.
   function handleEditBrief(nodeId: string) {
     void navigate({
-      search: (prev) => ({ ...prev, node: nodeId, options: 'brief' as const }),
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.digest;
+        delete rest.glossary;
+        return { ...rest, node: nodeId, options: 'brief' as const };
+      },
       replace: true,
     });
   }
 
+  // A pointer from a key term or the glossary to its section: a step Back returns from.
+  function handleOpenSection(nodeId: string) {
+    void navigate({
+      search: (prev) => {
+        const rest = { ...prev };
+        delete rest.digest;
+        delete rest.glossary;
+        delete rest.options;
+        delete rest.review;
+        return { ...rest, node: nodeId };
+      },
+    });
+  }
+
   const selectedNode = node ? (flatNodes.find((n) => n.id === node) ?? null) : null;
+  const digestsOn = Boolean(project.chapterDigests);
+  const digestChapter =
+    digestsOn && digest ? (flatNodes.find((n) => n.id === digest && !n.parentId) ?? null) : null;
+  const glossaryOpen = digestsOn && Boolean(glossary) && !digestChapter;
+  // Issue #449: the palette's way to the back matter (the outline's chapter icons are mouse targets).
+  const backMatterCommands = useMemo<Command[]>(
+    () =>
+      digestsOn && flatNodes.length > 0
+        ? [
+            {
+              id: 'project.glossary',
+              title: 'Glossary',
+              group: 'Project',
+              keywords: ['terms', 'definitions', 'key terms'],
+              run: handleOpenGlossary,
+            },
+            {
+              id: 'project.digest',
+              title: 'Summary and key terms of a chapter',
+              group: 'Project',
+              keywords: ['digest', 'key terms', 'chapter summary'],
+              choose: {
+                placeholder: 'Chapter',
+                choices: () =>
+                  chaptersOf(flatNodes).map((c) => ({
+                    id: c.id,
+                    title: `${c.sectionNumber} ${c.title}`,
+                    current: c.id === digestChapter?.id,
+                  })),
+                run: handleOpenDigest,
+              },
+            },
+          ]
+        : [],
+    // The handlers navigate with the latest search: stable enough for the palette's list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [digestsOn, flatNodes, digestChapter?.id],
+  );
+  useRegisterCommands(backMatterCommands);
   // The palette's go-to lists the sections visited lately first: one that stayed open a moment, not
   // every row the arrow keys passed.
   useEffect(() => {
@@ -160,11 +287,37 @@ function StudioPage() {
             selectedNodeId={node ?? null}
             onSelectNode={handleSelectNode}
             onEditBrief={handleEditBrief}
+            chapterDigests={digestsOn}
+            openDigestId={digestChapter?.id ?? null}
+            glossaryOpen={glossaryOpen}
+            onOpenDigest={handleToggleDigest}
+            onOpenGlossary={handleToggleGlossary}
           />
         }
         editorPane={
           composing ? (
             <OutlineComposer projectId={projectId} hasOutline={flatNodes.length > 0} />
+          ) : digestChapter ? (
+            <Suspense fallback={<BackMatterLoading />}>
+              <DigestView
+                key={digestChapter.id}
+                projectId={projectId}
+                chapter={digestChapter}
+                flat={flatNodes}
+                onSelectNode={handleOpenSection}
+                onClose={handleCloseBackMatter}
+              />
+            </Suspense>
+          ) : glossaryOpen ? (
+            <Suspense fallback={<BackMatterLoading />}>
+              <GlossaryView
+                projectId={projectId}
+                flat={flatNodes}
+                onSelectNode={handleOpenSection}
+                onSelectDigest={handleOpenDigest}
+                onClose={handleCloseBackMatter}
+              />
+            </Suspense>
           ) : (
             <EditorPane
               projectId={projectId}

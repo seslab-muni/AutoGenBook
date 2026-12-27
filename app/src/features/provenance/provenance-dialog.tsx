@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ScrollText } from 'lucide-react';
+import { ListChecks, ScrollText } from 'lucide-react';
 
 import { provenance } from '@/api/queries/provenance';
 import { useUpdateProjectMutation } from '@/api/queries/projects';
@@ -16,7 +16,7 @@ import { useProjectAccess } from '@/features/projects/access';
 import { problemMessage } from '@/features/editor/margin/errors';
 import { useUiStore } from '@/stores/ui-store';
 
-import { SectionRecordFacts } from './section-record';
+import { DigestRecordFacts, SectionRecordFacts } from './section-record';
 
 /** "## Jak text vznikl {.unnumbered}" -> "Jak text vznikl". */
 function headingText(markdown: string): string {
@@ -94,6 +94,24 @@ export function ProvenanceDialog({ projectId }: { projectId: string }) {
                 </li>
               ))}
             </ol>
+            {(data.digests ?? []).length > 0 ? (
+              <ol className="flex flex-col divide-y border-t" aria-label="Chapter summaries">
+                {(data.digests ?? []).map((digest) => (
+                  <li key={digest.nodeId} className="flex flex-col gap-1.5 py-3">
+                    <p className="flex items-center gap-2 text-sm font-medium">
+                      <ListChecks
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        role="img"
+                        aria-label="Summary and key terms"
+                      />
+                      <span className="text-muted-foreground tabular-nums">{digest.number}</span>
+                      <span className="min-w-0 truncate">{digest.title}</span>
+                    </p>
+                    <DigestRecordFacts record={digest} />
+                  </li>
+                ))}
+              </ol>
+            ) : null}
           </div>
         ) : null}
       </DialogContent>

@@ -14,6 +14,10 @@ import {
   Database,
   FileText,
   GripVertical,
+  ListChecks,
+  ListPlus,
+  ListRestart,
+  ListTodo,
   Loader2,
   Lock,
   MoreHorizontal,
@@ -132,7 +136,43 @@ interface OutlineRowProps {
    */
   structuralEditsDisabled: boolean;
   actions: OutlineRowActions;
+  /** Issue #449, chapter rows with chapter summaries on: the chapter's summary and key terms. */
+  digest?: DigestBadge;
 }
+
+export interface DigestBadge {
+  /** No digest yet, a run's draft, a person's text, or one drafted from an earlier text. */
+  state: 'none' | 'system' | 'person' | 'stale';
+  selected: boolean;
+  onOpen: () => void;
+}
+
+function DigestIcon({ state }: { state: DigestBadge['state'] }) {
+  const Icon = DIGEST_ICONS[state];
+  return <Icon aria-hidden="true" className="size-3.5" />;
+}
+
+const DIGEST_LABELS: Record<DigestBadge['state'], string> = {
+  none: 'Summary and key terms: none yet',
+  system: 'Summary and key terms: drafted by the system',
+  person: 'Summary and key terms: edited',
+  stale: 'Summary and key terms: the chapter changed since',
+};
+
+const DIGEST_TONES: Record<DigestBadge['state'], string> = {
+  none: 'text-muted-foreground',
+  system: 'text-muted-foreground',
+  person: 'text-primary',
+  stale: 'text-amber-700 dark:text-amber-400',
+};
+
+// Each state its own shape too, not only its colour.
+const DIGEST_ICONS: Record<DigestBadge['state'], typeof ListChecks> = {
+  none: ListPlus,
+  system: ListChecks,
+  person: ListTodo,
+  stale: ListRestart,
+};
 
 /**
  * Shared with `OutlinePane` so the wording is consistent everywhere the outline's structural
@@ -492,6 +532,7 @@ function OutlineRowComponent({
   filtered = false,
   structuralEditsDisabled,
   actions,
+  digest,
 }: OutlineRowProps) {
   const { node, children } = entry;
   const hasChildren = children.length > 0;
@@ -782,6 +823,28 @@ function OutlineRowComponent({
 
   const badges = (
     <>
+      {digest ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          title={DIGEST_LABELS[digest.state]}
+          aria-label={DIGEST_LABELS[digest.state]}
+          aria-current={digest.selected || undefined}
+          data-digest-badge={digest.state}
+          className={cn(
+            'inline-flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-muted',
+            DIGEST_TONES[digest.state],
+            digest.selected && 'bg-muted',
+          )}
+          onClick={(event) => {
+            event.stopPropagation();
+            digest.onOpen();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <DigestIcon state={digest.state} />
+        </button>
+      ) : null}
       <SourceScopePill node={node} flat={flat} className={yieldsPages} />
       <NodeCountBadges node={node} />
       {node.contentLocked ? (
