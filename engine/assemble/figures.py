@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Literal, Mapping, Sequence
 
 from engine.assemble.citeproc import ADJOIN_CLOSE, ADJOIN_OPEN
-from engine.figures.alt import attribute_value
+from engine.figures.alt import attribute_value, strip_markers
 from engine.figures.kb import RunFigures
 from engine.figures.markers import (
     PLACEMENT_RE,
@@ -104,7 +104,6 @@ class FigureRenderer:
     # Figure id -> its text alternative (`engine.figures.alt`, `figure_alts.json`); a figure without
     # one is described by its caption, as before.
     alts: Mapping[str, str] = field(default_factory=dict)
-    alt_printed: set[str] = field(default_factory=set)  # printed with a text alternative of its own
 
     def number_sections(self, sections: Sequence[tuple[str, int, str]]) -> None:
         """`sections`: (node key, chapter number, body) in document order.
@@ -202,9 +201,7 @@ class FigureRenderer:
                     return f"\n\n{cells}\n\nTable: {title}{' ' + credit if credit else ''}\n\n"
                 return f"\n\n*{title}*" + (f" {credit}" if credit else "") + f"\n\n{cells}\n\n"
             path = f"{FIGURES_DIR}/{self.asset_name(figure_id)}"
-            alt = " ".join(str(self.alts.get(figure_id) or "").split())
-            if alt:
-                self.alt_printed.add(figure_id)
+            alt = strip_markers(str(self.alts.get(figure_id) or ""))
             if self.mode == "latex":
                 # The caption is the figure's caption; `alt` its text alternative (Word: the picture's
                 # description; LaTeX: `\includegraphics[alt=...]`, which only a tagged PDF passes on).
@@ -212,7 +209,8 @@ class FigureRenderer:
                 attrs = f'{size[:-1]} alt="{attribute_value(alt)}"}}' if alt else size
                 return f"![{title}{' ' + credit if credit else ''}]({path}){attrs}"
             line = f"*{title}*" + (f" {credit}" if credit else "")
-            return f"![{_alt(alt or (caption or label).rstrip('.'))}]({path})\n\n{line}"
+            shown = _alt_text(alt) if alt else _alt((caption or label).rstrip("."))
+            return f"![{shown}]({path})\n\n{line}"
 
         def reference(match: re.Match[str]) -> str:
             figure_id = match.group("id")
@@ -239,6 +237,12 @@ class FigureRenderer:
 
 def _alt(text: str) -> str:
     return text.replace("[", "(").replace("]", ")")
+
+
+def _alt_text(text: str) -> str:
+    """A person's (or a draft's) text alternative inside `![…]`: brackets and backslashes as
+    references, so `[0, 1]` stays an interval and a closing `\\` does not escape the bracket."""
+    return text.replace("\\", "&#92;").replace("[", "&#91;").replace("]", "&#93;")
 
 
 def chapter_numbers(top_level: Sequence[str]) -> dict[str, int]:

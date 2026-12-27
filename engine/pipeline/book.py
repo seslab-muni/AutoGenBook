@@ -627,6 +627,14 @@ class BookRun:
                 save_digests(self.cfg.out_dir, kept, language=str(self.cfg.language or ""))
             else:
                 (self.cfg.out_dir / DIGESTS_FILE).unlink(missing_ok=True)
+        # Text alternatives likewise: the engine's drafts were written for the old captions and text.
+        alts = load_alts(self.cfg.out_dir)
+        if alts:
+            kept_alts = {k: v for k, v in alts.items() if v.get("source") is not None}
+            if kept_alts:
+                save_alts(self.cfg.out_dir, kept_alts)
+            else:
+                (self.cfg.out_dir / ALT_FILE).unlink(missing_ok=True)
 
     def full_run_artifacts(self) -> list[Path]:
         """Cached per-run artifacts a full run must regenerate, not reuse."""
@@ -729,7 +737,8 @@ class BookRun:
                 continue
             for figure_id in placed_ids(read_section(path)):
                 figure = run_figures.get(figure_id) if run_figures is not None else None
-                if figure is not None and not figure.record.excluded and figure.asset_path.is_file():
+                # A rebuilt table prints as text, without a text alternative.
+                if figure is not None and not figure.record.excluded and not figure.is_table and figure.asset_path.is_file():
                     out.add(figure_id)
         return out
 
@@ -762,10 +771,18 @@ class BookRun:
         alts = load_alts(self.cfg.out_dir)
         drafted: list[str] = []
         failed: list[str] = []
+        skipped: list[str] = []
+        kept: list[str] = []
         for number, (figure_id, caption, paragraph) in enumerate(todo, start=1):
             figure = run_figures.get(figure_id) if run_figures is not None else None
-            if figure is None or figure.is_table or not figure.asset_path.is_file():
-                continue  # a rebuilt table is text already; a figure no source has is not printed
+            if figure is None or figure.is_table or figure.record.excluded or not figure.asset_path.is_file():
+                # A rebuilt table is text already; an excluded figure or one no source has is not printed.
+                skipped.append(figure_id)
+                continue
+            current = alts.get(figure_id) or {}
+            if figure_id not in wanted and (current.get("state") == "confirmed" or current.get("drafted") is False):
+                kept.append(figure_id)  # a person's word stands unless this figure was asked for
+                continue
             try:
                 alt = await draft_alt_text(
                     self.ctx.llm, figure.asset_path, caption=caption or figure.record.caption,
@@ -784,10 +801,12 @@ class BookRun:
             save_alts(self.cfg.out_dir, alts)
             drafted.append(figure_id)
             self.sink.emit("alt", f"{number}/{len(todo)} Drafted the text alternative of figure {figure_id}")
+        if skipped:
+            self.sink.emit("alt", f"Not drafted (a rebuilt table, excluded or without its picture): {', '.join(skipped)}", level="warning")
         if wanted - {t[0] for t in todo}:
             self.sink.emit("alt", f"Not placed in the book: {', '.join(sorted(wanted - {t[0] for t in todo}))}", level="warning")
         outcome = PipelineOutcome(run_kind="alt_text")
-        outcome.stats = {"drafted": drafted, "failed": failed}
+        outcome.stats = {"drafted": drafted, "failed": failed, "skipped": skipped, "kept": kept}
         outcome.outputs = [self.cfg.out_dir / ALT_FILE] if drafted else []
         return outcome
 

@@ -7,8 +7,10 @@ caption does not say (for a chart the trend and the key values), never "image of
 draft: research on alt text for STEM figures finds errors automatic metrics miss, so the web app
 shows it as drafted until a person confirms or corrects it.
 
-`out/figure_alts.json` holds one entry per figure id: `{alt, state, source?}` (`state` drafted or
-confirmed; the web API writes the authors' current ones, marked `"source": "authors"`). Exports
+`out/figure_alts.json` holds one entry per figure id: `{alt, state, drafted, source?}`: `state`
+`drafted` or `confirmed`; `drafted` whether the system drafted the text (false: a person wrote it;
+a missing one counts as drafted); `source` `"authors"` on the ones the web API writes (the authors'
+current ones), absent on the engine's own drafts, which a fresh run drops. Exports
 print it as the picture's alternative text: `alt` in Markdown, the picture's description in Word,
 `\\includegraphics[alt=...]` in LaTeX (a tagged PDF only would carry it to a screen reader; the
 book template does not tag the PDF).
@@ -29,20 +31,44 @@ from engine.util.fs import atomic_write_json, read_json
 
 ALT_FILE = "figure_alts.json"
 MAX_ALT_CHARS = 400
+# Only openings that say nothing: "Image of a chart …" -> "A chart …". Not "Graf s …" (the case
+# ending would dangle) nor "Figure shows that …" (a clause would be left).
 _OPENERS = re.compile(
-    r"^(?:an?\s+|the\s+)?(?:image|picture|photo(?:graph)?|figure|graphic|illustration|obrázek|snímek|fotografie|graf)"
-    r"\s+(?:of|showing|shows|depicting|that shows|zobrazuje|ukazuje|zachycuje|s)\s+",
+    r"^(?:an?\s+|the\s+)?(?:image|picture|photo(?:graph)?|illustration|obrázek|snímek|fotografie)"
+    r"\s+(?:of|showing|depicting|zobrazuje|ukazuje|zachycuje)\s+(?!(?:that|že)\b)",
     re.IGNORECASE,
 )
+_QUOTE_PAIRS = {'"': '"', "“": "”", "„": "“", "'": "'"}
 
 
 class AltText(BaseModel):
     alt: str = Field(description="The text alternative, at most 40 words")
 
 
+def strip_markers(text: str) -> str:
+    """A text without the book's markers: citations (`[kb_…]`, `\\cite{…}`), figure placements and
+    references, on one line. An alt text must not carry them (the citation step would rewrite them
+    inside the attribute), nor a paragraph shown to the model."""
+    from engine.assemble.citations import find_citations  # noqa: PLC0415 - figures load first
+    from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE  # noqa: PLC0415
+
+    text = str(text or "")
+    text = PLACEMENT_RE.sub("", text)
+    text = re.sub(r"\(\s*fig:[A-Za-z0-9_]+\s*\)", "", REFERENCE_RE.sub("", text))
+    for match in reversed(find_citations(text)):
+        text = text[: match.start] + text[match.end :]
+    text = re.sub(r"\s+([.,;:!?])", r"\1", " ".join(text.split()))
+    return text.strip()
+
+
 def clean_alt(text: str) -> str:
-    """One line, no quotes around it, no "Image of" opening, at most `MAX_ALT_CHARS`."""
-    text = " ".join(str(text or "").split()).strip().strip('"“”„')
+    """One line, no markers, no quotes around it, no "Image of" opening, at most `MAX_ALT_CHARS`."""
+    text = strip_markers(text)
+    # Quotes around the whole text go; quotes inside it ("Labels read "Yes"") stay whole.
+    if len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1]:
+        inner = text[1:-1]
+        if text[0] not in inner and text[-1] not in inner:
+            text = inner.strip()
     text = _OPENERS.sub("", text).strip()
     if text:
         text = text[0].upper() + text[1:]
@@ -57,8 +83,8 @@ async def draft_alt_text(
 ) -> str:
     """One figure's drafted text alternative (cleaned); raises on a model or network failure."""
     messages = render("figures/alt", {
-        "language_name": language_name, "caption": caption.strip() or "(none)",
-        "paragraph": paragraph.strip() or "(none)",
+        "language_name": language_name, "caption": strip_markers(caption) or "(none)",
+        "paragraph": strip_markers(paragraph) or "(none)",
     })
     url = image_data_url(image)
     for message in messages:

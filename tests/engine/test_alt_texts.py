@@ -100,3 +100,73 @@ def test_the_statement_sentence(language: str) -> None:
         assert "The system drafted the text alternatives of 4 figures; people confirmed or corrected 1 of them." in text
     else:
         assert "Systém navrhl textové alternativy 4 obrázků; lidé z nich 1 potvrdili nebo opravili." in text
+
+
+@pytest.mark.parametrize(("raw", "clean"), [
+    ("Graf s rostoucí křivkou tržeb.", "Graf s rostoucí křivkou tržeb."),
+    ("Figure shows that sales rise.", "Figure shows that sales rise."),
+    ("Odpovědi zní „Ano“ a „Ne“", "Odpovědi zní „Ano“ a „Ne“"),
+    ('Labels read "Yes"', 'Labels read "Yes"'),
+    ("„Tři kroky procesu.“", "Tři kroky procesu."),
+    ("Sales rise [kb_report_p2] in lanes (fig:fig_a) [fig:fig_b].", "Sales rise in lanes."),
+])
+def test_clean_alt_keeps_meaning(raw: str, clean: str) -> None:
+    assert clean_alt(raw) == clean
+
+
+@requires_pandoc
+def test_hard_characters_are_escaped_in_every_export(book_with_figures) -> None:
+    work, run = book_with_figures
+    placed = sorted({f for p in (run.out_dir / "sections").glob("*.md") for f in placed_ids(p.read_text(encoding="utf-8"))})
+    hard = r"Podíl 50 % # $x$ {a} „uvozovky“ [0, 1] [kb_report_p2] \\ \input{x} end\\"
+    (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": {placed[0]: {
+        "alt": hard, "state": "confirmed", "drafted": False, "source": "authors"}}}), encoding="utf-8")
+    export = _run(work, FakeLLM(), "--export-docx", outline="generate", resume=True, output_format="latex")
+    assert export.exit_code == 0, export.text
+    tex = next(run.out_dir.glob("*.tex")).read_text(encoding="utf-8")
+    line = next(l for l in tex.splitlines() if "alt={" in l and "Podíl" in l)
+    assert "width=" in line and r"\input{x}" not in line and r"\%" in line and r"\#" in line and "kb_report" not in line
+    xml = zipfile.ZipFile(next(run.out_dir.glob("*.docx"))).read("word/document.xml").decode("utf-8")
+    assert "Podíl 50 % # $x$ {a} „uvozovky“ [0, 1]" in xml and "kb_report" not in xml
+    md_run = _run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown")
+    assert md_run.exit_code == 0, md_run.text
+    md = next(p for p in run.out_dir.glob("*.md") if p.name != "README.md").read_text(encoding="utf-8")
+    assert "![Podíl 50 % # $x$ {a} „uvozovky“ &#91;0, 1&#93;" in md and "end&#92;&#92;](figures/" in md
+
+
+def test_a_second_draft_keeps_people_s_words_and_a_fresh_run_drops_old_drafts(book_with_figures) -> None:
+    work, run = book_with_figures
+    placed = sorted({f for p in (run.out_dir / "sections").glob("*.md") for f in placed_ids(p.read_text(encoding="utf-8"))})
+    first = placed[0]
+    (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": {first: {
+        "alt": "Mine.", "state": "confirmed", "drafted": False, "source": "authors"}}}), encoding="utf-8")
+    again = _run(work, FakeLLM(), "--draft-alt-texts", outline="generate", resume=True)
+    assert again.exit_code == 0, again.text
+    assert load_alts(run.out_dir)[first]["alt"] == "Mine."
+    asked = _run(work, FakeLLM(), "--draft-alt-texts", "--figure-keys", first, outline="generate", resume=True)
+    assert asked.exit_code == 0 and load_alts(run.out_dir)[first]["alt"] != "Mine."
+    # The engine's own drafts go with a fresh run; the authors' stay.
+    alts = load_alts(run.out_dir)
+    alts[placed[-1]] = {"alt": "Authors'.", "state": "drafted", "drafted": True, "source": "authors"}
+    (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": alts}), encoding="utf-8")
+    fresh = _run(work, FakeLLM(), outline="generate", output_format="markdown", vision=False)
+    assert fresh.exit_code == 0, fresh.text
+    assert {k: v["alt"] for k, v in load_alts(run.out_dir).items()} == ({placed[-1]: "Authors'."} if placed[-1] != first else {})
+
+
+def test_the_statement_counts_only_printed_pictures(book_with_figures) -> None:
+    work, run = book_with_figures
+    placed = sorted({f for p in (run.out_dir / "sections").glob("*.md") for f in placed_ids(p.read_text(encoding="utf-8"))})
+    alts = {k: {"alt": "A draft.", "state": "drafted", "drafted": True} for k in placed}
+    alts["fig_not_placed_anywhere"] = {"alt": "Nowhere.", "state": "drafted", "drafted": True}
+    (run.out_dir / "figure_alts.json").write_text(json.dumps({"figures": alts}), encoding="utf-8")
+    facts = work / "ai_use.json"
+    facts.write_text(json.dumps({"sections": 3, "drafted": 3}), encoding="utf-8")
+    export = _run(work, FakeLLM(), "--ai-use", str(facts), outline="generate", resume=True, output_format="markdown")
+    assert export.exit_code == 0, export.text
+    md = next(p for p in run.out_dir.glob("*.md") if p.name != "README.md").read_text(encoding="utf-8")
+    n = len(placed)
+    assert f"The system drafted the text alternatives of {n} figure{'s' if n > 1 else ''}" in md
+    (run.out_dir / "figure_alts.json").write_text("[not json", encoding="utf-8")
+    broken = _run(work, FakeLLM(), outline="generate", resume=True, output_format="markdown")
+    assert broken.exit_code == 0, broken.text

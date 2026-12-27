@@ -64,11 +64,11 @@ class AiUse:
     digests_edited: int = 0
     """Of those, chapters whose summary or key terms people changed after the system's draft."""
     glossary: bool = True
+    """The export prints a glossary of the digests' key terms (the engine sets it from what it prints)."""
     alts: int = 0
     """Printed figures whose text alternative the system drafted (the engine counts what it prints)."""
     alts_confirmed: int = 0
     """Of those, the ones people confirmed or corrected."""
-    """The export prints a glossary of the digests' key terms (the engine sets it from what it prints)."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "AiUse":
