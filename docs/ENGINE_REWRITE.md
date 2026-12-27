@@ -1665,7 +1665,9 @@ it is drafted only from the chapter's own text (`engine/digest.py`):
 (`--draft-digests` on copies; the English book has 3 chapters, the Czech one 10). Settings were prod's: writer
 `qwen3.8-flash-next` at effort none, the same model as judge, concurrency 1. Round 1 judged a summary sentence
 against the paragraph around its quote; round 2 (the current code) judges it against its whole section and asks
-for one section per sentence.
+for one section per sentence. Round 2 changed both the judge's excerpt and the writer prompt, so the two effects
+are not separated. In round 1, 32 of the 36 dropped summary sentences were dropped as `partial` and 4 as
+`unsupported`. The longest section is 11,903 characters, so the 6000-character window around a quote was used.
 
 | | en (3 chapters) | cs (10 chapters) |
 | --- | --- | --- |
@@ -1676,8 +1678,9 @@ for one section per sentence.
 | added to the book's run (its tokens, time) | +5.5 % (491k), +6 % (464 s) | +9.8 % (1.98M), +8 % (1638 s) |
 
 The higher share kept in round 2 could also mean a more lenient judge. To check that, two blind labellers (an Opus
-and a Sonnet agent, one after the other, neither seeing the round or the verdict) labelled 90 items against the
-section each rests on: supported / partly (adds something of substance) / not supported. They agreed on 86 of the
+and a Sonnet agent, one after the other; neither saw the round, the verdict or the other's labels) labelled 90
+items against the section each rests on: supported / partly (adds something of substance) / not supported. The
+items were drawn at random within each group. They agreed on 86 of the
 90 labels, and on supported-or-not for 87.
 
 | items (sample) | supported by both labellers |
@@ -1688,16 +1691,21 @@ section each rests on: supported / partly (adds something of substance) / not su
 | key terms kept (20) | 18 (90 %) |
 | key terms dropped (8) | 3: the other 5 were rightly dropped as partly supported |
 
-What the author sees is about 9 in 10 supported, for summary sentences as for definitions. Round 1's 0 of 10 in
-English came from the judge, not from the book: the English sections develop a point across paragraphs. The items
-that were left wrong:
+What the author sees is about 9 in 10 supported, for summary sentences (30 of 32) as for definitions (18 of 20);
+these samples are small. Round 1's 0 of 10 in English is most likely the paragraph judge: its reasons name points
+that other paragraphs of the same section state, and in round 2, 8 of 9 sampled English sentences are supported.
+Only 1 of round 1's 10 English drops is in the labelled sample, though (it was supported). The items that were
+left wrong:
 - a summary sentence that drops the section's hedge ("often described as the first published program" became
   "the first published program");
 - definitions that bring in a detail from another section (silicon for the transistor; "inclusive education",
   which the section uses but does not define);
 - a definition generalised from one tool's features.
-The digest therefore stays a draft the author reads: the app marks it as drafted by the system until a person
-edits it.
+The shared judge prompt (`book/citation_support`) does not count a dropped hedge or an added judgement as
+`partial`, which is why the first of these got through. The writer prompt now asks for the section's hedges to be
+kept, and for a definition to rest on a section that defines or explains the term. Both changes came after the
+measurement and are not measured. The digest therefore stays a draft the author reads: the app marks it as drafted
+by the system until a person edits it.
 
 ## Appendix B. Contract notes from the implementation
 

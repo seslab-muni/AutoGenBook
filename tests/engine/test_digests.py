@@ -379,7 +379,49 @@ def test_a_summary_sentence_is_judged_against_its_whole_section() -> None:
 
     short = "First paragraph.\n\nSecond paragraph with the quote.\n\nThird."
     assert _section_excerpt(short, 20, 30) == short
-    long = "\n\n".join(f"Paragraph {i} " + "x" * 300 for i in range(60))
-    start = long.index("Paragraph 30")
-    excerpt = _section_excerpt(long, start, start + 12)
-    assert "Paragraph 30" in excerpt and len(excerpt) <= SECTION_EXCERPT_MAX and excerpt.startswith("Paragraph")
+    paragraphs = [f"Paragraph {i} " + "x" * 300 for i in range(40)]
+    long = "\n\n".join(paragraphs)
+    for i in (0, 1, 20, 38, 39):  # the start, the middle, the second-to-last and the last paragraph
+        start = long.index(f"Paragraph {i} ")
+        excerpt = _section_excerpt(long, start, start + 12)
+        assert f"Paragraph {i} " in excerpt and len(excerpt) <= SECTION_EXCERPT_MAX
+        assert excerpt.startswith("Paragraph") and excerpt.endswith("x")  # whole paragraphs
+        if i >= 38:
+            assert paragraphs[-1] in excerpt  # a quote near the end keeps the section's close
+    flat = "word " * 3000  # no paragraph breaks
+    for start in range(0, len(flat) - 20, 997):
+        excerpt = _section_excerpt(flat, start, start + 20)
+        assert flat[start : start + 20].strip() in excerpt and len(excerpt) <= SECTION_EXCERPT_MAX
+
+
+def test_the_judge_reads_the_section_for_a_summary_and_the_paragraph_for_a_term() -> None:
+    filler = " ".join(["more words of the paragraph"] * 12)
+    long_section = "\n\n".join(
+        ["The opening point of the section is stated here."] + [f"Filler paragraph {i}: {filler}." for i in range(6)]
+    )
+
+    def answer(call):
+        return {
+            "summary": [{"text": "The opening point is stated.", "section": "1-1",
+                         "quote": "The opening point of the section is stated here."}],
+            "terms": [{"term": "filler", "definition": "A paragraph of more words.", "section": "1-1",
+                       "quote": "Filler paragraph 5"}],
+        }
+
+    fake = FakeLLM(overrides={"ChapterDigest": answer})
+
+    async def go():
+        llm = _client(fake)
+        try:
+            return await draft_digest(llm, Chapter("1", "C", (Section("1-1", "S", long_section),)), language_name="English")
+        finally:
+            await llm.aclose()
+
+    asyncio.run(go())
+    [judge] = fake.chat_calls("CitationSupport")
+    listing = judge.prompt.split("Claims, each with")[0]
+    blocks = listing.split("[E")[1:]
+    assert len(blocks) == 2
+    section, paragraph = blocks
+    assert "The opening point" in section and "Filler paragraph 5" in section  # the whole section
+    assert "The opening point" not in paragraph and "Filler paragraph 5" in paragraph  # the term's paragraphs

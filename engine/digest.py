@@ -63,8 +63,8 @@ CHAPTER_CHARS = 60000
 EXCERPT_MIN = 400
 EXCERPT_MAX = 1500
 # A summary sentence sums up its section: the judge reads the whole section (at most this much,
-# around the quote), not one paragraph - measured on the bench books, against one paragraph 32 of
-# 52 sentences were `partial` for sums the section as a whole states (docs/ENGINE_REWRITE.md A.15).
+# around the quote), not one paragraph - measured on the bench books, against one paragraph 36 of
+# 52 sentences were dropped, 32 of them as `partial` (docs/ENGINE_REWRITE.md A.15).
 SECTION_EXCERPT_MAX = 6000
 _FIGURE_LINE_RE = re.compile(r"^\s*!\[[^\]]*\]\(fig:[^)]*\)\s*$", re.MULTILINE)
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
@@ -216,15 +216,18 @@ def _excerpt(text: str, start: int, end: int) -> str:
 
 def _section_excerpt(text: str, start: int, end: int) -> str:
     """The section a summary sentence draws on: all of it, or `SECTION_EXCERPT_MAX` characters
-    around its quote, cut at paragraph breaks."""
+    around its quote, cut at paragraph breaks (never through the quote)."""
     if len(text) <= SECTION_EXCERPT_MAX:
         return text.strip()
     middle = (start + end) // 2
     lo = max(0, min(middle - SECTION_EXCERPT_MAX // 2, len(text) - SECTION_EXCERPT_MAX))
     hi = lo + SECTION_EXCERPT_MAX
-    lo = text.find("\n\n", lo) + 2 if lo and text.find("\n\n", lo) != -1 and text.find("\n\n", lo) < start else lo
-    cut = text.rfind("\n\n", end, hi)
-    return text[lo : cut if cut > end else hi].strip()
+    if lo:
+        brk = text.find("\n\n", lo - 2)
+        if 0 <= brk < start:
+            lo = brk + 2
+    cut = len(text) if hi >= len(text) else text.rfind("\n\n", end, hi)
+    return text[lo : cut if cut >= end else hi].strip()
 
 
 def _clean(text: str) -> str:
