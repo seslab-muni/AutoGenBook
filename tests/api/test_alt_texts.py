@@ -286,6 +286,22 @@ def test_the_referring_sentence_is_the_figure_s_own() -> None:
     text = "Intro. See [fig:fig_a_10] here. Then e.g. a [fig:fig_a_1] shows lanes [kb_x_1]. End."
     assert _referring_sentence(text, "fig_a_1") == "Then e.g. a (▣) shows lanes."
     assert _referring_sentence("![Inline](fig:fig_y) only.", "fig_y") == ""
+    assert _referring_sentence("Write `[fig:fig_x]` to refer. The blueprint [fig:fig_x] has lanes.", "fig_x") == (
+        "The blueprint (▣) has lanes."
+    )
+    assert _referring_sentence("Intro. See Fig. 2 in [fig:fig_x] now.", "fig_x") == "See Fig. 2 in (▣) now."
+    assert _referring_sentence("As shown ([fig:fig_x]), it works.", "fig_x") == "As shown (▣), it works."
+
+
+def test_the_basis_is_the_same_in_any_session_time_zone() -> None:
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone as tz
+
+    from api.application.alt_texts import alt_basis
+
+    utc = _row("fig_k", alt_text="A.", alt_state="drafted", alt_at=datetime(2026, 12, 27, 6, 0, tzinfo=tz.utc))
+    prague = replace(utc, alt_at=utc.alt_at.astimezone(tz(timedelta(hours=1))))
+    assert alt_basis(utc) == alt_basis(prague)
 
 
 async def test_re_mining_keeps_the_text_and_a_new_picture_needs_a_new_look(

@@ -40,7 +40,8 @@ def _aware(value: datetime | None) -> datetime | None:
     # SQLite drops tzinfo on round-trip; every timestamp is written in UTC.
     if value is None:
         return None
-    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    # In UTC either way: psycopg gives `timestamptz` in the session's time zone.
+    return value.astimezone(timezone.utc) if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
 def _to_domain(record: SourceFigureRecord) -> SourceFigure:

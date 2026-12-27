@@ -69,9 +69,9 @@ class AiUseFacts(BaseSchema):
     digests_edited: int = 0
     """Of those, the ones people changed after the system's draft."""
     alts: int = 0
-    """Placed figures whose text alternative the system drafted (exports print them)."""
+    """Placed figures whose text alternative the system drafted."""
     alts_confirmed: int = 0
-    """Of those, the ones people confirmed or corrected."""
+    """Of those, the ones people confirmed or corrected: the only ones exports print and declare."""
 
 
 class DigestProvenance(BaseSchema):

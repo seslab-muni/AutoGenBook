@@ -26,11 +26,13 @@ from api.domain.models import OutlineNode, SourceFigure
 from api.domain.outline import outline_order
 from api.domain.ports import OutlineRepository, ProjectRepository
 from engine.figures.alt import ALT_FILE, clean_alt, load_alts, save_alts, strip_markers
-from engine.figures.markers import REFERENCE_RE, clean_caption, placements, referring_paragraph
+from engine.figures.markers import PLACEMENT_RE, REFERENCE_RE, clean_caption, code_spans, placements, referring_paragraph
 
 MAX_ALT_CHARS = 600
-# A sentence ends at . ! ? … before a capital letter (not after "e.g." / "např." before a lower one).
-_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+(?=[\"„“(\[]?[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ0-9])")
+# A sentence ends at . ! ? … before a capital letter - not after "e.g." / "např." (a lower-case
+# word follows) nor after a short abbreviation such as "Fig." / "Obr." / "Dr." / "p.".
+_ABBREVIATION = r"(?<!\b[A-Za-zÁ-ž]\.)(?<!\bFig\.)(?<!\bObr\.)(?<!\bTab\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bvs\.)(?<!\bcf\.)"
+_SENTENCE_END = re.compile(rf"(?<=[.!?…]){_ABBREVIATION}\s+(?=[\"„“(\[]?[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])")
 _SENTINEL = "\u2063FIGREF\u2063"
 AUTHORS_SOURCE = "authors"
 
@@ -52,13 +54,20 @@ def _referring_sentence(text: str, figure_key: str) -> str:
     paragraph = referring_paragraph(text, figure_key)
     if not paragraph:
         return ""
-    match = next((m for m in REFERENCE_RE.finditer(paragraph) if m.group("id") == figure_key), None)
+    spans = code_spans(paragraph) + [(m.start(), m.end()) for m in PLACEMENT_RE.finditer(paragraph)]
+    match = next(
+        (
+            m for m in REFERENCE_RE.finditer(paragraph)
+            if m.group("id") == figure_key and not any(a <= m.start() < b for a, b in spans)
+        ),
+        None,
+    )
     if match is None:
         return ""
     marked = paragraph[: match.start()] + _SENTINEL + paragraph[match.end() :]
     sentence = next((s for s in _SENTENCE_END.split(marked) if _SENTINEL in s), "")
     sentence = strip_markers(sentence.replace(_SENTINEL, "[[FIGREF]]"))
-    return sentence.replace("[[FIGREF]]", "(▣)")
+    return re.sub(r"\(\s*\(▣\)\s*\)", "(▣)", sentence.replace("[[FIGREF]]", "(▣)"))
 
 
 def placed_in(nodes: Sequence[OutlineNode]) -> list[tuple[str, OutlineNode, str, str]]:
@@ -100,7 +109,8 @@ def alt_basis(figure: SourceFigure | None) -> str:
     over the same (issue #459, as `digest_bases`)."""
     if figure is None:
         return ""
-    at = figure.alt_at.isoformat() if figure.alt_at else ""
+    # In UTC: the API and the worker may read `timestamptz` in different session time zones.
+    at = figure.alt_at.astimezone(timezone.utc).isoformat() if figure.alt_at else ""
     return f"{figure.alt_state}|{at}|{figure.alt_text or ''}"
 
 
@@ -184,7 +194,7 @@ async def import_alts(
         figure = await figures.get_by_key(project_id, key)
         if figure is None:
             continue
-        if bases is not None and key in bases and alt_basis(figure) != bases[key]:
+        if bases is not None and (key not in bases or alt_basis(figure) != bases[key]):
             result.kept_confirmed.append(key)  # changed meanwhile: the person's word stands
             continue
         if figure.alt_state == "confirmed" and key not in asked:
