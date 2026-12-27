@@ -134,6 +134,8 @@ async def run(
                 "embed": config.retrieval.embed_model,
                 "rerank": config.retrieval.rerank_model,
                 "polish": list(dict.fromkeys(answered(m) for m in config.polish.models or [config.llm.resolve("mini")])),
+                **({"citation_check_second": answered(config.citation_check_settings.second_model)}
+                   if config.citation_check and config.citation_check_settings.two_stage else {}),
             },
             "token_totals": totals["token_totals"],
             "cost_totals_usd": totals["cost_totals_usd"],

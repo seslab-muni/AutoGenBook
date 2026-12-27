@@ -124,9 +124,11 @@ def test_the_roles_follow_the_deployments_settings() -> None:
     })
     assert {r: roles[r]["model"] for r in roles} == {
         "writer": "qwen3.8-flash-next", "reviewer": "qwen3.8-flash-next", "judge": "kimi-k3.1-pro",
-        "embeddings": "qwen3-embedding-4b", "vision": "qwen4.0-35b",
+        "embeddings": "qwen3-embedding-4b", "vision": "qwen4.0-35b", "citation_check_second": "deepseek-v4.1-flash-thinking",
     }
     assert (roles["writer"]["effort"], roles["reviewer"]["effort"]) == ("none", "low")
+    assert roles["citation_check_second"]["effort"] == "default"  # the thinking alias decides
+    assert "citation_check_second" not in mc.role_models({"AUTOGENBOOK_CITATION_CHECK_TWO_STAGE": "0"})
     assert "api_key" not in json.dumps(roles)
 
 

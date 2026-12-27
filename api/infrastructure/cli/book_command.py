@@ -88,6 +88,12 @@ ENV_ALLOWLIST: tuple[str, ...] = (
     "AUTOGENBOOK_REVIEWER_REASONING_EFFORT",
     # How the review loop revises: whole rewrites (default) or targeted paragraph operations (opt-in).
     "AUTOGENBOOK_REVISION_MODE",
+    # The citation check's rule (issue #461): stage 1's effort, the two-stage switch, stage 2's model
+    # and effort (empty: the engine's defaults, `engine/config.py:CitationCheckSettings`).
+    "AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT",
+    "AUTOGENBOOK_CITATION_CHECK_TWO_STAGE",
+    "AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL",
+    "AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT",
     # A2b: the repair of unsupported citations before the reviser (on by default; `0` turns it off).
     "AUTOGENBOOK_CITATION_REPAIR",
     # ...and its opt-in second step, rewriting the sentence to its excerpt (off by default).

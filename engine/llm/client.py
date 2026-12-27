@@ -34,7 +34,7 @@ import httpx
 import openai
 from pydantic import BaseModel, ValidationError
 
-from engine.config import LLMSettings, is_openrouter
+from engine.config import MODEL_DEFAULT_EFFORT, LLMSettings, is_openrouter
 from engine.errors import EngineError, SchemaError
 from engine.events import EventSink
 from engine.llm.limiter import AdaptiveLimiter
@@ -352,7 +352,7 @@ class LLMClient:
         """`base_url`/`api_key` send the request to another endpoint than the
         chat one (a dedicated vision endpoint); None means the chat endpoint.
         `reasoning_effort` overrides the settings' value for this call (None:
-        the settings' value)."""
+        the settings' value; `MODEL_DEFAULT_EFFORT`: send none, the model decides)."""
         model = model or self.settings.resolve(role)
         client = self.openai_for(base_url, api_key)
         rf_label = (response_format or {}).get("type") if response_format else None
@@ -370,7 +370,7 @@ class LLMClient:
             extra_body: dict[str, Any] = {}
             if self.settings.is_openrouter:
                 extra_body["usage"] = {"include": True}
-            effort = reasoning_effort or self.settings.reasoning_effort
+            effort = None if reasoning_effort == MODEL_DEFAULT_EFFORT else (reasoning_effort or self.settings.reasoning_effort)
             if effort and (model, effort) not in self._no_reasoning_effort:
                 extra_body["reasoning_effort"] = effort
             if extra_body:

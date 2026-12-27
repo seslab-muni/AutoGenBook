@@ -88,7 +88,7 @@ if str(REPO_ROOT) not in sys.path:
 
 import httpx  # noqa: E402
 
-from engine.config import embedding_endpoint, llm_settings_from_env  # noqa: E402
+from engine.config import citation_check_settings_from_env, embedding_endpoint, llm_settings_from_env  # noqa: E402
 from engine.events import MemorySink  # noqa: E402
 from engine.llm.client import LLMClient  # noqa: E402
 from engine.llm.usage import UsageLedger  # noqa: E402
@@ -154,10 +154,14 @@ def role_models(env: dict[str, str]) -> dict[str, dict[str, Any]]:
     effort = (env.get("AUTOGENBOOK_REVIEWER_REASONING_EFFORT") or "").strip() or llm.reasoning_effort
     # An independent judge (another model family than the writer): bench_review.py's default.
     judge = (env.get("AUTOGENBOOK_JUDGE_MODEL") or "").strip() or DEFAULT_JUDGE
+    check = citation_check_settings_from_env(env)
     roles: dict[str, dict[str, Any]] = {
         "writer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": llm.reasoning_effort},
         "reviewer": {"model": llm.model, "kind": "chat", "base_url": llm.base_url, "effort": effort},
         "judge": {"model": judge, "kind": "chat", "base_url": llm.base_url},
+        # The citation check's stage 2 (issue #461), when the two-stage check is on.
+        **({"citation_check_second": {"model": check.second_model, "kind": "chat", "base_url": llm.base_url, "effort": check.second_effort}}
+           if check.two_stage else {}),
         "embeddings": {"model": embed.model, "kind": "embedding", "base_url": embed.base_url},
     }
     if llm.vision_model:

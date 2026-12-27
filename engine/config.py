@@ -22,6 +22,13 @@ DEFAULT_MODEL = "openai/gpt-5-mini"
 DEFAULT_EMBED_MODEL = "qwen3-embedding-4b"
 DEFAULT_RERANK_MODEL = "qwen3-reranker-4b"
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
+# A role's effort that sends no `reasoning_effort` at all: the model's own default (a `-thinking`
+# alias thinks), not the global effort.
+MODEL_DEFAULT_EFFORT = "default"
+# The citation check's two stages (issue #461, docs/ENGINE_REWRITE.md A.9): stage 1, the run's
+# main model, decides `supported` and `unsupported`; only its `partial` pairs go to stage 2.
+DEFAULT_CITATION_CHECK_EFFORT = "low"
+DEFAULT_CITATION_CHECK_SECOND_MODEL = "deepseek-v4.1-flash-thinking"
 DEFAULT_TTS_MODEL = "openai/gpt-4o-mini-tts-2025-12-15"
 DEFAULT_CONCURRENCY = 4
 MODES = ("book", "paper", "presentation")
@@ -348,11 +355,40 @@ def _choice(env: Mapping[str, str], name: str, choices: tuple[str, ...], default
     return value
 
 
-def _effort(env: Mapping[str, str], name: str) -> str | None:
-    value = _env_str(env, name).lower() or None
-    if value is not None and value not in REASONING_EFFORTS:
-        raise ConfigError(f"{name} must be one of {', '.join(REASONING_EFFORTS)}")
+def _effort(env: Mapping[str, str], name: str, default: str | None = None, *, model_default: bool = False) -> str | None:
+    """A role's reasoning effort from `name` (empty: `default`). `model_default`: the role may also
+    say `default`, which sends no effort (the model's own)."""
+    value = _env_str(env, name).lower() or default
+    allowed = (*REASONING_EFFORTS, MODEL_DEFAULT_EFFORT) if model_default else REASONING_EFFORTS
+    if value is not None and value not in allowed:
+        raise ConfigError(f"{name} must be one of {', '.join(allowed)}")
     return value
+
+
+@dataclass(frozen=True)
+class CitationCheckSettings:
+    """How the citation check judges (issue #461). Stage 1 is the run's main model at `effort`
+    (env `AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT`, default `low`; empty value in a deployment:
+    set it to `none` for the cheaper variant). With `two_stage` (env
+    `AUTOGENBOOK_CITATION_CHECK_TWO_STAGE`, default on), only the pairs stage 1 calls `partial` go to
+    `second_model` (env `AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL`) at `second_effort` (env
+    `AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT`, default `default`: the model's own), and a
+    pair is flagged when stage 2 says `unsupported` or `partial`. Off: today's single-stage check,
+    which flags `unsupported` only. Measured on the labelled set: docs/ENGINE_REWRITE.md A.9."""
+
+    effort: str | None = DEFAULT_CITATION_CHECK_EFFORT
+    two_stage: bool = True
+    second_model: str = DEFAULT_CITATION_CHECK_SECOND_MODEL
+    second_effort: str | None = MODEL_DEFAULT_EFFORT
+
+
+def citation_check_settings_from_env(env: Mapping[str, str]) -> CitationCheckSettings:
+    return CitationCheckSettings(
+        effort=_effort(env, "AUTOGENBOOK_CITATION_CHECK_REASONING_EFFORT", DEFAULT_CITATION_CHECK_EFFORT),
+        two_stage=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK_TWO_STAGE", True),
+        second_model=_env_str(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_MODEL", DEFAULT_CITATION_CHECK_SECOND_MODEL),
+        second_effort=_effort(env, "AUTOGENBOOK_CITATION_CHECK_SECOND_REASONING_EFFORT", MODEL_DEFAULT_EFFORT, model_default=True),
+    )
 
 
 def polish_settings_from_env(env: Mapping[str, str], *, enabled: bool = True) -> PolishSettings:
@@ -480,6 +516,8 @@ class RunConfig:
     # section asks whether each cited excerpt states the sentence citing it; one
     # that does not is a review issue the revision answers and the final text flags.
     citation_check: bool = True
+    # ...and how it judges (issue #461): one or two stages, their models and efforts.
+    citation_check_settings: CitationCheckSettings = field(default_factory=CitationCheckSettings)
     # A2b: repair an unsupported citation before the reviser sees it - re-cite from the project's
     # sources (env AUTOGENBOOK_CITATION_REPAIR). Off by default: on real runs 2 of 3 re-citations
     # were not supported by the excerpt they then cited (docs/ENGINE_REWRITE.md A.11).
@@ -702,6 +740,7 @@ class RunConfig:
             reviewer_reasoning_effort=_effort(env, "AUTOGENBOOK_REVIEWER_REASONING_EFFORT"),
             revision_mode=_choice(env, "AUTOGENBOOK_REVISION_MODE", REVISION_MODES, "full"),
             citation_check=_env_bool(env, "AUTOGENBOOK_CITATION_CHECK", True),
+            citation_check_settings=citation_check_settings_from_env(env),
             citation_repair=_env_bool(env, "AUTOGENBOOK_CITATION_REPAIR", False),
             citation_rewrite=_env_bool(env, "AUTOGENBOOK_CITATION_REWRITE", False),
             write_from_quotes=_env_bool(env, "AUTOGENBOOK_WRITE_FROM_QUOTES", False),
@@ -724,7 +763,7 @@ class RunConfig:
         out: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"plan", "check", "draft_digests", "draft_alt_texts"}:
+            if f.name in {"plan", "check", "draft_digests", "draft_alt_texts", "citation_check_settings"}:
                 out[f.name] = None if value is None else {k.name: _json_safe(getattr(value, k.name)) for k in fields(value)}
             elif f.name in {"llm", "retrieval", "presentation", "polish", "bib"}:
                 out[f.name] = {
