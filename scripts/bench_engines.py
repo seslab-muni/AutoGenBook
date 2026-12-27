@@ -657,9 +657,12 @@ def _pair_sections(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> tuple[li
         if not title or titles_a[title] != 1 or titles_b[title] != 1:
             continue
         take(s, next(o for o in left_b if _norm_title(o["title"]) == title), "title")
+    # A title that repeats on its side is no topic in the word pass either.
+    repeated_a = {t for t, n in Counter(_norm_title(s["title"]) for s in left_a).items() if n > 1}
+    repeated_b = {t for t, n in Counter(_norm_title(s["title"]) for s in left_b).items() if n > 1}
     candidates = []
-    for s in left_a:
-        for o in left_b:
+    for s in (x for x in left_a if _norm_title(x["title"]) not in repeated_a):
+        for o in (y for y in left_b if _norm_title(y["title"]) not in repeated_b):
             x, y = _title_words(s["title"]), _title_words(o["title"])
             shared = len(x & y)
             if shared >= 2:
@@ -910,7 +913,8 @@ def _pairing_lines(j: dict[str, Any], new: str, old: str) -> list[str]:
         return []
     lines = [f"- paired by key and title {how['key']}, by title {how['title']}, by shared title words {how['words']}"]
     if j.get("samples") and j["pairs"] < j["samples"]:
-        lines.append(f"- only {j['pairs']} pair(s) of the {j['samples']} asked for: the outlines share no more topics")
+        why = "the outlines share no more topics" if j.get("unmatched_old") or j.get("unmatched_new") else "the book has no more sections"
+        lines.append(f"- only {j['pairs']} pair(s) of the {j['samples']} asked for: {why}")
     for label, titles in ((old, j.get("unmatched_old") or []), (new, j.get("unmatched_new") or [])):
         if titles:
             lines.append(f"- {label}: {len(titles)} section(s) without a counterpart, not judged: " + "; ".join(titles))

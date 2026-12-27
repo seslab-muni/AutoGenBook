@@ -103,6 +103,9 @@ def test_judge_pairs_sections_by_topic_never_by_position() -> None:
     pairs, info = bench._pair_sections([s("1-3", "Summary"), s("2-3", "Summary"), s("3-1", "")],
                                        [s("2-4", "Summary"), s("3-4", "Summary"), s("4-1", "")])
     assert pairs == [] and len(info["unmatched_a"]) == 3
+    pairs, _info = bench._pair_sections([s("1-3", "Review Questions"), s("2-3", "Review Questions")],
+                                        [s("2-4", "Review Questions"), s("3-4", "Review Questions")])
+    assert pairs == []
     # Function words do not make a shared topic.
     pairs, _info = bench._pair_sections([s("1", "Learning from Data with Python")], [s("2", "Escaping from Prison with a Spoon")])
     assert pairs == []
