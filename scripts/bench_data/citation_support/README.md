@@ -10,7 +10,11 @@ measured. Numbers and method: `docs/ENGINE_REWRITE.md`, A.9.
 | `labels.jsonl` | the reference labels: the two labellings below, disagreements decided by reading both texts (`resolved`: `agreed`, `first`, `second`) |
 | `labels_agent_a.jsonl`, `labels_agent_b.jsonl` | the two independent labellings |
 | `expected.json` | today's check on the set (per-pair verdicts and metrics), recorded for `regress` |
-| `scores/` | the score files behind every published number: today's check and its re-run, the whole-page variant, the mini model (`report ... --scores scores/*.jsonl`) |
+| `scores/` | the score files behind every published number (`report` or `compare ... --scores scores/*.jsonl`): today's check and its re-run, the whole-page variant, the mini model, and the judge configurations of issue #461 (effort low and medium, deepseek-v4.1-flash-thinking, kimi-k3.1-pro, glm-5.4, glm-5.3-flash, the corrected prompt) |
+| `scores/probe30/` | the 30-pair probes of #461, on the pairs `probe30.json` names (`compare ... --split probe30.json --part held`) |
+| `scores/cascade/` | the two-stage checks of #461, computed from two judges' score files (`cascade stage1 stage2 [--stage2-flags unsupported] [--also-when c] --out ...`) |
+| `holdout.json` | the third of the pairs held out for the corrected prompt: whole excerpt clusters, per language (`compare ... --split holdout.json --part held` or `dev`) |
+| `prompt_strict/book/citation_support.md` | the corrected judge prompt of #461 (`score ... --prompt-root scripts/bench_data/citation_support/prompt_strict`); not adopted |
 
 ## Where the pairs come from
 
