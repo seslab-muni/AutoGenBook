@@ -1270,6 +1270,159 @@ for every labelled pair is refused. Every number of this section is
 reproducible from the committed score files (`scores/`, read with `report ... --scores`). The harness is
 tested against the fake LLM (`tests/engine/test_bench_scripts.py`, marked `bench`).
 
+#### Judge configurations that catch more (issue #461)
+
+The December benchmark (C.4) found about 0.82 of the new engine's final citations supported, while its own check
+reported 0-1 unsupported per book: on this set the check finds about a third of what is unsupported (recall 0.36
+above). So the judge was measured again on the 180 pairs, one configuration at a time on the e-INFRA gateway
+(27 December 2026, at most 2 requests in flight), under two rules: flag `unsupported` (today's check) and flag
+`unsupported` or `partial`. Every score file is in `scores/`; the table is
+`bench_citation_support.py compare set.jsonl --labels labels.jsonl --baseline scores/judge_qwen_none.jsonl --scores ...`.
+"catches" and "false alarms" are paired McNemar tests against today's check on the same pairs (gained / lost, exact
+p); "partial" is how many pairs the judge called `partial` and, in brackets, how many of them are truly supported;
+tokens and seconds are per pair (seconds at 2 in flight unless marked, so they compare models, not runs).
+
+| configuration | rule | language | flagged | precision | recall | recall, sections resampled | partial (supported) | tokens | s | catches | false alarms |
+|---|---|---|---:|---|---|---|---|---:|---:|---|---|
+| today: qwen3.8-flash-next, effort none (A.9, 3 in flight) | unsupported | all | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 0.19-0.52 | 44/180 (13) | 446 | 0.76 | +0 -0 (1.000) | +0 -0 (1.000) |
+| today: qwen3.8-flash-next, effort none (A.9, 3 in flight) | unsupported or partial | all | 67 | 0.81 (0.70-0.88) | 0.84 (0.74-0.91) | 0.69-0.97 | 44/180 (13) | 446 | 0.76 | +31 -0 (<0.001) | +13 -0 (<0.001) |
+| the same, stored re-run (A.9, in-flight count not recorded) | unsupported | all | 22 | 1.00 (0.85-1.00) | 0.34 (0.24-0.47) | 0.19-0.49 | 42/180 (12) | 446 | 0.28 | +0 -1 (1.000) | +0 -0 (1.000) |
+| the same, stored re-run (A.9, in-flight count not recorded) | unsupported or partial | all | 64 | 0.81 (0.70-0.89) | 0.81 (0.70-0.89) | 0.67-0.94 | 42/180 (12) | 446 | 0.28 | +29 -0 (<0.001) | +12 -0 (<0.001) |
+| qwen, effort low | unsupported | all | 20 | 1.00 (0.84-1.00) | 0.31 (0.21-0.43) | 0.16-0.48 | 45/180 (7) | 704 | 1.26 | +2 -5 (0.453) | +0 -0 (1.000) |
+| qwen, effort low | unsupported or partial | all | 65 | 0.89 (0.79-0.95) | 0.91 (0.81-0.96) | 0.83-0.98 | 45/180 (7) | 704 | 1.26 | +36 -1 (<0.001) | +7 -0 (0.016) |
+| qwen, effort low, re-run | unsupported | all | 21 | 1.00 (0.85-1.00) | 0.33 (0.23-0.45) | 0.18-0.51 | 46/180 (10) | 708 | 1.49 | +3 -5 (0.727) | +0 -0 (1.000) |
+| qwen, effort low, re-run | unsupported or partial | all | 67 | 0.85 (0.75-0.92) | 0.89 (0.79-0.95) | 0.81-0.97 | 46/180 (10) | 708 | 1.49 | +34 -0 (<0.001) | +10 -0 (0.002) |
+| qwen, effort medium | unsupported | all | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 0.20-0.53 | 44/180 (10) | 815 | 1.75 | +4 -4 (1.000) | +0 -0 (1.000) |
+| qwen, effort medium | unsupported or partial | all | 67 | 0.85 (0.75-0.92) | 0.89 (0.79-0.95) | 0.81-0.97 | 44/180 (10) | 815 | 1.75 | +34 -0 (<0.001) | +10 -0 (0.002) |
+| deepseek-v4.1-flash, effort none (A.9, 3 in flight) | unsupported | all | 29 | 0.97 (0.83-0.99) | 0.44 (0.32-0.56) | 0.25-0.63 | 53/180 (23) | 412 | 0.71 | +5 -0 (0.062) | +1 -0 (1.000) |
+| deepseek-v4.1-flash, effort none (A.9, 3 in flight) | unsupported or partial | all | 82 | 0.71 (0.60-0.79) | 0.91 (0.81-0.96) | 0.82-0.98 | 53/180 (23) | 412 | 0.71 | +35 -0 (<0.001) | +24 -0 (<0.001) |
+| deepseek-v4.1-flash-thinking | unsupported | all | 34 | 1.00 (0.90-1.00) | 0.53 (0.41-0.65) | 0.36-0.70 | 43/180 (17) | 927 | 2.61 | +12 -1 (0.003) | +0 -0 (1.000) |
+| deepseek-v4.1-flash-thinking | unsupported or partial | all | 77 | 0.78 (0.67-0.86) | 0.94 (0.85-0.98) | 0.86-1.00 | 43/180 (17) | 927 | 2.61 | +37 -0 (<0.001) | +17 -0 (<0.001) |
+| deepseek-v4.1-flash-thinking, re-run (1 in flight) | unsupported | all | 31 | 0.97 (0.84-0.99) | 0.47 (0.35-0.59) | 0.29-0.66 | 43/180 (13) | 856 | 3.69 | +10 -3 (0.092) | +1 -0 (1.000) |
+| deepseek-v4.1-flash-thinking, re-run (1 in flight) | unsupported or partial | all | 74 | 0.81 (0.71-0.88) | 0.94 (0.85-0.98) | 0.86-1.00 | 43/180 (13) | 856 | 3.69 | +37 -0 (<0.001) | +14 -0 (<0.001) |
+| kimi-k3.1-pro, effort none | unsupported | all | 24 | 1.00 (0.86-1.00) | 0.38 (0.27-0.50) | 0.22-0.53 | 50/180 (14) | 460 | 0.70 | +3 -2 (1.000) | +0 -0 (1.000) |
+| kimi-k3.1-pro, effort none | unsupported or partial | all | 74 | 0.81 (0.71-0.88) | 0.94 (0.85-0.98) | 0.87-1.00 | 50/180 (14) | 460 | 0.70 | +37 -0 (<0.001) | +14 -0 (<0.001) |
+| glm-5.4, effort none | unsupported | all | 22 | 1.00 (0.85-1.00) | 0.34 (0.24-0.47) | 0.19-0.52 | 33/180 (1) | 1017 | 10.20 | +4 -5 (1.000) | +0 -0 (1.000) |
+| glm-5.4, effort none | unsupported | cs | 14 | 1.00 (0.78-1.00) | 0.40 (0.26-0.56) | 0.19-0.64 | 18/90 (1) | 1017 | 10.20 | +2 -1 (1.000) | +0 -0 (1.000) |
+| glm-5.4, effort none | unsupported | en | 8 | 1.00 (0.68-1.00) | 0.28 (0.15-0.46) | 0.05-0.52 | 15/90 (0) | 1017 | 10.20 | +2 -4 (0.688) | +0 -0 (1.000) |
+| glm-5.4, effort none | unsupported or partial | all | 55 | 0.98 (0.90-1.00) | 0.84 (0.74-0.91) | 0.70-0.97 | 33/180 (1) | 1017 | 10.20 | +31 -0 (<0.001) | +1 -0 (1.000) |
+| glm-5.4, effort none | unsupported or partial | cs | 32 | 0.97 (0.84-0.99) | 0.89 (0.74-0.95) | 0.69-1.00 | 18/90 (1) | 1017 | 10.20 | +18 -0 (<0.001) | +1 -0 (1.000) |
+| glm-5.4, effort none | unsupported or partial | en | 23 | 1.00 (0.86-1.00) | 0.79 (0.62-0.90) | 0.59-1.00 | 15/90 (0) | 1017 | 10.20 | +13 -0 (<0.001) | +0 -0 (1.000) |
+| glm-5.3-flash, effort none (1 in flight) | unsupported | all | 23 | 1.00 (0.86-1.00) | 0.36 (0.25-0.48) | 0.21-0.52 | 41/180 (7) | 1308 | 6.12 | +4 -4 (1.000) | +0 -0 (1.000) |
+| glm-5.3-flash, effort none (1 in flight) | unsupported or partial | all | 64 | 0.89 (0.79-0.95) | 0.89 (0.79-0.95) | 0.79-0.98 | 41/180 (7) | 1308 | 6.12 | +34 -0 (<0.001) | +7 -0 (0.016) |
+| qwen, effort none, corrected prompt | unsupported | all | 64 | 0.84 (0.74-0.91) | 0.84 (0.74-0.91) | 0.75-0.93 | 6/180 (2) | 472 | 0.30 | +31 -0 (<0.001) | +10 -0 (0.002) |
+| qwen, effort none, corrected prompt | unsupported or partial | all | 70 | 0.83 (0.72-0.90) | 0.91 (0.81-0.96) | 0.82-0.98 | 6/180 (2) | 472 | 0.30 | +35 -0 (<0.001) | +12 -0 (<0.001) |
+
+- **Reasoning effort alone does not move recall.** `qwen3.8-flash-next` at effort low (two runs) and medium flags
+  about as many `unsupported` as at none (recall 0.31-0.36); `high` was not run. At low its `partial` holds fewer
+  supported pairs (7 and 10 of 45-46, against 13 of 44), which is why its "or partial" row is more precise.
+- **Other models.** `deepseek-v4.1-flash-thinking` is the only judge whose `unsupported` catches clearly more with no
+  precision cost (12 more errors, p = 0.003, in its first run; its second run caught 10 more and lost 3, with one
+  false alarm). `kimi-k3.1-pro` judges like today's model; `glm-5.4` flags as few `unsupported`, but its `partial`
+  is almost always a real error: 1 of its 33 `partial` pairs is supported, and all 16 pairs that miss a single
+  specific fact are `partial` there. It is slow on this gateway (10 s per pair at 2 in flight, about 110 s per
+  section request). Every model got a probe first (`probe30.json`, 33 pairs of 8 whole sections; `scores/probe30/`).
+  `gpt-oss-120b` (effort low) was dropped after it: 15 s and 2,700 tokens per pair,
+  one section without a verdict. `glm-5.3-flash`, the faster glm, keeps less of
+  that: 7 of its 41 `partial` pairs are supported.
+- **Two judges that must both pass a pair** (`combine`, `scores/combined/`): flagging `unsupported`,
+  deepseek-thinking with any second judge adds at most one catch over deepseek-thinking alone (with `partial`
+  flagged too, at most two, at precision 0.67-0.78), at about twice the cost. No judge exposes a confidence, so a stricter second question
+  for low-confidence `supported` verdicts could not be tried.
+- **A corrected prompt.** The misses have a visible prompt cause: the prompt defines `partial` as "states the main
+  point, but the sentence adds a specific fact ... or an additional cause or consequence", so a missing date, place or
+  name and an unstated conclusion land in `partial`, which the check does not act on (12 of the 15 single-detail
+  misses, 10 of the 16 `inference` misses). One corrected prompt (`prompt_strict/book/citation_support.md`: every
+  specific fact and every conclusion must be stated, `partial` only for a stated fact worded more strongly) was
+  written from the labelling guideline before it was scored, and a third of the pairs (`holdout.json`, 62 pairs, whole
+  excerpt clusters, per language; `bench_citation_support.py holdout` rebuilds it) held out; the misses of all 180
+  had been read before the split. The held-out third has only 2 of the 19 `inference` pairs, so it tests the
+  missing-detail half of the correction more than the conclusion half. On the held-out pairs
+  it flags with precision 0.90 (0.74-0.96) and recall 0.90 (0.74-0.96), today's check 1.00 and 0.48, today's check
+  flagging `partial` too 0.85 and 0.97; on all 180, 0.84 and 0.84 against 0.81 and 0.84. So it moves the line between
+  `partial` and `unsupported` to where flagging `partial` already puts it, and judges no better: not adopted.
+
+**Two-stage checks** (`cascade`, computed from the stored verdicts, no new requests): stage 1 is the fast judge; its
+`unsupported` is flagged, its `supported` passes, and only its `partial` pairs (about a quarter) go to a slower
+judge, which flags them when it says `unsupported` or `partial`. The variants: stage 2 flags on `unsupported` only;
+stage 2 also sees the pairs stage 1 passes but `deepseek-v4.1-flash` (effort none) does not call `supported`.
+
+| two-stage check | language | to stage 2 | flagged | precision | recall | recall, sections resampled | tokens | s | catches | false alarms |
+|---|---|---:|---:|---|---|---|---:|---:|---|---|
+| qwen none -> glm-5.4 | all | 24% | 52 | 0.98 (0.90-1.00) | 0.80 (0.68-0.88) | 0.64-0.94 | 694 | 3.26 | +28 -0 (<0.001) | +1 -0 (1.000) |
+| qwen none -> glm-5.4, stage 2 flags `unsupported` only | all | 24% | 27 | 1.00 (0.88-1.00) | 0.42 (0.31-0.54) | 0.25-0.60 | 694 | 3.26 | +4 -0 (0.125) | +0 -0 (1.000) |
+| qwen none -> glm-5.4, also what deepseek-v4.1-flash does not pass | all | 34% | 55 | 0.98 (0.90-1.00) | 0.84 (0.74-0.91) | 0.70-0.97 | 1208 | 4.99 | +31 -0 (<0.001) | +1 -0 (1.000) |
+| qwen none -> glm-5.3-flash | all | 24% | 56 | 0.93 (0.83-0.97) | 0.81 (0.70-0.89) | 0.66-0.94 | 766 | 2.26 | +29 -0 (<0.001) | +4 -0 (0.125) |
+| qwen none -> deepseek-thinking (two stage-2 runs) | all | 24% | 59 | 0.90 (0.80-0.95) | 0.83 (0.72-0.90) | 0.68-0.96 | 673 | 1.40 | +30 -0 (<0.001) | +6 -0 (0.031) |
+|  | all | 24% | 58 | 0.91 (0.81-0.96) | 0.83 (0.72-0.90) | 0.68-0.96 | 655 | 1.67 | +30 -0 (<0.001) | +5 -0 (0.062) |
+| qwen none -> deepseek-thinking, stage 2 flags `unsupported` only | all | 24% | 34 | 1.00 (0.90-1.00) | 0.53 (0.41-0.65) | 0.36-0.70 | 673 | 1.40 | +11 -0 (<0.001) | +0 -0 (1.000) |
+| qwen none -> deepseek-thinking, also what deepseek-v4.1-flash does not pass | all | 34% | 69 | 0.86 (0.75-0.92) | 0.92 (0.83-0.97) | 0.84-0.99 | 1178 | 2.37 | +36 -0 (<0.001) | +10 -0 (0.002) |
+| qwen low -> glm-5.4 | all | 25% | 52 | 0.98 (0.90-1.00) | 0.80 (0.68-0.88) | 0.65-0.94 | 958 | 3.81 | +29 -1 (<0.001) | +1 -0 (1.000) |
+| qwen low -> glm-5.3-flash | all | 25% | 57 | 0.95 (0.86-0.98) | 0.84 (0.74-0.91) | 0.73-0.95 | 1031 | 2.79 | +32 -1 (<0.001) | +3 -0 (0.250) |
+| **qwen low -> deepseek-thinking** | all | 25% | 59 | 0.95 (0.86-0.98) | 0.88 (0.77-0.94) | 0.78-0.96 | 936 | 1.91 | +34 -1 (<0.001) | +3 -0 (0.250) |
+| **qwen low -> deepseek-thinking** | cs | 25% | 32 | 0.97 (0.84-0.99) | 0.89 (0.74-0.95) | 0.73-1.00 | 936 | 1.91 | +18 -0 (<0.001) | +1 -0 (1.000) |
+| **qwen low -> deepseek-thinking** | en | 25% | 27 | 0.93 (0.77-0.98) | 0.86 (0.69-0.95) | 0.75-1.00 | 936 | 1.91 | +16 -1 (<0.001) | +2 -0 (0.500) |
+| the same, stage 2 re-run | all | 25% | 59 | 0.95 (0.86-0.98) | 0.88 (0.77-0.94) | 0.78-0.96 | 918 | 2.18 | +34 -1 (<0.001) | +3 -0 (0.250) |
+| the same, stage 1 re-run | all | 26% | 63 | 0.89 (0.79-0.95) | 0.88 (0.77-0.94) | 0.78-0.96 | 945 | 2.16 | +33 -0 (<0.001) | +7 -0 (0.016) |
+| the same, both re-runs | all | 26% | 61 | 0.90 (0.80-0.95) | 0.86 (0.75-0.92) | 0.75-0.95 | 927 | 2.44 | +32 -0 (<0.001) | +6 -0 (0.031) |
+
+The tokens and seconds of a two-stage row are estimates (stage 2's whole-set cost times the share it would judge),
+not measurements: a slow stage-2 model pays per request more than per pair, so they are lower bounds (the run
+costs below are measured per request). The cascade keeps most of the slow judge's accuracy at the cost of judging a
+quarter of the pairs twice. The rules
+were chosen on all 180 pairs, the held-out third included, so the held-out row is no independent test here (it was
+for the prompt); it is easier than the rest (most of its errors are `related`), and the other two thirds are the
+harder test:
+
+| configuration | pairs | flagged | precision | recall | catches | false alarms |
+|---|---|---:|---|---|---|---|
+| today's check | held-out third (62 pairs) | 14 | 1.00 (0.78-1.00) | 0.48 (0.31-0.66) | +0 -0 (1.000) | +0 -0 (1.000) |
+| today's judge flagging `partial` too | held-out third (62 pairs) | 33 | 0.85 (0.69-0.93) | 0.97 (0.83-0.99) | +14 -0 (<0.001) | +5 -0 (0.062) |
+| deepseek-thinking alone | held-out third (62 pairs) | 17 | 1.00 (0.82-1.00) | 0.59 (0.41-0.74) | +4 -1 (0.375) | +0 -0 (1.000) |
+| glm-5.4 alone, flagging `partial` too | held-out third (62 pairs) | 27 | 1.00 (0.88-1.00) | 0.93 (0.78-0.98) | +13 -0 (<0.001) | +0 -0 (1.000) |
+| qwen none -> glm-5.4 | held-out third (62 pairs) | 27 | 1.00 (0.88-1.00) | 0.93 (0.78-0.98) | +13 -0 (<0.001) | +0 -0 (1.000) |
+| qwen none -> deepseek-thinking | held-out third (62 pairs) | 30 | 0.93 (0.79-0.98) | 0.97 (0.83-0.99) | +14 -0 (<0.001) | +2 -0 (0.500) |
+| **qwen low -> deepseek-thinking** | held-out third (62 pairs) | 27 | 1.00 (0.88-1.00) | 0.93 (0.78-0.98) | +13 -0 (<0.001) | +0 -0 (1.000) |
+| the same, stage 1 re-run | held-out third (62 pairs) | 29 | 0.93 (0.78-0.98) | 0.93 (0.78-0.98) | +13 -0 (<0.001) | +2 -0 (0.500) |
+| today's check | the other two thirds (118 pairs) | 9 | 1.00 (0.70-1.00) | 0.26 (0.14-0.42) | +0 -0 (1.000) | +0 -0 (1.000) |
+| today's judge flagging `partial` too | the other two thirds (118 pairs) | 34 | 0.76 (0.60-0.88) | 0.74 (0.58-0.86) | +17 -0 (<0.001) | +8 -0 (0.008) |
+| deepseek-thinking alone | the other two thirds (118 pairs) | 17 | 1.00 (0.82-1.00) | 0.49 (0.33-0.64) | +8 -0 (0.008) | +0 -0 (1.000) |
+| glm-5.4 alone, flagging `partial` too | the other two thirds (118 pairs) | 28 | 0.96 (0.82-0.99) | 0.77 (0.61-0.88) | +18 -0 (<0.001) | +1 -0 (1.000) |
+| qwen none -> glm-5.4 | the other two thirds (118 pairs) | 25 | 0.96 (0.80-0.99) | 0.69 (0.52-0.81) | +15 -0 (<0.001) | +1 -0 (1.000) |
+| qwen none -> deepseek-thinking | the other two thirds (118 pairs) | 29 | 0.86 (0.69-0.95) | 0.71 (0.55-0.84) | +16 -0 (<0.001) | +4 -0 (0.125) |
+| **qwen low -> deepseek-thinking** | the other two thirds (118 pairs) | 32 | 0.91 (0.76-0.97) | 0.83 (0.67-0.92) | +21 -1 (<0.001) | +3 -0 (0.250) |
+| the same, stage 1 re-run | the other two thirds (118 pairs) | 34 | 0.85 (0.70-0.94) | 0.83 (0.67-0.92) | +20 -0 (<0.001) | +5 -0 (0.062) |
+
+**What a run would pay.** In the December books the check sent 24 requests (English) and 85 (Czech), about 10 s each,
+16 % and 15 % of the run's LLM time. One check of the snapshot's finished books (below), 1 request in flight, measured
+  per request: today's judge about 4 s; at effort low 11-16 s; deepseek-thinking on the `partial` pairs of a section
+  6-16 s; glm-5.4 30-63 s even for one or two pairs. For one pass over the English book the two-stage check with
+  stage 1 at effort low took 15 stage-1 requests and 163 s, and 94 s of stage 2, against about 65 s today; over
+  the Czech book (36 sections with citations) 36 requests and 561 s, and 428 s of stage 2, against about 155 s.
+  (Stage 2 was measured in two batches, the `partial` pairs of the effort-none stage 1 first and then those only
+  effort low added, so 16 and 40 requests; in a run it is at most one request per section and check.) A run checks
+  each section 1.6-2.4 times (the requests above), three sections at a time, so the estimate is about 1.5-2 more
+  minutes on the English book and 8-11 on the Czech one, before any revision round the new flags cause; stage 1 at
+  effort none saves about half of that, glm-5.4 as stage 2 costs about 25 minutes more on the Czech book. These are
+  estimates from request times, not a measured run.
+
+**On the snapshot's finished books** (new engine, run 1: every cited pair of the final
+sections, as C.4 collected them, today's verdicts stored), the check as it ran left 3 flags in 3 of 15 English sections
+and none in 36 Czech ones. The same finished text under the two-stage checks:
+
+| book | citations | today | qwen none -> deepseek-thinking | qwen low -> deepseek-thinking | qwen none -> glm-5.4 |
+|---|---:|---|---|---|---|
+| English | 90 | 3 (3 sections) | 9 (7 sections) | 8 (8 sections) | 8 (7 sections) |
+| Czech | 285 | 0 | 40 (23 of the 36 sections with citations) | 45 (23 sections) | 26 (20 sections) |
+
+In a run the revision loop would answer these first, so they bound what the author would be left with; Part 2 of
+issue #461 measures it. Stage 2's reason names what is missing (deepseek-thinking on a labelled pair: "The excerpt gives the imperial
+coronation date 5 April 1355, but it does not say the coronation took place in Rome or that it was the peak of
+Karel's career"), so a card for a stage-2 `partial` can say what to fix in one step.
+
+The owner chose the two-stage check with stage 1 at effort low; it becomes the default only if end-to-end runs of both
+bench books hold up (issue #461, Part 2). Until then the check is unchanged.
+
 ### A.10 Checking the citations an author adds (issue #390, A4)
 
 `--check-citations` (with `--check-keys 1-1,2-3`, else every leaf with text) runs only the final

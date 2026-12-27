@@ -1,0 +1,181 @@
+{"method": "judge", "model": "deepseek-v4.1-flash-thinking", "effort": null, "excerpt": "excerpt", "pairs": 180, "sections": 32, "requests": 32, "total_tokens": 166936, "seconds": 470.2}
+{"id": "karel1-9250548883", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-17657ed5cc", "score": 0.5, "verdict": "partial", "reason": "The excerpt states that Ludvík Savojský betrayed and fled and that Karel gathered about 200 knights and 6,000 infantry with help from friends, but it does not say Karel was isolated and instead mentions help from friends."}
+{"id": "karel1-ecda462999", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-394e837f79", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-e4f5d65056", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-8f5255dd93", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-e5f681e90a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-d7362f8733", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-1fd18d901c", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-09bc45f0ac", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-50d57d0d6c", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-b3e8ff46e0", "score": 0.5, "verdict": "partial", "reason": "The excerpt states that the Golden Bull confirmed succession through the female line, but it does not say that this was exceptional at the time."}
+{"id": "karel1-a7478e9db1", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-a6dc1bdf33", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-ccf7e8870f", "score": 0.5, "verdict": "partial", "reason": "The excerpt says New Town's qualities were appreciated in the second half of the 20th century especially by Lorenc and Líbal and mentions Gothic architecture and urban design, but it does not state that the solution combined Gothic architecture with functional spatial organization."}
+{"id": "karel1-613cf92fb7", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel1-f677c776ca", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt only lists a bibliographic entry for Jiří Spěváček's work on the founding of Charles University; it does not say that modern research synthesized prior findings or placed them in the broader context of Luxembourg politics."}
+{"id": "karel1-06b20763ee", "score": 0.0, "verdict": "unsupported", "reason": "E1 is a reference list whose titles say scientists found Charles Bridge was built with eggs, but it does not state that eggs were added to mortar or that this increased resistance to water pressure and frost."}
+{"id": "karel2-0ce185fbd8", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-d8fb7daa55", "score": 0.0, "verdict": "unsupported", "reason": "E1 says the draft was prepared with Duke Rudolf and Chancellor Jan of Středa and that the articles were adopted in two phases, but it does not say the two-phase process reflected a need for consensus between the emperor and the princely estates."}
+{"id": "karel2-7bfcf0305e", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-bc18dbbe19", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-0e1989a8bd", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-fb94c44143", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-504d648095", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-c8457419f2", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-53641d2702", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-452f62d171", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-0ff1ce2859", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt states that New Town Prague was founded in 1348 with an area of approximately 360 ha, but it does not say the area exceeded 360 ha or that its size was an intentional expression of ambitions."}
+{"id": "karel2-fea6d978dd", "score": 0.0, "verdict": "unsupported", "reason": "E1 is a bibliographic reference list with titles and URLs about Karlův most, but it does not state that the bridge was renamed or assert its connection to its founder in the 14th century."}
+{"id": "karel2-cf9c85906b", "score": 0.0, "verdict": "unsupported", "reason": "E2 is a bibliographic reference list including sources on Karlštejn and its reconstruction, but it does not state that the monuments' current state results from continuous care and restoration balancing authenticity with public access."}
+{"id": "karel3-581ec1a639", "score": 0.5, "verdict": "partial", "reason": "The excerpt states the first meeting in Parma and the sincere lifelong bond, but it does not date the meeting to 1332."}
+{"id": "karel3-93cf78de66", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-7ffae35e2b", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-96cfc5a19e", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-27b4df6d39", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-2127371c76", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt is only a list of bibliographic references, including a title on dynastic marriage politics, and does not state the claimed conclusion about systematic work to secure dynastic stability and territorial extent."}
+{"id": "karel2-0903bbd28c", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-716081c8bf", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel2-9cfa9ad6f2", "score": 0.5, "verdict": "partial", "reason": "The excerpt states that the decisive battle at San Felice took place on 25 November 1332 and that Charles won despite being wounded, but it does not say that the battle consolidated his reputation as a capable commander and politician."}
+{"id": "karel2-90f0d0b0a4", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt only lists bibliographic identifiers and a Wikipedia URL for 'Zlatá bula Karla IV.'; it does not state Charles IV's awareness of the need to stabilize relations with the electors or the document's rules on election and the electors' status."}
+{"id": "karel2-20e28305e4", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt is a list of bibliographic references and an article title about Charles IV's dynastic plans; it does not state that those plans were carefully thought out to ensure the long-term stability of the Luxembourg dynasty."}
+{"id": "karel3-909d9fd71a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-8c860ad4c1", "score": 0.5, "verdict": "partial", "reason": "E1 describes the two-stage adoption and says the law became the empire's basic constitutional law until 1806, but it does not say the two-stage process ensured broader legitimacy."}
+{"id": "karel3-52ea8ad537", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-c400198724", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-c36421190b", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-8a96245a1e", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt is a reference-list entry whose title says Charles Bridge was built with eggs and scientists found this, but it does not state that egg whites were used as a binder in mortar or that this was verified by sample analysis."}
+{"id": "karel3-b92026618c", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt is a bibliography listing entries about Karlštejn, including a chapter title referring to the castle as a sacral precinct, but it does not state that the design reflected a hierarchy of sacral and secular functions or that the core was an inaccessible precinct for valuables."}
+{"id": "karel3-3bf82bc92d", "score": 0.5, "verdict": "partial", "reason": "E1 lists Charles University in 1348 among Charles IV's Prague projects, but does not state that it was a key act of cultural policy or originally called Prague University."}
+{"id": "karel3-76e0a2d97c", "score": 0.0, "verdict": "unsupported", "reason": "E2 only lists Spěváček's 1988 title among bibliographic references; it does not say historiography gives the topic extensive attention or that the work analyzes its context and motives."}
+{"id": "karel3-2c0c918301", "score": 0.0, "verdict": "unsupported", "reason": "E1 only records New Town Prague and its 1348 date and area; it does not describe it as a functional supplement to Old Town and Hradčany or say it addressed spatial limits and economic-demographic potential."}
+{"id": "karel3-5be121012a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel3-e6adc76b02", "score": 0.5, "verdict": "partial", "reason": "E3 says Lorenc's 1973 monograph assessed high Gothic architecture and the exceptional urban design, but does not identify him as an art historian."}
+{"id": "karel5-c249d5913b", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel5-2f176c426b", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel5-9fbb56fe4d", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel5-056a1a7aaf", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel5-60736daf4f", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "karel5-20ce44f820", "score": 0.5, "verdict": "partial", "reason": "The excerpt says New Town's qualities were appreciated only in the second half of the 20th century and that Vilém Lorenc's 1973 monograph assessed its High Gothic architecture and urban design, but it does not describe Lorenc as an art historian or say the qualities were 'fully' appreciated."}
+{"id": "karel5-7626fd5f05", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt discusses appreciation of New Town and the work of Lorenc and Líbal on its historical center, not chronicles or historical sources confirming Charles IV's founding acts as key to Prague's rise."}
+{"id": "karel5-f49526c27a", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt is a bibliography of works on Charles University and Prague and does not state that historical sources confirm Charles IV's founding acts were key to Prague becoming a major medieval European city."}
+{"id": "karel5-b1225ae72d", "score": 0.5, "verdict": "partial", "reason": "The excerpt gives Karel's birth date and place but does not name his parents Jan Lucemburský and Eliška Přemyslovna."}
+{"id": "karel5-ed2b639e9c", "score": 0.5, "verdict": "partial", "reason": "The excerpt says Ludvík Savojský betrayed and fled and that Karel gathered about 200 knights and 6,000 infantry with help from friends, but it does not say Karel was isolated."}
+{"id": "karel5-01636941fe", "score": 0.5, "verdict": "partial", "reason": "The excerpt says Karel first met his younger brother Jan Jindřich in Parma and their sincere relationship lasted all their lives, but it does not say it became a pillar of later dynastic politics."}
+{"id": "karel5-ecd155fede", "score": 0.5, "verdict": "partial", "reason": "The excerpt gives the Czech coronation date 2 September 1347 and the Roman-German coronation date 26 November 1346, but it does not mention an election in 1346 or that the coronation took place in Bonn."}
+{"id": "karel5-3092c12a3d", "score": 1.0, "verdict": "supported", "reason": "The excerpt names Ludvík IV. Bavor as predecessor and Karel IV. as successor."}
+{"id": "karel5-3549f3c698", "score": 0.5, "verdict": "partial", "reason": "The excerpt gives the imperial coronation date 5 April 1355, but it does not say the coronation took place in Rome or that it was the peak of Karel's career."}
+{"id": "karel5-df367c8639", "score": 1.0, "verdict": "supported", "reason": "The excerpt lists Karel as Emperor of the Holy Roman Empire for 1355–1378 and gives his death in 1378."}
+{"id": "karel5-9452d82038", "score": 0.5, "verdict": "partial", "reason": "The excerpt gives the Italian coronation date 6 January 1355 and the imperial coronation date 5 April 1355, but it does not say this strengthened his position on the Apennine peninsula."}
+{"id": "karel5-cb91893ebc", "score": 0.5, "verdict": "partial", "reason": "The excerpt names Václav IV as successor in Bohemia and Zikmund Lucemburský as successor as emperor, but it does not say Václav IV was Karel's son."}
+{"id": "karel5-da753bdae5", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt is only a list of bibliographic references and links, including items about Charles Bridge and eggs, and does not state that archaeological research or material analysis confirmed innovative binders or organic additives."}
+{"id": "photo1-af6eb89851", "score": 0.5, "verdict": "partial", "reason": "The excerpt says ATP and NADPH formed in the light phase are used in the dark phase to form glucose, but it does not name the Calvin cycle."}
+{"id": "photo1-e18de1e9ab", "score": 0.5, "verdict": "partial", "reason": "E1 describes proton pumping into the thylakoid lumen and the energetically favorable return coupled to ATP synthesis, but it does not give the electrochemical proton-gradient potential or the Δp formula."}
+{"id": "photo1-5404316bfb", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-1c188f06cd", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-74e1399540", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-a1eeb3d9d0", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-87f29984dc", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-c0f70e5a48", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-bfd8dea6db", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-59a77ecacc", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt describes phosphorylation of 3-P-Gri to 1,3-bisphosphoglycerate using ATP, but does not mention reduction to G3P or the use of NADPH."}
+{"id": "photo1-cd22907e30", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-bfc0bf9ff7", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt mentions ATP consumption for phosphorylation but does not state that reduction to G3P consumes six molecules of NADPH."}
+{"id": "photo1-67e0756069", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt says the light-independent reactions consume ATP and NADPH from the previous phase, but does not state that darkness inhibits the cycle through depletion of these substrates."}
+{"id": "photo1-f086331174", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-5451858172", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-05c25a6753", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-e70065470f", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "photo1-59e103443a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-4f8fad9c92", "score": 0.0, "verdict": "unsupported", "reason": "E1 says the Analytical Engine was the first design for a program-controlled computer and that Lovelace conceived a theoretical program, but it does not mention the Difference Engine comparison or assert general-purpose capability for any arithmetic operation defined by instructions."}
+{"id": "babbage1-c2140985ef", "score": 0.0, "verdict": "unsupported", "reason": "E1 discusses the Analytical Engine, Lovelace's program, and Turing machines, but it does not mention the mill or store or their arithmetic and memory functions."}
+{"id": "babbage1-f08a7e1b88", "score": 0.0, "verdict": "unsupported", "reason": "E1 mentions Turing's 1936 Turing machine and what it can execute, but it does not say that varying instruction sequences on the Analytical Engine could compute any Turing-computable function."}
+{"id": "babbage1-c17debd8dd", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-892e6025c1", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-2a23ec3cd8", "score": 0.5, "verdict": "partial", "reason": "The excerpt states Menabrea published a description of 'the engine' in French based on Babbage's 1840 Turin lectures, but it does not name it the Analytical Engine."}
+{"id": "babbage1-9d33146454", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-c96c71567e", "score": 0.5, "verdict": "partial", "reason": "The excerpt says Lovelace's additions included a way to calculate Bernoulli numbers using the machine, widely considered the first complete computer program, but it does not identify Note G."}
+{"id": "babbage1-d7e3c1dcee", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-712d8dbd6b", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-fc192da6b8", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-b5dbb7772c", "score": 0.0, "verdict": "unsupported", "reason": "E2 says stored-program computers encode instructions and data with the same mechanism, but it does not mention the von Neumann architecture, a central processing unit, memory, or input/output mechanisms."}
+{"id": "babbage1-c1f6bc9541", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-077b804d54", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-91fd8d865a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-9025970d16", "score": 0.0, "verdict": "unsupported", "reason": "E3 only calls the Williams tube the first truly random-access memory; it does not mention serial-access memory, mercury delay lines, or access time depending on data location."}
+{"id": "babbage1-792e54ec4f", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-47f4618c64", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-17bb82c47f", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-84210df418", "score": 0.5, "verdict": "partial", "reason": "E1 states that Babbage's Analytical Engine was the first design for a program-controlled computer in the 1830s, but it does not say it was general-purpose or mechanical."}
+{"id": "babbage1-5f979c16fd", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-737ffc1f2c", "score": 0.0, "verdict": "unsupported", "reason": "E1 says ENIAC (1946) was Turing complete with conditional branching and programmable for a wide range of problems, but it gives 1946 rather than 1945."}
+{"id": "babbage1-f9a4bfed87", "score": 0.5, "verdict": "partial", "reason": "E1 says ABC and Colossus were not stored-program machines and that ENIAC was general-purpose and programmable, but it does not say ABC or Colossus were fixed-function or that ENIAC differed from them in that respect."}
+{"id": "babbage1-4002037c12", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-f01b74cef5", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-f9db4fd540", "score": 0.5, "verdict": "partial", "reason": "E2 gives flowcharts, paper notes, detailed engineering designs, and physical rewiring/rebuilding, but it does not mention connecting cables, setting switches, or function tables."}
+{"id": "babbage1-9da356e13e", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage1-40b7b603ac", "score": 0.5, "verdict": "partial", "reason": "E1 says ENIAC was Turing complete and its program was held in switches and patch cords rather than machine-changeable memory, but it does not state that this prevented dynamic modification of its own instructions."}
+{"id": "babbage1-cad05b90f5", "score": 0.5, "verdict": "partial", "reason": "E1 says Turing and Zuse investigated holding program and data in memory and that von Neumann wrote a paper describing the architecture, but it does not say the constraint drove them or that von Neumann himself investigated it."}
+{"id": "babbage2-161b1570df", "score": 0.5, "verdict": "partial", "reason": "E1 states that ENIAC used thermionic valves and combined Turing-complete programmability with electronic speed, but it does not mention the Analytical Engine, brass gears, or punched cards."}
+{"id": "babbage2-a7a3c2863a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-7c8d713208", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-ad068544cc", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-7d2ca83e70", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-a3a94260cf", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-a2cda11cfc", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-abdff5618a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-bce12ca889", "score": 0.5, "verdict": "partial", "reason": "E3 says that because mapping problems was complex, programs were changed only after many tests of the current program, but it does not say programs were rarely changed or tested before being considered final."}
+{"id": "babbage2-1dec9157ea", "score": 0.5, "verdict": "partial", "reason": "E3 says verification and debugging were aided by ENIAC's step-by-step execution, but it does not mention operators tracing data flow through vacuum tube circuits."}
+{"id": "babbage2-4654074eec", "score": 0.5, "verdict": "partial", "reason": "E1 says ENIAC's 20 storage locations were too small to hold data and programs, but it does not call limited storage the primary constraint and also cites wartime priorities."}
+{"id": "babbage2-6847d1e72f", "score": 0.5, "verdict": "partial", "reason": "E1 says WWII priorities required rapid completion and that the stored-program idea was not initially implemented, but it does not say this led to adoption of the plugboard method or that the method was inefficient."}
+{"id": "babbage2-8e6bc4e328", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-014892688e", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-b7ccbaecf4", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-f6b0c0b835", "score": 0.5, "verdict": "partial", "reason": "E1 says Lovelace's additions included a way to calculate Bernoulli numbers using the machine, widely considered the first complete computer program, but it does not call them Lovelace's Notes or state that they were the first published algorithm intended for machine execution."}
+{"id": "babbage2-8e732bb9e5", "score": 0.5, "verdict": "partial", "reason": "E2 says Lovelace is often described as the first computer programmer and that scholars dispute how much of the ideas were her own despite handwriting evidence, but it does not say her work is cited as the first computer program."}
+{"id": "babbage2-ef1a8e45b0", "score": 0.0, "verdict": "unsupported", "reason": "E1 says her additions included a way to calculate Bernoulli numbers using the machine, widely considered the first complete computer program, but it does not mention the Notes, Note G, or that this was the most significant contribution."}
+{"id": "babbage2-9e544682e6", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-0c9bea1740", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-5d5868a860", "score": 0.5, "verdict": "partial", "reason": "E3 says Babbage's Analytical Engine was the first program-controlled design and that Lovelace conceived a first theoretical program, with Turing's Turing machine a century later, but it does not mention the Notes or describe them as a bridge."}
+{"id": "plates1-a12c38fb2c", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-50b88a49e2", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-a55658994f", "score": 0.5, "verdict": "partial", "reason": "E1 says Wegener's work was initially not widely accepted mostly for lack of a reasonable physical mechanism, but it does not say the criticism was immediate and sustained or that the observational evidence was compelling."}
+{"id": "plates1-dcd3818e76", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-4a394d2143", "score": 0.5, "verdict": "partial", "reason": "E2 gives the 1924 Graz appointment and his focus on atmospheric physics and tornadoes, and notes withering criticism from most experts, but it does not say the theory remained marginalised throughout his lifetime."}
+{"id": "babbage2-a8f770bcc9", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-2e272f49ec", "score": 0.0, "verdict": "unsupported", "reason": "E1 says stored-program computers encode instructions and data with the same mechanism and contrasts them with plugboard or fixed-control designs, but it does not mention the von Neumann name or self-modification of instructions during execution."}
+{"id": "babbage2-fa03b986e6", "score": 0.5, "verdict": "partial", "reason": "E2 states that the Baby was the first electronic stored-program computer, ran its first program on 21 June 1948, and used a Williams tube random-access memory, but it does not state that the memory was read-write."}
+{"id": "babbage2-0736e61e19", "score": 0.5, "verdict": "partial", "reason": "E2 gives the Baby's memory as 1 kilobit (1,024 bits), but it does not say that this capacity constrained or dictated the simplicity of its initial programs."}
+{"id": "babbage2-7ddb691e5c", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-88dc37def6", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-e77d4c3b6b", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-90c3059b82", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "babbage2-4002869ee9", "score": 0.0, "verdict": "unsupported", "reason": "E4 lists the Baby and EDSAC with dates and EDSAC's wide-community service and mercury delay lines, but it does not say that the Baby's success paved the way for EDSAC."}
+{"id": "plates1-0347354f9a", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-4fdd028460", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-9bd1bc9861", "score": 0.5, "verdict": "partial", "reason": "E3 states that older, cooler, denser oceanic crust slips beneath less dense oceanic crust and mentions ocean-to-continent subduction, but it does not state that continental crust is less dense or that the same mechanism applies to it."}
+{"id": "plates1-310d9247e0", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-44a931aaf4", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-d6c1608e8e", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-21062b1c05", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-c763f06e62", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-37bf834754", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-a5ca747637", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt says the rigid lithosphere slides down the hot, raised asthenosphere below mid-ocean ridges, but it does not state that the lithosphere is elevated by thermal expansion of the asthenosphere."}
+{"id": "plates1-e2d1ba064f", "score": 0.5, "verdict": "partial", "reason": "The excerpt says the rigid lithosphere slides down the hot, raised asthenosphere below mid-ocean ridges, but it does not say this sliding is driven by gravity."}
+{"id": "plates1-4335c54bea", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-dad8adc293", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt says slab pull is the motivating force for seafloor spreading ridges and that plates can also be driven by ridge push, but it does not compare their significance for overall plate velocity."}
+{"id": "plates1-d29aaa061c", "score": 0.5, "verdict": "partial", "reason": "The excerpt says the rigid lithosphere and tectonic plates move as solid bodies atop the asthenosphere, but it does not say the asthenosphere offers relatively low resistance to plastic flow."}
+{"id": "plates1-acdf7405c4", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt only names the simplified model of mantle convection and does not describe heat from the core driving mantle flow or interaction with the lithosphere at ridges and trenches."}
+{"id": "plates1-b90d574120", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt describes subduction and sinking driven by temperature difference, but it does not identify slab pull as a force or say a subducting plate pulls itself into the mantle."}
+{"id": "plates1-719a11f8a2", "score": 0.0, "verdict": "unsupported", "reason": "The excerpt says subduction is the driving force behind plate tectonics, but it does not mention a continuing debate over mantle convection versus plate-boundary forces or identify slab pull as the most potent mechanism."}
+{"id": "plates1-c8eae88dff", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-a6a4f72d65", "score": 0.5, "verdict": "partial", "reason": "E1 states that the conclusion of seafloor spreading led to the 'Great Global Rift' concept, but it does not say the 1947 discovery plus detection of similar ridges in other ocean basins was the cause."}
+{"id": "plates1-254ce934c6", "score": 0.0, "verdict": "unsupported", "reason": "E1 mentions the 'conveyor belt' or Vine–Matthews–Morley hypothesis and magma rising at ridge crests to create new crust, but it does not say the hypothesis proposed that magma records the magnetic field direction when it solidifies."}
+{"id": "plates1-087944cbd8", "score": 0.5, "verdict": "partial", "reason": "E2 says the seafloor spreading hypothesis explains zebra-like magnetic striping and mid-ocean ridge construction, but it does not state that spreading creates symmetrical polarity stripes on either side of the ridge."}
+{"id": "plates1-335cb99059", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-e7253f2c9f", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-2cfa838c6d", "score": 0.5, "verdict": "partial", "reason": "E3 contrasts chemical effects of fast and slow spreading on the Mg/Ca ratio, but it does not mention morphological differences or the East Pacific Rise and Mid-Atlantic Ridge."}
+{"id": "plates1-d2e5139177", "score": 1.0, "verdict": "supported", "reason": ""}
+{"id": "plates1-8e4b358eeb", "score": 1.0, "verdict": "supported", "reason": ""}
