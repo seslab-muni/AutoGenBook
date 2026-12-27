@@ -37,6 +37,7 @@ _ALL_MUTABLE_FIELDS = (
     "citation_style",
     "extended_reviews",
     "ai_statement",
+    "chapter_digests",
 )
 
 
@@ -72,6 +73,7 @@ def _to_domain(record: ProjectRecord, owner_name: str) -> Project:
         citation_style=record.citation_style,
         extended_reviews=record.extended_reviews,
         ai_statement=record.ai_statement,
+        chapter_digests=record.chapter_digests,
     )
 
 
@@ -239,6 +241,7 @@ class SqlAlchemyProjectRepository:
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             ai_statement=project.ai_statement,
+            chapter_digests=project.chapter_digests,
             created_at=project.created_at,
             updated_at=project.updated_at,
         )

@@ -175,6 +175,8 @@ IMPORTED_SPEC_FILENAME = "imported_spec.sha256"
 IMPORTED_OUTLINE_VERSION_FILENAME = "imported_outline_version"
 # Issue #386: per section a citation check checks, the hash of the text it was given (in `out/`).
 CHECKED_TEXTS_FILENAME = "citation_check_texts.json"
+# The old CLI (`autogenbook/`): it knows no flag the new engine added after the switch.
+LEGACY_ENTRYPOINT = "main.py"
 OUT_DIRNAME = "out"
 KB_DIRNAME = "kb"
 
@@ -305,6 +307,14 @@ def build_command(
         argv.append("--check-citations")
         if options.check_keys:
             argv += ["--check-keys", ",".join(options.check_keys)]
+    if Path(str(settings.cli_entrypoint)).name != LEGACY_ENTRYPOINT:
+        # Issue #449 (the new engine only): chapter summaries and key terms, a glossary.
+        if options.draft_digests:
+            argv.append("--draft-digests")
+            if options.digest_keys:
+                argv += ["--digest-keys", ",".join(options.digest_keys)]
+        elif options.digests:
+            argv.append("--digests")
     if options.plan_only:
         # Issue #185: an outline proposal, not a book.
         argv.append("--plan-only")
@@ -371,7 +381,7 @@ def build_command(
         env["AUTOGENBOOK_BOOK_AUTHOR"] = author.strip()
     if concurrency is not None:
         env["AUTOGENBOOK_CONCURRENCY"] = str(concurrency)
-    if options.check_citations:
+    if options.check_citations or options.draft_digests:
         # One request at a time: beside a run on the same key (3 of the gateway's 4 parallel
         # requests per key) a whole-book check never takes more than the last one.
         env["AUTOGENBOOK_CONCURRENCY"] = "1"

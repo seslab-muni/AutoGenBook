@@ -64,10 +64,27 @@ class AiUseFacts(BaseSchema):
     editors: int
     """People whose changes are in the text."""
     commenters: int
+    digests: int = 0
+    """Chapter summaries with key terms the system drafted, counted when the exports print them."""
+    digests_edited: int = 0
+    """Of those, the ones people changed after the system's draft."""
+
+
+class DigestProvenance(BaseSchema):
+    """How one chapter's summary and key terms came to be (issue #449). `origin`: `system` (a
+    run's draft, unchanged) or `people` (a person's text)."""
+
+    node_id: uuid.UUID
+    number: str
+    title: str
+    origin: Literal["system", "people"]
+    drafts: list[DraftOut]
+    editors: list[str]
 
 
 class BookProvenance(BaseSchema):
     sections: list[SectionProvenance]
+    digests: list[DigestProvenance] = []
     facts: AiUseFacts
     language: str
     statement: list[str]

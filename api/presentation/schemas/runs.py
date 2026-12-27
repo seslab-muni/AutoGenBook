@@ -108,6 +108,10 @@ class RunOptionsOut(BaseSchema):
     check_keys: list[str] = Field(default_factory=list)
     # Issue #384: the project's statement of AI use at run creation (export runs write it).
     ai_statement: bool = False
+    # Issue #449: the project's chapter digests at run creation; `digest` runs: the chapters drafted
+    # (cli keys; empty = every chapter with text).
+    digests: bool = False
+    digest_keys: list[str] = Field(default_factory=list)
 
 
 class Run(BaseSchema):
