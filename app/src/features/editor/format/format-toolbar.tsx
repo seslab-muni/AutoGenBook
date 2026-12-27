@@ -27,7 +27,7 @@ import {
   Sigma,
   SquareSigma,
   Table,
-  TextQuote,
+  Quote,
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
@@ -90,7 +90,7 @@ const ICONS: Partial<Record<FormatId, LucideIcon>> = {
   'editor.link': Link,
   'editor.bulletList': List,
   'editor.orderedList': ListOrdered,
-  'editor.quote': TextQuote,
+  'editor.quote': Quote,
   'editor.cite': BookMarked,
   'editor.math': Sigma,
   'editor.displayMath': SquareSigma,
