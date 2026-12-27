@@ -14,6 +14,7 @@ import {
   type CitationRendering,
 } from '@/features/editor/lib/citation-rendering';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
+import { keyboardActedLast } from '@/lib/input-modality';
 import {
   CITATION_DESELECT_EVENT,
   CITATION_SELECT_EVENT,
@@ -48,8 +49,9 @@ function chipOf(target: EventTarget | null): HTMLElement | null {
  * above the screen), or when the keyboard brings a chip focus (the read-only view's chips are
  * buttons) or the Write view's selection onto a citation atom. A finger cannot hover: a tap, as a
  * click, opens the evidence dialog and no preview (the owner's iPad, 2026-12-27). Which input is in
- * use is read from each event (`pointerType`, a key press), not from the device's media features,
- * so a tablet with a trackpad or a touchscreen laptop previews for the one and not the other.
+ * use is read from each event (`pointerType`, `keyboardActedLast`), not from the device's media
+ * features, so a tablet with a trackpad or a touchscreen laptop previews for the one and not the
+ * other.
  * A tooltip: it never takes focus, is described by the chip (`aria-describedby`), sits in a fixed
  * layer so nothing moves, and closes on any press, on Escape, on scroll, when the pointer or focus
  * leaves, and while the evidence dialog is open (`suppressed`).
@@ -75,24 +77,6 @@ export function CitationPopover({
           `[data-cite-signature="${CSS.escape(anchor.getAttribute('data-cite-signature') ?? '')}"]`,
         ) ?? null)
       : anchor;
-
-  // What last moved focus or the selection: only the keyboard's move onto a chip previews it, not
-  // a tap's or a click's, nor the dialog handing focus back after one. Kept while the dialog is open.
-  const keyboardRef = useRef(true);
-  useEffect(() => {
-    const onPointer = () => {
-      keyboardRef.current = false;
-    };
-    const onKey = () => {
-      keyboardRef.current = true;
-    };
-    document.addEventListener('pointerdown', onPointer, true);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer, true);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, []);
 
   useEffect(() => {
     if (!root || suppressed) return undefined;
@@ -125,7 +109,8 @@ export function CitationPopover({
     };
     const onReach = (event: Event) => {
       const chip = chipOf(event.target);
-      if (chip && keyboardRef.current) show(chip);
+      // Only the keyboard's move: not a tap's or a click's, nor the dialog handing focus back.
+      if (chip && keyboardActedLast()) show(chip);
     };
     const onOut = (event: Event) => {
       const chip = chipOf(event.target);

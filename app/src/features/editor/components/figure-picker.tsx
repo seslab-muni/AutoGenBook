@@ -166,7 +166,8 @@ export function FigurePicker({
                       variant="secondary"
                       size="icon-xs"
                       aria-label={`Refer to ${caption}`}
-                      className="absolute top-1.5 right-1.5 opacity-0 shadow-xs group-hover/tile:opacity-100 focus-visible:opacity-100"
+                      // Shown on hover; always where a finger may be the input (nothing hovers there).
+                      className="absolute top-1.5 right-1.5 opacity-0 shadow-xs group-hover/tile:opacity-100 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
                       onClick={() => insert(figure, true)}
                     >
                       <Link2 />

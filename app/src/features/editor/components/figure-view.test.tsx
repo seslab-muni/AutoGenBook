@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -157,6 +157,24 @@ describe('figures in MarkdownView', () => {
     const first = screen.getByRole('link', { name: 'Obr.\u00a02.1' });
     expect(first).toHaveAttribute('href', `#figure-${FIRST.key}`);
     expect(screen.getByRole('link', { name: 'obr.\u00a02.2' })).toBeInTheDocument();
+  });
+
+  // Issue #476: a tap on a touch screen focuses the link (Chrome); the picture is for a hovering
+  // pointer or the keyboard's focus, not for that.
+  it("shows a reference's picture on the keyboard's focus, not on a tap's", async () => {
+    renderWith(`[fig:${FIRST.key}] shows it.`);
+    const link = screen.getByRole('link', { name: 'Obr.\u00a02.1' });
+    const picture = () => document.querySelector('[data-slot="hover-card-content"]');
+
+    fireEvent.pointerDown(link, { pointerType: 'touch' });
+    act(() => link.focus());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(picture()).toBeNull();
+    act(() => link.blur());
+
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => link.focus());
+    await waitFor(() => expect(picture()).not.toBeNull());
   });
 
   it('prints the caption as the engine does', () => {
