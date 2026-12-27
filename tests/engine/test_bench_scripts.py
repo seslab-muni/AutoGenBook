@@ -569,6 +569,20 @@ def test_bench_citation_support_prompt_variant_compare_combine_and_split(tmp_pat
     by_id = {r["id"]: r for r in both[1:]}
     assert by_id[positives[0]]["score"] == 0.0 and by_id[supports[0]]["score"] == 0.5 and by_id[supports[1]]["score"] == 1.0
 
+    # Two stages: base's `partial`/`unsupported`/`supported` decide, cand judges what base calls `partial`.
+    first = scores("first", {i: "supported" for i in ids} | {positives[0]: "unsupported", positives[1]: "partial", supports[0]: "partial"})
+    rows = bench.cascade(first, cand, flags2=frozenset({"unsupported", "partial"}))
+    by_id = {r["id"]: r for r in rows[1:]}
+    assert by_id[positives[0]]["score"] == 0.0 and by_id[positives[0]]["stage"] == 1
+    assert by_id[positives[1]]["score"] == 0.0 and by_id[positives[1]]["stage"] == 2  # cand: unsupported
+    assert by_id[supports[0]]["score"] == 0.0  # cand: partial, flagged under the default stage-2 flags
+    assert by_id[positives[2]]["score"] == 1.0  # base passed it: stage 2 never sees it
+    assert rows[0]["cascade"]["stage2_share"] == round(2 / len(ids), 3)
+    strict = {r["id"]: r for r in bench.cascade(first, cand, flags2=frozenset({"unsupported"}))[1:]}
+    assert strict[supports[0]]["score"] == 1.0
+    wider = {r["id"]: r for r in bench.cascade(first, cand, flags2=frozenset({"unsupported", "partial"}), also_when=cand)[1:]}
+    assert wider[positives[2]]["score"] == 0.0 and wider[positives[2]]["stage"] == 2  # cand disagrees with base's pass
+
     split = tmp_path / "split.json"
     split.write_text(json.dumps({"ids": ids[:4]}), encoding="utf-8")
     assert [i["id"] for i in bench.select(items, split, "held")] == ids[:4]

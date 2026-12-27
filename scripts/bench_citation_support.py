@@ -67,6 +67,11 @@ Commands:
         `--split`: only the held-out pairs of a split file, or the others.
     combine a.jsonl b.jsonl --out both.jsonl
         Judges that must all pass a pair: the lowest score per pair.
+    cascade stage1.jsonl stage2.jsonl [--stage2-flags unsupported] [--also-when c.jsonl] --out two-stage.jsonl
+        A two-stage check from stored verdicts: stage 1's `unsupported` is
+        flagged, its `supported` passes, its `partial` goes to stage 2 (with
+        `--also-when`, so do the `supported` pairs judge c does not call
+        `supported`), which flags on `unsupported` or `partial` (default).
     report items.jsonl --labels labels.jsonl [--scores a.jsonl ...]
         Label rates, and per detector the precision and recall of flagging
         a citation that does not support its sentence at each threshold; for
@@ -745,6 +750,38 @@ def combine(files: list[Path]) -> list[dict[str, Any]]:
     return rows
 
 
+def cascade(stage1: Path, stage2: Path, *, flags2: frozenset[str], also_when: Path | None = None) -> list[dict[str, Any]]:
+    """A two-stage check, from two judges' stored verdicts: stage 1 flags
+    `unsupported` and passes `supported`; its `partial` pairs (and, with
+    `also_when`, the `supported` pairs that third judge does not call
+    `supported`) go to stage 2, which flags them when its verdict is in
+    `flags2`. Scores are 0 (flagged) or 1. The cost record is stage 1's, plus
+    the stage-2 share of stage 2's tokens and seconds (stage 2 judging only
+    that share, at its per-pair cost), plus the third judge's whole cost."""
+    meta1, _s1, v1 = read_scores(stage1)
+    meta2, _s2, v2 = read_scores(stage2)
+    meta3, v3 = ({}, {}) if also_when is None else (lambda m, _s, v: (m, v))(*read_scores(also_when))
+    rows: list[dict[str, Any]] = []
+    sent = 0
+    for i, first in v1.items():
+        second = first == "partial" or (first == "supported" and also_when is not None and v3.get(i) not in ("supported", None))
+        if second:
+            sent += 1
+            verdict = v2.get(i)
+            score = None if verdict is None else (0.0 if verdict in flags2 else 1.0)  # no stage-2 verdict: not flagged
+        else:
+            verdict = first
+            score = None if first is None else (0.0 if first == "unsupported" else 1.0)
+        rows.append({"id": i, "score": score, "verdict": verdict, "stage": 2 if second else 1})
+    share = sent / max(1, len(v1))
+    meta = {"method": "judge", "model": f"{meta1.get('model')} -> {meta2.get('model')}", "effort": f"{meta1.get('effort')} -> {meta2.get('effort')}",
+            "cascade": {"stage1": stage1.name, "stage2": stage2.name, "also_when": also_when.name if also_when else None,
+                        "stage2_flags": sorted(flags2), "stage2_share": round(share, 3)},
+            "pairs": meta1.get("pairs"), "sections": meta1.get("sections"), "requests": meta1.get("requests"),
+            **{k: round((meta1.get(k) or 0) + share * (meta2.get(k) or 0) + (meta3.get(k) or 0), 1) for k in ("total_tokens", "seconds")}}
+    return [meta, *rows]
+
+
 def compare(
     items: list[dict[str, Any]], labels: dict[str, str], baseline: Path, score_files: list[Path], *, title: str = "",
 ) -> str:
@@ -857,6 +894,12 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--scores", nargs="+", required=True)
     cp.add_argument("--split", default=None, help="a split file (`ids`: the held-out pairs)")
     cp.add_argument("--part", choices=("all", "held", "dev"), default="all")
+    cs = sub.add_parser("cascade", help="a two-stage check from two judges' stored verdicts")
+    cs.add_argument("stage1")
+    cs.add_argument("stage2")
+    cs.add_argument("--stage2-flags", choices=("unsupported", "unsupported,partial"), default="unsupported,partial")
+    cs.add_argument("--also-when", default=None, help="a third judge's scores: its non-`supported` pairs stage 1 passes go to stage 2 too")
+    cs.add_argument("--out", required=True)
     cb = sub.add_parser("combine", help="judges that must all pass a pair: the lowest score per pair")
     cb.add_argument("scores", nargs="+")
     cb.add_argument("--out", required=True)
@@ -882,6 +925,12 @@ def main(argv: list[str] | None = None) -> int:
         chosen = pick(pool, args.per_lang, args.seed)
         write_jsonl(Path(args.out), chosen)
         print(f"[citation bench] {len(chosen)} pair(s): {dict(Counter(i.get('lang', '') for i in chosen))} -> {args.out}")
+        return 0
+    if args.command == "cascade":
+        rows = cascade(Path(args.stage1), Path(args.stage2), flags2=frozenset(args.stage2_flags.split(",")),
+                       also_when=Path(args.also_when) if args.also_when else None)
+        write_jsonl(Path(args.out), rows)
+        print(f"[citation bench] {len(rows) - 1} pair(s), {rows[0]['cascade']['stage2_share']:.0%} to stage 2 -> {args.out}")
         return 0
     if args.command == "combine":
         rows = combine([Path(p) for p in args.scores])
