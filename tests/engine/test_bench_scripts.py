@@ -486,3 +486,104 @@ def test_bench_citation_support_regress_refuses_a_record_without_verdicts(tmp_pa
     with pytest.raises(SystemExit, match="no verdicts"):
         bench.main(["regress", str(items_path), "--labels", str(labels_path), "--expect", str(expect), "--fake-llm"])
 
+
+
+def test_bench_citation_support_throttle_guard_waits_once_then_stops() -> None:
+    """Issue #461: the shared key's rule. The first 429 waits and sends the request once more;
+    a second 429 stops the run, and every request after it fails without reaching the endpoint."""
+    import asyncio
+
+    import httpx
+
+    bench = _load("bench_citation_support")
+    answers = iter([429, 200, 429, 429])
+    sent: list[int] = []
+
+    class Endpoint(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            sent.append(1)
+            return httpx.Response(next(answers))
+
+    async def scenario() -> None:
+        guard = bench.ThrottleGuard(Endpoint(), wait_s=0)
+        async with httpx.AsyncClient(transport=guard) as client:
+            assert (await client.post("http://gw/v1/chat/completions", content=b"{}")).status_code == 200
+            assert guard.throttled == 1 and not guard.stopped
+            with pytest.raises(bench.Throttled):
+                await client.post("http://gw/v1/chat/completions", content=b"{}")
+            assert guard.stopped and guard.throttled == 2
+            calls = len(sent)
+            with pytest.raises(bench.Throttled):
+                await client.post("http://gw/v1/chat/completions", content=b"{}")
+            assert len(sent) == calls  # stopped: nothing more reaches the endpoint
+
+    asyncio.run(scenario())
+
+
+def test_bench_citation_support_prompt_variant_compare_combine_and_split(tmp_path) -> None:
+    """Issue #461: a judge prompt read from another pack root, judge configurations side by side
+    with paired tests against a baseline, two judges that must both pass a pair, and a held-out split."""
+    bench = _load("bench_citation_support")
+    set_dir = REPO_ROOT / "scripts" / "bench_data" / "citation_support"
+    items = bench.read_jsonl(set_dir / "set.jsonl")[:12]
+    items_path = tmp_path / "items.jsonl"
+    bench.write_jsonl(items_path, items)
+
+    root = tmp_path / "pack"
+    (root / "book").mkdir(parents=True)
+    source = (REPO_ROOT / "engine" / "prompts" / "book" / "citation_support.md").read_text(encoding="utf-8")
+    (root / "book" / "citation_support.md").write_text(source.replace("Role: citation checker", "Role: a strict citation checker"), encoding="utf-8")
+    agent = bench.judge_agent(str(root))
+    assert "a strict citation checker" in agent.messages({"claims": "1. Claim: x", "excerpts": "[E1]"})[0]["content"]
+    assert bench.judge_agent(None) is None
+    out = tmp_path / "variant.jsonl"
+    assert bench.main(["score", str(items_path), "--method", "judge", "--fake-llm", "--prompt-root", str(root), "--out", str(out)]) == 0
+    assert bench.read_jsonl(out)[0]["prompt"] == str(root)
+
+    ids = [i["id"] for i in items]
+    labels = {i: ("supports" if n % 3 else "related") for n, i in enumerate(ids)}
+    labels_path = tmp_path / "labels.jsonl"
+    bench.write_jsonl(labels_path, [{"id": i, "label": label} for i, label in labels.items()])
+
+    def scores(name: str, verdicts: dict[str, str]) -> Path:
+        path = tmp_path / f"{name}.jsonl"
+        meta = {"method": "judge", "model": name, "effort": "none", "pairs": len(ids), "sections": 1,
+                "requests": 1, "total_tokens": 120 * len(ids), "seconds": 1.2 * len(ids)}
+        bench.write_jsonl(path, [meta, *({"id": i, "score": bench.JUDGE_SCORES[v], "verdict": v} for i, v in verdicts.items())])
+        return path
+
+    positives = [i for i in ids if labels[i] != "supports"]
+    supports = [i for i in ids if labels[i] == "supports"]
+    base = scores("base", {i: "supported" for i in ids} | {positives[0]: "unsupported"})
+    # The candidate catches every error, one of them only as `partial`, and calls one supported pair `partial`.
+    cand = scores("cand", {i: "supported" for i in ids} | {i: "unsupported" for i in positives[1:]}
+                  | {positives[0]: "partial", supports[0]: "partial"})
+    table = bench.compare(items, labels, base, [cand])
+    row = next(line for line in table.splitlines() if line.startswith("| cand | unsupported | all |"))
+    assert f"+{len(positives) - 1} -1" in row and "| 120 | 1.20 |" in row
+    row = next(line for line in table.splitlines() if line.startswith("| cand | unsupported or partial | all |"))
+    assert f"| 2/{len(ids)} (1) |" in row and f"+{len(positives) - 1} -0" in row and "+1 -0" in row
+
+    both = bench.combine([base, cand])
+    assert both[0]["requests"] == 2 and both[0]["total_tokens"] == 240 * len(ids)
+    by_id = {r["id"]: r for r in both[1:]}
+    assert by_id[positives[0]]["score"] == 0.0 and by_id[supports[0]]["score"] == 0.5 and by_id[supports[1]]["score"] == 1.0
+
+    split = tmp_path / "split.json"
+    split.write_text(json.dumps({"ids": ids[:4]}), encoding="utf-8")
+    assert [i["id"] for i in bench.select(items, split, "held")] == ids[:4]
+    assert [i["id"] for i in bench.select(items, split, "dev")] == ids[4:]
+    assert bench.select(items, None, "held") == items
+    assert bench.main(["compare", str(items_path), "--labels", str(labels_path), "--baseline", str(base),
+                       "--scores", str(cand), "--split", str(split), "--part", "held"]) == 0
+
+
+def test_bench_citation_support_holdout_split_is_by_excerpt() -> None:
+    """The held-out third of the labelled set keeps every excerpt cluster whole: no excerpt is
+    cited both by a held-out pair and by a development pair."""
+    bench = _load("bench_citation_support")
+    set_dir = REPO_ROOT / "scripts" / "bench_data" / "citation_support"
+    items = bench.read_jsonl(set_dir / "set.jsonl")
+    held = set(json.loads((set_dir / "holdout.json").read_text(encoding="utf-8"))["ids"])
+    assert held <= {i["id"] for i in items} and 50 <= len(held) <= 70
+    assert not {i["excerpt"] for i in items if i["id"] in held} & {i["excerpt"] for i in items if i["id"] not in held}
