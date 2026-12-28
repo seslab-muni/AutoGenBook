@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { api } from './support/api';
 import { login } from './support/auth';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -7,17 +8,17 @@ const H = { 'X-Requested-With': 'XMLHttpRequest' };
 /** A project with one section holding `markdown`; the studio open on it. */
 async function sectionWith(page: Page, markdown: string): Promise<void> {
   await login(page);
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers: H,
     data: { title: `E2E Formatting ${Date.now()}`, subtitle: '', authors: ['E2E'], topic: 'x' },
   });
   const projectId = ((await created.json()) as { id: string }).id;
-  const node = await page.request.post(`/api/v1/projects/${projectId}/outline`, {
+  const node = await api(page).post(`/api/v1/projects/${projectId}/outline`, {
     headers: H,
     data: { title: 'Formatting', targetPages: 1 },
   });
   const nodeId = ((await node.json()) as { id: string }).id;
-  const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${nodeId}`, {
+  const saved = await api(page).patch(`/api/v1/projects/${projectId}/outline/${nodeId}`, {
     headers: H,
     data: { contentMarkdown: markdown },
   });
