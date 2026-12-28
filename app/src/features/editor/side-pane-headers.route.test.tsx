@@ -84,8 +84,10 @@ describe('the side panes have one header row each (#504)', () => {
     expect(options.every((option) => option.textContent === '')).toBe(true);
     // The pressed option still looks pressed: its look keys on `aria-checked` (a tooltip trigger
     // takes over `data-state`).
-    const checked = options.find((option) => option.getAttribute('aria-checked') === 'true')!;
-    expect(checked.className).toContain('aria-checked:bg-background');
+    const checked = options.filter((option) => option.getAttribute('aria-checked') === 'true');
+    expect(checked).toHaveLength(1);
+    expect(checked[0]).toHaveAccessibleName('All');
+    expect(checked[0]!.className).toContain('aria-checked:bg-background');
     const user = userEvent.setup();
     await user.hover(options[1]!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Comments');

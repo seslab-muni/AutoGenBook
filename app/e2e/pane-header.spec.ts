@@ -11,12 +11,19 @@ async function headerRows(page: Page) {
     ['outline', 'margin'].map((name) => {
       const el = document.querySelector<HTMLElement>(`[data-pane-header="${name}"]`)!;
       const box = el.getBoundingClientRect();
-      const inside = [...el.querySelectorAll<HTMLElement>('button, [role="group"]')].every(
-        (child) => {
-          const b = child.getBoundingClientRect();
-          return b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
-        },
+      const shown = [...el.querySelectorAll<HTMLElement>('button, [role="group"]')].filter(
+        (child) => child.offsetParent !== null,
       );
+      const inside = shown.every((child) => {
+        const b = child.getBoundingClientRect();
+        // ...with room above and below for its 3 px focus ring.
+        return (
+          b.left >= box.left - 0.5 &&
+          b.right <= box.right + 0.5 &&
+          b.top >= box.top + 3 &&
+          b.bottom <= box.bottom - 3
+        );
+      });
       return { name, top: Math.round(box.top), height: Math.round(box.height), inside };
     }),
   );
@@ -74,4 +81,15 @@ test('side panes: one header row each, level, nothing outside it at the minimum 
       'Hide outline pane',
     );
   }
+
+  // The narrow-screen sheet: one row too, the close button last.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto(section);
+  await page.getByRole('button', { name: 'Show right pane' }).click();
+  await expect(page.getByLabel('Filter margin cards')).toBeVisible();
+  const sheet = (await headerRows(page)).find((row) => row.name === 'margin')!;
+  expect(sheet).toMatchObject({ top: 64, height: 44, inside: true });
+  await expect(page.locator('[data-pane-header="margin"] button').last()).toHaveAccessibleName(
+    'Close right pane',
+  );
 });

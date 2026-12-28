@@ -61,18 +61,26 @@ export const NARROW_HEADER_PX = 380;
  * too, so a margin opened in a narrow column never shows the wide filter for a frame.
  */
 function useNarrow(element: HTMLElement | null, px: number): boolean {
+  // The width read once per element and again on each resize, not on every render.
+  const width = useRef<{ element: HTMLElement | null; value: number }>({ element: null, value: 0 });
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (!element || typeof ResizeObserver === 'undefined') return () => undefined;
-      const observer = new ResizeObserver(onChange);
+      const observer = new ResizeObserver(() => {
+        width.current = { element, value: element.getBoundingClientRect().width };
+        onChange();
+      });
       observer.observe(element);
       return () => observer.disconnect();
     },
     [element],
   );
   const read = () => {
-    const width = element?.getBoundingClientRect().width ?? 0;
-    return width > 0 && width < px;
+    if (width.current.element !== element) {
+      width.current = { element, value: element?.getBoundingClientRect().width ?? 0 };
+    }
+    const value = width.current.value;
+    return value > 0 && value < px;
   };
   return useSyncExternalStore(subscribe, read, () => false);
 }

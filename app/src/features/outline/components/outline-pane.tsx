@@ -778,7 +778,7 @@ export function OutlinePane({
         <span className="hidden shrink-0 text-xs font-semibold text-foreground @min-[25rem]:inline">
           Outline
         </span>
-        <div className="flex min-w-0 flex-1 [scrollbar-width:none] items-center justify-end gap-0.5 overflow-x-auto @min-[19rem]:gap-1">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-0.5 @min-[21rem]:gap-1">
           {editable && lockedCount > 0 ? (
             <ToolbarIcon
               label="Unlock all"
