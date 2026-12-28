@@ -2521,3 +2521,404 @@ What changed and what it rests on:
   share a third to a half of their topics. A title-word pair can still differ in emphasis (for example "Leibniz's Stepped Drum
   and Repeated Addition" against "... and the Principle of Finite Differences"), and the judge is given only the new
   section's brief (C.3); both favour the new engine slightly, if at all.
+
+## Appendix D. A thinking writer and a worked-example prompt, 27 December 2026 (issue #475)
+
+**Question.** C.9 found that the old engine as shipped, whose writer thinks, beat the new engine on the
+judge's pedagogy criterion. The reasons it gave name worked examples and step-by-step explanations. Two
+things were confounded there: the old writer thinks, and it writes twice the length asked for. This
+appendix tests the new engine alone, on the same outline in every arm. It asks whether the text teaches
+better when the writer runs at reasoning effort `low` (B) or `medium` (C) instead of production's `none`
+(A), or when the writer stays at `none` and its prompt asks for a worked example (D). It also asks what
+each costs.
+
+**Answer in one paragraph.** On the English book a thinking writer teaches clearly better: B won 28 of
+30 judgements against A (pedagogy 27:3), against a judge noise of 13:17 between two runs of A. The win
+survives at equal length. The prompt change (D) did not get there: 17:13, inside the noise. But a
+thinking writer also breaks. At effort `low`, `qwen3.8-flash-next` sometimes closes a quotation with an
+unescaped ASCII `"` inside the JSON string the engine asks for. Under grammar-guided decoding that ends
+the string, and the model then emits whitespace until the 48,000-token cap: 7 of 40 writing requests on
+the Czech book, 1 of about 20 on an English rerun, 6 to 10 minutes each. Effort `none` never did this.
+On the Czech book a writer at `low` without a guard had to be stopped. With a guard that stops a
+whitespace run and asks again at `none` it finished, at +41 % wall time; the judge gave it 14:8 against A, inside the Czech noise (20:12 between two runs of A), while a blind reader preferred it 8 of 10. But it also
+cut 2 of 38 sections off mid-sentence, the same quote failure in a form no guard sees. A plan written
+at `low` in plain text and then drafted at `none` (F) did not get B's gain. Production's default
+stays `none`. Merged: a guard for the reviewer, which runs at `low` today and had the same whitespace
+loop in 4 of 9 Czech runs (#479). What can be offered, and what it costs: D.7.
+
+### D.1 What was run
+
+- **Code**: `main` at `5bece88` plus the per-writer setting of #477 (merged as `0032e76`). Arm D: the same
+  plus one sentence in `engine/prompts/book/writer.md` (branch `feat/475-worked-example-prompt`, not
+  merged). The guard and the plan arm: branches `feat/475-writer-output-cap` and `feat/475-writer-plan`
+  (D.5, D.6).
+- **Settings**: `k8s/configmap.yaml` as in C.1 (writer `qwen3.8-flash-next` at effort `none`, reviewer
+  `low`, mini/polish `deepseek-v4.1-flash` at `none`, concurrency 3). Each arm changes only
+  `AUTOGENBOOK_WRITER_REASONING_EFFORT` (new in #477). It governs every request of a run that writes a
+  section's text: the draft, each revision (including consistency patches) and the length adjustment.
+  Planning, the glossary, the citation check, the consistency report, captions and polish keep their
+  own efforts. A logging pass-through in front of the gateway recorded the effort each request carried.
+  In every arm the draft, revision and length requests carried the arm's effort, review and
+  verification `low`, and all other requests `none`.
+- **One outline for all arms**: the benchmark's run 1 of each book (C.1) is the plan. Its
+  `structure_graph.json` (after subdivision) was copied with every section cleared, together with its
+  glossary, and resumed with `--resume`. So no arm made an outline, subdivision or glossary request,
+  and all arms wrote the same 15 English and 38 Czech sections under the same keys. Every pair is
+  paired by key; no topic matching. The benchmark's run 1 itself (same plan, code `bc06586`) is a
+  second sample of A, called A1.
+- **Gateway**: e-INFRA only. The OpenRouter, Tavily and OpenAI keys were unset, and an audit hook in the
+  experiment's virtualenv refused every host but the gateway and the loopback (its log: only those
+  two). The runs went one at a time, with no judge request beside them. The key also answered 429
+  sometimes when nothing of this experiment was in flight (1 of 10 probes over ten minutes), so some
+  other client used it at times. Each run's 429 count is in the tables.
+- **Judge**: `scripts/bench_engines.py`'s prompt and judge call (`kimi-k3`, which routes to
+  `kimi-k3.1-pro`, the same as on 26 December). Each text was read whole, in both orders: all 15
+  English sections and a fixed sample of 16 Czech sections (seed 475). A pair "goes to" an arm when
+  both orders agree; otherwise it is a split. All raw verdicts with their reasons are in the research
+  directory (D.8).
+
+### D.2 English book: the judge
+
+| comparison | judgements cand:base:tie | cand win rate (95 % CI) | pairs: cand / base / split | grounding | coherence | pedagogy | adherence | language |
+|---|---|---|---|---|---|---|---|---|
+| A1 (second A run) vs A | 13:17:0 of 30 | 0.43 (0.27-0.61) | 4 / 6 / 5 | 9:6:15 | 14:12:4 | 9:19:2 | 5:16:9 | 7:4:19 |
+| B (writer low) vs A | 28:2:0 of 30 | 0.93 (0.79-0.98) | 13 / 0 / 2 | 13:5:12 | 22:7:1 | 27:3:0 | 14:3:13 | 16:0:14 |
+| B with the guard (writer low, second run) vs A | 26:4:0 of 30 | 0.87 (0.7-0.95) | 12 / 1 / 2 | 6:8:16 | 19:8:3 | 25:3:2 | 13:6:11 | 22:1:7 |
+| C (writer medium) vs A | 23:7:0 of 30 | 0.77 (0.59-0.88) | 10 / 2 / 3 | 13:3:14 | 17:10:3 | 24:5:1 | 15:8:7 | 17:3:10 |
+| D (none + worked-example prompt) vs A | 17:13:0 of 30 | 0.57 (0.39-0.73) | 7 / 5 / 3 | 10:7:13 | 14:10:6 | 13:12:5 | 14:10:6 | 7:3:20 |
+| F (plan at low, write at none) vs A | 17:13:0 of 30 | 0.57 (0.39-0.73) | 7 / 5 / 3 | 8:5:17 | 14:10:6 | 14:15:1 | 9:9:12 | 6:5:19 |
+| F (plan at low, write at none) vs B | 5:25:0 of 30 | 0.17 (0.07-0.34) | 2 / 12 / 1 | 8:9:13 | 7:20:3 | 8:21:1 | 2:18:10 | 1:18:11 |
+
+- **Noise**: A1 against A (the same plan and settings, a day apart, two code versions) is 13:17, and 5
+  of its 15 pairs split between the orders. A judgement difference of a few in 30 is noise.
+- **B (low)**: 28:2 overall, 27:3 on pedagogy. 13 pairs go to B, none to A and 2 split. This is the
+  largest effect in the table, and both orders agree on almost every pair.
+- **C (medium)**: 23:7, pedagogy 24:5:1. Clearly better than A, but less than B, at about 1.6x B's
+  writing time (D.3).
+- **D (prompt)**: 17:13, pedagogy 13:12:5: inside the noise. A crude count of example markers ("for
+  example", "suppose", "consider" ...) in the drafts finds them in 3 of 15 D drafts, against 1 in A, 4
+  in B and 6 in C. At effort `none` the extra instruction barely changes what the writer drafts.
+- **The judge's reasons** for B and C are those C.9 gave for the old engine: "explains the
+  card-to-row and hole-to-thread-lift relationship step by step", "supplies the requested numerical
+  example using x², with correct differences", "introduces warp and weft, ... follows the cards row by
+  row". Where A won, it was "more concise and polished" or "more carefully qualified".
+
+**Does the preference follow length?** B's sections are longer than A's (median 472 against 390
+words), and A has the only sections outside the page budget (3 of 15: one short, two long). Per
+section, words B/A against the verdicts:
+
+| comparison | sections | overall cand:A | pedagogy cand:A:tie |
+|---|---:|---|---|
+| A1 vs A, B within ±10 % of A's length | 9 | 9:9 | 7:10:1 |
+| B vs A, all | 15 | 28:2 | 27:3:0 |
+| B vs A, B within ±10 % of A's length | 9 | 17:1 | 15:3:0 |
+| B vs A, B not longer than A | 5 | 9:1 | 7:3:0 |
+| B vs A, without A's 3 sections outside the budget | 12 | 23:1 | 23:1:0 |
+| C vs A, within ±10 % | 4 | 7:1 | 8:0:0 |
+| C vs A, without A's out-of-budget sections | 12 | 19:5 | 22:2:0 |
+| D vs A, within ±10 % | 10 | 14:6 | 10:8:2 |
+
+B's win survives at equal length: 17:1 on the 9 sections within 10 % of A's length. B stays within
+its page budget (15 of 15). So it is not "a thinking writer fills its page budget". For C the
+equal-length subset is too small (4 sections) to separate the two.
+
+### D.3 English book: what it costs
+
+| arm | wall s | requests | tokens total | completion | reasoning (all) | writing calls: reasoning / completion | writing latency sum s | max writing call s | runaway | 429 |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| A1 | 464.87 | 220 | 490,841 | 122,228 | - | - / - | 275.4 | 12.739 | - | - |
+| A | 441.27 | 210 | 476,777 | 125,333 | 73,961 | 0 / 28,661 | 291.7 | 15.284 | 0 | 0 |
+| B | 903.34 | 188 | 451,561 | 143,613 | 100,933 | 46,332 / 69,941 | 737.5 | 91.765 | 0 | 1 |
+| Bg | 523.29 | 191 | 468,025 | 144,292 | 94,817 | 40,358 / 67,291 | 627.1 | 66.884 | 0 | 0 |
+| C | 785.47 | 229 | 598,917 | 209,036 | 146,026 | 79,276 / 115,049 | 1122.0 | 81.516 | 0 | 0 |
+| D | 465.49 | 204 | 473,935 | 122,357 | 69,223 | 0 / 28,188 | 303.5 | 14.429 | 0 | 0 |
+| F | 601.14 | 221 | 549,939 | 150,332 | 90,968 | 0 / 29,049 | 330.6 | 18.419 | 0 | 0 |
+| G | 459.46 | 207 | 463,132 | 116,934 | 67,185 | 0 / 27,542 | 307.2 | 13.17 | 0 | 0 |
+
+| arm | words/section (median) | total words | length ratio (median) | in ±25 % of budget | citations | per page | check final: supported / partial / unsupported | first review: issues (serious) | open serious after | sections by rounds 0/1/2 | schema repairs |
+|---|---:|---:|---:|---:|---:|---:|---|---|---:|---|---:|
+| A1 | 376 | 5,689 | 1.05 | 15 of 15 | 90 | 7.5 | 77 / 13 / 0 | 57 (20) | 6 | 4/10/1 | 0 |
+| A | 390 | 5,932 | 1.14 | 12 of 15 | 80 | 6.67 | 60 / 18 / 2 | 47 (15) | 8 | 4/10/1 | 0 |
+| B | 472 | 6,954 | 1.19 | 15 of 15 | 75 | 6.25 | 61 / 14 / 0 | 41 (12) | 3 | 7/8/0 | 0 |
+| Bg | 460 | 6,771 | 1.12 | 14 of 15 | 72 | 6.0 | 58 / 13 / 1 | 52 (14) | 3 | 6/9/0 | 0 |
+| C | 465 | 6,860 | 1.2 | 14 of 15 | 90 | 7.5 | 73 / 16 / 1 | 51 (20) | 5 | 3/11/1 | 0 |
+| D | 400 | 6,270 | 1.15 | 14 of 15 | 95 | 7.92 | 71 / 24 / 0 | 53 (15) | 7 | 5/8/2 | 0 |
+| F | 411 | 6,035 | 1.14 | 14 of 15 | 84 | 7.0 | 76 / 8 / 0 | 57 (15) | 8 | 5/9/1 | 0 |
+| G | 413 | 5,946 | 1.1 | 13 of 15 | 72 | 6.0 | 56 / 16 / 0 | 51 (18) | 5 | 5/9/1 | 0 |
+
+Arms: A1 is the benchmark's run 1 (same plan, code `bc06586`, no pass-through log). Bg is a second
+run of B, with the writer guard of D.5 (no request was stopped). G is production's settings with the
+guard of #479 (D.5). "Writing" requests are the draft, the revisions and the length adjustment.
+
+- Wall time: B's first run (903 s) ran next to the judge and drew a 429, so the engine's limiter
+  throttled it. A clean second run of B with the guard (Bg, no request stopped) took 523 s, +19 % against A. The writing requests alone took 292 s in A, 738 s in B and
+  1,122 s in C (latency summed over requests; at concurrency 3 the wall time is lower). The median
+  draft took 8 s in A, 18 s in B and 19 s in C.
+- Tokens per book: A 477k, B 452k, C 599k. B makes fewer requests: 7 of its 15 sections passed the
+  first review, against 4 in A. Writing requests used 46k reasoning tokens in B and 79k in C. In the
+  English runs B and C, no request reached a cap: the largest writing request used 9.6k tokens.
+- Review: first-review issues 47 (15 serious) in A, 41 (12) in B, 51 (20) in C. Serious issues still
+  open after the loop: A 8, B 3, C 5, D 7 (including the consistency pass's book-level findings).
+- Citations: 80, 75, 90, 95. The check's final verdicts (supported/partial/unsupported): A 60/18/2,
+  B 61/14/0, C 73/16/1, D 71/24/0. Citation support labelled blind (30 final citations per arm, two
+  labellers, the C.4 sheet method): A 23 of 30 (0.77), B 22 of 30 (0.73). The two labellings agreed on
+  all 60 items, so they are not strong evidence of independence (both were Opus agents with the same
+  guideline).
+
+### D.3b Czech book
+
+Arms run: A, the noise pair A1, and B. B without the guard was stopped at 14 of 38 sections for
+runaway requests (D.5), so B was run again with the guard (Bg). C was not run on Czech: low beat it
+on the English book at lower cost, and medium would only meet the same failure more often. D and F
+were inside the noise on the English book.
+
+| comparison | judgements cand:base:tie | cand win rate (95 % CI) | pairs: cand / base / split | grounding | coherence | pedagogy | adherence | language |
+|---|---|---|---|---|---|---|---|---|
+| A1 (second A run) vs A | 20:12:0 of 32 | 0.62 (0.45-0.77) | 8 / 4 / 4 | 12:13:7 | 15:11:6 | 21:10:1 | 15:12:5 | 11:12:9 |
+| B with the guard (writer low, second run) vs A | 14:8:0 of 22 | 0.64 (0.43-0.8) | 7 / 4 / 0 | 8:9:5 | 15:4:3 | 13:8:1 | 10:8:4 | 12:9:1 |
+
+- **Noise is larger on the Czech book**: A1 against A is 20:12. The Czech judge rewards length: on the sections where A1 is more than 10 % longer than A it gave A1 10:0:0 of 10, on those within 10 % 6:10:0 of 16.
+- **B with the guard**: 14:8 of 22 (pedagogy 13:8:1), inside that noise. Within 10 % of A's length: 4:2:0 of 6; more than 10 % longer: 8:2:0 of 10.
+- So on the Czech book the judge does not show B's English gain; the blind reader (below) does.
+
+| | A (none) | B with the guard (low) |
+|---|---|---|
+| wall time | 1,912 s | 2,703 s (+41 %) |
+| tokens | 1.87M | 2.03M (+8 %) |
+| reasoning tokens, writing requests | 0 | 64k |
+| writing requests stopped at a whitespace run, asked again at none | - | 14 of 95, all recovered, after a median of 11 s (5-55 s) |
+| sections within ±25 % of the page budget | 35 / 38 | 32 / 38 |
+| words per section (median) | 813 | 867 |
+| citations; check final supported / partial / unsupported | 317; 259 / 57 / 1 | 298; 245 / 50 / 2 |
+| serious issues open at the end; sections by rounds 0/1/2 | 17; 3/30/5 | 17; 4/26/8 |
+| sections that end mid-sentence | 0 | 2 (2-1, 2-4, both at `„…`) |
+
+The blind reader (10 of the 16 sampled pairs, order randomised) would give B's text to a teacher in
+8 of 10 pairs. Its reasons: more practical, with filled-in prompts, prompts at several levels and
+step-by-step workflows. In 2 pairs A covered the brief better. It also noted that the more detailed
+texts carry more invented specifics, and that one of B's texts is cut off mid-sentence (2-4).
+
+### D.4 Are the worked examples right?
+
+The point of a thinking writer is its examples, and nothing in the loop checks a computation. So one
+blind agent listed every worked example, computation or step-by-step illustration in each of the 45
+English sections of A, B and C (arms unnamed, shuffled, each section with the excerpts its citations
+name). It marked each one correct, wrong (arithmetic or logic) or invented (specifics not in the
+excerpts). A second agent re-checked every one marked wrong or invented.
+
+| arm | examples (sections with one) | correct | wrong (confirmed) | invented (confirmed) |
+|---|---|---:|---:|---:|
+| A (none) | 5 (5) | 5 | 0 | 0 |
+| B (low) | 6 (5) | 4 | 2: "to multiply by seven ... turn the crank once for each digit position" (1-1-2), contradictory steps in an absolute-value loop (2-2-2) | 0 |
+| C (medium) | 9 (5) | 8 | 1: the x² table's update steps in the wrong order, giving 3 instead of 1 (1-1-2) | 0 (1 claimed, overturned by the second agent) |
+
+The same audit on the 16 judged Czech sections of A and of B with the guard (32 sections, blind; the
+second agent confirmed all 17 flagged examples, one `invented` re-marked `wrong`):
+
+| arm | examples (sections with one) | correct | wrong | invented |
+|---|---|---:|---:|---:|
+| Czech A (none) | 30 (10) | 21 | 4: an APA example that omits the date of use the same paragraph requires (2-4, three times), rubric descriptors on the wrong criterion (5-3) | 5: tool workflows (Eduaide.Ai, Quizizz, Diffit, Brisk Teaching) and a context-window size no excerpt states (3-3, 8-2, 3-4) |
+| Czech B with guard (low) | 34 (10) | 26 | 5: a prompt template missing elements its own source lists (3-1, 3-4), the APA date again (2-4), a dated example whose prediction depends on when it is read (1-3), a non-Czech term (3-1) | 3: a vendor training-data policy, "ISO 690 is the standard at VUT", "models are programmed never to say I don't know" (8-2, 2-4, 1-3) |
+
+On the Czech book flawed examples are common in both arms: 9 of 30 at `none` and 8 of 34 at `low`.
+The rate does not depend on thinking. The new engine as it runs today puts unsupported specifics
+into its illustrations, most often tool features and procedures the excerpts do not describe. None
+of the loop's checks look at them: the citation check judges cited sentences, and these sentences
+carry no citation, or one the reviewer accepted.
+
+- A thinking writer gives more examples (C nearly twice as many as A), and 1 to 2 of them per book were
+  wrong.
+- The reviewer flagged C's x² procedure as "mathematically incorrect" (major), but the revision did not
+  fix it and the verifier passed it.
+- The judge gave B's 1-1-2 the win while noting its multiplication example was "questionable".
+- So the judge does not punish a wrong example; it rewards having one. A thinking writer as a default
+  needs something that checks each computation step. That was not built or measured here.
+
+### D.5 The runaway, its cause and a guard
+
+**What happened.** Czech B (writer `low`, no guard) was stopped after 14 of 38 sections. 7 of its 40
+writing requests had run to the gateway's 48,000-token completion limit (finish `length`), 6 to 10
+minutes each: 5 drafts (one of them the JSON repair of a cut-off draft) and 2 revisions. Their
+reasoning was short, 550-860 tokens, so the runaway was in the answer. The English rerun of B had one
+too (completion 48,000, reasoning 130). No writing request at effort `none` ever did this: 0 of 92 in
+Czech A, 0 in the December runs. December's 22 capped old-engine requests are a different thing:
+48,000 of 48,000 reasoning tokens each, thinking that ran away, as Appendix C says.
+
+**Why.** The capped requests of Czech B were resumed with a logging pass-through that kept each reply's
+tail and where its first long whitespace run begins. Every junction found (8 in the replays, 14 of 14 in
+the guarded run) looks the same: `… pod pojmem „umělá inteligence"⇥\n⇥\n …`, `… aby „unikli"⇥ ⇥ …`. The
+writer opens a Czech quotation with `„` and closes it with an unescaped ASCII `"`. Under the gateway's
+grammar-guided JSON decoding (`response_format: json_schema`, served by vLLM) that quote ends the
+`body_markdown` string. The grammar then allows only whitespace, a comma or a closing brace, and the
+model, which meant to go on writing, emits whitespace until its limit. In the drafts, Czech A (`none`)
+has 79 `„` and none closed by an ASCII quote; the 14 Czech B drafts (`low`) have 10, 2 of them closed
+by an ASCII quote.
+
+**What stops it.** Two captured draft requests (sections 1-2 and 4-4) were replayed one at a time
+with `max_tokens` 8,000:
+
+| variant | replies that looped | replies that parse |
+|---|---|---|
+| as the engine sends it (effort low, `json_schema`) | 3 of 9 | 6 of 9 |
+| effort `none`, `json_schema` | 0 of 6 | 6 of 6 |
+| vLLM `structured_outputs.disable_any_whitespace` (passed through by the gateway; the schema must then move into `structured_outputs`) | 3 of 6 | 3 of 6 |
+| vLLM `structured_outputs.whitespace_pattern` `"[ ]?"` | 4 of 6 | 2 of 6 |
+| stop sequences of raw whitespace runs | 2 of 6 (once it cut a valid reply) | 3 of 6 |
+| `json_object` | 3 of 6 | 3 of 6 |
+| prompt-only JSON (the schema in the system prompt) | 0 of 5 | 0 of 5 (the same quote breaks the JSON) |
+| one prompt line: no ASCII double quote inside text, use `„…“` | 5 of 11 | 6 of 11 |
+| streamed, aborted at 64 whitespace characters in a row | 5 of 6 aborted, 15-23 s in | 1 of 6 |
+
+The whitespace options do not help because the whitespace is the legal whitespace after a string
+that closed early, not whitespace the grammar should forbid. Only effort `none` avoided the failure.
+Streaming catches it within seconds.
+
+**It needs a reasoning effort.** Over all of the pass-through logs of this experiment, writing requests stopped
+at a whitespace run or cut off by one:
+- Czech: 0 of 195 at effort `none`, 23 of 144 at `low`;
+- English: 0 of 134 at `none`, 1 of 70 at `low`, 0 of 38 at `medium`.
+Every one of them sent an effort. The reviewer at `low` shows the same in its own logs (below).
+
+**It also truncates silently.** The same early quote can be followed by a properly closed JSON object.
+The section then ends mid-sentence, and its JSON is valid, so no check notices. Across every run's
+final sections:
+- Czech at `low`: 1 of 14 sections in B, 2 of 38 in B with the guard (`… v kategorii „povoleno s
+  deklarací`, `… (např. „Použití generativních nástrojů`);
+- at `none`: 0 of 38 in each of Czech A, the two December runs, and 0 in all English runs.
+The whitespace guard cannot see this; only moving the body out of the JSON (D.6b) removes it.
+
+**The guard.** Behind settings on the experiment branch, with the measured version going to `main` as a
+general guard for every structured request sent with an effort (#479):
+- the request is streamed and aborted at 64 whitespace characters in a row;
+- it is capped as a backstop;
+- an aborted or cut-off request is asked once more at effort `none`, never sent to a JSON repair (the
+  repair of a runaway runs away again: one of Czech B's capped requests was a repair).
+
+Czech B with the guard (writer `low`, the same plan) ran to the end:
+- 14 of 95 writing requests (15 %) were aborted, after a median of 11 s (5-55 s);
+- all 14 were asked again at `none` and all succeeded;
+- none reached the cap and none failed;
+- the run took 2,703 s against A's 1,912 s, and 2.03M tokens against 1.87M.
+
+**The reviewer does it too, today.** The reviewer and verifier run at effort `low` in production, and
+they also write Czech text into JSON (`quote`, `description`):
+- 1 Czech SectionReview in the guarded run reached 48,000 tokens (2,366 of them reasoning) after 467 s;
+- scanning every new-engine ledger on disk (December, #461, this experiment): 4 of 572 Czech review
+  and verification requests reached the cap, in 4 of 9 Czech book runs, 4.5-8 minutes each; 0 of 229
+  English.
+- In the guarded run that review's reply still parsed (`ok_to_keep` true, no issues), so the section
+  went on without a revision, and nothing told the author.
+That is what #479 fixes, at production's settings.
+
+### D.6 Think first, write without thinking (arm F, a prototype)
+
+The findings point to it: thinking helps the text, thinking while writing JSON breaks it, and asking
+for an example without thinking (D) did not help. F separates the two. Before each draft, one
+request at effort `low` plans the section in plain text, with no schema and so no JSON to break:
+- the points in order, with their cite keys;
+- a worked example built from the excerpts and checked step by step;
+- what to leave to the neighbours.
+The normal writer request at `none` then gets the plan at the end of its brief. It is a prototype
+behind `AUTOGENBOOK_WRITER_PLAN` (branch `feat/475-writer-plan`, off by default, not merged), with a
+fake-LLM test.
+
+The plans were good. For example, 1-1-2's works the x² table step by step, correctly. All 15 plans
+finished normally (10k reasoning tokens, 173 s summed, at most 18 s each).
+
+| | F vs A | F vs B |
+|---|---|---|
+| judgements F:other | 17:13 of 30 | 5:25 of 30 |
+| pedagogy | 14:15:1 | 8:21:1 |
+
+F costs 601 s against A's 441 s and 550k tokens against 477k. 14 of 15 sections are within the
+budget. The check's final verdicts are 76/8/0. The worked-example audit found 7 examples: 6 correct,
+1 invented (a crank on Pascal's machine). Against A, F is inside the judge's noise; against B it
+loses. The writer at `none` turns a good plan into text little better than A's, so B's gain comes
+from thinking while writing, not from having a plan. F was therefore not run on the Czech book.
+
+### D.6b The structural fix: the body out of the JSON (an estimate, not built)
+
+The failure needs two things: prose inside a JSON string, and a grammar that ends the string at the
+first ASCII quote. If the section body is not a JSON string, a quote in it cannot end anything.
+- **The contract.** The writer, the reviser, the length adjustment and the targeted reviser return
+  `body_markdown` (or paragraph `text`) inside a JSON object, and so do the paper writer, the slide
+  writer and the copilot's reviser (`SectionDraft`, `SectionRevision`, `LengthAdjustment`,
+  `TargetedRevision`, `SlideDraft`, `RangeRevision` in `engine/agents/models.py`). The alternative:
+  the body as plain Markdown between two delimiter lines, then a small JSON object with the metadata
+  (`summary`, `key_terms`, `citations_used`, `figures_used`, `changes_made`). It would be requested
+  without `response_format` (prompt-only), so no grammar acts on the body.
+- **What has to change.**
+  - The structured-output path (`engine/llm/client.py`, `engine/llm/structured.py`) needs a third kind
+    of reply, "delimited body + JSON tail": parse, validate the tail against the same pydantic model
+    with the body filled in, and repair only the tail.
+  - The language guard (`engine/agents/base.py`) reads `text_fields` and works unchanged on the parsed
+    object.
+  - The 8 prompts that describe the reply (`book/writer`, `writer_quotes`, `reviser`,
+    `reviser_targeted`, `length`, `copilot_reviser`, `paper/writer`, `presentation/slide_writer`)
+    change their "What to return" part.
+  - The fake LLM's responders for those schemas.
+  - The golden recordings (`tests/engine/test_golden_*`): re-recorded.
+  - The about 28 test files that build these replies.
+  - Nothing after the agent changes: `clean_body`, the review loop, assembly, the API and the app see
+    the same `SectionDraft` object.
+- **Risks.** The summary and the change list are prose too and stay in the JSON tail. A quote there
+  breaks only a short tail, which the repair can afford, but the guard should stay for it. Without a
+  grammar some models add chatter around the delimiters; the parser must tolerate that. The JSON
+  repair ladder must not resend the whole body.
+- **Size.** About 2-3 days: the client (~150 lines), the prompts, the fake and the tests. Then a
+  measured run on both bench books at production's settings and at effort `low`, for schema failures,
+  quality (judge) and cost, before it replaces the JSON body.
+
+### D.7 What the numbers can and cannot carry, and the recommendation
+
+**What the numbers can carry.**
+- Two books and one plan each. The English book's 15 sections give 30 judgements per comparison, and
+  pairs from the same arm are not independent. The Czech comparison is a fixed sample of 16 of 38
+  sections.
+- One judge model (`kimi-k3.1-pro`). The noise pair (A1 against A) is one pair of runs, and its
+  13:17 is the measured spread.
+- B's 28:2 is far outside that spread, and B's second English sample with the guard (26:4 of 30, pedagogy 25:3:2) points
+  the same way. C's and F's results are weaker.
+- The worked-example audits and citation labels are single agents' or pairs of agents' judgements,
+  not people's.
+- Wall times: one run per arm and book on a shared gateway; B's first English run is inflated by a
+  judge beside it and a 429.
+- What cannot be carried: anything about other models or other kinds of books. The runaway depends
+  on this model's handling of Czech quotation marks under this gateway's grammar decoding.
+
+**Recommendation.**
+1. **Keep the writer at effort `none`** (production's setting, unchanged). A thinking writer teaches
+   better on the English book: clearly, at equal length, twice. On the Czech book the judge shows no
+   difference beyond its noise, although a blind reader preferred B in 8 of 10 pairs.
+   But at `low` it breaks in two ways the loop does not see:
+   - it runs into a whitespace loop: 15 % of Czech writing requests, which the guard now catches and
+     recovers at a cost of +41 % wall time;
+   - it silently truncates a section mid-sentence: 2 of 38 Czech sections with the guard, 1 of 14
+     without, against 0 at `none`. Nothing catches that today.
+   Its worked examples are also wrong at times (2 of 6 in English B). Switching the default would
+   trade a better explanation for occasional broken or wrong text, and the product promises checked
+   text.
+2. **Do not adopt the worked-example prompt (D) or the plan-first writer (F)**: neither is outside the
+   noise against A. Their branches stay unmerged.
+3. **Merged: the structured-output guard (#479)**, on by default. Its only effect at production's
+   settings is on the reviewer and verifier (`low`), whose whitespace loops stalled 4 of 9 Czech runs
+   for 4.5-8 minutes and accepted a truncated review.
+4. **What would make a thinking writer safe** (the owner's decision, not done here):
+   - (a) the body out of the JSON (D.6b), which removes both failures at the source;
+   - (b) then a writer at `low` measured again on both books, including truncation and the example
+     audit;
+   - (c) a reviewer instruction or check that verifies every computation step of a worked example.
+     The reviewer flagged one wrong example and the reviser did not fix it; the judge rewards having
+     one. Measure it the same way.
+5. **Independent of the effort**: on the Czech book, 9 of 30 examples at `none` were wrong or carried
+   unsupported specifics, mostly tool features no source describes. That is today's production text
+   and deserves its own issue.
+
+### D.8 Raw data
+
+All verdicts with their reasons (`judge/verdicts.jsonl`), the per-call pass-through logs, the metrics,
+the blind reader's and the example auditors' files with their keys, the label sheets, the captured
+requests and the replay logs are in `preprod-push/research/writer-thinking/`, outside the repository.
+The run directories stay on the benchmark machine. The scripts there are `arm.py` (an arm on the
+shared plan), `judge.py` / `judge_pool.py`, `summarize.py`, `metrics.py`, `length_vs_verdict.py`,
+`logproxy.py` and `replay.py`.
