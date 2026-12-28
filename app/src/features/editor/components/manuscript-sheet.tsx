@@ -430,8 +430,12 @@ export function ManuscriptSheet({
   // Source view's CodeMirror through its bridge (its keys, its listener, its prompts).
   const [sourceBridge] = useState(() => new SourceFormatBridge());
   useLayoutEffect(() => {
-    sourceBridge.configure({ firstHeadingLevel: node.level + 2 }, citableSources.length > 0);
-  }, [sourceBridge, node.level, citableSources.length]);
+    sourceBridge.configure(
+      { firstHeadingLevel: node.level + 2 },
+      citableSources.length > 0,
+      !useLatex,
+    );
+  }, [sourceBridge, node.level, citableSources.length, useLatex]);
   useEffect(() => {
     sourceBridge.attach(view === 'source' ? cmView : null);
   }, [sourceBridge, view, cmView]);
@@ -1537,7 +1541,7 @@ export function ManuscriptSheet({
           reasons={formatReasons}
           headingCount={headingCount(firstHeadingLevel)}
         />
-        {view === 'source' && !readOnly ? (
+        {view === 'source' && !readOnly && !useLatex ? (
           <SourceAsks
             bridge={sourceBridge}
             citableSources={citableSources}

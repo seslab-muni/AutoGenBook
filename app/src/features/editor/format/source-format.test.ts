@@ -8,11 +8,12 @@ import { describe, expect, it } from 'vitest';
 import type { FormatId } from './format-ids';
 import {
   citeAt,
+  linkDestination,
   linkTo,
+  relink,
   runSourceFormat,
   sourceFormat,
   sourceFormatState,
-  unlink,
 } from './source-format';
 
 /**
@@ -101,6 +102,48 @@ describe('Source view inline marks', () => {
   });
 });
 
+describe('Source view inline marks: round trips and structure', () => {
+  it('a second press takes the marks off every line again', () => {
+    const once = apply('«a\nb»', 'editor.bold');
+    expect(once).toBe('**«a**\n**b»**');
+    expect(pressed(once!)).toContain('editor.bold');
+    expect(apply(once!, 'editor.bold')).toBe('«a\nb»');
+    const italic = apply('«a\nb»', 'editor.italic');
+    expect(apply(italic!, 'editor.italic')).toBe('«a\nb»');
+  });
+
+  it('a second press with nothing selected takes the empty pair out', () => {
+    for (const id of ['editor.bold', 'editor.italic', 'editor.code', 'editor.math'] as const) {
+      const once = apply('a‸ b', id);
+      expect(apply(once!, id), id).toBe('a‸ b');
+    }
+  });
+
+  it('wraps the text after a line prefix, never the prefix', () => {
+    expect(apply('«- a\n- b»', 'editor.bold')).toBe('- **«a**\n- **b»**');
+    expect(apply('«## Title»', 'editor.italic')).toBe('## *«Title»*');
+    expect(apply('«> quoted»', 'editor.bold')).toBe('> **«quoted»**');
+  });
+
+  it('leaves code, formulas and tables alone in a selection over all of them', () => {
+    const doc = '«## Title\n\nText.\n\n```\ncode\n```\n\n$$\nx\n$$\n\n| a | b |\n\n- item»';
+    expect(apply(doc, 'editor.italic')).toBe(
+      '## *«Title*\n\n*Text.*\n\n```\ncode\n```\n\n$$\nx\n$$\n\n| a | b |\n\n- *item»*',
+    );
+  });
+
+  it('puts no mark in a formula, and no formula in a display formula', () => {
+    expect(apply('$a«b»c$', 'editor.bold')).toBeNull();
+    expect(apply('$$\nx‸\n$$', 'editor.math')).toBeNull();
+    expect(apply('a «b`c» d', 'editor.code')).toBeNull();
+    expect(apply('a «b$c» d', 'editor.math')).toBeNull();
+  });
+
+  it('puts a placeholder formula on an empty line, not a display fence', () => {
+    expect(apply('‸', 'editor.math')).toBe('$«x»$');
+  });
+});
+
 describe('Source view inline formula', () => {
   it('wraps, and takes off from inside', () => {
     const on = apply('Energy «E = mc^2» here.', 'editor.math');
@@ -169,6 +212,42 @@ describe('Source view headings', () => {
   });
 });
 
+describe('Source view blocks around formulas, tables and lists', () => {
+  it('puts no heading, list or quote into a formula or a table', () => {
+    for (const id of ['editor.heading1', 'editor.bulletList', 'editor.quote'] as const) {
+      expect(apply('$$\nx‸\n$$', id), id).toBeNull();
+      expect(apply('| a‸ | b |\n| --- | --- |', id), id).toBeNull();
+    }
+    expect(apply('| a‸ | b |\n| --- | --- |', 'editor.displayMath')).toBeNull();
+  });
+
+  it('makes no display formula in a list or a quote, or over a paragraph break', () => {
+    expect(apply('- «item»', 'editor.displayMath')).toBeNull();
+    expect(apply('> «x»', 'editor.displayMath')).toBeNull();
+    expect(apply('«p1\n\np2»', 'editor.displayMath')).toBeNull();
+  });
+
+  it('puts a heading on an empty line, ready to type', () => {
+    expect(apply('a\n\n‸', 'editor.heading1', { firstHeadingLevel: 3 })).toBe('a\n\n### ‸');
+  });
+
+  it('reads an indented heading as one, and a setext underline as nothing to format', () => {
+    expect(apply('  ## T‸', 'editor.heading1', { firstHeadingLevel: 2 })).toBe('T‸');
+    expect(apply('  ## T‸', 'editor.heading2', { firstHeadingLevel: 2 })).toBe('### T‸');
+    expect(apply('«Title\n===»', 'editor.bulletList')).toBeNull();
+  });
+
+  it('numbers each level of a list on its own', () => {
+    expect(apply('«a\n  - b\n  - c\nd»', 'editor.orderedList')).toBe(
+      '«1. a\n  1. b\n  2. c\n2. d»',
+    );
+  });
+
+  it('takes a quote off its lazily continued lines too', () => {
+    expect(apply('«> a\nb»', 'editor.quote')).toBe('«a\nb»');
+  });
+});
+
 describe('Source view lists and quotes', () => {
   it('makes the selected lines a list, numbered from one, and takes it off again', () => {
     const on = apply('«One\nTwo\nThree»', 'editor.orderedList');
@@ -212,22 +291,43 @@ describe('Source view table, link and citation', () => {
     );
   });
 
-  it('links the selection, puts the caret in the brackets without one, and unlinks', () => {
+  it('links the selection, the address as text without one, and changes or removes a link', () => {
     const state = stateOf('See «this» page');
-    const on = marked(state.update(linkTo(state, 'https://example.org')).state);
+    const { from, to } = state.selection.main;
+    const on = marked(state.update(linkTo(state, from, to, 'https://example.org')).state);
     expect(on).toBe('See [«this»](https://example.org) page');
     expect(pressed(on)).toContain('editor.link');
-    const off = stateOf(on);
-    expect(marked(off.update(unlink(off)!).state)).toBe('See «this» page');
-    const empty = stateOf('See ‸ page');
-    expect(marked(empty.update(linkTo(empty, 'https://example.org')).state)).toBe(
-      'See [‸](https://example.org) page',
+    const linked = stateOf('See [th‸is](https://example.org) page');
+    const at = linked.selection.main.from;
+    expect(linked.update(relink(linked, at, 'https://other.org')!).state.doc.toString()).toBe(
+      'See [this](https://other.org) page',
     );
+    expect(marked(linked.update(relink(linked, at, '')!).state)).toBe('See «this» page');
+    const empty = stateOf('See ‸ page');
+    const pos = empty.selection.main.from;
+    expect(marked(empty.update(linkTo(empty, pos, pos, 'https://example.org')).state)).toBe(
+      'See [«https://example.org»](https://example.org) page',
+    );
+  });
+
+  it('writes an address with a space or a parenthesis so the link still ends where it should', () => {
+    expect(linkDestination('https://a.org/x y)z')).toBe('<https://a.org/x y)z>');
+    expect(linkDestination('https://a.org/<b>')).toBe('https://a.org/%3Cb%3E');
+    const state = stateOf('«see»');
+    const out = state.update(linkTo(state, 0, 3, 'https://a.org/x y')).state;
+    expect(pressed(marked(out))).toContain('editor.link');
   });
 
   it('cites after the selection with a space where the engine needs one', () => {
     const state = stateOf('a claim‸(see)');
-    expect(marked(state.update(citeAt(state, '[kb_x]')).state)).toBe('a claim [kb_x]‸ (see)');
+    const at = state.selection.main.to;
+    expect(marked(state.update(citeAt(state, at, '[kb_x]')).state)).toBe('a claim [kb_x]‸ (see)');
+  });
+
+  it('puts a table after the paragraph, before a code fence that follows it', () => {
+    expect(apply('para‸\n```\ncode\n\nmore\n```', 'editor.table')).toBe(
+      'para\n\n| «Column» | Column |\n| --- | --- |\n|  |  |\n\n```\ncode\n\nmore\n```',
+    );
   });
 });
 

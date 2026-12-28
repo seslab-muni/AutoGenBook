@@ -232,6 +232,8 @@ function PaneRail({
   onOpen: () => void;
 }) {
   const Icon = side === 'left' ? PanelLeftOpen : PanelRightOpen;
+  // (Not the pane's landmark: "Outline" and "Margin" name the open panes, and the rail is only its
+  // way back. axe's `region` finding for it is of minor impact.)
   return (
     <div
       data-pane-rail={side}

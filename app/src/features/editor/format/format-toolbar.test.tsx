@@ -183,6 +183,18 @@ describe('the formatting toolbar', () => {
     expect(fake.run).toHaveBeenCalledWith('editor.heading2');
   });
 
+  it('gives the focus back to the menu button when a menu closes without a choice', async () => {
+    renderToolbar();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const heading = screen.getByRole('button', { name: 'Heading' });
+    heading.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('menu');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(heading).toHaveFocus();
+  });
+
   it('says why there is no heading in a list', async () => {
     const fake = renderToolbar();
     fake.set({ heading: null, can: new Set(['editor.bold']) });
@@ -239,6 +251,12 @@ describe('the formatting toolbar when narrow', () => {
         .map((item) => item.getAttribute('data-format'));
       expect(items.at(-1)).toBe('editor.redo');
       expect(items.at(-2)).toBe('editor.undo');
+      // A toggle stays a toggle in the menu, checked while the selection is in its formatting.
+      fake.set({ active: new Set(['editor.code']) });
+      expect(within(menu).getByRole('menuitemcheckbox', { name: /Inline code/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
       await user.click(within(menu).getByRole('menuitem', { name: /Table/ }));
       expect(fake.run).toHaveBeenCalledWith('editor.table');
     } finally {

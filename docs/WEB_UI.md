@@ -64,8 +64,14 @@ assembled book, and pandoc's inline `^[...]` is not Markdown the editor reads.
   Source view opens with it selected, ready to type over (the table: its first header cell). In
   Source a display formula puts `$$` fences on lines of their own; a table goes after the paragraph.
 - *Link and citation* ask first: the Write view's own link form and citation picker, opened by the
-  selection in either view; the citation goes after the selection with a space where the engine
-  needs one. With nothing selected in Write the address goes in as linked text.
+  selection in either view. The link form opens on the link around the caret to change its address
+  (empty: remove the link), or links the selection; with nothing selected the address goes in as
+  the link's text. In Source an address with a space or a parenthesis is written in angle brackets.
+  The citation goes after the selection with a space where the engine needs one.
+- *Atoms stay whole*: in Source no command formats inside what the Write view shows as an atom -
+  code, a formula (display or inline), a table row, a rule; marks go after a line's prefix (`#`,
+  `>`, a list marker), never around it; a second press takes the marks off every line again, and
+  with nothing selected takes an empty pair out. In a LaTeX section the keys stay CodeMirror's.
 - *Disabled, never hidden*: while a run writes the section, for a role that may not edit, for a
   LaTeX section, in a Write view that is not editable (a chapter with sections) or while the editor
   loads, every control; a control that does nothing where the caret is (a heading in a list, undo

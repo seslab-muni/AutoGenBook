@@ -36,6 +36,7 @@ import { Toolbar } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
@@ -412,10 +413,12 @@ export function FormatToolbar({
     target?.run(id);
   };
   const flushPending = (event: Event) => {
-    event.preventDefault();
     const id = pending.current;
     pending.current = null;
-    if (id) run(id);
+    // Closed without a choice (Escape): the focus goes back to the menu's button, as Radix does.
+    if (!id) return;
+    event.preventDefault();
+    run(id);
   };
 
   const flat = FORMAT_GROUPS.flat();
@@ -553,12 +556,14 @@ function MoreMenu({
           const reason = reasonFor(entry);
           const shortcut = formatShortcut(entry);
           return (
-            <DropdownMenuItem
+            <MenuEntry
               key={entry}
+              toggle={TOGGLES.has(entry)}
+              checked={state.active.has(entry)}
               data-format={entry}
               aria-disabled={reason ? true : undefined}
               className={reason ? 'opacity-60' : undefined}
-              onSelect={(event) => {
+              onSelect={(event: Event) => {
                 // A disabled entry stays open on its reason (shown under its name).
                 if (reason) event.preventDefault();
                 else onChoose(entry);
@@ -567,11 +572,41 @@ function MoreMenu({
               <Icon />
               <MenuText title={formatTitle(entry)} reason={reason} />
               {shortcut && !reason ? <DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut> : null}
-            </DropdownMenuItem>
+            </MenuEntry>
           );
         })}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * An entry of the "More" menu: a toggle stays a toggle there (`menuitemcheckbox`, checked while the
+ * selection is in its formatting), an insert action is a plain item.
+ */
+function MenuEntry({
+  toggle,
+  checked,
+  children,
+  ...props
+}: {
+  toggle: boolean;
+  checked: boolean;
+  children: ReactNode;
+  onSelect: (event: Event) => void;
+  className: string | undefined;
+  'aria-disabled': true | undefined;
+  'data-format': string;
+}) {
+  return toggle ? (
+    <DropdownMenuCheckboxItem checked={checked} {...props}>
+      {children}
+    </DropdownMenuCheckboxItem>
+  ) : (
+    // (Indented as far as a checkbox entry's text, so the icons line up.)
+    <DropdownMenuItem {...props} className={cn('pl-8', props.className)}>
+      {children}
+    </DropdownMenuItem>
   );
 }
 

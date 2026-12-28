@@ -29,14 +29,17 @@ type SyntaxNode = ReturnType<Tree['resolveInner']>;
  * formatting on the selection, as the Write view toggles the mark or block - the formatting toolbar,
  * the keys (`BINDINGS`, `where: 'source'`) and the command palette all run these.
  *
- * - Inline marks (bold, italic, code, inline formula, link) take their markers off when the
- *   selection is inside them (the Markdown parse of the editor says so), and put them around the
- *   selection otherwise (around each line's text of a selection over several lines); with nothing
- *   selected the markers go in with the caret between them.
+ * - Inline marks (bold, italic, code, inline formula) take their markers off when the selection is
+ *   inside them (the editor's Markdown parse says so; over several lines: when every line's text
+ *   is), and put them around the selection otherwise - around each line's text after its prefix
+ *   (`#`, `>`, a list marker). With nothing selected the markers go in with the caret between them,
+ *   and the same command again takes the empty pair out.
  * - Headings, lists and quotes work by lines: every line the selection touches. As in the Write view,
  *   a heading is never put in a list or quote, nor a list or quote around a heading, and a heading
  *   level is one the section can have (`headingLevel`).
  * - A display formula and a table are blocks of their own lines.
+ * - What the Write view shows as an atom - a formula, a table, code - is never formatted inside:
+ *   its lines are left alone by every command (`blockedLine`, `inlineBlocked`).
  *
  * Each command is a function of the state: a transaction spec, or null when it does nothing there.
  */
@@ -57,8 +60,52 @@ type InlineId = keyof typeof INLINE;
 /** Nodes in which nothing is formatting: code. */
 const CODE_NODES = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'CodeText']);
 
-function treeOf(state: EditorState): Tree {
-  return ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
+// ---- what a state is made of, read once per state ------------------------------------------------
+
+interface Analysis {
+  tree: Tree;
+  /** Line numbers of `$$` blocks, fences included, and of one-line `$$x$$` formulas. */
+  display: Set<number>;
+  /** The `$$` blocks as fence line numbers. */
+  blocks: { open: number; close: number }[];
+}
+
+const analyses = new WeakMap<EditorState, Analysis>();
+
+const DISPLAY_FENCE = /^[ \t]{0,3}\$\$[ \t]*$/;
+/** A display formula written on one line (`$$x$$`), as the engine writes them. */
+const ONE_LINE_DISPLAY = /^[ \t]*\$\$(.+)\$\$[ \t]*$/;
+
+/** The parse and the display formulas of `state`, worked out once (every command asks). */
+function analyse(state: EditorState): Analysis {
+  let found = analyses.get(state);
+  if (found) return found;
+  const tree = ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
+  const display = new Set<number>();
+  const blocks: { open: number; close: number }[] = [];
+  let open: number | null = null;
+  for (let n = 1; n <= state.doc.lines; n += 1) {
+    const line = state.doc.line(n);
+    const inCodeNode = (pos: number) => {
+      for (let node: SyntaxNode | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+        if (CODE_NODES.has(node.name)) return true;
+      }
+      return false;
+    };
+    if (DISPLAY_FENCE.test(line.text) && !inCodeNode(line.from)) {
+      if (open === null) open = n;
+      else {
+        blocks.push({ open, close: n });
+        for (let i = open; i <= n; i += 1) display.add(i);
+        open = null;
+      }
+    } else if (open === null && ONE_LINE_DISPLAY.test(line.text) && !inCodeNode(line.from)) {
+      display.add(n);
+    }
+  }
+  found = { tree, display, blocks };
+  analyses.set(state, found);
+  return found;
 }
 
 /** The innermost node named one of `names` that holds `[from, to]`. */
@@ -68,7 +115,7 @@ function enclosing(
   to: number,
   names: ReadonlySet<string> | string,
 ): SyntaxNode | null {
-  const tree = treeOf(state);
+  const { tree } = analyse(state);
   const match = (name: string) => (typeof names === 'string' ? name === names : names.has(name));
   for (const side of [1, -1] as const) {
     for (let node: SyntaxNode | null = tree.resolveInner(from, side); node; node = node.parent) {
@@ -78,8 +125,8 @@ function enclosing(
   return null;
 }
 
-const inCode = (state: EditorState, range: SelectionRange) =>
-  enclosing(state, range.from, range.to, CODE_NODES) !== null;
+const inCode = (state: EditorState, from: number, to: number) =>
+  enclosing(state, from, to, CODE_NODES) !== null;
 
 /** The lines `range` touches (a selection ending at a line's start does not touch that line). */
 function linesOf(state: EditorState, range: SelectionRange): Line[] {
@@ -96,11 +143,14 @@ const isBlank = (line: Line) => line.text.trim() === '';
 
 // ---- line syntax -----------------------------------------------------------------------------
 
-const HEADING = /^(#{1,6})(?:[ \t]+|$)/;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+|$)/;
 const QUOTE_PREFIX = /^(?:[ \t]{0,3}>[ \t]?)+/;
 const BULLET = /^([ \t]*)([-*+])[ \t]+/;
 const ORDERED = /^([ \t]*)(\d{1,9})([.)])[ \t]+/;
-const FENCE = /^[ \t]{0,3}(```|~~~|\$\$)/;
+const FENCE = /^[ \t]{0,3}(```|~~~)/;
+/** A setext underline or a rule: a line of `=`, `-`, `*` or `_` only. */
+const RULE = /^[ \t]{0,3}(?:=+|(?:[-*_][ \t]*){3,})[ \t]*$/;
+const TABLE_ROW = /^[ \t]{0,3}\|/;
 
 /** The line without its quote markers, and how long they are. */
 function unquoted(text: string): { prefix: number; rest: string } {
@@ -116,6 +166,7 @@ function headingOf(text: string): number | null {
 
 function listOf(text: string): 'bullet' | 'ordered' | null {
   const { rest } = unquoted(text);
+  if (RULE.test(rest)) return null;
   if (BULLET.test(rest)) return 'bullet';
   if (ORDERED.test(rest)) return 'ordered';
   return null;
@@ -123,85 +174,28 @@ function listOf(text: string): 'bullet' | 'ordered' | null {
 
 const isQuote = (text: string) => QUOTE_PREFIX.test(text);
 
-/** A line a block command must leave alone: a fence, or inside fenced code. */
-function isCodeLine(state: EditorState, line: Line): boolean {
-  return FENCE.test(line.text) || enclosing(state, line.from, line.from, CODE_NODES) !== null;
+/** How long a line's prefix is: its quote markers, then a list marker or a heading's `#`s. */
+function prefixLength(text: string): number {
+  const { prefix, rest } = unquoted(text);
+  const marker = HEADING.exec(rest) ?? BULLET.exec(rest) ?? ORDERED.exec(rest);
+  return prefix + (marker ? marker[0].length : 0);
+}
+
+/**
+ * A line no command formats: a code fence or a line of code, a line of a display formula (its
+ * fences too), a table row, a rule or a setext underline - what the Write view shows as an atom.
+ */
+function blockedLine(state: EditorState, line: Line): boolean {
+  return (
+    FENCE.test(line.text) ||
+    RULE.test(line.text) ||
+    TABLE_ROW.test(line.text) ||
+    analyse(state).display.has(line.number) ||
+    inCode(state, line.from, line.from)
+  );
 }
 
 // ---- inline marks ----------------------------------------------------------------------------
-
-/** The `[from, to)` pieces of `range` with text, one per line, without the spaces at their ends. */
-function trimmedPieces(state: EditorState, range: SelectionRange): { from: number; to: number }[] {
-  const pieces: { from: number; to: number }[] = [];
-  for (const line of linesOf(state, range)) {
-    const from = Math.max(range.from, line.from);
-    const to = Math.min(range.to, line.to);
-    const text = state.doc.sliceString(from, to);
-    const lead = text.length - text.trimStart().length;
-    const trail = text.length - text.trimEnd().length;
-    if (from + lead < to - trail) pieces.push({ from: from + lead, to: to - trail });
-  }
-  return pieces;
-}
-
-/** Puts `open`/`close` around the selection (each line's text), or inserts both with the caret between. */
-function wrap(state: EditorState, open: string, close: string = open): TransactionSpec {
-  return state.changeByRange((range) => {
-    if (range.empty) {
-      return {
-        changes: { from: range.from, insert: open + close },
-        range: EditorSelection.cursor(range.from + open.length),
-      };
-    }
-    const pieces = trimmedPieces(state, range);
-    const changes: ChangeSpec[] = pieces.flatMap((piece) => [
-      { from: piece.from, insert: open },
-      { from: piece.to, insert: close },
-    ]);
-    const set = state.changes(changes);
-    const first = pieces[0];
-    const last = pieces[pieces.length - 1];
-    if (!first || !last) return { range };
-    return {
-      changes: set,
-      range: EditorSelection.range(set.mapPos(first.from, 1), set.mapPos(last.to, -1)),
-    };
-  });
-}
-
-/** The node's opening and closing marker ranges (its first and last child named `mark`). */
-function markers(node: SyntaxNode, mark: string): [SyntaxNode, SyntaxNode] | null {
-  const open = node.firstChild;
-  const close = node.lastChild;
-  if (!open || !close || open === close || open.name !== mark || close.name !== mark) return null;
-  return [open, close];
-}
-
-function toggleInline(state: EditorState, id: InlineId): TransactionSpec | null {
-  const spec = INLINE[id];
-  const main = state.selection.main;
-  const node = enclosing(state, main.from, main.to, spec.node);
-  if (node) {
-    const ends = markers(node, spec.mark);
-    if (!ends) return null;
-    const [open, close] = ends;
-    const changes = state.changes([
-      { from: open.from, to: open.to },
-      { from: close.from, to: close.to },
-    ]);
-    return {
-      changes,
-      selection: EditorSelection.range(
-        changes.mapPos(main.anchor, 1),
-        changes.mapPos(main.head, -1),
-      ),
-    };
-  }
-  if (inCode(state, main)) return null;
-  return wrap(state, spec.marker);
-}
-
-// ---- inline formula ----------------------------------------------------------------------------
 
 /** `$...$` spans of a line (not `$$`), as offsets in it; `\$` is a dollar sign, not a delimiter. */
 function inlineMathSpans(text: string): { from: number; to: number }[] {
@@ -215,79 +209,214 @@ function inlineMathSpans(text: string): { from: number; to: number }[] {
 
 function inlineMathAt(
   state: EditorState,
-  range: SelectionRange,
+  from: number,
+  to: number,
 ): { from: number; to: number } | null {
-  const line = state.doc.lineAt(range.from);
-  if (range.to > line.to) return null;
+  const line = state.doc.lineAt(from);
+  if (to > line.to) return null;
   for (const span of inlineMathSpans(line.text)) {
-    const from = line.from + span.from;
-    const to = line.from + span.to;
-    if (from <= range.from && to >= range.to) return { from, to };
+    const a = line.from + span.from;
+    const b = line.from + span.to;
+    if (a <= from && b >= to) return { from: a, to: b };
   }
   return null;
+}
+
+/** Text in which no mark goes: code, or a formula. */
+const inlineBlocked = (state: EditorState, from: number, to: number) =>
+  inCode(state, from, to) || inlineMathAt(state, from, to) !== null;
+
+interface Piece {
+  from: number;
+  to: number;
+}
+
+/** The pieces of `range` a mark takes: per line, after the line's prefix, without the spaces at their ends. */
+function pieces(state: EditorState, range: SelectionRange): Piece[] {
+  const out: Piece[] = [];
+  for (const line of linesOf(state, range)) {
+    if (blockedLine(state, line)) continue;
+    const from = Math.max(range.from, line.from + prefixLength(line.text));
+    const to = Math.min(range.to, line.to);
+    if (from >= to) continue;
+    const text = state.doc.sliceString(from, to);
+    const lead = text.length - text.trimStart().length;
+    const trail = text.length - text.trimEnd().length;
+    if (from + lead < to - trail) out.push({ from: from + lead, to: to - trail });
+  }
+  return out;
+}
+
+/** A mark's two ends around a piece of text: where its opening and closing markers are. */
+type Ends = [Piece, Piece];
+
+/** The node's opening and closing marker ranges (its first and last child named `mark`). */
+function markerEnds(node: SyntaxNode, mark: string): Ends | null {
+  const open = node.firstChild;
+  const close = node.lastChild;
+  if (!open || !close || open === close || open.name !== mark || close.name !== mark) return null;
+  return [
+    { from: open.from, to: open.to },
+    { from: close.from, to: close.to },
+  ];
+}
+
+/** A toggled mark: how to find its ends around `[from, to]`, and its marker. */
+interface MarkSpec {
+  marker: string;
+  endsAround: (state: EditorState, from: number, to: number) => Ends | null;
+  /** The text cannot take it (a backtick in code, a dollar in a formula). */
+  refuses?: (text: string) => boolean;
+}
+
+function inlineSpec(id: InlineId): MarkSpec {
+  const spec = INLINE[id];
+  return {
+    marker: spec.marker,
+    endsAround: (state, from, to) => {
+      const node = enclosing(state, from, to, spec.node);
+      return node ? markerEnds(node, spec.mark) : null;
+    },
+    ...(id === 'editor.code' ? { refuses: (text: string) => text.includes('`') } : {}),
+  };
+}
+
+const MATH_SPEC: MarkSpec = {
+  marker: '$',
+  endsAround: (state, from, to) => {
+    const span = inlineMathAt(state, from, to);
+    return span
+      ? [
+          { from: span.from, to: span.from + 1 },
+          { from: span.to - 1, to: span.to },
+        ]
+      : null;
+  },
+  refuses: (text) => text.includes('$'),
+};
+
+/** Whether the caret sits in an empty pair of `marker` (`**‸**`), not in a longer run of it. */
+function inEmptyPair(state: EditorState, pos: number, marker: string): boolean {
+  const n = marker.length;
+  const doc = state.doc;
+  if (pos < n || pos + n > doc.length) return false;
+  if (doc.sliceString(pos - n, pos) !== marker || doc.sliceString(pos, pos + n) !== marker) {
+    return false;
+  }
+  const c = marker[0]!;
+  return doc.sliceString(pos - n - 1, pos - n) !== c && doc.sliceString(pos + n, pos + n + 1) !== c;
+}
+
+function removeEnds(state: EditorState, ends: readonly Ends[]): TransactionSpec {
+  const unique = new Map<number, Ends>();
+  for (const pair of ends) unique.set(pair[0].from, pair);
+  const changes = state.changes(
+    [...unique.values()].flatMap(([open, close]) => [
+      { from: open.from, to: open.to },
+      { from: close.from, to: close.to },
+    ]),
+  );
+  const main = state.selection.main;
+  return {
+    changes,
+    selection: EditorSelection.range(changes.mapPos(main.anchor, 1), changes.mapPos(main.head, -1)),
+  };
+}
+
+function toggleMark(state: EditorState, spec: MarkSpec): TransactionSpec | null {
+  const main = state.selection.main;
+  const { marker } = spec;
+  if (main.empty) {
+    const pos = main.head;
+    if (inEmptyPair(state, pos, marker)) {
+      return {
+        changes: { from: pos - marker.length, to: pos + marker.length },
+        selection: EditorSelection.cursor(pos - marker.length),
+      };
+    }
+    const around = spec.endsAround(state, pos, pos);
+    if (around) return removeEnds(state, [around]);
+    const line = state.doc.lineAt(pos);
+    if (blockedLine(state, line) || inlineBlocked(state, pos, pos)) return null;
+    // (A lone `$$` on a line would be a display formula's fence: a placeholder to type over.)
+    if (marker === '$' && isBlank(line)) {
+      return {
+        changes: { from: pos, insert: '$x$' },
+        selection: EditorSelection.range(pos + 1, pos + 2),
+      };
+    }
+    return {
+      changes: { from: pos, insert: marker + marker },
+      selection: EditorSelection.cursor(pos + marker.length),
+    };
+  }
+  const whole = spec.endsAround(state, main.from, main.to);
+  if (whole) return removeEnds(state, [whole]);
+  const parts = pieces(state, main);
+  if (parts.length === 0) return null;
+  const ends = parts.map((part) => spec.endsAround(state, part.from, part.to));
+  if (ends.every((pair): pair is Ends => pair !== null)) return removeEnds(state, ends);
+  if (
+    parts.some(
+      (part) =>
+        inlineBlocked(state, part.from, part.to) ||
+        spec.refuses?.(state.doc.sliceString(part.from, part.to)),
+    )
+  ) {
+    return null;
+  }
+  const changes = state.changes(
+    parts.flatMap((part) => [
+      { from: part.from, insert: marker },
+      { from: part.to, insert: marker },
+    ]),
+  );
+  return {
+    changes,
+    selection: EditorSelection.range(
+      changes.mapPos(parts[0]!.from, 1),
+      changes.mapPos(parts[parts.length - 1]!.to, -1),
+    ),
+  };
+}
+
+/** Whether the selection is in the mark (every line's text of a selection over several lines). */
+function markActive(state: EditorState, spec: MarkSpec): boolean {
+  const main = state.selection.main;
+  if (spec.endsAround(state, main.from, main.to)) return true;
+  if (main.empty) return false;
+  const parts = pieces(state, main);
+  return parts.length > 0 && parts.every((part) => spec.endsAround(state, part.from, part.to));
 }
 
 function toggleMath(state: EditorState): TransactionSpec | null {
   const main = state.selection.main;
-  const span = inlineMathAt(state, main);
-  if (span) {
-    const changes = state.changes([
-      { from: span.from, to: span.from + 1 },
-      { from: span.to - 1, to: span.to },
-    ]);
-    return {
-      changes,
-      selection: EditorSelection.range(
-        changes.mapPos(main.anchor, 1),
-        changes.mapPos(main.head, -1),
-      ),
-    };
-  }
-  if (inCode(state, main)) return null;
   // (A formula is one line of a paragraph; over several lines it is a display formula.)
-  if (state.doc.lineAt(main.from).number !== state.doc.lineAt(main.to).number) return null;
-  return wrap(state, '$');
+  if (!main.empty && state.doc.lineAt(main.from).number !== state.doc.lineAt(main.to).number) {
+    return null;
+  }
+  return toggleMark(state, MATH_SPEC);
 }
 
 // ---- display formula -------------------------------------------------------------------------
-
-/** The `$$` block around line `n`: its opening and closing fence lines, or null. */
-function displayMathAround(state: EditorState, n: number): { open: Line; close: Line } | null {
-  const isFence = (line: Line) => line.text.trim() === '$$';
-  let open: Line | null = null;
-  // (The fences pair up from the top of the section; a fence of code is not one.)
-  for (let i = 1; i <= state.doc.lines; i += 1) {
-    const line = state.doc.line(i);
-    if (!isFence(line) || enclosing(state, line.from, line.from, CODE_NODES)) continue;
-    if (open === null) {
-      if (i > n) return null;
-      open = line;
-    } else {
-      if (i >= n) return { open, close: line };
-      open = null;
-    }
-  }
-  return null;
-}
-
-/** A display formula written on one line (`$$x$$`), as the engine writes them. */
-const ONE_LINE_DISPLAY = /^[ \t]*\$\$(.+)\$\$[ \t]*$/;
 
 function toggleDisplayMath(state: EditorState): TransactionSpec | null {
   const main = state.selection.main;
   const headLine = state.doc.lineAt(main.head);
   const one = ONE_LINE_DISPLAY.exec(headLine.text);
-  if (one && linesOf(state, main).length === 1) {
+  const { blocks } = analyse(state);
+  if (one && linesOf(state, main).length === 1 && analyse(state).display.has(headLine.number)) {
     const tex = one[1]!.trim();
     return {
       changes: { from: headLine.from, to: headLine.to, insert: tex },
       selection: EditorSelection.range(headLine.from, headLine.from + tex.length),
     };
   }
-  const block = displayMathAround(state, headLine.number);
+  const block = blocks.find((b) => b.open <= headLine.number && b.close >= headLine.number);
   if (block) {
     // Off: the fence lines go, the formula stays as the text of a paragraph.
-    const { open, close } = block;
+    const open = state.doc.line(block.open);
+    const close = state.doc.line(block.close);
     const changes = state.changes([
       { from: open.from, to: Math.min(open.to + 1, state.doc.length) },
       { from: Math.max(close.from - 1, 0), to: close.to },
@@ -300,7 +429,20 @@ function toggleDisplayMath(state: EditorState): TransactionSpec | null {
       ),
     };
   }
-  if (inCode(state, main) || isCodeLine(state, headLine)) return null;
+  const lines = linesOf(state, main);
+  // As in the Write view: a formula block is top-level - not in a list, a quote or a heading, not
+  // over a paragraph break, not in code or a table.
+  if (
+    lines.some(
+      (line) =>
+        blockedLine(state, line) ||
+        (!isBlank(line) && prefixLength(line.text) > 0) ||
+        (!main.empty && isBlank(line)),
+    ) ||
+    inlineBlocked(state, main.from, main.to)
+  ) {
+    return null;
+  }
   const startLine = state.doc.lineAt(main.from);
   const endLine = state.doc.lineAt(main.to);
   const text = state.doc.sliceString(main.from, main.to).trim();
@@ -321,7 +463,7 @@ function toggleDisplayMath(state: EditorState): TransactionSpec | null {
 function insertTable(state: EditorState): TransactionSpec | null {
   const main = state.selection.main;
   const line = state.doc.lineAt(main.head);
-  if (inCode(state, main) || isCodeLine(state, line)) return null;
+  if (blockedLine(state, line) || inlineBlocked(state, main.from, main.to)) return null;
   if (isBlank(line)) {
     const prev = line.number > 1 ? state.doc.line(line.number - 1) : null;
     const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
@@ -334,17 +476,19 @@ function insertTable(state: EditorState): TransactionSpec | null {
       selection: EditorSelection.range(cell, cell + 'Column'.length),
     };
   }
-  // After the block the caret is in (its last line before a blank one, or the document's end),
-  // a blank line between.
+  // After the block the caret is in (its last line before a blank line, a fence, a formula or a
+  // table, or the document's end), a blank line between.
   let end = line;
   while (end.number < state.doc.lines) {
     const next = state.doc.line(end.number + 1);
-    if (isBlank(next)) break;
+    if (isBlank(next) || blockedLine(state, next)) break;
     end = next;
   }
+  const after = end.number < state.doc.lines ? state.doc.line(end.number + 1) : null;
+  const trail = after && !isBlank(after) ? '\n' : '';
   const cell = end.to + 2 + 2;
   return {
-    changes: { from: end.to, insert: `\n\n${TABLE_SKELETON}` },
+    changes: { from: end.to, insert: `\n\n${TABLE_SKELETON}${trail}` },
     selection: EditorSelection.range(cell, cell + 'Column'.length),
   };
 }
@@ -374,10 +518,21 @@ function toggleHeading(
 ): TransactionSpec | null {
   const level = n === 0 ? null : headingLevel(() => ctx.firstHeadingLevel, n);
   if (n !== 0 && level === null) return null;
-  const lines = linesOf(state, state.selection.main).filter((line) => !isBlank(line));
-  if (lines.length === 0) return null;
-  // As in the Write view: only paragraphs and headings, never in a list, a quote or code.
-  if (lines.some((line) => isQuote(line.text) || listOf(line.text) || isCodeLine(state, line))) {
+  const touched = linesOf(state, state.selection.main);
+  const lines = touched.filter((line) => !isBlank(line));
+  if (lines.length === 0) {
+    // An empty line: the heading's marker, ready to type after (the Write view's empty heading).
+    const line = touched[0]!;
+    if (level === null || blockedLine(state, line)) return null;
+    const insert = `${'#'.repeat(level)} `;
+    return {
+      changes: { from: line.from, to: line.to, insert },
+      selection: EditorSelection.cursor(line.from + insert.length),
+    };
+  }
+  // As in the Write view: only paragraphs and headings, never in a list, a quote, code, a formula
+  // or a table.
+  if (lines.some((line) => isQuote(line.text) || listOf(line.text) || blockedLine(state, line))) {
     return null;
   }
   const off = level === null || lines.every((line) => headingOf(line.text) === level);
@@ -403,7 +558,7 @@ function toggleList(state: EditorState, kind: 'bullet' | 'ordered'): Transaction
   if (lines.length === 0) {
     // An empty line: the marker, ready to type after.
     const line = state.doc.lineAt(state.selection.main.head);
-    if (isCodeLine(state, line)) return null;
+    if (blockedLine(state, line)) return null;
     const insert = kind === 'bullet' ? '- ' : '1. ';
     return {
       changes: { from: line.from, to: line.to, insert },
@@ -411,24 +566,29 @@ function toggleList(state: EditorState, kind: 'bullet' | 'ordered'): Transaction
     };
   }
   if (
-    lines.some((line) => headingOf(unquoted(line.text).rest) !== null || isCodeLine(state, line))
+    lines.some((line) => headingOf(unquoted(line.text).rest) !== null || blockedLine(state, line))
   ) {
     return null;
   }
   const off = lines.every((line) => listOf(line.text) === kind);
   const changes: ChangeSpec[] = [];
-  lines.forEach((line, index) => {
+  // Numbered per level of nesting (by indentation), from 1.
+  const counters = new Map<number, number>();
+  for (const line of lines) {
     const { prefix, rest } = unquoted(line.text);
     const match = BULLET.exec(rest) ?? ORDERED.exec(rest);
     const from = line.from + prefix;
     const to = from + (match ? match[0].length : 0);
-    if (off) changes.push({ from, to, insert: '' });
-    else {
-      const indent = match ? match[1]! : '';
-      const marker = kind === 'bullet' ? '- ' : `${index + 1}. `;
-      changes.push({ from, to, insert: indent + marker });
+    if (off) {
+      changes.push({ from, to, insert: '' });
+      continue;
     }
-  });
+    const indent = match ? match[1]! : '';
+    for (const depth of [...counters.keys()]) if (depth > indent.length) counters.delete(depth);
+    const number = (counters.get(indent.length) ?? 0) + 1;
+    counters.set(indent.length, number);
+    changes.push({ from, to, insert: indent + (kind === 'bullet' ? '- ' : `${number}. `) });
+  }
   return { changes, selection: blockSelection(state, changes) };
 }
 
@@ -437,14 +597,20 @@ function toggleQuote(state: EditorState): TransactionSpec | null {
   const filled = lines.filter((line) => !isBlank(line));
   if (filled.length === 0) {
     const line = lines[0]!;
-    if (isCodeLine(state, line)) return null;
+    if (blockedLine(state, line)) return null;
     return {
       changes: { from: line.from, to: line.to, insert: '> ' },
       selection: EditorSelection.cursor(line.from + 2),
     };
   }
-  if (filled.some((line) => headingOf(line.text) !== null || isCodeLine(state, line))) return null;
-  const off = filled.every((line) => isQuote(line.text));
+  if (
+    filled.some((line) => headingOf(unquoted(line.text).rest) !== null || blockedLine(state, line))
+  ) {
+    return null;
+  }
+  // Off when the selection starts in a quote: lines after a quoted one without a blank line between
+  // are the quote's own (Markdown's lazy continuation), so they are not quoted again.
+  const off = isQuote(filled[0]!.text);
   const changes: ChangeSpec[] = [];
   for (const line of lines) {
     if (off) {
@@ -454,17 +620,26 @@ function toggleQuote(state: EditorState): TransactionSpec | null {
       changes.push({ from: line.from, insert: isBlank(line) ? '>' : '> ' });
     }
   }
+  if (changes.length === 0) return null;
   return { changes, selection: blockSelection(state, changes) };
 }
 
 // ---- links and citations (asked for first) ---------------------------------------------------
 
-/** The link around the selection, with its text's range. */
-function linkAt(
+/** The link around `[from, to]`: its whole range, its text and its address's range. */
+export function linkAt(
   state: EditorState,
-  range: SelectionRange,
-): { from: number; to: number; text: string } | null {
-  const node = enclosing(state, range.from, range.to, 'Link');
+  from: number,
+  to: number,
+): {
+  from: number;
+  to: number;
+  text: string;
+  href: string;
+  hrefFrom: number;
+  hrefTo: number;
+} | null {
+  const node = enclosing(state, from, to, 'Link');
   if (!node) return null;
   const open = node.firstChild;
   let close: SyntaxNode | null = open?.nextSibling ?? null;
@@ -475,39 +650,64 @@ function linkAt(
     close = close.nextSibling;
   }
   if (!open || !close || open.name !== 'LinkMark') return null;
-  return { from: node.from, to: node.to, text: state.doc.sliceString(open.to, close.from) };
-}
-
-/** Off: the link around the selection becomes its text. Null when the selection is in no link. */
-export function unlink(state: EditorState): TransactionSpec | null {
-  const main = state.selection.main;
-  const link = linkAt(state, main);
-  if (!link) return null;
+  let url: SyntaxNode | null = close.nextSibling;
+  while (url && url.name !== 'URL') url = url.nextSibling;
   return {
-    changes: { from: link.from, to: link.to, insert: link.text },
-    selection: EditorSelection.range(link.from, link.from + link.text.length),
-  };
-}
-
-/** `[selection](href)`; with nothing selected `[](href)` with the caret in the brackets. */
-export function linkTo(state: EditorState, href: string): TransactionSpec {
-  const main = state.selection.main;
-  const text = state.doc.sliceString(main.from, main.to);
-  const insert = `[${text}](${href})`;
-  return {
-    changes: { from: main.from, to: main.to, insert },
-    selection: text
-      ? EditorSelection.range(main.from + 1, main.from + 1 + text.length)
-      : EditorSelection.cursor(main.from + 1),
+    from: node.from,
+    to: node.to,
+    text: state.doc.sliceString(open.to, close.from),
+    href: url ? state.doc.sliceString(url.from, url.to).replace(/^<|>$/g, '') : '',
+    hrefFrom: url?.from ?? close.to,
+    hrefTo: url?.to ?? close.to,
   };
 }
 
 /**
- * A citation marker after the selection, never over it. The engine reads a marker only when it is
- * not glued to the word before it and not followed by `[` or `(` (`wysiwyg/citation-insert.ts`).
+ * An address as a Markdown link destination: in angle brackets when it holds a space or a
+ * parenthesis (which would end it), with `<` and `>` percent-encoded.
  */
-export function citeAt(state: EditorState, marker: string): TransactionSpec {
-  const at = state.selection.main.to;
+export function linkDestination(href: string): string {
+  const safe = href.replace(/</g, '%3C').replace(/>/g, '%3E');
+  return /[\s()]/.test(safe) ? `<${safe}>` : safe;
+}
+
+/** The link around the selection's start `at`: removed (`href` empty) or pointed at `href`. */
+export function relink(state: EditorState, at: number, href: string): TransactionSpec | null {
+  const link = linkAt(state, at, at);
+  if (!link) return null;
+  if (href === '') {
+    return {
+      changes: { from: link.from, to: link.to, insert: link.text },
+      selection: EditorSelection.range(link.from, link.from + link.text.length),
+    };
+  }
+  return { changes: { from: link.hrefFrom, to: link.hrefTo, insert: linkDestination(href) } };
+}
+
+/**
+ * `[text](href)` over `[from, to)`; with nothing there the address is the link's text, as in the
+ * Write view.
+ */
+export function linkTo(
+  state: EditorState,
+  from: number,
+  to: number,
+  href: string,
+): TransactionSpec {
+  const text = from < to ? state.doc.sliceString(from, to) : href;
+  const insert = `[${text}](${linkDestination(href)})`;
+  return {
+    changes: { from, to, insert },
+    selection: EditorSelection.range(from + 1, from + 1 + text.length),
+  };
+}
+
+/**
+ * A citation marker at `at` (after the selection, never over it). The engine reads a marker only
+ * when it is not glued to the word before it and not followed by `[` or `(`
+ * (`wysiwyg/citation-insert.ts`).
+ */
+export function citeAt(state: EditorState, at: number, marker: string): TransactionSpec {
   const before = at > 0 ? state.doc.sliceString(at - 1, at) : '';
   const after = state.doc.sliceString(at, at + 1);
   const insert = `${/[\p{L}\p{N}_\]!\\]/u.test(before) ? ' ' : ''}${marker}${/[[(]/.test(after) ? ' ' : ''}`;
@@ -515,6 +715,15 @@ export function citeAt(state: EditorState, marker: string): TransactionSpec {
     changes: { from: at, insert },
     selection: EditorSelection.cursor(at + insert.trimEnd().length),
   };
+}
+
+/** Whether a link or a citation can go at the selection (not in code, a formula or a table). */
+export function canInsertInline(state: EditorState): boolean {
+  const main = state.selection.main;
+  return (
+    !inlineBlocked(state, main.from, main.to) &&
+    !linesOf(state, main).some((line) => blockedLine(state, line))
+  );
 }
 
 // ---- the table of commands -------------------------------------------------------------------
@@ -529,7 +738,7 @@ export function sourceFormat(
     case 'editor.bold':
     case 'editor.italic':
     case 'editor.code':
-      return toggleInline(state, id);
+      return toggleMark(state, inlineSpec(id));
     case 'editor.math':
       return toggleMath(state);
     case 'editor.displayMath':
@@ -556,25 +765,31 @@ export function sourceFormatState(state: EditorState, ctx: SourceFormatContext):
   const main = state.selection.main;
   const can = new Set<FormatId>();
   const active = new Set<FormatId>();
-  const code = inCode(state, main);
+  const inlineOk = canInsertInline(state);
   for (const id of FORMAT_IDS) {
     if (id === 'editor.undo') {
       if (undoDepth(state) > 0) can.add(id);
     } else if (id === 'editor.redo') {
       if (redoDepth(state) > 0) can.add(id);
-    } else if (id === 'editor.link' || id === 'editor.cite') {
-      if (!code) can.add(id);
+    } else if (id === 'editor.link') {
+      if (inlineOk || linkAt(state, main.from, main.from)) can.add(id);
+    } else if (id === 'editor.cite') {
+      if (inlineOk) can.add(id);
     } else if (sourceFormat(state, id, ctx) !== null) {
       can.add(id);
     }
   }
   for (const id of ['editor.bold', 'editor.italic', 'editor.code'] as const) {
-    if (enclosing(state, main.from, main.to, INLINE[id].node)) active.add(id);
+    if (markActive(state, inlineSpec(id))) active.add(id);
   }
-  if (linkAt(state, main)) active.add('editor.link');
-  if (inlineMathAt(state, main)) active.add('editor.math');
+  if (linkAt(state, main.from, main.to)) active.add('editor.link');
+  if (markActive(state, MATH_SPEC)) active.add('editor.math');
   const headLine = state.doc.lineAt(main.head);
-  if (ONE_LINE_DISPLAY.test(headLine.text) || displayMathAround(state, headLine.number) !== null) {
+  const { blocks, display } = analyse(state);
+  if (
+    display.has(headLine.number) ||
+    blocks.some((b) => b.open <= headLine.number && b.close >= headLine.number)
+  ) {
     active.add('editor.displayMath');
   }
   const list = listOf(headLine.text);
@@ -582,11 +797,12 @@ export function sourceFormatState(state: EditorState, ctx: SourceFormatContext):
   if (list === 'ordered') active.add('editor.orderedList');
   if (isQuote(headLine.text)) active.add('editor.quote');
   let heading: number | null = null;
-  if (!list && !isQuote(headLine.text) && !isCodeLine(state, headLine)) {
+  if (!list && !isQuote(headLine.text) && !blockedLine(state, headLine)) {
     const level = headingOf(headLine.text);
     const first = Math.max(1, Math.floor(ctx.firstHeadingLevel));
     heading = level === null ? 0 : Math.max(1, level - first + 1);
-    if (level !== null) active.add(HEADING_IDS[heading - 1] ?? 'editor.heading6');
+    // (A heading above the section's levels is none of its headings: nothing shows pressed.)
+    if (level !== null && level >= first) active.add(HEADING_IDS[heading - 1] ?? 'editor.heading6');
   }
   return { can, active, heading };
 }

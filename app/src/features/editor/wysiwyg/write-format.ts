@@ -48,20 +48,28 @@ function selectedAtom(state: EditorState, type: 'atom_inline' | 'atom_block', ki
     : null;
 }
 
-/** The selected text when it is plain text in one textblock (no atom, no code), trimmed; '' when empty. */
-function plainSelection(state: EditorState): string | null {
+/**
+ * The selected text when it is plain text in one textblock (no atom, no code, no `$`, which would
+ * end a formula), without the spaces at its ends, and its range without them; '' when empty.
+ */
+function plainSelection(state: EditorState): { text: string; from: number; to: number } | null {
   const { $from, $to, from, to, empty } = state.selection;
   if (!$from.parent.isTextblock || $from.parent.type.spec.code || !$from.sameParent($to)) {
     return null;
   }
-  if (empty) return '';
+  if (empty) return { text: '', from, to };
   let plain = true;
   state.doc.nodesBetween(from, to, (node) => {
     if (node.isInline && !node.isText) plain = false;
     if (node.isText && marks['code']!.isInSet(node.marks)) plain = false;
   });
-  const text = state.doc.textBetween(from, to).trim();
-  return plain && text !== '' ? text : null;
+  const raw = state.doc.textBetween(from, to);
+  const text = raw.trim();
+  if (!plain || text === '' || text.includes('$')) return null;
+  const lead = raw.length - raw.trimStart().length;
+  const trail = raw.length - raw.trimEnd().length;
+  // (Plain text: one position per character.)
+  return { text, from: from + lead, to: to - trail };
 }
 
 /** Where a new block goes: after the top-level block with the selection, or in place of an empty paragraph. */
@@ -99,8 +107,8 @@ function findTop(doc: PMNode, block: PMNode, near: number): number | null {
 export function toggleInlineMath(reveal: RevealInSource): Command {
   return (state, dispatch) => {
     const atom = selectedAtom(state, 'atom_inline', 'math');
-    const { from, to } = state.selection;
     if (atom) {
+      const { from, to } = state.selection;
       if (dispatch) {
         const tex = String(atom.attrs['label'] ?? '');
         const tr = state.tr.replaceWith(from, to, tex ? schema.text(tex) : []);
@@ -109,8 +117,9 @@ export function toggleInlineMath(reveal: RevealInSource): Command {
       }
       return true;
     }
-    const tex = plainSelection(state);
-    if (tex === null) return false;
+    const selected = plainSelection(state);
+    if (selected === null) return false;
+    const { text: tex, from, to } = selected;
     if (dispatch) {
       const body = tex || 'x';
       const node = nodes['atom_inline']!.create({ source: `$${body}$`, kind: 'math', label: body });
@@ -146,11 +155,11 @@ export function toggleDisplayMath(reveal: RevealInSource): Command {
     let tex = '';
     if (!empty) {
       // (A formula block is top-level: a selection in a list, a quote or a heading cannot split out.)
-      const text = plainSelection(state);
-      if (text === null || $from.depth !== 1 || $from.parent.type !== nodes['paragraph']) {
+      const selected = plainSelection(state);
+      if (selected === null || $from.depth !== 1 || $from.parent.type !== nodes['paragraph']) {
         return false;
       }
-      tex = text;
+      tex = selected.text;
     } else if ($from.parent.type.spec.code) {
       return false;
     }

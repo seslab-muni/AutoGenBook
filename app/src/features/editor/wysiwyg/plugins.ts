@@ -158,7 +158,9 @@ function linkRangeAt(doc: PMNode, pos: number): { from: number; to: number; href
 function linkCommand(callbacks: EditorCallbacks): Command {
   return (state, dispatch, view) => {
     const link = marks['link']!;
-    if (state.selection.$from.parent.type.spec.code) return false;
+    // In code there is no link: the key does nothing there (and stays the editor's, not the
+    // browser's search bar), while the toolbar shows it disabled (a dry run says no).
+    if (state.selection.$from.parent.type.spec.code) return dispatch !== undefined;
     let { from, to } = state.selection;
     const around = linkRangeAt(state.doc, from);
     const insert = state.selection.empty && !around;

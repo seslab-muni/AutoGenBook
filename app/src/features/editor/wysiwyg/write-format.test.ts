@@ -108,6 +108,15 @@ describe('Write view formulas and tables', () => {
     expect(source(h)).toBe('Energy E = mc^2 here.\n');
   });
 
+  it('keeps the spaces at the ends of the selection outside the formula; no formula over a $', () => {
+    const h = open('the word next\n', 'word ');
+    format(h, 'editor.math');
+    expect(source(h)).toBe('the $word$ next\n');
+    harness!.destroy();
+    const dollar = open('costs $5 now\n', '$5');
+    expect(dollar.controller.formatState().can.has('editor.math')).toBe(false);
+  });
+
   it('with nothing selected puts a placeholder formula in and opens Source on it', () => {
     const h = open('Energy  here.\n', '  here', { caret: true, offset: 1 });
     format(h, 'editor.math');

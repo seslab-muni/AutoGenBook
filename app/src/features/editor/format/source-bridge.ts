@@ -3,15 +3,18 @@ import { EditorView, keymap } from '@codemirror/view';
 
 import { editorKeys } from '@/features/commands/bindings';
 import { isShortcutId } from '@/features/commands/keys';
+import { isSafeHref } from '@/features/editor/wysiwyg/safe-href';
 
 import { FORMAT_IDS, NO_FORMAT_STATE, type FormatId, type FormatTarget } from './format-ids';
 import {
   FORMAT_EVENT,
+  canInsertInline,
   citeAt,
+  linkAt,
   linkTo,
+  relink,
   runSourceFormat,
   sourceFormatState,
-  unlink,
   type SourceFormatContext,
 } from './source-format';
 
@@ -31,7 +34,8 @@ export interface SourceAsker {
  * The Source view's side of the formatting toolbar (issue #487): the CodeMirror extension that binds
  * the formatting keys to the same commands as the toolbar and tells the toolbar of every change, and
  * the `FormatTarget` the toolbar and the palette run. One per open section; the view is attached
- * when CodeMirror creates it.
+ * when CodeMirror creates it. A LaTeX section is never formatted: the bridge is off there and its
+ * keys fall through to CodeMirror's own.
  */
 export class SourceFormatBridge {
   private view: EditorView | null = null;
@@ -42,6 +46,8 @@ export class SourceFormatBridge {
   private asker: SourceAsker | null = null;
   /** Whether citing is possible (the section has sources). */
   private canCite = false;
+  /** Whether the section is Markdown (formatting applies at all). */
+  private enabled = true;
 
   readonly extension: Extension = [
     EditorView.updateListener.of((update) => {
@@ -56,7 +62,7 @@ export class SourceFormatBridge {
             : editorKeys(id).map((key) => ({
                 key,
                 run: (view: EditorView) => {
-                  if (view.state.readOnly) return false;
+                  if (view.state.readOnly || !this.enabled) return false;
                   this.run(id);
                   // (Handled even where it does nothing: Ctrl+B is no bookmark inside the editor.)
                   return true;
@@ -71,7 +77,7 @@ export class SourceFormatBridge {
     view: 'source',
     state: () => {
       const { view } = this;
-      if (!view || view.state.readOnly) return NO_FORMAT_STATE;
+      if (!view || view.state.readOnly || !this.enabled) return NO_FORMAT_STATE;
       const state = sourceFormatState(view.state, this.ctx);
       if (!this.canCite || !this.asker) {
         const can = new Set(state.can);
@@ -88,10 +94,14 @@ export class SourceFormatBridge {
     },
   };
 
-  /** The section's heading levels and whether it has sources to cite (the sheet, on every change). */
-  configure(ctx: SourceFormatContext, canCite: boolean) {
+  /**
+   * The section's heading levels, whether it has sources to cite and whether it is Markdown at all
+   * (the sheet, on every change).
+   */
+  configure(ctx: SourceFormatContext, canCite: boolean, enabled = true) {
     this.ctx = ctx;
     this.canCite = canCite;
+    this.enabled = enabled;
     this.notify();
   }
 
@@ -117,42 +127,55 @@ export class SourceFormatBridge {
 
   run(id: FormatId): boolean {
     const { view } = this;
-    if (!view || view.state.readOnly) return false;
+    if (!view || view.state.readOnly || !this.enabled) return false;
     view.focus();
     if (id === 'editor.link') return this.link(view);
     if (id === 'editor.cite') return this.cite(view);
     return runSourceFormat(view, id, this.ctx);
   }
 
-  /** Off when the selection is in a link; otherwise asks for the address and links the selection. */
+  /**
+   * As in the Write view: the form opens on the link around the caret (to change its address, or
+   * remove it with an empty one), or links the selection (with nothing selected the address goes
+   * in as the link's text). The range is the one asked about; nothing happens if the text changed
+   * meanwhile.
+   */
   private link(view: EditorView): boolean {
-    const off = unlink(view.state);
-    if (off) {
-      view.dispatch({ ...off, ...FORMAT_EVENT });
-      return true;
-    }
     const asker = this.asker;
     if (!asker) return false;
+    const { from, to } = view.state.selection.main;
+    const around = linkAt(view.state, from, from);
+    if (!around && !canInsertInline(view.state)) return false;
     const doc = view.state.doc;
-    void asker.link(null, this.anchor(view, view.state.selection.main.from)).then((href) => {
-      const target = href?.trim() ?? '';
-      if (target && this.view === view && view.state.doc === doc) {
-        view.dispatch({ ...linkTo(view.state, target), ...FORMAT_EVENT });
+    void asker.link(around?.href ?? null, this.anchor(view, from)).then((href) => {
+      if (this.view !== view) return;
+      const target = href?.trim() ?? null;
+      // (Only addresses the view keeps as links, whatever the form let through.)
+      const usable = target !== null && (target === '' || isSafeHref(target));
+      if (usable && view.state.doc === doc) {
+        const spec = around
+          ? relink(view.state, from, target)
+          : target
+            ? linkTo(view.state, from, to, target)
+            : null;
+        if (spec) view.dispatch({ ...spec, ...FORMAT_EVENT });
       }
-      if (this.view === view) view.focus();
+      view.focus();
     });
     return true;
   }
 
   private cite(view: EditorView): boolean {
     const asker = this.asker;
-    if (!asker || !this.canCite) return false;
+    if (!asker || !this.canCite || !canInsertInline(view.state)) return false;
     const doc = view.state.doc;
-    void asker.cite(this.anchor(view, view.state.selection.main.to)).then((marker) => {
-      if (marker && this.view === view && view.state.doc === doc) {
-        view.dispatch({ ...citeAt(view.state, marker), ...FORMAT_EVENT });
+    const at = view.state.selection.main.to;
+    void asker.cite(this.anchor(view, at)).then((marker) => {
+      if (this.view !== view) return;
+      if (marker && view.state.doc === doc) {
+        view.dispatch({ ...citeAt(view.state, at, marker), ...FORMAT_EVENT });
       }
-      if (this.view === view) view.focus();
+      view.focus();
     });
     return true;
   }
