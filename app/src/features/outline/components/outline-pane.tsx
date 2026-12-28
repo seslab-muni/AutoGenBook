@@ -193,13 +193,9 @@ export function OutlinePane({
 }: OutlinePaneProps) {
   const { data } = useQuery(outline.flat(projectId));
   const flat = useMemo(() => data?.items ?? [], [data]);
-  // Issue #484: nothing to summarise in a chapter without text - until it has some, no digest icon,
-  // and no request for the digests either.
+  const { data: digestList } = useQuery({ ...digests.list(projectId), enabled: chapterDigests });
+  // Issue #484: nothing to summarise in a chapter without text - until it has some, no digest icon.
   const textChapters = useMemo(() => chaptersWithText(flat), [flat]);
-  const { data: digestList } = useQuery({
-    ...digests.list(projectId),
-    enabled: chapterDigests && textChapters.size > 0,
-  });
   const digestState = useMemo(() => {
     const map = new Map<string, DigestBadge['state']>();
     for (const d of digestList ?? [])
