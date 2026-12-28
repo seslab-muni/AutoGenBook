@@ -2537,14 +2537,14 @@ each costs.
 survives at equal length. The prompt change (D) did not get there: 17:13, inside the noise. But a
 thinking writer also breaks. At effort `low`, `qwen3.8-flash-next` sometimes closes a quotation with an
 unescaped ASCII `"` inside the JSON string the engine asks for. Under grammar-guided decoding that ends
-the string, and the model then emits whitespace until the 48,000-token cap: 7 of 40 writing requests on
+the string, and the model then emits whitespace until the 48,000-token cap: 7 of 43 answered writing requests on
 the Czech book, 1 of 12 in an English rerun, 6 to 10 minutes each. Effort `none` never did this.
 On the Czech book a writer at `low` without a guard had to be stopped. With a guard that stops a
 whitespace run and asks again at `none` it finished, at +41 % wall time; the judge gave it 22:10 against A, only a little above the Czech noise (20:12 between two runs of A), while a blind reader preferred it 8 of 10. But it also
 cut 2 of 38 sections off mid-sentence, the same quote failure in a form no guard sees. A plan written
 at `low` in plain text and then drafted at `none` (F) did not get B's gain. Production's default
 stays `none`. Merged: a guard for the reviewer, which runs at `low` today and had the same whitespace
-loop in 4 of 9 Czech runs (#479). What can be offered, and what it costs: D.7.
+loop in 4 of 7 Czech runs (#479). What can be offered, and what it costs: D.7.
 
 ### D.1 What was run
 
@@ -2816,9 +2816,11 @@ Czech B with the guard (writer `low`, the same plan) ran to the end:
 **The reviewer does it too, today.** The reviewer and verifier run at effort `low` in production, and
 they also write Czech text into JSON (`quote`, `description`):
 - 1 Czech SectionReview in the guarded run reached 48,000 tokens (2,366 of them reasoning) after 467 s;
-- the new-engine ledgers of the December benchmark, of #461 and of this experiment, counting only runs
-  whose `run_meta.json` records the reviewer at `low`: 4 of 572 Czech review and verification requests
-  reached the cap, in 4 of 9 Czech book runs, 4.5-8 minutes each; 0 of 229 English in 10 runs;
+- the unguarded new-engine book runs whose `run_meta.json` records the reviewer at `low`, from the
+  December benchmark (2 Czech), #461's check runs (2 Czech) and this experiment (Czech A, B, Bg; the
+  English runs): 4 of 531 Czech review and verification requests reached the cap, in 4 of 7 Czech
+  runs, 4.5-8 minutes each; 0 of 279 English in 11 runs. Left out: Bcap (a copy of B's ledger), the
+  runs cut off by the outage and the key rotation, and G (whose reviewer is guarded);
 - In the guarded run that review's reply still parsed (`ok_to_keep` true, no issues), so the section
   went on without a revision, and nothing told the author.
 That is what #479 fixes, at production's settings.
@@ -2910,7 +2912,8 @@ first ASCII quote. If the section body is not a JSON string, a quote in it canno
    But at `low` it breaks in two ways the loop does not see:
    - it runs into a whitespace loop: 15 % of Czech writing requests. The guard now catches and
      recovers them, about 250 s of request time per book. The whole arm costs +41 % wall time in Czech
-     and +19 % in English (thinking, the recoveries, 3 429s and a slower final phase);
+     (thinking, the recoveries, 3 429s and a slower final phase) and +19 % in English (thinking
+     alone: no request stopped, no 429);
    - it silently truncates a section mid-sentence: 2 of 38 Czech sections with the guard, 1 of 14
      without, against 0 at `none`. Nothing catches that today.
    Switching the default would trade a better explanation for occasional broken text, and the product
@@ -2919,7 +2922,7 @@ first ASCII quote. If the section body is not a JSON string, a quote in it canno
 2. **Do not adopt the worked-example prompt (D) or the plan-first writer (F)**: neither is outside the
    noise against A. Their branches stay unmerged.
 3. **Merged: the structured-output guard (#479)**, on by default. Its only effect at production's
-   settings is on the reviewer and verifier (`low`), whose whitespace loops stalled 4 of 9 Czech runs
+   settings is on the reviewer and verifier (`low`), whose whitespace loops stalled 4 of 7 Czech runs
    for 4.5-8 minutes and accepted a truncated review.
 4. **What would make a thinking writer safe** (the owner's decision, not done here):
    - (a) the body out of the JSON (D.6b), which removes both failures at the source;
