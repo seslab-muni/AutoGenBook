@@ -1,7 +1,7 @@
 import { commonmarkLanguage, markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { LanguageSupport, StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { EditorState, Prec, Transaction, type Text } from '@codemirror/state';
+import { EditorState, Prec, Transaction, type Extension, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import CodeMirror, { ExternalChange } from '@uiw/react-codemirror';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -46,7 +46,7 @@ interface SectionEditorProps {
   /** Hands the CodeMirror view to the caller (highlights, selection toolbar) once it exists. */
   onCreateEditor?: (view: EditorView) => void;
   /** Selects this range (UTF-16 offsets) and scrolls it into view when the editor is created. */
-  initialSelection?: { from: number; to: number; reveal?: boolean } | null;
+  initialSelection?: { from: number; to: number; reveal?: boolean; focus?: boolean } | null;
   /** Fired once the initial selection has been applied (so the owner can forget it). */
   onInitialSelectionApplied?: () => void;
   /** Fired with the anchor ids under a click on a highlighted range (innermost first). Identity may change freely. */
@@ -57,6 +57,8 @@ interface SectionEditorProps {
    * says nothing about where anchors went). Identity may change freely.
    */
   onHighlightsMapped?: (ranges: Map<string, TextRange | null>, external: boolean) => void;
+  /** More extensions (the formatting toolbar's keys and listener, issue #487). Keep its identity stable. */
+  extensions?: Extension;
   className?: string;
 }
 
@@ -80,6 +82,7 @@ export function SectionEditor({
   onHighlightsMapped,
   initialSelection = null,
   onInitialSelectionApplied,
+  extensions: extra,
   className,
 }: SectionEditorProps) {
   // Read through a ref so a new callback never reconfigures the editor.
@@ -134,8 +137,9 @@ export function SectionEditor({
           },
         })),
       ),
+      ...(extra ? [extra] : []),
     ],
-    [language, onFlush, onSelectionChange, emitMapped],
+    [language, onFlush, onSelectionChange, emitMapped, extra],
   );
 
   const basicSetup = useMemo(
@@ -154,6 +158,7 @@ export function SectionEditor({
           ? {}
           : { effects: EditorView.scrollIntoView(anchor, { y: 'center' }) }),
       });
+      if (initialSelection.focus) view.focus();
       onInitialSelectionApplied?.();
     }
     onSelectionChange?.(selectionOf(view.state));

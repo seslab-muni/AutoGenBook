@@ -190,10 +190,15 @@ describe('command palette (routed, MSW-backed)', () => {
       within(write).getByRole('option', { name: 'Heading 2: Ctrl+Shift+2, or Ctrl+Alt+2' }),
     ).toBeInTheDocument();
     await user.keyboard('citation');
-    expect(within(list).getAllByRole('option')).toHaveLength(1);
-    expect(within(list).getByRole('option')).toHaveAccessibleName(
+    // In both views (issue #487): the Write view's group and the Source view's.
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual([
       'Insert citation: Ctrl+Shift+B, or Ctrl+Alt+K',
-    );
+      'Insert citation: Ctrl+Shift+B, or Ctrl+Alt+K',
+    ]);
     // `?` typed in the box is the same list.
     const box = within(list).getByRole('combobox');
     await user.clear(box);
@@ -407,16 +412,22 @@ describe('command palette (routed, MSW-backed)', () => {
 
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
     const palette = await screen.findByRole('dialog', { name: 'Commands' });
+    // Formatting works in both views (issue #487); figures are placed in the Write view only.
     await user.keyboard('editor bold');
+    expect(within(palette).getAllByRole('option')[0]).toHaveTextContent('Editor: BoldCtrl+B');
+    await user.clear(within(palette).getByRole('combobox'));
+    await user.type(within(palette).getByRole('combobox'), '>insert figure');
     expect(within(palette).getAllByRole('option')[0]).toHaveTextContent(
-      'Editor: BoldOnly in the Write view.',
+      'Figures are placed in the Write view of a Markdown section',
     );
-    // The shortcut list says why too.
+    // The shortcut list lists the formatting keys under both views.
     await user.clear(within(palette).getByRole('combobox'));
     await user.type(within(palette).getByRole('combobox'), '?bold');
-    expect(within(palette).getByRole('option')).toHaveAccessibleName(
-      'Bold: Ctrl+B. Only in the Write view.',
-    );
+    expect(
+      within(palette)
+        .getAllByRole('option')
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual(['Bold: Ctrl+B', 'Bold: Ctrl+B']);
     await user.keyboard('{Escape}');
 
     // The shortcut list runs a shortcut's command where one is registered (no selection: it says so).

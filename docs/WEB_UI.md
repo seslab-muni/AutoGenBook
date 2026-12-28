@@ -26,6 +26,67 @@ through `lib/app-path.ts` (`appUrl`); the 401 handler names the current screen w
 | `/p/$projectId` | `routes/p.$projectId.index.tsx` | The studio: outline pane (left), editor pane (center), the margin workspace (right: comments, review issues and the copilot's suggestions). Dialogs for sources, export, settings, and starting a run are mounted here, each gated by `useUiStore`'s `activeModal`. |
 | `/p/$projectId/runs/$runId` | `routes/p.$projectId.runs.$runId.tsx` → `features/runs` | Run detail: live status, event log, artifacts, cost summary. Header actions include Cancel (while active), Regenerate again (for a `regenerate_section` run), and Resume (issue #124 — only when `run.retryable`; the only place this action appears). |
 
+**The studio's columns and the formatting toolbar (issue #487).** The three columns' header rows
+line up: the outline's, the editor's (lock, Write/Source, Chapter options, ...) and the margin's. A
+closed side pane leaves a slim rail at its edge (`studio-layout.tsx`, `PaneRail`) with the button
+that opens it again, level with those rows; the centre column has no band of its own above what it
+shows (it used to keep an `h-11` strip for those two buttons, empty whenever both panes were open).
+Under the editor's header, directly above the text, is the **formatting toolbar**
+(`features/editor/format/`), the same in the Write and the Source view: Bold, Italic | Heading (a
+menu: Paragraph and the headings the section can have - its body's heading 1 is the level below the
+section's own, capped at 6, as `engine/assemble/markdown.py` `normalize_body` re-levels them; a
+section at the bottom has none), Bullet list, Numbered list, Quote | Insert citation, Inline
+formula, Display formula, Table, Link, Inline code | Undo, Redo. The order is the order of what a
+course text needs most, and also the order in which controls give way to a "More formatting" menu
+when the row is narrow (from the end; `format-layout.ts` `visibleCount`, from the row's width and
+fixed control sizes): nothing wraps, nothing moves into the header. Strikethrough (rare in a course
+text) and footnotes are not offered: a section's `[^1]` would collide with another section's in the
+assembled book, and pandoc's inline `^[...]` is not Markdown the editor reads.
+
+- *One command, three ways in.* Each control runs the open view's own command (`FormatTarget`):
+  in Write the ProseMirror command its key runs (`wysiwyg/plugins.ts`, `formatting.ts`, and
+  `wysiwyg/write-format.ts` for formulas and tables), in Source the CodeMirror command in
+  `format/source-format.ts`, which the Source view's keys now run too (`format/source-bridge.ts`;
+  `BINDINGS` lists the formatting keys under `where: ['write', 'source']`); the command palette
+  lists the same commands (`format-commands.ts`, with their keys) and runs them in either view.
+  The tooltip names the command and its key as the platform writes it; `aria-keyshortcuts` carries
+  every key.
+- *Toggles.* A mark, list, quote, heading or formula control is pressed (`aria-pressed`) while the
+  selection is in that formatting, and pressing it again takes it off. In Source a control wraps or
+  unwraps the Markdown markers by the editor's own Markdown parse (bold, italic, code, link) or by
+  lines (headings, lists, quotes: every line the selection touches, numbered from 1; blank lines in a
+  quote get `>` so it stays one quote); with nothing selected the markers go in with the caret between
+  them (`****`, `$$`, `[](address)`). As in Write, a heading never goes into a list or quote and no
+  list or quote wraps a heading; nothing formats inside code.
+- *Formulas and tables.* In Write these are atoms edited in Source: the selected text becomes an
+  inline formula (a selection in a paragraph made a display formula splits the paragraph around
+  it), a selected formula becomes text again, and with nothing to take a placeholder goes in and the
+  Source view opens with it selected, ready to type over (the table: its first header cell). In
+  Source a display formula puts `$$` fences on lines of their own; a table goes after the paragraph.
+- *Link and citation* ask first: the Write view's own link form and citation picker, opened by the
+  selection in either view. The link form opens on the link around the caret to change its address
+  (empty: remove the link), or links the selection; with nothing selected the address goes in as
+  the link's text. In Source an address with a space or a parenthesis is written in angle brackets.
+  The citation goes after the selection with a space where the engine needs one.
+- *Atoms stay whole*: in Source no command formats inside what the Write view shows as an atom -
+  code, a formula (display or inline), a table row, a rule; marks go after a line's prefix (`#`,
+  `>`, a list marker), never around it; a second press takes the marks off every line again, and
+  with nothing selected takes an empty pair out. In a LaTeX section the keys stay CodeMirror's.
+- *Disabled, never hidden*: while a run writes the section, for a role that may not edit, for a
+  LaTeX section, in a Write view that is not editable (a chapter with sections) or while the editor
+  loads, every control; a control that does nothing where the caret is (a heading in a list, undo
+  with nothing to undo, a citation without sources) on its own. A disabled control is
+  `aria-disabled` and stays focusable; its tooltip gives the reason on hover and on keyboard focus,
+  and a click, a tap or Enter on it opens that tooltip for four seconds - the way a finger, which
+  never hovers, gets it (the #478 touch audit's finding). In the "More" menu a disabled entry shows
+  its reason under its name. A content lock does not disable formatting: it keeps a section out of a
+  run's rewrite, and the section stays editable.
+- *Keyboard and touch*: `role="toolbar"` (Radix Toolbar): one tab stop, arrow keys, Home and End. A
+  pointer press keeps the text's focus and selection. Where a finger may be the input
+  (`any-pointer-coarse`) controls are 40 px and the row 48 px, and fewer fit before "More".
+- *Bundle*: the toolbar and the Source commands load with the section's editor chunk
+  (`manuscript-sheet`), the Write commands with the Write editor's chunk; nothing loads eagerly.
+
 **Project settings: Extended reviews (issue #249).** The header's Settings action opens
 `features/projects/components/project-settings-dialog.tsx` (the project's metadata and generation
 bounds). Its one switch, "Extended reviews" (`project.extendedReviews`), has an info icon whose
@@ -1166,7 +1227,7 @@ what a click does.
 
 *Editing.* Typing, `Enter`/`Backspace`/`Delete` (split, join, leave a list), `Shift+Enter` (hard break),
 `Tab`/`Shift+Tab` in lists only (everywhere else `Tab` belongs to the browser; `Escape` makes the next `Tab`, only that one,
-pass even in a list), `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` inline code, `Ctrl+K` link (a small form by the selection: Enter applies, Escape cancels, an empty address removes the link, an
+pass even in a list), `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` inline code, `Ctrl+K` link (a small form by the selection: Enter applies, Escape cancels, an empty address removes the link, nothing selected outside a link puts the address in as linked text, an
 address with another scheme than `http(s):`, `mailto:`, relative or `#` is refused with a message), `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+S` (save now), `Ctrl+Shift+M` /
 `Ctrl+Shift+Space` (the selection layer's). Markdown input rules: `#`..`######` + space, `- `/`* `/`+ `,
 `1. ` (any number, `.` or `)`), `> `, ```` ``` ```` + space, `**x**`, `__x__`, `*x*`, `_x_`, `~~x~~`, `` `x` ``;

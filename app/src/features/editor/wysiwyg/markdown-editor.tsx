@@ -27,6 +27,7 @@ import type { EditorSelection } from '@/stores/editor-selection-store';
 import { useTextSurfaceStore } from '@/stores/text-surface-store';
 
 import type { EditorCommandId } from '@/features/commands/keys';
+import type { FormatId, FormatState } from '@/features/editor/format/format-ids';
 
 import { EditorController, type ControllerProps } from './controller';
 import type { HighlightInput } from './editor-highlights';
@@ -54,6 +55,12 @@ export interface MarkdownEditorHandle {
   select: (from: number, to: number) => void;
   /** Runs a Write view command by its id (what its keys do) on the selection; false when it cannot. */
   run: (id: EditorCommandId) => boolean;
+  /** The formatting toolbar's (issue #487): runs a formatting command; false when it does nothing. */
+  format: (id: FormatId) => boolean;
+  /** What the formatting toolbar shows for the selection now. */
+  formatState: () => FormatState;
+  /** Calls the listener after every change of the document or the selection. */
+  subscribe: (listener: () => void) => () => void;
 }
 
 export interface MarkdownEditorProps {
@@ -324,6 +331,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       cite: () => controller.cite(),
       select: (from, to) => controller.select(from, to),
       run: (id) => controller.run(id),
+      format: (id) => controller.format(id),
+      formatState: () => controller.formatState(),
+      subscribe: (listener) => controller.subscribe(listener),
     });
     return () => {
       readyRef.current?.(null);

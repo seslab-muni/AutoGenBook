@@ -127,7 +127,7 @@ describe('palette ranking', () => {
     const spelled = (id: ShortcutId) => shortcutAria(id, 'mac');
     const ids = (query: string) =>
       shortcutGroups(query, labels, spelled).flatMap((group) => group.rows.map((row) => row.id));
-    expect(ids('insert citation')).toEqual(['editor.cite']);
+    expect(ids('insert citation')).toEqual(['editor.cite', 'editor.cite']);
     expect(ids('cmd shift b')).toContain('editor.cite');
     expect(shortcutGroups('', labels, spelled).map((group) => group.title)).toEqual([
       'Anywhere',
