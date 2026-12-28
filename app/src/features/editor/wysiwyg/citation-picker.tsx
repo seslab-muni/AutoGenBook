@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 
 import { Input } from '@/components/ui/input';
@@ -8,6 +8,7 @@ import { locatorTerms, sourceMarker } from '@/features/editor/lib/citation-keys'
 import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
 
 import type { CitationAnchor } from './citation-insert';
+import { ACTS_ON_TEXT, useCancelOutside } from '@/features/editor/lib/acts-on-text';
 
 /** A source the section can cite, as the picker lists and searches it. */
 export interface CitableSource {
@@ -72,13 +73,11 @@ export function CitationPicker({
 
   useEffect(() => {
     search.current?.focus();
-    // A press anywhere else cancels, like Escape (the typed `[@` stays).
-    const onPointerDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) request.resolve(null);
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [request]);
+  // A press or focus anywhere else (Tab out) cancels, like Escape (the typed `[@` stays); focus is
+  // judged once it has landed, so it is not pulled back to the text (issue #506).
+  const cancel = useCallback(() => request.resolve(null), [request]);
+  useCancelOutside(root, cancel);
 
   const choose = (source: CitableSource | undefined) => {
     const paged = source?.locatorCount !== 0;
@@ -94,14 +93,11 @@ export function CitationPicker({
     <div
       ref={root}
       role="dialog"
+      {...ACTS_ON_TEXT}
       aria-label="Cite a source"
       // A press on the picker's own padding keeps the focus where it is (it would cancel otherwise).
       onMouseDown={(event) => {
         if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
-      }}
-      onBlur={(event) => {
-        // Focus leaving the picker (Tab out, a click elsewhere) cancels it.
-        if (!root.current?.contains(event.relatedTarget as Node | null)) request.resolve(null);
       }}
       className="fixed z-50 flex flex-col gap-1.5 rounded-md border bg-popover p-2 font-sans text-popover-foreground shadow-md"
       style={{

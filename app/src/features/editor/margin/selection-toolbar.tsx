@@ -3,6 +3,7 @@ import { MessageSquarePlus, Sparkles } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { shortcutAria, shortcutLabel } from '@/features/commands/bindings';
+import { ACTS_ON_TEXT } from '@/features/editor/lib/acts-on-text';
 
 const QUICK_CHIPS = ['Proofread', 'Add proof', 'More rigorous', 'Shorter', 'Cite'] as const;
 
@@ -54,6 +55,7 @@ export function SelectionToolbar({
       ref={ref}
       role="toolbar"
       aria-label="Selection actions"
+      {...ACTS_ON_TEXT}
       className="absolute z-10 flex items-center gap-0.5 rounded-lg border border-foreground/20 bg-foreground p-1 text-background shadow-lg"
       style={{ top, left }}
       // A press on the bar must not blur the editor or collapse the selection.

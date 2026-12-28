@@ -17,6 +17,7 @@ import {
   sourceFormatState,
   type SourceFormatContext,
 } from './source-format';
+import { backToText } from '@/features/editor/lib/acts-on-text';
 
 /** Where a prompt opens (client coordinates just below the selection). */
 export interface AskAnchor {
@@ -160,7 +161,7 @@ export class SourceFormatBridge {
             : null;
         if (spec) view.dispatch({ ...spec, ...FORMAT_EVENT });
       }
-      view.focus();
+      backToText(() => view.focus());
     });
     return true;
   }
@@ -175,7 +176,7 @@ export class SourceFormatBridge {
       if (marker && view.state.doc === doc) {
         view.dispatch({ ...citeAt(view.state, at, marker), ...FORMAT_EVENT });
       }
-      view.focus();
+      backToText(() => view.focus());
     });
     return true;
   }

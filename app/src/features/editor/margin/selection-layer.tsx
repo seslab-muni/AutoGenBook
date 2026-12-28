@@ -8,6 +8,7 @@ import { useRegisterCommands } from '@/features/commands/registry';
 
 import { useWriteSelection } from '@/features/editor/hooks/use-write-selection';
 import { CodePointIndex, makeAnchor, type Anchor } from '@/features/editor/lib/anchors';
+import { belongsToText, onPressOutside } from '@/features/editor/lib/acts-on-text';
 import { trimRange } from '@/features/editor/lib/dom-source-selection';
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
 import { useTextSurfaceStore } from '@/stores/text-surface-store';
@@ -209,6 +210,76 @@ export function SelectionLayer({
   useEffect(() => {
     escapeRef.current = { visible, selectionKey };
   });
+  // A press or focus outside the text (issue #506): the page beside the sheet, the editor's header,
+  // the outline, the margin, the app's header, another window. The bar closes for this selection;
+  // the selection itself stays (a click outside the editor does not change ProseMirror's), and the
+  // bar comes back once the selection is made or changed again. The text itself, the bar, the
+  // formatting row and its menus act on the selection: a press there keeps it (`ACTS_ON_TEXT`), as
+  // does a press on a scrollbar. A drag that starts in the text and ends outside it never presses
+  // outside.
+  // Listened for as long as this selection would show the bar, also while it gives way to a
+  // pinned card or a form: a press outside then still closes it for good.
+  const due = selectionKey !== null && selectionKey !== dismissedKey;
+  useEffect(() => {
+    if (!due) return undefined;
+    const text = () =>
+      view === 'source'
+        ? (cmView?.dom ?? null)
+        : (region?.querySelector('.md-editor') ??
+          region?.querySelector('[data-markdown-root]') ??
+          null);
+    const dismiss = () => {
+      // No stale place for it to flash at when it comes back.
+      setBox(null);
+      setDismissedKey(escapeRef.current.selectionKey);
+    };
+    const inText = (target: EventTarget | null) => belongsToText(target, text());
+    const onFocus = (event: FocusEvent) => {
+      if (!inText(event.target)) dismiss();
+    };
+    // The window gave focus away (another window, the address bar); not to a frame inside the page
+    // (an extension's bubble over the selection), which leaves the selection where it was.
+    let blurTimer: number | undefined;
+    const onBlur = () => {
+      window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        if (!(document.activeElement instanceof HTMLIFrameElement)) dismiss();
+      }, 0);
+    };
+    // The selection the press found: a drag from beside the text into it makes a new one, which
+    // keeps its bar.
+    const stopPresses = onPressOutside(inText, () => {
+      const key = escapeRef.current.selectionKey;
+      return () => {
+        // Only the selection the press found closes (and loses its place).
+        if (key !== escapeRef.current.selectionKey) return;
+        setBox(null);
+        setDismissedKey(key);
+      };
+    });
+    document.addEventListener('focusin', onFocus, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      stopPresses();
+      window.clearTimeout(blurTimer);
+      document.removeEventListener('focusin', onFocus, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [due, view, cmView, region]);
+  // Closed for this selection: a new press in the text is a new selection, even of the same words.
+  const closed = dismissedKey !== null;
+  useEffect(() => {
+    if (!closed) return undefined;
+    const text =
+      view === 'source'
+        ? (cmView?.dom ?? null)
+        : (region?.querySelector('.md-editor') ?? region?.querySelector('[data-markdown-root]'));
+    if (!text) return undefined;
+    const reopen = () => setDismissedKey(null);
+    // On letting go: the press has made its selection by then (no flash of the bar before it).
+    text.addEventListener('pointerup', reopen);
+    return () => text.removeEventListener('pointerup', reopen);
+  }, [closed, view, cmView, region]);
   const { can, role } = useProjectAccess();
   // `useHotkeys` hands the listener the callbacks of the latest render.
   const comment = () => {

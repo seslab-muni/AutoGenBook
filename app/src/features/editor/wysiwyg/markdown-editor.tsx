@@ -25,6 +25,7 @@ import {
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EditorSelection } from '@/stores/editor-selection-store';
 import { useTextSurfaceStore } from '@/stores/text-surface-store';
+import { backToText, belongsToText, onPressOutside } from '@/features/editor/lib/acts-on-text';
 
 import type { EditorCommandId } from '@/features/commands/keys';
 import type { FormatId, FormatState } from '@/features/editor/format/format-ids';
@@ -108,6 +109,7 @@ const NO_CITATIONS: readonly RagCitation[] = [];
 const NO_HIGHLIGHTS: readonly HighlightInput[] = [];
 
 /** Renders the block atoms (callouts, tables, display math, figures...) with the read-only view's renderers. */
+
 function AtomPortals({
   host,
   citations,
@@ -211,7 +213,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         const at = record.pos?.();
         if (value !== null && controller && at !== undefined)
           controller.setFigureCaption(at, value);
-        controller?.focus();
+        backToText(() => controller?.focus());
       },
     });
   }, []);
@@ -266,8 +268,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         resolve: (value) => {
           setLinkRequest(null);
           resolve(value);
-          // Back to the text, whatever was decided.
-          controllerRef.current?.focus();
+          // Back to the text, whatever was decided - unless the person moved on elsewhere.
+          backToText(() => controllerRef.current?.focus());
         },
       });
     });
@@ -335,7 +337,24 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       formatState: () => controller.formatState(),
       subscribe: (listener) => controller.subscribe(listener),
     });
+    // A selected block's "Edit in Source" hint shows while the person is in the text (issue
+    // #506): it goes with a press outside, even where the browser keeps the editor focused (a tap
+    // on iOS), and comes back with a press or focus in the text.
+    const dom = controller.view.dom;
+    const inside = (target: EventTarget | null) =>
+      target instanceof Node && (dom.contains(target) || belongsToText(target, null));
+    const enter = (event: Event) => {
+      if (inside(event.target)) dom.removeAttribute('data-pressed-outside');
+    };
+    const stopPresses = onPressOutside(inside, () => () => {
+      dom.setAttribute('data-pressed-outside', '');
+    });
+    document.addEventListener('pointerdown', enter, true);
+    document.addEventListener('focusin', enter, true);
     return () => {
+      stopPresses();
+      document.removeEventListener('pointerdown', enter, true);
+      document.removeEventListener('focusin', enter, true);
       readyRef.current?.(null);
       controller.destroy();
       controllerRef.current = null;

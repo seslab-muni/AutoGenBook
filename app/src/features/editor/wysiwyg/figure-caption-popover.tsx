@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ACTS_ON_TEXT, useCancelOutside } from '@/features/editor/lib/acts-on-text';
 
 export interface CaptionRequest {
   /** The caption written in the placement now. */
@@ -29,27 +30,23 @@ export function FigureCaptionPopover({ request }: { request: CaptionRequest }) {
     input.current?.select();
   }, []);
 
-  // A press anywhere else, or a scroll (which would leave the form behind its figure), cancels.
+  // A press or focus anywhere else cancels (issue #506), and so does a scroll, which would leave
+  // the form behind its figure.
+  const cancel = useCallback(() => request.resolve(null), [request]);
+  useCancelOutside(form, cancel);
   useEffect(() => {
-    const { resolve } = request;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !form.current?.contains(event.target)) resolve(null);
-    };
     const onScroll = (event: Event) => {
-      if (!(event.target instanceof Node) || !form.current?.contains(event.target)) resolve(null);
+      if (!(event.target instanceof Node) || !form.current?.contains(event.target)) cancel();
     };
-    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('scroll', onScroll, true);
-    };
-  }, [request]);
+    return () => document.removeEventListener('scroll', onScroll, true);
+  }, [cancel]);
 
   return (
     <form
       ref={form}
       role="dialog"
+      {...ACTS_ON_TEXT}
       aria-label="Figure caption"
       className="fixed z-50 flex w-96 max-w-[calc(100vw-2rem)] items-center gap-1.5 rounded-md border bg-popover p-2 font-sans text-popover-foreground shadow-md"
       style={{
