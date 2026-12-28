@@ -39,7 +39,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: worker
-        image: cerit.io/conerzyo/autogenbook-worker:88e4ecd
+        image: cerit.io/conerzyo/autogenbook-worker:1e79b81
         command: ["python", "-m", "api.worker"]
         securityContext:
           runAsUser: 1000
