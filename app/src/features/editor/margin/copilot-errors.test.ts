@@ -17,12 +17,17 @@ function apiError(status: number, code: string | null, detail = 'server words') 
 }
 
 describe('describeStartError', () => {
+  it("shows a key refusal in the server's words, which name the account settings", () => {
+    const words = 'This needs your own LLM API key. Add it in your account settings.';
+    const failure = describeStartError(apiError(409, 'llm_key_required', words));
+    expect(failure).toEqual({ message: words, code: 'llm_key_required' });
+  });
+
   it.each([
     ['section_empty', /nothing to revise/i],
     ['node_generating', /run is generating/i],
     ['anchor_orphaned', /select it again/i],
     ['revision_in_progress', /already running/i],
-    ['llm_key_required', /API key/],
     ['llm_not_configured', /No LLM key is configured/],
     ['too_many_revisions', /several revisions running/],
     ['section_too_large', /select a passage/i],
