@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
@@ -10,6 +11,7 @@ import { useCreateRunMutation } from '@/api/queries/runs';
 import type { AuditMode, OutputFormat, Project, RunOptionsIn } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ModelSelect } from '@/components/model-select';
 import {
   Dialog,
@@ -41,6 +43,8 @@ const AUDIT_MODE_LABELS: Record<AuditMode, string> = {
 };
 const AUDIT_MODE_OPTIONS = Object.keys(AUDIT_MODE_LABELS) as AuditMode[];
 const OUTPUT_FORMAT_OPTIONS = Object.keys(OUTPUT_FORMAT_LABELS) as OutputFormat[];
+// Issue #484: what drafting the chapter summaries adds to a full run (`docs/ENGINE_REWRITE.md` A.15).
+const DIGESTS_COST = 'Chapter summaries and key terms: about 6–10 % more tokens and time';
 
 interface StartRunDialogProps {
   project: Project;
@@ -151,7 +155,15 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeModal()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        // The dialog itself takes the focus on opening, not the summaries' cost (whose tooltip
+        // would open and take the first Escape).
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Start a run</DialogTitle>
           <DialogDescription className="sr-only">
@@ -181,6 +193,25 @@ export function StartRunDialog({ project }: StartRunDialogProps) {
             <p>
               <span className="font-medium text-foreground">Estimated size:</span> {nodeCount}{' '}
               outline node{nodeCount === 1 ? '' : 's'} · ~{project.totalPagesBudget} pages
+              {(project.chapterDigests ?? true) ? (
+                <>
+                  {' · '}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={DIGESTS_COST}
+                        data-testid="start-run-digests"
+                        className="inline-flex items-center gap-0.5 rounded-sm align-middle outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        <ListChecks aria-hidden="true" className="size-3.5" />
+                        <span aria-hidden="true">+6–10 %</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-64">{DIGESTS_COST}</TooltipContent>
+                  </Tooltip>
+                </>
+              ) : null}
             </p>
             {scoped.length > 0 ? (
               <p className="border-t pt-2 font-medium text-foreground">

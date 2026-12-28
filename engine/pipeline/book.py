@@ -119,7 +119,9 @@ from engine.spec.models import graph_from_structure, normalize_structure
 from engine.assemble.ai_statement import AiUse, statement_markdown
 from engine.figures.alt import ALT_FILE, draft_alt_text, load_alts, printed_alts, save_alts
 from engine.figures.kb import KB_FIGURES, RunFigures
-from engine.digest import DIGESTS_FILE, Chapter, Section, defined_terms, draft_digest, load_digests, occurs_in, save_digests
+from engine.digest import (
+    DIGESTS_FILE, Chapter, Section, defined_terms, digests_source, draft_digest, load_digests, occurs_in, save_digests,
+)
 from engine.util.anchors import resolve_quote
 from engine.util.fs import atomic_write_bytes, atomic_write_json, atomic_write_text, read_json, sha256_file
 
@@ -685,7 +687,9 @@ class BookRun:
             self.graph.title(k) for k in self.graph.children.get(ROOT, [])
             if k not in out and self._chapter(k).sections
         ]
-        authors = any(entry.get("source") is not None for entry in out.values())
+        # The authors' file (the web app's, even with no digest in it yet: its outline shows the
+        # chapters without one) names none.
+        authors = digests_source(self.cfg.out_dir) is not None or any(entry.get("source") is not None for entry in out.values())
         if missing and not authors:
             # An export drafts nothing (an interrupted or failed digest step leaves a chapter without one).
             self.sink.emit(
@@ -1407,7 +1411,8 @@ class BookRun:
         """`--digests`: a digest for each chapter this run writes a section of - and, in a
         resumed run, each chapter whose digest is missing or was drafted from another text
         (an interrupted or failed digest) - after every section is final (and the
-        consistency pass), one chapter after the other."""
+        consistency pass), one chapter after the other. `--digest-keys`: only those chapters
+        (the web app's regenerate run names the regenerated section's chapter, issue #484)."""
         if not (self.cfg.digests and self.graph is not None and plan.generated):
             return []
         if self.support is None:
@@ -1426,9 +1431,10 @@ class BookRun:
             t.id for t in plan.tasks if t.node_key in generated and t.kind == STAGES[-1]
         ]
         tasks: list[TaskSpec] = []
+        only = set(self.cfg.digest_keys)
         for order, chapter in enumerate(self.graph.children.get(ROOT, [])):
             leaves = set(self.graph.dfs(chapter))
-            if leaves & generated and chapter not in protected:
+            if leaves & generated and chapter not in protected and (not only or chapter in only):
                 deps = tuple(last) + ((tasks[-1].id,) if tasks else ())
                 tasks.append(TaskSpec(f"digest:{chapter}", "digest", deps, chapter, priority=4, order=len(self.leaf_order) + order))
         return tasks

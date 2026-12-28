@@ -119,6 +119,8 @@ describe('chapter summaries and key terms (issue #449)', () => {
   }, 30000);
 
   it('shows nothing of it while the setting is off', async () => {
+    const project = db.projects.get(PROJECT)!;
+    db.projects.set(PROJECT, { ...project, chapterDigests: false });
     renderRouterApp(`/p/${PROJECT}?digest=ch-1`);
     const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
     expect(
@@ -126,5 +128,39 @@ describe('chapter summaries and key terms (issue #449)', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Glossary' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('digest-view')).not.toBeInTheDocument();
+  }, 30000);
+
+  it('is on for a project that does not say (the API default) and marks only chapters with text (issue #484)', async () => {
+    const project = db.projects.get(PROJECT)!;
+    const unset = { ...project };
+    delete unset.chapterDigests;
+    db.projects.set(PROJECT, unset);
+    const empty = () => {
+      for (const [id, node] of db.outlineNodes)
+        if (node.projectId === PROJECT) db.outlineNodes.set(id, { ...node, contentMarkdown: '' });
+    };
+    empty();
+    const { unmount } = renderRouterApp(`/p/${PROJECT}`);
+    const tree = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    // No text yet: no digest icon and no glossary.
+    expect(
+      within(tree).queryByRole('button', { name: /Summary and key terms/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Glossary' })).not.toBeInTheDocument();
+    unmount();
+
+    // A section of chapter 1 gets text: chapter 1 alone shows its empty digest, and the glossary.
+    const section = db.outlineNodes.get('sec-1-1')!;
+    db.outlineNodes.set('sec-1-1', { ...section, contentMarkdown: 'Some text.' });
+    renderRouterApp(`/p/${PROJECT}`);
+    const again = await screen.findByRole('tree', { name: 'Outline' }, LONG);
+    const badges = await within(again).findAllByRole(
+      'button',
+      { name: 'Summary and key terms: none yet' },
+      LONG,
+    );
+    expect(badges).toHaveLength(1);
+    expect(badges[0]!.closest('[role="treeitem"]')).toHaveAttribute('data-node-id', 'ch-1');
+    expect(screen.getByRole('button', { name: 'Glossary' })).toBeInTheDocument();
   }, 30000);
 });

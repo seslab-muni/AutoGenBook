@@ -19,6 +19,27 @@ export function chapterSections(chapter: OutlineNode, flat: readonly OutlineNode
   return out;
 }
 
+/**
+ * The chapters (top-level nodes) with text in them (issue #484): only these can have a digest
+ * drafted, so the outline shows a digest for no other chapter, unless it already has one.
+ */
+export function chaptersWithText(flat: readonly OutlineNode[]): Set<string> {
+  const byId = new Map(flat.map((n) => [n.id, n]));
+  const parents = new Set(flat.map((n) => n.parentId).filter(Boolean));
+  const out = new Set<string>();
+  for (const node of flat) {
+    // A digest is drafted from the sections' text (the leaves'), like the engine's `_chapter`.
+    if (parents.has(node.id) || !node.contentMarkdown.trim()) continue;
+    let top = node;
+    for (let parent = top.parentId ? byId.get(top.parentId) : undefined; parent;) {
+      top = parent;
+      parent = top.parentId ? byId.get(top.parentId) : undefined;
+    }
+    out.add(top.id);
+  }
+  return out;
+}
+
 /** The chapters (top-level nodes) in book order. */
 export function chaptersOf(flat: readonly OutlineNode[]): OutlineNode[] {
   return flat.filter((n) => !n.parentId).sort((a, b) => a.orderIndex - b.orderIndex);

@@ -355,9 +355,22 @@ def load_digests(out_dir: Path) -> dict[str, dict[str, Any]]:
     return {str(k): v for k, v in chapters.items() if isinstance(v, dict)} if isinstance(chapters, dict) else {}
 
 
-def save_digests(out_dir: Path, chapters: Mapping[str, Mapping[str, Any]], *, language: str) -> Path:
+def digests_source(out_dir: Path) -> str | None:
+    """Who wrote `out/digests.json` as a whole: `"authors"` when the web app staged its
+    authors' digests there (it does so even when there are none), else None."""
+    data = read_json(out_dir / DIGESTS_FILE)
+    source = data.get("source") if isinstance(data, dict) else None
+    return str(source) if source else None
+
+
+def save_digests(
+    out_dir: Path, chapters: Mapping[str, Mapping[str, Any]], *, language: str, source: str | None = None,
+) -> Path:
     path = out_dir / DIGESTS_FILE
-    atomic_write_json(path, {"version": 1, "language": language, "chapters": dict(chapters)})
+    data: dict[str, Any] = {"version": 1, "language": language, "chapters": dict(chapters)}
+    if source:
+        data["source"] = source
+    atomic_write_json(path, data)
     return path
 
 

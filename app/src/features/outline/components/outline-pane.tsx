@@ -36,6 +36,7 @@ import { outline, useUnlockAllOutlineMutation } from '@/api/queries/outline';
 import type { OutlineNode } from '@/api/types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
+import { chaptersWithText } from '@/features/digests/model';
 import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
 import { PaneStatusBar } from '@/components/layout/pane-status-bar';
 import { PaneToolbar } from '@/components/layout/pane-toolbar';
@@ -199,6 +200,9 @@ export function OutlinePane({
       map.set(d.nodeId, d.stale ? 'stale' : d.origin === 'person' ? 'person' : 'system');
     return map;
   }, [digestList]);
+  // Issue #484: nothing to summarise in a chapter without text - until it has some, no digest icon.
+  const textChapters = useMemo(() => chaptersWithText(flat), [flat]);
+  const hasDigestTargets = textChapters.size > 0 || digestState.size > 0;
 
   const [pending, setPending] = useState<PendingRow | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -791,7 +795,7 @@ export function OutlinePane({
               </ToolbarIcon>
             </>
           ) : null}
-          {chapterDigests && tree.length > 0 && onOpenGlossary ? (
+          {chapterDigests && hasDigestTargets && onOpenGlossary ? (
             <ToolbarIcon label="Glossary" onClick={onOpenGlossary} pressed={glossaryOpen}>
               <BookA className="size-3.5" />
             </ToolbarIcon>
@@ -979,7 +983,9 @@ export function OutlinePane({
                 filtered={isFiltering}
                 structuralEditsDisabled={structuralEditsDisabled}
                 actions={actions}
-                {...(chapterDigests && onOpenDigest
+                {...(chapterDigests &&
+                onOpenDigest &&
+                (textChapters.has(entry.node.id) || digestState.has(entry.node.id))
                   ? {
                       digest: {
                         state: digestState.get(entry.node.id) ?? 'none',

@@ -266,7 +266,11 @@ words (normal)): when the width left after
 the indent is short the status badge becomes a dot in its colour (named for
 assistive tech), then the page budget and the source-scope pill give way, the section number last, and the
 title keeps at least a few characters; a narrow pane also indents less per level, so no row
-overflows the pane (issue #259). Nothing else appears under a row. The brief (`summary`) is edited in the editor header's
+overflows the pane (issue #259). With the project's chapter summaries on (the default, issue #484), a
+chapter row that has text, or a digest, carries the digest's icon (none yet, drafted, edited, drafted from an
+earlier text) that opens its summary and key terms with a Draft action, and the toolbar a Glossary icon once
+some chapter does; an outline without text shows neither. The Run dialog's size line then ends with the same
+icon and `+6–10 %` (named for assistive tech: what drafting them adds to a full run). Nothing else appears under a row. The brief (`summary`) is edited in the editor header's
 Chapter options: a row's **Brief** action (also *Edit brief* in its context menu, Alt+Enter) selects
 the section and opens that popover with the cursor in the brief (`?options=brief`, consumed by the
 section like `?copilot=rewrite`). The status bar shows the

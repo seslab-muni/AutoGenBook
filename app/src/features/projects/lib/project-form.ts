@@ -44,7 +44,7 @@ export function projectToFormValues(project: Project): ProjectFormValues {
     llmModel: project.llmModel,
     language: project.language ?? null,
     extendedReviews: project.extendedReviews ?? false,
-    chapterDigests: project.chapterDigests ?? false,
+    chapterDigests: project.chapterDigests ?? true,
   };
 }
 

@@ -8980,7 +8980,7 @@ components:
         chapterDigests:
           type: boolean
           title: Chapterdigests
-          default: false
+          default: true
         sourcesCount:
           type: integer
           title: Sourcescount
@@ -9154,7 +9154,7 @@ components:
         chapterDigests:
           type: boolean
           title: Chapterdigests
-          default: false
+          default: true
         sources:
           anyOf:
           - items:

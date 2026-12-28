@@ -289,6 +289,10 @@ class RunService:
         # What the endpoint offers, for the model of a run built on an earlier one (issue #433).
         self._catalog = model_catalog
 
+    async def _has_digests(self, project_id: uuid.UUID) -> bool:
+        """Whether the project has a chapter digest (issue #484)."""
+        return self._digests is not None and bool(await self._digests.list(project_id))
+
     async def _derived_model(
         self, base_run: Run, project: Project | None, *, required: bool
     ) -> ModelChoice:
@@ -905,6 +909,10 @@ class RunService:
                 )
 
         choice = await self._derived_model(base_run, project, required=True)
+        chapter = node
+        while chapter.parent_id is not None and chapter.parent_id in positioned:
+            chapter = positioned[chapter.parent_id]
+        digests = project.chapter_digests and await self._has_digests(project_id)
         now = datetime.now(timezone.utc)
         options = dataclass_replace(
             base_run.options,
@@ -917,9 +925,12 @@ class RunService:
             citation_style=project.citation_style,
             extended_reviews=project.extended_reviews,
             ai_statement=project.ai_statement,
-            digests=project.chapter_digests,
+            # Issue #484: digests come with a full run (or Draft). A regenerated section redrafts
+            # its own chapter's digest only (not every chapter still without one), and only once
+            # the book has digests; before that a regeneration drafts none.
+            digests=digests,
             draft_digests=False,
-            digest_keys=[],
+            digest_keys=[chapter.cli_key] if digests and chapter.cli_key else [],
         )
         run = Run(
             id=uuid.uuid4(),
@@ -2470,7 +2481,9 @@ class GenerationService:
             if run.options.digests:
                 # The authors' digests cannot be matched to this text: none rather than the wrong ones.
                 run.options = dataclass_replace(run.options, digests=False)
-                await self._emit_setup_warning(run, "The chapter summaries and the glossary are left out of this export.")
+                # Issue #484: said only when there is something to leave out.
+                if self._digests is not None and await self._digests.list(run.project_id):
+                    await self._emit_setup_warning(run, "The chapter summaries and the glossary are left out of this export.")
             if run.options.ai_statement:
                 await self._emit_setup_warning(
                     run, "The statement of AI use is left out: this export is not of the current text."

@@ -228,7 +228,7 @@ function StudioPage() {
   }
 
   const selectedNode = node ? (flatNodes.find((n) => n.id === node) ?? null) : null;
-  const digestsOn = Boolean(project.chapterDigests);
+  const digestsOn = project.chapterDigests ?? true;
   const digestChapter =
     digestsOn && digest ? (flatNodes.find((n) => n.id === digest && !n.parentId) ?? null) : null;
   const glossaryOpen = digestsOn && Boolean(glossary) && !digestChapter;

@@ -418,7 +418,7 @@ def write_digests_file(out_dir: Path, flat: Sequence[OutlineNode], digests: Sequ
             "terms": terms,
         }
     out_dir.mkdir(parents=True, exist_ok=True)
-    return save_digests(out_dir, chapters, language=language)
+    return save_digests(out_dir, chapters, language=language, source=AUTHORS_SOURCE)
 
 
 @dataclass(frozen=True)

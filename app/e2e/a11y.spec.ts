@@ -169,7 +169,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
 
     test('chapter summaries, key terms and the glossary', async ({ page }) => {
-      // Issue #449: the fake CLI drafts a digest for each chapter a run with the setting writes.
+      // Issue #449: the fake CLI drafts a digest for each chapter a run with the setting writes;
+      // issue #484: a new project has the setting on without anyone turning it on.
       await login(page);
       await page.getByRole('button', { name: 'New Project', exact: true }).click();
       await page.getByLabel('Title', { exact: true }).fill(`E2E A11y digests ${Date.now()}`);
@@ -178,18 +179,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page).toHaveURL(/\/p\/[^/]+$/);
       await expect(page.getByRole('dialog')).toBeHidden();
       const projectId = new URL(page.url()).pathname.split('/').pop()!;
-      const switched = await page.request.patch(`/api/v1/projects/${projectId}`, {
-        headers: H,
-        data: { chapterDigests: true },
-      });
-      expect(switched.ok()).toBeTruthy();
-      await page.reload();
+      const created = await page.request.get(`/api/v1/projects/${projectId}`, { headers: H });
+      expect((await created.json()).chapterDigests).toBe(true);
       await page
         .getByRole('textbox', { name: 'Outline', exact: true })
         .fill('1. Foundations\n  1.1 Terms\n  1.2 Models\n2. Practice');
       await page.getByRole('button', { name: /^Apply/ }).click();
       await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
+      // No text yet: no digest icon, no glossary.
+      await expect(
+        page
+          .getByRole('tree', { name: 'Outline' })
+          .getByRole('button', { name: /Summary and key terms/ }),
+      ).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Glossary', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: 'Run', exact: true }).click();
+      await expect(
+        page.getByRole('button', {
+          name: 'Chapter summaries and key terms: about 6–10 % more tokens and time',
+        }),
+      ).toBeVisible();
       await page.getByRole('button', { name: 'Start run' }).click();
       await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible({
         timeout: 30_000,

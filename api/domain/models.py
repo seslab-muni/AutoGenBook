@@ -71,8 +71,8 @@ class Project:
     extended_reviews: bool = False
     # Issue #384: exports close with a statement of how AI was used (`ai_use.json`, `--ai-use`).
     ai_statement: bool = False
-    # Issue #449: a summary and key terms close each chapter and a glossary the book.
-    chapter_digests: bool = False
+    # Issue #449: a summary and key terms close each chapter and a glossary the book; on by default (#484).
+    chapter_digests: bool = True
 
 
 @dataclass
@@ -887,7 +887,8 @@ class RunOptions:
     check_keys: list[str] = field(default_factory=list)
     # Issue #449: copied from the project's `chapter_digests` at run creation: runs draft the
     # chapters' digests they write (`--digests`), exports print the current ones. `digest` runs
-    # draft these chapters (cli keys when the run was queued; empty = every chapter with text).
+    # draft these chapters (cli keys when the run was queued; empty = every chapter with text); a
+    # `regenerate_section` run with `digests` drafts only its section's chapter (issue #484).
     digests: bool = False
     draft_digests: bool = False
     digest_keys: list[str] = field(default_factory=list)

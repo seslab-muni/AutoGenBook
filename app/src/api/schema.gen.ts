@@ -4270,7 +4270,7 @@ export interface components {
             aiStatement?: boolean;
             /**
              * Chapterdigests
-             * @default false
+             * @default true
              */
             chapterDigests?: boolean;
             /**
@@ -4369,7 +4369,7 @@ export interface components {
             aiStatement?: boolean;
             /**
              * Chapterdigests
-             * @default false
+             * @default true
              */
             chapterDigests?: boolean;
             /** Sources */

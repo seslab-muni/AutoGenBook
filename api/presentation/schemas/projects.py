@@ -50,8 +50,8 @@ class ProjectCreate(BaseSchema):
     extended_reviews: bool = False
     # Issue #384: exports close with a statement of how AI was used (Czech or English).
     ai_statement: bool = False
-    # Issue #449: a summary and key terms close each chapter, a glossary the book.
-    chapter_digests: bool = False
+    # Issue #449: a summary and key terms close each chapter, a glossary the book; on by default (#484).
+    chapter_digests: bool = True
     # Wizard step 2: attach already-uploaded files as sources atomically with
     # project creation (issue #5). Has its own endpoints for later changes.
     sources: list[SourceCreate] | None = None
@@ -142,7 +142,7 @@ class Project(BaseSchema):
     # Issue #384: exports close with a statement of how AI was used (Czech or English).
     ai_statement: bool = False
     # Issue #449: runs draft each chapter's summary and key terms, exports print them with a glossary.
-    chapter_digests: bool = False
+    chapter_digests: bool = True
     # The sources themselves: `GET /projects/{id}/sources`.
     sources_count: int = 0
     last_run_id: uuid.UUID | None = None

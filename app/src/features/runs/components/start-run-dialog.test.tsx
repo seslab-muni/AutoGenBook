@@ -200,6 +200,27 @@ describe('StartRunDialog', () => {
     expect(screen.queryByText(/Scoped sources:/)).not.toBeInTheDocument();
   });
 
+  it('shows that a full run also drafts the chapter summaries, and not when they are off (issue #484)', async () => {
+    renderRouterApp(`/p/${PROJECT_ID}`);
+    await screen.findByRole('heading', { name: /Distributed Consensus/i });
+    useUiStore.setState({ activeModal: 'start-run' });
+    expect(
+      await screen.findByRole('button', {
+        name: 'Chapter summaries and key terms: about 6–10 % more tokens and time',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows no summaries cost when the project has them off (issue #484)', async () => {
+    const project = db.projects.get(PROJECT_ID)!;
+    db.projects.set(PROJECT_ID, { ...project, chapterDigests: false });
+    renderRouterApp(`/p/${PROJECT_ID}`);
+    await screen.findByRole('heading', { name: /Distributed Consensus/i });
+    useUiStore.setState({ activeModal: 'start-run' });
+    await screen.findByText(/Estimated size:/);
+    expect(screen.queryByTestId('start-run-digests')).not.toBeInTheDocument();
+  });
+
   it('lists the scoped nodes in outline order', async () => {
     for (const [id, sourceIds] of [
       ['sec-2-1', ['file-castro-liskov-pbft-source']],

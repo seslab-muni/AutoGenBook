@@ -123,7 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--check-keys", default=None, help="with --check-citations: only these sections, e.g. 1-1,2-3")
     p.add_argument("--draft-digests", action="store_true",
                    help="book: draft the summary and key terms of the chapters from their sections as they stand; generate nothing else")
-    p.add_argument("--digest-keys", default=None, help="with --draft-digests: only these chapters, e.g. 1,3")
+    p.add_argument("--digest-keys", default=None, help="with --draft-digests: only these chapters, e.g. 1,3; with --digests: a run drafts only these chapters' digests")
     p.add_argument("--draft-alt-texts", action="store_true",
                    help="book: draft the text alternatives of the figures the sections place (out/figure_alts.json); generate nothing else")
     p.add_argument("--figure-keys", default=None, help="with --draft-alt-texts: only these figure ids")

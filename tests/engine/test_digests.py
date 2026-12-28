@@ -355,6 +355,13 @@ def test_an_export_names_chapters_without_a_digest(tmp_path: Path) -> None:
     assert export.exit_code == 0 and not fake.chat_calls("ChapterDigest")
     assert "1 chapter(s) have no summary" in export.text and "--draft-digests" in export.text
 
+    # The web app's file names no chapter, even with no digest in it yet (issue #484: a project that
+    # just got the setting); its outline shows the chapters without one.
+    (run.out_dir / "digests.json").write_text(json.dumps({"source": "authors", "chapters": {}}), encoding="utf-8")
+    export = api_run(run.out_dir.parent, FakeLLM(), outline="generate", resume=True, extra=["--digests"])
+    assert export.exit_code == 0 and "have no summary" not in export.text
+    assert "### Summary" not in next(run.out_dir.glob("*.md")).read_text(encoding="utf-8")
+
 
 def test_a_full_run_keeps_and_prints_the_authors_digests_and_never_redrafts_an_edited_one(tmp_path: Path) -> None:
     work = make_work_dir(tmp_path)
@@ -425,3 +432,33 @@ def test_the_judge_reads_the_section_for_a_summary_and_the_paragraph_for_a_term(
     section, paragraph = blocks
     assert "The opening point" in section and "Filler paragraph 5" in section  # the whole section
     assert "The opening point" not in paragraph and "Filler paragraph 5" in paragraph  # the term's paragraphs
+
+
+def test_a_regeneration_with_digest_keys_drafts_only_its_own_chapter(tmp_path: Path) -> None:
+    """Issue #484: the web app's regenerate run names its chapter; the chapters still without a
+    digest (one a person drafted by hand, the others never) are not drafted on the side."""
+    work = make_work_dir(tmp_path)
+    first = api_run(work, FakeLLM(), outline="generate")
+    assert first.exit_code == 0, first.text
+    out = first.out_dir
+    chapters = [child for parent, child in first.graph()["edges"] if parent == "book"]
+    graph = first.graph()
+    target = next(k for k in graph["nodes"] if k.startswith(f"{chapters[0]}-") and (out / "sections" / f"{k}.md").is_file())
+    (out / "sections" / f"{target}.md").unlink()
+    graph["nodes"][target]["content_file_path"] = ""
+    (out / "structure_graph.json").write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "digests.json").write_text(json.dumps({"source": "authors", "chapters": {}}), encoding="utf-8")
+    fake = FakeLLM()
+    regen = api_run(work, fake, outline="generate", resume=True, extra=["--digests", "--digest-keys", chapters[0]])
+    assert regen.exit_code == 0, regen.text
+    assert len(fake.chat_calls("ChapterDigest")) == 1
+    assert sorted(load_digests(out)) == [chapters[0]]
+    # Without the keys the resumed run also drafts every chapter still without one (the CLI's recovery).
+    (out / "sections" / f"{target}.md").unlink()
+    graph["nodes"][target]["content_file_path"] = ""
+    (out / "structure_graph.json").write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "digests.json").write_text(json.dumps({"chapters": {}}), encoding="utf-8")
+    fake = FakeLLM()
+    regen = api_run(work, fake, outline="generate", resume=True, extra=["--digests"])
+    assert regen.exit_code == 0, regen.text
+    assert len(fake.chat_calls("ChapterDigest")) == len(chapters)
