@@ -14,6 +14,12 @@ export interface EditorSelection {
   to: number;
   line: number;
   column: number;
+  /**
+   * The Write view's selection is one object, not text (issue #485): the kind of the atom a click
+   * or the keyboard selected as a whole (`citation`, `figref`, `math`, `figure`, ...). Absent for
+   * a text range, a caret and the Source view.
+   */
+  atom?: string;
 }
 
 interface EditorSelectionState {
@@ -32,7 +38,8 @@ export const useEditorSelectionStore = create<EditorSelectionState>()((set, get)
       current.from === selection.from &&
       current.to === selection.to &&
       current.line === selection.line &&
-      current.column === selection.column
+      current.column === selection.column &&
+      current.atom === selection.atom
     ) {
       return;
     }

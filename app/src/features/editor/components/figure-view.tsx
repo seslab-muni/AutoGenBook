@@ -30,6 +30,7 @@ import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import { useProjectAccess } from '@/features/projects/access';
 import { keyboardActedLast } from '@/lib/input-modality';
 import { cn } from '@/lib/utils';
+import { usePeekBlocked } from '@/stores/text-surface-store';
 
 /**
  * Figures in rendered section Markdown (issue #187): `remarkFigures` marks placements, inline
@@ -354,6 +355,12 @@ interface FigureRefProps {
 /** `[fig:key]`: "obr. 3.2" linking to the figure, its picture on hover or keyboard focus. */
 export function FigureRef({ figureKey, sentenceStart, form = 'keep', tags = {} }: FigureRefProps) {
   const environment = useContext(FiguresContext);
+  const [peek, setPeek] = useState(false);
+  // One surface over the text (issue #485): no picture while the selection toolbar shows or a
+  // citation card is pinned, and one that shows closes when either opens.
+  const blocked = usePeekBlocked();
+  // Gone, not waiting underneath: the surface that blocked it closing does not bring it back.
+  if (blocked && peek) setPeek(false);
   const figure = environment?.figures.get(figureKey);
   const number = environment?.numbers.get(figureKey);
   const { className, ...dataTags } = tags;
@@ -365,7 +372,12 @@ export function FigureRef({ figureKey, sentenceStart, form = 'keep', tags = {} }
     );
   }
   const link = (
-    <HoverCard openDelay={200} closeDelay={100}>
+    <HoverCard
+      openDelay={200}
+      closeDelay={100}
+      open={peek && !blocked}
+      onOpenChange={(open) => setPeek(open && !blocked)}
+    >
       <HoverCardTrigger
         asChild
         // Its picture on a hovering pointer (Radix leaves a finger out) or the keyboard's focus,

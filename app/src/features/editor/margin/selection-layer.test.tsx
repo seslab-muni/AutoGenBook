@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
+import { useTextSurfaceStore } from '@/stores/text-surface-store';
 import { SelectionLayer } from './selection-layer';
 
 function Harness({
@@ -59,6 +60,42 @@ describe('SelectionLayer', () => {
     expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
     rerender(<Harness text={text} enabled={false} />);
     expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+  });
+
+  // Issue #485: a click on a citation selected its atom, and the bar came up over the card it pinned.
+  it('shows no bar for one atom a click or the keyboard selected, and still the shortcut comments on it', async () => {
+    const user = userEvent.setup();
+    const onComment = vi.fn();
+    const text = 'Claim [@k1] and more.';
+    render(<Harness text={text} onComment={onComment} />);
+    for (const atom of ['citation', 'figref', 'math', 'figure']) {
+      act(() =>
+        useEditorSelectionStore
+          .getState()
+          .setSelection({ from: 6, to: 11, line: 1, column: 7, atom }),
+      );
+      expect(screen.queryByRole('toolbar'), atom).not.toBeInTheDocument();
+      expect(useTextSurfaceStore.getState().toolbar).toBe(false);
+    }
+    screen.getByTestId('pane').focus();
+    await user.keyboard('{Control>}{Shift>}m{/Shift}{/Control}');
+    expect(onComment).toHaveBeenCalledWith(expect.objectContaining({ quote: '[@k1]' }));
+    // A text range that holds a citation is text a person selected: the bar, and it says so.
+    select(0, 15);
+    expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
+    expect(useTextSurfaceStore.getState().toolbar).toBe(true);
+  });
+
+  it('gives way to a form at the text and to a pinned citation card', async () => {
+    render(<Harness text="Some words here." />);
+    select(0, 10);
+    expect(await screen.findByRole('toolbar')).toBeInTheDocument();
+    for (const surface of ['form', 'pinned'] as const) {
+      act(() => useTextSurfaceStore.setState({ [surface]: true }));
+      expect(screen.queryByRole('toolbar'), surface).not.toBeInTheDocument();
+      act(() => useTextSurfaceStore.setState({ [surface]: false }));
+      expect(await screen.findByRole('toolbar')).toBeInTheDocument();
+    }
   });
 
   it('Ctrl+Alt+M comments on a selection (trimmed), and Escape dismisses the bar until the selection changes', async () => {

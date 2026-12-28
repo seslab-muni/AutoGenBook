@@ -236,12 +236,11 @@ function fillChips(
   container.append(chip);
   // The atom is `role="img"`, so its children are not read: its name says what the chip shows -
   // the citation as rendered, the check's status - and what the keys do (issue #367, the raw key
-  // is never read out). A click opens the evidence too, as the title says.
+  // is never read out).
   container.setAttribute('aria-label', citationName(spokenLabel(label, keys), status, resolved));
-  container.title = resolved ? CITATION_HINT : HINT;
+  // No native tooltip: the chip's card is its one surface on hover (issue #485).
+  container.removeAttribute('title');
 }
-
-const CITATION_HINT = 'Open the passage and its check (double-click: edit in Source)';
 
 /**
  * A cluster's label as read out: a key no source names is shown as itself, one whole part of the
@@ -365,7 +364,10 @@ class AtomInlineView implements NodeView {
       // A citation's name and title are its chip's (`fillChips`).
       dom.setAttribute('aria-label', `${describe(kind, label)}. Press Enter to edit in Source.`);
     }
-    dom.title = HINT;
+    // A citation's card and a figure reference's picture are what they show on hover: no native
+    // tooltip on top of them (issue #485); the other atoms say how to edit them.
+    if (kind === 'citation' || kind === 'figref') dom.removeAttribute('title');
+    else dom.title = HINT;
     dom.className = `md-atom-inline md-atom-${kind}`;
     switch (kind) {
       case 'math':

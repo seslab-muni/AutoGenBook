@@ -379,18 +379,45 @@ bracket (`[a; b]`) or separated only by spaces on one line (`[a] [b]`) are one c
 view (`wysiwyg/parse.ts`). A chip reads as the cluster's rendered text (`[1, 2]`,
 `(Vargo & Akaka, 2009, p. 3)`); a cluster the rendering lacks (just typed) reads as its sources'
 names and pages until the rendering is asked for again, 1.2 s after the section's saved version
-changes. Resting a pointer that hovers (mouse, trackpad, a pen above the screen; not a finger,
-by each event's `pointerType`) on a chip for 200 ms, the keyboard focusing it (the read-only
-view's chips are buttons; unresolved ones are `aria-disabled` but still focusable) or the keyboard
-moving the Write view's selection onto a citation atom (the atom fires `citation-select`,
-`wysiwyg/citation-events.ts`) opens `CitationPopover` - not focus or a selection a tap or a click
-brought (`lib/input-modality.ts`, #476): a fixed-position
-`role="tooltip"` the chip is `aria-describedby`, with each cited work's entry in the style and the
-locator (in the book language's terms: `s. 5` in Czech, `p. 5` in English), status and passage
-of each key; it never takes focus and closes on any press, Escape, scroll, when the
-pointer/focus/selection leaves, when focus leaves the text for another surface, and while the
-evidence dialog is open: a tap, a click or the keyboard on a chip opens the dialog alone (it
-follows a chip a new rendering replaces).
+changes. A chip has **one card** (`components/citation-card.tsx`, issue #485), anchored to it: each
+cited work's entry in the style and, per key, the check's status (icon and wording), the locator
+(in the book language's terms: `s. 5` in Czech, `p. 5` in English) and the excerpt the run read.
+It **peeks** when a pointer that hovers (mouse, trackpad, a pen above the screen; not a finger, by
+each event's `pointerType`) rests on the chip for 200 ms, when the keyboard focuses it (the
+read-only view's chips are buttons; unresolved ones are `aria-disabled` but still focusable) or
+when the keyboard moves the Write view's selection onto a citation atom (the atom fires
+`citation-select`, `wysiwyg/citation-events.ts`) - not for focus or a selection a tap or a click
+brought (`lib/input-modality.ts`, #476). Peeking it is a `role="tooltip"` the chip is
+`aria-describedby`, takes no focus and no pointer, clamps each excerpt to three lines, and closes
+on any other press, Escape, scroll, or when the pointer, focus or selection leaves. A click, a tap,
+Enter or Space on the chip (Space on a selected citation atom) **pins the same card** where it is:
+a non-modal Radix Popover (`role="dialog"` named by the citation as it reads, no backdrop) that
+takes focus, shows its two icon actions (the sources drawer's bibliography, close) and the whole
+excerpts (`whitespace-pre-wrap`; the card scrolls within the viewport when they are long), and the
+read-only chip says `aria-expanded`; Escape there goes no further (the margin's side sheet stays). It follows its chip while the text scrolls and closes once the
+chip is out of view; Escape and the close button close it and give focus back to the chip or the
+editor (no peek follows); a click outside closes it and leaves focus where the click put it; a
+click on another chip pins that one. It flips above the chip near the bottom of the window and
+stays 8 px inside it at 1000 px. A finger gets no peek: a tap pins the card. It follows a chip a new
+rendering replaces. The Write view's citation and figure-reference atoms carry no native `title`
+tooltip (it would show beside the card); the others keep "Edit in Source".
+
+**Surfaces over the text (issue #485).** In the Write view and the read-only view at most one
+surface is open over one piece of text; opening one closes the others, and Escape closes the
+topmost (Radix layers; a peek, being a tooltip, leaves the Escape to what has focus) and gives
+focus back to where it was. The selection toolbar, a pinned card
+and the Write view's forms say so in `stores/text-surface-store.ts`; peeks read it.
+
+| Trigger | What opens | What closes it |
+| --- | --- | --- |
+| A pointer resting 200 ms on a citation chip, keyboard focus on it, the keyboard selecting its atom | The citation card, peeking (not while the toolbar, a pinned card or a form shows) | Pointer/focus/selection leaving, any other press, Escape, scroll, the toolbar or a form opening |
+| A click, a tap, Enter or Space on a citation chip | The same card, pinned (focus moves into it) | Escape or its close button (focus back), a click outside, the chip leaving the view, its sources button, a click on another chip (which pins that one) |
+| A pointer resting on a figure reference, keyboard focus on it | Its picture (Radix HoverCard; not while the toolbar, a pinned card or a form shows) | Pointer/focus leaving, Escape, the toolbar, a pinned card or a form opening; a click jumps to the figure |
+| A text range a person selected (mouse or keyboard), a range that holds a citation included | The selection toolbar | The selection collapsing or becoming one atom, Escape (for that selection), a card pinned or a form opening |
+| A click or the keyboard selecting one atom (a citation, a figure reference, a formula, a figure) | Nothing more: no toolbar (the shortcuts still act on it); a block atom shows its "Edit in Source" hint, which sits in the text, not over it | Moving the selection |
+| Ctrl+K, a figure's caption button, `[@` / Ctrl+Shift+B in the Write view | The link address, caption or citation picker form | Its own Enter/Escape/cancel; while it is open the toolbar and peeks give way |
+| A click on a comment or suggestion highlight | Its card in the margin (beside the text, not over it) | - |
+| A pointer resting on an icon button (the toolbar's, the card's) | Its tooltip, part of that surface | Pointer leaving |
 
 **The passage and check behind each citation (issue #367).** The sheet reads
 `GET .../outline/{nodeId}/citation-evidence` (`citations.evidence`, under the section's outline key,
@@ -418,16 +445,15 @@ its review card was dismissed; none of such pairs is supported), a dashed circle
 (**Not auto-checked**); the figures are `docs/ENGINE_REWRITE.md` A.9's. A cluster is flagged when one
 of its keys is, passed when one key states the sentence and the others were judged, partly supported
 when every key was judged and each states only part, else not auto-checked. The label is
-the chip's accessible text and the evidence dialog's status line, which is amber or red as its chip
+the chip's accessible text and the citation card's status line, which is amber or red as its chip
 is, as are the review overview's Citations icons. Every chip keeps its label at 4.5:1 or more in
 both themes, hovered too: the a11y check in `app/e2e/citation-check.spec.ts` scans the Write view's
 chips; the read-only chips share their classes. In dark the amber border is softened and the red one
 lit, so flagged stays the louder of the two. Until the evidence loads chips show no
-status rather than a wrong one. A click on a chip (Space on a selected citation atom) opens
-`CitationEvidenceDialog`: per cited work its entry, and per key its status, locator and the whole
-excerpt (scrolling, `whitespace-pre-wrap`), a file-with-a-cross icon when the source is no longer in
-the project (the excerpt is still what the run read), and an icon button to the sources drawer's
-bibliography (what the click opened before). Readers and reviewers see the same: it is reading. The
+status rather than a wrong one. The pinned citation card (above) shows per cited work its entry,
+and per key its status, locator and the whole excerpt, a file-with-a-cross icon when the source is
+no longer in the project (the excerpt is still what the run read), and an icon button to the sources
+drawer's bibliography (what the click opened before). Readers and reviewers see the same: it is reading. The
 Source view shows markers as text, without chips or statuses. Whoever may start runs can ask for
 the check of the citations as they now stand (issue #386, `CitationCheckButton` in the section
 header, a scan icon; the palette's "Check the citations of this section" / "... of every section of
@@ -503,7 +529,8 @@ icon ("Printed as a table"); the gallery's single view shows the rebuilt cells u
   dialog on click), the caption line `<label> <number>: <caption>.` with `<source word>` and the
   source's citation chip (file name; page or slide in its tooltip; nothing for own work), and
   references as `obr. 3.2` links that scroll to the figure, with the thumbnail in a hover card
-  (200 ms; on a hovering pointer or the keyboard's focus, not on a tap's focus). A citation chip followed by a reference in parentheses reads as one parenthesis when
+  (200 ms; on a hovering pointer or the keyboard's focus, not on a tap's focus; not while the
+  selection toolbar, a pinned citation card or a form shows, #485). A citation chip followed by a reference in parentheses reads as one parenthesis when
   the style prints the cluster in one, as the book does: `(` chip `9, s. 3` `; obr. 3.2)` (#337).
   The Write view keeps the citation atom and the reference as they are typed. An unknown or excluded figure is an image-off placeholder with an accessible name
   (`Missing figure: <caption>`); outside the provider (artifact previews) every figure is one.

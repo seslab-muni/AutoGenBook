@@ -306,9 +306,9 @@ several minutes on top of the `app`/`python` jobs.
 `dist/bundle-stats.json` on every `pnpm build`; `scripts/check-bundle-budget.mjs`
 (`pnpm check:bundle-budget`, also a CI step right after `pnpm build`) reads it
 plus `dist/.vite/manifest.json` (for finding the entry chunk and the chunks it imports statically)
-and fails if that eagerly loaded JS exceeds 336 kB gzipped or the whole JS+CSS
-bundle exceeds 1296 kB gzipped (it was 1 MB until the editable Write view added its
-lazily loaded editor chunk, see `docs/WEB_UI.md`; both were raised again by the React 19.3 bump,
+and fails if that eagerly loaded JS exceeds 320 kB gzipped or the whole JS+CSS
+bundle exceeds 1328 kB gzipped (it was 1 MB until the editable Write view added its
+lazily loaded editor chunk, see `docs/WEB_UI.md`; both were raised since, each time by what a change measured,
 see the script's header) — override either via `BUNDLE_EAGER_BUDGET_KB`
 / `BUNDLE_TOTAL_BUDGET_KB` env vars if a deliberate size increase needs a
 higher ceiling. The editor's CodeMirror setup is a trimmed copy of `basicSetup`

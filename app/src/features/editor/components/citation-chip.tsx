@@ -42,10 +42,10 @@ interface CitationChipProps {
 /**
  * Inline chip rendered for every citation cluster (`remarkCitations`), reading as the project's
  * style renders it (`describeCluster`); a cluster not rendered yet reads as its sources' names. Its
- * full references show in the `CitationPopover` on a hovering pointer's rest or on keyboard focus
- * (`data-cite-signature`). A resolved chip hands its signature to `onClick` (the evidence dialog)
- * on a click, a tap or the keyboard; an unresolved one stays a muted chip so a stale or mistyped
- * key is still visible.
+ * card (`CitationCard`, found by `data-cite-signature`) peeks on a hovering pointer's rest or on
+ * keyboard focus; a resolved chip hands its signature to `onClick` on a click, a tap or the
+ * keyboard, which pins the card. An unresolved one stays a muted chip so a stale or mistyped key is
+ * still visible.
  */
 export function CitationChip({
   signature,
@@ -76,7 +76,7 @@ export function CitationChip({
       data-cite-status={status ?? undefined}
       data-cite-offset={offset ?? undefined}
       aria-disabled={!clickable || undefined}
-      // A click opens the passage and its check (issue #367): a dialog.
+      // A click pins its card, the passage and its check (issues #367, #485): a non-modal dialog.
       aria-haspopup={clickable ? 'dialog' : undefined}
       onClick={clickable ? () => onClick(signature, offset) : undefined}
       className={cn(

@@ -30,7 +30,8 @@ describe('the passage and check behind each citation, for a reader (issue #367)'
     expect(document.querySelector('.md-editor')).toBeNull();
     const [checked] = await chips(k1);
     expect(checked!.tagName).toBe('BUTTON'); // a reader reaches it with the keyboard too
-    // Its name: the citation as it reads and the check's status, never the key; it opens a dialog.
+    // Its name: the citation as it reads and the check's status, never the key; it pins a card, a
+    // non-modal dialog (issue #485).
     expect(checked).toHaveAccessibleName(/^\S.*, Auto-check passed$/);
     expect(checked).toHaveAttribute('aria-haspopup', 'dialog');
     const [flaggedChip, partlyChip] = await chips(k2);
@@ -53,16 +54,21 @@ describe('the passage and check behind each citation, for a reader (issue #367)'
     }
 
     await user.click(checked!);
-    const dialog = await screen.findByRole('dialog', {}, LONG);
-    expect(within(dialog).getByText('Auto-check passed')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent('Generálové se musí shodnout');
-    expect(dialog).toHaveTextContent('Konec.'); // the whole excerpt, not a snippet
-    expect(dialog).toHaveTextContent('p. 3');
+    const card = await screen.findByRole('dialog', {}, LONG);
+    expect(card).toHaveAttribute('data-citation-card', 'pinned');
+    expect(within(card).getByText('Auto-check passed')).toBeInTheDocument();
+    expect(card).toHaveTextContent('Generálové se musí shodnout');
+    expect(card).toHaveTextContent('Konec.'); // the whole excerpt, not a snippet
+    expect(card).toHaveTextContent('p. 3');
+    await waitFor(() => expect(card).toHaveFocus(), LONG);
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
+    await waitFor(() => expect(document.querySelector('[data-citation-card]')).toBeNull(), LONG);
+    await waitFor(() => expect(checked).toHaveFocus(), LONG);
     partlyChip!.focus();
     await user.keyboard('{Enter}');
     const partial = await screen.findByRole('dialog', {}, LONG);
     expect(within(partial).getByText('Auto-check found partial support')).toBeInTheDocument();
+    // One surface: the card and nothing else over the text.
+    expect(document.querySelectorAll('[data-citation-card], [role="tooltip"]')).toHaveLength(1);
   }, 30000);
 });

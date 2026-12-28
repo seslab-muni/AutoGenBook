@@ -66,11 +66,7 @@ import { SaveStatusBadge } from '@/features/editor/components/save-status-badge'
 import { WriteBody } from '@/features/editor/components/write-body';
 import { isWriteEditingEnabled } from '@/features/editor/lib/write-editing';
 import { SourcesDrawer, type SourcesDrawerView } from '@/features/editor/components/sources-drawer';
-import {
-  CitationEvidenceDialog,
-  type OpenCitation,
-} from '@/features/editor/components/citation-evidence-dialog';
-import { CitationPopover } from '@/features/editor/components/citation-popover';
+import { CitationCard, type OpenCitation } from '@/features/editor/components/citation-card';
 import { CitationCheckButton } from '@/features/editor/components/citation-check-button';
 import { useStartCitationCheck } from '@/features/editor/hooks/use-start-citation-check';
 import { CitationStatusContext, citationStatuses } from '@/features/editor/lib/citation-evidence';
@@ -394,10 +390,15 @@ export function ManuscriptSheet({
     setDrawerView('citations');
     setSourcesOpen(true);
   }, []);
-  // Issue #367: a chip opens what stands behind it; its dialog leads on to the sources drawer.
+  // Issue #367/#485: a chip pins its card, what stands behind it; the card leads on to the sources
+  // drawer. A card closing lets go of its own citation only (a click on another chip pinned that).
   const [openCitation, setOpenCitation] = useState<OpenCitation | null>(null);
   const handleCitationClick = (signature: string, offset: number | null) =>
     setOpenCitation({ signature, offset });
+  const unpinCitation = useCallback(
+    (closed: OpenCitation) => setOpenCitation((current) => (current === closed ? null : current)),
+    [],
+  );
 
   function handleCopy() {
     navigator.clipboard
@@ -1647,21 +1648,14 @@ export function ManuscriptSheet({
                   }
                   onChip={anchorsEnabled && can.suggest ? copilot.runChip : undefined}
                 />
-                <CitationPopover
+                <CitationCard
                   root={region}
                   citationsById={citationsById}
                   sourceNames={effectiveSources.sourceNames}
                   rendering={rendering}
                   evidenceByKey={evidenceByKey}
-                  suppressed={openCitation !== null}
-                />
-                <CitationEvidenceDialog
-                  open={openCitation}
-                  onClose={() => setOpenCitation(null)}
-                  citationsById={citationsById}
-                  evidenceByKey={evidenceByKey}
-                  sourceNames={effectiveSources.sourceNames}
-                  rendering={rendering}
+                  pinned={openCitation}
+                  onUnpin={unpinCitation}
                   onShowSources={showCitationSources}
                 />
               </div>
