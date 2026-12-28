@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-import { withRateLimitRetry } from './support/api';
 import { E2E_USER_2_EMAIL, login } from './support/auth';
+import { api } from './support/api';
 
 const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures/sample-source.pdf');
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -45,16 +45,12 @@ async function projectWithCitations(page: Page): Promise<{ projectId: string; no
   });
   // Right after the run: the app's own refreshes may take the rate limit's burst for a moment.
   const outline = await (
-    await withRateLimitRetry(() =>
-      page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H }),
-    )
+    await api(page).get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
   ).json();
-  const member = await withRateLimitRetry(() =>
-    page.request.post(`/api/v1/projects/${projectId}/members`, {
-      headers: H,
-      data: { email: E2E_USER_2_EMAIL, role: 'reader' },
-    }),
-  );
+  const member = await api(page).post(`/api/v1/projects/${projectId}/members`, {
+    headers: H,
+    data: { email: E2E_USER_2_EMAIL, role: 'reader' },
+  });
   expect(member.ok()).toBeTruthy();
   return { projectId, nodeId: outline.items[0].id as string };
 }
