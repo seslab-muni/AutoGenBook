@@ -56,6 +56,8 @@ interface UiState {
   recordSourceId: string | null;
   /** The format the export dialog opens on (its card takes the focus); the palette's Export. */
   exportFormat: ExportFormat | null;
+  /** The figure the Figures dialog opens on (the export dialog's alt-text warning). */
+  figureKey: string | null;
   toggleOutline: () => void;
   toggleMargin: () => void;
   setRightOverlayOpen: (open: boolean) => void;
@@ -69,6 +71,8 @@ interface UiState {
   closeSourceRecord: () => void;
   openExport: (format: ExportFormat) => void;
   clearExportFormat: () => void;
+  /** Opens the Figures dialog on one figure. */
+  openFigure: (figureKey: string) => void;
 }
 
 /** What is kept across reloads. */
@@ -92,6 +96,7 @@ export const useUiStore = create<UiState>()(
       activeModal: null,
       recordSourceId: null,
       exportFormat: null,
+      figureKey: null,
       toggleOutline: () => set((state) => ({ outlineOpen: !state.outlineOpen })),
       toggleMargin: () => set((state) => ({ marginOpen: !state.marginOpen })),
       setRightOverlayOpen: (rightOverlayOpen) => set({ rightOverlayOpen }),
@@ -104,12 +109,14 @@ export const useUiStore = create<UiState>()(
         set({
           marginWidth: Math.min(MAX_MARGIN_WIDTH, Math.max(MIN_MARGIN_WIDTH, width)),
         }),
-      openModal: (modal) => set({ activeModal: modal, exportFormat: null }),
-      closeModal: () => set({ activeModal: null, recordSourceId: null, exportFormat: null }),
+      openModal: (modal) => set({ activeModal: modal, exportFormat: null, figureKey: null }),
+      closeModal: () =>
+        set({ activeModal: null, recordSourceId: null, exportFormat: null, figureKey: null }),
       openSourceRecord: (sourceId) => set({ activeModal: 'sources', recordSourceId: sourceId }),
       closeSourceRecord: () => set({ recordSourceId: null }),
       openExport: (format) => set({ activeModal: 'export', exportFormat: format }),
       clearExportFormat: () => set({ exportFormat: null }),
+      openFigure: (figureKey) => set({ activeModal: 'figures', exportFormat: null, figureKey }),
     }),
     {
       name: 'autogenbook-ui',

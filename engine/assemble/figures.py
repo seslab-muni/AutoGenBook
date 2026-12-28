@@ -41,6 +41,7 @@ from engine.figures.markers import (
     table_markdown,
     tidy_references,
 )
+from engine.graph.keys import section_number
 
 FIGURES_DIR = "figures"
 FIGURE_LABEL = {
@@ -104,6 +105,9 @@ class FigureRenderer:
     # Figure id -> its text alternative (`engine.figures.alt`, `figure_alts.json`); a figure without
     # one is described by its caption, as before.
     alts: Mapping[str, str] = field(default_factory=dict)
+    # (node key, figure id) of each picture printed without a text alternative of its own: its
+    # caption stands in (`captioned_warning`).
+    captioned: list[tuple[str, str]] = field(default_factory=list)
 
     def number_sections(self, sections: Sequence[tuple[str, int, str]]) -> None:
         """`sections`: (node key, chapter number, body) in document order.
@@ -202,6 +206,8 @@ class FigureRenderer:
                 return f"\n\n*{title}*" + (f" {credit}" if credit else "") + f"\n\n{cells}\n\n"
             path = f"{FIGURES_DIR}/{self.asset_name(figure_id)}"
             alt = strip_markers(str(self.alts.get(figure_id) or ""))
+            if not alt:
+                self.captioned.append((node_key, figure_id))
             if self.mode == "latex":
                 # The caption is the figure's caption; `alt` its text alternative (Word: the picture's
                 # description; LaTeX: `\includegraphics[alt=...]`, which only a tagged PDF passes on).
@@ -248,3 +254,27 @@ def _alt_text(text: str) -> str:
 def chapter_numbers(top_level: Sequence[str]) -> dict[str, int]:
     """Top-level node key -> chapter number (1-based, document order)."""
     return {key: i for i, key in enumerate(top_level, start=1)}
+
+
+# More sections than this: the first ones and "and N more" (a run's warning stays one line).
+MAX_NAMED_SECTIONS = 20
+
+
+def captioned_warning(captioned: Sequence[tuple[str, str]]) -> str:
+    """The export's warning about the pictures printed with their caption as the alternative text
+    (no confirmed text alternative: `engine.figures.alt.printed_alts`), naming their sections by
+    number as the outline shows them, in document order. "" when there is none."""
+    if not captioned:
+        return ""
+    sections = list(dict.fromkeys(section_number(key) for key, _ in captioned))
+    named = sections if len(sections) <= MAX_NAMED_SECTIONS else sections[: MAX_NAMED_SECTIONS - 1]
+    rest = len(sections) - len(named)
+    words = [*named, f"{rest} more"] if rest else named
+    listed = words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+    figures = len({figure_id for _, figure_id in captioned})
+    one = figures == 1
+    return (
+        f"Alt text not confirmed in {'section' if len(sections) == 1 else 'sections'} {listed} "
+        f"({figures} {'figure' if one else 'figures'}): exported with "
+        f"{'its caption' if one else 'their captions'} as the alternative text."
+    )

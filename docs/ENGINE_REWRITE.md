@@ -1969,6 +1969,12 @@ blind reader cannot see that an alt text is wrong, and a product whose promise i
 not hand over unchecked descriptions. This is a decision the owner may reverse; the alternative is
 to export drafts too, marked nowhere.
 
+The export says so (issue #480): one warning event (stage `markdown`) names the sections, by number
+as the outline shows them, whose printed pictures carry only their caption
+(`engine.assemble.figures.captioned_warning`), e.g. "Alt text not confirmed in sections 1.2 and 2.1
+(3 figures): exported with their captions as the alternative text." The web app's export dialog
+shows the same fact for the current text before an export (see `docs/WEB_UI.md`).
+
 Where it prints:
 - Markdown: `![alt](figures/…)` with the caption line below.
 - Word: the picture's description (`descr`).

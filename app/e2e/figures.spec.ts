@@ -98,9 +98,9 @@ test('a figure of a source attached after the last run is exported; the Figures 
   // have divided the chapter into sections).
   const outline = (await (
     await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
-  ).json()) as { items: { id: string; parentId: string | null }[] };
+  ).json()) as { items: { id: string; parentId: string | null; sectionNumber: string }[] };
   const parents = new Set(outline.items.map((n) => n.parentId));
-  const nodeId = outline.items.find((n) => !parents.has(n.id))!.id;
+  const { id: nodeId, sectionNumber } = outline.items.find((n) => !parents.has(n.id))!;
   const current = await (
     await page.request.get(`/api/v1/projects/${projectId}/outline/${nodeId}`, { headers: H })
   ).json();
@@ -130,8 +130,32 @@ test('a figure of a source attached after the last run is exported; the Figures 
   ).text();
   expect(printed).toContain(`](figures/${figureKey}.png)`);
 
-  // The Figures dialog, from the export dialog, with the figure in it.
-  await exportDialog.getByRole('button', { name: 'Figures: 1 unconfirmed' }).click();
+  // Issue #480: the dialog names the section whose figure goes out with its caption as the alt
+  // text, under axe in both themes; Review opens the Figures dialog on that figure.
+  await expect(exportDialog.getByRole('button', { name: 'Figures: 1 unconfirmed' })).toBeVisible();
+  const warning = exportDialog.getByTestId('alt-text-warning');
+  await expect(warning).toContainText(
+    `Alt text not confirmed in section ${sectionNumber} (1 figure). This figure is exported with its caption as the alternative text.`,
+  );
+  await expect(exportDialog.getByTestId('alt-text-announcement')).toContainText(
+    `Alt text not confirmed in section ${sectionNumber}`,
+  );
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveClass(
+      colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+    );
+    await settled(exportDialog);
+    const results = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+    const serious = results.violations.filter(
+      (v) => v.impact === 'serious' || v.impact === 'critical',
+    );
+    if (serious.length > 0)
+      console.log(`axe on the export dialog (${colorScheme}):`, JSON.stringify(serious, null, 2));
+    expect(serious, `the export dialog with its warning (${colorScheme})`).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await warning.getByRole('button', { name: 'Review' }).click();
   // The export dialog closes as the Figures dialog opens: scanned once it (and its fading
   // overlay) is gone, or axe blends the two.
   await expect(exportDialog).toBeHidden();
@@ -151,4 +175,21 @@ test('a figure of a source attached after the last run is exported; the Figures 
       console.log(`axe on the Figures dialog (${colorScheme}):`, JSON.stringify(serious, null, 2));
     expect(serious, `the Figures dialog (${colorScheme})`).toEqual([]);
   }
+
+  // Confirmed, the warning is gone.
+  await figuresDialog.getByRole('textbox', { name: 'Text alternative' }).fill('A line chart.');
+  await figuresDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const placed = (await (
+        await page.request.get(`/api/v1/projects/${projectId}/figures/placed`, { headers: H })
+      ).json()) as { unconfirmed: number };
+      return placed.unconfirmed;
+    })
+    .toBe(0);
+  await figuresDialog.getByRole('button', { name: 'Close' }).click();
+  await expect(figuresDialog).toBeHidden();
+  await page.getByRole('button', { name: /Export/ }).click();
+  await expect(exportDialog.getByRole('button', { name: 'Figures: all confirmed' })).toBeVisible();
+  await expect(exportDialog.getByTestId('alt-text-warning')).toHaveCount(0);
 });

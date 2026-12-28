@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping
 from engine.assemble.audit import AuditReport, Finding, audit_sections
 from engine.assemble.citations import CitationIndex, Numbering, Reference, bibliography_lines, cited_keys, resolve_numeric
 from engine.assemble.citeproc import CiteprocError, render_document
-from engine.assemble.figures import FIGURES_DIR, FigureRenderer
+from engine.assemble.figures import FIGURES_DIR, FigureRenderer, captioned_warning
 from engine.assemble.docx import DocxError, markdown_to_docx
 from engine.assemble.latex import LatexError, compile_pdf, markdown_to_latex, pandoc_available, pandoc_env
 from engine.assemble.markdown import AssembledDocument, assemble_document, markdown_for_humans
@@ -242,6 +242,9 @@ async def assemble_outputs(
         placed_figures = md_figures.copy_assets(cfg.out_dir)
         for key, figure_id in md_figures.missing:
             sink.emit("markdown", f"Section '{graph.title(key)}' ({key}) places figure {figure_id}, which no source has; left out", level="warning", node_key=key)
+        # Issue #480: the pictures whose caption stands in for a text alternative nobody confirmed.
+        if md_figures.captioned:
+            sink.emit("markdown", captioned_warning(md_figures.captioned), level="warning")
     outcome.document = doc
     for key in doc.missing:
         sink.emit("markdown", f"Section '{graph.title(key)}' ({key}) has no content; left empty in the document", level="warning", node_key=key)

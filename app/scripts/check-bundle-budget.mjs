@@ -26,7 +26,9 @@
 // load (the third budget: the entry, the two studio route chunks and their static imports, each
 // file gzipped whole) fell from 328.1 kB before the chapter summaries to 272.9 kB, while the total
 // is 1312.1 kB (chunk overhead): the total budget is that rounded up to the next 8 kB, 1320 kB,
-// the eager one is lowered to 320 kB (312.3 kB measured), the studio's set to 288 kB. All are overridable
+// the eager one is lowered to 320 kB (312.3 kB measured), the studio's set to 288 kB. The export
+// dialog's alt-text warning (issue #480, its words in the lazily loaded dialog) took the total to
+// 1320.8 kB in CI: 1328 kB. All are overridable
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement").
 //
@@ -45,7 +47,7 @@ import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = path.resolve(import.meta.dirname, '../dist');
 const EAGER_BUDGET_BYTES = Number(process.env.BUNDLE_EAGER_BUDGET_KB ?? 320) * 1024;
-const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1320) * 1024;
+const TOTAL_BUDGET_BYTES = Number(process.env.BUNDLE_TOTAL_BUDGET_KB ?? 1328) * 1024;
 const STUDIO_BUDGET_BYTES = Number(process.env.BUNDLE_STUDIO_BUDGET_KB ?? 288) * 1024;
 // The studio's two route components (TanStack Router splits each route file by export).
 const STUDIO_ROUTES = /^src\/routes\/p\.\$projectId(\.index)?\.tsx\?tsr-split=component$/;
