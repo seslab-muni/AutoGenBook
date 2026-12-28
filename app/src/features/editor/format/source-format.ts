@@ -59,6 +59,8 @@ type InlineId = keyof typeof INLINE;
 
 /** Nodes in which nothing is formatting: code. */
 const CODE_NODES = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'CodeText']);
+/** Code that takes whole lines. */
+const BLOCK_CODE = new Set(['FencedCode', 'CodeBlock']);
 
 // ---- what a state is made of, read once per state ------------------------------------------------
 
@@ -191,8 +193,15 @@ function blockedLine(state: EditorState, line: Line): boolean {
     RULE.test(line.text) ||
     TABLE_ROW.test(line.text) ||
     analyse(state).display.has(line.number) ||
-    inCode(state, line.from, line.from)
+    enclosing(state, line.from, line.from, BLOCK_CODE) !== null ||
+    setextText(state, line)
   );
+}
+
+/** The text line of a setext heading (a line of `=` or `-` right under it). */
+function setextText(state: EditorState, line: Line): boolean {
+  if (isBlank(line) || line.number >= state.doc.lines) return false;
+  return /^[ \t]{0,3}(?:=+|-+)[ \t]*$/.test(state.doc.line(line.number + 1).text);
 }
 
 // ---- inline marks ----------------------------------------------------------------------------
@@ -277,7 +286,8 @@ function inlineSpec(id: InlineId): MarkSpec {
       const node = enclosing(state, from, to, spec.node);
       return node ? markerEnds(node, spec.mark) : null;
     },
-    ...(id === 'editor.code' ? { refuses: (text: string) => text.includes('`') } : {}),
+    // (A delimiter inside would end the mark early.)
+    refuses: (text: string) => text.includes(id === 'editor.code' ? '`' : '*'),
   };
 }
 
@@ -356,8 +366,10 @@ function toggleMark(state: EditorState, spec: MarkSpec): TransactionSpec | null 
   if (parts.length === 0) return null;
   const ends = parts.map((part) => spec.endsAround(state, part.from, part.to));
   if (ends.every((pair): pair is Ends => pair !== null)) return removeEnds(state, ends);
+  // On: only the lines that do not have the mark yet.
+  const bare = parts.filter((_, index) => ends[index] === null);
   if (
-    parts.some(
+    bare.some(
       (part) =>
         inlineBlocked(state, part.from, part.to) ||
         spec.refuses?.(state.doc.sliceString(part.from, part.to)),
@@ -366,7 +378,7 @@ function toggleMark(state: EditorState, spec: MarkSpec): TransactionSpec | null 
     return null;
   }
   const changes = state.changes(
-    parts.flatMap((part) => [
+    bare.flatMap((part) => [
       { from: part.from, insert: marker },
       { from: part.to, insert: marker },
     ]),
@@ -638,6 +650,7 @@ export function linkAt(
   href: string;
   hrefFrom: number;
   hrefTo: number;
+  hasUrl: boolean;
 } | null {
   const node = enclosing(state, from, to, 'Link');
   if (!node) return null;
@@ -659,6 +672,7 @@ export function linkAt(
     href: url ? state.doc.sliceString(url.from, url.to).replace(/^<|>$/g, '') : '',
     hrefFrom: url?.from ?? close.to,
     hrefTo: url?.to ?? close.to,
+    hasUrl: url !== null,
   };
 }
 
@@ -680,6 +694,10 @@ export function relink(state: EditorState, at: number, href: string): Transactio
       changes: { from: link.from, to: link.to, insert: link.text },
       selection: EditorSelection.range(link.from, link.from + link.text.length),
     };
+  }
+  // A reference link (`[text][ref]`) or an empty `[text]()`: an inline address in its place.
+  if (!link.hasUrl) {
+    return { changes: { from: link.hrefFrom, to: link.to, insert: `(${linkDestination(href)})` } };
   }
   return { changes: { from: link.hrefFrom, to: link.hrefTo, insert: linkDestination(href) } };
 }
@@ -800,9 +818,10 @@ export function sourceFormatState(state: EditorState, ctx: SourceFormatContext):
   if (!list && !isQuote(headLine.text) && !blockedLine(state, headLine)) {
     const level = headingOf(headLine.text);
     const first = Math.max(1, Math.floor(ctx.firstHeadingLevel));
-    heading = level === null ? 0 : Math.max(1, level - first + 1);
-    // (A heading above the section's levels is none of its headings: nothing shows pressed.)
-    if (level !== null && level >= first) active.add(HEADING_IDS[heading - 1] ?? 'editor.heading6');
+    // (A heading above the section's levels is none of its headings: it shows as text, and a
+    // heading level makes it one of the section's.)
+    heading = level === null || level < first ? 0 : level - first + 1;
+    if (heading > 0) active.add(HEADING_IDS[heading - 1] ?? 'editor.heading6');
   }
   return { can, active, heading };
 }

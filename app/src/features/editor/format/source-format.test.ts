@@ -139,6 +139,21 @@ describe('Source view inline marks: round trips and structure', () => {
     expect(apply('a «b$c» d', 'editor.math')).toBeNull();
   });
 
+  it('takes inline code off several lines again', () => {
+    const once = apply('«a\nb»', 'editor.code');
+    expect(once).toBe('`«a`\n`b»`');
+    expect(apply(once!, 'editor.code')).toBe('«a\nb»');
+  });
+
+  it('marks only the lines that lack the mark', () => {
+    expect(apply('«**a**\nb»', 'editor.bold')).toBe('«**a**\n**b»**');
+    expect(apply('«a* b»', 'editor.italic')).toBeNull();
+  });
+
+  it('leaves the text line of a setext heading alone', () => {
+    expect(apply('Title‸\n---', 'editor.heading1')).toBeNull();
+  });
+
   it('puts a placeholder formula on an empty line, not a display fence', () => {
     expect(apply('‸', 'editor.math')).toBe('$«x»$');
   });
@@ -303,6 +318,11 @@ describe('Source view table, link and citation', () => {
       'See [this](https://other.org) page',
     );
     expect(marked(linked.update(relink(linked, at, '')!).state)).toBe('See «this» page');
+    for (const doc of ['See [th‸is][ref] page\n\n[ref]: https://a.org', 'See [th‸is]() page']) {
+      const ref = stateOf(doc);
+      const next = ref.update(relink(ref, ref.selection.main.from, 'https://b.org')!).state;
+      expect(next.doc.toString()).toContain('[this](https://b.org) page');
+    }
     const empty = stateOf('See ‸ page');
     const pos = empty.selection.main.from;
     expect(marked(empty.update(linkTo(empty, pos, pos, 'https://example.org')).state)).toBe(

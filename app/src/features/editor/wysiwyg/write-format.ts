@@ -264,8 +264,10 @@ export function writeFormatState(
   if ($from.depth === 1 && $from.parent.isTextblock && !$from.parent.type.spec.code) {
     if ($from.parent.type === nodes['heading']) {
       const first = Math.max(1, Math.floor(firstHeadingLevel));
-      heading = Math.max(1, ($from.parent.attrs['level'] as number) - first + 1);
-      active.add(HEADING_IDS[Math.min(6, heading) - 1]!);
+      const level = $from.parent.attrs['level'] as number;
+      // (Above the section's levels: none of its headings; as in the Source view.)
+      heading = level < first ? 0 : level - first + 1;
+      if (heading > 0) active.add(HEADING_IDS[Math.min(6, heading) - 1]!);
     } else if ($from.parent.type === nodes['paragraph']) {
       heading = 0;
     }
