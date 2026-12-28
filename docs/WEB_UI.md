@@ -485,10 +485,14 @@ anywhere that is neither the text nor what acts on its selection closes each of 
 beside the sheet, the editor's header, the outline, the margin, the app's header, and for the
 selection toolbar also the window losing focus. What acts on the selection is marked
 `data-acts-on-text` (`lib/acts-on-text.ts`): the toolbar itself, the formatting row and its menus,
-the link, caption and citation-picker forms; a press on a scrollbar is scrolling, and a drag that
-starts in the text and ends outside it is a selection, not a press outside. The selection itself
-stays as it was (a press outside the editor does not change ProseMirror's); the toolbar comes back
-when the person makes or changes a selection in the text. The formatting row acts on the selection
+the link, caption and citation-picker forms. A press is decided when the pointer is let go
+(`onPressOutside`): one that turns into a scroll (a finger panning, a scrollbar dragged, overlay
+ones too) or that the browser cancels is not a press, nor is a drag that starts in the text and ends
+outside it; the window losing focus to a frame inside the page (an extension's bubble) does not
+count either. Focus goes back to the text after a form closes only if it has not moved elsewhere
+(`backToText`). The selection itself stays as it was (a press outside the editor does not change
+ProseMirror's); the toolbar comes back when the person makes or changes a selection in the text, or
+presses in the text again (the same words included). The formatting row acts on the selection
 and the toolbar stays beside it (Bold on a selected word bolds it at once).
 
 | Trigger | What opens | What closes it |

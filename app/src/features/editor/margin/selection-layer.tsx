@@ -8,7 +8,7 @@ import { useRegisterCommands } from '@/features/commands/registry';
 
 import { useWriteSelection } from '@/features/editor/hooks/use-write-selection';
 import { CodePointIndex, makeAnchor, type Anchor } from '@/features/editor/lib/anchors';
-import { belongsToText, onScrollbar } from '@/features/editor/lib/acts-on-text';
+import { belongsToText, onPressOutside } from '@/features/editor/lib/acts-on-text';
 import { trimRange } from '@/features/editor/lib/dom-source-selection';
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
 import { useTextSurfaceStore } from '@/stores/text-surface-store';
@@ -229,21 +229,43 @@ export function SelectionLayer({
           region?.querySelector('[data-markdown-root]') ??
           null);
     const dismiss = () => setDismissedKey(escapeRef.current.selectionKey);
-    const onPress = (event: PointerEvent) => {
-      if (!belongsToText(event.target, text()) && !onScrollbar(event)) dismiss();
-    };
+    const inText = (target: EventTarget | null) => belongsToText(target, text());
     const onFocus = (event: FocusEvent) => {
-      if (!belongsToText(event.target, text())) dismiss();
+      if (!inText(event.target)) dismiss();
     };
-    document.addEventListener('pointerdown', onPress, true);
+    // The window gave focus away (another window, the address bar); not to a frame inside the page
+    // (an extension's bubble over the selection), which leaves the selection where it was.
+    let blurTimer: number | undefined;
+    const onBlur = () => {
+      window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        if (!(document.activeElement instanceof HTMLIFrameElement)) dismiss();
+      }, 0);
+    };
+    const stopPresses = onPressOutside(inText, dismiss);
     document.addEventListener('focusin', onFocus, true);
-    window.addEventListener('blur', dismiss);
+    window.addEventListener('blur', onBlur);
     return () => {
-      document.removeEventListener('pointerdown', onPress, true);
+      stopPresses();
+      window.clearTimeout(blurTimer);
       document.removeEventListener('focusin', onFocus, true);
-      window.removeEventListener('blur', dismiss);
+      window.removeEventListener('blur', onBlur);
     };
   }, [due, view, cmView, region]);
+  // Closed for this selection: a new press in the text is a new selection, even of the same words.
+  const closed = dismissedKey !== null;
+  useEffect(() => {
+    if (!closed) return undefined;
+    const text =
+      view === 'source'
+        ? (cmView?.dom ?? null)
+        : (region?.querySelector('.md-editor') ?? region?.querySelector('[data-markdown-root]'));
+    if (!text) return undefined;
+    const reopen = () => setDismissedKey(null);
+    // On letting go: the press has made its selection by then (no flash of the bar before it).
+    text.addEventListener('pointerup', reopen);
+    return () => text.removeEventListener('pointerup', reopen);
+  }, [closed, view, cmView, region]);
   const { can, role } = useProjectAccess();
   // `useHotkeys` hands the listener the callbacks of the latest render.
   const comment = () => {

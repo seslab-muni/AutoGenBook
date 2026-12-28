@@ -2,6 +2,7 @@ import { Plugin, type Command, type EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 
 import { schema } from './schema';
+import { backToText } from '@/features/editor/lib/acts-on-text';
 
 /** Where the citation picker opens (client coordinates just below the caret). */
 export interface CitationAnchor {
@@ -76,7 +77,7 @@ function ask(view: EditorView, request: RequestCitation, from: number, to: numbe
   void request(anchorAt(view, to)).then((marker) => {
     if (view.isDestroyed) return;
     if (marker !== null && view.state.doc === doc) insertCitation(view, marker, from, to);
-    view.focus();
+    backToText(() => view.focus());
   });
 }
 

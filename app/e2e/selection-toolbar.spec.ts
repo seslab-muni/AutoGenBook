@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 
 import { api } from './support/api';
-import { login } from './support/auth';
+import { E2E_USER_2_EMAIL, login } from './support/auth';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
 const WORDS =
@@ -90,6 +90,25 @@ async function selectWord(page: Page, word: string): Promise<void> {
   }, word);
 }
 
+/** Double-clicks `word` in `root`, as a person selects one word with a mouse. */
+async function doubleClickWord(page: Page, root: string, word: string): Promise<void> {
+  const at = await page.locator(root).evaluate((element, target) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.textContent?.indexOf(target) ?? -1;
+      if (index < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + target.length);
+      node.parentElement?.scrollIntoView({ block: 'center' });
+      const box = range.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }
+    throw new Error(`no ${target} in the text`);
+  }, word);
+  await page.mouse.dblclick(at.x, at.y);
+}
+
 /** A press somewhere that is not the text: a click, or a tap. */
 async function pressOn(target: Locator, touch: boolean): Promise<void> {
   if (touch) await target.tap({ position: { x: 4, y: 4 } });
@@ -133,7 +152,8 @@ test('the selection toolbar closes on a press outside the text; the formatting r
       on.getByText(/^Section \d+$/).first(),
     ];
     for (const place of outside) {
-      await selectWord(on, 'operant');
+      if (touch) await selectWord(on, 'operant');
+      else await doubleClickWord(on, '.md-editor', 'operant');
       await expect(toolbar).toBeVisible();
       await pressOn(place, touch);
       await expect(toolbar).toBeHidden();
@@ -153,6 +173,8 @@ test('the selection toolbar closes on a press outside the text; the formatting r
     .getByRole('button', { name: 'Bold' })
     .click();
   await expect(page.locator('.md-editor strong', { hasText: 'operant' })).toBeVisible();
+  // ...and the bar stays with the selection.
+  await expect(bar).toBeVisible();
 
   // Prompt…: its field takes the words typed into it, and stays.
   await selectWord(page, 'resources');
@@ -162,4 +184,28 @@ test('the selection toolbar closes on a press outside the text; the formatting r
   await instruction.pressSequentially('Say it more plainly');
   await expect(instruction).toHaveValue('Say it more plainly');
   await expect(instruction).toBeVisible();
+
+  // A reviewer in the read-only view comments on a selection too: the same rule.
+  const projectId = new URL(page.url()).pathname.split('/')[3]!;
+  expect(
+    (
+      await api(page).post(`/api/v1/projects/${projectId}/members`, {
+        headers: H,
+        data: { email: E2E_USER_2_EMAIL, role: 'reviewer' },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  const reviewerContext = await browser.newContext();
+  const reviewer = await reviewerContext.newPage();
+  await login(reviewer, E2E_USER_2_EMAIL);
+  await reviewer.goto(address);
+  await expect(reviewer.locator('[data-markdown-root]').first()).toContainText('operant', {
+    timeout: 15_000,
+  });
+  const reviewerBar = reviewer.getByRole('toolbar', { name: 'Selection actions' });
+  await doubleClickWord(reviewer, '[data-markdown-root]', 'market');
+  await expect(reviewerBar).toBeVisible();
+  await reviewer.getByRole('tree', { name: 'Outline' }).click({ position: { x: 4, y: 4 } });
+  await expect(reviewerBar).toBeHidden();
+  await reviewerContext.close();
 });

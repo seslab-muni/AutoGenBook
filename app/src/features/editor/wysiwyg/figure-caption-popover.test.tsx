@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -32,5 +32,15 @@ describe('FigureCaptionPopover', () => {
     resolve.mockClear();
     fireEvent.scroll(document);
     expect(resolve).toHaveBeenCalledWith(null);
+  });
+
+  // Issue #506: nothing stays open after focus moves elsewhere.
+  it('cancels when focus moves outside it', () => {
+    const resolve = open();
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    act(() => elsewhere.focus());
+    expect(resolve).toHaveBeenCalledWith(null);
+    elsewhere.remove();
   });
 });

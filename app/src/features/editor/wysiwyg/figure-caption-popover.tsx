@@ -39,11 +39,17 @@ export function FigureCaptionPopover({ request }: { request: CaptionRequest }) {
     const onScroll = (event: Event) => {
       if (!(event.target instanceof Node) || !form.current?.contains(event.target)) resolve(null);
     };
+    // Focus going elsewhere (a Tab past its last button) cancels too (issue #506).
+    const onFocus = (event: FocusEvent) => {
+      if (!(event.target instanceof Node) || !form.current?.contains(event.target)) resolve(null);
+    };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('scroll', onScroll, true);
+    document.addEventListener('focusin', onFocus, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('focusin', onFocus, true);
     };
   }, [request]);
 
