@@ -137,7 +137,9 @@ test.describe('on a touch screen', () => {
     await expect(heading).toHaveAttribute('aria-disabled', 'true');
     // (Forced: Playwright waits for an `aria-disabled` control to be enabled; a finger does not.)
     await heading.tap({ force: true });
-    await expect(page.getByRole('tooltip')).toContainText('not in lists, quotes or code');
+    await expect(page.getByRole('tooltip', { name: /^Heading/ })).toContainText(
+      'not in lists, quotes or code',
+    );
     await expect(page.getByRole('menu')).toHaveCount(0);
   });
 });
