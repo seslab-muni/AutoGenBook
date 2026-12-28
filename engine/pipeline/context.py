@@ -9,7 +9,7 @@ import httpx
 
 from engine.config import RunConfig
 from engine.events import EventSink
-from engine.llm.client import LANGUAGE_STATS, LLMClient
+from engine.llm.client import GUARD_STATS, LANGUAGE_STATS, LLMClient
 from engine.llm.usage import UsageLedger
 
 
@@ -115,6 +115,11 @@ class RunContext:
     def language_stats(self) -> dict[str, int]:
         """The language guard's counts (`engine/agents/base.py`); empty when no LLM call was made."""
         return dict(self._llm.language_stats) if self._llm is not None else dict(LANGUAGE_STATS)
+
+    @property
+    def guard_stats(self) -> dict[str, int]:
+        """The structured-output guard's counts (`LLMClient._guarded`); zeros when no LLM call was made."""
+        return dict(self._llm.guard_stats) if self._llm is not None else dict(GUARD_STATS)
 
     @property
     def llm(self) -> LLMClient:

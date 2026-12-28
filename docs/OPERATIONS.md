@@ -266,6 +266,15 @@ Since issue #182 the API process itself calls the engine (`engine.revise`) for t
 - Console and file logs go to `out_dir/logs/run.log`. (`autogenbook/logging.py:get_logger`, `autogenbook/paths.py:default_run_paths`)
 - LLM usage is appended to `out_dir/llm_usage.jsonl`. (`autogenbook/llm_usage.py:log_usage`)
 - Audits write `audit_report.json` when enabled. (`autogenbook/audit/latex_auditor.py:audit_latex`)
+- New engine: the structured-output guard (issue #475, on by default, `AUTOGENBOOK_LLM_GUARD`) acts only when a
+  structured reply at a reasoning effort degenerates. It then logs a warning event (stage `generate`, the section's
+  `node_key`) in `out/events.jsonl` and the run's stdout, for example
+  `[WARN] book.reviewer: the reply ran into a run of whitespace at reasoning effort low; asking once more at none` or
+  `... the reply reached its 24000-token cap ...`; a broken stream logs `... the streamed reply broke (APITimeoutError);
+  asking again unstreamed`. The stopped request is the ledger line with status `WhitespaceRunError` in
+  `out/llm_usage.jsonl`; `run_meta.json` counts the outcomes in `stats.llm_guard` (`guarded`, `whitespace`, `capped`,
+  `fell_back`, `failed`, `stream_errors`). A `failed` count means the retry at the fallback effort was cut off too: that
+  request fails as a schema failure would. (`engine/llm/client.py:LLMClient._guarded`)
 
 ## Scaling guidance
 

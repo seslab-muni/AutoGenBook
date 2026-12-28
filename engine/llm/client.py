@@ -35,7 +35,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from engine.config import MODEL_DEFAULT_EFFORT, LLMSettings, is_openrouter
-from engine.errors import EngineError, SchemaError
+from engine.errors import EngineError, OutputLimitError, SchemaError, WhitespaceRunError
 from engine.events import EventSink
 from engine.llm.limiter import AdaptiveLimiter
 from engine.llm.pricing import Pricing
@@ -76,6 +76,7 @@ class _StreamOutcome:
     text: str
     usage: Any
     finish_reason: str | None
+    reasoning: str = ""
 
 
 def _usage_numbers(usage: Any) -> tuple[int, int, int, Any]:
@@ -86,6 +87,56 @@ def _usage_numbers(usage: Any) -> tuple[int, int, int, Any]:
     completion = int(data.get("completion_tokens") or data.get("output_tokens") or 0)
     total = int(data.get("total_tokens") or (prompt + completion))
     return prompt, completion, total, data.get("cost")
+
+
+def _whitespace_watch(label: str, run: int) -> dict[str, Any]:
+    """`_complete_text` arguments that stream a reply and abort it at `run` whitespace characters
+    in a row (none when `run` is 0)."""
+    if run <= 0:
+        return {}
+    # Whitespace counts only outside JSON strings: spaces inside a string (a padded table cell) are
+    # text, and raw newlines or tabs cannot be in one; the runaway is whitespace between tokens.
+    state = {"started": False, "in_string": False, "escaped": False, "run": 0}
+
+    def reset() -> None:  # a new stream (a retry, a re-send) starts from the top
+        state.update(started=False, in_string=False, escaped=False, run=0)
+
+    def on_delta(delta: str) -> None:
+        for ch in delta:
+            if not state["started"]:
+                state["started"] = ch in "{["
+                continue
+            if state["in_string"]:
+                if state["escaped"]:
+                    state["escaped"] = False
+                elif ch == "\\":
+                    state["escaped"] = True
+                elif ch == '"':
+                    state["in_string"] = False
+                continue
+            if ch == '"':
+                state["in_string"], state["run"] = True, 0
+            elif ch.isspace():
+                state["run"] += 1
+                if state["run"] >= run:
+                    raise WhitespaceRunError(label, f"the reply ran into {run} whitespace characters in a row outside its strings (a JSON string closed early)")
+            else:
+                state["run"] = 0
+
+    on_delta.reset = reset  # type: ignore[attr-defined]
+    return {"stream": True, "on_delta": on_delta}
+
+
+def _refuses_cap(message: str) -> bool:
+    """A 400 about the requested output length (prompt + max_tokens over the context window)."""
+    lowered = message.lower()
+    return looks_unrelated_to_format(message) and ("max_tokens" in lowered or "maximum context" in lowered or "context length" in lowered)
+
+
+# A stream that broke (the guard's transport): asked again without streaming.
+_STREAM_ERRORS = (openai.APIConnectionError, openai.APITimeoutError, httpx.TransportError, httpx.TimeoutException)
+# The structured-output guard's outcomes, reported in run_meta.json `stats.llm_guard`.
+GUARD_STATS = {"guarded": 0, "whitespace": 0, "capped": 0, "fell_back": 0, "failed": 0, "stream_errors": 0}
 
 
 # Language guard outcomes (engine/agents/base.py): `kept` counts mismatches only warned
@@ -134,6 +185,8 @@ class LLMClient:
         self._unavailable: dict[str, float] = {}
         # Language guard outcomes (engine/agents/base.py), reported in run_meta.json `stats.language`.
         self.language_stats: dict[str, int] = dict(LANGUAGE_STATS)
+        # The structured-output guard's outcomes (`_guarded`), reported in run_meta.json `stats.llm_guard`.
+        self.guard_stats: dict[str, int] = dict(GUARD_STATS)
 
     _shared = False
 
@@ -403,7 +456,10 @@ class LLMClient:
                     response_format=rf_label or "text", usage_of=lambda r: _usage_numbers(r.usage),
                 )
                 p, c, t, _ = _usage_numbers(outcome.usage)
-                return ChatResult(outcome.text, model, p, c, t, outcome.finish_reason, rf_label)
+                text = outcome.text
+                if not text and outcome.finish_reason == "stop" and _BARE_JSON_RE.fullmatch(outcome.reasoning.strip()):
+                    text = outcome.reasoning.strip()  # the unstreamed path's reasoning_content rule, above
+                return ChatResult(text, model, p, c, t, outcome.finish_reason, rf_label)
             except openai.BadRequestError as exc:
                 message = str(exc).lower()
                 if "temperature" in message and model not in self._no_temperature:
@@ -428,20 +484,34 @@ class LLMClient:
         if model not in self._no_stream_options:
             extra["stream_options"] = {"include_usage": True}
         stream = await client.chat.completions.create(**kwargs, **extra)
+        reset = getattr(on_delta, "reset", None)
+        if reset is not None:
+            reset()
         parts: list[str] = []
+        thinking: list[str] = []
         usage = None
         finish = None
-        async for chunk in stream:
-            if chunk.choices:
-                delta = chunk.choices[0].delta.content or ""
-                if delta:
-                    parts.append(delta)
-                    if on_delta is not None:
-                        on_delta(delta)
-                finish = chunk.choices[0].finish_reason or finish
-            if getattr(chunk, "usage", None) is not None:
-                usage = chunk.usage
-        return _StreamOutcome("".join(parts), usage, finish)
+        try:
+            async for chunk in stream:
+                if chunk.choices:
+                    delta_obj = chunk.choices[0].delta
+                    delta = delta_obj.content or ""
+                    if delta:
+                        parts.append(delta)
+                        if on_delta is not None:
+                            on_delta(delta)
+                    elif not parts:  # a reasoning parser may file a finished answer there (see `chat`)
+                        fields = delta_obj.model_dump() if hasattr(delta_obj, "model_dump") else {}
+                        thinking.append(str(fields.get("reasoning_content") or fields.get("reasoning") or ""))
+                    finish = chunk.choices[0].finish_reason or finish
+                if getattr(chunk, "usage", None) is not None:
+                    usage = chunk.usage
+        except BaseException:
+            # The consumer gave up (e.g. `on_delta` saw a runaway) or the stream broke: close the
+            # connection, so the endpoint stops generating instead of running on to its limit.
+            await stream.close()
+            raise
+        return _StreamOutcome("".join(parts), usage, finish, "".join(thinking))
 
     # ------------------------------------------------------------ structured
     def level_for(self, model: str) -> Level:
@@ -463,14 +533,74 @@ class LLMClient:
         does not offer is answered by the main model from then on (`_replacement`)."""
         chosen = self.in_place_of(model or self.settings.resolve(role), base_url)
         try:
-            return await self._structured(messages, output, label=label, model=chosen, node_key=node_key, base_url=base_url, **kwargs)
+            return await self._guarded(messages, output, label=label, model=chosen, node_key=node_key, base_url=base_url, **kwargs)
         except openai.APIStatusError as exc:
             replacement = self._replacement(chosen, exc, base_url, node_key)
             if replacement is None:
                 raise
-            return await self._structured(
+            return await self._guarded(
                 messages, output, label=label, model=replacement, node_key=node_key, base_url=base_url, **kwargs
             )
+
+    async def _guarded(self, messages: list[dict[str, Any]], output: type[M], *, label: str, node_key: str | None = None, **kwargs: Any) -> M:
+        """`_structured` behind the structured-output guard (`LLMSettings.guard`, issue #475). A request
+        sent with a reasoning effort other than `none` is streamed and stopped at a run of whitespace
+        outside its JSON strings, capped at `guard_max_tokens` (or the caller's smaller limit), and a reply
+        stopped or cut off is asked once more at `guard_fallback_effort` - never sent to a JSON repair,
+        which would run away again. A broken stream is asked again unstreamed; a cap the endpoint refuses
+        (prompt + max_tokens over its context) is dropped. Requests that send no effort (unset, or
+        `default`: the citation check's stage 2 has its own cap and no-verdict rule) or `none` pass
+        through unchanged."""
+        settings = self.settings
+        effort = kwargs.get("reasoning_effort") or settings.reasoning_effort
+        if not settings.guard or effort in (None, "none", MODEL_DEFAULT_EFFORT):
+            return await self._structured(messages, output, label=label, node_key=node_key, **kwargs)
+        self.guard_stats["guarded"] += 1
+        own_cap = kwargs.get("max_tokens")
+        cap = min(own_cap or settings.guard_max_tokens, settings.guard_max_tokens)
+        guarded = {**kwargs, "max_tokens": cap, "raise_on_length": True, "abort_whitespace_run": settings.guard_whitespace_run}
+
+        async def attempt(args: dict[str, Any]) -> M:
+            try:
+                try:
+                    return await self._structured(messages, output, label=label, node_key=node_key, **args)
+                except openai.BadRequestError as exc:
+                    if own_cap or args.get("max_tokens") is None or not _refuses_cap(str(exc)):
+                        raise
+                    self.sink.emit("generate", f"{label}: the endpoint refused the guard's {cap}-token cap; asking without it",
+                                   level="warning", node_key=node_key)
+                    args = {**args, "max_tokens": None}
+                    return await self._structured(messages, output, label=label, node_key=node_key, **args)
+            except _STREAM_ERRORS as exc:
+                self.guard_stats["stream_errors"] += 1
+                self.sink.emit("generate", f"{label}: the streamed reply broke ({type(exc).__name__}); asking again unstreamed",
+                               level="warning", node_key=node_key)
+                self._probe_failures.pop(str(args.get("model") or ""), None)
+                return await self._structured(messages, output, label=label, node_key=node_key, **{**args, "abort_whitespace_run": 0})
+
+        try:
+            return await attempt(guarded)
+        except OutputLimitError as exc:
+            first_error = exc
+            kind = "whitespace" if isinstance(exc, WhitespaceRunError) else "capped"
+            self.guard_stats[kind] += 1
+            what = "ran into a run of whitespace" if kind == "whitespace" else f"reached its {cap}-token limit"
+            fallback = settings.guard_fallback_effort
+            self.sink.emit("generate", f"{label}: the reply {what} at reasoning effort {effort}; asking once more at {fallback}",
+                           level="warning", node_key=node_key)
+        # The retry is watched like the first try unless it sends `none` (which has not shown the failure).
+        retry = {**guarded, "reasoning_effort": fallback, "abort_whitespace_run": settings.guard_whitespace_run if fallback != "none" else 0}
+        try:
+            out = await attempt(retry)
+        except (OutputLimitError, openai.BadRequestError) as exc:
+            # Cut off again, or the endpoint refuses the fallback effort (a model whose reasoning is
+            # mandatory): the request fails as a schema failure would.
+            self.guard_stats["failed"] += 1
+            if isinstance(exc, OutputLimitError):
+                raise
+            raise first_error from exc
+        self.guard_stats["fell_back"] += 1
+        return out
 
     async def _structured(
         self,
@@ -485,9 +615,14 @@ class LLMClient:
         api_key: str | None = None,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
+        raise_on_length: bool = False,
+        abort_whitespace_run: int = 0,
     ) -> M:
         """A reply validated against `output`. `max_tokens` caps each completion
-        (reasoning included); `reasoning_effort` overrides the settings' value."""
+        (reasoning included); `reasoning_effort` overrides the settings' value.
+        `raise_on_length`: a reply cut off at its output limit raises `OutputLimitError` instead of
+        being sent back for a repair. `abort_whitespace_run` > 0 streams the reply and aborts it
+        (`WhitespaceRunError`) at that many whitespace characters in a row (`_guarded`)."""
         name = output.__name__
         schema = json_schema_for(output)
         lock = self._probe_locks.setdefault(model, asyncio.Lock())
@@ -514,6 +649,7 @@ class LLMClient:
                         msgs, label=label, model=model, node_key=node_key, temperature=temperature,
                         response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
                         max_tokens=max_tokens, reasoning_effort=reasoning_effort,
+                        **_whitespace_watch(label, abort_whitespace_run),
                     )
                     break
                 except (openai.BadRequestError, openai.UnprocessableEntityError, openai.NotFoundError) as exc:
@@ -558,6 +694,8 @@ class LLMClient:
             if probing and lock.locked():
                 lock.release()
 
+        if raise_on_length and result.finish_reason == "length":
+            raise OutputLimitError(label, f"the reply reached its output limit ({max_tokens or 'the endpoint maximum'} tokens, finish_reason=length)")
         if not (result.text or "").strip() and result.finish_reason == "length":
             raise SchemaError(label, "the model returned no content before reaching its output limit (finish_reason=length)")
 
@@ -579,7 +717,10 @@ class LLMClient:
             repair, label=f"{label}.repair", model=model, node_key=node_key, temperature=temperature,
             response_format=self._response_format(level, name, schema), base_url=base_url, api_key=api_key,
             max_tokens=max_tokens, reasoning_effort=reasoning_effort,
+            **_whitespace_watch(f"{label}.repair", abort_whitespace_run),
         )
+        if raise_on_length and fixed.finish_reason == "length":
+            raise OutputLimitError(label, f"the repaired reply reached its output limit ({max_tokens} tokens, finish_reason=length)")
         try:
             return output.model_validate(extract_json(fixed.text))
         except (ValueError, ValidationError) as second_error:

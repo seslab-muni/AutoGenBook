@@ -141,7 +141,7 @@ async def run(
             "cost_totals_usd": totals["cost_totals_usd"],
             "usage": {k: v for k, v in totals.items() if k not in {"token_totals", "cost_totals_usd"}},
             # Language guard outcomes of every agent call (engine/agents/base.py).
-            "stats": {**outcome.stats, "language": ctx.language_stats},
+            "stats": {**outcome.stats, "language": ctx.language_stats, "llm_guard": ctx.guard_stats},
             "outputs": [str(p) for p in outcome.outputs],
         }
         try:
@@ -165,7 +165,7 @@ async def run(
         error=outcome.error,
         outputs=outcome.outputs,
         run_kind=outcome.run_kind,
-        stats={**outcome.stats, "language": ctx.language_stats},
+        stats={**outcome.stats, "language": ctx.language_stats, "llm_guard": ctx.guard_stats},
         usage=totals,
         run_meta_path=config.out_dir / "run_meta.json",
     )

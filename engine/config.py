@@ -138,6 +138,17 @@ class LLMSettings:
     # vision model on the same endpoint whose transcription must agree cell for
     # cell. None: only tables the source's text layer confirms are rebuilt.
     table_check_model: str | None = None
+    # The structured-output guard (issue #475, env AUTOGENBOOK_LLM_GUARD, on by default): a structured
+    # request sent with a reasoning effort (`minimal` ... `xhigh`; not `none`, not unset or `default`, which
+    # send none) is streamed and aborted
+    # at `guard_whitespace_run` whitespace characters in a row, capped at `guard_max_tokens` (or the
+    # caller's own, smaller limit), and a reply stopped or cut off there is asked once more at
+    # `guard_fallback_effort` instead of being repaired; a stream that breaks is asked again unstreamed.
+    # It changes nothing unless a reply degenerates into whitespace or reaches the cap.
+    guard: bool = True
+    guard_whitespace_run: int = 64
+    guard_max_tokens: int = 24000
+    guard_fallback_effort: str = "none"
 
     @property
     def is_openrouter(self) -> bool:
@@ -259,7 +270,18 @@ def llm_settings_from_env(env: Mapping[str, str], *, base_url: str | None = None
         vision_base_url=_normalize_base_url(_env_str(env, "AUTOGENBOOK_VISION_BASE_URL")) or None,
         vision_api_key=_env_str(env, "AUTOGENBOOK_VISION_API_KEY") or None,
         table_check_model=_env_str(env, "AUTOGENBOOK_TABLE_CHECK_MODEL") or None,
+        guard=_env_bool(env, "AUTOGENBOOK_LLM_GUARD", True),
+        guard_whitespace_run=max(8, _env_int(env, "AUTOGENBOOK_LLM_GUARD_WHITESPACE_RUN", 64)),
+        guard_max_tokens=max(1000, _env_int(env, "AUTOGENBOOK_LLM_GUARD_MAX_TOKENS", 24000)),
+        guard_fallback_effort=_guard_fallback(env),
     )
+
+
+def _guard_fallback(env: Mapping[str, str]) -> str:
+    value = _env_str(env, "AUTOGENBOOK_LLM_GUARD_FALLBACK_EFFORT").lower() or "none"
+    if value not in REASONING_EFFORTS:
+        raise ConfigError(f"AUTOGENBOOK_LLM_GUARD_FALLBACK_EFFORT must be one of {', '.join(REASONING_EFFORTS)}")
+    return value
 
 
 @dataclass(frozen=True)
