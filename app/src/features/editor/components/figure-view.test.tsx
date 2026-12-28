@@ -8,6 +8,7 @@ import { CitationRenderingContext, NO_RENDERING } from '@/features/editor/lib/ci
 import { FiguresContext } from '@/features/editor/lib/figure-context';
 import { figureWords } from '@/features/editor/lib/figures';
 import { SEED_FIGURES } from '@/mocks/fixtures';
+import { useTextSurfaceStore } from '@/stores/text-surface-store';
 
 import { MarkdownView } from './markdown-view';
 
@@ -175,6 +176,32 @@ describe('figures in MarkdownView', () => {
     fireEvent.keyDown(document.body, { key: 'Tab' });
     act(() => link.focus());
     await waitFor(() => expect(picture()).not.toBeNull());
+  });
+
+  // Issue #485: one surface over the text. The picture gives way to the selection toolbar (or a
+  // pinned citation card, a form) and does not come back when that goes.
+  it('gives way to the selection toolbar, and does not come back with nothing at the reference', async () => {
+    renderWith(`[fig:${FIRST.key}] shows it.`);
+    const link = screen.getByRole('link', { name: 'Obr.\u00a02.1' });
+    const picture = () => document.querySelector('[data-slot="hover-card-content"]');
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => link.focus());
+    await waitFor(() => expect(picture()).not.toBeNull());
+    act(() => useTextSurfaceStore.setState({ toolbar: true }));
+    await waitFor(() => expect(picture()).toBeNull());
+    act(() => link.blur());
+    act(() => useTextSurfaceStore.setState({ toolbar: false }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(picture()).toBeNull();
+    // Nor does one asked for while it was blocked.
+    act(() => useTextSurfaceStore.setState({ pinned: true }));
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => link.focus());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(picture()).toBeNull();
+    act(() => useTextSurfaceStore.setState({ pinned: false }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(picture()).toBeNull();
   });
 
   it('prints the caption as the engine does', () => {

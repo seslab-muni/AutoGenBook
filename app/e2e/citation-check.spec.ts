@@ -133,16 +133,34 @@ test('check the citations an author added; every status named and accessible', a
     3,
   );
   await page.mouse.move(0, 0);
-  // The evidence dialog's status line takes the same colour as its chip.
-  await page.locator('.md-editor [data-cite-status="partial"]').first().click();
-  const evidence = page.getByRole('dialog');
-  await expect(evidence.locator('[data-status="partial"]').first()).toBeVisible();
-  await settled(evidence);
-  await serious('[role="dialog"]', 'the evidence dialog (dark)');
+  // One card per citation (issue #485): a hover peeks it, a click pins the same card - a
+  // non-modal dialog, no backdrop, no selection toolbar - and Escape closes it. Its status line
+  // takes the same colour as its chip; scanned peeking and pinned, in both themes.
+  const partialChip = page.locator('.md-editor [data-cite-status="partial"]').first();
+  const citationCard = page.locator('[data-citation-card]');
+  const others = page.locator(
+    '[role="dialog"]:not([data-citation-card]), [data-slot="dialog-overlay"], [role="toolbar"][aria-label="Selection actions"]',
+  );
+  await partialChip.hover();
+  await expect(citationCard).toHaveAttribute('data-citation-card', 'peek');
+  await expect(citationCard.locator('[data-status="partial"]').first()).toBeVisible();
+  await serious('[data-citation-card]', 'the citation card, peeking (dark)');
+  await partialChip.click();
+  await expect(citationCard).toHaveAttribute('data-citation-card', 'pinned');
+  await expect(citationCard).toHaveCount(1);
+  await expect(others).toHaveCount(0);
+  await expect(citationCard).toBeFocused();
+  await serious('[data-citation-card]', 'the citation card, pinned (dark)');
   await theme('light');
-  await serious('[role="dialog"]', 'the evidence dialog (light)');
+  await serious('[data-citation-card]', 'the citation card, pinned (light)');
   await page.keyboard.press('Escape');
-  await expect(evidence).toBeHidden();
+  await expect(citationCard).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await partialChip.hover();
+  await expect(citationCard).toHaveAttribute('data-citation-card', 'peek');
+  await serious('[data-citation-card]', 'the citation card, peeking (light)');
+  await page.mouse.move(0, 0);
+  await expect(citationCard).toHaveCount(0);
 
   // Issue #386 (A3b): the review overview counts the book's citations by those statuses, each with
   // its measured reliability, and never says a person verified anything.

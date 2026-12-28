@@ -774,7 +774,13 @@ export class EditorController {
     const head = selection.empty
       ? from
       : model.posToSrc(selection.head, selection.head === selection.from ? 'start' : 'end');
-    this.props.onSelectionChange(selectionInfo(model.text, from, Math.max(from, to), head));
+    const info = selectionInfo(model.text, from, Math.max(from, to), head);
+    // One atom a click or the keyboard selected as a whole: an object, not text (issue #485).
+    const atom =
+      selection instanceof NodeSelection && selection.node.isAtom
+        ? ((selection.node.attrs['kind'] as string | undefined) ?? selection.node.type.name)
+        : undefined;
+    this.props.onSelectionChange(atom ? { ...info, atom } : info);
   }
 
   /**

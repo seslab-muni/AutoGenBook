@@ -39,7 +39,7 @@ export const CHIP_STATUS: Record<CitationStatus, string> = {
   unchecked: 'border-dashed',
 };
 
-/** A status's own colour where it is shown as an icon or a line of text (the evidence dialog, the review overview). */
+/** A status's own colour where it is shown as an icon or a line of text (the citation card, the review overview). */
 export const STATUS_TONE: Record<CitationStatus, string> = {
   checked: 'text-muted-foreground',
   partial: 'text-warning-text',

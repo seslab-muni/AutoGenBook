@@ -190,15 +190,14 @@ describe('the keyboard and the pointer', () => {
       /^Citation .*Doc\.pdf.*\. Press Space to open the passage and its check, Enter to edit in Source\.$/,
     );
     expect(name).not.toContain('k1');
-    expect(chip.getAttribute('title')).toBe(
-      'Open the passage and its check (double-click: edit in Source)',
-    );
+    // No native tooltip: its card is the one surface on hover (issue #485).
+    expect(chip.hasAttribute('title')).toBe(false);
     // A key no source answers: no passage to open.
     const lost = open('See [@nowhere]\n').view.dom.querySelector('[data-md-kind="citation"]')!;
     expect(lost.getAttribute('aria-label')).toMatch(
       /not found among the sources\. Press Enter to edit in Source\.$/,
     );
-    expect(lost.getAttribute('title')).toBe('Edit in Source');
+    expect(lost.hasAttribute('title')).toBe(false);
     expect(lost.getAttribute('aria-label')).not.toContain('nowhere');
     // A cluster with one key no source names: that key is never read out.
     const mixed = open('See [@k1; @nowhere]\n', {

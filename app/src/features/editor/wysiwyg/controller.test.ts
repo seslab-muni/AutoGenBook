@@ -39,6 +39,22 @@ describe('opening a section', () => {
     });
   });
 
+  // Issue #485: the selection toolbar is for text; one atom selected as a whole says so.
+  it('publishes an atom selected as a whole with its kind; a text range over it without', async () => {
+    const h = open('See [@k1] here.\n');
+    let atomPos = -1;
+    h.view.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'atom_inline') atomPos = pos;
+    });
+    h.view.dispatch(h.view.state.tr.setSelection(NodeSelection.create(h.view.state.doc, atomPos)));
+    const last = () =>
+      (h.props.onSelectionChange as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+    await vi.waitFor(() => expect(last()).toMatchObject({ from: 4, to: 9, atom: 'citation' }));
+    select(h.view, posOf(h.view, 'See', 0), posOf(h.view, 'here', 2));
+    await vi.waitFor(() => expect(last()?.to).toBeGreaterThan(9));
+    expect(last()).not.toHaveProperty('atom');
+  });
+
   it('labels the editable region as a multiline textbox', () => {
     const h = open('x\n');
     expect(h.view.dom).toHaveAttribute('role', 'textbox');

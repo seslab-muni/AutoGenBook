@@ -61,35 +61,44 @@ describe('the passage and check behind each citation, in the editable Write view
     expect(flagged!.className).toContain('font-semibold');
     expect(handAdded!.className).toContain('border-dashed');
 
-    // The keyboard (issue #476): the selection moved onto the atom previews it; Space opens the
-    // dialog, and the preview closes with it - the atom stays selected underneath.
+    // The keyboard (issues #476, #485): the selection moved onto the atom peeks its card; Space
+    // pins the same card, with focus - the atom stays selected underneath, with no toolbar.
     const { view: editorView } = editorInternals();
     const atom = flagged!.closest('[data-md-kind="citation"]')!;
     let atomPos = -1;
     editorView.state.doc.descendants((_node, pos) => {
       if (atomPos < 0 && editorView.nodeDOM(pos) === atom) atomPos = pos;
     });
+    act(() => editorView.focus());
     fireEvent.keyDown(editorView.dom, { key: 'ArrowRight' });
     act(() => {
       editorView.dispatch(
         editorView.state.tr.setSelection(NodeSelection.create(editorView.state.doc, atomPos)),
       );
     });
-    expect(await screen.findByRole('tooltip', {}, LONG)).toHaveTextContent('p. 2');
+    const peek = await screen.findByRole('tooltip', {}, LONG);
+    expect(peek).toHaveTextContent('p. 2');
     fireEvent.keyDown(editorView.dom, { key: ' ' });
-    expect(await screen.findByRole('dialog', {}, LONG)).toBeInTheDocument();
-    // Gone, not only hidden from the accessibility tree as the dialog hides what is outside it.
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull(), LONG);
+    const pinned = await screen.findByRole('dialog', {}, LONG);
+    expect(pinned).toBe(peek);
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Selection actions' })).toBeNull();
+    await waitFor(() => expect(pinned).toHaveFocus(), LONG);
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
+    await waitFor(() => expect(document.querySelector('[data-citation-card]')).toBeNull(), LONG);
+    // Focus is back in the editor, on the atom still selected, and the card does not come back.
+    await waitFor(() => expect(editorView.dom).toHaveFocus(), LONG);
+    expect(editorView.state.selection).toBeInstanceOf(NodeSelection);
 
     await user.click(flagged!);
-    const dialog = await screen.findByRole('dialog', {}, LONG);
-    expect(within(dialog).getByText('Auto-check flagged')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent('Nothing about networks here.');
-    expect(dialog).toHaveTextContent('p. 2');
-    await user.click(within(dialog).getByRole('button', { name: 'Show in the sources' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LONG);
+    const card = await screen.findByRole('dialog', {}, LONG);
+    expect(within(card).getByText('Auto-check flagged')).toBeInTheDocument();
+    expect(card).toHaveTextContent('Nothing about networks here.');
+    expect(card).toHaveTextContent('p. 2');
+    // The click selected the atom: still no toolbar beside the card.
+    expect(screen.queryByRole('toolbar', { name: 'Selection actions' })).toBeNull();
+    await user.click(within(card).getByRole('button', { name: 'Show in the sources' }));
+    await waitFor(() => expect(document.querySelector('[data-citation-card]')).toBeNull(), LONG);
     expect(await screen.findByRole('list', { name: 'Bibliography' }, LONG)).toBeInTheDocument();
 
     // Typing into the judged paragraph: none of its citations is checked any more.

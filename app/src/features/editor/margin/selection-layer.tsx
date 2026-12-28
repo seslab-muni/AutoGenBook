@@ -10,6 +10,7 @@ import { useWriteSelection } from '@/features/editor/hooks/use-write-selection';
 import { CodePointIndex, makeAnchor, type Anchor } from '@/features/editor/lib/anchors';
 import { trimRange } from '@/features/editor/lib/dom-source-selection';
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
+import { useTextSurfaceStore } from '@/stores/text-surface-store';
 import type { MarginGeometry } from './geometry';
 import { SelectionToolbar } from './selection-toolbar';
 import { notAllowedReason, useProjectAccess } from '@/features/projects/access';
@@ -92,7 +93,17 @@ export function SelectionLayer({
   if (dismissedKey !== null && selectionKey !== dismissedKey) setDismissedKey(null);
   const [box, setBox] = useState<Box | null>(null);
   const [paneSize, setPaneSize] = useState({ width: 0, height: 0 });
-  const visible = selectionKey !== null && selectionKey !== dismissedKey;
+  // An atom selected as a whole (a citation, a figure reference, a figure a click or the keyboard
+  // selected) is an object, not text a person selected: no toolbar (issue #485). The shortcuts
+  // still act on it.
+  // Nor while a citation card is pinned or one of the Write view's forms at the text is open (the
+  // link address, ...): a range left selected under a chip a click pinned keeps no bar beside it.
+  const yielded = useTextSurfaceStore((state) => state.pinned || state.form);
+  const visible =
+    selectionKey !== null &&
+    selectionKey !== dismissedKey &&
+    selection?.atom === undefined &&
+    !yielded;
 
   useEffect(() => {
     const pane = paneRef.current;
@@ -282,7 +293,15 @@ export function SelectionLayer({
     return () => pane.removeEventListener('keydown', onKeyDown);
   }, [paneRef]);
 
-  if (!visible || !box || (!onComment && !onPrompt)) return null;
+  const shown = visible && box !== null && Boolean(onComment || onPrompt);
+  // The other surfaces over the text give way while it shows (`text-surface-store.ts`).
+  const setToolbar = useTextSurfaceStore((state) => state.setToolbar);
+  useEffect(() => {
+    setToolbar(shown);
+    return () => setToolbar(false);
+  }, [shown, setToolbar]);
+
+  if (!shown || box === null) return null;
   return (
     <SelectionToolbar
       rect={box}

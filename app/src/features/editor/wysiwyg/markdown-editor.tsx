@@ -1,6 +1,7 @@
 import {
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import {
 } from '@/features/editor/lib/citation-evidence';
 import type { RagCitation } from '@/features/editor/lib/rag-citation';
 import type { EditorSelection } from '@/stores/editor-selection-store';
+import { useTextSurfaceStore } from '@/stores/text-surface-store';
 
 import type { EditorCommandId } from '@/features/commands/keys';
 
@@ -335,6 +337,14 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   useLayoutEffect(() => {
     controllerRef.current?.setProps(controllerProps(props));
   });
+
+  // One surface over the text (issue #485): while a form is open the toolbar and peeks give way.
+  const formOpen = linkRequest !== null || captionRequest !== null || citationRequest !== null;
+  const setForm = useTextSurfaceStore((state) => state.setForm);
+  useEffect(() => {
+    setForm(formOpen);
+    return () => setForm(false);
+  }, [formOpen, setForm]);
 
   return (
     <>
