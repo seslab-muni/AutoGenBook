@@ -44,8 +44,14 @@ function sectionRefresher(
     last = Date.now();
     void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(runId) });
     if (projectId) {
-      // The outline and the project row, not every query of the project.
-      void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+      // The outline and the project row, not every query of the project. Not the chapter digests:
+      // a run drafts them after its last section and its end refreshes them (issue #484: one
+      // request fewer per refresh, the rate limit is per address).
+      const digestsAt = projectKeys.outline(projectId).length;
+      void queryClient.invalidateQueries({
+        queryKey: projectKeys.outline(projectId),
+        predicate: (query) => query.queryKey[digestsAt] !== 'digests',
+      });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
       // A run's text and verdicts move the overview's citation counts (issue #386, A3b).
       void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId), exact: true });
