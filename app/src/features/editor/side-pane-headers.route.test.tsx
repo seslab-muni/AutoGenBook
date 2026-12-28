@@ -35,9 +35,7 @@ describe('the side panes have one header row each (#504)', () => {
     expect(buttons.at(-1)).toHaveAccessibleName('Close right pane');
     expect(within(margin).getByRole('button', { name: /^Show resolved/ })).toBeInTheDocument();
     // No second band: the margin's own top row is gone.
-    expect(
-      document.querySelectorAll('[data-pane-header="margin"] [data-margin-header]'),
-    ).toHaveLength(1);
+    expect(document.querySelectorAll('[data-margin-header]')).toHaveLength(1);
     // The filter is one tab stop: from an option, Tab leaves it for the actions after it.
     const user = userEvent.setup();
     const options = within(filter).getAllByRole('radio');
@@ -65,7 +63,8 @@ describe('the side panes have one header row each (#504)', () => {
       }
     } as unknown as typeof ResizeObserver;
     const report = (width: number) => {
-      const host = document.querySelector('[data-margin-header]')!.parentElement!;
+      const host = document.querySelector<HTMLElement>('[data-margin-header]')!.parentElement!;
+      host.getBoundingClientRect = () => ({ width }) as DOMRect;
       for (const { callback, targets } of observers) {
         if (targets.includes(host)) {
           callback([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver);
@@ -83,6 +82,10 @@ describe('the side panes have one header row each (#504)', () => {
       'Review',
     ]);
     expect(options.every((option) => option.textContent === '')).toBe(true);
+    // The pressed option still looks pressed: its look keys on `aria-checked` (a tooltip trigger
+    // takes over `data-state`).
+    const checked = options.find((option) => option.getAttribute('aria-checked') === 'true')!;
+    expect(checked.className).toContain('aria-checked:bg-background');
     const user = userEvent.setup();
     await user.hover(options[1]!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Comments');
@@ -98,6 +101,9 @@ describe('the side panes have one header row each (#504)', () => {
     expect(buttons.at(-1)).toHaveAccessibleName('Hide outline pane');
     await user.click(buttons.at(-1)!);
     expect(useUiStore.getState().outlineOpen).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show outline pane' })).toHaveFocus(),
+    );
     expect(screen.queryByRole('navigation', { name: 'Outline' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show outline pane' }));
     expect(useUiStore.getState().outlineOpen).toBe(true);
@@ -108,5 +114,35 @@ describe('the side panes have one header row each (#504)', () => {
     await waitFor(() => expect(row('margin')).not.toBeNull(), LONG);
     expect(within(row('margin')).getAllByRole('button')).toHaveLength(1);
     expect(screen.getAllByText('No section selected').length).toBeGreaterThan(0);
+  }, 30000);
+
+  it('keeps one margin header in the row across a change of section and a close and reopen', async () => {
+    const user = userEvent.setup();
+    const { router } = renderRouterApp(NODE_URL);
+    await screen.findByLabelText('Filter margin cards', {}, LONG);
+    await act(() =>
+      router.navigate({
+        to: '/p/$projectId',
+        params: { projectId: 'book-reinforcement-learning' },
+        search: { node: 'rl-ch-2' },
+      }),
+    );
+    await waitFor(
+      () => expect(document.querySelectorAll('[data-margin-header]')).toHaveLength(1),
+      LONG,
+    );
+    await user.click(screen.getByRole('button', { name: 'Close right pane' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show right pane' })).toHaveFocus(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Show right pane' }));
+    await waitFor(
+      () =>
+        expect(row('margin')).toContainElement(
+          document.querySelector('[data-margin-header]') as HTMLElement,
+        ),
+      LONG,
+    );
+    expect(document.querySelectorAll('[data-margin-header]')).toHaveLength(1);
   }, 30000);
 });

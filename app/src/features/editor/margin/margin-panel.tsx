@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type TouchEvent,
   type WheelEvent,
 } from 'react';
@@ -55,19 +56,25 @@ const FILTERS: { value: MarginFilter; label: string; icon: LucideIcon }[] = [
 /** Below this width of the header row the filter shows icons (its names need about 245 px). */
 export const NARROW_HEADER_PX = 380;
 
-/** Whether `element` is narrower than `px` (false until measured, and without layout). */
+/**
+ * Whether `element` is narrower than `px` (false without layout). Measured before the first paint
+ * too, so a margin opened in a narrow column never shows the wide filter for a frame.
+ */
 function useNarrow(element: HTMLElement | null, px: number): boolean {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? 0;
-      if (width > 0) setNarrow(width < px);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element, px]);
-  return narrow;
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (!element || typeof ResizeObserver === 'undefined') return () => undefined;
+      const observer = new ResizeObserver(onChange);
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+    [element],
+  );
+  const read = () => {
+    const width = element?.getBoundingClientRect().width ?? 0;
+    return width > 0 && width < px;
+  };
+  return useSyncExternalStore(subscribe, read, () => false);
 }
 
 interface MarginPanelProps {
@@ -557,22 +564,19 @@ export function MarginPanel({
         onValueChange={(value) => setFilter(value as MarginFilter)}
         className="h-7 shrink-0 bg-background/60"
       >
-        {FILTERS.map(({ value, label, icon: Icon }) =>
-          narrow ? (
-            <Tooltip key={value}>
-              <TooltipTrigger asChild>
-                <ToggleGroupItem value={value} aria-label={label} className="px-2 text-xs">
-                  <Icon aria-hidden="true" className="size-3.5" />
-                </ToggleGroupItem>
-              </TooltipTrigger>
-              <TooltipContent>{label}</TooltipContent>
-            </Tooltip>
-          ) : (
-            <ToggleGroupItem key={value} value={value} className="px-2 text-xs">
-              {label}
-            </ToggleGroupItem>
-          ),
-        )}
+        {FILTERS.map(({ value, label, icon: Icon }) => (
+          // (The same elements in both widths, so a focused option keeps the focus across the
+          // threshold; the tooltip only where the name is not shown. The item's selected look keys
+          // on `aria-checked`: the tooltip trigger takes over its `data-state`.)
+          <Tooltip key={value} {...(narrow ? {} : { open: false })}>
+            <TooltipTrigger asChild>
+              <ToggleGroupItem value={value} aria-label={label} className="px-2 text-xs">
+                {narrow ? <Icon aria-hidden="true" className="size-3.5" /> : label}
+              </ToggleGroupItem>
+            </TooltipTrigger>
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
+        ))}
       </ToggleGroup>
       <div className="flex shrink-0 items-center gap-1">
         <Tooltip>

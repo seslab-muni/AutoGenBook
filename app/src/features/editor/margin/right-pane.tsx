@@ -40,7 +40,13 @@ export function RightColumn({ node, onMarginHost, onHeaderHost }: RightColumnPro
               size="icon-sm"
               aria-label="Close right pane"
               className="shrink-0"
-              onClick={close}
+              onClick={() => {
+                close();
+                // The column goes; the focus goes to the rail's button that brings it back.
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>('[data-pane-rail="right"] button')?.focus(),
+                );
+              }}
             >
               <PanelRightClose />
             </Button>

@@ -32,15 +32,17 @@ closed side pane leaves a slim rail at its edge (`studio-layout.tsx`, `PaneRail`
 that opens it again, level with those rows; the centre column has no band of its own above what it
 shows (it used to keep an `h-11` strip for those two buttons, empty whenever both panes were open).
 Each side pane has exactly one header row (issue #504): its own controls and, at the far right
-after a thin separator, its close button. The outline's row holds its title (where the pane is at
-least 19rem wide), its actions (smaller where it is narrow, scrolling only in the rare case they
-still do not fit) and "Hide outline pane". The right column's row is the column's
+after a thin separator, its close button. The outline's row holds its title, its actions and "Hide
+outline pane", fitted to the row's width (a container query on the row's content box): the title
+from 25rem, the actions 32 px from 21rem, 28 px from 18rem, 24 px below, and below 16rem "Expand
+all" / "Collapse all" give way (the rows' chevrons and the arrow keys still do it). The right column's row is the column's
 (`right-pane.tsx`): the open section's margin puts its card filter and actions at its start through
 a second portal (`MarginHeaderHostContext`), and "Close right pane" stays at the end whatever the
 column shows (an empty one, a glossary in the centre). The card filter keeps its order - All,
 Comments, Suggestions, Review - and shows icons with their names in tooltips where the row is
 narrower than 380 px (the column at its default width and less, the narrow-screen sheet), its names
-wider.
+wider; the selected option's look keys on `aria-checked` (`toggle-group.tsx`), since a tooltip
+trigger takes over an item's `data-state`. Closing a pane moves the focus to its rail's button.
 Under the editor's header, directly above the text, is the **formatting toolbar**
 (`features/editor/format/`), the same in the Write and the Source view: Bold, Italic | Heading (a
 menu: Paragraph and the headings the section can have - its body's heading 1 is the level below the
