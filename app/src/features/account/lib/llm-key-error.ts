@@ -19,12 +19,13 @@ export function handleLlmKeyRequired(error: unknown): boolean {
   if (!isLlmKeyRequiredError(error)) return false;
   toast.error(
     error.problem?.detail ?? 'This needs your own LLM API key. Add it in your account settings.',
-    {
-      action: {
-        label: 'Account settings',
-        onClick: () => useUiStore.getState().openModal('account'),
-      },
-    },
+    { action: ACCOUNT_SETTINGS_ACTION },
   );
   return true;
 }
+
+/** A toast action that opens the account dialog (issue #481). */
+export const ACCOUNT_SETTINGS_ACTION = {
+  label: 'Account settings',
+  onClick: () => useUiStore.getState().openModal('account'),
+};
