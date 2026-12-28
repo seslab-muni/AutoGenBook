@@ -32,7 +32,7 @@
 // via env vars so the numbers can be retuned without touching this file (the issue itself says
 // "adjust after the first measurement"). The formatting toolbar (issue #487: the toolbar, the Source
 // view's formatting commands, the Write view's formulas and tables, Radix Toolbar; all in the lazily
-// loaded editor chunks, the eager and studio loads unchanged) took the total to 1335.6 kB: 1344 kB.
+// loaded editor chunks, the eager and studio loads unchanged) took the total to 1340.6 kB: 1344 kB.
 //
 // Reads two files `pnpm build` produces (see `vite.config.ts`):
 //   - dist/.vite/manifest.json  — Vite's manifest; `index.html`'s entry names the entry chunk file.
