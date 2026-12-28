@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { login } from './support/auth';
+import { api } from './support/api';
 
 const CSRF = { 'X-Requested-With': 'XMLHttpRequest' };
 const LIBRARY = path.join(import.meta.dirname, 'fixtures/czech-zotero.bib');
@@ -12,7 +13,7 @@ const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures/sample-source.pdf')
 // "no file yet", a file attached to it makes it a source with the entry's record.
 test('import a reference library, then attach a file to an entry without one', async ({ page }) => {
   await login(page);
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers: CSRF,
     data: { title: `Library e2e ${Date.now()}`, subtitle: '', authors: ['E2E'], topic: 'library' },
   });
@@ -50,7 +51,7 @@ test('import a reference library, then attach a file to an entry without one', a
   await (await chooser).setFiles(FIXTURE_PDF);
   await expect(list.getByRole('listitem')).toHaveCount(6);
 
-  const listed = await page.request.get(`/api/v1/projects/${project.id}/sources`);
+  const listed = await api(page).get(`/api/v1/projects/${project.id}/sources`);
   const items = (
     (await listed.json()) as { items: { bibStatus: string; bibRecord: { title: string } | null }[] }
   ).items;

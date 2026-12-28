@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { login } from './support/auth';
 import { settled } from './support/settled';
+import { api } from './support/api';
 
 /** One page of text with one vector chart under it ("Figure 1: Growth of service employment"). */
 const CHARTS_PDF = path.join(import.meta.dirname, 'fixtures/service-charts.pdf');
@@ -16,7 +17,7 @@ async function waitForRun(page: Page, projectId: string, kind: string): Promise<
     .poll(
       async () => {
         const runs = await (
-          await page.request.get(`/api/v1/projects/${projectId}/runs?kind=${kind}&limit=1`, {
+          await api(page).get(`/api/v1/projects/${projectId}/runs?kind=${kind}&limit=1`, {
             headers: H,
           })
         ).json();
@@ -39,7 +40,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
   page,
 }) => {
   await login(page);
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers: H,
     data: {
       title: `E2E Late figure ${Date.now()}`,
@@ -49,12 +50,12 @@ test('a figure of a source attached after the last run is exported; the Figures 
     },
   });
   const projectId = ((await created.json()) as { id: string }).id;
-  const node = await page.request.post(`/api/v1/projects/${projectId}/outline`, {
+  const node = await api(page).post(`/api/v1/projects/${projectId}/outline`, {
     headers: H,
     data: { title: 'Services in numbers', targetPages: 2 },
   });
   expect(node.ok()).toBeTruthy();
-  const started = await page.request.post(`/api/v1/projects/${projectId}/runs`, {
+  const started = await api(page).post(`/api/v1/projects/${projectId}/runs`, {
     headers: H,
     data: { outline: 'project' },
   });
@@ -62,7 +63,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
   await waitForRun(page, projectId, 'full');
 
   // The source comes after the run; its figures are mined at upload.
-  const upload = await page.request.post('/api/v1/files', {
+  const upload = await api(page).post('/api/v1/files', {
     headers: H,
     multipart: {
       file: {
@@ -73,7 +74,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
     },
   });
   const fileId = ((await upload.json()) as { id: string }).id;
-  const source = await page.request.post(`/api/v1/projects/${projectId}/sources`, {
+  const source = await api(page).post(`/api/v1/projects/${projectId}/sources`, {
     headers: H,
     data: { fileId },
   });
@@ -83,7 +84,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
     .poll(
       async () => {
         const figures = (await (
-          await page.request.get(`/api/v1/projects/${projectId}/sources/${sourceId}/figures`, {
+          await api(page).get(`/api/v1/projects/${projectId}/sources/${sourceId}/figures`, {
             headers: H,
           })
         ).json()) as { key: string; excluded: boolean }[];
@@ -97,14 +98,14 @@ test('a figure of a source attached after the last run is exported; the Figures 
   // Placed in the first section as the editor's figure picker places it (the real engine may
   // have divided the chapter into sections).
   const outline = (await (
-    await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+    await api(page).get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
   ).json()) as { items: { id: string; parentId: string | null; sectionNumber: string }[] };
   const parents = new Set(outline.items.map((n) => n.parentId));
   const { id: nodeId, sectionNumber } = outline.items.find((n) => !parents.has(n.id))!;
   const current = await (
-    await page.request.get(`/api/v1/projects/${projectId}/outline/${nodeId}`, { headers: H })
+    await api(page).get(`/api/v1/projects/${projectId}/outline/${nodeId}`, { headers: H })
   ).json();
-  const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${nodeId}`, {
+  const saved = await api(page).patch(`/api/v1/projects/${projectId}/outline/${nodeId}`, {
     headers: H,
     data: {
       contentMarkdown: `${current.contentMarkdown.trimEnd()}\n\nServices grew for seventy years [fig:${figureKey}].\n\n![Growth of service employment](fig:${figureKey})\n`,
@@ -121,12 +122,12 @@ test('a figure of a source attached after the last run is exported; the Figures 
   await expect(pdfCard.getByRole('link', { name: 'Download' })).toBeVisible({ timeout: 30_000 });
   const exportId = await waitForRun(page, projectId, 'export');
   const artifacts = (await (
-    await page.request.get(`/api/v1/runs/${exportId}/artifacts?limit=50`, { headers: H })
+    await api(page).get(`/api/v1/runs/${exportId}/artifacts?limit=50`, { headers: H })
   ).json()) as { items: { kind: string; fileId: string }[] };
   const markdown = artifacts.items.find((a) => a.kind === 'markdown');
   expect(markdown, JSON.stringify(artifacts.items)).toBeDefined();
   const printed = await (
-    await page.request.get(`/api/v1/files/${markdown!.fileId}/content`, { headers: H })
+    await api(page).get(`/api/v1/files/${markdown!.fileId}/content`, { headers: H })
   ).text();
   expect(printed).toContain(`](figures/${figureKey}.png)`);
 
@@ -182,7 +183,7 @@ test('a figure of a source attached after the last run is exported; the Figures 
   await expect
     .poll(async () => {
       const placed = (await (
-        await page.request.get(`/api/v1/projects/${projectId}/figures/placed`, { headers: H })
+        await api(page).get(`/api/v1/projects/${projectId}/figures/placed`, { headers: H })
       ).json()) as { unconfirmed: number };
       return placed.unconfirmed;
     })

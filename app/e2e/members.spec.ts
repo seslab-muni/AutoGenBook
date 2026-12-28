@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { E2E_USER_2_EMAIL, login } from './support/auth';
+import { api } from './support/api';
 
 const CSRF = { 'X-Requested-With': 'XMLHttpRequest' };
 
@@ -12,7 +13,7 @@ test('owner invites an existing account as reader, then removes them', async ({
   browser,
 }) => {
   await login(page);
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers: CSRF,
     data: { title: `Shared e2e ${Date.now()}`, subtitle: '', authors: ['E2E'], topic: 'sharing' },
   });

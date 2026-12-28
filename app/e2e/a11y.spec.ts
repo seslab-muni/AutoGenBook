@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 
 import { login } from './support/auth';
 import { settled } from './support/settled';
+import { api } from './support/api';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
 /** Markdown of every kind the Source view colours (math and a citation stay plain text, as there). */
@@ -144,14 +145,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       // ...and the Source view of a section longer than its pane (its scroller must be reachable).
       const outline = await (
-        await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+        await api(page).get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
       ).json();
       const long = outline.items.find((n: { title: string }) => n.title === 'A long section');
       const paragraphs = Array.from(
         { length: 80 },
         (_, i) => `Paragraph ${i + 1}: a line long enough to need scrolling in the Source view.`,
       );
-      const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${long.id}`, {
+      const saved = await api(page).patch(`/api/v1/projects/${projectId}/outline/${long.id}`, {
         headers: H,
         data: {
           // Markup of every kind the Source view colours, for its contrast (#414).
@@ -179,7 +180,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page).toHaveURL(/\/p\/[^/]+$/);
       await expect(page.getByRole('dialog')).toBeHidden();
       const projectId = new URL(page.url()).pathname.split('/').pop()!;
-      const created = await page.request.get(`/api/v1/projects/${projectId}`, { headers: H });
+      const created = await api(page).get(`/api/v1/projects/${projectId}`, { headers: H });
       expect((await created.json()).chapterDigests).toBe(true);
       await page
         .getByRole('textbox', { name: 'Outline', exact: true })

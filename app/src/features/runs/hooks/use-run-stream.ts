@@ -1,3 +1,4 @@
+import { digestKeys } from '@/api/queries/digests';
 import { useEffect } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -44,8 +45,16 @@ function sectionRefresher(
     last = Date.now();
     void queryClient.invalidateQueries({ queryKey: runKeys.artifacts(runId) });
     if (projectId) {
-      // The outline and the project row, not every query of the project.
-      void queryClient.invalidateQueries({ queryKey: projectKeys.outline(projectId) });
+      // The outline and the project row, not every query of the project. Not the chapter digests:
+      // a run drafts them after its last section and its end refreshes them, so a chapter's
+      // "changed since" mark too shows only then (issue #484: one request fewer per refresh, and
+      // nginx's limit is per address).
+      const digestsAt = projectKeys.outline(projectId).length;
+      const digestsSegment = digestKeys.all(projectId)[digestsAt];
+      void queryClient.invalidateQueries({
+        queryKey: projectKeys.outline(projectId),
+        predicate: (query) => query.queryKey[digestsAt] !== digestsSegment,
+      });
       void queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId), exact: true });
       // A run's text and verdicts move the overview's citation counts (issue #386, A3b).
       void queryClient.invalidateQueries({ queryKey: projectKeys.review(projectId), exact: true });

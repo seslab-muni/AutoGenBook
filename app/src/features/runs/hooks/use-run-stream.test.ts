@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 
 import { runKeys, projectKeys } from '@/api/queries/keys';
+import { digestKeys } from '@/api/queries/digests';
 import { subscribeRunEvents } from '@/api/sse';
 import type { RunEvent } from '@/api/types';
 import { db } from '@/mocks/db';
@@ -106,7 +107,19 @@ describe('useRunStream', () => {
 
     await waitFor(() => expect(result.current.sectionNodeIds.has('node-42')).toBe(true));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: runKeys.artifacts('run-c') });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: projectKeys.outline('proj-c') });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: projectKeys.outline('proj-c') }),
+    );
+    // Issue #484: the outline's queries, not the chapter digests (the run's end refreshes them).
+    const filters = invalidateSpy.mock.calls
+      .map(([f]) => f)
+      .find((f) => f?.predicate && f.queryKey?.join() === projectKeys.outline('proj-c').join());
+    const predicate = filters?.predicate;
+    expect(predicate).toBeDefined();
+    const matches = (key: readonly unknown[]) =>
+      predicate!({ queryKey: key } as unknown as Parameters<NonNullable<typeof predicate>>[0]);
+    expect(matches(digestKeys.list('proj-c'))).toBe(false);
+    expect(matches(projectKeys.outline('proj-c'))).toBe(true);
     // The project row alone, not every query of the project (issue #255).
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: projectKeys.detail('proj-c'),

@@ -194,14 +194,14 @@ export function OutlinePane({
   const { data } = useQuery(outline.flat(projectId));
   const flat = useMemo(() => data?.items ?? [], [data]);
   const { data: digestList } = useQuery({ ...digests.list(projectId), enabled: chapterDigests });
+  // Issue #484: nothing to summarise in a chapter without text - until it has some, no digest icon.
+  const textChapters = useMemo(() => chaptersWithText(flat), [flat]);
   const digestState = useMemo(() => {
     const map = new Map<string, DigestBadge['state']>();
     for (const d of digestList ?? [])
       map.set(d.nodeId, d.stale ? 'stale' : d.origin === 'person' ? 'person' : 'system');
     return map;
   }, [digestList]);
-  // Issue #484: nothing to summarise in a chapter without text - until it has some, no digest icon.
-  const textChapters = useMemo(() => chaptersWithText(flat), [flat]);
   const hasDigestTargets = textChapters.size > 0 || digestState.size > 0;
 
   const [pending, setPending] = useState<PendingRow | null>(null);

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 import { E2E_USER_2_EMAIL, login } from './support/auth';
+import { api } from './support/api';
 
 const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures/sample-source.pdf');
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -42,10 +43,11 @@ async function projectWithCitations(page: Page): Promise<{ projectId: string; no
   await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible({
     timeout: 30_000,
   });
+  // Right after the run: the app's own refreshes may take the rate limit's burst for a moment.
   const outline = await (
-    await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+    await api(page).get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
   ).json();
-  const member = await page.request.post(`/api/v1/projects/${projectId}/members`, {
+  const member = await api(page).post(`/api/v1/projects/${projectId}/members`, {
     headers: H,
     data: { email: E2E_USER_2_EMAIL, role: 'reader' },
   });

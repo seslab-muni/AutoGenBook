@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { login } from './support/auth';
 import { settled } from './support/settled';
+import { api } from './support/api';
 
 const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures/sample-source.pdf');
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -36,14 +37,14 @@ test('check the citations an author added; every status named and accessible', a
 
   // The author adds citations of their own (as the editor saves them).
   const outline = await (
-    await page.request.get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
+    await api(page).get(`/api/v1/projects/${projectId}/outline?limit=50`, { headers: H })
   ).json();
   const nodeId: string = outline.items[0].id;
   const edit = async (more: string) => {
     const node = await (
-      await page.request.get(`/api/v1/projects/${projectId}/outline/${nodeId}`, { headers: H })
+      await api(page).get(`/api/v1/projects/${projectId}/outline/${nodeId}`, { headers: H })
     ).json();
-    const saved = await page.request.patch(`/api/v1/projects/${projectId}/outline/${nodeId}`, {
+    const saved = await api(page).patch(`/api/v1/projects/${projectId}/outline/${nodeId}`, {
       headers: H,
       data: {
         contentMarkdown: `${node.contentMarkdown.trimEnd()}\n\n${more}\n`,
@@ -64,7 +65,7 @@ test('check the citations an author added; every status named and accessible', a
     .poll(
       async () => {
         const runs = await (
-          await page.request.get(`/api/v1/projects/${projectId}/runs?kind=citation_check&limit=1`, {
+          await api(page).get(`/api/v1/projects/${projectId}/runs?kind=citation_check&limit=1`, {
             headers: H,
           })
         ).json();
