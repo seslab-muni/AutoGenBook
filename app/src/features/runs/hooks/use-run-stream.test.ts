@@ -114,10 +114,10 @@ describe('useRunStream', () => {
     const filters = invalidateSpy.mock.calls
       .map(([f]) => f)
       .find((f) => f?.predicate && f.queryKey?.join() === projectKeys.outline('proj-c').join());
+    const predicate = filters?.predicate;
+    expect(predicate).toBeDefined();
     const matches = (key: readonly unknown[]) =>
-      filters!.predicate!({ queryKey: key } as unknown as Parameters<
-        NonNullable<typeof filters.predicate>
-      >[0]);
+      predicate!({ queryKey: key } as unknown as Parameters<NonNullable<typeof predicate>>[0]);
     expect(matches(digestKeys.list('proj-c'))).toBe(false);
     expect(matches(projectKeys.outline('proj-c'))).toBe(true);
     // The project row alone, not every query of the project (issue #255).
