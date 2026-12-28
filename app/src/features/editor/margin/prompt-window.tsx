@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 
-import { AccountSettingsLink } from '@/features/account/components/account-settings-link';
 import { useDeleteCommentMutation } from '@/api/queries/comments';
 import { useUpdateOutlineNodeMutation } from '@/api/queries/outline';
 import { CONTENT_UNLOCK_DURING_RUN_MESSAGE } from '@/features/outline/content-lock';
@@ -439,7 +438,17 @@ export function PromptDraftCard({
       {error ? (
         <div id={errorId} role="alert" className="mt-2 text-xs text-destructive-text">
           <p>{error.message}</p>
-          {error.code === 'llm_key_required' ? <AccountSettingsLink /> : null}
+          {error.code === 'llm_key_required' ? (
+            <Button
+              type="button"
+              variant="link"
+              size="xs"
+              className="h-auto p-0 text-xs text-foreground"
+              onClick={() => openModal('account')}
+            >
+              Account settings
+            </Button>
+          ) : null}
           {error.remedy === 'start-run' ? (
             <Button
               type="button"

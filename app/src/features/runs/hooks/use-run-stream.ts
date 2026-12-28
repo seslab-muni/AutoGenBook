@@ -7,7 +7,7 @@ import { subscribeRunEvents } from '@/api/sse';
 import { projectKeys, runKeys } from '@/api/queries/keys';
 import { runs } from '@/api/queries/runs';
 import type { Run, RunEvent } from '@/api/types';
-import { ACCOUNT_SETTINGS_ACTION } from '@/features/account/lib/llm-key-error';
+import { useUiStore } from '@/stores/ui-store';
 
 /**
  * One real subscription per `runId`, shared by every `useRunStream` caller
@@ -129,7 +129,14 @@ function outcomeToast(run: Run): void {
       description: description ? `${FAILED_RUN_TOAST_HINT} ${description}` : FAILED_RUN_TOAST_HINT,
       duration: FAILED_RUN_TOAST_DURATION_MS,
       // The starter's own key is missing or was rejected (issue #481): the way out is theirs.
-      ...(run.error && ACCOUNT_SETTINGS.test(run.error) ? { action: ACCOUNT_SETTINGS_ACTION } : {}),
+      ...(run.error && ACCOUNT_SETTINGS.test(run.error)
+        ? {
+            action: {
+              label: 'Account settings',
+              onClick: () => useUiStore.getState().openModal('account'),
+            },
+          }
+        : {}),
     });
   } else if (run.status === 'cancelled') {
     toast.info('Run cancelled', description ? { description } : undefined);

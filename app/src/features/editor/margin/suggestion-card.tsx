@@ -14,7 +14,6 @@ import {
   X,
 } from 'lucide-react';
 
-import { AccountSettingsLink } from '@/features/account/components/account-settings-link';
 import { outline } from '@/api/queries/outline';
 import type { Comment } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -524,7 +523,17 @@ function SuggestionActions({ suggestion, thread, ctx }: BodyProps) {
   const failureNote = failure ? (
     <div role="alert" className="text-xs text-destructive-text">
       <p>{failure.message}</p>
-      {failure.code === 'llm_key_required' ? <AccountSettingsLink /> : null}
+      {failure.code === 'llm_key_required' ? (
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="h-auto p-0 text-xs text-foreground"
+          onClick={() => useUiStore.getState().openModal('account')}
+        >
+          Account settings
+        </Button>
+      ) : null}
     </div>
   ) : null;
 
