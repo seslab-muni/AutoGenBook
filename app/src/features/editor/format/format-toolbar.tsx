@@ -50,6 +50,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { shortcutAria } from '@/features/commands/bindings';
 import { isShortcutId } from '@/features/commands/keys';
+import { ACTS_ON_TEXT } from '@/features/editor/lib/acts-on-text';
 import { cn } from '@/lib/utils';
 
 import { formatShortcut, formatTitle, notHereReason } from './format-commands';
@@ -361,7 +362,7 @@ function HeadingMenu({
           <TipText title="Heading" reason={reason} />
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="start" onCloseAutoFocus={onClosed}>
+      <DropdownMenuContent align="start" onCloseAutoFocus={onClosed} {...ACTS_ON_TEXT}>
         <HeadingRadios state={state} count={count} onRun={onChoose} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -457,6 +458,7 @@ export function FormatToolbar({
       ref={rowRef}
       aria-label="Formatting"
       data-format-view={target?.view}
+      {...ACTS_ON_TEXT}
       className={cn(
         'flex h-10 shrink-0 items-center gap-0.5 overflow-hidden border-b px-2 any-pointer-coarse:h-12',
         className,
@@ -537,7 +539,12 @@ function MoreMenu({
           <TipText title="More formatting" reason={disabledReason} />
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" onCloseAutoFocus={onClosed} className="min-w-56">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={onClosed}
+        className="min-w-56"
+        {...ACTS_ON_TEXT}
+      >
         {entries.map((entry) => {
           if (entry === 'heading') {
             return (
@@ -546,7 +553,7 @@ function MoreMenu({
                   <HeadingGlyph heading={state.heading} />
                   <MenuText title="Heading" reason={headingReason} />
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
+                <DropdownMenuSubContent {...ACTS_ON_TEXT}>
                   <HeadingRadios state={state} count={headingCount} onRun={onChoose} />
                 </DropdownMenuSubContent>
               </DropdownMenuSub>

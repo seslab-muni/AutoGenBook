@@ -1,10 +1,11 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
 import { useTextSurfaceStore } from '@/stores/text-surface-store';
+import { ACTS_ON_TEXT, onScrollbar } from '@/features/editor/lib/acts-on-text';
 import { SelectionLayer } from './selection-layer';
 
 function Harness({
@@ -266,5 +267,118 @@ describe('SelectionLayer', () => {
     });
     screen.getByTestId('pane').dispatchEvent(prompt);
     expect(prompt.defaultPrevented).toBe(false);
+  });
+});
+
+/** The Write view: the text (`data-markdown-root`) in a scrolling region, things around it. */
+function WriteHarness({ text }: { text: string }) {
+  const pane = useRef<HTMLDivElement>(null);
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  return (
+    <div>
+      <header>
+        <button type="button">App header</button>
+      </header>
+      <div ref={pane} tabIndex={0} data-testid="pane">
+        <div ref={setRegion} data-testid="region">
+          <div data-markdown-root="" tabIndex={0} data-testid="text">
+            {text}
+          </div>
+          <div data-testid="beside">beside the sheet</div>
+        </div>
+        <div role="toolbar" aria-label="Formatting" {...ACTS_ON_TEXT}>
+          <button type="button">Bold</button>
+        </div>
+        <SelectionLayer
+          view="write"
+          text={text}
+          region={region}
+          cmView={null}
+          geometry={null}
+          paneRef={pane}
+          ownsSelection
+          enabled
+          highlights={[]}
+          onComment={vi.fn()}
+          onFocusThread={vi.fn()}
+        />
+      </div>
+      <button type="button">Outline</button>
+    </div>
+  );
+}
+
+// Issue #506: a press outside the editor does not change ProseMirror's selection, and the bar stayed.
+describe('SelectionLayer: a press or focus outside the text', () => {
+  const bar = () => screen.queryByRole('toolbar', { name: 'Selection actions' });
+  const showBar = async () => {
+    select(0, 4);
+    expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
+  };
+
+  it('closes the bar on a press outside, in any of several places; the selection is left alone', async () => {
+    render(<WriteHarness text="Some words here." />);
+    for (const outside of [
+      () => screen.getByTestId('beside'),
+      () => screen.getByRole('button', { name: 'App header' }),
+      () => screen.getByRole('button', { name: 'Outline' }),
+    ]) {
+      await showBar();
+      fireEvent.pointerDown(outside());
+      expect(bar()).not.toBeInTheDocument();
+      // The same selection: still closed. The store's selection is untouched.
+      select(0, 4);
+      expect(bar()).not.toBeInTheDocument();
+      expect(useEditorSelectionStore.getState().selection).toMatchObject({ from: 0, to: 4 });
+      // A new selection brings it back.
+      select(0, 9);
+      expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
+      select(0, 0);
+    }
+  });
+
+  it('keeps it for a press in the text, on the bar, on the formatting row or a scrollbar, and for a drag ending outside', async () => {
+    render(<WriteHarness text="Some words here." />);
+    await showBar();
+    fireEvent.pointerDown(screen.getByTestId('text'));
+    fireEvent.pointerDown(bar()!);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Bold' }));
+    // A drag that began in the text and was let go outside it.
+    fireEvent.pointerDown(screen.getByTestId('text'));
+    fireEvent.pointerUp(screen.getByRole('button', { name: 'Outline' }));
+    expect(bar()).toBeInTheDocument();
+    const region = screen.getByTestId('region');
+    Object.defineProperty(region, 'clientWidth', { configurable: true, value: 100 });
+    expect(
+      onScrollbar({ target: region, offsetX: 104, offsetY: 5 } as unknown as PointerEvent),
+    ).toBe(true);
+    expect(
+      onScrollbar({ target: region, offsetX: 40, offsetY: 5 } as unknown as PointerEvent),
+    ).toBe(false);
+  });
+
+  it('closes it when focus moves outside the text or the window loses focus, not for focus in the text', async () => {
+    render(<WriteHarness text="Some words here." />);
+    await showBar();
+    act(() => screen.getByTestId('text').focus());
+    expect(bar()).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Outline' }).focus());
+    expect(bar()).not.toBeInTheDocument();
+    select(0, 9);
+    expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(bar()).not.toBeInTheDocument();
+  });
+
+  it('a press outside while it gives way to a form closes it for good', async () => {
+    render(<WriteHarness text="Some words here." />);
+    await showBar();
+    act(() => useTextSurfaceStore.setState({ form: true }));
+    expect(bar()).not.toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId('beside'));
+    act(() => useTextSurfaceStore.setState({ form: false }));
+    expect(bar()).not.toBeInTheDocument();
   });
 });

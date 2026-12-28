@@ -3,6 +3,7 @@ import { Check, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ACTS_ON_TEXT } from '@/features/editor/lib/acts-on-text';
 
 export interface CaptionRequest {
   /** The caption written in the placement now. */
@@ -50,6 +51,7 @@ export function FigureCaptionPopover({ request }: { request: CaptionRequest }) {
     <form
       ref={form}
       role="dialog"
+      {...ACTS_ON_TEXT}
       aria-label="Figure caption"
       className="fixed z-50 flex w-96 max-w-[calc(100vw-2rem)] items-center gap-1.5 rounded-md border bg-popover p-2 font-sans text-popover-foreground shadow-md"
       style={{

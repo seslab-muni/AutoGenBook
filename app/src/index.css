@@ -588,7 +588,7 @@
   white-space: nowrap;
 }
 .md-editor .md-atom-block:hover .md-atom-hint,
-.md-editor .md-atom-block.ProseMirror-selectednode .md-atom-hint {
+.md-editor:focus .md-atom-block.ProseMirror-selectednode .md-atom-hint {
   opacity: 1;
 }
 .md-editor .md-atom-block .md-atom-hint:hover {

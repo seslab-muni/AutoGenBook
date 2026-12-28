@@ -8,6 +8,7 @@ import { useRegisterCommands } from '@/features/commands/registry';
 
 import { useWriteSelection } from '@/features/editor/hooks/use-write-selection';
 import { CodePointIndex, makeAnchor, type Anchor } from '@/features/editor/lib/anchors';
+import { belongsToText, onScrollbar } from '@/features/editor/lib/acts-on-text';
 import { trimRange } from '@/features/editor/lib/dom-source-selection';
 import { useEditorSelectionStore } from '@/stores/editor-selection-store';
 import { useTextSurfaceStore } from '@/stores/text-surface-store';
@@ -209,6 +210,40 @@ export function SelectionLayer({
   useEffect(() => {
     escapeRef.current = { visible, selectionKey };
   });
+  // A press or focus outside the text (issue #506): the page beside the sheet, the editor's header,
+  // the outline, the margin, the app's header, another window. The bar closes for this selection;
+  // the selection itself stays (a click outside the editor does not change ProseMirror's), and the
+  // bar comes back once the selection is made or changed again. The text itself, the bar, the
+  // formatting row and its menus act on the selection: a press there keeps it (`ACTS_ON_TEXT`), as
+  // does a press on a scrollbar. A drag that starts in the text and ends outside it never presses
+  // outside.
+  // Listened for as long as this selection would show the bar, also while it gives way to a
+  // pinned card or a form: a press outside then still closes it for good.
+  const due = selectionKey !== null && selectionKey !== dismissedKey;
+  useEffect(() => {
+    if (!due) return undefined;
+    const text = () =>
+      view === 'source'
+        ? (cmView?.dom ?? null)
+        : (region?.querySelector('.md-editor') ??
+          region?.querySelector('[data-markdown-root]') ??
+          null);
+    const dismiss = () => setDismissedKey(escapeRef.current.selectionKey);
+    const onPress = (event: PointerEvent) => {
+      if (!belongsToText(event.target, text()) && !onScrollbar(event)) dismiss();
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (!belongsToText(event.target, text())) dismiss();
+    };
+    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('focusin', onFocus, true);
+    window.addEventListener('blur', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', onPress, true);
+      document.removeEventListener('focusin', onFocus, true);
+      window.removeEventListener('blur', dismiss);
+    };
+  }, [due, view, cmView, region]);
   const { can, role } = useProjectAccess();
   // `useHotkeys` hands the listener the callbacks of the latest render.
   const comment = () => {

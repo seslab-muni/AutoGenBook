@@ -108,6 +108,18 @@ const NO_CITATIONS: readonly RagCitation[] = [];
 const NO_HIGHLIGHTS: readonly HighlightInput[] = [];
 
 /** Renders the block atoms (callouts, tables, display math, figures...) with the read-only view's renderers. */
+
+/**
+ * Focus back to the text after one of its forms closed (the link address, a caption), unless
+ * focus already went somewhere else: a press or Tab out of the form, which cancelled it (#506).
+ */
+function backToText(controller: { focus: () => void } | null): void {
+  const active = document.activeElement;
+  if (!active || active === document.body || active.closest('form[role="dialog"]')) {
+    controller?.focus();
+  }
+}
+
 function AtomPortals({
   host,
   citations,
@@ -211,7 +223,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         const at = record.pos?.();
         if (value !== null && controller && at !== undefined)
           controller.setFigureCaption(at, value);
-        controller?.focus();
+        backToText(controller);
       },
     });
   }, []);
@@ -266,8 +278,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         resolve: (value) => {
           setLinkRequest(null);
           resolve(value);
-          // Back to the text, whatever was decided.
-          controllerRef.current?.focus();
+          // Back to the text, whatever was decided - unless the person moved on elsewhere.
+          backToText(controllerRef.current);
         },
       });
     });

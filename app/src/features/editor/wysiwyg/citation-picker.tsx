@@ -8,6 +8,7 @@ import { locatorTerms, sourceMarker } from '@/features/editor/lib/citation-keys'
 import { CitationRenderingContext } from '@/features/editor/lib/citation-rendering';
 
 import type { CitationAnchor } from './citation-insert';
+import { ACTS_ON_TEXT } from '@/features/editor/lib/acts-on-text';
 
 /** A source the section can cite, as the picker lists and searches it. */
 export interface CitableSource {
@@ -94,6 +95,7 @@ export function CitationPicker({
     <div
       ref={root}
       role="dialog"
+      {...ACTS_ON_TEXT}
       aria-label="Cite a source"
       // A press on the picker's own padding keeps the focus where it is (it would cancel otherwise).
       onMouseDown={(event) => {

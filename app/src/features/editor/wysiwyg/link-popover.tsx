@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { isSafeHref } from './safe-href';
+import { ACTS_ON_TEXT } from '@/features/editor/lib/acts-on-text';
 
 export interface LinkRequest {
   /** The address the link has now, if the caret is in one. */
@@ -18,8 +19,8 @@ export interface LinkRequest {
 /**
  * The link address prompt (Ctrl/Cmd+K): a small form next to the selection instead of the
  * browser's `prompt()`. Enter applies, Escape cancels, an address that is not `http(s):`, `mailto:`,
- * relative or `#` is explained and kept open; focus goes to the address on open and back to the
- * editor on close (the caller focuses the editor).
+ * relative or `#` is explained and kept open; a press or focus elsewhere cancels; focus goes to the
+ * address on open and back to the editor on close (the caller focuses the editor).
  */
 export function LinkPopover({ request }: { request: LinkRequest }) {
   const [value, setValue] = useState(request.current ?? 'https://');
@@ -30,6 +31,27 @@ export function LinkPopover({ request }: { request: LinkRequest }) {
     input.current?.focus();
     input.current?.select();
   }, []);
+
+  // A press or focus anywhere else cancels, as Escape does (issue #506): no form is left open
+  // beside text the person has moved away from.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const { resolve } = request;
+    const outside = (event: Event) =>
+      !(event.target instanceof Node) || !form.current?.contains(event.target);
+    const onPress = (event: PointerEvent) => {
+      if (outside(event)) resolve(null);
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (outside(event)) resolve(null);
+    };
+    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('focusin', onFocus, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPress, true);
+      document.removeEventListener('focusin', onFocus, true);
+    };
+  }, [request]);
 
   const apply = () => {
     const href = value.trim();
@@ -42,7 +64,9 @@ export function LinkPopover({ request }: { request: LinkRequest }) {
 
   return (
     <form
+      ref={form}
       role="dialog"
+      {...ACTS_ON_TEXT}
       aria-label="Link address"
       className="fixed z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-md border bg-popover p-3 font-sans text-popover-foreground shadow-md"
       style={{
