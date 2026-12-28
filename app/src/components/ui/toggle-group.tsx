@@ -49,7 +49,7 @@ function ToggleGroupItem({
         select?.(props.value)
       }}
       className={cn(
-        "inline-flex h-full items-center justify-center rounded-md px-1.5 @md:px-2 text-sm font-medium whitespace-nowrap text-foreground transition-colors hover:bg-background/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:bg-input/30",
+        "inline-flex h-full items-center justify-center rounded-md px-1.5 @md:px-2 text-sm font-medium whitespace-nowrap text-foreground transition-colors hover:bg-background/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:bg-input/30 aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-sm dark:aria-checked:bg-input/30 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-input/30",
         className
       )}
       {...props}

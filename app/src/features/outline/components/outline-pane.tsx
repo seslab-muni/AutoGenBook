@@ -26,6 +26,7 @@ import {
   TriangleAlert,
   Undo2,
   X,
+  PanelLeftClose,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -92,6 +93,7 @@ import {
 import { useProjectRuns } from '@/features/runs/hooks/use-project-runs';
 import { useOutlineDraftStore, useProjectDraft } from '@/stores/outline-draft-store';
 import { useOutlineStore } from '@/stores/outline-store';
+import { cn } from '@/lib/utils';
 import { toggleOutlineDensity, useOutlineDensity, useUiStore } from '@/stores/ui-store';
 
 /** Outlines above this size default to collapsed on first load (issue #115). */
@@ -137,6 +139,7 @@ function ToolbarIcon({
   onClick,
   disabled,
   pressed,
+  className,
   children,
 }: {
   label: string;
@@ -144,6 +147,7 @@ function ToolbarIcon({
   onClick: () => void;
   disabled?: boolean;
   pressed?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -159,7 +163,13 @@ function ToolbarIcon({
           onClick={() => {
             if (!disabled) onClick();
           }}
-          className={disabled ? 'opacity-40' : undefined}
+          // (Smaller where the pane is narrow: the header row's controls and its close button fit
+          // one row down to the pane's minimum width, #504.)
+          className={cn(
+            'shrink-0 @max-[21rem]:size-7 @max-[18rem]:size-6',
+            disabled && 'opacity-40',
+            className,
+          )}
         >
           {children}
         </Button>
@@ -255,6 +265,7 @@ export function OutlinePane({
   /** Show only the sections with open review issues (issue #310); off by itself once none are left. */
   const [onlyIssues, setOnlyIssues] = useState(false);
   const openModal = useUiStore((state) => state.openModal);
+  const toggleOutline = useUiStore((state) => state.toggleOutline);
   const issues = useMemo(() => issueTotals(flat), [flat]);
   const hasIssues = issues.major + issues.minor > 0;
   // Once nothing is open the filter is off for good: issues a later run brings do not turn it on.
@@ -758,9 +769,16 @@ export function OutlinePane({
 
   return (
     <>
-      <PaneToolbar>
-        <span className="text-xs font-semibold text-foreground">Outline</span>
-        <div className="flex items-center gap-1">
+      {/* One row (#504): the title, the pane's controls and its close button at the far right after
+          a thin separator, fitted to the row's width down to the pane's minimum: the title shows
+          from 25rem, the controls are 32 px from 21rem, 28 px from 18rem, 24 px below that, and
+          below 16rem "Expand all" and "Collapse all" give way (the rows' chevrons and the arrow
+          keys still do it). */}
+      <PaneToolbar className="@container gap-1 pr-2" data-pane-header="outline">
+        <span className="hidden shrink-0 text-xs font-semibold text-foreground @min-[25rem]:inline">
+          Outline
+        </span>
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-0.5 @min-[21rem]:gap-1">
           {editable && lockedCount > 0 ? (
             <ToolbarIcon
               label="Unlock all"
@@ -802,12 +820,17 @@ export function OutlinePane({
           ) : null}
           {tree.length > 0 ? (
             <>
-              <ToolbarIcon label="Expand all" onClick={() => expandAllAction(projectId)}>
+              <ToolbarIcon
+                label="Expand all"
+                onClick={() => expandAllAction(projectId)}
+                className="@max-[16rem]:hidden"
+              >
                 <ChevronsUpDown className="size-3.5" />
               </ToolbarIcon>
               <ToolbarIcon
                 label="Collapse all"
                 onClick={() => collapseAllAction(projectId, nodesWithChildrenIds(flat))}
+                className="@max-[16rem]:hidden"
               >
                 <ChevronsDownUp className="size-3.5" />
               </ToolbarIcon>
@@ -838,6 +861,19 @@ export function OutlinePane({
             </>
           ) : null}
         </div>
+        <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
+        <ToolbarIcon
+          label="Hide outline pane"
+          onClick={() => {
+            toggleOutline();
+            // The pane goes; the focus goes to the rail's button that brings it back.
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLElement>('[data-pane-rail="left"] button')?.focus(),
+            );
+          }}
+        >
+          <PanelLeftClose className="size-3.5" />
+        </ToolbarIcon>
       </PaneToolbar>
 
       {tree.length > 0 && !draft.rows && !draft.proposal ? (

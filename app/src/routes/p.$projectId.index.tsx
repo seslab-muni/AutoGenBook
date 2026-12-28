@@ -6,7 +6,7 @@ import { projects } from '@/api/queries/projects';
 import { StudioLayout } from '@/components/layout/studio-layout';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
-import { MarginHostContext } from '@/features/editor/margin/margin-host';
+import { MarginHeaderHostContext, MarginHostContext } from '@/features/editor/margin/margin-host';
 import { RightColumn } from '@/features/editor/margin/right-pane';
 import { EditorPane } from '@/features/editor/components/editor-pane';
 import { OutlineComposer } from '@/features/outline/components/outline-composer';
@@ -61,6 +61,8 @@ function StudioPage() {
   const outlineOpen = useOutlineOpen();
   // The slot in the right column the open section portals its margin into.
   const [marginHost, setMarginHost] = useState<HTMLElement | null>(null);
+  // ...and the start of the column's header row, where the margin puts its controls (#504).
+  const [marginHeaderHost, setMarginHeaderHost] = useState<HTMLElement | null>(null);
   const { data } = useQuery(outline.flat(projectId));
   const flatNodes = data?.items ?? [];
   // Issue #185: an empty outline - or an import being prepared - fills the centre with the composer.
@@ -277,67 +279,75 @@ function StudioPage() {
 
   return (
     <MarginHostContext.Provider value={marginHost}>
-      <StudioLayout
-        outlinePane={
-          <OutlinePane
-            projectId={projectId}
-            maxOutlineLevels={project.maxOutlineLevels}
-            totalPagesBudget={project.totalPagesBudget}
-            equationFrequencyLevel={project.equationFrequencyLevel}
-            selectedNodeId={node ?? null}
-            onSelectNode={handleSelectNode}
-            onEditBrief={handleEditBrief}
-            chapterDigests={digestsOn}
-            openDigestId={digestChapter?.id ?? null}
-            glossaryOpen={glossaryOpen}
-            onOpenDigest={handleToggleDigest}
-            onOpenGlossary={handleToggleGlossary}
-          />
-        }
-        editorPane={
-          composing ? (
-            <OutlineComposer projectId={projectId} hasOutline={flatNodes.length > 0} />
-          ) : digestChapter ? (
-            <Suspense fallback={<BackMatterLoading />}>
-              <DigestView
-                key={digestChapter.id}
-                projectId={projectId}
-                chapter={digestChapter}
-                flat={flatNodes}
-                onSelectNode={handleOpenSection}
-                onClose={handleCloseBackMatter}
-              />
-            </Suspense>
-          ) : glossaryOpen ? (
-            <Suspense fallback={<BackMatterLoading />}>
-              <GlossaryView
-                projectId={projectId}
-                flat={flatNodes}
-                onSelectNode={handleOpenSection}
-                onSelectDigest={handleOpenDigest}
-                onClose={handleCloseBackMatter}
-              />
-            </Suspense>
-          ) : (
-            <EditorPane
+      <MarginHeaderHostContext.Provider value={marginHeaderHost}>
+        <StudioLayout
+          outlinePane={
+            <OutlinePane
               projectId={projectId}
-              nodeId={node ?? null}
-              projectTitle={project.title}
-              lastRunId={project.lastRunId ?? null}
-              flatNodes={flatNodes}
-              outlineOpen={outlineOpen}
+              maxOutlineLevels={project.maxOutlineLevels}
+              totalPagesBudget={project.totalPagesBudget}
+              equationFrequencyLevel={project.equationFrequencyLevel}
+              selectedNodeId={node ?? null}
               onSelectNode={handleSelectNode}
-              initialRewrite={initialRewrite}
-              onInitialRewriteConsumed={consumeRewrite}
-              openOptions={options ?? null}
-              onOpenOptionsConsumed={consumeOptions}
-              openChanges={review === 'changes'}
-              onOpenChangesConsumed={consumeChanges}
+              onEditBrief={handleEditBrief}
+              chapterDigests={digestsOn}
+              openDigestId={digestChapter?.id ?? null}
+              glossaryOpen={glossaryOpen}
+              onOpenDigest={handleToggleDigest}
+              onOpenGlossary={handleToggleGlossary}
             />
-          )
-        }
-        marginPane={<RightColumn node={selectedNode} onMarginHost={setMarginHost} />}
-      />
+          }
+          editorPane={
+            composing ? (
+              <OutlineComposer projectId={projectId} hasOutline={flatNodes.length > 0} />
+            ) : digestChapter ? (
+              <Suspense fallback={<BackMatterLoading />}>
+                <DigestView
+                  key={digestChapter.id}
+                  projectId={projectId}
+                  chapter={digestChapter}
+                  flat={flatNodes}
+                  onSelectNode={handleOpenSection}
+                  onClose={handleCloseBackMatter}
+                />
+              </Suspense>
+            ) : glossaryOpen ? (
+              <Suspense fallback={<BackMatterLoading />}>
+                <GlossaryView
+                  projectId={projectId}
+                  flat={flatNodes}
+                  onSelectNode={handleOpenSection}
+                  onSelectDigest={handleOpenDigest}
+                  onClose={handleCloseBackMatter}
+                />
+              </Suspense>
+            ) : (
+              <EditorPane
+                projectId={projectId}
+                nodeId={node ?? null}
+                projectTitle={project.title}
+                lastRunId={project.lastRunId ?? null}
+                flatNodes={flatNodes}
+                outlineOpen={outlineOpen}
+                onSelectNode={handleSelectNode}
+                initialRewrite={initialRewrite}
+                onInitialRewriteConsumed={consumeRewrite}
+                openOptions={options ?? null}
+                onOpenOptionsConsumed={consumeOptions}
+                openChanges={review === 'changes'}
+                onOpenChangesConsumed={consumeChanges}
+              />
+            )
+          }
+          marginPane={
+            <RightColumn
+              node={selectedNode}
+              onMarginHost={setMarginHost}
+              onHeaderHost={setMarginHeaderHost}
+            />
+          }
+        />
+      </MarginHeaderHostContext.Provider>
     </MarginHostContext.Provider>
   );
 }
