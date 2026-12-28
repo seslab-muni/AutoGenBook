@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { Images, KeyRound, Sparkles } from 'lucide-react';
+import { Images, Sparkles } from 'lucide-react';
 
-import { auth } from '@/api/queries/auth';
 import type { OutlineNode, Source } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -45,9 +43,6 @@ export function SourceRow({
   const summary = referenceSummary(source);
   const figures = source.figuresCount ?? 0;
   const undescribed = figuresNote(source);
-  // The icon asks for a key only while the person looking has none (the note stays in the name).
-  const { data: me } = useQuery(auth.me());
-  const keyless = me?.llmKeyPolicy === 'required' && !me.llmKey;
   const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}${undescribed ? `: ${undescribed}` : ''}`;
   const { can } = useProjectAccess();
 
@@ -79,11 +74,11 @@ export function SourceRow({
               onClick={onOpenFigures}
               className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 font-mono text-[10px] text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <Images className="size-3" aria-hidden="true" />
+              <Images
+                className={undescribed ? 'size-3 text-warning-text' : 'size-3'}
+                aria-hidden="true"
+              />
               {figures}
-              {undescribed && keyless ? (
-                <KeyRound className="size-3 text-warning-text" aria-hidden="true" />
-              ) : null}
             </button>
           ) : null}
         </div>

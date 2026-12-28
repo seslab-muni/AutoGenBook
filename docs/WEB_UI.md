@@ -114,7 +114,7 @@ the starter's own key) gets the same action on its toast, and a suggestion that 
 `llm_auth` leads with **Account settings** for its author. Skipped background work shows on the
 source: a record left `missing` with job reason `no_llm_key` reads `nokey` (a key icon, "No record:
 no usable LLM API key to read the file with"), and the figures chip of a source whose figures were
-not described carries the note in its name and, while the person looking has no key, a key icon. In the palette's search mode, when the
+not described turns its icon amber and carries the note in its name. In the palette's search mode, when the
 search answered `index.state: unavailable` and the user has no key under `required`, a footer
 button "Search by meaning needs your LLM API key" opens the account dialog.
 
