@@ -381,7 +381,6 @@ describe('prompt window', () => {
     ['node_generating', 409, /run is generating/i],
     ['anchor_orphaned', 409, /select it again/i],
     ['revision_in_progress', 409, /already running/i],
-    ['llm_key_required', 409, /API key/],
     ['llm_not_configured', 409, /No LLM key/],
     ['too_many_revisions', 429, /several revisions running/],
     ['section_too_large', 409, /select a passage/i],

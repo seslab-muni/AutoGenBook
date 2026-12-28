@@ -275,6 +275,29 @@ async def test_an_image_is_a_source_with_one_figure(
     assert (figure["locator"], figure["caption"]) == ("image", "Service blueprint")
 
 
+async def test_figures_left_undescribed_for_want_of_a_key_say_so(
+    authed_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    file_storage: InMemoryFileStorage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #481: under `required`, an uploader without a key gets figures, no descriptions (no
+    deployment key), and the source's job says why."""
+    monkeypatch.setenv("AUTOGENBOOK_VISION_MODEL", "vision-model")
+    project_id = await _project(authed_client)
+    source = await _attach(authed_client, project_id, "service-blueprint.png", fx.photo_png())
+    settings = _settings(tmp_path, llm_key_encryption_key="a" * 43 + "=", llm_key_policy="required")
+    job = await _run_job(session_factory, file_storage, settings)
+    assert job.status == "succeeded", job.error
+    assert (job.result["figures"], job.result["reason"]) == (1, "no_llm_key")
+    listed = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}")).json()
+    [figures_job] = [j for j in listed["jobs"] if j["kind"] == "figures"]
+    assert figures_job["reason"] == "no_llm_key" and "no usable LLM API key" in figures_job["note"]
+    [figure] = (await authed_client.get(f"/api/v1/projects/{project_id}/sources/{source['id']}/figures")).json()
+    assert figure["description"] == ""
+
+
 async def test_image_sources_are_not_errors_for_having_no_chunks(
     session_factory: async_sessionmaker[AsyncSession], authed_client: AsyncClient
 ) -> None:

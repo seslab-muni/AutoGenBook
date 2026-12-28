@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from api.application.source_jobs import (
+    NO_LLM_KEY_REASON,
     PermanentSourceJobError,
     SourceJobContext,
     SourceJobError,
@@ -109,6 +110,8 @@ def legacy_fields(record: Mapping[str, Any]) -> dict[str, str]:
 
 
 UNANSWERED = "bibliographic services did not answer"
+# Issue #481: no usable LLM key for the person the job is for, so no model read the file.
+NO_KEY_NOTE = "no usable LLM API key to read the file with"
 # Why a job that found no record left the source `missing`: the job result's `reason` (a code the
 # Sources dialog picks its icon by) and `note` (its wording). Scans (issue #401): what the reading of
 # the file's pages gave (`engine.bibliography.document.Reading`).
@@ -150,7 +153,9 @@ class BibliographyJob:
         except ConfigError as exc:
             logger.error("bibliography job %s: %s", ctx.job.id, exc)
             raise PermanentSourceJobError("bibliographic lookups are misconfigured") from exc
-        llm = await self._llm(ctx, env)
+        usable, api_key = await self._payer_key(ctx)
+        keyless = not usable or (api_key is None and ctx.settings.llm_key_policy == "required")
+        llm = None if keyless else await self._llm(ctx, env, api_key)
         try:
             result = await self._resolve(ctx, settings, llm, env)
         finally:
@@ -180,6 +185,9 @@ class BibliographyJob:
                 # Tesseract may fail for a passing reason (memory, a killed process): retried with
                 # backoff like an unanswered lookup; the last attempt keeps the reason.
                 raise SourceJobError(note)
+        elif result.record is None and keyless:
+            # The file's pages were not read by a model (issue #481): the source says why.
+            reason, note = NO_LLM_KEY_REASON, NO_KEY_NOTE
         async with ctx.session() as session:
             stored = await SqlAlchemySourceRepository(session).store_resolved_bibliography(
                 ctx.project_id,
@@ -235,16 +243,14 @@ class BibliographyJob:
         async with ctx.session() as session:
             await SqlAlchemySourceRepository(session).set_locator_count(ctx.project_id, ctx.source.id, count)
 
-    async def _llm(self, ctx: SourceJobContext, env: Mapping[str, str]) -> LLMClient | None:
+    async def _llm(self, ctx: SourceJobContext, env: Mapping[str, str], api_key: str | None) -> LLMClient | None:
         """The resolver's model: the deployment's endpoint and mini model with
-        the key of the person the job is for (`SourceJobContext.payer`) when
-        they stored one (as their runs do), else the deployment key. The
+        `api_key`, the key of the person the job is for (`SourceJobContext.payer`)
+        when they stored one (as their runs do), else (None) the deployment key -
+        the caller has checked that one is usable under `LLM_KEY_POLICY`. The
         project's model is the main one, which reads the record when the
         endpoint does not offer the mini model (issue #433). None (the LLM step
-        is skipped, lookups still run) when no key is usable."""
-        usable, api_key = await self._payer_key(ctx)
-        if not usable or (api_key is None and ctx.settings.llm_key_policy == "required"):
-            return None
+        is skipped, lookups still run) when the deployment has no model to ask."""
         effort = (env.get("AUTOGENBOOK_LLM_REASONING_EFFORT") or "").strip().lower() or None
         try:
             try:

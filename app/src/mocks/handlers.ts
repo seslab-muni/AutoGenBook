@@ -157,8 +157,8 @@ const systemHandlers = [
 
 /**
  * Mirrors `queue_admission_blocker`'s `llm_key_missing` rule: under policy `required` every
- * run-queuing endpoint (create, regenerate, retry, export) answers 409 `llm_key_required` for a
- * user without a stored key.
+ * endpoint that calls a model (a run of any kind, a revision, a proofread) answers 409
+ * `llm_key_required` for a user without a stored key.
  */
 function llmKeyRequiredProblem(request: Request) {
   if (db.llmKeyPolicy !== 'required' || db.llmKey) return null;
@@ -166,7 +166,7 @@ function llmKeyRequiredProblem(request: Request) {
     409,
     'Conflict',
     new URL(request.url).pathname,
-    'This deployment requires your own LLM API key to start runs; set it in your account settings first',
+    'This needs your own LLM API key. Add it in your account settings.',
     'llm_key_required',
   );
 }
@@ -1325,6 +1325,8 @@ async function startDigestRun(request: Request, projectId: string): Promise<Resp
   const chapters = db
     .outlineFlatForProject(projectId)
     .filter((n) => !n.parentId && (nodeId === null || n.id === nodeId));
+  const keyRequired = llmKeyRequiredProblem(request);
+  if (keyRequired) return keyRequired;
   if (!project.lastRunId || !db.runs.get(project.lastRunId)?.resumable) {
     return problemResponse(409, 'No successful prior run to summarise from', path);
   }
@@ -1382,6 +1384,8 @@ async function startAltTextRun(request: Request, projectId: string): Promise<Res
   if (keys.length === 0) {
     return problemResponse(409, 'no figure to describe', path, undefined, 'nothing_to_describe');
   }
+  const keyRequired = llmKeyRequiredProblem(request);
+  if (keyRequired) return keyRequired;
   if (!project.lastRunId || !db.runs.get(project.lastRunId)?.resumable) {
     return problemResponse(409, 'No successful prior run to describe from', path);
   }
@@ -1935,6 +1939,8 @@ const outlineHandlers = [
     const projectId = params.projectId as string;
     const project = db.projects.get(projectId);
     if (!project) return notFound('Project', new URL(request.url).pathname);
+    const keyRequired = llmKeyRequiredProblem(request);
+    if (keyRequired) return keyRequired;
     const body = (await request.json()) as { nodeId?: string; hint?: string };
     const runId = db.nextId();
     const run: Run = {

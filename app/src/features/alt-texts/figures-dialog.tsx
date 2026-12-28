@@ -14,6 +14,7 @@ import {
 import { toast } from 'sonner';
 
 import { ApiError } from '@/api/client';
+import { handleLlmKeyRequired } from '@/features/account/lib/llm-key-error';
 import { figureImageUrl } from '@/api/queries/figures';
 import {
   altTexts,
@@ -44,7 +45,6 @@ const REFUSALS: Record<string, string> = {
   outline_changed: 'The outline changed since the last run. Start a full run first.',
   nothing_to_describe: 'Every figure has a confirmed text alternative.',
   vision_unavailable: 'No vision model is configured on this server.',
-  llm_key_required: 'An LLM API key is required. Add yours in your account settings.',
 };
 
 function refusal(error: unknown): string {
@@ -255,7 +255,9 @@ function FiguresBody({
         { figureKeys },
         {
           onSuccess: (run) => trackRun(run.id, queryClient, projectId),
-          onError: (err) => toast.error(refusal(err)),
+          onError: (err) => {
+            if (!handleLlmKeyRequired(err)) toast.error(refusal(err));
+          },
         },
       );
     },

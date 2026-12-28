@@ -7,6 +7,7 @@ import { subscribeRunEvents } from '@/api/sse';
 import { projectKeys, runKeys } from '@/api/queries/keys';
 import { runs } from '@/api/queries/runs';
 import type { Run, RunEvent } from '@/api/types';
+import { useUiStore } from '@/stores/ui-store';
 
 /**
  * One real subscription per `runId`, shared by every `useRunStream` caller
@@ -109,6 +110,9 @@ function rememberSectionNode(queryClient: QueryClient, runId: string, event: Run
  * user-facing `error` message only, never the original CLI/exception text
  * (`errorDetail`), which lives on the run detail page. */
 export const FAILED_RUN_TOAST_HINT = 'Check the run details for the full error.';
+/** A failure the starter fixes in their account settings names them (`api/application/runs.py`'s
+ * key messages, `run_errors.OWN_KEY_HINT`). */
+const ACCOUNT_SETTINGS = /\byour account settings\b[^()]*$/i;
 /** A failure message needs longer than sonner's 4 s default to actually be read. */
 const FAILED_RUN_TOAST_DURATION_MS = 12_000;
 
@@ -124,6 +128,15 @@ function outcomeToast(run: Run): void {
     toast.error(run.error ?? 'Run failed', {
       description: description ? `${FAILED_RUN_TOAST_HINT} ${description}` : FAILED_RUN_TOAST_HINT,
       duration: FAILED_RUN_TOAST_DURATION_MS,
+      // The starter's own key is missing or was rejected (issue #481): the way out is theirs.
+      ...(run.error && ACCOUNT_SETTINGS.test(run.error)
+        ? {
+            action: {
+              label: 'Account settings',
+              onClick: () => useUiStore.getState().openModal('account'),
+            },
+          }
+        : {}),
     });
   } else if (run.status === 'cancelled') {
     toast.info('Run cancelled', description ? { description } : undefined);

@@ -11,7 +11,7 @@ import {
 import { SourceTypeTile } from '@/features/sources/components/source-type-tile';
 import { referenceSummary, referenceText } from '@/features/sources/lib/csl';
 import { formatBytes, formatDate } from '@/features/sources/lib/source-format';
-import { recordLabel } from '@/features/sources/lib/source-status';
+import { figuresNote, recordLabel } from '@/features/sources/lib/source-status';
 import { useProjectAccess } from '@/features/projects/access';
 
 /** Keeps the narrow "Used in" column to one line; the cell's `title` lists every node. */
@@ -42,7 +42,8 @@ export function SourceRow({
 }: SourceRowProps) {
   const summary = referenceSummary(source);
   const figures = source.figuresCount ?? 0;
-  const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}`;
+  const undescribed = figuresNote(source);
+  const figuresLabel = `${figures} ${figures === 1 ? 'figure' : 'figures'}${undescribed ? `: ${undescribed}` : ''}`;
   const { can } = useProjectAccess();
 
   return (
@@ -73,7 +74,10 @@ export function SourceRow({
               onClick={onOpenFigures}
               className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 font-mono text-[10px] text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <Images className="size-3" aria-hidden="true" />
+              <Images
+                className={undescribed ? 'size-3 text-warning-text' : 'size-3'}
+                aria-hidden="true"
+              />
               {figures}
             </button>
           ) : null}

@@ -79,6 +79,10 @@ T = TypeVar("T")
 UNEXPECTED_ERROR = "the job failed unexpectedly"
 INTERRUPTED_ERROR = "the job was interrupted"
 UNSTORABLE_RESULT_ERROR = "the job produced a result that could not be stored"
+# A job's `reason` (issue #481) when it skipped its model step because the person it is for
+# (`SourceJobContext.payer`) has no usable LLM key under `LLM_KEY_POLICY`: the source shows why
+# its record or its figures' descriptions are missing.
+NO_LLM_KEY_REASON = "no_llm_key"
 # The heartbeat loop warns when its sleep overran by more than this.
 _LOOP_LAG_WARNING_S = 1.0
 

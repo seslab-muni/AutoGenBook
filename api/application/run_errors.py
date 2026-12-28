@@ -62,7 +62,12 @@ _MAX_ENDPOINT_MESSAGE_CHARS = 200
 
 
 def describe_cli_failure(
-    raw_error: str | None, *, exit_code: int, llm_model: str, run_dialog: bool = True
+    raw_error: str | None,
+    *,
+    exit_code: int,
+    llm_model: str,
+    run_dialog: bool = True,
+    own_key: bool = False,
 ) -> RunFailure:
     """Map a failed run's raw error (the CLI's `run_meta.json` `error`, or
     `None` when it wrote none) to what `Run.error`/`Run.error_detail` should
@@ -71,7 +76,8 @@ def describe_cli_failure(
     the run's kind has a model choice in the run dialog (a full run); the others
     (a regenerate, a citation check, an export, an outline proposal) take the
     project's model when the endpoint no longer offers theirs (issue #433), so
-    only the project settings help."""
+    only the project settings help. `own_key`: the run used its starter's own
+    LLM key, so a rejected key is theirs to fix in their account settings."""
     raw = (raw_error or "").strip()
     if not raw:
         return RunFailure(message=f"CLI exited with code {exit_code}")
@@ -80,7 +86,7 @@ def describe_cli_failure(
     if status is None and not _is_connection_failure(raw):
         return RunFailure(message=raw)
 
-    reason, hint = _explain(status, raw)
+    reason, hint = _explain(status, raw, own_key=own_key)
     if not run_dialog and hint == _PICK_ANOTHER_MODEL:
         # The next such run leaves a refused model out (`model_choice.refused_models`); any
         # other rejection would come back with the same model, which only a full run changes.
@@ -123,6 +129,8 @@ def _with_endpoint_message(status: int, raw: str) -> str:
 _PICK_ANOTHER_MODEL = "Pick a different model in the project settings or the run dialog and retry"
 _PICK_ANOTHER_PROJECT_MODEL = "Pick a different model in the project settings and retry"
 _START_FULL_RUN = "Start a full run with a different model"
+# Issue #481: the app offers the account settings on a failure that names them.
+OWN_KEY_HINT = "Check your key in your account settings and retry; if it is right, tell the administrator"
 
 
 _NAMED_MODEL_RE = re.compile(r"\bmodel=([^\s,'\"]+)")
@@ -142,7 +150,7 @@ def model_refused(raw_error: str | None, model: str | None = None) -> bool:
     return model is None or named is None or named.group(1).rstrip(".") == model
 
 
-def _explain(status: int | None, raw: str) -> tuple[str, str]:
+def _explain(status: int | None, raw: str, *, own_key: bool = False) -> tuple[str, str]:
     """(reason, hint) - both without a trailing period."""
     if status is None:
         return (
@@ -154,6 +162,10 @@ def _explain(status: int | None, raw: str) -> tuple[str, str]:
         # Issue #431: a retired or renamed model (LiteLLM answers 400 "Invalid model name", or
         # 401 "key not allowed to access model" for a model the key may not use).
         return (f"the LLM endpoint does not offer this model ({where})", _PICK_ANOTHER_MODEL)
+    if status == 401 and own_key:
+        # Most likely the starter's own key; a dedicated embedding/rerank/vision key of the
+        # deployment would answer the same, hence "an API key".
+        return (f"the LLM endpoint rejected an API key ({where})", OWN_KEY_HINT)
     if status == 401:
         return (
             f"the LLM endpoint rejected the deployment's API key ({where})",

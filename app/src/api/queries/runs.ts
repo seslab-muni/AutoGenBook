@@ -83,6 +83,8 @@ export const runs = {
 export function useCreateRunMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // Its callers show every refusal themselves (a key refusal with the way to the account settings).
+    meta: { handlesErrors: true },
     mutationFn: (body: RunOptionsIn) =>
       unwrap(
         apiClient.POST('/api/v1/projects/{project_id}/runs', {
@@ -138,6 +140,8 @@ export function useCancelRunMutation() {
 export function useExportRunMutation(runId: string, projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // Its callers show every refusal themselves (a key refusal with the way to the account settings).
+    meta: { handlesErrors: true },
     mutationFn: (body: ExportRequest) =>
       unwrap(
         apiClient.POST('/api/v1/runs/{run_id}/exports', {
@@ -163,6 +167,8 @@ export function useExportRunMutation(runId: string, projectId: string) {
 export function useRetryRunMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // Its callers show every refusal themselves (a key refusal with the way to the account settings).
+    meta: { handlesErrors: true },
     mutationFn: (runId: string) =>
       unwrap(
         apiClient.POST('/api/v1/runs/{run_id}/retry', { params: { path: { run_id: runId } } }),
@@ -185,6 +191,8 @@ export function useRetryRunMutation(projectId: string) {
 export function useCitationCheckMutation(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // Its callers show every refusal themselves (a key refusal with the way to the account settings).
+    meta: { handlesErrors: true },
     mutationFn: (body: CitationCheckRequest) =>
       unwrap(
         apiClient.POST('/api/v1/projects/{project_id}/citation-checks', {

@@ -13,11 +13,12 @@ Each image and a 320 px JPEG thumbnail go to object storage under
 repeated uploads nothing twice); then `merge_mined` updates the rows.
 
 Descriptions (`--describe`, the vision role) are asked for only when a vision
-model is configured and an LLM key usable for the project's owner exists under
-`LLM_KEY_POLICY` - the owner's own key, else (policy `optional`) the
-deployment's; with policy `required` and no usable key of the owner's, the
-figures are mined without descriptions and the engine describes them during a
-run, with the key of whoever starts it.
+model is configured and an LLM key usable for the job's payer
+(`SourceJobContext.payer`) exists under `LLM_KEY_POLICY` - the payer's own key,
+else (policy `optional`) the deployment's; with policy `required` and no usable
+key of the payer's, the figures are mined without descriptions (the job's
+`reason` says so, issue #481) and the engine describes them during a run, with
+the key of whoever starts it.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from engine.figures.mine import SourceFigures, supported
 
 from api.application.figures import content_type_for, merge_mined
 from api.application.source_jobs import (
+    NO_LLM_KEY_REASON,
     PermanentSourceJobError,
     SourceJobContext,
     SourceJobError,
@@ -62,6 +64,8 @@ _EXCEPTION_LINE = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception))\b")
 # numpy's OpenBLAS could not allocate its thread buffers under the address-space limit.
 _NATIVE_OUT_OF_MEMORY = "Memory allocation still failed"
 _STDOUT_KEEP_BYTES = 64 * 1024  # the summary is the last line
+# The job's `note` when the payer has no usable LLM key: a run describes the figures instead.
+NO_KEY_NOTE = "not described yet: no usable LLM API key; a run describes them"
 
 
 @dataclass(frozen=True)
@@ -82,7 +86,8 @@ class FiguresJob:
     async def run(self, ctx: SourceJobContext) -> Mapping[str, Any]:
         key = await self._describe_key(ctx)
         env = engine_env(ctx.settings, llm_api_key=key.api_key)
-        describe = key.allowed and bool(env.get("AUTOGENBOOK_VISION_MODEL", "").strip())
+        vision = bool(env.get("AUTOGENBOOK_VISION_MODEL", "").strip())
+        describe = key.allowed and vision
         if not describe:
             # The miner parses untrusted files: without descriptions it needs
             # no credentials, so it gets none.
@@ -110,7 +115,11 @@ class FiguresJob:
             )
             await repository.save_many(rows)
         kept = sum(1 for row in rows if row.deleted_at is None and not row.excluded)
-        return {"figures": len(mined.figures), "kept": kept}
+        result: dict[str, Any] = {"figures": len(mined.figures), "kept": kept}
+        if vision and not key.allowed and mined.figures:
+            # Shown on the source (issue #481): its figures wait for a run to be described.
+            result |= {"reason": NO_LLM_KEY_REASON, "note": NO_KEY_NOTE}
+        return result
 
     async def _describe_key(self, ctx: SourceJobContext) -> _DescribeKey:
         """Mirrors `GenerationService._resolve_user_llm_key` for the person

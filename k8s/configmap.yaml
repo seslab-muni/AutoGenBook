@@ -20,9 +20,12 @@ data:
   WEB_TRUSTED_PROXIES: "10.42.0.0/16"
   MAX_QUEUED_RUNS_PER_PROJECT: "5"
   # Per-user LLM keys. LLM_KEY_ENCRYPTION_KEY (a Secret key, optional) turns the feature on;
-  # `required` needs it. The e-INFRA gateway allows 4 parallel requests per key; 3 leaves
-  # headroom (it counts a request in flight slightly longer than the engine does; issue #181).
-  LLM_KEY_POLICY: "optional"
+  # `required` needs it (the API refuses to boot without it; both stages' Secrets have it).
+  # `required` (the owner's decision, 2026-12-26, issue #481): everyone brings their own key, and
+  # nothing a person starts runs on the deployment's key. The e-INFRA gateway allows 4 parallel
+  # requests per key; 3 leaves headroom (it counts a request in flight slightly longer than the
+  # engine does; issue #181).
+  LLM_KEY_POLICY: "required"
   # Read once, by migration 0044 (issue #341): projects without an owner go to this account
   # when it exists, else to their earliest run starter / comment author / the earliest active
   # account. Empty = those rules only. Set it (stage override) before the deploy that runs 0044.
