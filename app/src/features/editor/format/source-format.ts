@@ -231,9 +231,21 @@ function inlineMathAt(
   return null;
 }
 
-/** Text in which no mark goes: code, or a formula. */
+/** Whether `[from, to]` is inside a citation (`[kb_...]`) or a figure reference (`[fig:...]`). */
+function inMarker(state: EditorState, from: number, to: number): boolean {
+  const line = state.doc.lineAt(from);
+  if (to > line.to) return false;
+  const re = /\[(?:kb_|fig:)[^\]\n]*\]/g;
+  for (let match = re.exec(line.text); match; match = re.exec(line.text)) {
+    const a = line.from + match.index;
+    if (a < from && a + match[0].length > to) return true;
+  }
+  return false;
+}
+
+/** Text in which no mark goes: code, a formula, a citation or a figure reference (atoms in Write). */
 const inlineBlocked = (state: EditorState, from: number, to: number) =>
-  inCode(state, from, to) || inlineMathAt(state, from, to) !== null;
+  inCode(state, from, to) || inlineMathAt(state, from, to) !== null || inMarker(state, from, to);
 
 interface Piece {
   from: number;
@@ -663,6 +675,9 @@ export function linkAt(
     close = close.nextSibling;
   }
   if (!open || !close || open.name !== 'LinkMark') return null;
+  // A bare `[...]` is no link here: it is a citation (`[kb_...]`) or a figure reference
+  // (`[fig:...]`), which the parser reads as a shortcut reference.
+  if (!/^[[(]/.test(state.doc.sliceString(close.to, close.to + 1))) return null;
   let url: SyntaxNode | null = close.nextSibling;
   while (url && url.name !== 'URL') url = url.nextSibling;
   return {

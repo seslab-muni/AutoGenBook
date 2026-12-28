@@ -338,6 +338,15 @@ describe('Source view table, link and citation', () => {
     expect(pressed(marked(out))).toContain('editor.link');
   });
 
+  it('takes no citation or figure reference for a link', () => {
+    expect(pressed('a claim [kb_s‸rc_page_3].')).not.toContain('editor.link');
+    const cite = stateOf('see [fig:f‸1] here');
+    expect(relink(cite, cite.selection.main.from, 'https://b.org')).toBeNull();
+    // ...and no mark, link or citation goes inside one.
+    expect(apply('a [kb_s‸rc] b', 'editor.bold')).toBeNull();
+    expect(sourceFormatState(stateOf('a [kb_s‸rc] b'), CTX).can.has('editor.cite')).toBe(false);
+  });
+
   it('cites after the selection with a space where the engine needs one', () => {
     const state = stateOf('a claim‸(see)');
     const at = state.selection.main.to;
