@@ -127,9 +127,11 @@ test('a citation has one card: a tap pins it alone; a mouse peeks and pins the s
     await on.locator('[data-citation-card]').getByRole('button', { name: 'Close' }).tap();
     await expectOnly(on, null);
     // Tapped again, after the card gave the focus back: the same; another chip moves the card.
-    await chips.first().tap();
-    await expectOnly(on, 'pinned');
+    // (The later chip first: a card opens below its chip and may cover the next line's chips,
+    // depending on how the text wraps at this width; the earlier chip is above it.)
     await chips.nth(1).tap();
+    await expectOnly(on, 'pinned');
+    await chips.first().tap();
     await expectOnly(on, 'pinned');
     await on.getByRole('heading', { level: 1 }).first().tap();
     await expectOnly(on, null);
