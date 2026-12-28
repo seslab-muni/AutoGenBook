@@ -2,10 +2,18 @@ import { history, undo } from '@codemirror/commands';
 import { commonmarkLanguage } from '@codemirror/lang-markdown';
 import { LanguageSupport } from '@codemirror/language';
 import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 
 import type { FormatId } from './format-ids';
-import { citeAt, linkTo, sourceFormat, sourceFormatState, unlink } from './source-format';
+import {
+  citeAt,
+  linkTo,
+  runSourceFormat,
+  sourceFormat,
+  sourceFormatState,
+  unlink,
+} from './source-format';
 
 /**
  * Documents are written with the selection in them: `‸` a caret, `«...»` a selection (anchor at
@@ -233,5 +241,16 @@ describe('Source view undo and redo', () => {
     undo({ state, dispatch: (tr) => (next = tr.state) });
     expect(next.doc.toString()).toBe('Some words here.');
     expect(sourceFormatState(next, CTX).can.has('editor.redo')).toBe(true);
+  });
+
+  it('undoes a formatting change in one step, leaving the typing before it', () => {
+    const view = new EditorView({ state: stateOf('Some words‸') });
+    view.dispatch({ changes: { from: 10, insert: ' here' }, userEvent: 'input.type' });
+    view.dispatch({ selection: EditorSelection.single(5, 10) });
+    expect(runSourceFormat(view, 'editor.bold', CTX)).toBe(true);
+    expect(view.state.doc.toString()).toBe('Some **words** here');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('Some words here');
+    view.destroy();
   });
 });

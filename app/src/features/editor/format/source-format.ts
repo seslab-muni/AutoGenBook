@@ -1,4 +1,4 @@
-import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import {
   EditorSelection,
@@ -591,6 +591,15 @@ export function sourceFormatState(state: EditorState, ctx: SourceFormatContext):
   return { can, active, heading };
 }
 
+/**
+ * How a formatting change is dispatched: an undo step of its own (as in the Write view), never
+ * joined to the typing before or after it.
+ */
+export const FORMAT_EVENT = {
+  userEvent: 'input.format',
+  annotations: isolateHistory.of('full'),
+} as const;
+
 /** Runs an immediate command on a view; false when it does nothing there. */
 export function runSourceFormat(view: EditorView, id: FormatId, ctx: SourceFormatContext): boolean {
   if (view.state.readOnly) return false;
@@ -598,6 +607,6 @@ export function runSourceFormat(view: EditorView, id: FormatId, ctx: SourceForma
   if (id === 'editor.redo') return redo(view);
   const spec = sourceFormat(view.state, id, ctx);
   if (!spec) return false;
-  view.dispatch({ ...spec, scrollIntoView: true, userEvent: 'input.format' });
+  view.dispatch({ ...spec, ...FORMAT_EVENT, scrollIntoView: true });
   return true;
 }

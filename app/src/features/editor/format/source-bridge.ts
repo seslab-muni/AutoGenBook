@@ -6,6 +6,7 @@ import { isShortcutId } from '@/features/commands/keys';
 
 import { FORMAT_IDS, NO_FORMAT_STATE, type FormatId, type FormatTarget } from './format-ids';
 import {
+  FORMAT_EVENT,
   citeAt,
   linkTo,
   runSourceFormat,
@@ -127,7 +128,7 @@ export class SourceFormatBridge {
   private link(view: EditorView): boolean {
     const off = unlink(view.state);
     if (off) {
-      view.dispatch({ ...off, userEvent: 'input.format' });
+      view.dispatch({ ...off, ...FORMAT_EVENT });
       return true;
     }
     const asker = this.asker;
@@ -136,7 +137,7 @@ export class SourceFormatBridge {
     void asker.link(null, this.anchor(view, view.state.selection.main.from)).then((href) => {
       const target = href?.trim() ?? '';
       if (target && this.view === view && view.state.doc === doc) {
-        view.dispatch({ ...linkTo(view.state, target), userEvent: 'input.format' });
+        view.dispatch({ ...linkTo(view.state, target), ...FORMAT_EVENT });
       }
       if (this.view === view) view.focus();
     });
@@ -149,7 +150,7 @@ export class SourceFormatBridge {
     const doc = view.state.doc;
     void asker.cite(this.anchor(view, view.state.selection.main.to)).then((marker) => {
       if (marker && this.view === view && view.state.doc === doc) {
-        view.dispatch({ ...citeAt(view.state, marker), userEvent: 'input.format' });
+        view.dispatch({ ...citeAt(view.state, marker), ...FORMAT_EVENT });
       }
       if (this.view === view) view.focus();
     });
