@@ -10,3 +10,14 @@ export const MarginHostContext = createContext<HTMLElement | null>(null);
 export function useMarginHost(): HTMLElement | null {
   return useContext(MarginHostContext);
 }
+
+/**
+ * The start of the right column's header row (issue #504): the margin puts its own controls there
+ * (the card filter, its actions), on the same row as the column's close button. `null` outside the
+ * studio (the margin then draws its controls at its own top).
+ */
+export const MarginHeaderHostContext = createContext<HTMLElement | null>(null);
+
+export function useMarginHeaderHost(): HTMLElement | null {
+  return useContext(MarginHeaderHostContext);
+}

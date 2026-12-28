@@ -8,7 +8,16 @@ import {
   type TouchEvent,
   type WheelEvent,
 } from 'react';
-import { CheckCheck, MessageSquarePlus } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import {
+  CheckCheck,
+  ClipboardCheck,
+  Layers,
+  MessageSquare,
+  MessageSquarePlus,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -25,17 +34,41 @@ import { ReviewSummaryStrip } from './review-summary-strip';
 import type { ReviewSummary } from '@/features/editor/lib/card-payloads';
 import { extraBottom, layoutMargin, type LayoutItem } from './margin-layout';
 import { useProjectAccess } from '@/features/projects/access';
+import { useMarginHeaderHost } from './margin-host';
 import { DRAFT_ID, useMarginStore, type ComposerDraft } from './margin-store';
 import { isThreadClosed, type MarginFilter, type MarginThread } from './threads';
 
 const DEFAULT_CARD_HEIGHT = 120;
 const CARD_GAP = 8;
-const FILTERS: { value: MarginFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'comment', label: 'Comments' },
-  { value: 'suggestion', label: 'Suggestions' },
-  { value: 'review', label: 'Review' },
+/**
+ * The card filter, in its fixed order. Where the header row is narrow (`NARROW_HEADER_PX`: the
+ * column at its default width and less) each option is its icon, its name in a tooltip and as its
+ * accessible name; wider, its name.
+ */
+const FILTERS: { value: MarginFilter; label: string; icon: LucideIcon }[] = [
+  { value: 'all', label: 'All', icon: Layers },
+  { value: 'comment', label: 'Comments', icon: MessageSquare },
+  { value: 'suggestion', label: 'Suggestions', icon: Sparkles },
+  { value: 'review', label: 'Review', icon: ClipboardCheck },
 ];
+
+/** Below this width of the header row the filter shows icons (its names need about 245 px). */
+export const NARROW_HEADER_PX = 380;
+
+/** Whether `element` is narrower than `px` (false until measured, and without layout). */
+function useNarrow(element: HTMLElement | null, px: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? 0;
+      if (width > 0) setNarrow(width < px);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element, px]);
+  return narrow;
+}
 
 interface MarginPanelProps {
   ctx: MarginCardContext;
@@ -510,59 +543,85 @@ export function MarginPanel({
   }, [revealRequest, tops, focusedId, focus, revealCard]);
 
   const empty = !loading && !error && visible.length === 0 && !composer;
+  const headerHost = useMarginHeaderHost();
+  const [ownHeader, setOwnHeader] = useState<HTMLElement | null>(null);
+  const narrow = useNarrow(headerHost ?? ownHeader, NARROW_HEADER_PX);
 
-  return (
-    // The studio's right column around it is the "Margin" landmark (#414).
-    <div className="flex h-full min-h-0 flex-col bg-muted">
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <ToggleGroup
-          aria-label="Filter margin cards"
-          value={filter}
-          onValueChange={(value) => setFilter(value as MarginFilter)}
-          className="h-7 bg-background/60"
-        >
-          {FILTERS.map(({ value, label }) => (
+  // The card filter and the margin's actions: in the right column's header row, beside its close
+  // button (#504), or at the margin's own top where there is no such row.
+  const header = (
+    <div data-margin-header="" className="flex min-w-0 flex-1 items-center justify-between gap-2">
+      <ToggleGroup
+        aria-label="Filter margin cards"
+        value={filter}
+        onValueChange={(value) => setFilter(value as MarginFilter)}
+        className="h-7 shrink-0 bg-background/60"
+      >
+        {FILTERS.map(({ value, label, icon: Icon }) =>
+          narrow ? (
+            <Tooltip key={value}>
+              <TooltipTrigger asChild>
+                <ToggleGroupItem value={value} aria-label={label} className="px-2 text-xs">
+                  <Icon aria-hidden="true" className="size-3.5" />
+                </ToggleGroupItem>
+              </TooltipTrigger>
+              <TooltipContent>{label}</TooltipContent>
+            </Tooltip>
+          ) : (
             <ToggleGroupItem key={value} value={value} className="px-2 text-xs">
               {label}
             </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <div className="flex items-center gap-1">
+          ),
+        )}
+      </ToggleGroup>
+      <div className="flex shrink-0 items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant={showResolved ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              aria-label={`Show resolved (${closedCount})`}
+              aria-pressed={showResolved}
+              onClick={() => setShowResolved(!showResolved)}
+            >
+              <CheckCheck />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {showResolved ? 'Hide' : 'Show'} resolved ({closedCount})
+          </TooltipContent>
+        </Tooltip>
+        {can.comment ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant={showResolved ? 'secondary' : 'ghost'}
+                variant="ghost"
                 size="icon-sm"
-                aria-label={`Show resolved (${closedCount})`}
-                aria-pressed={showResolved}
-                onClick={() => setShowResolved(!showResolved)}
+                aria-label="Comment on the whole section"
+                onClick={() => openComposer({ kind: 'comment', anchor: null })}
               >
-                <CheckCheck />
+                <MessageSquarePlus />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>
-              {showResolved ? 'Hide' : 'Show'} resolved ({closedCount})
-            </TooltipContent>
+            <TooltipContent>Comment on the whole section</TooltipContent>
           </Tooltip>
-          {can.comment ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Comment on the whole section"
-                  onClick={() => openComposer({ kind: 'comment', anchor: null })}
-                >
-                  <MessageSquarePlus />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Comment on the whole section</TooltipContent>
-            </Tooltip>
-          ) : null}
-        </div>
+        ) : null}
       </div>
+    </div>
+  );
+
+  return (
+    // The studio's right column around it is the "Margin" landmark (#414).
+    <div className="flex h-full min-h-0 flex-col bg-muted">
+      {headerHost ? (
+        createPortal(header, headerHost)
+      ) : (
+        <div ref={setOwnHeader} className="flex h-11 shrink-0 items-center border-b px-3">
+          {header}
+        </div>
+      )}
       {anchorNote ? (
         <p className="border-b px-3 py-2 text-xs text-foreground">{anchorNote}</p>
       ) : null}
