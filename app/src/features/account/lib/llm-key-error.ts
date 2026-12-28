@@ -17,14 +17,11 @@ export function isLlmKeyRequiredError(error: unknown): error is ApiError {
  */
 export function handleLlmKeyRequired(error: unknown): boolean {
   if (!isLlmKeyRequiredError(error)) return false;
-  toast.error(
-    error.problem?.detail ?? 'This needs your own LLM API key. Add it in your account settings.',
-    {
-      action: {
-        label: 'Account settings',
-        onClick: () => useUiStore.getState().openModal('account'),
-      },
+  toast.error(error.problem?.detail ?? error.message, {
+    action: {
+      label: 'Account settings',
+      onClick: () => useUiStore.getState().openModal('account'),
     },
-  );
+  });
   return true;
 }

@@ -721,7 +721,7 @@ export default function CommandPalette() {
           {searchMode && needsKey && !typing ? (
             <button
               type="button"
-              className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="flex w-full items-center gap-2 border-t px-3 py-2 text-xs text-muted-foreground hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
               onClick={() => finish(() => useUiStore.getState().openModal('account'))}
             >
               <KeyRound className="size-3.5 shrink-0 text-warning-text" aria-hidden="true" />
