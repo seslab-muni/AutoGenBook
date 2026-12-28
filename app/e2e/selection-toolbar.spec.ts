@@ -207,5 +207,14 @@ test('the selection toolbar closes on a press outside the text; the formatting r
   await expect(reviewerBar).toBeVisible();
   await reviewer.getByRole('tree', { name: 'Outline' }).click({ position: { x: 4, y: 4 } });
   await expect(reviewerBar).toBeHidden();
+  // A drag that begins in the sheet's margin beside the paragraph and runs into its words selects
+  // them: the bar comes.
+  const paragraph = reviewer.locator('[data-markdown-root] p', { hasText: 'operant' });
+  const box = (await paragraph.boundingBox())!;
+  await reviewer.mouse.move(box.x - 16, box.y + 6);
+  await reviewer.mouse.down();
+  await reviewer.mouse.move(box.x + 160, box.y + 6, { steps: 8 });
+  await reviewer.mouse.up();
+  await expect(reviewerBar).toBeVisible();
   await reviewerContext.close();
 });

@@ -1,3 +1,5 @@
+import { useEffect, type RefObject } from 'react';
+
 /**
  * Marks a control that acts on the text's selection without being the text (issue #506): the
  * formatting row and its menus, the selection toolbar. A press or focus there leaves the
@@ -39,25 +41,31 @@ export function backToText(focus: () => void): void {
 }
 
 /**
- * Calls `onOutside` for a press that began and ended outside `inside` (issue #506), decided when
- * the pointer is let go: a press that turns into a scroll (a finger panning the page, a pen or
- * mouse dragging a scrollbar, overlay ones included) or that the browser cancels is not a press.
- * A drag that begins in `inside` never counts, wherever it ends. Returns the clean-up.
+ * A press that began and ended outside `inside` (issue #506), decided when the pointer is let go:
+ * a press that turns into a scroll (a finger panning the page, a pen or mouse dragging a
+ * scrollbar, overlay ones included) or that the browser cancels is not a press, nor is one let go
+ * inside (a drag from beside the text into it selects). `begin` runs when the press starts, so it
+ * can note what it is about (the selection then, not the one a drag makes), and returns what to do
+ * once the press is decided. Returns the clean-up.
  */
 export function onPressOutside(
   inside: (target: EventTarget | null) => boolean,
-  onOutside: () => void,
+  begin: () => () => void,
 ): () => void {
-  let pressed: number | null = null;
+  let pressed: { pointerId: number; decide: () => void } | null = null;
   const forget = () => {
     pressed = null;
   };
   const onDown = (event: PointerEvent) => {
-    pressed = inside(event.target) || onScrollbar(event) ? null : event.pointerId;
+    pressed =
+      inside(event.target) || onScrollbar(event)
+        ? null
+        : { pointerId: event.pointerId, decide: begin() };
   };
   const onUp = (event: PointerEvent) => {
-    if (pressed !== null && event.pointerId === pressed) onOutside();
+    const press = pressed;
     pressed = null;
+    if (press && event.pointerId === press.pointerId && !inside(event.target)) press.decide();
   };
   document.addEventListener('pointerdown', onDown, true);
   document.addEventListener('pointerup', onUp, true);
@@ -69,4 +77,25 @@ export function onPressOutside(
     document.removeEventListener('pointercancel', forget, true);
     document.removeEventListener('scroll', forget, true);
   };
+}
+
+/**
+ * Cancels one of the text's small forms (the link address, a caption, the citation picker) on a
+ * press or focus outside it (issue #506), as Escape does. Focus is judged once it has landed
+ * (`focusin`), so the caller's `backToText` sees where it went.
+ */
+export function useCancelOutside(form: RefObject<HTMLElement | null>, cancel: () => void): void {
+  useEffect(() => {
+    const inForm = (target: EventTarget | null) =>
+      target instanceof Node && Boolean(form.current?.contains(target));
+    const stopPresses = onPressOutside(inForm, () => cancel);
+    const onFocus = (event: FocusEvent) => {
+      if (!inForm(event.target)) cancel();
+    };
+    document.addEventListener('focusin', onFocus, true);
+    return () => {
+      stopPresses();
+      document.removeEventListener('focusin', onFocus, true);
+    };
+  }, [form, cancel]);
 }

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -115,6 +115,24 @@ describe('CitationPicker', () => {
     const { resolve, user } = open();
     await user.click(document.body);
     expect(resolve).toHaveBeenCalledWith(null);
+  });
+
+  // Issue #506: a Tab out lands where it goes (the caller gives focus back to the text only when
+  // it went nowhere), and only once it has landed does the picker cancel.
+  it('focus moving out cancels it, with focus already on the next control', async () => {
+    const resolve = vi.fn(() => {
+      seen.push(document.activeElement);
+    });
+    const seen: (Element | null)[] = [];
+    render(
+      <>
+        <CitationPicker request={{ x: 10, y: 10, resolve }} sources={SOURCES} />
+        <button type="button">Next</button>
+      </>,
+    );
+    act(() => screen.getByRole('button', { name: 'Next' }).focus());
+    expect(resolve).toHaveBeenCalledWith(null);
+    expect(seen[0]).toBe(screen.getByRole('button', { name: 'Next' }));
   });
 
   it('Escape cancels; a click chooses', async () => {

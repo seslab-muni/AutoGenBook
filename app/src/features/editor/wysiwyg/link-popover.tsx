@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { isSafeHref } from './safe-href';
-import { ACTS_ON_TEXT } from '@/features/editor/lib/acts-on-text';
+import { ACTS_ON_TEXT, useCancelOutside } from '@/features/editor/lib/acts-on-text';
 
 export interface LinkRequest {
   /** The address the link has now, if the caret is in one. */
@@ -35,23 +35,8 @@ export function LinkPopover({ request }: { request: LinkRequest }) {
   // A press or focus anywhere else cancels, as Escape does (issue #506): no form is left open
   // beside text the person has moved away from.
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    const { resolve } = request;
-    const outside = (event: Event) =>
-      !(event.target instanceof Node) || !form.current?.contains(event.target);
-    const onPress = (event: PointerEvent) => {
-      if (outside(event)) resolve(null);
-    };
-    const onFocus = (event: FocusEvent) => {
-      if (outside(event)) resolve(null);
-    };
-    document.addEventListener('pointerdown', onPress, true);
-    document.addEventListener('focusin', onFocus, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPress, true);
-      document.removeEventListener('focusin', onFocus, true);
-    };
-  }, [request]);
+  const cancel = useCallback(() => request.resolve(null), [request]);
+  useCancelOutside(form, cancel);
 
   const apply = () => {
     const href = value.trim();

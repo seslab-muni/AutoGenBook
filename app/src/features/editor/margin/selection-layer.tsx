@@ -228,7 +228,11 @@ export function SelectionLayer({
         : (region?.querySelector('.md-editor') ??
           region?.querySelector('[data-markdown-root]') ??
           null);
-    const dismiss = () => setDismissedKey(escapeRef.current.selectionKey);
+    const dismiss = () => {
+      // No stale place for it to flash at when it comes back.
+      setBox(null);
+      setDismissedKey(escapeRef.current.selectionKey);
+    };
     const inText = (target: EventTarget | null) => belongsToText(target, text());
     const onFocus = (event: FocusEvent) => {
       if (!inText(event.target)) dismiss();
@@ -242,7 +246,17 @@ export function SelectionLayer({
         if (!(document.activeElement instanceof HTMLIFrameElement)) dismiss();
       }, 0);
     };
-    const stopPresses = onPressOutside(inText, dismiss);
+    // The selection the press found: a drag from beside the text into it makes a new one, which
+    // keeps its bar.
+    const stopPresses = onPressOutside(inText, () => {
+      const key = escapeRef.current.selectionKey;
+      return () => {
+        // Only the selection the press found closes (and loses its place).
+        if (key !== escapeRef.current.selectionKey) return;
+        setBox(null);
+        setDismissedKey(key);
+      };
+    });
     document.addEventListener('focusin', onFocus, true);
     window.addEventListener('blur', onBlur);
     return () => {

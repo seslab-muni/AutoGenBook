@@ -18,9 +18,17 @@ describe('LinkPopover', () => {
 
   it('cancels on a press outside it, not on one inside', () => {
     const resolve = open();
-    fireEvent.pointerDown(screen.getByRole('textbox'));
+    const press = (target: Element) => {
+      fireEvent.pointerDown(target, { pointerId: 1 });
+      fireEvent.pointerUp(target, { pointerId: 1 });
+    };
+    press(screen.getByRole('textbox'));
     expect(resolve).not.toHaveBeenCalled();
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Elsewhere' }));
+    // A finger panning the page from outside it is not a press: the address typed stays.
+    fireEvent.pointerDown(document.body, { pointerId: 2 });
+    fireEvent.pointerCancel(document.body, { pointerId: 2 });
+    expect(resolve).not.toHaveBeenCalled();
+    press(screen.getByRole('button', { name: 'Elsewhere' }));
     expect(resolve).toHaveBeenCalledWith(null);
   });
 

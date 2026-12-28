@@ -346,7 +346,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     const enter = (event: Event) => {
       if (inside(event.target)) dom.removeAttribute('data-pressed-outside');
     };
-    const stopPresses = onPressOutside(inside, () => dom.setAttribute('data-pressed-outside', ''));
+    const stopPresses = onPressOutside(inside, () => () => {
+      dom.setAttribute('data-pressed-outside', '');
+    });
     document.addEventListener('pointerdown', enter, true);
     document.addEventListener('focusin', enter, true);
     return () => {

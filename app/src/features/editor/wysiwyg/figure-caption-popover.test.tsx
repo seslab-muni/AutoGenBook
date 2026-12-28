@@ -25,9 +25,11 @@ describe('FigureCaptionPopover', () => {
 
   it('cancels on a press elsewhere or a scroll, not on a press inside', () => {
     const resolve = open();
-    fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Caption' }));
+    fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Caption' }), { pointerId: 1 });
+    fireEvent.pointerUp(screen.getByRole('textbox', { name: 'Caption' }), { pointerId: 1 });
     expect(resolve).not.toHaveBeenCalled();
-    fireEvent.pointerDown(document.body);
+    fireEvent.pointerDown(document.body, { pointerId: 2 });
+    fireEvent.pointerUp(document.body, { pointerId: 2 });
     expect(resolve).toHaveBeenCalledWith(null);
     resolve.mockClear();
     fireEvent.scroll(document);

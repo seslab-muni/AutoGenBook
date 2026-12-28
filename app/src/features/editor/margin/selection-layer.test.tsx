@@ -380,6 +380,21 @@ describe('SelectionLayer: a press or focus outside the text', () => {
     expect(bar()).not.toBeInTheDocument();
   });
 
+  it('keeps the bar of a selection dragged from beside the text into it', async () => {
+    render(<WriteHarness text="Some words here." />);
+    await showBar();
+    // The press begins beside the text; the drag makes a new selection; it is let go in the text.
+    fireEvent.pointerDown(screen.getByTestId('beside'), { pointerId: 1 });
+    select(0, 9);
+    fireEvent.pointerUp(screen.getByTestId('text'), { pointerId: 1 });
+    expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
+    // ...or let go beside it again: only the selection the press found is closed, not the new one.
+    fireEvent.pointerDown(screen.getByTestId('beside'), { pointerId: 2 });
+    select(0, 14);
+    fireEvent.pointerUp(screen.getByTestId('beside'), { pointerId: 2 });
+    expect(bar()).toBeInTheDocument();
+  });
+
   it('brings it back for the same words selected anew with a press in the text', async () => {
     render(<WriteHarness text="Some words here." />);
     await showBar();
